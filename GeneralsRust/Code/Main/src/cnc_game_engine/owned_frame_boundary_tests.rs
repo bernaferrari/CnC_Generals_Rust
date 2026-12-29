@@ -124,7 +124,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
             .host_object(saboteur)
             .is_none_or(|object| !object.is_alive())
     );
-    assert_eq!(world.host_radar.offline_transitions, 1);
+    assert_eq!(world.recon.host_radar.offline_transitions, 1);
 
     for (processed_frame, powered) in [
         (deadline - 1, false),
@@ -152,7 +152,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
                 .disabled_underpowered,
             !powered
         );
-        assert_eq!(world.host_radar.online_transitions, 1 + u32::from(powered));
+        assert_eq!(world.recon.host_radar.online_transitions, 1 + u32::from(powered));
     }
     let events = world.process_audio_events(None);
     assert_eq!(
@@ -197,7 +197,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
             .disabled_underpowered
     );
     assert!(peer.host_object(peer_saboteur).unwrap().is_alive());
-    assert_eq!(peer.host_radar.offline_transitions, 0);
+    assert_eq!(peer.recon.host_radar.offline_transitions, 0);
     let peer_contact = peer.get_frame();
     sabotage(&mut peer, peer_infiltrator, peer_saboteur, peer_plant);
     advance_owned(&mut peer);
@@ -277,13 +277,13 @@ fn author_timers(logic: &mut GameLogic, id: ObjectId) -> u32 {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     object.begin_undetected_defection(0, 1, false);
-    object.selection_flash.remaining
+    object.appearance.selection_flash.remaining
 }
 
 fn assert_timers(logic: &GameLogic, id: ObjectId, initial_flash: u32) {
     let frame = logic.get_frame();
     let object = logic.host_object(id).expect("live authored unit");
-    assert_eq!(object.selection_flash.remaining, initial_flash - frame);
+    assert_eq!(object.appearance.selection_flash.remaining, initial_flash - frame);
     // GameLogic expires disabled flags at >= the deadline after gameplay. This adapter
     // reports the next frame after completing the previous frame's phases.
     assert_eq!(object.status.disabled_emp, frame <= 1);
@@ -309,7 +309,7 @@ fn ordinary_frames_preserve_owned_timer_deadlines_and_save_continuation_case() {
     let mut stale = PresentationFrame::try_build_from_logic(&mut source, 0).unwrap();
     let stale_row = stale.objects.iter_mut().find(|row| row.id == id).unwrap();
     stale_row.health_current = 999.0;
-    stale_row.selection_flash_remaining = 999;
+    stale_row.selection.flash_remaining = 999;
 
     for _ in 0..2 {
         for world in [&mut source, &mut restored] {
@@ -319,7 +319,7 @@ fn ordinary_frames_preserve_owned_timer_deadlines_and_save_continuation_case() {
             let frame = PresentationFrame::try_build_from_logic(world, 0).unwrap();
             let row = frame_object(&frame, id).unwrap();
             assert_eq!(row.health_current, 100.0);
-            assert_eq!(row.selection_flash_remaining, initial_flash - frame.frame.0);
+            assert_eq!(row.selection.flash_remaining, initial_flash - frame.frame.0);
         }
         assert_eq!(source.get_frame(), restored.get_frame());
         assert_eq!(frame_object(&stale, id).unwrap().health_current, 999.0);
@@ -337,7 +337,7 @@ fn publishing_one_world_keeps_same_id_worlds_independent_case() {
         let frame = PresentationFrame::try_build_from_logic(&mut a, 0).unwrap();
         let row = frame_object(&frame, id_a).unwrap();
         assert_eq!(row.health_current, 100.0);
-        assert_eq!(row.selection_flash_remaining, flash_a - frame.frame.0);
+        assert_eq!(row.selection.flash_remaining, flash_a - frame.frame.0);
         advance_owned(&mut b);
         assert_timers(&a, id_a, flash_a);
         assert_timers(&b, id_b, flash_b);
@@ -393,14 +393,14 @@ fn ordinary_boundary_preserves_actual_move_commands_for_presentation_case() {
     let (mut logic, id) = fixture("OwnedFrameMove", 100.0);
     let (mut other, other_id) = fixture("OtherFrameMove", 100.0);
     assert_eq!(id, other_id, "numeric object IDs deliberately collide");
-    let session = logic.movement_events.session().clone();
-    let other_session = other.movement_events.session().clone();
+    let session = logic.feedback.movement_events.session().clone();
+    let other_session = other.feedback.movement_events.session().clone();
     assert_ne!(session, other_session);
 
     let first = Vec3::new(23.0, 0.0, 24.0);
     assert!(logic.append_unit_waypoint(id, first));
     advance_owned(&mut logic);
-    let first_completed = logic.movement_events.snapshot_completed().to_vec();
+    let first_completed = logic.feedback.movement_events.snapshot_completed().to_vec();
     assert!(
         first_completed
             .iter()
@@ -412,15 +412,15 @@ fn ordinary_boundary_preserves_actual_move_commands_for_presentation_case() {
     let foreign = Vec3::new(83.0, 0.0, 84.0);
     assert!(logic.append_unit_waypoint(id, second));
     assert!(other.append_unit_waypoint(other_id, foreign));
-    let pending = logic.movement_events.snapshot_pending().to_vec();
+    let pending = logic.feedback.movement_events.snapshot_pending().to_vec();
     // Constructing, resetting and dropping another world cannot clear this one.
     let mut reset_world = GameLogic::new();
     reset_world.reset();
     drop(reset_world);
     advance_owned(&mut other);
-    assert_eq!(logic.movement_events.snapshot_pending(), pending);
+    assert_eq!(logic.feedback.movement_events.snapshot_pending(), pending);
     advance_owned(&mut logic);
-    let completed = logic.movement_events.snapshot_completed().to_vec();
+    let completed = logic.feedback.movement_events.snapshot_completed().to_vec();
     assert!(
         completed.starts_with(&first_completed),
         "the next nonempty fixed step must retain all prior observations"
@@ -444,7 +444,7 @@ fn ordinary_boundary_preserves_actual_move_commands_for_presentation_case() {
         PresentationEvent::MoveOrdered { session, destination, .. }
             if *session == other_session && *destination == foreign.to_array()
     )));
-    assert_eq!(logic.movement_events.snapshot_completed(), completed);
+    assert_eq!(logic.feedback.movement_events.snapshot_completed(), completed);
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let frozen: Vec<_> = frame
         .events
@@ -564,12 +564,12 @@ fn ordinary_boundary_keeps_actual_construction_completion_pending_for_presentati
         DozerBuildSubTask::DoBuildAtDock
     );
     assert!(logic.host_object(id).unwrap().status.under_construction);
-    assert!(!logic.construction_events.has_pending(id));
+    assert!(!logic.feedback.construction_events.has_pending(id));
     // One more BUILD frame (1 / 30 of a one-second BuildTime) completes it.
     logic.host_object_mut(id).unwrap().construction.percent = 0.99;
     advance_owned(&mut logic);
     assert!(!logic.host_object(id).unwrap().status.under_construction);
-    assert!(logic.construction_events.has_pending(id));
+    assert!(logic.feedback.construction_events.has_pending(id));
 
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(frame.events.iter().any(|event| matches!(
@@ -579,7 +579,7 @@ fn ordinary_boundary_keeps_actual_construction_completion_pending_for_presentati
             template,
         } if *completed == id && template == "OwnedFrameBuilding"
     )));
-    assert!(!logic.construction_events.has_pending(id));
+    assert!(!logic.feedback.construction_events.has_pending(id));
 }
 
 fn ordinary_disabled_producer_resumes_only_after_the_expiry_frame_case() {
@@ -697,8 +697,8 @@ fn ordinary_expiry_restores_radar_and_generation_in_the_same_completed_frame_cas
         advance_owned_with_test_audio(&mut logic, &mut audio_manager);
         assert_eq!(logic.get_frame(), 1);
         assert!(logic.get_player(owner).unwrap().has_radar());
-        assert_eq!(logic.host_radar.online_transitions, 1);
-        assert_eq!(logic.host_radar.offline_transitions, 0);
+        assert_eq!(logic.recon.host_radar.online_transitions, 1);
+        assert_eq!(logic.recon.host_radar.offline_transitions, 0);
         let foreign = logic.get_player(other).unwrap();
         let foreign_power = (
             foreign.power_produced,
@@ -750,8 +750,8 @@ fn ordinary_expiry_restores_radar_and_generation_in_the_same_completed_frame_cas
             ),
             foreign_power
         );
-        assert_eq!(logic.host_radar.online_transitions, 2);
-        assert_eq!(logic.host_radar.offline_transitions, 1);
+        assert_eq!(logic.recon.host_radar.online_transitions, 2);
+        assert_eq!(logic.recon.host_radar.offline_transitions, 1);
         let delivered_audio = AudioManagerSubsystem::take_test_queue(&mut audio_manager);
         let radar_requests: Vec<_> = delivered_audio
             .iter()
@@ -765,10 +765,10 @@ fn ordinary_expiry_restores_radar_and_generation_in_the_same_completed_frame_cas
         advance_owned_with_test_audio(&mut logic, &mut audio_manager);
         assert_eq!(logic.get_player(owner).unwrap().radar_count, 1);
         assert_eq!(
-            logic.host_radar.online_transitions, 2,
+            logic.recon.host_radar.online_transitions, 2,
             "no deferred edge replay"
         );
-        assert_eq!(logic.host_radar.offline_transitions, 1);
+        assert_eq!(logic.recon.host_radar.offline_transitions, 1);
         assert!(
             AudioManagerSubsystem::take_test_queue(&mut audio_manager)
                 .iter()
@@ -840,7 +840,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert_eq!(
         b.host_object(id_b)
             .unwrap()
-            .applied_modules.pending_radar_disabled_edges
+            .upgrades.applied_modules.pending_radar_disabled_edges
             .len(),
         1
     );
@@ -853,7 +853,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert_eq!(
         b.host_object(id_b)
             .unwrap()
-            .applied_modules.pending_radar_disabled_edges
+            .upgrades.applied_modules.pending_radar_disabled_edges
             .len(),
         1,
         "A cannot consume a same-ID foreign Object's pending owner callback"
@@ -864,7 +864,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert!(
         b.host_object(id_b)
             .unwrap()
-            .applied_modules.pending_radar_disabled_edges
+            .upgrades.applied_modules.pending_radar_disabled_edges
             .is_empty()
     );
     assert_eq!(a.get_player(owner).unwrap().radar_count, 1);

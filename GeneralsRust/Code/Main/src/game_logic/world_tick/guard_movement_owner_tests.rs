@@ -46,7 +46,7 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
                     Some(anchor),
                     None,
                     world.frame,
-                    &mut world.attack_events,
+                    &mut world.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
                 world.objects.insert(id, object);
@@ -57,11 +57,11 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
             let first_anchor = glam::Vec3::new(7.0, 0.0, 11.0);
             let id = returning_guard(&mut first, first_anchor);
             first.frame = 72;
-            let first_session = first.movement_events.session().clone();
+            let first_session = first.feedback.movement_events.session().clone();
             first
                 .tick_guard_retaliate_states()
                 .expect("valid guard retaliation fixture");
-            let first_receipts = first.movement_events.snapshot_pending().to_vec();
+            let first_receipts = first.feedback.movement_events.snapshot_pending().to_vec();
             assert_eq!(first_receipts.len(), 1);
             assert_eq!(first_receipts[0].session, first_session);
             assert_eq!(first_receipts[0].logic_frame, 72);
@@ -80,7 +80,7 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
             foreign
                 .tick_guard_retaliate_states()
                 .expect("valid guard retaliation fixture");
-            let foreign_receipts = foreign.movement_events.snapshot_pending();
+            let foreign_receipts = foreign.feedback.movement_events.snapshot_pending();
             assert_eq!(foreign_receipts.len(), 1);
             assert_ne!(foreign_receipts[0].session, first_session);
             assert_eq!(foreign_receipts[0].logic_frame, 91);
@@ -90,24 +90,24 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
                 Some(foreign_anchor.to_array())
             );
             foreign.reset();
-            assert!(foreign.movement_events.snapshot_pending().is_empty());
+            assert!(foreign.feedback.movement_events.snapshot_pending().is_empty());
             drop(foreign);
-            assert_eq!(first.movement_events.snapshot_pending(), first_receipts);
+            assert_eq!(first.feedback.movement_events.snapshot_pending(), first_receipts);
 
             first.frame = 73;
             first
                 .tick_guard_retaliate_states()
                 .expect("valid guard retaliation fixture");
-            let receipts = first.movement_events.drain_for_host_boundary();
+            let receipts = first.feedback.movement_events.drain_for_host_boundary();
             assert_eq!(receipts.len(), 2);
             assert_eq!(receipts[0], first_receipts[0]);
             assert_eq!(receipts[1].session, first_session);
             assert_eq!(receipts[1].logic_frame, 73);
             assert_eq!(receipts[1].sequence, 2);
             assert_eq!(receipts[1].destination, Some(first_anchor.to_array()));
-            assert!(first.movement_events.drain_for_host_boundary().is_empty());
-            assert_eq!(first.movement_events.take_completed(), receipts);
-            assert!(first.movement_events.take_completed().is_empty());
+            assert!(first.feedback.movement_events.drain_for_host_boundary().is_empty());
+            assert_eq!(first.feedback.movement_events.take_completed(), receipts);
+            assert!(first.feedback.movement_events.take_completed().is_empty());
             assert_eq!(
                 first.host_object(id).unwrap().ai_state(),
                 AIState::GuardRetaliating
@@ -119,7 +119,7 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
             // AIStates.cpp:701: AI_GUARD_RETALIATE exits to AI_IDLE on both
             // success and failure; it does not resume an earlier guard.
             assert_eq!(first.host_object(id).unwrap().ai_state(), AIState::Idle);
-            assert!(first.movement_events.snapshot_pending().is_empty());
+            assert!(first.feedback.movement_events.snapshot_pending().is_empty());
         },
     );
 }

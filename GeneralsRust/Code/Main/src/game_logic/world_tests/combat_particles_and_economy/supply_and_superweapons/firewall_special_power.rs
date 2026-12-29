@@ -57,7 +57,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
 
     // Place victim on first segment and tick damage.
     let seg_pos = logic
-        .fire_walls
+        .bombs.fire_walls
         .active_walls()
         .iter()
         .find(|w| w.id == wall_id)
@@ -180,7 +180,7 @@ fn firewall_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
@@ -209,7 +209,7 @@ fn firewall_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert!(
         game_logic.fire_walls().activations >= 1,
@@ -243,7 +243,7 @@ fn firewall_special_power_applies_line_fire_damage() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster

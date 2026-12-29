@@ -38,10 +38,10 @@ fn frame_keeps_receiving_actor_max_health_and_motion() {
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = frame.objects.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(row.velocity, Vec3::new(1.5, 0.0, 2.5));
-    assert_eq!(row.move_max_speed, 22.0);
+    assert_eq!(row.motion.velocity, Vec3::new(1.5, 0.0, 2.5));
+    assert_eq!(row.motion.move_max_speed, 22.0);
     assert!(row.selected);
     assert_eq!(row.team_color, [0.2, 0.4, 0.6, 1.0]);
-    assert_eq!(row.body_damage_state, BodyDamageType::Damaged.ordinal());
+    assert_eq!(row.damage.body_damage_state, BodyDamageType::Damaged.ordinal());
     assert_eq!((row.health_current, row.health_max), (99.0, 180.0));
 }

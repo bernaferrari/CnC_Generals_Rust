@@ -36,13 +36,13 @@ fn surface_warning(c: generals_sim::environment::landscape::Cell) -> Option<(&'s
 
 fn local_building(frame: &PresentationFrame, o: &RenderableObject) -> bool {
     o.is_structure
-        && !o.under_construction
+        && !o.construction.under_construction
         && !o.destroyed
-        && !o.sold
+        && !o.construction.sold
         && o.health_current > 0.
         && !o.drawable_hidden
         && !o.masked
-        && o.contained_by.is_none()
+        && o.occupants.contained_by.is_none()
         && !o.fow_visibility.fully_obscures_drawable()
         && frame.is_owned_by_local(o)
 }
@@ -52,11 +52,11 @@ fn auto_rally(o: &RenderableObject) -> bool {
 }
 
 fn factory(frame: &PresentationFrame, o: &RenderableObject) -> bool {
-    local_building(frame, o) && o.can_produce && auto_rally(o)
+    local_building(frame, o) && o.production.can_produce && auto_rally(o)
 }
 
 fn repeat_compatible(o: &RenderableObject, template: &str) -> bool {
-    o.production_queue
+    o.production.queue
         .iter()
         .any(|item| !item.is_upgrade && item.template_name == template)
 }
@@ -72,19 +72,19 @@ enum Inspection {
 
 fn inspection(o: &RenderableObject) -> Option<Inspection> {
     use Inspection::*;
-    if o.disabled_underpowered || o.disabled_script_underpowered {
+    if o.disables.underpowered || o.disables.script_underpowered {
         Some(Blocked("Low power", 0xffbe72ff))
-    } else if o.disabled_emp {
+    } else if o.disables.emp {
         Some(Blocked("EMP", 0xff987cff))
-    } else if o.disabled_hacked {
+    } else if o.disables.hacked {
         Some(Blocked("Hacked", 0xff987cff))
-    } else if o.disabled {
+    } else if o.disables.disabled {
         Some(Blocked("Disabled", 0xff987cff))
-    } else if o.production_paused && !o.production_queue.is_empty() {
+    } else if o.production.paused && !o.production.queue.is_empty() {
         Some(Blocked("Paused", 0xffd381ff))
-    } else if !o.production_queue.is_empty() {
+    } else if !o.production.queue.is_empty() {
         Some(Producing)
-    } else if o.can_produce && auto_rally(o) {
+    } else if o.production.can_produce && auto_rally(o) {
         Some(Idle)
     } else {
         None
@@ -92,7 +92,7 @@ fn inspection(o: &RenderableObject) -> Option<Inspection> {
 }
 
 fn progress(o: &RenderableObject) -> Option<f32> {
-    o.production_queue
+    o.production.queue
         .first()
         .map(|item| item.progress_ratio)
         .filter(|value| value.is_finite())
@@ -159,9 +159,9 @@ impl FactoryTools {
             let Some(source) = engine.presentation_ro(selected[0]) else {
                 return true;
             };
-            let rally = source.rally_point.filter(|p| p.is_finite());
+            let rally = source.production.rally_point.filter(|p| p.is_finite());
             let repeat = source
-                .production_queue
+                .production.queue
                 .iter()
                 .find(|item| {
                     !item.is_upgrade
@@ -361,7 +361,7 @@ impl FactoryTools {
             let Some(status) = inspection(o) else {
                 continue;
             };
-            if let Some((cx, cy)) = project(o.position + Vec3::Y * o.max_height_above_position) {
+            if let Some((cx, cy)) = project(o.position + Vec3::Y * o.bounds.max_height_above_position) {
                 visible.push((status, o, cx, cy));
             }
         }
@@ -371,7 +371,7 @@ impl FactoryTools {
                 Inspection::Blocked(reason, color) => (reason.to_owned(), color),
                 Inspection::Idle => ("Idle".to_owned(), 0x9be3f1ff),
                 Inspection::Producing => {
-                    let item = &o.production_queue[0];
+                    let item = &o.production.queue[0];
                     let color = if item.is_upgrade {
                         0xd5c1ffff
                     } else {
@@ -383,7 +383,7 @@ impl FactoryTools {
             // Count future entries only. A paused or disabled factory has no
             // active entry, so its badge shows the total waiting instead.
             let waiting = o
-                .production_queue
+                .production.queue
                 .len()
                 .saturating_sub(usize::from(status == Inspection::Producing));
             let suffix = if waiting == 0 {
@@ -393,7 +393,7 @@ impl FactoryTools {
             } else {
                 waiting.to_string()
             };
-            let repeat = o.production_queue.iter().any(|item| {
+            let repeat = o.production.queue.iter().any(|item| {
                 !item.is_upgrade
                     && engine
                         .production_loops
@@ -419,11 +419,11 @@ impl FactoryTools {
             };
             if !air.fronts().is_empty() {
                 for o in frame.objects.iter().filter(|o| o.selected && frame.is_owned_by_local(o)
-                    && !o.destroyed && !o.drawable_hidden && o.contained_by.is_none()) {
-                    let at = o.position + Vec3::Y * (o.max_height_above_position * 0.5).clamp(0.5, 3.);
+                    && !o.destroyed && !o.drawable_hidden && o.occupants.contained_by.is_none()) {
+                    let at = o.position + Vec3::Y * (o.bounds.max_height_above_position * 0.5).clamp(0.5, 3.);
                     if air.fronts().iter().any(|f| at.distance_squared(f.origin) <= f.reach().powi(2)
                         && env.surfaces.shelters.pressure_barriers(f.origin + Vec3::Y, at) > 0) {
-                        mark(at + Vec3::Y * o.max_height_above_position, "Blast cover", 0x83ddffff);
+                        mark(at + Vec3::Y * o.bounds.max_height_above_position, "Blast cover", 0x83ddffff);
                     }
                 }
             }
@@ -475,21 +475,21 @@ mod tests {
         world.add_object(producer);
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let i = frame.objects.iter().position(|o| o.id == id).unwrap();
-        frame.objects[i].can_produce = true;
+        frame.objects[i].production.can_produce = true;
         frame.objects[i].fow_visibility = crate::fow_rendering::ObjectVisibility::FOGGED;
         assert!(!factory(&frame, &frame.objects[i]));
         frame.objects[i].fow_visibility = crate::fow_rendering::ObjectVisibility::VISIBLE;
-        frame.objects[i].under_construction = false;
+        frame.objects[i].construction.under_construction = false;
         assert!(factory(&frame, &frame.objects[i]));
         assert_eq!(inspection(&frame.objects[i]), Some(Inspection::Idle));
         frame.objects[i].owner_player_id = Some(1);
         assert!(!factory(&frame, &frame.objects[i]));
         frame.objects[i].owner_player_id = Some(0);
-        frame.objects[i].under_construction = true;
+        frame.objects[i].construction.under_construction = true;
         assert!(!factory(&frame, &frame.objects[i]));
         let o = &mut frame.objects[i];
-        o.under_construction = false;
-        o.production_queue.push(PresentationProductionItem {
+        o.construction.under_construction = false;
+        o.production.queue.push(PresentationProductionItem {
             runtime_entry_identity: 7,
             template_name: "TestUnit".into(),
             progress: 0.,
@@ -499,9 +499,9 @@ mod tests {
             progress_ratio: 0.,
         });
         assert_eq!(inspection(o), Some(Inspection::Producing));
-        o.production_queue[0].progress_ratio = 0.65;
+        o.production.queue[0].progress_ratio = 0.65;
         assert_eq!(progress(o), Some(0.65));
-        o.production_queue[0].progress_ratio = f32::NAN;
+        o.production.queue[0].progress_ratio = f32::NAN;
         assert_eq!(progress(o), None);
         o.masked = true;
         assert!(!factory(&frame, &frame.objects[i]));
@@ -509,14 +509,14 @@ mod tests {
         o.masked = false;
         assert!(repeat_compatible(o, "TestUnit"));
         assert!(!repeat_compatible(o, "OtherUnit"));
-        o.production_queue[0].is_upgrade = true;
+        o.production.queue[0].is_upgrade = true;
         assert!(!repeat_compatible(o, "TestUnit"));
-        o.production_paused = true;
+        o.production.paused = true;
         assert!(matches!(
             inspection(o),
             Some(Inspection::Blocked("Paused", _))
         ));
-        o.disabled_underpowered = true;
+        o.disables.underpowered = true;
         assert!(matches!(
             inspection(o),
             Some(Inspection::Blocked("Low power", _))

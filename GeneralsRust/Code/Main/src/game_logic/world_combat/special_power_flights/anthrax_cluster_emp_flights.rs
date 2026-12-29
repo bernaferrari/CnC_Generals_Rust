@@ -42,13 +42,13 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             let CargoPayload::Anthrax(tier) = delivery.payload else {
                 continue;
             };
-            delivery.flight.fill_missing_bounds(self.world_min, self.world_max);
+            delivery.flight.fill_missing_bounds(self.bounds.world_min, self.bounds.world_max);
             let target = delivery.flight.target;
             let step = delivery.advance(pos);
             let new_pos = step.position;
@@ -240,7 +240,7 @@ impl GameLogic {
             o.area_effect.sneak_tunnel_start = true;
             o.set_orientation_with_partition_owner(placement_angle, &mut self.partition_manager);
         }
-        self.host_sneak_attacks.record_tunnel_start(mission_id, sid);
+        self.deployments.host_sneak_attacks.record_tunnel_start(mission_id, sid);
         Some(sid)
     }
 
@@ -294,7 +294,7 @@ impl GameLogic {
         edge.y = 150.0;
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
-        if self.receiving_module_content.is_some() {
+        if self.object_content.receiving_module_content.is_some() {
             // Materialize the receiving definitions before the factory's map skip
             // check; a bare fallback would discard authored gameplay modules.
             if !self.ensure_host_spawn_template(CLUSTER_MINES_OCL_TRANSPORT)
@@ -331,8 +331,8 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
-                edge, target, self.world_min, self.world_max, CargoPayload::ClusterMines,
+            o.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+                edge, target, self.bounds.world_min, self.bounds.world_max, CargoPayload::ClusterMines,
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
@@ -380,13 +380,13 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             if delivery.payload != CargoPayload::ClusterMines {
                 continue;
             }
-            delivery.flight.fill_missing_bounds(self.world_min, self.world_max);
+            delivery.flight.fill_missing_bounds(self.bounds.world_min, self.bounds.world_max);
             let target = delivery.flight.target;
             let step = delivery.advance(pos);
             let _ = delivery;
@@ -550,10 +550,10 @@ impl GameLogic {
                 fallback_expiry = Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
                 o.area_effect.emp_pulse_spheroid_expires_frame = fallback_expiry;
             }
-            o.visual_draw_state_revision = o.visual_draw_state_revision.wrapping_add(1);
+            o.visuals.visual_draw_state_revision = o.visuals.visual_draw_state_revision.wrapping_add(1);
         }
         self.note_emp_spheroid_expiry(fallback_expiry);
-        self.emp_pulses.record_spheroid_spawn();
+        self.tactical_powers.emp_pulses.record_spheroid_spawn();
         self.deliveries.emp_pulse.record_spheroid();
         Some(sid)
     }
@@ -652,7 +652,7 @@ impl GameLogic {
             }
             #[cfg(not(feature = "game_client"))]
             let _ = initial_delay;
-            self.hero_abilities
+            self.unit_abilities.hero_abilities
                 .record_disable_fx_until(pid, frame.saturating_add(lifetime));
             #[cfg(test)] {
             self.observations.combat.supw_patriot_emp_sparks_spawned =
@@ -663,7 +663,7 @@ impl GameLogic {
 
     pub(crate) fn note_emp_spheroid_expiry(&mut self, deadline: Option<u32>) {
         if let Some(deadline) = deadline {
-            self.emp_pulses.note_fallback_expiry(deadline);
+            self.tactical_powers.emp_pulses.note_fallback_expiry(deadline);
         }
     }
 
@@ -681,7 +681,7 @@ impl GameLogic {
         let frame = self.frame;
         self.apply_due_emp_pulse_disables_with_effects(presentation_effects);
 
-        if !self.emp_pulses.take_due_fallback_expiry(frame) {
+        if !self.tactical_powers.emp_pulses.take_due_fallback_expiry(frame) {
             return Ok(());
         }
         // Keep the roster order on expiry frames. Deleted or replaced
@@ -712,7 +712,7 @@ impl GameLogic {
                 o.status.effectively_dead = true;
                 o.area_effect.emp_pulse_spheroid = false;
             }
-            self.emp_pulses.remove_spheroid(id);
+            self.tactical_powers.emp_pulses.remove_spheroid(id);
             if let Err(error) = self.mark_object_for_destruction_with_effects(id, None, presentation_effects) {
                 self.note_emp_spheroid_expiry(Some(frame));
                 return Err(error);
@@ -788,8 +788,8 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
-                edge, target, self.world_min, self.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
+            o.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+                edge, target, self.bounds.world_min, self.bounds.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
@@ -823,14 +823,14 @@ impl GameLogic {
         );
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, u32, u32)> = Vec::new();
         let mut leave = Vec::new();
-        let world_min = self.world_min;
-        let world_max = self.world_max;
+        let world_min = self.bounds.world_min;
+        let world_max = self.bounds.world_max;
         for id in tids {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             let CargoPayload::EmpPulse { player_id, caster_id } = delivery.payload else {
@@ -984,7 +984,7 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&mid) {
             o.area_effect.frenzy_invisible_marker = true;
         }
-        self.frenzies.record_marker_spawn(mid);
+        self.tactical_powers.frenzies.record_marker_spawn(mid);
         Some(mid)
     }
 
@@ -1000,7 +1000,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // Retail DeletionUpdate Min/MaxLifetime = 1ms → 1 frame residual.
-        let due = self.frenzies.take_due_marker_deletes();
+        let due = self.tactical_powers.frenzies.take_due_marker_deletes();
         for id in due {
             if self
                 .objects

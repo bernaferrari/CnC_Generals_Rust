@@ -43,13 +43,13 @@ fn command_button_hunt_hijack_issues_nearest_enemy_vehicle() {
     logic.frame = 0;
     logic.tick_command_button_hunt_updates();
 
-    assert_eq!(logic.command_button_hunt_reg.hunts_started, 1);
-    assert_eq!(logic.command_button_hunt_reg.targets_issued, 1);
+    assert_eq!(logic.behavior_modules.command_button_hunt_reg.hunts_started, 1);
+    assert_eq!(logic.behavior_modules.command_button_hunt_reg.targets_issued, 1);
     assert!(
-        logic.pending_special_abilities.get(&hijacker).is_some(),
+        logic.tactical_powers.pending_special_abilities.get(&hijacker).is_some(),
         "should queue Hijack on nearest tank"
     );
-    match logic.pending_special_abilities.get(&hijacker) {
+    match logic.tactical_powers.pending_special_abilities.get(&hijacker) {
         Some(PendingSpecialAbility::Hijack { target_id }) => {
             assert_eq!(*target_id, near);
         }
@@ -91,11 +91,11 @@ fn command_button_hunt_named_arms_capture_and_flashbang() {
     {
         let r = logic.host_object(ranger).unwrap();
         assert_eq!(
-            r.command_button_hunt.as_ref().map(|h| h.mode),
+            r.orders.command_button_hunt.as_ref().map(|h| h.mode),
             Some(HostCommandButtonHuntMode::FireWeapon)
         );
         assert_eq!(
-            r.command_button_hunt.as_ref().map(|h| h.weapon_slot),
+            r.orders.command_button_hunt.as_ref().map(|h| h.weapon_slot),
             Some(1)
         );
     }
@@ -103,8 +103,8 @@ fn command_button_hunt_named_arms_capture_and_flashbang() {
     logic.tick_command_button_hunt_updates();
     let r = logic.host_object(ranger).unwrap();
     assert_eq!(r.ai_state(), AIState::Patrolling);
-    assert_eq!(r.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(r.weapon_lock_slot, 1);
+    assert_eq!(r.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(r.firing.weapon_lock_slot, 1);
 
     let lotus = logic
         .create_object("TestInfantry", Team::USA, Vec3::new(5.0, 0.0, 0.0))
@@ -163,8 +163,8 @@ fn fire_weapon_command_button_hunt_rearms_lock_every_frame() {
     {
         let r = logic.host_object(ranger).unwrap();
         assert_eq!(r.ai_state(), AIState::Patrolling);
-        assert_eq!(r.weapon_lock_type, WeaponLockType::LockedTemporarily);
-        assert_eq!(r.weapon_lock_slot, 1);
+        assert_eq!(r.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+        assert_eq!(r.firing.weapon_lock_slot, 1);
     }
     // C++ Object::fireCurrentWeapon releases temp lock when the clip auto-reloads.
     logic
@@ -172,7 +172,7 @@ fn fire_weapon_command_button_hunt_rearms_lock_every_frame() {
         .unwrap()
         .release_weapon_lock(WeaponLockType::LockedTemporarily);
     assert_eq!(
-        logic.host_object(ranger).unwrap().weapon_lock_type,
+        logic.host_object(ranger).unwrap().firing.weapon_lock_type,
         WeaponLockType::NotLocked
     );
     // Old live scheduled +30 for FireWeapon, so frame 1 would not re-arm.
@@ -180,15 +180,15 @@ fn fire_weapon_command_button_hunt_rearms_lock_every_frame() {
     logic.tick_command_button_hunt_updates();
     let r = logic.host_object(ranger).unwrap();
     assert_eq!(
-        r.command_button_hunt.as_ref().map(|h| h.mode),
+        r.orders.command_button_hunt.as_ref().map(|h| h.mode),
         Some(HostCommandButtonHuntMode::FireWeapon)
     );
     assert_eq!(
-        r.weapon_lock_type,
+        r.firing.weapon_lock_type,
         WeaponLockType::LockedTemporarily,
         "FireWeapon hunt must re-arm LOCKED_TEMPORARILY the next frame"
     );
-    assert_eq!(r.weapon_lock_slot, 1);
+    assert_eq!(r.firing.weapon_lock_slot, 1);
 }
 
 #[test]
@@ -229,17 +229,17 @@ fn command_button_hunt_quits_after_player_move() {
     );
     assert!(logic.unit_command_move_to(hijacker, Vec3::new(10.0, 0.0, 0.0)));
     assert_eq!(
-        logic.host_object(hijacker).unwrap().last_command_source,
+        logic.host_object(hijacker).unwrap().orders.last_command_source,
         HUNT_CMD_FROM_PLAYER
     );
     logic.frame = 0;
     logic.tick_command_button_hunt_updates();
     let h = logic.host_object(hijacker).unwrap();
     assert!(
-        h.command_button_hunt.is_none(),
+        h.orders.command_button_hunt.is_none(),
         "player move must permanently end CommandButtonHunt"
     );
-    assert!(logic.pending_special_abilities.get(&hijacker).is_none());
+    assert!(logic.tactical_powers.pending_special_abilities.get(&hijacker).is_none());
 }
 
 #[test]
@@ -334,7 +334,7 @@ fn command_button_hunt_enter_skips_stealth_ally_and_drone() {
     );
     logic.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.pending_special_abilities.get(&usa_hunter) {
+    match logic.tactical_powers.pending_special_abilities.get(&usa_hunter) {
         Some(PendingSpecialAbility::Hijack { target_id }) => {
             assert_eq!(*target_id, legal, "must skip stealth, 2v2 ally, and drone");
         }
@@ -439,7 +439,7 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
     );
     logic.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.pending_special_abilities.get(&hunter) {
+    match logic.tactical_powers.pending_special_abilities.get(&hunter) {
         Some(PendingSpecialAbility::PlantTimedDemoCharge { target_id }) => {
             assert_eq!(*target_id, clean, "TNT hunt must skip already-mined target");
         }
@@ -461,7 +461,7 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
         let h = logic.host_object_mut(prio_hunter).unwrap();
         h.template_name = "ChinaInfantryTankHunter".into();
         h.owner_player_id = Some(0);
-        h.attack_priority_set = Some("HuntPrio".into());
+        h.orders.attack_priority_set = Some("HuntPrio".into());
         h.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -483,7 +483,7 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
     );
     logic.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.pending_special_abilities.get(&prio_hunter) {
+    match logic.tactical_powers.pending_special_abilities.get(&prio_hunter) {
         Some(PendingSpecialAbility::PlantTimedDemoCharge { target_id }) => {
             assert_eq!(*target_id, far_dozer, "priority must beat raw nearest");
         }
@@ -598,7 +598,7 @@ fn command_button_hunt_tnt_and_booby_reject_neutral() {
     );
     logic.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.pending_special_abilities.get(&hunter) {
+    match logic.tactical_powers.pending_special_abilities.get(&hunter) {
         Some(PendingSpecialAbility::PlantTimedDemoCharge { target_id }) => {
             assert_eq!(
                 *target_id, enemy,
@@ -608,7 +608,7 @@ fn command_button_hunt_tnt_and_booby_reject_neutral() {
         other => panic!("expected TNT on enemy, got {other:?}"),
     }
 
-    logic.pending_special_abilities.remove(&hunter);
+    logic.tactical_powers.pending_special_abilities.remove(&hunter);
     let ai_entry_frame = logic.frame;
     if let Some(h) = logic.host_object_mut(hunter) {
         h.clear_command_button_hunt();
@@ -626,7 +626,7 @@ fn command_button_hunt_tnt_and_booby_reject_neutral() {
     );
     logic.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.pending_special_abilities.get(&hunter) {
+    match logic.tactical_powers.pending_special_abilities.get(&hunter) {
         Some(PendingSpecialAbility::PlantBoobyTrap { target_id }) => {
             assert_eq!(*target_id, enemy, "booby hunt must ignore Neutral");
         }

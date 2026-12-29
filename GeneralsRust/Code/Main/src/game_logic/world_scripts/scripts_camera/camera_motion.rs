@@ -41,7 +41,7 @@ impl GameLogic {
                 .basis()
                 .ground_level(),
             chain.final_ground,
-            self.visual_speed_multiplier as i32,
+            self.script_view.visual_speed_multiplier as i32,
             camera_milliseconds(request.seconds),
             camera_milliseconds(request.camera_stutter_seconds),
             CAMERA_FRAME_MS,
@@ -55,13 +55,13 @@ impl GameLogic {
             self.mark_script_camera_movement_maybe_finished();
             return;
         }
-        self.pending_camera_rotate = None;
-        self.pending_camera_look_toward = None;
+        self.script_view.pending_camera_rotate = None;
+        self.script_view.pending_camera_look_toward = None;
         let disable_camera_movement = self.camera_movement_disabled();
         self.session_view.install_motion(
             motion,
             false,
-            &mut self.visual_speed_multiplier,
+            &mut self.script_view.visual_speed_multiplier,
             disable_camera_movement,
         );
         self.mark_script_camera_movement_maybe_finished();
@@ -104,7 +104,7 @@ impl GameLogic {
                 .basis()
                 .ground_level(),
             final_ground,
-            self.visual_speed_multiplier as i32,
+            self.script_view.visual_speed_multiplier as i32,
             camera_milliseconds(request.seconds),
             orient,
             request.ease_in_seconds * 1000.0,
@@ -115,13 +115,13 @@ impl GameLogic {
             self.mark_script_camera_movement_maybe_finished();
             return;
         }
-        self.pending_camera_rotate = None;
-        self.pending_camera_look_toward = None;
+        self.script_view.pending_camera_rotate = None;
+        self.script_view.pending_camera_look_toward = None;
         let disable_camera_movement = self.camera_movement_disabled();
         self.session_view.install_motion(
             motion,
             true,
-            &mut self.visual_speed_multiplier,
+            &mut self.script_view.visual_speed_multiplier,
             disable_camera_movement,
         );
         self.mark_script_camera_movement_maybe_finished();
@@ -156,7 +156,7 @@ impl GameLogic {
         camera.camera_pitch_target = None;
     }
     pub(super) fn mark_script_camera_movement_maybe_finished(&mut self) {
-        self.mission_scripts
+        self.scripting.mission_scripts
             .set_camera_movement_finished(self.session_view.movement_finished());
     }
     pub(in crate::game_logic::game_logic) fn script_camera_remaining_seconds(&self) -> f32 {
@@ -212,7 +212,7 @@ impl GameLogic {
         camera
             .rotation_registers
             .freeze_angle(camera.camera_yaw_radians);
-        self.pending_camera_look_toward = None;
+        self.script_view.pending_camera_look_toward = None;
     }
     pub(in crate::game_logic::game_logic) fn apply_script_camera_mod_look_toward(
         &mut self,
@@ -223,7 +223,7 @@ impl GameLogic {
         self.session_view.modify_path_look(
             Point::from_world(position),
             final_look,
-            &mut self.visual_speed_multiplier,
+            &mut self.script_view.visual_speed_multiplier,
             disable_camera_movement,
         );
         self.mark_script_camera_movement_maybe_finished();
@@ -239,7 +239,7 @@ impl GameLogic {
         self.session_view
             .scripted
             .motion
-            .final_time_multiplier(request.multiplier, &mut self.visual_speed_multiplier);
+            .final_time_multiplier(request.multiplier, &mut self.script_view.visual_speed_multiplier);
     }
     pub(in crate::game_logic::game_logic) fn apply_script_camera_mod_rolling_average(
         &mut self,
@@ -253,13 +253,13 @@ impl GameLogic {
     pub(crate) fn apply_visual_speed_multiplier(&mut self, request: &VisualSpeedMultiplierRequest) {
         // C++ SET_VISUAL_SPEED_MULTIPLIER forwards the authored Int directly
         // to W3DView::setTimeMultiplier; zero and negative values are valid.
-        self.visual_speed_multiplier = request.multiplier as f32;
+        self.script_view.visual_speed_multiplier = request.multiplier as f32;
     }
     pub(in crate::game_logic::game_logic) fn apply_set_fps_limit(
         &mut self,
         request: &SetFpsLimitRequest,
     ) {
-        self.pending_script_fps_limit = Some(request.fps);
+        self.script_view.pending_script_fps_limit = Some(request.fps);
     }
     /// Explicit native/headless view admission. The logic evaluator never
     /// advances this clock, and an offer always advances scalar axes once.
@@ -271,7 +271,7 @@ impl GameLogic {
         let changed = self.session_view.advance_camera_movements(
             admission,
             frame_ms,
-            &mut self.visual_speed_multiplier,
+            &mut self.script_view.visual_speed_multiplier,
         );
         self.advance_camera_object_tracking(admission);
         self.mark_script_camera_movement_maybe_finished();
@@ -308,7 +308,7 @@ impl GameLogic {
     ) {
         let milliseconds = camera_milliseconds(seconds).max(1);
         let hold_frames = (camera_milliseconds(hold_seconds).max(0) / CAMERA_FRAME_MS) as u32;
-        let multiplier = self.visual_speed_multiplier as i32;
+        let multiplier = self.script_view.visual_speed_multiplier as i32;
         self.session_view.camera.rotation.time =
             crate::presentation_frame::camera::rotation::RotationTime::constant(multiplier);
         self.session_view
@@ -372,7 +372,7 @@ impl GameLogic {
                     delta *= factor;
                     camera.camera_yaw_radians += delta;
                     normalize_tracking_angle(&mut camera.camera_yaw_radians);
-                    self.visual_speed_multiplier = camera.rotation.time.sample(factor);
+                    self.script_view.visual_speed_multiplier = camera.rotation.time.sample(factor);
                 } else {
                     camera.camera_yaw_radians = angle;
                 }
@@ -416,7 +416,7 @@ impl GameLogic {
             10.,
         );
         self.session_view
-            .install_motion(motion, false, &mut self.visual_speed_multiplier, false);
+            .install_motion(motion, false, &mut self.script_view.visual_speed_multiplier, false);
     }
     #[cfg(test)]
     pub fn script_camera_path_rolling_average_frames(&self) -> Option<i32> {

@@ -323,7 +323,7 @@ fn resume_construction_crosses_the_scaffold_obstacle() {
     drive_dozer_frame(&mut logic, &[did, sid]);
     let _ = logic.process_pathfind_queue();
     let d = logic.host_object(did).expect("d");
-    assert_eq!(d.ignored_obstacle_id, Some(sid));
+    assert_eq!(d.blocking.ignored_obstacle_id, Some(sid));
     let xs: Vec<i32> = d
         .movement
         .path

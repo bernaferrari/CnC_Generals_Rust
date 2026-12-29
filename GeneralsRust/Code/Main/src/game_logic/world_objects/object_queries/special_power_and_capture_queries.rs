@@ -260,7 +260,7 @@ impl GameLogic {
         let detonate_without_charges = is_remote_charge && !has_charge();
 
         // 1. Capture channel (SpecialAbilityRangerCaptureBuilding / RedGuard / BlackLotus / Rebel)
-        if let Some(capture) = object.capture_channel {
+        if let Some(capture) = object.interactions.capture_channel {
             let capture_kind =
                 CapturePowerKind::from_special_power_template(&module.special_power_template);
             if capture_kind != CapturePowerKind::None {
@@ -273,7 +273,7 @@ impl GameLogic {
         }
 
         // 2. Hacker Disable Building channel
-        if let Some(hdb) = object.hacker_disable_channel {
+        if let Some(hdb) = object.interactions.hacker_disable_channel {
             let matches_hdb = matches!(
                 module.command_power,
                 Some(CmdPower::HackerDisableBuilding | CmdPower::MicrowaveDisableBuilding)
@@ -291,7 +291,7 @@ impl GameLogic {
 
         // 3. Leftover SpecialAbilityUpdate channel (Black Lotus steal/disable,
         //    Burton timed/remote charges, Missile Defender laser-guided)
-        if let Some(channel) = self.hero_abilities.ability_channel(object_id) {
+        if let Some(channel) = self.unit_abilities.hero_abilities.ability_channel(object_id) {
             let matches_channel = match channel.kind {
                 SpecialAbilityKind::StealCash => {
                     module.command_power == Some(CmdPower::BlackLotusStealCash)
@@ -331,7 +331,7 @@ impl GameLogic {
 
         // 4. Pending special abilities currently within start range (using_ability)
         if object.status.using_ability
-            && let Some(pending) = self.pending_special_abilities.get(&object_id)
+            && let Some(pending) = self.tactical_powers.pending_special_abilities.get(&object_id)
         {
             let matches_pending = match pending {
                 PendingSpecialAbility::Hijack { .. } => template_lower.contains("hijack"),
@@ -430,7 +430,7 @@ impl GameLogic {
                 )
                 .unwrap_or_else(|| {
                     self.host_object(object_id)
-                        .map(|o| o.special_power_cooldown)
+                        .map(|o| o.powers.special_power_cooldown)
                         .unwrap_or(10.0)
                 })
             });
@@ -554,7 +554,7 @@ impl GameLogic {
     /// CPP ScriptEngine.cpp5975-5991: resolve the literal name in this
     /// session's live objects. THIS_OBJECT belongs to the supplied script context.
     pub fn host_object_id_by_script_name(&self, unit_name: &str) -> Option<ObjectId> {
-        let target = self.named_script_cache.lookup(unit_name)?;
+        let target = self.scripting.named_script_cache.lookup(unit_name)?;
         self.resolve_named_script_target(target).map(|object| object.id)
     }
 
@@ -1163,7 +1163,7 @@ impl GameLogic {
             if self.local_player_id == Some(player_id) {
                 self.select_local_player(None);
             }
-            self.player_template_bindings.remove(&player_id);
+            self.player_setup.player_template_bindings.remove(&player_id);
             return Ok(false);
         }
         Ok(true)
@@ -1203,9 +1203,9 @@ impl GameLogic {
         // color, starting money fallback, and rank-one sciences.  The generic
         // player seeded by start_new_game is only a bootstrap shell.
         player.team = team;
-        player.resources.supplies = self.skirmish_rules.starting_cash;
+        player.resources.supplies = self.match_rules.skirmish_rules.starting_cash;
         player.apply_player_template_start_state(&template);
-        self.player_template_bindings
+        self.player_setup.player_template_bindings
             .insert(player_id, player_template);
         true
     }

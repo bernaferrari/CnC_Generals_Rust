@@ -985,7 +985,7 @@ pub(crate) fn locomote(object: &mut crate::game_logic::Object, fields: &[&str]) 
 /// engine's TheLocomotorStore holds Locomotor.ini before Object content).
 pub(crate) fn author_locomotors(world: &mut GameLogic, source: &str) -> usize {
     world
-        .locomotor_definitions
+        .combat_rules.locomotor_definitions
         .store_mut()
         .apply_source(source)
         .expect("fixture Locomotor parses")

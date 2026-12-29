@@ -514,7 +514,7 @@ impl GameLogic {
             return;
         };
         let rd = source
-            .radius_decal_update
+            .appearance.radius_decal_update
             .get_or_insert_with(Default::default);
         rd.create_radius_decal_with_player_view_and_effects(
             HostRadiusDecalTemplate {
@@ -671,7 +671,7 @@ impl GameLogic {
         );
         if let Some(oid) = object_id {
             if let Some(o) = self.objects.get_mut(&oid) {
-                o.vision_range = range;
+                o.vision.vision_range = range;
                 o.note_producer(source_object);
                 o.owner_player_id = Some(player_id);
                 o.set_shroud_clearing_range_with_partition_owner(
@@ -741,7 +741,7 @@ fn special_power_is_act_superpower(
     source: ObjectId,
     power: &crate::command_system::SpecialPowerType,
 ) -> bool {
-    if let Some(content) = world.receiving_module_content.as_ref() {
+    if let Some(content) = world.object_content.receiving_module_content.as_ref() {
         return world
             .host_object(source)
             .and_then(|object| object.thing().template.special_power_module_for_command(power))

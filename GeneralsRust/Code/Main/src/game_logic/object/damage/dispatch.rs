@@ -61,7 +61,7 @@ impl Object {
         // BEFORE ActiveBody::attemptDamage switches on type (including Healing
         // delivered via attemptDamage, KillGarrisoned, KillPilot, Subdual, Status).
         let mut damage = damage;
-        if self.highlander_body
+        if self.damage.highlander_body
             && !direct_healing
             && !self.battle_bus_should_intercept_lethal(damage_type, damage)
         {
@@ -142,7 +142,7 @@ impl Object {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
-                    selected_source: self.last_damage_source,
+                    selected_source: self.damage.last_damage_source,
                 });
                 if context.is_kill() {
                     self.health.current
@@ -184,9 +184,9 @@ impl Object {
                 return DamageApplication::complete(false);
             }
             let slow_dying = self.slow_death.as_ref().is_some_and(|s| s.is_active())
-                || self.jet_slow_death.as_ref().is_some_and(|j| j.is_active())
+                || self.demise.jet_slow_death.as_ref().is_some_and(|j| j.is_active())
                 || self
-                    .helicopter_slow_death
+                    .demise.helicopter_slow_death
                     .as_ref()
                     .is_some_and(|h| h.is_active());
             if !is_bridge && (self.status.keep_as_rubble || slow_dying) {
@@ -220,7 +220,7 @@ impl Object {
                 }
                 self.last_healing_timestamp = Some(frame);
                 self.last_damage_timestamp = Some(frame);
-                self.last_damage_source = source;
+                self.damage.last_damage_source = source;
                 self.last_damage_cleared = false;
                 self.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Healing);
                 if self.health.current != before_hp {
@@ -236,7 +236,7 @@ impl Object {
                         // installed bridge. The completed module receipts
                         // belong to the old episode, like the onDie latch.
                         self.native_die_runtime = Default::default();
-                        self.kill_score_phase = Default::default();
+                        self.demise.kill_score_phase = Default::default();
                         self.kill_experience_awarded = false;
                     }
                 }
@@ -368,7 +368,7 @@ impl Object {
                         self.stamp_last_damage_cpp(source, damage_type, frame, context);
                         player_effects(BodyPlayerEffect::AttackedBy {
                             victim_player: self.owner_player_id,
-                            selected_source: self.last_damage_source,
+                            selected_source: self.damage.last_damage_source,
                         });
                     }
                     body_fx(
@@ -437,7 +437,7 @@ impl Object {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
-                    selected_source: self.last_damage_source,
+                    selected_source: self.damage.last_damage_source,
                 });
             }
             body_fx(
@@ -474,7 +474,7 @@ impl Object {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
-                    selected_source: self.last_damage_source,
+                    selected_source: self.damage.last_damage_source,
                 });
                 if context.is_kill() {
                     self.health.current
@@ -520,7 +520,7 @@ impl Object {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
-                    selected_source: self.last_damage_source,
+                    selected_source: self.damage.last_damage_source,
                 });
                 if context.is_kill() {
                     self.health.current
@@ -612,7 +612,7 @@ impl Object {
             battle_bus_start_second = true;
         }
         let mut _highlander_clamped = false;
-        if self.highlander_body && !battle_bus_start_second {
+        if self.damage.highlander_body && !battle_bus_start_second {
             // C++ HighlanderBody.cpp compares exactly against
             // DAMAGE_UNRESISTABLE.  DAMAGE_PENALTY is still ordinary damage
             // here, so it must leave the one-HP Highlander floor intact.
@@ -750,7 +750,7 @@ impl Object {
         if actual_damage > 0.0 || context.is_kill() {
             player_effects(BodyPlayerEffect::AttackedBy {
                 victim_player: self.owner_player_id,
-                selected_source: self.last_damage_source,
+                selected_source: self.damage.last_damage_source,
             });
         }
         // CPP ActiveBody585: damage modules observe the Player notification.
@@ -763,10 +763,10 @@ impl Object {
         // the indestructible early-return. Armor-zero or indestructible hits
         // must not restart heal delays.
         if self.health.current < prev_health {
-            if let Some(br) = self.base_regenerate.as_mut() {
+            if let Some(br) = self.healing.base_regenerate.as_mut() {
                 br.mark_damaged();
             }
-            if let Some(ah) = self.default_auto_heal.as_mut() {
+            if let Some(ah) = self.healing.default_auto_heal.as_mut() {
                 ah.mark_damaged();
             }
         }
@@ -792,7 +792,7 @@ impl Object {
             // Object's status bits after the expiration reset + timestamp.
             let can_accumulate =
                 !self.has_object_status_bit("AFLAME") && !self.has_object_status_bit("BURNED");
-            if let Some(fs) = self.fire_spread.as_mut() {
+            if let Some(fs) = self.damage.fire_spread.as_mut() {
                 if fs.apply_flame_damage_before_ignite(actual_damage, frame, can_accumulate) {
                     self.apply_flammable_ignite_visuals_with_body_fx(
                         context.source(),

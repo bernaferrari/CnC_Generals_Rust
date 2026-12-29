@@ -69,8 +69,8 @@ fn visual_modules_apply_and_reset_in_authored_order() {
         world.apply_upgrade_to_object(id, GRANT);
         let object = world.host_object_mut(id).unwrap();
         assert_eq!(object.model_condition_bits & model_flag(), model_flag());
-        assert!(object.sub_object_visibility.is_shown("CustomWing"));
-        assert!(object.sub_object_visibility.is_hidden("CustomCover"));
+        assert!(object.appearance.sub_object_visibility.is_shown("CustomWing"));
+        assert!(object.appearance.sub_object_visibility.is_hidden("CustomCover"));
         assert!(!object.has_object_upgrade_complete(GRANT));
         // Reset never clears the published effect, but an independent model
         // transition may do so. The next grant only runs a cleared latch.
@@ -97,14 +97,14 @@ fn issued_subobject_overrides_survive_encoded_restore_without_the_trigger() {
     source.apply_upgrade_to_object(id, GRANT);
     assert!(source.remove_object_upgrade_with_receiving_rules(id, GRANT));
     let original = source.host_object(id).unwrap();
-    assert!(original.sub_object_visibility.is_shown("CustomWing"));
-    assert!(original.sub_object_visibility.is_hidden("CustomCover"));
+    assert!(original.appearance.sub_object_visibility.is_shown("CustomWing"));
+    assert!(original.appearance.sub_object_visibility.is_hidden("CustomCover"));
     assert_eq!(original.model_condition_bits & model_flag(), model_flag());
     assert!(
         !peer
             .host_object(id)
             .unwrap()
-            .sub_object_visibility
+            .appearance.sub_object_visibility
             .is_shown("CustomWing")
     );
 
@@ -123,12 +123,12 @@ fn issued_subobject_overrides_survive_encoded_restore_without_the_trigger() {
         assert!(!object.has_object_upgrade_complete(GRANT));
         assert_eq!(
             object
-                .sub_object_visibility
+                .appearance.sub_object_visibility
                 .directives()
                 .collect::<Vec<_>>(),
             [("CustomWing", false), ("CustomCover", true)]
         );
-        assert_eq!(object.sub_object_visibility, original.sub_object_visibility);
+        assert_eq!(object.appearance.sub_object_visibility, original.appearance.sub_object_visibility);
         assert_eq!(object.model_condition_bits & model_flag(), model_flag());
     }
 }
@@ -141,8 +141,8 @@ fn visual_upgrades_run_at_birth_for_completed_player_research() {
     let id = spawn(&mut source);
     let object = source.host_object(id).unwrap();
     assert_eq!(object.model_condition_bits & model_flag(), model_flag());
-    assert!(object.sub_object_visibility.is_shown("CustomWing"));
-    assert!(object.sub_object_visibility.is_hidden("CustomCover"));
+    assert!(object.appearance.sub_object_visibility.is_shown("CustomWing"));
+    assert!(object.appearance.sub_object_visibility.is_hidden("CustomCover"));
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn reveal_reapplies_authored_parts_unless_live_research_conflicts() {
             world
                 .host_object(id)
                 .unwrap()
-                .sub_object_visibility
+                .appearance.sub_object_visibility
                 .is_shown("CustomWing")
         );
     }
@@ -169,30 +169,30 @@ fn reveal_reapplies_authored_parts_unless_live_research_conflicts() {
         object.set_status_disguise_transitioning_to(false);
         object.set_status_disguise_halfpoint_reached(false);
         // The replacement drawable starts empty at the reveal midpoint.
-        object.sub_object_visibility.set_shown("DisguiseOnly", true);
+        object.appearance.sub_object_visibility.set_shown("DisguiseOnly", true);
         world.update();
         let object = world.host_object(id).unwrap();
         assert!(!object.status.disguised);
-        assert!(!object.sub_object_visibility.is_shown("DisguiseOnly"));
+        assert!(!object.appearance.sub_object_visibility.is_shown("DisguiseOnly"));
     }
     assert!(
         source
             .host_object(id)
             .unwrap()
-            .sub_object_visibility
+            .appearance.sub_object_visibility
             .is_shown("CustomWing")
     );
     assert!(
         source
             .host_object(id)
             .unwrap()
-            .sub_object_visibility
+            .appearance.sub_object_visibility
             .is_hidden("CustomCover")
     );
     assert!(
         peer.host_object(id)
             .unwrap()
-            .sub_object_visibility
+            .appearance.sub_object_visibility
             .is_empty()
     );
 }

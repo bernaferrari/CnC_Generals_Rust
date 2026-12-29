@@ -604,7 +604,7 @@ fn execute_exit_staggers_humvee_occupants_and_goes_aggressive() {
     logic.update_ai(&[a, b], 1.0 / 30.0).unwrap();
     let remaining = logic.host_object(transport).unwrap().contained_units();
     assert_eq!(remaining.len(), 1, "AI_EXIT door delay must release one occupant per update");
-    assert!(logic.host_object(transport).unwrap().frame_exit_not_busy > 0);
+    assert!(logic.host_object(transport).unwrap().passengers.frame_exit_not_busy > 0);
     let out = if remaining[0] == a { b } else { a };
     assert!(logic.host_object(out).unwrap().contained_by.is_none());
     assert_eq!(
@@ -922,11 +922,11 @@ fn execute_exit_airborne_allows_fall_without_hull_velocity_kick() {
         "C++ onRemoving setAllowToFall when hull is above terrain"
     );
     assert_eq!(
-        rider.motive_force_expires, 0,
+        rider.physics.motive_force_expires, 0,
         "hq-qhzox: default KeepContainerVelocityOnExit is false; airborne must not invent a hull kick"
     );
     assert_eq!(
-        rider.pending_velocity_change,
+        rider.physics.pending_velocity_change,
         Vec3::ZERO,
         "hq-qhzox: rider must not inherit Chinook/Helix cruise velocity"
     );
@@ -1011,7 +1011,7 @@ fn execute_exit_tunnel_walks_exit_start_not_idle_drop() {
         );
     }
     let key = logic.host_object(tunnel).unwrap().tunnel_system_key();
-    assert!(logic.tunnel_network.record_enter(key, pax, tunnel));
+    assert!(logic.infrastructure.tunnel_network.record_enter(key, pax, tunnel));
 
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -1151,12 +1151,12 @@ fn regular_chinook_create_installs_transport() {
         )
         .unwrap();
     let obj = logic.host_object(id).unwrap();
-    assert_eq!(obj.max_transport, 8);
+    assert_eq!(obj.passengers.max_transport, 8);
     assert!(obj.can_contain());
     assert!(obj.chinook_ai.is_some());
     assert!(!obj.is_combat_chinook_style_container());
     assert!(!obj.chinook_ai.as_ref().unwrap().can_issue_attack());
-    assert!(!obj.passengers_allowed_to_fire);
+    assert!(!obj.passengers.passengers_allowed_to_fire);
 }
 
 #[test]
@@ -1521,8 +1521,8 @@ fn open_contain_exit_ignores_collisions_for_one_second() {
     assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let rider = logic.host_object(pax).unwrap();
-    assert_eq!(rider.collision_interaction.ignore_collisions_with, None);
-    assert_eq!(rider.ignore_collisions_until_frame, 42);
+    assert_eq!(rider.collision.collision_interaction.ignore_collisions_with, None);
+    assert_eq!(rider.collision.ignore_collisions_until_frame, 42);
 }
 
 #[test]
@@ -1576,7 +1576,7 @@ fn railed_evacuate_uses_dock_unload_not_open_contain_walk() {
     assert!(rider.contained_by.is_none());
     assert!(rider.is_held_disabled());
     assert!((rider.get_position() - hull).length() < 0.01);
-    assert_eq!(rider.ignore_collisions_until_frame, 0);
+    assert_eq!(rider.collision.ignore_collisions_until_frame, 0);
     // RailedTransportDockUpdate::unloadAll/unloadNext (RailedTransportDockUpdate.cpp:193-202,
     // 428-494) track the rider in m_unloadingObjectID with m_unloadCount = UNLOAD_ALL;
     // the base DockUpdate active-docker slot is not involved.

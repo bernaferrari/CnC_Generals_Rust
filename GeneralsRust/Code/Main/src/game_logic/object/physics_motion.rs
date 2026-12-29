@@ -24,9 +24,9 @@ impl Object {
         if self.movement_yield.move_away_frames > 0
             && (self.movement_yield.move_away_from == Some(threat_id) || self.movement_yield.move_away_from_2 == Some(threat_id))
         {
-            if self.is_blocked {
-                self.ignore_collisions_until_frame = self.ignore_collisions_until_frame.max(60);
-                self.collision_interaction
+            if self.blocking.is_blocked {
+                self.collision.ignore_collisions_until_frame = self.collision.ignore_collisions_until_frame.max(60);
+                self.collision.collision_interaction
                     .set_ignore_collisions_with(Some(threat_id));
             }
             return;
@@ -67,9 +67,9 @@ impl Object {
         if self.movement_yield.move_away_frames > 0
             && (self.movement_yield.move_away_from == Some(threat_id) || self.movement_yield.move_away_from_2 == Some(threat_id))
         {
-            if self.is_blocked {
-                self.ignore_collisions_until_frame = self.ignore_collisions_until_frame.max(60);
-                self.collision_interaction
+            if self.blocking.is_blocked {
+                self.collision.ignore_collisions_until_frame = self.collision.ignore_collisions_until_frame.max(60);
+                self.collision.collision_interaction
                     .set_ignore_collisions_with(Some(threat_id));
             }
             return false;
@@ -83,16 +83,16 @@ impl Object {
         self.movement.path = path.clone();
         self.movement.path_cursor = self.movement.path.cursor_at_ordinal(1);
         self.movement.target_position = path.last().copied();
-        self.is_attack_path = false;
-        self.is_exact_path = false;
+        self.navigation.is_attack_path = false;
+        self.navigation.is_exact_path = false;
         self.refresh_follow_path_extra_distance();
         self.start_move_at_frame(frame);
         self.set_status_moving(true);
-        self.num_frames_blocked = 0;
-        self.is_blocked_and_stuck = false;
-        self.try_one_more_repath = true;
-        self.locomotor_goal_type = super::LocoGoalType::PositionOnPath;
-        if self.ultra_accurate {
+        self.blocking.num_frames_blocked = 0;
+        self.blocking.is_blocked_and_stuck = false;
+        self.blocking.try_one_more_repath = true;
+        self.locomotor.locomotor_goal_type = super::LocoGoalType::PositionOnPath;
+        if self.locomotor.ultra_accurate {
             self.set_adjust_destinations(false);
         }
         self.movement_yield
@@ -104,7 +104,7 @@ impl Object {
     /// Still under an order to be somewhere else than the spot he stepped to.
     fn has_errand(&self) -> bool {
         matches!(self.ai_state(), super::AIState::Moving | super::AIState::AttackMoving)
-            && self.requested_destination.is_some_and(|goal| {
+            && self.navigation.requested_destination.is_some_and(|goal| {
                 (goal - self.get_position()).with_y(0.).length_squared() > 400.
             })
     }
@@ -116,7 +116,7 @@ impl Object {
             return false;
         }
         self.movement_yield.finish_move_away();
-        self.can_path_through_units = false;
+        self.collision.can_path_through_units = false;
         self.movement.clear_path();
         self.movement.target_position = None;
         self.set_status_moving(true);
@@ -137,7 +137,7 @@ impl Object {
                 let still_on_yield = self.movement_yield.move_away_destination.is_some()
                     && (self.movement.target_position == self.movement_yield.move_away_destination
                         || self.movement.path.last().copied() == self.movement_yield.move_away_destination);
-                if self.ultra_accurate {
+                if self.locomotor.ultra_accurate {
                     if let Some(goal) = self.movement_yield.move_away_destination {
                         if crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(
                             self,
@@ -147,25 +147,25 @@ impl Object {
                             let dz = goal.z - us.z;
                             let cell = PATHFIND_CELL_SIZE_F_RESIDUAL;
                             if dx * dx + dz * dz < cell * cell {
-                                self.final_position = FinalPosition::new(goal, true);
+                                self.navigation.final_position = FinalPosition::new(goal, true);
                             }
                         }
                     }
                 }
                 self.movement_yield.finish_move_away();
-                self.can_path_through_units = false;
+                self.collision.can_path_through_units = false;
                 if still_on_yield && self.has_errand() {
                     self.movement.clear_path();
                     self.movement.target_position = None;
                 } else if still_on_yield {
                     self.movement.clear_path();
                     self.movement.target_position = None;
-                    self.waiting_for_path = false;
-                    self.is_attack_path = false;
-                    self.locomotor_goal_type = super::LocoGoalType::None;
+                    self.navigation.waiting_for_path = false;
+                    self.navigation.is_attack_path = false;
+                    self.locomotor.locomotor_goal_type = super::LocoGoalType::None;
                     self.set_status_moving(false);
                 }
-                if self.is_panicking {
+                if self.orders.is_panicking {
                     crate::game_logic::host_upgrade_module::apply_choose_locomotor_set_in(
                         self,
                         crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
@@ -214,8 +214,8 @@ impl Object {
     /// A stationary body may still owe a collision reset, a yield timer,
     /// a temporary order update or an infantry animation sample.
     pub(in crate::game_logic) fn needs_physics_bookkeeping(&self) -> bool {
-        self.is_blocked
-            || self.cur_max_blocked_speed != Self::UNBLOCKED_SPEED
+        self.blocking.is_blocked
+            || self.blocking.cur_max_blocked_speed != Self::UNBLOCKED_SPEED
             || self.movement_yield.request_other_move_away.is_some()
             || self.movement_yield.request_self_yield_from.is_some()
             || self.movement_yield.move_away_frames > 0
@@ -225,33 +225,33 @@ impl Object {
 
     /// Collision pass reset. Frame counters increment in doLocomotor (update_movement).
     pub fn clear_blocked_frame_state(&mut self) {
-        self.is_blocked = false;
-        self.cur_max_blocked_speed = Self::UNBLOCKED_SPEED;
+        self.blocking.is_blocked = false;
+        self.blocking.cur_max_blocked_speed = Self::UNBLOCKED_SPEED;
         self.movement_yield.request_other_move_away = None;
         self.movement_yield.request_self_yield_from = None;
     }
     pub fn set_ignore_collisions_with(&mut self, id: Option<ObjectId>) {
-        self.collision_interaction.set_ignore_collisions_with(id);
+        self.collision.collision_interaction.set_ignore_collisions_with(id);
     }
 
     /// C++ PhysicsBehavior::isIgnoringCollisionsWith.
     pub fn is_ignoring_collisions_with(&self, id: ObjectId) -> bool {
-        self.collision_interaction.is_ignoring_collisions_with(id)
+        self.collision.collision_interaction.is_ignoring_collisions_with(id)
     }
 
     /// C++ PhysicsBehavior::isCurrentlyOverlapped.
     pub fn is_currently_overlapped(&self, id: ObjectId) -> bool {
-        self.collision_interaction.is_currently_overlapped(id)
+        self.collision.collision_interaction.is_currently_overlapped(id)
     }
 
     /// C++ PhysicsBehavior::wasPreviouslyOverlapped.
     pub fn was_previously_overlapped(&self, id: ObjectId) -> bool {
-        self.collision_interaction.was_previously_overlapped(id)
+        self.collision.collision_interaction.was_previously_overlapped(id)
     }
 
     /// C++ PhysicsBehavior::addOverlap.
     pub fn add_physics_overlap(&mut self, id: ObjectId) {
-        self.collision_interaction.add_overlap(id);
+        self.collision.collision_interaction.add_overlap(id);
     }
 
     fn ensure_crush_levels(&mut self) {
@@ -271,8 +271,8 @@ impl Object {
     pub fn can_crush_only(&self, other: &Object, is_ally: bool) -> bool {
         use crate::game_logic::host_partition_collision_physics_residual::can_crush_only_residual;
         can_crush_only_residual(
-            self.crusher_level,
-            other.crushable_level,
+            self.collision.crusher_level,
+            other.collision.crushable_level,
             self.protected_from_crushing(other, is_ally),
             self.status.disabled_unmanned,
         )
@@ -281,15 +281,15 @@ impl Object {
     /// C++ Object::canCrushOrSquish default TEST_CRUSH_OR_SQUISH
     /// (Object.cpp:1109-1137): SquishCollide module OR crusherLevel > crushableLevel.
     pub fn can_crush_or_squish(&self, other: &Object, is_ally: bool) -> bool {
-        if self.crusher_level == 0 || self.status.disabled_unmanned
+        if self.collision.crusher_level == 0 || self.status.disabled_unmanned
             || self.protected_from_crushing(other, is_ally)
         {
             return false;
         }
-        if other.has_squish_collide && !other.is_kind_of(KindOf::Vehicle) {
+        if other.collision.has_squish_collide && !other.is_kind_of(KindOf::Vehicle) {
             return true;
         }
-        self.crusher_level > other.crushable_level
+        self.collision.crusher_level > other.collision.crushable_level
     }
 
     /// Unit direction 2D residual from orientation (host XZ plane).
@@ -363,7 +363,7 @@ impl Object {
 
     /// End-of-frame overlap: previous = current, clear current.
     pub fn advance_physics_overlap_frame(&mut self) {
-        self.collision_interaction.advance_overlap_frame();
+        self.collision.collision_interaction.advance_overlap_frame();
     }
 
     pub fn scrub_velocity_2d(&mut self, desired_velocity: f32) {
@@ -511,25 +511,25 @@ impl Object {
 
     pub fn record_bounce_land(&mut self, prev_y: f32) {
         let dy = (prev_y - self.get_position().y).abs();
-        self.landing_bounce.fall_dy = dy;
-        self.landing_bounce.volume = bounce_sound_volume(dy, Self::SHOCK_MASS);
-        self.landing_bounce.events = self.landing_bounce.events.saturating_add(1);
+        self.collision.landing_bounce.fall_dy = dy;
+        self.collision.landing_bounce.volume = bounce_sound_volume(dy, Self::SHOCK_MASS);
+        self.collision.landing_bounce.events = self.collision.landing_bounce.events.saturating_add(1);
         // C++ doBounceSound returns immediately unless m_bounceSound was authored.
-        if !self.landing_bounce.sound_name.is_empty() {
-            self.landing_bounce.audio_pending = self.landing_bounce.audio_pending.saturating_add(1);
+        if !self.collision.landing_bounce.sound_name.is_empty() {
+            self.collision.landing_bounce.audio_pending = self.collision.landing_bounce.audio_pending.saturating_add(1);
         }
     }
 
     /// Drain one pending bounce audio emit for GameLogic → TheAudio queue.
     pub fn take_bounce_audio_pending(&mut self) -> Option<(String, f32)> {
-        if self.landing_bounce.audio_pending == 0 || self.landing_bounce.sound_name.is_empty() {
-            if let Some(bounce) = self.landing_bounce.present_mut() {
+        if self.collision.landing_bounce.audio_pending == 0 || self.collision.landing_bounce.sound_name.is_empty() {
+            if let Some(bounce) = self.collision.landing_bounce.present_mut() {
                 bounce.audio_pending = 0;
             }
             return None;
         }
-        self.landing_bounce.audio_pending = self.landing_bounce.audio_pending.saturating_sub(1);
-        Some((self.landing_bounce.sound_name.clone(), self.landing_bounce.volume))
+        self.collision.landing_bounce.audio_pending = self.collision.landing_bounce.audio_pending.saturating_sub(1);
+        Some((self.collision.landing_bounce.sound_name.clone(), self.collision.landing_bounce.volume))
     }
 
     /// C++ Get_Z_Vector().Z remapped to host Y-up: world-Y of local up.
@@ -544,13 +544,13 @@ impl Object {
 
     /// C++ PhysicsBehavior::update CenterOfMassOffset * sin(remainingAngle).
     pub(super) fn center_of_mass_pitch_scale(&self) -> f32 {
-        if self.center_of_mass_offset == 0.0 {
+        if self.physics.center_of_mass_offset == 0.0 {
             return 1.0;
         }
         let fwd = self.get_transform_matrix().x_axis;
         let xz = (fwd.x * fwd.x + fwd.z * fwd.z).sqrt();
         let pitch_angle = fwd.y.p_atan2(xz);
-        let remaining = if self.center_of_mass_offset > 0.0 {
+        let remaining = if self.physics.center_of_mass_offset > 0.0 {
             std::f32::consts::FRAC_PI_2 - pitch_angle
         } else {
             -std::f32::consts::FRAC_PI_2 + pitch_angle
@@ -684,11 +684,11 @@ impl Object {
     /// only the compatibility fallback for detached legacy host objects that
     /// never received a locomotor instance.
     pub fn stamp_airborne_target_from_locomotor(&mut self) {
-        let height = self.get_position().y - self.ground_height;
+        let height = self.get_position().y - self.surface.ground_height;
         let targeting_height = self
-            .selected_locomotor_definition
+            .locomotor.selected_locomotor_definition
             .as_ref()
-            .map_or(self.airborne_targeting_height, |definition| {
+            .map_or(self.vision.airborne_targeting_height, |definition| {
                 definition.airborne_targeting_height
             });
         self.status.airborne_target = height > targeting_height as f32;
@@ -748,14 +748,14 @@ impl Object {
     }
 
     pub(super) fn ensure_locomotor_surfaces(&mut self) {
-        if self.locomotor_surfaces == 0 {
-            self.locomotor_surfaces =
+        if self.locomotor.locomotor_surfaces == 0 {
+            self.locomotor.locomotor_surfaces =
                 Self::default_locomotor_surfaces_for_template(&self.thing.template);
         }
     }
 
     pub fn has_locomotor_for_surface(&self, surface: u32) -> bool {
-        (self.locomotor_surfaces & surface) != 0
+        (self.locomotor.locomotor_surfaces & surface) != 0
     }
 
     /// CPP Object.cpp3336 reads the installed AI's actual selected template,
@@ -763,11 +763,11 @@ impl Object {
     pub(crate) fn selected_locomotor_is_airborne(&self) -> bool {
         self.thing.template.authored_ai_update_interface() == Some(true)
             && self
-                .cur_locomotor_name
+                .locomotor.cur_locomotor_name
                 .as_deref()
                 .is_some_and(|name| !name.is_empty())
             && self
-                .selected_locomotor_definition
+                .locomotor.selected_locomotor_definition
                 .as_ref()
                 .is_some_and(|definition| (definition.locomotor_surfaces & LOCO_SURFACE_AIR) != 0)
     }
@@ -804,7 +804,7 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) {
-        self.tick_physics_motion_step(frame, self.ground_height, health_events);
+        self.tick_physics_motion_step(frame, self.surface.ground_height, health_events);
         self.finish_shock_motion();
     }
 
@@ -835,7 +835,7 @@ impl Object {
     /// Host Y is C++ Z.
     pub fn downhill_only_blocks_goal(&self, current_y: f32, goal_y: f32) -> bool {
         generals_sim::object::locomotor_motion::evaluate_downhill_only_blocks(
-            self.downhill_only,
+            self.locomotor.downhill_only,
             current_y,
             goal_y,
         )
@@ -854,17 +854,17 @@ impl Object {
             current,
             goal,
             ground_ahead_y,
-            self.is_climbing,
+            self.locomotor.is_climbing,
         );
-        self.is_climbing = decision.is_climbing;
-        self.moving_backwards = decision.moving_backwards;
+        self.locomotor.is_climbing = decision.is_climbing;
+        self.locomotor.moving_backwards = decision.moving_backwards;
         decision.moving_backwards
     }
 
     /// C++ climb slope divisor: `desiredSpeed /= groundSlope*4` when slope>1.
     pub fn climber_slope_speed_scale(&self, current_y: f32, ground_ahead_y: f32) -> f32 {
         generals_sim::object::locomotor_motion::evaluate_climber_slope_speed_scale(
-            self.is_climbing,
+            self.locomotor.is_climbing,
             current_y,
             ground_ahead_y,
         )
@@ -890,7 +890,7 @@ impl Object {
         desired_speed: f32,
         logic_frame: u32,
     ) -> f32 {
-        self.approach_brake_at_rate(on_path_dist, actual_speed, desired_speed, logic_frame, self.braking)
+        self.approach_brake_at_rate(on_path_dist, actual_speed, desired_speed, logic_frame, self.locomotor.braking)
     }
 
     pub(in crate::game_logic) fn approach_brake_at_rate(
@@ -903,22 +903,22 @@ impl Object {
     ) -> f32 {
         let decision = generals_sim::object::locomotor_motion::evaluate_approach_brake(
             generals_sim::object::locomotor_motion::ApproachBrakeFacts {
-                appearance: self.loco_appearance,
+                appearance: self.locomotor.loco_appearance,
                 on_path_dist,
                 actual_speed,
                 desired_speed,
                 logic_frame,
-                is_braking: self.is_braking,
-                braking_factor: self.braking_factor,
-                donut_timer: self.donut_timer,
-                no_slow_down_as_approaching_dest: self.no_slow_down_as_approaching_dest,
-                min_speed: self.min_speed,
+                is_braking: self.locomotor.is_braking,
+                braking_factor: self.locomotor.braking_factor,
+                donut_timer: self.locomotor.donut_timer,
+                no_slow_down_as_approaching_dest: self.locomotor.no_slow_down_as_approaching_dest,
+                min_speed: self.locomotor.min_speed,
                 braking,
             },
         );
-        self.is_braking = decision.is_braking;
-        self.braking_factor = decision.braking_factor;
-        self.donut_timer = decision.donut_timer;
+        self.locomotor.is_braking = decision.is_braking;
+        self.locomotor.braking_factor = decision.braking_factor;
+        self.locomotor.donut_timer = decision.donut_timer;
         decision.goal_speed
     }
 
@@ -933,7 +933,7 @@ impl Object {
             projectile,
         );
         if decision.latch_braking {
-            self.is_braking = true;
+            self.locomotor.is_braking = true;
         }
         decision.distance
     }
@@ -952,11 +952,11 @@ impl Object {
         // Keep the archived value intact. Enhanced steering and its arc
         // prediction both use the normal quarter-speed floor in this case.
         let minimum = if rules.enhanced()
-            && self.min_turn_speed == generals_sim::object::locomotor_definition::DEFAULT_MIN_TURN_SPEED
+            && self.locomotor.min_turn_speed == generals_sim::object::locomotor_definition::DEFAULT_MIN_TURN_SPEED
         {
             0.
         } else {
-            self.min_turn_speed
+            self.locomotor.min_turn_speed
         };
         generals_sim::object::locomotor::evaluate_wheeled_turn_speed_floor(
             minimum,

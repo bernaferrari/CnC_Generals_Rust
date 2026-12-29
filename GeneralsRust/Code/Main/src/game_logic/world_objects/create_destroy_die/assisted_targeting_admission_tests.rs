@@ -97,15 +97,15 @@ fn negative_authored_assist_clip_is_handed_to_ai_as_signed_budget() {
     let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
     assert_eq!(assist.clip_size as i32, -3);
     w.frame = 1;
-    w.pending_patriot_assists.push(
+    w.weapon_fire.pending_patriot_assists.push(
         crate::game_logic::host_base_defense::PendingPatriotAssist::new(
             id, victim, id, 1, "AmericaPatriotBattery", assist, false,
         ),
     );
     w.update_pending_patriot_assists();
     let o = w.host_object(id).unwrap();
-    assert_eq!(o.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(o.max_shots_to_fire, -3);
+    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.firing.max_shots_to_fire, -3);
     assert_eq!(o.target, Some(victim));
 }
 
@@ -129,19 +129,19 @@ fn pending_assist_locks_authored_slot_and_attacks_with_clip() {
     let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
     let hp_before = w.host_object(victim).unwrap().health.current;
     w.frame = 1;
-    w.pending_patriot_assists.push(
+    w.weapon_fire.pending_patriot_assists.push(
         crate::game_logic::host_base_defense::PendingPatriotAssist::new(
             id, victim, id, 1, "AmericaPatriotBattery", assist, false,
         ),
     );
     w.update_pending_patriot_assists();
     let o = w.host_object(id).unwrap();
-    assert_eq!(o.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(o.weapon_lock_slot, 1);
-    assert_eq!(o.max_shots_to_fire, 3);
+    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.firing.weapon_lock_slot, 1);
+    assert_eq!(o.firing.max_shots_to_fire, 3);
     assert_eq!(o.target, Some(victim));
     assert_eq!(w.host_object(victim).unwrap().health.current, hp_before);
-    assert!(w.pending_patriot_assists.is_empty(), "clip handed to AI attack");
+    assert!(w.weapon_fire.pending_patriot_assists.is_empty(), "clip handed to AI attack");
 }
 
 /// Retail FactionBuilding.ini AmericaPatriotBattery WeaponSet is
@@ -190,16 +190,16 @@ fn pending_assist_issues_attack_even_when_victim_beyond_assist_weapon_range() {
     }
     let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
     w.frame = 1;
-    w.pending_patriot_assists.push(
+    w.weapon_fire.pending_patriot_assists.push(
         crate::game_logic::host_base_defense::PendingPatriotAssist::new(
             id, victim, id, 1, "AmericaPatriotBattery", assist, false,
         ),
     );
     w.update_pending_patriot_assists();
     let o = w.host_object(id).unwrap();
-    assert_eq!(o.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(o.weapon_lock_slot, 1);
-    assert_eq!(o.max_shots_to_fire, 4);
+    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.firing.weapon_lock_slot, 1);
+    assert_eq!(o.firing.max_shots_to_fire, 4);
     assert_eq!(o.target, Some(victim));
 }
 
@@ -336,14 +336,14 @@ fn assist_uses_the_fired_rule_and_only_recruits_the_exact_controller() {
     }
 
     w.process_patriot_assist_request(requester, victim, 1);
-    assert!(w.pending_patriot_assists.is_empty(), "the zero-range weapon cannot recruit");
+    assert!(w.weapon_fire.pending_patriot_assists.is_empty(), "the zero-range weapon cannot recruit");
     w.process_patriot_assist_request(requester, victim, 0);
-    let recruits: Vec<_> = w.pending_patriot_assists.iter().map(|request| request.assistant_id).collect();
+    let recruits: Vec<_> = w.weapon_fire.pending_patriot_assists.iter().map(|request| request.assistant_id).collect();
     assert_eq!(recruits, vec![helper]);
-    w.pending_patriot_assists.clear();
+    w.weapon_fire.pending_patriot_assists.clear();
     w.objects.get_mut(&requester).unwrap().owner_player_id = None;
     w.process_patriot_assist_request(requester, victim, 0);
-    assert!(w.pending_patriot_assists.is_empty());
+    assert!(w.weapon_fire.pending_patriot_assists.is_empty());
 }
 
 #[test]
@@ -433,7 +433,7 @@ End
     weapon.next_fire_frame = 0;
 
     w.process_patriot_assist_request(requester, victim, 0);
-    assert_eq!(w.pending_patriot_assists.len(), 1);
+    assert_eq!(w.weapon_fire.pending_patriot_assists.len(), 1);
     (w, source)
 }
 

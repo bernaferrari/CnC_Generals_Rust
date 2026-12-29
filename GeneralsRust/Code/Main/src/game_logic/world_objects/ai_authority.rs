@@ -53,8 +53,8 @@ impl GameLogic {
                 .is_some_and(|o| o.is_out_of_special_reload_ammo(frame))
             {
                 if let Some(o) = self.objects.get_mut(&object_id) {
-                    o.return_to_base_requested = true;
-                    o.is_attack_path = false;
+                    o.flights.return_to_base_requested = true;
+                    o.navigation.is_attack_path = false;
                 }
                 return Some(AICommand::SetAIState {
                     object_id,
@@ -74,7 +74,7 @@ impl GameLogic {
             let force_mood = self
                 .objects
                 .get(&object_id)
-                .is_some_and(|o| o.next_mood_check_time == 0);
+                .is_some_and(|o| o.orders.next_mood_check_time == 0);
             // Stagger the outer poll across the formation. The unit's own
             // mood deadline still gates the scan. Preserve immediate first
             // contact and the original clock for classic games.
@@ -183,8 +183,8 @@ impl GameLogic {
                         if o.is_out_of_special_reload_ammo(frame)
                             || o.is_kind_of(crate::game_logic::KindOf::Aircraft)
                         {
-                            o.return_to_base_requested = true;
-                            o.is_attack_path = false;
+                            o.flights.return_to_base_requested = true;
+                            o.navigation.is_attack_path = false;
                         }
                         o.set_hunting(false);
                         o.release_weapon_lock(crate::game_logic::WeaponLockType::LockedTemporarily);
@@ -536,10 +536,10 @@ impl GameLogic {
         let saved = self
             .objects
             .get_mut(&unit_id)
-            .and_then(|o| o.attack_priority_set.take());
+            .and_then(|o| o.orders.attack_priority_set.take());
         let found = self.find_closest_enemy(unit_id, range, qualifiers);
         if let Some(o) = self.objects.get_mut(&unit_id) {
-            o.attack_priority_set = saved;
+            o.orders.attack_priority_set = saved;
         }
         found
     }
@@ -577,7 +577,7 @@ impl GameLogic {
         let hp = health.max(0.0);
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.internal_change_health(hp - obj.health.current);
-            self.health_events
+            self.feedback.health_events
                 .record_applied_heal(object_id, obj.health.current);
         }
     }
@@ -660,7 +660,7 @@ impl GameLogic {
         if let Some(source) = self.objects.get_mut(&attacker_id) {
             source.note_attack_target_with_operation(
                 target_id,
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -765,15 +765,15 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&object_id) else {
             return None;
         };
-        let sleep_until = obj.attack_move_sleep_until;
+        let sleep_until = obj.navigation.attack_move_sleep_until;
         let walker = self.motion_rules.enhanced() && obj.is_kind_of(KindOf::Infantry);
         // An approach path may still name the last victim. Resume the
         // commanded march, never its discarded child goal.
-        let dest = obj.requested_destination;
+        let dest = obj.navigation.requested_destination;
         let path_goal = if walker {
-            dest.or(obj.path_goal_position)
+            dest.or(obj.navigation.path_goal_position)
         } else {
-            obj.path_goal_position.or(dest)
+            obj.navigation.path_goal_position.or(dest)
         };
         let arrival = if walker {
             obj.host_close_enough_dist().max(10.)
@@ -781,15 +781,15 @@ impl GameLogic {
             CLOSE_ENOUGH
         };
         let pos = obj.get_position();
-        let retry = obj.attack_move_retry_count;
-        let waiting = obj.waiting_for_path;
+        let retry = obj.navigation.attack_move_retry_count;
+        let waiting = obj.navigation.waiting_for_path;
         let has_move_goal = obj.movement.target_position.is_some();
 
         // A queued path can be delivered during the retry delay. Consume
         // the receipt instead of freezing the body until a timer expires.
         if walker && (waiting || has_move_goal) {
             if sleep_until != 0 && let Some(o) = self.objects.get_mut(&object_id) {
-                o.attack_move_sleep_until = 0;
+                o.navigation.attack_move_sleep_until = 0;
             }
             return None;
         }
@@ -807,18 +807,18 @@ impl GameLogic {
             if let Some(goal) = dest {
                 if let Some(o) = self.objects.get_mut(&object_id) {
                     if walker {
-                        o.attack_move_sleep_until = 0;
+                        o.navigation.attack_move_sleep_until = 0;
                     }
                     let landed_chinook = o.chinook_ai.as_ref().is_some_and(|ai| {
                         ai.flight_status
                             == generals_sim::chinook::ChinookFlightStatus::Landed
                     });
-                    o.is_final_goal = !o.is_parachuting()
+                    o.navigation.is_final_goal = !o.is_parachuting()
                         && !landed_chinook
-                        && !(o.chinook_ai.is_some() && o.allow_invalid_position)
+                        && !(o.chinook_ai.is_some() && o.navigation.allow_invalid_position)
                         && o.adjust_destinations();
-                    o.num_frames_blocked = 0;
-                    o.is_blocked_and_stuck = false;
+                    o.blocking.num_frames_blocked = 0;
+                    o.blocking.is_blocked_and_stuck = false;
                     o.set_status_moving(true);
                 }
                 moving = self.assign_unit_path(object_id, goal, &[]);
@@ -836,7 +836,7 @@ impl GameLogic {
         let dist_sqr = dx * dx + dz * dz;
         if dist_sqr < arrival * arrival || retry < 1 {
             if let Some(o) = self.objects.get_mut(&object_id) {
-                o.is_attack_path = false;
+                o.navigation.is_attack_path = false;
             }
             return Some(AICommand::SetAIState {
                 object_id,
@@ -844,7 +844,7 @@ impl GameLogic {
             });
         }
         if let Some(o) = self.objects.get_mut(&object_id) {
-            o.attack_move_retry_count = retry - 1;
+            o.navigation.attack_move_retry_count = retry - 1;
             // A short stagger lets a squad clear a choke point without
             // submitting every path again together. Back off persistent misses.
             let delay = if walker {
@@ -853,7 +853,7 @@ impl GameLogic {
             } else {
                 SLEEP_FRAMES
             };
-            o.attack_move_sleep_until = frame.saturating_add(delay);
+            o.navigation.attack_move_sleep_until = frame.saturating_add(delay);
             o.set_physical_velocity(Vec3::ZERO);
             o.movement.target_position = None;
             o.set_status_moving(false);
@@ -935,7 +935,7 @@ impl GameLogic {
             // owns the Attacking transition for every other parent.
             u.set_order_target_with_operation(
                 Some(target_id),
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -965,10 +965,10 @@ impl GameLogic {
                 u.set_physical_velocity(Vec3::ZERO);
                 u.set_status_moving(false);
                 u.set_locomotor_goal_none();
-                if u.attack_move_command_src.is_none() {
-                    u.attack_move_command_src = Some(u.last_command_source);
+                if u.orders.attack_move_command_src.is_none() {
+                    u.orders.attack_move_command_src = Some(u.orders.last_command_source);
                 }
-                u.last_command_source =
+                u.orders.last_command_source =
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             }
         }
@@ -1027,7 +1027,7 @@ impl GameLogic {
             obj.set_force_attack(false);
             obj.attack_target_with_operation(
                 target_id,
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -1080,7 +1080,7 @@ impl GameLogic {
                                 {
                                     unit.note_attack_target_with_operation(
                                         target_id,
-                                        &mut self.attack_events,
+                                        &mut self.events.attack_events,
                                         &mut crate::game_logic::ObjectAudio::queue(
                                             &mut self.queued_audio_events,
                                         ),

@@ -125,7 +125,7 @@ fn resource_update_publishes_each_players_authored_energy() {
     world
         .create_object_for_player("PublicationConsumer", 1, Vec3::Z)
         .unwrap();
-    world.economy_events.clear();
+    world.events.economy_events.clear();
     // GameLogic's resource phase reads each completed building's influence.
     world.update_player_resources(1.0 / 30.0);
     world.complete_presentation_observations();

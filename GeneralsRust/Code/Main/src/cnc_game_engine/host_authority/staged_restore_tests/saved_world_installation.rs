@@ -105,7 +105,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     source.bind_application_assets(Arc::clone(assets));
                 }
 
-                let mut base = source.ai_definitions.baseline().clone();
+                let mut base = source.map_definitions.ai_definitions.baseline().clone();
                 base.resources_poor = 4321;
                 base.guard_enemy_scan_rate = 15;
                 base.wall_height = 21.0;
@@ -119,13 +119,13 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     "resolved companion identity must not replace the logical map name"
                 );
                 assert_eq!(source.host_guard_enemy_scan_rate(), 75);
-                assert_eq!(source.ai_definitions.data().wall_height, 31.0);
-                assert!(!source.ai_definitions.data().attack_uses_line_of_sight);
+                assert_eq!(source.map_definitions.ai_definitions.data().wall_height, 31.0);
+                assert!(!source.map_definitions.ai_definitions.data().attack_uses_line_of_sight);
                 assert_eq!(
                     source.last_parsed_map_settings().unwrap().ambient_color,
                     Some([0.1, 0.2, 0.3])
                 );
-                let source_definitions = source.ai_definitions.snapshot();
+                let source_definitions = source.map_definitions.ai_definitions.snapshot();
                 // The mover is an Object of the admitted retail boot content
                 // (GameEngine.cpp:428-458), not a template inserted after it.
                 let mover_id = source
@@ -142,9 +142,9 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     &mut writer,
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
-                let _ = source.movement_events.drain_for_host_boundary();
-                let source_movement_session = source.movement_events.session().clone();
-                let source_movement_receipts = source.movement_events.snapshot_completed().to_vec();
+                let _ = source.feedback.movement_events.drain_for_host_boundary();
+                let source_movement_session = source.feedback.movement_events.session().clone();
+                let source_movement_receipts = source.feedback.movement_events.snapshot_completed().to_vec();
                 let catalog = source.templates.clone();
                 let mut saves = SaveFileManager::with_save_directory(temp.path().join("save"));
                 saves.init().unwrap();
@@ -187,7 +187,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         .expect("native pristine identity");
                     assert_eq!(pristine, resolved_source);
                     assert_eq!(
-                        source.map_definition_source.as_deref(),
+                        source.map_load.map_definition_source.as_deref(),
                         Some(resolved_source.as_str())
                     );
                     let mut staged = CnCGameEngine::stage_decoded_saved_world_for_restore(
@@ -233,11 +233,11 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         "decode saved geometry, never reread changed original geometry"
                     );
                     assert_eq!(
-                        format!("{:?}", staged.logic.ai_definitions.data()),
+                        format!("{:?}", staged.logic.map_definitions.ai_definitions.data()),
                         format!("{:?}", source_definitions),
                         "rebuild original engine + Map.ini + Solo.ini definitions"
                     );
-                    assert_eq!(staged.logic.ai_definitions.baseline().resources_poor, 4321);
+                    assert_eq!(staged.logic.map_definitions.ai_definitions.baseline().resources_poor, 4321);
                     assert_eq!(staged.logic.production_energy_baseline().min_speed, 0.5);
                     assert_eq!(staged.logic.production_energy_rules().min_speed, 0.7);
                     assert_eq!(staged.logic.production_energy_rules().max_speed, 0.75);
@@ -264,16 +264,16 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         "saved movement state survives without replaying transient movement observations"
                     );
                     assert_ne!(
-                        staged.logic.movement_events.session(),
+                        staged.logic.feedback.movement_events.session(),
                         &source_movement_session
                     );
-                    assert!(staged.logic.movement_events.snapshot_pending().is_empty());
-                    assert!(staged.logic.movement_events.snapshot_completed().is_empty());
+                    assert!(staged.logic.feedback.movement_events.snapshot_pending().is_empty());
+                    assert!(staged.logic.feedback.movement_events.snapshot_completed().is_empty());
                     assert_eq!(
-                        source.movement_events.snapshot_completed(),
+                        source.feedback.movement_events.snapshot_completed(),
                         source_movement_receipts
                     );
-                    let restored_movement_session = staged.logic.movement_events.session().clone();
+                    let restored_movement_session = staged.logic.feedback.movement_events.session().clone();
                     let frame = staged.logic.frame;
                     let (object, mut writer) = staged
                         .logic
@@ -285,14 +285,14 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         &mut writer,
                         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                     );
-                    let _ = staged.logic.movement_events.drain_for_host_boundary();
-                    assert_eq!(staged.logic.movement_events.snapshot_completed().len(), 1);
+                    let _ = staged.logic.feedback.movement_events.drain_for_host_boundary();
+                    assert_eq!(staged.logic.feedback.movement_events.snapshot_completed().len(), 1);
                     assert_eq!(
-                        staged.logic.movement_events.snapshot_completed()[0].session,
+                        staged.logic.feedback.movement_events.snapshot_completed()[0].session,
                         restored_movement_session
                     );
                     assert_eq!(
-                        source.movement_events.snapshot_completed(),
+                        source.feedback.movement_events.snapshot_completed(),
                         source_movement_receipts,
                         "the same-ID restored world's first command cannot consume source output"
                     );
@@ -308,7 +308,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     );
                     assert!(Arc::ptr_eq(
                         &source_definitions,
-                        &source.ai_definitions.snapshot()
+                        &source.map_definitions.ai_definitions.snapshot()
                     ));
                     // Re-save the extracted map, retaining its original companion identity.
                     saves
@@ -328,11 +328,11 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     );
                     let mut ordinary = staged.logic;
                     ordinary.reset();
-                    assert!(ordinary.map_definition_source.is_none());
+                    assert!(ordinary.map_load.map_definition_source.is_none());
                     std::fs::write(&original_map, &changed_geometry).unwrap();
                     assert!(ordinary.load_map(&map_name));
                     assert_eq!(
-                        ordinary.map_definition_source.as_deref(),
+                        ordinary.map_load.map_definition_source.as_deref(),
                         Some(resolved_source.as_str())
                     );
                     assert_eq!(

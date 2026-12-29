@@ -700,7 +700,7 @@ fn object_status_bits(object: &Object) -> u32 {
         | ((status.disabled_underpowered as u32) << 7)
         | ((status.selected as u32) << 8)
         | ((object.force_attack as u32) << 9)
-        | ((object.overcharge_enabled as u32) << 10)
+        | ((object.production.overcharge_enabled as u32) << 10)
         | ((status.detected as u32) << 11)
         | ((object.detector.enabled as u32) << 12)
         | ((status.disabled_unmanned as u32) << 13)

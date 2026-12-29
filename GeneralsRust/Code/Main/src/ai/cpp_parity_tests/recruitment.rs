@@ -325,7 +325,7 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
         tf.replace_team_prototype(dest);
     }
     if let Some(obj) = logic.host_object_mut(existing) {
-        obj.is_recruitable = false;
+        obj.orders.is_recruitable = false;
     }
     assert_eq!(
         w21_enqueue_and_recruit(&mut logic, "W21_DestUnitFlag"),

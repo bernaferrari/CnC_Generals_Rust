@@ -286,7 +286,7 @@ impl GameLogic {
     /// Count scripts currently installed from the last map load (groups + free lists).
     pub(in crate::game_logic::game_logic) fn mission_script_count(&self) -> usize {
         let mut count = 0usize;
-        for list in &self.loaded_script_lists {
+        for list in &self.scripting.loaded_script_lists {
             let mut script = list.first_script.as_deref();
             while let Some(s) = script {
                 count += 1;
@@ -447,11 +447,11 @@ impl GameLogic {
     fn script_kind_names(&self, kinds: &crate::game_logic::KindOfSet) -> std::sync::Arc<Vec<String>> {
         let key = kinds.bits();
         let build = || std::sync::Arc::new(kinds.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>());
-        if let Some(hit) = self.script_kind_names_cache.borrow().get(&key) {
+        if let Some(hit) = self.template_cache.script_kind_names_cache.borrow().get(&key) {
             return std::sync::Arc::clone(hit);
         }
         let names = build();
-        self.script_kind_names_cache
+        self.template_cache.script_kind_names_cache
             .borrow_mut()
             .insert(key, std::sync::Arc::clone(&names));
         names
@@ -480,7 +480,7 @@ impl GameLogic {
         let alive = obj.is_alive() && !obj.status.destroyed;
         let occupants = obj.garrison_count();
         let transport_capacity = obj.transport_capacity();
-        let damage_source = obj.last_damage_source.and_then(|id| self.objects.get(&id));
+        let damage_source = obj.damage.last_damage_source.and_then(|id| self.objects.get(&id));
         HostScriptQueryObject {
             id: id.0,
             name: obj.name.clone(),
@@ -512,9 +512,9 @@ impl GameLogic {
                 .map(|b| b.max_garrison)
                 .unwrap_or(0)
                 .max(transport_capacity) as u32,
-            last_damage_source_id: obj.last_damage_source.map(|sid| sid.0).unwrap_or(0),
-            last_damage_template: if !obj.last_damage_source_template.is_empty() {
-                obj.last_damage_source_template.clone()
+            last_damage_source_id: obj.damage.last_damage_source.map(|sid| sid.0).unwrap_or(0),
+            last_damage_template: if !obj.damage.last_damage_source_template.is_empty() {
+                obj.damage.last_damage_source_template.clone()
             } else {
                 damage_source
                     .map(|source| source.template_name.clone())
@@ -531,14 +531,14 @@ impl GameLogic {
             held: obj.status.disabled_held,
             stealthed_hidden: obj.is_effectively_stealthed(),
             discovered_by: host_discovered_by_player_names(self, shroud, id.0, obj),
-            waypoint_labels: obj.completed_waypoint_labels.clone(),
+            waypoint_labels: obj.navigation.completed_waypoint_labels.clone(),
             selected: obj.status.selected,
             idle: matches!(obj.ai_state(), crate::game_logic::AIState::Idle)
                 && !obj.status.moving
                 && !obj.status.attacking,
-            vision_range: obj.vision_range,
+            vision_range: obj.vision.vision_range,
             kind_names: self.script_kind_names(&obj.thing().template.kind_of),
-            special_power_ready: obj.special_power_ready && alive && !obj.is_disabled(),
+            special_power_ready: obj.powers.special_power_ready && alive && !obj.is_disabled(),
             special_power_templates: obj
                 .thing()
                 .template
@@ -546,7 +546,7 @@ impl GameLogic {
                 .iter()
                 .map(|module| module.special_power_template.clone())
                 .collect(),
-            locomotor_surfaces: obj.locomotor_surfaces,
+            locomotor_surfaces: obj.locomotor.locomotor_surfaces,
             captured: obj.status.private_captured,
             unmanned: obj.status.disabled_unmanned,
             garrisonable: obj.is_garrison_contain(),
@@ -556,10 +556,10 @@ impl GameLogic {
             is_supply_warehouse: obj.thing().template.dock_kind
                 == crate::game_logic::DockKind::SupplyWarehouse,
             warehouse_boxes: obj.warehouse_boxes(),
-            off_map: position.x < self.world_min.x
-                || position.x > self.world_max.x
-                || position.z < self.world_min.z
-                || position.z > self.world_max.z,
+            off_map: position.x < self.bounds.world_min.x
+                || position.x > self.bounds.world_max.x
+                || position.z < self.bounds.world_min.z
+                || position.z > self.bounds.world_max.z,
             contained_by: obj.contained_by.map(|cid| cid.0).unwrap_or(0),
             // Live has no AI_EXIT state; leftover Exit is pretend-contained.
             ai_exiting: false,
@@ -918,7 +918,7 @@ impl GameLogic {
         };
         if let Some(identity) = self.player_template_identity(source_player) {
             if self
-                .player_template_definitions
+                .player_setup.player_template_definitions
                 .as_ref()
                 .and_then(|definitions| identity.resolve_in(definitions))
                 .is_none()
@@ -1021,18 +1021,18 @@ impl GameLogic {
             return Ok(());
         }
         if let Some(src) = self.players.get_mut(&source_player) {
-            self.economy_events.record_money_audio(
+            self.events.economy_events.record_money_audio(
                 source_player,
                 crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw,
             );
-            src.apply_supply_spend_unchecked(amount, &mut self.economy_events);
+            src.apply_supply_spend_unchecked(amount, &mut self.events.economy_events);
         }
         if let Some(dst) = self.players.get_mut(&dest_player) {
-            self.economy_events.record_money_audio(
+            self.events.economy_events.record_money_audio(
                 dest_player,
                 crate::game_logic::host_economy_log::HostMoneyAudio::Deposit,
             );
-            dst.apply_supply_gain(amount, &mut self.economy_events);
+            dst.apply_supply_gain(amount, &mut self.events.economy_events);
         }
         Ok(())
     }
@@ -1052,19 +1052,19 @@ impl GameLogic {
         };
         let current = player.effective_supplies();
         if current > 0 {
-            self.economy_events.record_money_audio(
+            self.events.economy_events.record_money_audio(
                 pid,
                 crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw,
             );
-            player.apply_supply_spend_unchecked(current, &mut self.economy_events);
+            player.apply_supply_spend_unchecked(current, &mut self.events.economy_events);
         }
         let deposit = amount.max(0) as u32;
         if deposit > 0 {
-            self.economy_events.record_money_audio(
+            self.events.economy_events.record_money_audio(
                 pid,
                 crate::game_logic::host_economy_log::HostMoneyAudio::Deposit,
             );
-            player.apply_supply_gain(deposit, &mut self.economy_events);
+            player.apply_supply_gain(deposit, &mut self.events.economy_events);
         }
     }
 
@@ -1078,18 +1078,18 @@ impl GameLogic {
             let want = amount.unsigned_abs();
             let actual = want.min(player.effective_supplies());
             if actual > 0 {
-                self.economy_events.record_money_audio(
+                self.events.economy_events.record_money_audio(
                     pid,
                     crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw,
                 );
-                player.apply_supply_spend_unchecked(actual, &mut self.economy_events);
+                player.apply_supply_spend_unchecked(actual, &mut self.events.economy_events);
             }
         } else if amount > 0 {
-            self.economy_events.record_money_audio(
+            self.events.economy_events.record_money_audio(
                 pid,
                 crate::game_logic::host_economy_log::HostMoneyAudio::Deposit,
             );
-            player.apply_supply_gain(amount as u32, &mut self.economy_events);
+            player.apply_supply_gain(amount as u32, &mut self.events.economy_events);
         }
     }
 

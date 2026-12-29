@@ -53,7 +53,7 @@ fn hijack_takes_max_veterancy_and_marks_status() {
         );
         v.set_team_with_partition_owner(
             Team::GLA,
-            &mut logic.ownership_events,
+            &mut logic.events.ownership_events,
             &mut logic.partition_manager,
         );
     }
@@ -107,9 +107,9 @@ fn car_bomb_convert_endows_vision_and_veterancy() {
     let tid = ObjectId(5301);
     logic.objects.insert(tid, {
         let mut o = Object::new(tt, tid, Team::GLA);
-        o.vision_range = 220.0;
+        o.vision.vision_range = 220.0;
 
-        o.shroud_clearing_range = 250.0;
+        o.vision.shroud_clearing_range = 250.0;
 
         o.experience.level = VeterancyLevel::Elite;
         o.experience.current = 200.0;
@@ -121,9 +121,9 @@ fn car_bomb_convert_endows_vision_and_veterancy() {
     let vid = ObjectId(5302);
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::USA);
-        o.vision_range = 100.0;
+        o.vision.vision_range = 100.0;
 
-        o.shroud_clearing_range = 100.0;
+        o.vision.shroud_clearing_range = 100.0;
 
         crate::fixture_content::arm_with_stats(
             &mut o,
@@ -145,12 +145,12 @@ fn car_bomb_convert_endows_vision_and_veterancy() {
         .objects
         .get_mut(&vid)
         .unwrap()
-        .set_team(Team::GLA, &mut logic.ownership_events);
+        .set_team(Team::GLA, &mut logic.events.ownership_events);
     let car = &logic.objects[&vid];
     assert!(car.status.is_carbomb);
     assert_eq!(car.team, Team::GLA);
-    assert!((car.vision_range - 220.0).abs() < 0.01);
-    assert!((car.shroud_clearing_range - 250.0).abs() < 0.01);
+    assert!((car.vision.vision_range - 220.0).abs() < 0.01);
+    assert!((car.vision.shroud_clearing_range - 250.0).abs() < 0.01);
     assert_eq!(car.experience.level, VeterancyLevel::Elite);
     assert!(car.weapon.is_some());
 }
@@ -180,12 +180,12 @@ fn car_bomb_booby_trap_cancels_when_vehicle_dies() {
     });
     // Simulate booby path: damage both fully
     {
-        let (objects, health_events) = (&mut logic.objects, &mut logic.health_events);
+        let (objects, health_events) = (&mut logic.objects, &mut logic.feedback.health_events);
         let t = objects.get_mut(&vid).unwrap();
         let _ = t.take_damage(t.health.maximum, 0, health_events);
     }
     {
-        let (objects, health_events) = (&mut logic.objects, &mut logic.health_events);
+        let (objects, health_events) = (&mut logic.objects, &mut logic.feedback.health_events);
         let b = objects.get_mut(&tid).unwrap();
         let _ = b.take_damage(10.0, 0, health_events); // survivor terrorist
     }

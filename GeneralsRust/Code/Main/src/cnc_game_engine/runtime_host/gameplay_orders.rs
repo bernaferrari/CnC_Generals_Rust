@@ -48,13 +48,13 @@ impl CnCGameEngine {
                             o.id == *id
                                 && o.team == team
                                 && !o.destroyed
-                                && !o.under_construction
+                                && !o.construction.under_construction
                                 && (crate::presentation_frame::PresentationFrame::object_has_kind(
                                     o,
                                     crate::game_logic::KindOf::Structure,
                                 ) || o.object_type
                                     == crate::presentation_frame::PresentationObjectType::Building
-                                    || o.can_produce
+                                    || o.production.can_produce
                                     || o.building_type.is_some())
                         })
                     } else {
@@ -838,7 +838,7 @@ impl CnCGameEngine {
                         frame
                             .objects
                             .iter()
-                            .filter(|o| o.team == team && !o.destroyed && o.can_toggle_overcharge)
+                            .filter(|o| o.team == team && !o.destroyed && o.power.can_toggle_overcharge)
                             .map(|o| o.id)
                             .next()
                     } else {

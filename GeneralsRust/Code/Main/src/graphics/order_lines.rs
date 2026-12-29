@@ -31,7 +31,7 @@ fn append_move_lines(
         if unit.destroyed || unit.drawable_hidden {
             continue;
         }
-        if let Some(destination) = unit.move_destination {
+        if let Some(destination) = unit.orders.move_destination {
             push_segment(vertices, interp(unit.id, unit.position), destination, color);
         }
         for waypoints in unit.path_waypoints.windows(2) {
@@ -57,10 +57,10 @@ fn append_attack_lines(
             continue;
         }
         // Logistics and construction also use the shared target slot.
-        if !unit.attacking {
+        if !unit.weapon.attacking {
             continue;
         }
-        if let Some(target) = unit.attack_target {
+        if let Some(target) = unit.orders.attack_target {
             if let Some(&position) = positions.get(&target) {
                 push_segment(
                     vertices,
@@ -137,7 +137,7 @@ mod tests {
             .iter_mut()
             .find(|o| o.id == attacker)
             .unwrap()
-            .attacking = true;
+            .weapon.attacking = true;
         let interp = |id, p| {
             if id == attacker {
                 p + Vec3::X * 5.0

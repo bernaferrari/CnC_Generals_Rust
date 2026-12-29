@@ -552,7 +552,7 @@ fn create_object_uses_already_loaded_host_templates_not_thing_factory() {
 
     let cached_miss = "CachedMissPropThatMustNotResynthesize";
     logic
-        .unresolved_spawn_templates
+        .template_cache.unresolved_spawn_templates
         .insert(cached_miss.to_string());
     let before = logic.templates.len();
     assert!(
@@ -572,9 +572,9 @@ fn create_object_uses_already_loaded_host_templates_not_thing_factory() {
         0,
         "weapon store must not reload after first host seed"
     );
-    let catalog: *const _ = logic.locomotor_definitions.store();
+    let catalog: *const _ = logic.combat_rules.locomotor_definitions.store();
     assert!(
-        std::ptr::eq(catalog, logic.locomotor_definitions.store()),
+        std::ptr::eq(catalog, logic.combat_rules.locomotor_definitions.store()),
         "the match's locomotor catalog must not rebuild after first use"
     );
 }

@@ -205,9 +205,9 @@ impl GameLogic {
             let was_disabled = object.has_disabled_type();
             let before = Self::folded_enabled_production(object);
             if request.effect == TimedDisable::Unmanned {
-                object.queue_unmanned_splatter_audio(&mut self.health_events);
+                object.queue_unmanned_splatter_audio(&mut self.feedback.health_events);
             } else if request.effect.is_power_style() && !object.is_power_style_disabled() {
-                object.queue_power_disable_misc_audio(true, &mut self.health_events);
+                object.queue_power_disable_misc_audio(true, &mut self.feedback.health_events);
             }
             let changed = object.begin_owned_timed_disable(request.effect, request.deadline, self.frame);
             let after = Self::folded_enabled_production(object);
@@ -537,7 +537,7 @@ impl GameLogic {
         let owner = self.objects.get(&id)?.owner_player_id;
         self.signal_power_bonus(owner, delta);
         let object = self.objects.get_mut(&id)?;
-        object.power_provided = object.power_provided.wrapping_add(delta);
+        object.production.power_provided = object.production.power_provided.wrapping_add(delta);
         // A brownout callback can reenable or disable this Object. Use
         // its settled state so the following fold counts the delta once.
         if object.has_disabled_type()
@@ -867,8 +867,8 @@ End";
             let mut actor = Object::new(ThingTemplate::new("GridFixture"), id, Team::USA);
             actor.owner_player_id = Some(1);
             actor.construction.percent = 1.0;
-            actor.power_provided = provided;
-            actor.power_consumed = consumed;
+            actor.production.power_provided = provided;
+            actor.production.power_consumed = consumed;
             world.objects.admit(id, actor);
         }
 
@@ -1428,8 +1428,8 @@ End";
             assert_eq!(world.players[&1].power_available, -10);
             assert!(!world.players[&1].has_radar());
             assert!(world.objects[&scaffold].status.disabled_underpowered);
-            world.economy_events.complete_boundary();
-            let receipts = world.economy_events.take_completed();
+            world.events.economy_events.complete_boundary();
+            let receipts = world.events.economy_events.take_completed();
             assert_eq!(receipts.last().unwrap().power_available, -10);
 
             world.destroy_object(consumer).unwrap();
@@ -1511,9 +1511,9 @@ End";
         };
         let [plant, relay, child] = spawn_grid(&mut world);
         assert_eq!(spawn_grid(&mut peer), [plant, relay, child]);
-        assert_eq!(world.objects[&plant].power_provided, 0, "omitted producer base");
-        assert_eq!(world.objects[&relay].power_consumed, 0, "omitted consumer base");
-        assert_eq!(world.objects[&child].power_consumed, 4, "inherited signed prefix");
+        assert_eq!(world.objects[&plant].production.power_provided, 0, "omitted producer base");
+        assert_eq!(world.objects[&relay].production.power_consumed, 0, "omitted consumer base");
+        assert_eq!(world.objects[&child].production.power_consumed, 4, "inherited signed prefix");
         assert_eq!(world.players[&1].power_consumed, 4);
         assert_eq!(peer.players[&1].power_consumed, 13);
         world.update_player_resources(0.);
@@ -1536,8 +1536,8 @@ End";
         let mut restored = receiving_energy_defaults_world();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
-        assert_eq!(restored.objects[&plant].power_provided, 0);
-        assert_eq!(restored.objects[&relay].power_consumed, 0);
+        assert_eq!(restored.objects[&plant].production.power_provided, 0);
+        assert_eq!(restored.objects[&relay].production.power_consumed, 0);
         assert_eq!(restored.players[&1].power_produced, 0);
         assert_eq!(restored.players[&1].power_consumed, 4);
         assert_eq!(peer.players[&1].power_consumed, 13);
@@ -1739,7 +1739,7 @@ End";
         world.set_current_frame(4);
         assert!(world.apply_owned_emp_disabled(plant, 6));
         assert!(world.toggle_overcharge_object(plant));
-        assert_eq!(world.objects[&plant].power_provided, -5);
+        assert_eq!(world.objects[&plant].production.power_provided, -5);
         assert_eq!(energy(&world), (-25, 10, -35));
         assert_eq!(energy(&restored), (20, 10, 10));
 

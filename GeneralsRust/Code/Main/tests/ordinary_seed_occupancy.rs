@@ -26,8 +26,8 @@ fn fixture(
     let enemy = world
         .create_object_for_player("Mover", 1, enemy_pos)
         .unwrap();
-    world.host_object_mut(mover).unwrap().crusher_level = crusher;
-    world.host_object_mut(enemy).unwrap().crushable_level = 1;
+    world.host_object_mut(mover).unwrap().collision.crusher_level = crusher;
+    world.host_object_mut(enemy).unwrap().collision.crushable_level = 1;
     let mut finder = PathfindingSystem::new(200.0, 120.0);
     finder.grid.set_cell_type(
         generals_main::game_logic::pathfinding::GridPos::new(3, 4),

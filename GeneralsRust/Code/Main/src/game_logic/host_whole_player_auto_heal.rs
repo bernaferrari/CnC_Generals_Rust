@@ -205,7 +205,7 @@ impl GameLogic {
         let mut due_modules = Vec::new();
         for module in modules {
             if self
-                .whole_player_auto_heal
+                .healing.whole_player_auto_heal
                 .advance_module(&module, dt_frames)
             {
                 due_modules.push(module);

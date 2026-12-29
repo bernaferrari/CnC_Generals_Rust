@@ -68,7 +68,7 @@ fn materialize_host_damage_log_does_not_replay_committed_damage() {
     let id = logic
         .create_object("HqNnkcVehicle", Team::USA, Vec3::ZERO)
         .expect("object");
-    logic.health_events.clear_damage();
+    logic.feedback.health_events.clear_damage();
     {
         let (object, health_events) = logic.host_object_and_health_events_mut(id).unwrap();
         object.take_damage(10.0, 0, health_events);

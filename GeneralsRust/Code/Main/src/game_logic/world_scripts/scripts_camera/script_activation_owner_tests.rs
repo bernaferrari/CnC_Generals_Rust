@@ -37,13 +37,13 @@ fn script(name: &str, actions: Vec<Box<ScriptAction>>, one_shot: bool) -> Box<Sc
 fn install(world: &mut GameLogic, list: ScriptList) {
     let mut engine = ScriptEngine::new_in_published_world().unwrap();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        world.mission_scripts.clone(),
+        world.scripting.mission_scripts.clone(),
     ))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list.clone())))
         .unwrap();
     world.install_owned_script_engine(engine);
-    world.loaded_script_lists = vec![list];
+    world.scripting.loaded_script_lists = vec![list];
     world.scripts_loaded = true;
 }
 
@@ -60,7 +60,7 @@ fn message(text: &str) -> Box<ScriptAction> {
 
 fn messages(world: &GameLogic) -> Vec<&str> {
     world
-        .new_script_messages
+        .scripting.new_script_messages
         .iter()
         .map(String::as_str)
         .collect()
@@ -111,7 +111,7 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
             })
             .unwrap()
             .unwrap();
-        world.loaded_script_lists.push(second);
+        world.scripting.loaded_script_lists.push(second);
         world
     };
     let counter = |world: &GameLogic, name: &str| {
@@ -263,7 +263,7 @@ fn actual_main_dense_scripts_keep_immediate_activation_case_and_entered_group_or
             assert_eq!(messages(&world), expected);
             assert_eq!(world.mission_script_counter, 1);
 
-            world.new_script_messages.clear();
+            world.scripting.new_script_messages.clear();
             world.evaluate_and_execute_scripts(0.0);
             assert_eq!(messages(&world), ["enabled"]);
             assert_eq!(world.mission_script_counter, 2);
@@ -302,8 +302,8 @@ fn retained_script_callbacks_do_not_keep_dropped_world_trigger_geometry_alive() 
             assert_eq!(first_id, second_id);
             let first_geometry = Arc::downgrade(&first.host_trigger_world);
             let second_geometry = Arc::downgrade(&second.host_trigger_world);
-            let first_hooks = first.mission_scripts.clone();
-            let second_hooks = second.mission_scripts.clone();
+            let first_hooks = first.scripting.mission_scripts.clone();
+            let second_hooks = second.scripting.mission_scripts.clone();
             drop(first);
             assert!(
                 first_geometry.upgrade().is_none(),

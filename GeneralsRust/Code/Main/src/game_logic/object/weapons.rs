@@ -50,8 +50,8 @@ where
         let Some(weapon) = self.source.weapon_slot(slot) else {
             return WeaponFireStatus::OutOfAmmo;
         };
-        if self.source.active_weapon_slot == slot
-            && self.source.pre_attack_ready_at > self.current_time
+        if self.source.firing.active_weapon_slot == slot
+            && self.source.firing.pre_attack_ready_at > self.current_time
         {
             WeaponFireStatus::PreAttack
         } else {
@@ -112,7 +112,7 @@ impl Object {
         &mut crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDamagedRuntimeState,
         &crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDamagedMetadata,
     )>{
-        self.temporary_weapon_runtime.damaged.iter_mut().zip(
+        self.powers.temporary_weapon_runtime.damaged.iter_mut().zip(
             self.thing
                 .template
                 .fire_weapon_when_damaged_behaviors
@@ -130,7 +130,7 @@ impl Object {
             &crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadMetadata,
         ),
     > {
-        self.temporary_weapon_runtime
+        self.powers.temporary_weapon_runtime
             .dead
             .iter_mut()
             .zip(self.thing.template.fire_weapon_when_dead_behaviors.iter())
@@ -339,10 +339,10 @@ impl Object {
     /// invalid slot is requested, so an explicit TERTIARY command can never
     /// silently discharge PRIMARY.
     pub fn selected_weapon_slot(&self) -> Option<u8> {
-        let slot = if self.weapon_lock_type != WeaponLockType::NotLocked {
-            self.weapon_lock_slot
+        let slot = if self.firing.weapon_lock_type != WeaponLockType::NotLocked {
+            self.firing.weapon_lock_slot
         } else {
-            self.active_weapon_slot
+            self.firing.active_weapon_slot
         };
         self.weapon_slot(slot).map(|_| slot)
     }
@@ -368,7 +368,7 @@ impl Object {
         };
         if weapon.frame_clock_active {
             let frame = (current_time * 30.0).round() as u32;
-            if self.pre_attack_ready_at > current_time
+            if self.firing.pre_attack_ready_at > current_time
                 || weapon.frame_status_at(frame) == WeaponFireStatus::OutOfAmmo
             {
                 return 0.0;
@@ -387,8 +387,8 @@ impl Object {
         let reload_interval =
             || (weapon.reload_time / self.weapon_bonus_fields_with_solo_set(solo_set).2).max(0.0);
         // Prefer live WeaponFireStatus when this is the active slot.
-        let status = if slot == self.active_weapon_slot {
-            self.weapon_fire_status
+        let status = if slot == self.firing.active_weapon_slot {
+            self.firing.weapon_fire_status
         } else {
             // Approximate status from ammo/reload without mutating.
             // C++ getStatus is per-weapon; ShareWeaponReloadTime copies
@@ -457,8 +457,8 @@ impl Object {
         [0, 1, 2].map(|slot| {
             let weapon = self.weapon_slot(slot)?;
             let shots_remaining = if weapon.reloading_clip
-                || (slot == self.active_weapon_slot
-                    && self.weapon_fire_status == WeaponFireStatus::ReloadingClip)
+                || (slot == self.firing.active_weapon_slot
+                    && self.firing.weapon_fire_status == WeaponFireStatus::ReloadingClip)
             {
                 0
             } else {
@@ -495,8 +495,8 @@ impl Object {
                 continue;
             }
             let remaining_zero = w.reloading_clip
-                || (slot == self.active_weapon_slot
-                    && self.weapon_fire_status == WeaponFireStatus::ReloadingClip)
+                || (slot == self.firing.active_weapon_slot
+                    && self.firing.weapon_fire_status == WeaponFireStatus::ReloadingClip)
                 || (w.clip_size > 0 && w.ammo == Some(0));
             let full = if remaining_zero {
                 0
@@ -570,12 +570,12 @@ impl Object {
         if !self.status.is_firing_weapon && !self.status.attacking {
             return;
         }
-        let base = match self.active_weapon_slot {
+        let base = match self.firing.active_weapon_slot {
             1 => 4usize,
             2 => 8usize,
             _ => 0usize,
         };
-        let idx = match self.weapon_fire_status {
+        let idx = match self.firing.weapon_fire_status {
             WeaponFireStatus::PreAttack => Some(base),
             WeaponFireStatus::BetweenFiringShots => Some(base + 2),
             WeaponFireStatus::ReloadingClip => Some(base + 3),
@@ -703,7 +703,7 @@ impl Object {
         owned_rof: Option<&[f32; 3]>,
     ) {
         if self
-            .weapon_slot(self.active_weapon_slot)
+            .weapon_slot(self.firing.active_weapon_slot)
             .is_some_and(|weapon| weapon.frame_clock_active)
         {
             let rates = owned_rof.copied().unwrap_or([1.0; 3]);
@@ -721,14 +721,14 @@ impl Object {
             owned_rof,
         );
         // Pre-attack wind-up wins while armed.
-        if self.pre_attack_ready_at > current_time + 1e-6 {
-            self.weapon_fire_status = WeaponFireStatus::PreAttack;
+        if self.firing.pre_attack_ready_at > current_time + 1e-6 {
+            self.firing.weapon_fire_status = WeaponFireStatus::PreAttack;
             self.sync_weapon_model_conditions_from_status();
             return;
         }
-        let slot = self.active_weapon_slot;
+        let slot = self.firing.active_weapon_slot;
         let Some(weapon) = self.weapon_slot(slot) else {
-            self.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
+            self.firing.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
             self.sync_weapon_model_conditions_from_status();
             return;
         };
@@ -746,30 +746,30 @@ impl Object {
                 }),
         );
         if !self.selected_slot_has_ammo_for_shot(slot, weapon) {
-            self.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
+            self.firing.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
             self.sync_weapon_model_conditions_from_status();
             return;
         }
         if current_time - weapon.last_fire_time < reload - 1e-6 {
             if weapon.reloading_clip || (weapon.clip_size > 0 && weapon.ammo == Some(0)) {
-                self.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+                self.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
             } else {
-                self.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+                self.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
             }
             self.sync_weapon_model_conditions_from_status();
             return;
         }
-        self.weapon_fire_status = WeaponFireStatus::ReadyToFire;
+        self.firing.weapon_fire_status = WeaponFireStatus::ReadyToFire;
         self.sync_weapon_model_conditions_from_status();
     }
 
     /// Authored getStatus observes the owned deadline, never a derived interval.
     pub(crate) fn refresh_weapon_fire_status_at_frame(&mut self, frame: u32, rates: &[f32; 3]) {
         if self
-            .weapon_slot(self.active_weapon_slot)
+            .weapon_slot(self.firing.active_weapon_slot)
             .is_some_and(|weapon| !weapon.frame_clock_active)
             && self
-                .selected_native_weapon_rule(self.active_weapon_slot)
+                .selected_native_weapon_rule(self.firing.active_weapon_slot)
                 .is_none()
         {
             self.refresh_weapon_fire_status_with_optional_solo_set(
@@ -788,9 +788,9 @@ impl Object {
                 }
             }
         }
-        self.weapon_fire_status = if self.pre_attack_ready_at > frame as f32 / 30.0 + 1e-6 {
+        self.firing.weapon_fire_status = if self.firing.pre_attack_ready_at > frame as f32 / 30.0 + 1e-6 {
             WeaponFireStatus::PreAttack
-        } else if let Some(weapon) = self.weapon_slot(self.active_weapon_slot) {
+        } else if let Some(weapon) = self.weapon_slot(self.firing.active_weapon_slot) {
             weapon.frame_status_at(frame)
         } else {
             WeaponFireStatus::OutOfAmmo
@@ -1184,7 +1184,7 @@ impl Object {
         prev_rof: f32,
     ) -> bool {
         let clip_wait = weapon.reloading_clip || (weapon.clip_size > 0 && weapon.ammo == Some(0));
-        if !clip_wait && weapon.last_fire_time <= 0.0 && self.last_fire_frame == 0 {
+        if !clip_wait && weapon.last_fire_time <= 0.0 && self.firing.last_fire_frame == 0 {
             return false;
         }
         let interval = self.live_reload_interval(weapon, name, prev_rof);
@@ -1431,8 +1431,8 @@ impl Object {
             ammo_in_clip: weapon.map_or(i32::MAX, |weapon| {
                 weapon.ammo.unwrap_or(weapon.clip_size).min(i32::MAX as u32) as i32
             }),
-            consecutive_shots_at_target: if self.consecutive_shot_target == Some(target_id) {
-                self.consecutive_shots_at_target.min(i32::MAX as u32) as i32
+            consecutive_shots_at_target: if self.firing.consecutive_shot_target == Some(target_id) {
+                self.firing.consecutive_shots_at_target.min(i32::MAX as u32) as i32
             } else {
                 0
             },
@@ -1527,12 +1527,12 @@ impl Object {
         self.record_shot_engagement_bookkeeping(
             target_id,
             logic_frame,
-            self.continuous_fire_coast_until_frame,
+            self.discharge.continuous_fire_coast_until_frame,
             solo_set,
             owned_rof,
         );
         if let Some(rule) = rule {
-            self.continuous_fire_coast_until_frame = if rule.continuous_fire_coast_frames == 0 {
+            self.discharge.continuous_fire_coast_until_frame = if rule.continuous_fire_coast_frames == 0 {
                 0
             } else {
                 possible_next_shot_frame.wrapping_add(rule.continuous_fire_coast_frames)
@@ -1556,7 +1556,7 @@ impl Object {
 
     #[cfg(test)]
     fn finish_shot_engagement(&mut self) {
-        self.pre_attack_ready_at = 0.0;
+        self.firing.pre_attack_ready_at = 0.0;
         self.sync_shared_weapon_reload_with_optional_solo_set(None, None);
     }
 
@@ -1571,14 +1571,14 @@ impl Object {
         // C++ FiringTracker.cpp:83-99: same victim, or a target switch inside
         // the coast window (pre-shot deadline, strict), keeps the count.
         let within_coast = now < pre_shot_coast_until_frame;
-        if self.consecutive_shot_target == target_id || within_coast {
-            self.consecutive_shots_at_target = self.consecutive_shots_at_target.saturating_add(1);
-            self.consecutive_shot_target = target_id;
+        if self.firing.consecutive_shot_target == target_id || within_coast {
+            self.firing.consecutive_shots_at_target = self.firing.consecutive_shots_at_target.saturating_add(1);
+            self.firing.consecutive_shot_target = target_id;
         } else {
-            self.consecutive_shot_target = target_id;
-            self.consecutive_shots_at_target = 1;
+            self.firing.consecutive_shot_target = target_id;
+            self.firing.consecutive_shots_at_target = 1;
         }
-        self.pre_attack_ready_at = 0.0;
+        self.firing.pre_attack_ready_at = 0.0;
         self.sync_shared_weapon_reload_with_optional_solo_set(solo_set, owned_rof);
     }
 
@@ -1589,18 +1589,18 @@ impl Object {
     /// Demotion is C++ coolDown (FiringTracker.cpp:111-131, 286-322): straight
     /// to base AND restart — consecutive = 0, victim cleared.
     pub fn update_continuous_fire_after_shot(&mut self) {
-        let one = self.continuous_fire_one_shots;
-        let two = self.continuous_fire_two_shots;
-        if one == 0 || one == u32::MAX || (two == u32::MAX && self.continuous_fire_level == 2) {
+        let one = self.discharge.continuous_fire_one_shots;
+        let two = self.discharge.continuous_fire_two_shots;
+        if one == 0 || one == u32::MAX || (two == u32::MAX && self.discharge.continuous_fire_level == 2) {
             return;
         }
         self.update_continuous_fire_with_thresholds(i64::from(one), i64::from(two));
     }
 
     fn update_continuous_fire_with_thresholds(&mut self, one: i64, two: i64) {
-        let c = i64::from(self.consecutive_shots_at_target);
+        let c = i64::from(self.firing.consecutive_shots_at_target);
 
-        let level = self.continuous_fire_level;
+        let level = self.discharge.continuous_fire_level;
         let new_level = if level == 1 {
             if c < one {
                 0
@@ -1616,21 +1616,21 @@ impl Object {
         } else {
             0
         };
-        self.continuous_fire_level = new_level;
+        self.discharge.continuous_fire_level = new_level;
         if new_level < level {
             // C++ coolDown (FiringTracker.cpp:319-321): "Start everything
             // over" — the demoting shot leaves no count and no victim.
-            self.consecutive_shots_at_target = 0;
-            self.consecutive_shot_target = None;
+            self.firing.consecutive_shots_at_target = 0;
+            self.firing.consecutive_shot_target = None;
         }
     }
 
     /// Stamp ContinuousFireCoast deadline after a shot (C++ m_frameToStartCoolDown).
     pub fn stamp_continuous_fire_coast(&mut self, frame: u32) {
-        self.continuous_fire_coast_until_frame = if self.continuous_fire_coast_frames == 0 {
+        self.discharge.continuous_fire_coast_until_frame = if self.discharge.continuous_fire_coast_frames == 0 {
             0
         } else {
-            frame.wrapping_add(self.continuous_fire_coast_frames)
+            frame.wrapping_add(self.discharge.continuous_fire_coast_frames)
         };
     }
 
@@ -1646,7 +1646,7 @@ impl Object {
         self.tick_fire_sound_loop(frame, events);
         let _ = frame;
         self.tick_subdual_damage(health_events, audio);
-        let until = self.continuous_fire_coast_until_frame;
+        let until = self.discharge.continuous_fire_coast_until_frame;
         // C++ FiringTracker.cpp:189: strict `now > m_frameToStartCooldown` —
         // the deadline frame itself is still cool-free; cool one frame later.
         if until == 0 || frame <= until {
@@ -1659,13 +1659,13 @@ impl Object {
         }
         // CPP update arms another 30 frames before coolDown. A spun-up
         // tracker retains that deadline; a second Base cooldown clears it.
-        let was_spun_up = self.continuous_fire_level != 0;
-        self.continuous_fire_level = 0;
+        let was_spun_up = self.discharge.continuous_fire_level != 0;
+        self.discharge.continuous_fire_level = 0;
 
-        self.consecutive_shots_at_target = 0;
-        self.consecutive_shot_target = None;
+        self.firing.consecutive_shots_at_target = 0;
+        self.firing.consecutive_shot_target = None;
 
-        self.continuous_fire_coast_until_frame = if was_spun_up {
+        self.discharge.continuous_fire_coast_until_frame = if was_spun_up {
             frame.wrapping_add(30)
         } else {
             0
@@ -1677,7 +1677,7 @@ impl Object {
     /// (`weaponFired->getAutoReloadWhenIdleFrames()`). A zero delay on that
     /// weapon does not fall back to the PRIMARY construct-time bind.
     pub fn stamp_auto_reload_when_idle(&mut self, frame: u32) {
-        self.stamp_auto_reload_when_idle_from_slot(self.last_fire_slot, frame);
+        self.stamp_auto_reload_when_idle_from_slot(self.firing.last_fire_slot, frame);
     }
 
     /// Bind the force-reload delay from the weapon that just fired.
@@ -1690,7 +1690,7 @@ impl Object {
                     crate::game_logic::thing::ThingTemplate::weapon_tracker_from_store(name)
                         .auto_reload_when_idle_frames
                 }
-                None if slot == 0 => self.auto_reload_when_idle_frames,
+                None if slot == 0 => self.discharge.auto_reload_when_idle_frames,
                 None => 0,
             }
         };
@@ -1698,7 +1698,7 @@ impl Object {
             return;
         }
         // FiringTracker arms the owner's deadline even when every clip is full.
-        self.frame_to_force_reload = frame.saturating_add(delay);
+        self.discharge.frame_to_force_reload = frame.saturating_add(delay);
     }
 
     pub(crate) fn reload_all_ammo_at_frame(&mut self, frame: u32) {
@@ -1718,7 +1718,7 @@ impl Object {
                 weapon.reloading_clip = true;
                 weapon.frame_clock_status = WeaponFireStatus::ReloadingClip;
                 self.copy_authored_weapon_deadline(slot, true);
-                self.weapon_instances[slot as usize].rebuild_scatter_targets(&rule);
+                self.firing.weapon_instances[slot as usize].rebuild_scatter_targets(&rule);
                 continue;
             }
             if let Some(w) = self.weapon_slot_mut(slot) {
@@ -1728,13 +1728,13 @@ impl Object {
                 }
             }
         }
-        self.frame_to_force_reload = 0;
+        self.discharge.frame_to_force_reload = 0;
     }
 
     /// C++ FiringTracker::update force-reload-when-idle residual.
     #[inline]
     pub fn tick_force_reload_when_idle(&mut self, frame: u32) {
-        let until = self.frame_to_force_reload;
+        let until = self.discharge.frame_to_force_reload;
         if until == 0 || frame < until {
             return;
         }
@@ -1753,7 +1753,7 @@ impl Object {
         if needs {
             self.reload_all_ammo_at_frame(frame);
         } else {
-            self.frame_to_force_reload = 0;
+            self.discharge.frame_to_force_reload = 0;
         }
     }
 }

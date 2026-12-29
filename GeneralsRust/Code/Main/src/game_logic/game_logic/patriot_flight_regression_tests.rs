@@ -100,7 +100,7 @@ fn launch(world: &mut GameLogic, source: ObjectId, target: ObjectId) {
     // A normal unlimited attack keeps firing while the missile is in flight.
     world.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
     assert_eq!(world.attack_fire_weapon_update(source, target, 10.0), AttackFireResult::Success);
-    assert_eq!(world.objects[&source].max_shots_to_fire, 0);
+    assert_eq!(world.objects[&source].firing.max_shots_to_fire, 0);
     world.drain_pending_projectiles_into_combat();
     let projectiles = world.combat_system.projectiles_snapshot();
     assert_eq!(projectiles.len(), 1);
@@ -357,8 +357,8 @@ fn accepted_missile_uses_launcher_pose_and_velocity_at_delivery() {
             0, target, 10.0, false, 100,
             Vec3::new(100.0, 30.0, 100.0),
             &mut world.combat_system.fire_sound_loop_events,
-            &mut world.attack_events,
-            Some(&world.projectile_definitions),
+            &mut world.events.attack_events,
+            Some(&world.combat_rules.projectile_definitions),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         ).unwrap();
     // Model a source moved by an accepted effect between preparation and
@@ -389,8 +389,8 @@ fn missing_draw_launch_still_rotates_by_the_selected_turret() {
         0, target, 10.0, false, 100,
         Vec3::new(100.0, 30.0, 100.0),
         &mut world.combat_system.fire_sound_loop_events,
-        &mut world.attack_events,
-        Some(&world.projectile_definitions),
+        &mut world.events.attack_events,
+        Some(&world.combat_rules.projectile_definitions),
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     ).unwrap();
     let transform = shot.source_context.as_ref().unwrap().launch_transform.unwrap();
@@ -657,8 +657,8 @@ fn retail_tomahawk_lock_transition_skips_attack_dive() {
             assert_eq!(shot.flight_runtime.missile_phase, HostMissilePhase::Attack);
             shot.id
         };
-        assert_eq!(world.objects[&id].loco_preferred_height, 120.0);
-        assert!(!world.objects[&id].precise_z_pos);
+        assert_eq!(world.objects[&id].locomotor.loco_preferred_height, 120.0);
+        assert!(!world.objects[&id].locomotor.precise_z_pos);
         let victim = world.objects[&target].get_position();
         // Establish the first ATTACK distance before the missile can latch
         // precise Z. Vertical separation prevents a collision on this frame.
@@ -673,7 +673,7 @@ fn retail_tomahawk_lock_transition_skips_attack_dive() {
         // C++ MissileAIUpdate.cpp:520–541 returns from ATTACK after entering
         // KILL. At exact lock distance it still applies the in-range dive.
         assert_eq!(
-            world.objects[&id].precise_z_pos, precise_z,
+            world.objects[&id].locomotor.precise_z_pos, precise_z,
             "distance {distance}"
         );
     }

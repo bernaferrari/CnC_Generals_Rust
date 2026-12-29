@@ -10,7 +10,7 @@ impl GameLogic {
     /// Returns mission id when the power maps to a supported residual kind.
     /// Residual unit_count for a queued/completed host paradrop mission.
     pub fn paradrop_mission_unit_count(&self, mission_id: u32) -> Option<u32> {
-        self.host_paradrops.get(mission_id).map(|m| m.unit_count)
+        self.deployments.host_paradrops.get(mission_id).map(|m| m.unit_count)
     }
 
     #[cfg(test)]
@@ -78,7 +78,7 @@ impl GameLogic {
                 .collect();
             kind.payload_count_from_sciences(sciences)
         };
-        let id = self.host_paradrops.queue_with_unit_count_for_owner(
+        let id = self.deployments.host_paradrops.queue_with_unit_count_for_owner(
             kind,
             source_object,
             source_team,
@@ -90,18 +90,18 @@ impl GameLogic {
         );
 
         let authored = self.has_authored_paradrop_parachute()
-            && self.host_paradrops.get(id).is_some_and(|mission| mission.is_tier_one_ranger_delivery());
+            && self.deployments.host_paradrops.get(id).is_some_and(|mission| mission.is_tier_one_ranger_delivery());
         let plane = self.spawn_paradrop_cargo_plane_with_effects(
             source_object, target_position, authored, effects,
         );
         if authored {
             if let Some(transport) = plane {
-                self.host_paradrops.bind_tier_one_transport(id, transport);
+                self.deployments.host_paradrops.bind_tier_one_transport(id, transport);
             } else {
-                self.host_paradrops.cancel_drop(id);
+                self.deployments.host_paradrops.cancel_drop(id);
             }
         } else {
-            self.host_deliver_payloads.queue_for_owner(
+            self.income.host_deliver_payloads.queue_for_owner(
                 crate::game_logic::host_deliver_payload::HostDeliverPayloadKind::AmericaParadrop,
                 source_object,
                 source_team,
@@ -170,13 +170,13 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        self.host_paradrops.clear_frame_events();
+        self.deployments.host_paradrops.clear_frame_events();
 
-        let plans = self.host_paradrops.plan_due_drops(self.frame);
+        let plans = self.deployments.host_paradrops.plan_due_drops(self.frame);
         for plan in plans {
             if plan.transport_object_id.is_some() {
                 if let Err(error) = self.release_tier_one_ranger(&plan, effects) {
-                    self.host_paradrops.cancel_drop(plan.mission_id);
+                    self.deployments.host_paradrops.cancel_drop(plan.mission_id);
                     log::error!("Ranger paradrop {}: {error}", plan.mission_id);
                 }
                 continue;
@@ -216,7 +216,7 @@ impl GameLogic {
                         obj.apply_eject_parachuting();
                     }
                     if self.set_parachute_override_destination(id, plan.target_position) {
-                        self.host_deliver_payloads
+                        self.income.host_deliver_payloads
                             .record_parachute_directly_override();
                     }
                     spawned.push(id);
@@ -238,7 +238,7 @@ impl GameLogic {
             );
 
             let spawned_count = spawned.len();
-            self.host_paradrops
+            self.deployments.host_paradrops
                 .record_drop_complete(plan.mission_id, spawned);
 
             self.complete_paradrop_cargo(plan.source_object);
@@ -269,7 +269,7 @@ impl GameLogic {
         use crate::game_logic::host_paradrop::PARADROP_PARACHUTE_CONTAINER;
         use gamelogic::contain_module_overrides::ContainModuleDataKind;
 
-        let Some(mission) = self.host_paradrops.get(plan.mission_id) else {
+        let Some(mission) = self.deployments.host_paradrops.get(plan.mission_id) else {
             return Ok(());
         };
         let ordinal = mission.spawned_unit_ids.len();
@@ -344,15 +344,15 @@ impl GameLogic {
                     }
                     if let Some(velocity) = velocity {
                         chute.apply_motive_force(velocity * chute.physics_get_mass(), self.frame);
-                        chute.shock.pitch_rate = chute.center_of_mass_offset * pitch_rate;
+                        chute.shock.pitch_rate = chute.physics.center_of_mass_offset * pitch_rate;
                     }
                 }
             }
             if let Some(rider) = self.objects.get_mut(&rider_id) {
                 rider.note_producer(transport);
             }
-            self.host_paradrops.parachutes_dropped =
-                self.host_paradrops.parachutes_dropped.saturating_add(1);
+            self.deployments.host_paradrops.parachutes_dropped =
+                self.deployments.host_paradrops.parachutes_dropped.saturating_add(1);
             Ok(rider_id)
         })();
         let rider = match result {
@@ -374,7 +374,7 @@ impl GameLogic {
                     .with_priority(190),
             );
         }
-        self.host_paradrops.record_tier_one_ranger_release(plan.mission_id, self.frame, rider);
+        self.deployments.host_paradrops.record_tier_one_ranger_release(plan.mission_id, self.frame, rider);
         Ok(())
     }
 
@@ -410,9 +410,9 @@ impl GameLogic {
 
     fn complete_paradrop_cargo(&mut self, source: ObjectId) {
         use crate::game_logic::host_deliver_payload::HostDeliverPayloadKind;
-        for cargo in self.host_deliver_payloads.plan_due_drops(self.frame) {
+        for cargo in self.income.host_deliver_payloads.plan_due_drops(self.frame) {
             if cargo.kind == HostDeliverPayloadKind::AmericaParadrop && cargo.source_object == source {
-                self.host_deliver_payloads.record_drop_complete(cargo.mission_id, Vec::new(), 0);
+                self.income.host_deliver_payloads.record_drop_complete(cargo.mission_id, Vec::new(), 0);
             }
         }
     }
@@ -420,7 +420,7 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual unit_count for a queued/completed host ambush mission.
     pub fn ambush_mission_unit_count(&self, mission_id: u32) -> Option<u32> {
-        self.host_ambushes.get(mission_id).map(|m| m.unit_count)
+        self.deployments.host_ambushes.get(mission_id).map(|m| m.unit_count)
     }
 
     #[cfg(test)]
@@ -481,7 +481,7 @@ impl GameLogic {
             crate::game_logic::host_ambush::AMBUSH_TEMPLATE.to_string()
         };
 
-        let id = self.host_ambushes.queue_with_unit_count_for_owner(
+        let id = self.deployments.host_ambushes.queue_with_unit_count_for_owner(
             kind,
             source_object,
             source_team,
@@ -543,15 +543,15 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        self.host_ambushes.clear_frame_events();
+        self.deployments.host_ambushes.clear_frame_events();
 
         // C++ FadeIn: clear STEALTHED after FadeTime frames.
-        let fade_due = self.host_ambushes.take_due_fade_clears(self.frame);
+        let fade_due = self.deployments.host_ambushes.take_due_fade_clears(self.frame);
         for id in fade_due {
             if let Some(o) = self.objects.get_mut(&id) {
-                if o.ambush_fade_in {
+                if o.appearance.ambush_fade_in {
                     o.set_status_stealthed(false);
-                    o.ambush_fade_in = false;
+                    o.appearance.ambush_fade_in = false;
                 }
             }
         }
@@ -563,7 +563,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let plans = self.host_ambushes.plan_due_spawns(self.frame);
+        let plans = self.deployments.host_ambushes.plan_due_spawns(self.frame);
         for plan in plans {
             if !self.templates.contains_key(&plan.unit_template) {
                 self.ensure_ambush_infantry_template();
@@ -588,25 +588,25 @@ impl GameLogic {
                     if crate::game_logic::host_ambush::AMBUSH_FADE_IN {
                         if let Some(o) = self.objects.get_mut(&id) {
                             o.set_status_stealthed(true);
-                            o.ambush_fade_in = true;
+                            o.appearance.ambush_fade_in = true;
                         }
-                        self.host_ambushes.schedule_fade_in(id, self.frame);
+                        self.deployments.host_ambushes.schedule_fade_in(id, self.frame);
                     }
                     // C++ DiesOnBadLand: drown on water/cliff spawn cell.
                     if crate::game_logic::host_ambush::AMBUSH_DIES_ON_BAD_LAND {
                         let (cliff, water) = self.sample_stun_surface_at(*pos);
                         if water || cliff {
                             if let Some(o) = self.objects.get_mut(&id) {
-                                o.cell_is_underwater = water;
+                                o.surface.cell_is_underwater = water;
                                 {
                                     o.internal_change_health(-o.health.current);
                                 }
                                 o.status.destroyed = true;
                                 o.status.effectively_dead = true;
-                                o.ambush_fade_in = false;
+                                o.appearance.ambush_fade_in = false;
                                 o.set_status_stealthed(false);
                             }
-                            self.host_ambushes.record_dies_on_bad_land_kill();
+                            self.deployments.host_ambushes.record_dies_on_bad_land_kill();
                             let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
                             // Do not count drowned residual as successful spawn.
                             continue;
@@ -631,7 +631,7 @@ impl GameLogic {
             );
 
             let spawned_count = spawned.len();
-            self.host_ambushes
+            self.deployments.host_ambushes
                 .record_spawn_complete(plan.mission_id, spawned);
 
             log::info!(
@@ -678,7 +678,7 @@ impl GameLogic {
         let frame = self.frame;
 
         let id =
-            self.host_leaflet_drops
+            self.deployments.host_leaflet_drops
                 .queue(kind, source_object, source_team, target_position, frame);
 
         // C++ OCLSpecialPower::doSpecialPowerAtLocation → one DeliverPayload
@@ -786,7 +786,7 @@ impl GameLogic {
         // The behavior itself is object-local. Complete the host power mission
         // only as bookkeeping/presentation; gameplay does not depend on it.
         let mission = self
-            .host_leaflet_drops
+            .deployments.host_leaflet_drops
             .missions_snapshot()
             .into_iter()
             .filter(|mission| {
@@ -795,7 +795,7 @@ impl GameLogic {
             .filter(|mission| Some(mission.source_object) == producer)
             .min_by_key(|mission| mission.id)
             .or_else(|| {
-                self.host_leaflet_drops
+                self.deployments.host_leaflet_drops
                     .missions_snapshot()
                     .into_iter()
                     .filter(|mission| {
@@ -834,7 +834,7 @@ impl GameLogic {
                 center,
                 disables
             );
-            self.host_leaflet_drops
+            self.deployments.host_leaflet_drops
                 .record_impact_complete(mission.id, disables);
         }
     }
@@ -846,7 +846,7 @@ impl GameLogic {
     /// never creates a later walk-in cloud. Keep this tick only as the frame
     /// event boundary for the mission registry used by command/save code.
     pub fn update_leaflet_drops(&mut self) {
-        self.host_leaflet_drops.clear_frame_events();
+        self.deployments.host_leaflet_drops.clear_frame_events();
     }
 
     #[cfg(test)]
@@ -933,7 +933,7 @@ impl GameLogic {
             SNEAK_ATTACK_RESIDUAL_TEMPLATE.to_string()
         };
 
-        let id = self.host_sneak_attacks.queue_for_owner(
+        let id = self.deployments.host_sneak_attacks.queue_for_owner(
             kind,
             source_object,
             source_team,
@@ -948,7 +948,7 @@ impl GameLogic {
         // residual (Small + 2× Big).  Scheduled here, at the production
         // queue site, so the raw registry insert stays Xfer-pure and save/
         // load round trips persist exactly the caller-visible pending list.
-        self.host_sneak_attacks.schedule_shockwave_pulses(
+        self.deployments.host_sneak_attacks.schedule_shockwave_pulses(
             id,
             source_object,
             source_team,
@@ -1023,10 +1023,10 @@ impl GameLogic {
             SNEAK_ATTACK_RESIDUAL_TEMPLATE, in_sneak_shockwave_radius_2d,
         };
 
-        self.host_sneak_attacks.clear_frame_events();
+        self.deployments.host_sneak_attacks.clear_frame_events();
 
         // C++ Start FireWeaponUpdate multi-pulse (Small + 2× Big).
-        let due_pulses = self.host_sneak_attacks.take_due_shockwaves(self.frame);
+        let due_pulses = self.deployments.host_sneak_attacks.take_due_shockwaves(self.frame);
         for pulse in due_pulses {
             let center = (pulse.target_position.x, pulse.target_position.z);
             let candidates: Vec<ObjectId> = self
@@ -1087,14 +1087,14 @@ impl GameLogic {
                     None,
                 );
             }
-            self.host_sneak_attacks.record_multi_pulse_apply(hits);
-            if let Some(m) = self.host_sneak_attacks.get_mut(pulse.mission_id) {
+            self.deployments.host_sneak_attacks.record_multi_pulse_apply(hits);
+            if let Some(m) = self.deployments.host_sneak_attacks.get_mut(pulse.mission_id) {
                 m.shockwave_hits = m.shockwave_hits.saturating_add(hits);
                 m.shockwave_damage_total += pulse.damage * hits as f32;
             }
         }
 
-        let plans = self.host_sneak_attacks.plan_due_spawns(self.frame);
+        let plans = self.deployments.host_sneak_attacks.plan_due_spawns(self.frame);
         for plan in plans {
             if !self.templates.contains_key(&plan.tunnel_template) {
                 self.ensure_sneak_tunnel_template();
@@ -1107,7 +1107,7 @@ impl GameLogic {
 
             // C++ CreateObjectDie on Start → destroy Start, spawn real tunnel.
             if let Some(start_id) = self
-                .host_sneak_attacks
+                .deployments.host_sneak_attacks
                 .get(plan.mission_id)
                 .and_then(|m| m.tunnel_start_object)
             {
@@ -1134,12 +1134,12 @@ impl GameLogic {
             // Shockwave damage is multi-pulse residual (applied above); tunnel spawn
             // only creates the structure + audio residual.
             let shockwave_hits = self
-                .host_sneak_attacks
+                .deployments.host_sneak_attacks
                 .get(plan.mission_id)
                 .map(|m| m.shockwave_hits)
                 .unwrap_or(0);
             let shockwave_damage_total = self
-                .host_sneak_attacks
+                .deployments.host_sneak_attacks
                 .get(plan.mission_id)
                 .map(|m| m.shockwave_damage_total)
                 .unwrap_or(0.0);
@@ -1158,7 +1158,7 @@ impl GameLogic {
                 None,
             );
 
-            self.host_sneak_attacks.record_spawn_complete(
+            self.deployments.host_sneak_attacks.record_spawn_complete(
                 plan.mission_id,
                 tunnel_id,
                 shockwave_hits,
@@ -1202,15 +1202,15 @@ impl GameLogic {
         allow_tech_buildings: bool,
         game_speed: f32,
     ) {
-        self.skirmish_rules = SkirmishRulesState {
-            starting_cash: self.skirmish_rules.starting_cash,
-            starting_cash_default: self.skirmish_rules.starting_cash_default,
+        self.match_rules.skirmish_rules = SkirmishRulesState {
+            starting_cash: self.match_rules.skirmish_rules.starting_cash,
+            starting_cash_default: self.match_rules.skirmish_rules.starting_cash_default,
             fog_of_war,
             crates_enabled,
             limit_superweapons,
             allow_tech_buildings,
             game_speed: game_speed.clamp(0.1, 4.0),
-            extras: self.skirmish_rules.extras,
+            extras: self.match_rules.skirmish_rules.extras,
         };
     }
 
@@ -1219,24 +1219,24 @@ impl GameLogic {
         &mut self,
         extras: game_engine::common::system::skirmish_game_info::MatchExtras,
     ) {
-        self.skirmish_rules.extras = extras;
+        self.match_rules.skirmish_rules.extras = extras;
     }
 
     /// Read-only skirmish rules snapshot.
     pub fn skirmish_rules(&self) -> &SkirmishRulesState {
-        &self.skirmish_rules
+        &self.match_rules.skirmish_rules
     }
 
     /// Capture GameInfo/default cash once at the driving session's admission
     /// boundary. Neither another world nor a changed wallet can reseed it.
     pub(crate) fn set_session_starting_cash(&mut self, cash: u32) {
-        self.skirmish_rules.starting_cash = cash;
-        self.skirmish_rules.starting_cash_default = None;
+        self.match_rules.skirmish_rules.starting_cash = cash;
+        self.match_rules.skirmish_rules.starting_cash_default = None;
     }
 
     /// C++ `GameLogic::xfer` v10 `m_superweaponRestriction` live cap.
     pub fn set_limit_superweapons(&mut self, limited: bool) {
-        self.skirmish_rules.limit_superweapons = limited;
+        self.match_rules.skirmish_rules.limit_superweapons = limited;
     }
 
     /// Restore the receiving world's tracker and run TunnelTracker postload
@@ -1255,16 +1255,16 @@ impl GameLogic {
     ) {
         for object in self.objects.registered_values_mut() {
             if let Some(index) = system.index_of(object.id) {
-                object.cave_index = index;
+                object.passengers.cave_index = index;
             }
         }
-        self.cave_system.restore_from(system);
+        self.infrastructure.cave_system.restore_from(system);
     }
 
     pub(crate) fn finish_cave_system_postload(&mut self) -> Result<(), String> {
-        self.cave_system
+        self.infrastructure.cave_system
             .validate_postload_objects(|id| self.objects.get(&id).is_some())?;
-        for id in self.cave_system.postload_passengers_in_index_order() {
+        for id in self.infrastructure.cave_system.postload_passengers_in_index_order() {
             self.restore_shared_tracker_passenger_world_membership(id);
         }
         Ok(())
@@ -1272,7 +1272,7 @@ impl GameLogic {
 
     /// Mutable CaveSystem for snapshot tests / restore helpers.
     pub fn cave_networks_mut(&mut self) -> &mut generals_sim::cave::CaveSystem {
-        &mut self.cave_system
+        &mut self.infrastructure.cave_system
     }
 
     /// Replace the live per-player TunnelTracker pool from a snapshot tail.
@@ -1280,15 +1280,15 @@ impl GameLogic {
         &mut self,
         network: crate::game_logic::HostTunnelNetworkRegistry,
     ) {
-        let capacity = self.tunnel_network.capacity();
-        self.tunnel_network = network;
-        self.tunnel_network.set_capacity(capacity);
+        let capacity = self.infrastructure.tunnel_network.capacity();
+        self.infrastructure.tunnel_network = network;
+        self.infrastructure.tunnel_network.set_capacity(capacity);
     }
 
     pub(crate) fn finish_tunnel_network_postload(&mut self) -> Result<(), String> {
-        self.tunnel_network
+        self.infrastructure.tunnel_network
             .validate_postload_objects(|id| self.objects.get(&id).is_some())?;
-        for id in self.tunnel_network.postload_passengers_in_player_order() {
+        for id in self.infrastructure.tunnel_network.postload_passengers_in_player_order() {
             self.restore_shared_tracker_passenger_world_membership(id);
         }
         Ok(())
@@ -1298,12 +1298,12 @@ impl GameLogic {
     pub fn tunnel_network_mut(
         &mut self,
     ) -> &mut crate::game_logic::HostTunnelNetworkRegistry {
-        &mut self.tunnel_network
+        &mut self.infrastructure.tunnel_network
     }
 
     /// Get the current map name
     pub fn get_current_map_name(&self) -> &str {
-        &self.map_name
+        &self.map_load.map_name
     }
 
     /// Get total play time for this game session
@@ -1316,12 +1316,12 @@ impl GameLogic {
     /// the session difficulty is ScriptEngine / MSG_NEW_GAME arg 1, not the
     /// AI-manager default Medium.
     pub(crate) fn admit_session_difficulty(&mut self, code: i32) {
-        self.session_difficulty =
+        self.scripting.session_difficulty =
             generals_sim::scripting::continuation::difficulty_from_wire(code);
     }
 
     pub fn get_difficulty(&self) -> AIDifficulty {
-        self.session_difficulty
+        self.scripting.session_difficulty
             .or_else(|| self.ai_manager.dominant_difficulty())
             .unwrap_or(AIDifficulty::Medium)
     }
@@ -1396,7 +1396,7 @@ impl GameLogic {
     pub fn unit_is_above_terrain(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|o| {
             o.status.airborne_target
-                || (o.ground_height_from_terrain && o.get_position().y > o.ground_height + 0.01)
+                || (o.surface.ground_height_from_terrain && o.get_position().y > o.surface.ground_height + 0.01)
         })
     }
 
@@ -1518,16 +1518,16 @@ impl GameLogic {
     pub fn unit_has_capacity_for(&self, id: ObjectId, count: usize) -> bool {
         self.objects.get(&id).is_some_and(|object| {
             if object.is_cave_style_container() {
-                return usize::try_from(self.cave_system.capacity()).is_ok_and(|capacity| {
-                    self.cave_system
-                        .contain_count(object.cave_index)
+                return usize::try_from(self.infrastructure.cave_system.capacity()).is_ok_and(|capacity| {
+                    self.infrastructure.cave_system
+                        .contain_count(object.passengers.cave_index)
                         .checked_add(count)
                         .is_some_and(|total| total <= capacity)
                 });
             }
             if object.is_tunnel_network_style_container() {
-                return usize::try_from(self.tunnel_network.capacity()).is_ok_and(|capacity| {
-                    self.tunnel_network
+                return usize::try_from(self.infrastructure.tunnel_network.capacity()).is_ok_and(|capacity| {
+                    self.infrastructure.tunnel_network
                         .contain_count(object.tunnel_system_key())
                         .checked_add(count)
                         .is_some_and(|total| total <= capacity)

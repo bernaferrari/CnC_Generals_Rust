@@ -166,7 +166,7 @@ impl Object {
     fn muzzle(&self, to: Vec3, heavy: bool) -> Vec3 {
         let at = self.get_position();
         let ahead = (to - at).xz().try_normalize().unwrap_or(Vec2::X);
-        let [out, up, right] = stance(self.id.0, heavy, self.prone_timer > 0.);
+        let [out, up, right] = stance(self.id.0, heavy, self.appearance.prone_timer > 0.);
         let ground = ahead * out - ahead.perp() * right;
         at + Vec3::new(ground.x, up, ground.y)
     }
@@ -231,19 +231,19 @@ impl GameLogic {
     /// Expire short-lived records once per tick. A burst can add hundreds
     /// of rounds in a tick, and the last shot may be followed by silence.
     pub(in crate::game_logic) fn expire_combat_effects(&mut self, frame: u32) {
-        self.rounds.retain(|r| r.pending_or_visible(frame));
-        self.charges.retain(|c| frame.wrapping_sub(c.tick) < CHARGE_TICKS);
-        self.falls.retain(|fall| frame.wrapping_sub(fall.tick) < SMOULDER);
+        self.gunnery.rounds.retain(|r| r.pending_or_visible(frame));
+        self.gunnery.charges.retain(|c| frame.wrapping_sub(c.tick) < CHARGE_TICKS);
+        self.gunnery.falls.retain(|fall| frame.wrapping_sub(fall.tick) < SMOULDER);
     }
 
     pub(in crate::game_logic) fn note_charge(&mut self, kind: ChargeKind, at: Vec3, damage: f32, reach: f32) {
         if !self.motion_rules.enhanced() || !at.is_finite() || damage <= 0. { return; }
         let now = self.frame;
-        if self.charges.len() >= 240 {
-            self.charges.retain(|c| now.wrapping_sub(c.tick) < CHARGE_TICKS / 2);
+        if self.gunnery.charges.len() >= 240 {
+            self.gunnery.charges.retain(|c| now.wrapping_sub(c.tick) < CHARGE_TICKS / 2);
         }
-        if self.charges.len() >= 480 { self.charges.drain(..120); }
-        self.charges.push(Charge { at, tick: now, damage, reach, kind });
+        if self.gunnery.charges.len() >= 480 { self.gunnery.charges.drain(..120); }
+        self.gunnery.charges.push(Charge { at, tick: now, damage, reach, kind });
         if matches!(kind, ChargeKind::Blast | ChargeKind::Vapour) && reach > 4. {
             self.frighten(None, at, (reach * 1.8).min(260.), (0.25 + damage * 0.004).min(1.1));
         }
@@ -259,13 +259,13 @@ impl GameLogic {
             || o.is_kind_of(KindOf::BridgeTower) || o.thing().template.authored_structure_topple
             || o.status.sold || o.rebuild_hole.present || o.mine_data.is_some()
             || o.status.under_construction && o.construction.percent < 0.3 { return; }
-        let last = self.knocks.iter().rfind(|k| k.id == id);
+        let last = self.gunnery.knocks.iter().rfind(|k| k.id == id);
         let fall = Fall {
             id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now,
             cause: last.map_or(Cause::Bullet, |k| k.cause), from: last.map_or(o.get_position(), |k| k.at),
         };
         let fall_cause = fall.cause;
-        self.falls.push(fall);
+        self.gunnery.falls.push(fall);
         self.bury_crew(id, fall_cause);
         self.drop_masonry(id);
     }
@@ -274,19 +274,19 @@ impl GameLogic {
     pub(in crate::game_logic) fn trace_motors(&mut self) {
         if !self.motion_rules.enhanced() { return; }
         let now = self.frame;
-        for wake in &mut self.wakes { wake.points.retain(|(_, tick)| now.wrapping_sub(*tick) < WAKE_TICKS); }
-        self.wakes.retain(|wake| !wake.points.is_empty());
+        for wake in &mut self.gunnery.wakes { wake.points.retain(|(_, tick)| now.wrapping_sub(*tick) < WAKE_TICKS); }
+        self.gunnery.wakes.retain(|wake| !wake.points.is_empty());
         for p in self.combat_system.projectiles_snapshot() {
             let Some(size) = motor_size(&p.exhaust_name, p.damage) else { continue };
             if !p.position.is_finite() { continue; }
             let at_nozzle = nozzle(&p.exhaust_name, p.position, p.velocity);
             let id = p.id.0 as u32;
-            if let Some(wake) = self.wakes.iter_mut().find(|w| w.id == id) {
+            if let Some(wake) = self.gunnery.wakes.iter_mut().find(|w| w.id == id) {
                 if wake.points.last().is_none_or(|(at, _)| at.distance_squared(at_nozzle) > 0.25) {
                     wake.points.push((at_nozzle, now));
                 }
-            } else if self.wakes.len() < MOST_WAKES {
-                self.wakes.push(Flown { id, size, kind: super::rocket::Rocket::of(&p.projectile_object_name), points: vec![(at_nozzle, now)] });
+            } else if self.gunnery.wakes.len() < MOST_WAKES {
+                self.gunnery.wakes.push(Flown { id, size, kind: super::rocket::Rocket::of(&p.projectile_object_name), points: vec![(at_nozzle, now)] });
             }
         }
     }
@@ -319,10 +319,10 @@ impl GameLogic {
         if !self.motion_rules.enhanced() { return; }
         let Some(size) = motor_size("MissileExhaust", damage) else { return };
         let now = self.frame;
-        if let Some(wake) = self.wakes.iter_mut().find(|w| w.id == id) {
+        if let Some(wake) = self.gunnery.wakes.iter_mut().find(|w| w.id == id) {
             wake.points.push((at, now));
-        } else if self.wakes.len() < MOST_WAKES {
-            self.wakes.push(Flown { id, size, kind: Some(super::rocket::Rocket::Maverick), points: vec![(at, now)] });
+        } else if self.gunnery.wakes.len() < MOST_WAKES {
+            self.gunnery.wakes.push(Flown { id, size, kind: Some(super::rocket::Rocket::Maverick), points: vec![(at, now)] });
         }
     }
 
@@ -359,9 +359,9 @@ impl GameLogic {
         miss *= 1. - 0.22 * source.experience.level as u32 as f32;
         // What a hit gives back makes up for distance only. Hugging the
         // ground, cover and a frightened marksman really do save lives.
-        let low = if victim.prone_timer > 0. { 0.25 } else { 0. };
-        let cover = 0.6 * self.fieldcraft.cover_from(victim.id, -away.normalize_or_zero()).max(self.hidden_by_grass(victim));
-        let shaky = 0.3 * self.fieldcraft.fear(source.id, self.frame).min(1.);
+        let low = if victim.appearance.prone_timer > 0. { 0.25 } else { 0. };
+        let cover = 0.6 * self.field_operations.fieldcraft.cover_from(victim.id, -away.normalize_or_zero()).max(self.hidden_by_grass(victim));
+        let shaky = 0.3 * self.field_operations.fieldcraft.fear(source.id, self.frame).min(1.);
         if random(0., 1.) < (1. - miss) * (1. - low) * (1. - cover) * (1. - shaky) {
             // No two wounds are alike.
             shot.damage *= random(0.72, 1.28) / (1. - miss);
@@ -417,15 +417,15 @@ impl GameLogic {
         let now = self.frame;
         let (side, hit) = (o.owner_player_id, victim.is_some());
         self.frighten(side, end, if heavy { 16. } else { 11. }, if hit { 0.13 } else { 0.09 } * if heavy { 1.8 } else { 1. });
-        if self.rounds.len() >= MOST { self.rounds.drain(..MOST / 4); }
-        self.rounds.push(round);
+        if self.gunnery.rounds.len() >= MOST { self.gunnery.rounds.drain(..MOST / 4); }
+        self.gunnery.rounds.push(round);
         // One authored shot of a rotary gun stands for a burst.
         if heavy || !infantry {
             let gap = (rule.min_delay_between_shots as u32).clamp(1, 14);
             for i in 1..(gap / 2).min(6) {
                 let seed = seed ^ i.wrapping_mul(0x9E37_79B1);
                 let wide = |salt| (noise(seed, salt) - 0.5) * (3. + 0.05 * from.distance(end));
-                self.rounds.push(Round { to: end + Vec3::new(wide(1), 0., wide(2)), tick: now.wrapping_add(2 * i), seed, ..round });
+                self.gunnery.rounds.push(Round { to: end + Vec3::new(wide(1), 0., wide(2)), tick: now.wrapping_add(2 * i), seed, ..round });
             }
         }
         true
@@ -435,9 +435,9 @@ impl GameLogic {
     pub(in crate::game_logic) fn rain_rounds(&mut self, side: Option<u32>, from: Vec3, to: Vec3, calibre: f32) {
         let now = self.frame;
         self.frighten(side, to, 18., 0.24);
-        if self.rounds.len() >= MOST { self.rounds.drain(..MOST / 4); }
+        if self.gunnery.rounds.len() >= MOST { self.gunnery.rounds.drain(..MOST / 4); }
         let seed = side.unwrap_or(0) ^ now.wrapping_mul(0x85EB_CA6B);
-        self.rounds.push(Round { from, to, tick: now, seed, calibre, struck: None });
+        self.gunnery.rounds.push(Round { from, to, tick: now, seed, calibre, struck: None });
     }
 
     /// Men do not reload in step. Longer or shorter by up to a third, evenly.
@@ -473,7 +473,7 @@ impl GameLogic {
         let frame = self.frame;
         if self.motion_rules.enhanced()
             && self.objects.get(&id).is_some_and(|o| {
-                o.next_mood_check_time > frame + 14 && o.target.is_none() && o.is_kind_of(KindOf::Infantry) && o.roused(frame)
+                o.orders.next_mood_check_time > frame + 14 && o.target.is_none() && o.is_kind_of(KindOf::Infantry) && o.roused(frame)
             })
         {
             self.objects.schedule_mood_scan(id, frame + 3 + (id.0.wrapping_mul(7) + frame) % 9);
@@ -509,16 +509,16 @@ mod tests {
         let round = Round { from: Vec3::ZERO, to: Vec3::X, tick: world.frame,
             seed: 7, calibre: 1., struck: None };
         let later = Round { tick: world.frame.wrapping_add(4), ..round };
-        world.rounds.extend([round, later]);
+        world.gunnery.rounds.extend([round, later]);
         world.expire_combat_effects(0);
-        assert_eq!(world.rounds.len(), 2);
-        assert_eq!(world.rounds[0].age_ticks(0), 3);
-        assert_eq!(world.rounds[1].age_ticks(0), -1);
+        assert_eq!(world.gunnery.rounds.len(), 2);
+        assert_eq!(world.gunnery.rounds[0].age_ticks(0), 3);
+        assert_eq!(world.gunnery.rounds[1].age_ticks(0), -1);
         world.expire_combat_effects(round.tick.wrapping_add(ROUND_TICKS));
-        assert_eq!(world.rounds, [later]);
-        assert_eq!(world.charges.len(), 1);
+        assert_eq!(world.gunnery.rounds, [later]);
+        assert_eq!(world.gunnery.charges.len(), 1);
         world.expire_combat_effects(round.tick.wrapping_add(CHARGE_TICKS));
-        assert!(world.rounds.is_empty() && world.charges.is_empty());
+        assert!(world.gunnery.rounds.is_empty() && world.gunnery.charges.is_empty());
     }
 
     #[test]

@@ -10,15 +10,15 @@ impl GameLogic {
         &mut self,
         source: &str,
     ) -> Result<(), String> {
-        if let Some(content) = self.receiving_module_content.as_mut() {
+        if let Some(content) = self.object_content.receiving_module_content.as_mut() {
             return content.admit_action_overrides(&[source.to_string()]);
         }
-        let mut definitions = self.command_action_definitions.clone().unwrap_or_default();
+        let mut definitions = self.object_content.command_action_definitions.clone().unwrap_or_default();
         definitions.apply_source(
             source,
             &game_engine::common::rts::science::ScienceNameFacts::default(),
         )?;
-        self.command_action_definitions = Some(definitions);
+        self.object_content.command_action_definitions = Some(definitions);
         Ok(())
     }
 
@@ -26,17 +26,17 @@ impl GameLogic {
         &self,
     ) -> Option<&game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions>
     {
-        self.receiving_module_content
+        self.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
-            .or(self.command_action_definitions.as_ref())
+            .or(self.object_content.command_action_definitions.as_ref())
     }
 
     pub fn set_buildable_status_override(&mut self, template: &str, status: i32) {
-        self.command_overrides.set_buildability(template, status);
+        self.player_setup.command_overrides.set_buildability(template, status);
     }
     pub fn find_buildable_status_override(&self, template: &str) -> Option<i32> {
-        self.command_overrides.buildability(template)
+        self.player_setup.command_overrides.buildability(template)
     }
     pub(crate) fn effective_buildable_status(&self, template: &str, initial: u32) -> u32 {
         self.find_buildable_status_override(template)
@@ -49,26 +49,26 @@ impl GameLogic {
         })
     }
     pub fn set_control_bar_override(&mut self, set: &str, slot: i32, button: Option<&str>) {
-        self.command_overrides.set_button(set, slot, button);
+        self.player_setup.command_overrides.set_button(set, slot, button);
     }
     pub fn find_control_bar_override(&self, set: &str, slot: i32) -> Option<Option<&str>> {
-        self.command_overrides.button(set, slot)
+        self.player_setup.command_overrides.button(set, slot)
     }
     pub(crate) fn control_bar_overrides(&self) -> &ControlBarOverrides {
-        self.command_overrides.buttons()
+        self.player_setup.command_overrides.buttons()
     }
     pub(crate) fn snapshot_buildable_status_overrides(&self) -> Vec<(String, i32)> {
-        self.command_overrides.snapshot_buildability()
+        self.player_setup.command_overrides.snapshot_buildability()
     }
     pub(crate) fn restore_buildable_status_overrides(&mut self, entries: Vec<(String, i32)>) {
-        self.command_overrides.restore_buildability(entries);
+        self.player_setup.command_overrides.restore_buildability(entries);
     }
     pub(crate) fn restore_control_bar_overrides(&mut self, overrides: ControlBarOverrides) {
-        self.command_overrides.restore_buttons(overrides);
+        self.player_setup.command_overrides.restore_buttons(overrides);
     }
     /// Effective immutable Object definition from the receiving content owner.
     pub(crate) fn command_set_for_template(&self, name: &str) -> Option<String> {
-        if let Some(content) = &self.receiving_module_content {
+        if let Some(content) = &self.object_content.receiving_module_content {
             return content
                 .admitted_template(name)
                 .map(|plan| plan.command_set_name().to_string());
@@ -78,7 +78,7 @@ impl GameLogic {
             .map(|template| template.command_set_name.clone())
     }
     pub(crate) fn script_set_buildable_override(&mut self, template: &str, status: i32) {
-        let exists = self.receiving_module_content.as_ref().map_or_else(
+        let exists = self.object_content.receiving_module_content.as_ref().map_or_else(
             || self.templates.contains_key(template),
             |content| content.admitted_template(template).is_some(),
         );
@@ -94,7 +94,7 @@ impl GameLogic {
         &self,
     ) -> game_engine::common::ini::command_definitions::CommandDefinitions {
         use game_engine::common::ini::command_definitions::CommandDefinitions;
-        match self.receiving_module_content.as_ref() {
+        match self.object_content.receiving_module_content.as_ref() {
             Some(content) => CommandDefinitions::Admitted(content.action_definitions_shared()),
             None => CommandDefinitions::from_common(self.world_services.common()),
         }
@@ -113,7 +113,7 @@ impl GameLogic {
         // C++ CommandButton parsing resolves Science names through this
         // engine's TheScienceStore; the shell hands INI the receiving facts.
         let sciences = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .map(|content| content.science_facts());
         self.with_own_services(|| {
@@ -126,7 +126,7 @@ impl GameLogic {
         });
         gamelogic::control_bar::refresh_control_bar_bridge_for_world(
             &self.world_services,
-            Some(&self.upgrade_definitions),
+            Some(&self.map_definitions.upgrade_definitions),
         )
         .expect("rebuild this world's ControlBar bridge");
     }
@@ -148,7 +148,7 @@ impl GameLogic {
         };
         gamelogic::control_bar::refresh_control_bar_bridge_for_world(
             &self.world_services,
-            Some(&self.upgrade_definitions),
+            Some(&self.map_definitions.upgrade_definitions),
         )
         .expect("rebuild this world's ControlBar bridge");
         result
@@ -199,7 +199,7 @@ impl GameLogic {
     }
     pub(crate) fn build_command_targets(&self, producer: &Object) -> Option<Vec<(String, String)>> {
         let set = producer
-            .command_set_override
+            .orders.command_set_override
             .clone()
             .filter(|name| !name.is_empty())
             .or_else(|| self.command_set_for_template(&producer.template_name))?;
@@ -269,7 +269,7 @@ impl GameLogic {
             }
         } else {
             let set_name = producer
-                .command_set_override
+                .orders.command_set_override
                 .clone()
                 .filter(|name| !name.is_empty())
                 .or_else(|| self.command_set_for_template(&producer.template_name))?;

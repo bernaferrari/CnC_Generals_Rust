@@ -56,7 +56,7 @@ fn collision_entry_records_receiving_player_without_touching_peer() {
     assert!(result == CommandResult::Success);
     game.try_physics_collide(rider, host, 1.0).unwrap();
     assert_eq!(game.host_object(rider).unwrap().contained_by, Some(host));
-    assert_eq!(game.host_object(host).unwrap().player_who_entered, Some(players.rider));
+    assert_eq!(game.host_object(host).unwrap().passengers.player_who_entered, Some(players.rider));
     assert_eq!(
         game.host_object(host).unwrap().team_instance_identity(),
         rider_team,
@@ -69,7 +69,7 @@ fn collision_entry_records_receiving_player_without_touching_peer() {
     );
     assert_eq!(peer.host_object(peer_rider).unwrap().contained_by, None);
     assert_eq!(
-        peer.host_object(peer_host).unwrap().player_who_entered,
+        peer.host_object(peer_host).unwrap().passengers.player_who_entered,
         None
     );
     assert_eq!(
@@ -490,12 +490,12 @@ End
         })
         .expect("execute passenger exit");
     assert!(result == CommandResult::Success);
-    assert_eq!(original.host_object(transport).unwrap().containment_door.remaining(), 0);
+    assert_eq!(original.host_object(transport).unwrap().passengers.containment_door.remaining(), 0);
     complete_ordered_exit(&mut original, rider, transport, transport);
     let remaining = original
         .host_object(transport)
         .unwrap()
-        .containment_door.remaining();
+        .passengers.containment_door.remaining();
     assert_eq!(
         remaining, 2,
         "AI exit arms three frames (100 ms), then OpenContain ticks once in the same frame"
@@ -540,11 +540,11 @@ End
     builder.restore_from_snapshot(&binary, &mut first).unwrap();
     builder.restore_from_snapshot(&direct, &mut second).unwrap();
     assert_eq!(
-        first.host_object(transport).unwrap().containment_door.remaining(),
+        first.host_object(transport).unwrap().passengers.containment_door.remaining(),
         remaining
     );
     assert_eq!(
-        second.host_object(transport).unwrap().containment_door.remaining(),
+        second.host_object(transport).unwrap().passengers.containment_door.remaining(),
         remaining
     );
     first
@@ -555,7 +555,7 @@ End
     first.update();
     assert_eq!(first.get_current_frame(), frame_before_pause + 1);
     assert_eq!(
-        first.host_object(transport).unwrap().containment_door.remaining(),
+        first.host_object(transport).unwrap().passengers.containment_door.remaining(),
         remaining
     );
     first
@@ -566,13 +566,13 @@ End
         first.update();
     }
     let first_transport = first.host_object(transport).unwrap();
-    assert_eq!(first_transport.containment_door.remaining(), 0);
+    assert_eq!(first_transport.passengers.containment_door.remaining(), 0);
     assert_ne!(
         first_transport.model_condition_bits & (1u128 << door_1_closing_model_bit()),
         0
     );
     assert_eq!(
-        second.host_object(transport).unwrap().containment_door.remaining(),
+        second.host_object(transport).unwrap().passengers.containment_door.remaining(),
         remaining
     );
     for _ in 0..remaining {
@@ -581,7 +581,7 @@ End
     }
     for game in [&original, &second] {
         let transport = game.host_object(transport).unwrap();
-        assert_eq!(transport.containment_door.remaining(), 0);
+        assert_eq!(transport.passengers.containment_door.remaining(), 0);
         assert_ne!(
             transport.model_condition_bits & (1u128 << door_1_closing_model_bit()),
             0
@@ -609,8 +609,8 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
             .push(passenger);
         world.host_object_mut(passenger).unwrap().contained_by = Some(chute);
         let object = world.host_object_mut(chute).unwrap();
-        object.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(3);
-        object.player_who_entered = Some(players.rider);
+        object.passengers.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(3);
+        object.passengers.player_who_entered = Some(players.rider);
         object.model_condition_bits |= 1u128 << door_1_opening_model_bit();
         chute
     };
@@ -619,17 +619,17 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
     assert_eq!(chute, peer_chute);
     game.update();
     assert_eq!(game.get_current_frame(), 1, "the frame must complete");
-    assert_eq!(game.host_object(chute).unwrap().player_who_entered, Some(players.rider));
+    assert_eq!(game.host_object(chute).unwrap().passengers.player_who_entered, Some(players.rider));
     assert_eq!(
-        game.host_object(chute).unwrap().containment_door.remaining(),
+        game.host_object(chute).unwrap().passengers.containment_door.remaining(),
         3,
         "frame zero must not run ParachuteContain::update"
     );
     game.update();
     assert_eq!(game.get_current_frame(), 2, "the frame must complete");
-    assert_eq!(game.host_object(chute).unwrap().player_who_entered, None);
+    assert_eq!(game.host_object(chute).unwrap().passengers.player_who_entered, None);
     assert_eq!(
-        game.host_object(chute).unwrap().containment_door.remaining(),
+        game.host_object(chute).unwrap().passengers.containment_door.remaining(),
         2,
         "the base OpenContain update runs exactly once"
     );
@@ -637,15 +637,15 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
         .unwrap()
         .set_status_disabled_script_disabled(true);
     game.update();
-    assert_eq!(game.host_object(chute).unwrap().containment_door.remaining(), 2);
+    assert_eq!(game.host_object(chute).unwrap().passengers.containment_door.remaining(), 2);
     game.host_object_mut(chute)
         .unwrap()
         .set_status_disabled_script_disabled(false);
     game.update();
-    assert_eq!(game.host_object(chute).unwrap().containment_door.remaining(), 1);
+    assert_eq!(game.host_object(chute).unwrap().passengers.containment_door.remaining(), 1);
     game.update();
     let object = game.host_object(chute).unwrap();
-    assert_eq!(object.containment_door.remaining(), 0);
+    assert_eq!(object.passengers.containment_door.remaining(), 0);
     assert_eq!(
         object.model_condition_bits & (1u128 << door_1_opening_model_bit()),
         0
@@ -655,11 +655,11 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
         0
     );
     assert_eq!(
-        peer.host_object(peer_chute).unwrap().containment_door.remaining(),
+        peer.host_object(peer_chute).unwrap().passengers.containment_door.remaining(),
         3
     );
     assert_eq!(
-        peer.host_object(peer_chute).unwrap().player_who_entered,
+        peer.host_object(peer_chute).unwrap().passengers.player_who_entered,
         Some(players.rider)
     );
 }
@@ -672,24 +672,24 @@ fn entrant_pulse_survives_frame_zero_until_first_container_update() {
     let (mut peer, peer_host, _, _) = world(&map, false);
     assert_eq!(game.get_current_frame(), 0);
     assert_eq!(peer.get_current_frame(), 0);
-    game.host_object_mut(host).unwrap().player_who_entered = Some(players.rider);
-    peer.host_object_mut(peer_host).unwrap().player_who_entered = Some(players.host);
+    game.host_object_mut(host).unwrap().passengers.player_who_entered = Some(players.rider);
+    peer.host_object_mut(peer_host).unwrap().passengers.player_who_entered = Some(players.host);
 
     game.update();
     assert_eq!(game.get_current_frame(), 1);
     assert_eq!(
-        game.host_object(host).unwrap().player_who_entered,
+        game.host_object(host).unwrap().passengers.player_who_entered,
         Some(players.rider),
         "C++ schedules the first OpenContain update at frame 1"
     );
     assert_eq!(
-        peer.host_object(peer_host).unwrap().player_who_entered,
+        peer.host_object(peer_host).unwrap().passengers.player_who_entered,
         Some(players.host)
     );
     game.update();
-    assert_eq!(game.host_object(host).unwrap().player_who_entered, None);
+    assert_eq!(game.host_object(host).unwrap().passengers.player_who_entered, None);
     assert_eq!(
-        peer.host_object(peer_host).unwrap().player_who_entered,
+        peer.host_object(peer_host).unwrap().passengers.player_who_entered,
         Some(players.host)
     );
 }
@@ -707,13 +707,13 @@ fn container_door_waits_for_first_wake_and_disabled_updates() {
     let closing = 1u128 << door_1_closing_model_bit();
     for (world, id) in [(&mut game, host), (&mut peer, peer_host)] {
         let container = world.host_object_mut(id).unwrap();
-        container.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(1);
+        container.passengers.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(1);
         container.model_condition_bits |= opening;
     }
     game.update();
     let container = game.host_object(host).unwrap();
     assert_eq!(
-        container.containment_door.remaining(), 1,
+        container.passengers.containment_door.remaining(), 1,
         "frame zero must not run the module"
     );
     assert_ne!(container.model_condition_bits & opening, 0);
@@ -724,7 +724,7 @@ fn container_door_waits_for_first_wake_and_disabled_updates() {
         .set_status_disabled_script_disabled(true);
     game.update();
     assert_eq!(
-        game.host_object(host).unwrap().containment_door.remaining(),
+        game.host_object(host).unwrap().passengers.containment_door.remaining(),
         1,
         "disabled OpenContain must not advance the timer"
     );
@@ -733,10 +733,10 @@ fn container_door_waits_for_first_wake_and_disabled_updates() {
         .set_status_disabled_script_disabled(false);
     game.update();
     let container = game.host_object(host).unwrap();
-    assert_eq!(container.containment_door.remaining(), 0);
+    assert_eq!(container.passengers.containment_door.remaining(), 0);
     assert_eq!(container.model_condition_bits & opening, 0);
     assert_ne!(container.model_condition_bits & closing, 0);
-    assert_eq!(peer.host_object(peer_host).unwrap().containment_door.remaining(), 1);
+    assert_eq!(peer.host_object(peer_host).unwrap().passengers.containment_door.remaining(), 1);
 }
 
 #[test]
@@ -748,17 +748,17 @@ fn ai_entry_clears_pulse_in_normal_phase_and_disabled_container_retains_it() {
     game.update();
     enter(&mut game, host, rider);
     assert_eq!(
-        game.host_object(host).unwrap().player_who_entered,
+        game.host_object(host).unwrap().passengers.player_who_entered,
         None,
         "AIUpdate runs before OpenContain::update in the same frame"
     );
 
     let container = game.host_object_mut(host).unwrap();
-    container.player_who_entered = Some(players.rider);
+    container.passengers.player_who_entered = Some(players.rider);
     container.set_status_disabled_script_disabled(true);
     game.update();
     assert_eq!(
-        game.host_object(host).unwrap().player_who_entered,
+        game.host_object(host).unwrap().passengers.player_who_entered,
         Some(players.rider),
         "disabled OpenContain updates are deferred by the C++ scheduler"
     );
@@ -766,7 +766,7 @@ fn ai_entry_clears_pulse_in_normal_phase_and_disabled_container_retains_it() {
         .unwrap()
         .set_status_disabled_script_disabled(false);
     game.update();
-    assert_eq!(game.host_object(host).unwrap().player_who_entered, None);
+    assert_eq!(game.host_object(host).unwrap().passengers.player_who_entered, None);
 }
 
 #[test]
@@ -790,12 +790,12 @@ fn building_entered_observes_receiving_player_identity() {
     );
     enter(&mut renamed, host, rider);
     // Model a pulse produced after this frame's OpenContain update.
-    renamed.host_object_mut(host).unwrap().player_who_entered = Some(players.rider);
+    renamed.host_object_mut(host).unwrap().passengers.player_who_entered = Some(players.rider);
     assert!(observe_building_entered(&mut renamed, "GarrisonRider"));
     assert!(!observe_building_entered(&mut peer, "GarrisonRider"));
     assert!(!observe_building_entered(&mut renamed, "GarrisonHost"));
     enter(&mut peer, peer_host, peer_rider);
-    peer.host_object_mut(peer_host).unwrap().player_who_entered = Some(players.rider);
+    peer.host_object_mut(peer_host).unwrap().passengers.player_who_entered = Some(players.rider);
     assert!(observe_building_entered(&mut peer, "GarrisonRider"));
     assert!(observe_building_entered(&mut renamed, "GarrisonRider"));
     renamed.update();
@@ -812,17 +812,17 @@ fn named_garrison_uses_entering_player_identity_not_display_name() {
     assert_eq!((host, rider), (peer_host, peer_rider));
     enter(&mut aliased, host, rider);
     enter(&mut distinct, peer_host, peer_rider);
-    aliased.host_object_mut(host).unwrap().player_who_entered = Some(players.rider);
+    aliased.host_object_mut(host).unwrap().passengers.player_who_entered = Some(players.rider);
     distinct
         .host_object_mut(peer_host)
         .unwrap()
-        .player_who_entered = Some(players.rider);
+        .passengers.player_who_entered = Some(players.rider);
     assert_eq!(
-        aliased.host_object(host).unwrap().player_who_entered,
+        aliased.host_object(host).unwrap().passengers.player_who_entered,
         Some(players.rider)
     );
     assert_eq!(
-        distinct.host_object(peer_host).unwrap().player_who_entered,
+        distinct.host_object(peer_host).unwrap().passengers.player_who_entered,
         Some(players.rider)
     );
     aliased.get_player_mut(players.host).unwrap().name = "GarrisonRider".into();
@@ -849,9 +849,9 @@ fn named_garrison_uses_entering_player_identity_not_display_name() {
         Some(subjects[0].1)
     );
     aliased.update();
-    assert_eq!(aliased.host_object(host).unwrap().player_who_entered, None);
+    assert_eq!(aliased.host_object(host).unwrap().passengers.player_who_entered, None);
     assert_eq!(
-        distinct.host_object(peer_host).unwrap().player_who_entered,
+        distinct.host_object(peer_host).unwrap().passengers.player_who_entered,
         Some(players.rider)
     );
 }

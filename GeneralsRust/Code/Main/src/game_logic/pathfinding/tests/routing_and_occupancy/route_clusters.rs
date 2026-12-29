@@ -23,9 +23,9 @@ fn pathfind_cluster_diameter_aircraft_human_extent() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut jet = Object::new(tmpl, ObjectId(7), Team::USA);
     jet.object_type = ObjectType::Aircraft;
-    jet.loco_appearance = LocomotorAppearance::Wings;
-    jet.cur_locomotor_name = Some("TestWingLocomotor".into());
-    jet.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.locomotor.cur_locomotor_name = Some("TestWingLocomotor".into());
+    jet.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     jet.status.airborne_target = false;
     jet.set_position(Vec3::new(55.0, 0.0, 55.0));
     jet.owner_player_id = Some(0);
@@ -246,7 +246,7 @@ fn snap_goal_uses_receiving_object_not_previous_query() {
     let (mut world, mut sys, mover, other) = make_world();
     let (mut peer, mut peer_sys, peer_mover, peer_other) = make_world();
     assert_eq!((mover, other), (peer_mover, peer_other));
-    peer.host_object_mut(peer_mover).unwrap().ignored_obstacle_id = Some(peer_other);
+    peer.host_object_mut(peer_mover).unwrap().blocking.ignored_obstacle_id = Some(peer_other);
     let ground = crate::game_logic::pathfinding::PathfindingGround::Flat(0.0);
     let snap = |sys: &PathfindingSystem, world: &GameLogic| {
         let obj = world.host_object(mover).unwrap();
@@ -260,10 +260,10 @@ fn snap_goal_uses_receiving_object_not_previous_query() {
     peer_sys.seeker_id = Some(other);
     assert_eq!(peer_sys.grid.world_to_grid(snap(&peer_sys, &peer)), peer_sys.grid.world_to_grid(goal));
     assert_eq!(snap(&sys, &world), blocked);
-    world.host_object_mut(mover).unwrap().ignored_obstacle_id = Some(other);
+    world.host_object_mut(mover).unwrap().blocking.ignored_obstacle_id = Some(other);
     sys.seeker_id = None;
     assert_eq!(sys.grid.world_to_grid(snap(&sys, &world)), sys.grid.world_to_grid(goal));
-    peer.host_object_mut(peer_mover).unwrap().ignored_obstacle_id = None;
+    peer.host_object_mut(peer_mover).unwrap().blocking.ignored_obstacle_id = None;
     assert_eq!(snap(&peer_sys, &peer), blocked);
 }
 

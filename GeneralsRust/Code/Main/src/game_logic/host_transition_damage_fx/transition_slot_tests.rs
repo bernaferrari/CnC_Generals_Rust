@@ -71,7 +71,7 @@ End
                 weapon.damage_type = generals_sim::damage::DamageType::Unresistable;
                 (name.to_ascii_lowercase(), std::sync::Arc::new(weapon))
             });
-        world.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions(weapons).unwrap());
+        world.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions(weapons).unwrap());
         for name in ["TransitionVictim", "TransitionAttacker", "BeforeRetaliation", "AfterRetaliation"] {
             let mut template = ThingTemplate::new(name);
             template.set_health(100.0);
@@ -83,7 +83,7 @@ End
         let mut transition = HostTransitionDamageFxData::default();
         transition.enabled = true;
         transition.ocl_for_state[1].push("TransitionRetaliation".into());
-        world.objects.get_mut(&victim).unwrap().transition_damage_fx = Some(Box::new(transition));
+        world.objects.get_mut(&victim).unwrap().damage.transition_damage_fx = Some(Box::new(transition));
         (world, victim, attacker)
     }
     fn hit(world: &mut GameLogic, victim: ObjectId, attacker: ObjectId, amount: f32) {
@@ -107,8 +107,8 @@ End
     hit(&mut second, victim, attacker, 39.0);
     assert_eq!(first.objects[&attacker].health.current, 90.0);
     assert_eq!(second.objects[&attacker].health.current, 80.0);
-    assert_eq!(first.objects[&attacker].last_damage_source, Some(victim));
-    assert_eq!(second.objects[&attacker].last_damage_source, Some(victim));
+    assert_eq!(first.objects[&attacker].damage.last_damage_source, Some(victim));
+    assert_eq!(second.objects[&attacker].damage.last_damage_source, Some(victim));
     assert_eq!(health(&first, "BeforeRetaliation"), 90.0);
     assert_eq!(health(&second, "BeforeRetaliation"), 80.0);
     assert_eq!(health(&first, "AfterRetaliation"), 100.0);
@@ -158,7 +158,7 @@ End
     weapon.primary_damage_radius = 5.0;
     weapon.damage_type = generals_sim::damage::DamageType::Unresistable;
     weapon.weapon_speed = 10.0;
-    world.weapon_definitions = Some(
+    world.combat_rules.weapon_definitions = Some(
         generals_sim::weapon::WeaponCatalog::from_named_definitions([
             ("delayedtransitionretaliation".to_string(), weapon),
         ])
@@ -183,7 +183,7 @@ End
     let mut transition = HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.ocl_for_state[1].push("DelayedTransitionRetaliationOcl".into());
-    world.objects.get_mut(&victim).unwrap().transition_damage_fx = Some(Box::new(transition));
+    world.objects.get_mut(&victim).unwrap().damage.transition_damage_fx = Some(Box::new(transition));
 
     // Seed a still-future entry in front of the due one; the walk must skip
     // it without discarding it.
@@ -422,7 +422,7 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
                 .create_object_for_player("TransitionOwner", 0, origin)
                 .unwrap();
             let actor = world.objects.get_mut(&id).unwrap();
-            actor.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::default()));
+            actor.damage.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::default()));
             actor
                 .death_effects.pending_transition_damage_fx
                 .push(HostTransitionDamageFxEvent {
@@ -464,7 +464,7 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
                 });
             });
             let actor = &world.objects[&id];
-            let particle = actor.transition_damage_fx.as_ref().unwrap().attached_ids[1][0];
+            let particle = actor.damage.transition_damage_fx.as_ref().unwrap().attached_ids[1][0];
             let entry = world.combat_particles.get(particle).unwrap();
             assert_eq!(entry.attach_offset, Vec3::new(3.0, 7.0, 0.0));
             assert_eq!(

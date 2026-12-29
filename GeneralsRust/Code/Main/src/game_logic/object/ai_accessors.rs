@@ -12,25 +12,25 @@ pub(crate) fn initial_spawn_behavior(
 impl Object {
     pub fn queue_exit_available(&mut self, metadata: &ProductionExitMetadata) -> bool {
         debug_assert!(metadata.is_queue());
-        if !self.production_exit_state.initialized {
-            self.production_exit_state.initialized = true;
-            self.production_exit_state.burst_remaining = metadata.initial_burst;
+        if !self.production.production_exit_state.initialized {
+            self.production.production_exit_state.initialized = true;
+            self.production.production_exit_state.burst_remaining = metadata.initial_burst;
         }
-        self.production_exit_state.burst_remaining > 0 || self.production_exit_state.delay_frames == 0
+        self.production.production_exit_state.burst_remaining > 0 || self.production.production_exit_state.delay_frames == 0
     }
 
     pub fn queue_exit_record(&mut self, metadata: &ProductionExitMetadata) {
         self.queue_exit_available(metadata);
-        self.production_exit_state.delay_frames = metadata.exit_delay_frames;
-        self.production_exit_state.burst_remaining =
-            self.production_exit_state.burst_remaining.saturating_sub(1);
+        self.production.production_exit_state.delay_frames = metadata.exit_delay_frames;
+        self.production.production_exit_state.burst_remaining =
+            self.production.production_exit_state.burst_remaining.saturating_sub(1);
     }
 
     pub fn tick_queue_exit(&mut self, metadata: &ProductionExitMetadata) {
         if self.queue_exit_available(metadata) {
-            self.production_exit_state.delay_frames = 0;
+            self.production.production_exit_state.delay_frames = 0;
         } else {
-            self.production_exit_state.delay_frames -= 1;
+            self.production.production_exit_state.delay_frames -= 1;
         }
     }
 }
@@ -53,7 +53,7 @@ impl Object {
         if self.last_damage_cleared {
             None
         } else {
-            self.last_damage_source
+            self.damage.last_damage_source
         }
     }
 

@@ -119,11 +119,11 @@ fn world_with_upgrade_damage(
     // these tests observe the explicit attack and its weapon continuation.
     game.host_object_mut(attacker)
         .unwrap()
-        .auto_acquire_idle_bits = 0;
+        .orders.auto_acquire_idle_bits = 0;
     game.host_object_mut(attacker).unwrap().bonuses.solo = 16;
     game.host_object_mut(attacker)
         .unwrap()
-        .weapon_bonus_player_upgrade = upgrade_damage.is_some();
+        .upgrades.weapon_bonus_player_upgrade = upgrade_damage.is_some();
     let first = game
         .create_object_for_player("ChainVictim", 2, Vec3::new(40.0, 0.0, 20.0))
         .unwrap();
@@ -390,11 +390,11 @@ fn zero_radius_ground_shot_consumes_its_shot_without_a_direct_victim() {
         .unwrap();
     for _ in 0..100 {
         game.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if game.host_object(attacker).unwrap().max_shots_to_fire == 0 {
+        if game.host_object(attacker).unwrap().firing.max_shots_to_fire == 0 {
             break;
         }
     }
-    assert_eq!(game.host_object(attacker).unwrap().max_shots_to_fire, 0);
+    assert_eq!(game.host_object(attacker).unwrap().firing.max_shots_to_fire, 0);
     assert_eq!(game.host_object(target).unwrap().health.current, 10.0);
 }
 
@@ -559,17 +559,17 @@ fn attack_position_selects_nearest_target_or_limits_ground_shots() {
     order(&mut owned, attacker, Vec3::new(43.0, 0.0, 20.0));
     assert_eq!(owned.host_object(attacker).unwrap().target, Some(first));
     assert!(!owned.host_object(attacker).unwrap().status.ignoring_stealth);
-    assert_eq!(owned.host_object(attacker).unwrap().max_shots_to_fire, 7);
+    assert_eq!(owned.host_object(attacker).unwrap().firing.max_shots_to_fire, 7);
     assert!(!owned.host_object(attacker).unwrap().force_attack);
     assert_eq!(peer.host_object(attacker).unwrap().target, None);
     order(&mut peer, attacker, Vec3::new(43.0, 0.0, 20.0));
     assert_eq!(peer.host_object(attacker).unwrap().target, None);
-    assert_eq!(peer.host_object(attacker).unwrap().max_shots_to_fire, 7);
+    assert_eq!(peer.host_object(attacker).unwrap().firing.max_shots_to_fire, 7);
     // The nearest candidate is exactly at the 100-unit boundary; C++ uses
     // a strict distance comparison and therefore falls through to one shot.
     order(&mut owned, attacker, Vec3::new(150.0, 0.0, 20.0));
     assert_eq!(owned.host_object(attacker).unwrap().target, None);
-    assert_eq!(owned.host_object(attacker).unwrap().max_shots_to_fire, 1);
+    assert_eq!(owned.host_object(attacker).unwrap().firing.max_shots_to_fire, 1);
 }
 
 #[test]
@@ -854,12 +854,12 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     session
         .host_object_mut(attacker)
         .unwrap()
-        .auto_acquire_idle_bits = 0;
+        .orders.auto_acquire_idle_bits = 0;
     session.host_object_mut(attacker).unwrap().bonuses.solo = 16;
     session
         .host_object_mut(attacker)
         .unwrap()
-        .shroud_clearing_range = 20.0;
+        .vision.shroud_clearing_range = 20.0;
     let victim = session
         .create_object_for_player("ChainVictim", enemy_id, Vec3::new(30.0, 0.0, 20.0))
         .unwrap();
@@ -869,7 +869,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     session
         .host_object_mut(candidate)
         .unwrap()
-        .shroud_clearing_range = 20.0;
+        .vision.shroud_clearing_range = 20.0;
     session
         .create_object_for_player("BoundaryPathBlock", owner_id, Vec3::new(75.0, 0.0, 75.0))
         .unwrap();

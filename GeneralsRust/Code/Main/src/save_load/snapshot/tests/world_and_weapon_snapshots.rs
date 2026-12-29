@@ -121,7 +121,7 @@ fn queue_exit_nonbuilding_snapshot_continues_without_affecting_same_id_world() {
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
     source.update();
-    assert_eq!(source.host_object(id).unwrap().production_exit_state.delay_frames, 1);
+    assert_eq!(source.host_object(id).unwrap().production.production_exit_state.delay_frames, 1);
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "USA", true));
     restored.templates = source.templates.clone();
@@ -377,7 +377,7 @@ fn script_held_and_attitude_survive_snapshot_restore() {
             .host_object_and_partition_mut(object_id)
             .expect("created object");
         object.set_status_disabled_held(true);
-        object.ai_attitude = -1; // Passive
+        object.orders.ai_attitude = -1; // Passive
         object.bonuses.is_receiving_difficulty_bonus = true;
         object.bonuses.solo = 16;
     }
@@ -402,7 +402,7 @@ fn script_held_and_attitude_survive_snapshot_restore() {
         "script DISABLED_HELD must survive load"
     );
     assert!(!loaded.can_move());
-    assert_eq!(loaded.ai_attitude, -1, "Passive attitude must survive load");
+    assert_eq!(loaded.orders.ai_attitude, -1, "Passive attitude must survive load");
     assert!(
         loaded.bonuses.is_receiving_difficulty_bonus,
         "difficulty latch must survive load"
@@ -470,7 +470,7 @@ fn snapshot_restores_exact_human_and_ai_skirmish_template_bindings() {
     .expect("exact AI selection");
 
     let mut source = GameLogic::new();
-    source.player_template_definitions = Some(store.clone());
+    source.player_setup.player_template_definitions = Some(store.clone());
     source.add_player(Player::new(0, Team::USA, "Human", true));
     source.add_player(Player::new(1, Team::China, "Computer", false));
     assert!(source.bind_player_template_identity(0, laser.clone()));
@@ -493,7 +493,7 @@ fn snapshot_restores_exact_human_and_ai_skirmish_template_bindings() {
     );
 
     let mut restored = GameLogic::new();
-    restored.player_template_definitions = Some(store);
+    restored.player_setup.player_template_definitions = Some(store);
     restored.add_player(Player::new(0, Team::USA, "Human", true));
     restored.add_player(Player::new(1, Team::China, "Computer", false));
     builder
@@ -982,8 +982,8 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
         // rather than rebuilding an arbitrary fresh queue after load.
         building_data.production_queue[0].quantity_total = 2;
         building_data.production_queue[0].quantity_produced = 1;
-        building.production_exit_state.delay_frames = 9;
-        building.production_exit_state.initialized = true;
+        building.production.production_exit_state.delay_frames = 9;
+        building.production.production_exit_state.initialized = true;
         building_data.rally_point = Some(Vec3::new(30.0, 0.0, 40.0));
         building.apply_upgrade_tag("UpgradeVeteranTraining");
     }
@@ -1023,9 +1023,9 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
     assert_eq!(item.quantity_total, 2);
     assert_eq!(item.quantity_produced, 1);
     assert!(!item.is_upgrade());
-    assert_eq!(restored_building.production_exit_state.delay_frames, 9);
-    assert_eq!(restored_building.production_exit_state.burst_remaining, 0);
-    assert!(restored_building.production_exit_state.initialized);
+    assert_eq!(restored_building.production.production_exit_state.delay_frames, 9);
+    assert_eq!(restored_building.production.production_exit_state.burst_remaining, 0);
+    assert!(restored_building.production.production_exit_state.initialized);
 }
 
 #[test]
@@ -1257,7 +1257,7 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
             .expect("ranger should exist");
         unit.weapon = Some(primary.clone());
         unit.secondary_weapon = Some(secondary.clone());
-        unit.active_weapon_slot = 1;
+        unit.firing.active_weapon_slot = 1;
         unit.apply_upgrade_tag("Upgrade_AmericaRangerFlashBangGrenade");
     }
 
@@ -1313,7 +1313,7 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
     assert!(
         (restored_secondary.projectile_speed - secondary.projectile_speed).abs() < f32::EPSILON
     );
-    assert_eq!(unit.active_weapon_slot, 1);
+    assert_eq!(unit.firing.active_weapon_slot, 1);
     assert!(unit.has_upgrade_tag("Upgrade_AmericaRangerFlashBangGrenade"));
 }
 
@@ -1381,7 +1381,7 @@ fn snapshot_restore_preserves_sparse_slots_and_zero_stat_weapon() {
             frame_clock_active: true,
             frame_clock_status: WeaponFireStatus::BetweenFiringShots,
         });
-        unit.active_weapon_slot = 1;
+        unit.firing.active_weapon_slot = 1;
     }
 
     let builder = SnapshotBuilder::new();
@@ -1404,7 +1404,7 @@ fn snapshot_restore_preserves_sparse_slots_and_zero_stat_weapon() {
         .expect("secondary-only must restore");
     assert!((sec.damage - 50.0).abs() < f32::EPSILON);
     assert!((sec.last_fire_time - 9.0).abs() < 0.0001);
-    assert_eq!(unit.active_weapon_slot, 1);
+    assert_eq!(unit.firing.active_weapon_slot, 1);
     let tertiary = unit
         .tertiary_weapon
         .as_ref()
@@ -1478,9 +1478,9 @@ fn snapshot_restore_preserves_tertiary_weapon_and_permanent_lock() {
         .expect("restore");
 
     let object = restored.host_object(id).expect("restored object");
-    assert_eq!(object.active_weapon_slot, 2);
-    assert_eq!(object.weapon_lock_slot, 2);
-    assert_eq!(object.weapon_lock_type, WeaponLockType::LockedPermanently);
+    assert_eq!(object.firing.active_weapon_slot, 2);
+    assert_eq!(object.firing.weapon_lock_slot, 2);
+    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
     let restored_tertiary = object.tertiary_weapon.as_ref().expect("third slot");
     assert!((restored_tertiary.damage - tertiary.damage).abs() < f32::EPSILON);
     assert_eq!(restored_tertiary.ammo, tertiary.ammo);
@@ -1544,7 +1544,7 @@ End
         let secondary = unit.secondary_weapon.as_mut().expect("authored secondary");
         secondary.last_fire_time = 4.5;
         secondary.ammo = Some(2);
-        unit.active_weapon_slot = 1;
+        unit.firing.active_weapon_slot = 1;
     }
 
     let info = SaveGameInfo {
@@ -1578,7 +1578,7 @@ End
     assert!((secondary.damage - 55.0).abs() < f32::EPSILON);
     assert!((secondary.last_fire_time - 4.5).abs() < 0.0001);
     assert_eq!(secondary.ammo, Some(2));
-    assert_eq!(unit.active_weapon_slot, 1);
+    assert_eq!(unit.firing.active_weapon_slot, 1);
     assert!(unit.weapon.is_some());
 }
 
@@ -1605,10 +1605,10 @@ fn snapshot_roundtrip_stages_primary_and_secondary_barrel_cursors() {
             range: 80.0,
             ..Weapon::default()
         });
-        object.weapon_instances[0].current_barrel = 2;
-        object.weapon_instances[0].shots_left_on_barrel = 1;
-        object.weapon_instances[1].current_barrel = 1;
-        object.weapon_instances[1].shots_left_on_barrel = 1;
+        object.firing.weapon_instances[0].current_barrel = 2;
+        object.firing.weapon_instances[0].shots_left_on_barrel = 1;
+        object.firing.weapon_instances[1].current_barrel = 1;
+        object.firing.weapon_instances[1].shots_left_on_barrel = 1;
         assert!(object.restore_weapon_discharge_marker(42, 1, 1, 9_001));
     }
 

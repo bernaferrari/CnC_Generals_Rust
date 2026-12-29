@@ -18,7 +18,7 @@ pub(super) fn chat_world_facts_from_world(
     use game_client::gui::callbacks::ingame_callbacks::{ChatSlotFacts, ChatWorldFacts};
     let local_id = world.local_player_id()?;
     let local = world.get_players().get(&local_id)?;
-    let admission = world.initial_skirmish_admission.as_deref();
+    let admission = world.player_setup.initial_skirmish_admission.as_deref();
     let source_info = admission.and_then(|admission| admission.source.as_ref());
     let admitted_local_slot = admission
         .and_then(|admission| admission.local_slot)

@@ -30,7 +30,7 @@ fn assert_policy_and_damage(world: &GameLogic, id: ObjectId, enabled: bool) {
         victim.status.repulsor, enabled,
         "only the driving world admits repulsor status after DamageFX"
     );
-    assert_eq!(victim.repulsor_until_frame, if enabled { 60 } else { 0 });
+    assert_eq!(victim.blocking.repulsor_until_frame, if enabled { 60 } else { 0 });
     assert!(
         victim.is_alive(),
         "this fixture exercises the ordinary nonlethal ActiveBody tail"

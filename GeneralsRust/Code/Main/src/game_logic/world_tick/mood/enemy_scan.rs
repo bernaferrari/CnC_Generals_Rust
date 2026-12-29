@@ -350,7 +350,7 @@ impl GameLogic {
         let los_ground_source = los_ground_loan.as_ref().map(|loan| {
             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 loan.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             )
@@ -429,7 +429,7 @@ impl GameLogic {
             }
             let opos = obj.get_position();
             if within_ar
-                && !me.is_within_attack_range_with_solo_set(obj, &self.solo_weapon_bonus_set)
+                && !me.is_within_attack_range_with_solo_set(obj, &self.combat_rules.solo_weapon_bonus_set)
             {
                 continue;
             }
@@ -527,7 +527,7 @@ impl GameLogic {
     }
 
     fn effective_attack_priority_distance_modifier(&self) -> f32 {
-        let value = self.ai_definitions.data().attack_priority_distance_modifier;
+        let value = self.map_definitions.ai_definitions.data().attack_priority_distance_modifier;
         if value > 0.0 {
             value
         } else {

@@ -25,8 +25,8 @@ fn radar_owner_same_ids_maps_events_and_reset_do_not_cross_sessions() {
     let before = capture_world_runtime(&a);
     let (mut b, b_id) = world(Vec3::new(90.0, 0.0, 80.0));
     assert_eq!(a_id, b_id);
-    b.world_min = Vec3::new(100.0, 0.0, 200.0);
-    b.world_max = Vec3::new(612.0, 0.0, 712.0);
+    b.bounds.world_min = Vec3::new(100.0, 0.0, 200.0);
+    b.bounds.world_max = Vec3::new(612.0, 0.0, 712.0);
     b.host_radar_on_map_loaded();
     b.frame = 40;
     b.host_create_radar_event(Vec3::new(110.0, 4.0, 220.0), RadarEventType::Construction);

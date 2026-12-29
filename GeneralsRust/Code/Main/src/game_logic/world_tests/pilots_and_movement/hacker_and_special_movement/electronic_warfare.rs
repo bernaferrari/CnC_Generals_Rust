@@ -43,8 +43,8 @@ fn laser_abort_resets_primary_weapon_lock() {
         .update_ai(&[md_id, tgt_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     let md = game_logic.host_object(md_id).expect("md");
-    assert_eq!(md.weapon_lock_slot, 0, "laser abort must lock PRIMARY");
-    assert_eq!(md.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(md.firing.weapon_lock_slot, 0, "laser abort must lock PRIMARY");
+    assert_eq!(md.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
 }
 
 #[test]
@@ -530,7 +530,7 @@ fn authored_jam_scatter_radius_changes_observable_machine_goal() {
     );
     assert_eq!(
         logic
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .missile_distance_scatter_when_jammed("TomahawkMissile"),
         100.0
     );

@@ -11,8 +11,8 @@ fn combat_chinook_capacity_and_flags_installed() {
         chinook.transport_capacity(),
         crate::game_logic::host_combat_chinook::COMBAT_CHINOOK_TRANSPORT_SLOTS
     );
-    assert!(chinook.passengers_allowed_to_fire);
-    assert!(chinook.armed_riders_upgrade_weapon_set);
+    assert!(chinook.passengers.passengers_allowed_to_fire);
+    assert!(chinook.passengers.armed_riders_upgrade_weapon_set);
     assert!(!chinook.test_weapon_condition(3));
     assert!(
         chinook.is_kind_of(KindOf::Attackable),

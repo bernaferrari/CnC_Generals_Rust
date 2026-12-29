@@ -228,9 +228,9 @@ fn cheer_uses_three_second_cpp_duration() {
     assert!(exec.execute_cheer(&[a]) == CommandResult::Success);
     let u = logic.host_object(a).unwrap();
     assert!(
-        (u.cheer_timer - 3.0).abs() < 0.01,
+        (u.appearance.cheer_timer - 3.0).abs() < 0.01,
         "C++ cheer is 3s (90 frames@30), got {}",
-        u.cheer_timer
+        u.appearance.cheer_timer
     );
 }
 
@@ -259,18 +259,18 @@ fn create_formation_stamps_offsets_not_guard() {
     assert!(exec.execute_create_formation(&[a, b]) == CommandResult::Success);
     let ua = logic.host_object(a).unwrap();
     let ub = logic.host_object(b).unwrap();
-    assert_ne!(ua.formation_id, 0);
-    assert_eq!(ua.formation_id, ub.formation_id);
+    assert_ne!(ua.navigation.formation_id, 0);
+    assert_eq!(ua.navigation.formation_id, ub.navigation.formation_id);
     // Center at x=20 → offsets -20 and +20
     assert!(
-        (ua.formation_offset.x + 20.0).abs() < 0.1,
+        (ua.navigation.formation_offset.x + 20.0).abs() < 0.1,
         "{:?}",
-        ua.formation_offset
+        ua.navigation.formation_offset
     );
     assert!(
-        (ub.formation_offset.x - 20.0).abs() < 0.1,
+        (ub.navigation.formation_offset.x - 20.0).abs() < 0.1,
         "{:?}",
-        ub.formation_offset
+        ub.navigation.formation_offset
     );
     assert_ne!(ua.ai_state(), AIState::GuardingArea);
 
@@ -278,8 +278,8 @@ fn create_formation_stamps_offsets_not_guard() {
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(
         exec.execute_create_formation(&[a, b]) == CommandResult::Success);
-    assert_eq!(logic.host_object(a).unwrap().formation_id, 0);
-    assert_eq!(logic.host_object(b).unwrap().formation_id, 0);
+    assert_eq!(logic.host_object(a).unwrap().navigation.formation_id, 0);
+    assert_eq!(logic.host_object(b).unwrap().navigation.formation_id, 0);
 }
 
 #[test]
@@ -354,8 +354,8 @@ fn formation_move_stamps_group_get_speed_factor() {
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(exec.execute_create_formation(&[fast, slow]) == CommandResult::Success);
     assert!(exec.execute_move_formation_to_position(&[fast, slow], Vec3::new(200.0, 0.0, 0.0)).unwrap() == CommandResult::Success);
-    let ff = logic.host_object(fast).unwrap().group_speed_factor;
-    let sf = logic.host_object(slow).unwrap().group_speed_factor;
+    let ff = logic.host_object(fast).unwrap().locomotor.group_speed_factor;
+    let sf = logic.host_object(slow).unwrap().locomotor.group_speed_factor;
     assert!(
         (ff - 0.5).abs() < 0.02,
         "fast unit must cap to group getSpeed, factor={ff}"
@@ -451,7 +451,7 @@ fn guard_mode_without_pursuit_and_flying_only_are_stored() {
                 GuardMode::WithoutPursuit
             ) == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(a).unwrap().guard_mode,
+    assert_eq!(logic.host_object(a).unwrap().orders.guard_mode,
         GuardMode::WithoutPursuit
     );
     {
@@ -463,7 +463,7 @@ fn guard_mode_without_pursuit_and_flying_only_are_stored() {
                 GuardMode::FlyingUnitsOnly
             ) == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(b).unwrap().guard_mode,
+    assert_eq!(logic.host_object(b).unwrap().orders.guard_mode,
         GuardMode::FlyingUnitsOnly
     );
 }
@@ -530,12 +530,12 @@ fn guard_uses_vision_radius_and_skips_inert_structures() {
         .unwrap();
     {
         let u = logic.host_object_mut(v).unwrap();
-        u.vision_range = 120.0;
+        u.vision.vision_range = 120.0;
         u.selection_radius = 10.0;
     }
     {
         let turret = logic.host_object_mut(t).unwrap();
-        turret.vision_range = 200.0;
+        turret.vision.vision_range = 200.0;
         crate::fixture_content::arm_slot_with_stats(
             turret,
             0,
@@ -558,9 +558,9 @@ fn guard_uses_vision_radius_and_skips_inert_structures() {
     }
     let u = logic.host_object(v).unwrap();
     assert!(
-        (u.guard_radius - 120.0).abs() < 0.1,
+        (u.orders.guard_radius - 120.0).abs() < 0.1,
         "guard radius should track vision, got {}",
-        u.guard_radius
+        u.orders.guard_radius
     );
     assert!(matches!(
         u.ai_state(),
@@ -597,7 +597,7 @@ fn group_guard_includes_stunned_member_that_cannot_move() {
     {
         let u = logic.host_object_mut(id).unwrap();
         u.shock.stun_frames = 40;
-        u.vision_range = 100.0;
+        u.vision.vision_range = 100.0;
         assert!(
             !u.can_move(),
             "flailing stun must block can_move so the test is live"
@@ -790,7 +790,7 @@ fn forbid_player_commands_blocks_player_hunt_click() {
     let id = logic
         .create_object("SpectreLike", Team::USA, Vec3::ZERO)
         .unwrap();
-    logic.host_object_mut(id).unwrap().forbid_player_commands = true;
+    logic.host_object_mut(id).unwrap().orders.forbid_player_commands = true;
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(exec.execute_patrol(&[id]) == CommandResult::InvalidCommand);
     assert_eq!(logic.host_object(id).unwrap().ai_state(), AIState::Idle);

@@ -287,7 +287,7 @@ impl GeneralsGpuiHostView {
                 portrait,
                 show_queue: frame.is_owned_by_local(object)
                     && !replay
-                    && !object.production_queue.is_empty(),
+                    && !object.production.queue.is_empty(),
             })
         });
         let Some(selection) = selection else {

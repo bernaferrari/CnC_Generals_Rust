@@ -10,7 +10,7 @@ impl GameLogic {
     }
 
     pub(crate) fn redirected_containment_object<'a>(&'a self, outer: &'a Object) -> &'a Object {
-        if !outer.is_overlord_style_container() || !outer.overlord_redirection_active {
+        if !outer.is_overlord_style_container() || !outer.passengers.overlord_redirection_active {
             return outer;
         }
         let Some(child) = outer.occupants.first().copied() else {
@@ -52,15 +52,15 @@ impl GameLogic {
                     .owner_player_id
                     .filter(|id| self.players.contains_key(id))?;
                 (
-                    self.tunnel_network.contain_count(player),
-                    usize::try_from(self.tunnel_network.capacity()).unwrap_or(0),
+                    self.infrastructure.tunnel_network.contain_count(player),
+                    usize::try_from(self.infrastructure.tunnel_network.capacity()).unwrap_or(0),
                 )
             }
             ContainModuleKind::Cave => {
-                let index = self.cave_system.index_of(id)?;
+                let index = self.infrastructure.cave_system.index_of(id)?;
                 (
-                    self.cave_system.contain_count(index),
-                    usize::try_from(self.cave_system.capacity()).unwrap_or(0),
+                    self.infrastructure.cave_system.contain_count(index),
+                    usize::try_from(self.infrastructure.cave_system.capacity()).unwrap_or(0),
                 )
             }
             ContainModuleKind::Garrison
@@ -72,7 +72,7 @@ impl GameLogic {
             | ContainModuleKind::RiderChange
             | ContainModuleKind::RailedTransport
             | ContainModuleKind::InternetHack => {
-                (object.contained_units().len(), object.max_transport)
+                (object.contained_units().len(), object.passengers.max_transport)
             }
             ContainModuleKind::None => return None,
         };

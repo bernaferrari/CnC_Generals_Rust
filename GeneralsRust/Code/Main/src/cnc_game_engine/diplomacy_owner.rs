@@ -25,14 +25,14 @@ impl CnCGameEngine {
                 .ok_or("named native player disappeared")?;
             let source = self
                 .game_logic
-                .initial_skirmish_admission
+                .player_setup.initial_skirmish_admission
                 .as_deref()
                 .and_then(|a| a.source.as_ref())
                 .map(|info| &info.slots[slot]);
-            let admitted = self.game_logic.initial_skirmish_admission.as_deref()
+            let admitted = self.game_logic.player_setup.initial_skirmish_admission.as_deref()
                 .and_then(|a| a.config.slots.iter().find(|entry| entry.slot_index == slot));
-            let settings = self.game_logic.multiplayer_definitions.as_deref();
-            let visibility = self.game_logic.initial_skirmish_admission.as_deref().zip(admitted)
+            let settings = self.game_logic.player_setup.multiplayer_definitions.as_deref();
+            let visibility = self.game_logic.player_setup.initial_skirmish_admission.as_deref().zip(admitted)
                 .map(|(game, slot)| super::shell::saved_load_screen::slot_visibility(game, slot, settings));
             let side = if visibility.as_ref().is_some_and(|v| v.observer) {
                 "GUI:Observer".to_owned()
@@ -82,7 +82,7 @@ impl CnCGameEngine {
         }
         Ok(DiplomacyWorldFacts {
             input_enabled: self.gameplay_ui_active(),
-            intro_movie: self.game_logic.intro_movie_playing,
+            intro_movie: self.game_logic.scripting.intro_movie_playing,
             loading_map: self.game_logic.is_loading_map(),
             multiplayer: multiplayer,
             local_slot: chat.local_slot.map(i32::from),

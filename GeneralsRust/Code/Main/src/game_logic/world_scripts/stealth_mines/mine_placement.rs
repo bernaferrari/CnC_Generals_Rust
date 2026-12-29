@@ -324,7 +324,7 @@ impl GameLogic {
             }
         }
         if count > 0 {
-            self.hero_abilities.record_remote_charge_detonate(count);
+            self.unit_abilities.hero_abilities.record_remote_charge_detonate(count);
         }
         Ok(count)
     }

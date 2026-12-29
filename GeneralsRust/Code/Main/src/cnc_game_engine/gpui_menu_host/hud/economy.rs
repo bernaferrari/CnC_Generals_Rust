@@ -31,16 +31,16 @@ impl Economy {
             if modern_idle_builder(frame, object) {
                 summary.idle += 1;
             }
-            if object.production_queue.is_empty()
+            if object.production.queue.is_empty()
                 || object.destroyed
-                || object.sold
+                || object.construction.sold
                 || !frame.is_owned_by_local(object)
             {
                 continue;
             }
-            summary.total += object.production_queue.len();
+            summary.total += object.production.queue.len();
             if expanded {
-                summary.add_queue(&object.production_queue, object.production_paused, &label);
+                summary.add_queue(&object.production.queue, object.production.paused, &label);
             }
         }
         summary.rows.sort_by(|a, b| {

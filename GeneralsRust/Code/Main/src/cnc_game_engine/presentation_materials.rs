@@ -52,7 +52,7 @@ pub(super) fn capture_from_logic(
                         frozen.id.0
                     )
                 })?;
-            let look = match object.camo_stealth_look {
+            let look = match object.appearance.camo_stealth_look {
                 1 => StealthLook::VisibleFriendly,
                 2 => StealthLook::DisguisedEnemy,
                 3 => StealthLook::VisibleDetected,
@@ -63,13 +63,13 @@ pub(super) fn capture_from_logic(
             Ok(PreResolvedMaterialObservation {
                 object_id: frozen.id.0,
                 effectively_dead,
-                frenzy: object.drawable_tint_status & 0x10 != 0,
+                frenzy: object.appearance.drawable_tint_status & 0x10 != 0,
                 look,
                 is_disguised: object.status.disguised
                     || object.disguise.shown_template.is_some()
                     || object.disguise.pending_template.is_some(),
                 is_mine: object.is_kind_of(crate::game_logic::KindOf::Mine),
-                friendly_opacity: object.camo_friendly_opacity,
+                friendly_opacity: object.appearance.camo_friendly_opacity,
                 pending_opacity: object.pending_second_material_pass(),
             })
         })

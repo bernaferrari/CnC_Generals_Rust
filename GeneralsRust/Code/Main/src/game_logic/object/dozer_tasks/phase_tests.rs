@@ -385,9 +385,9 @@ fn admitted_same_name_worker_kind_and_dock_end_are_receiving_world_values() {
     let (mut dozer, id, target) = make("DozerAIUpdate");
     let (mut worker, peer, peer_target) = make("WorkerAIUpdate");
     assert_eq!((id, target), (peer, peer_target));
-    assert!(!dozer.host_object(id).unwrap().worker_ai_update);
+    assert!(!dozer.host_object(id).unwrap().orders.worker_ai_update);
     assert!(
-        worker.host_object(peer).unwrap().worker_ai_update,
+        worker.host_object(peer).unwrap().orders.worker_ai_update,
         "actual admitted definition, not ambient same-name lookup"
     );
     dozer.dozer_new_task_build(id, target).unwrap();
@@ -397,8 +397,8 @@ fn admitted_same_name_worker_kind_and_dock_end_are_receiving_world_values() {
     assert_ne!(a[1], a[2], "Dozer END is five cells beyond ACTION");
     assert_eq!(b[1], b[2], "Worker.cpp638 END equals ACTION");
     let _inert = GameLogic::new();
-    assert!(!dozer.host_object(id).unwrap().worker_ai_update);
-    assert!(worker.host_object(peer).unwrap().worker_ai_update);
+    assert!(!dozer.host_object(id).unwrap().orders.worker_ai_update);
+    assert!(worker.host_object(peer).unwrap().orders.worker_ai_update);
 }
 
 #[test]
@@ -1046,12 +1046,12 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
     world.process_destroy_list();
     world.set_scoring_enabled(true);
     let available = world.get_player(0).unwrap().effective_supplies();
-    let mut economy_events = std::mem::take(&mut world.economy_events);
+    let mut economy_events = std::mem::take(&mut world.events.economy_events);
     world
         .get_player_mut(0)
         .unwrap()
         .withdraw_construction_money(available, &mut economy_events);
-    world.economy_events = economy_events;
+    world.events.economy_events = economy_events;
     let cash = world.get_player(0).unwrap().effective_supplies();
     assert_eq!(
         cash, 0,
@@ -1091,7 +1091,7 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
                 assert_eq!(target.producer_id, None);
                 assert!(target.weapon_slot(0).is_some(), "authored PRIMARY exists before completion");
                 assert_eq!(
-                    target.weapon_lock_type,
+                    target.firing.weapon_lock_type,
                     crate::game_logic::WeaponLockType::NotLocked,
                     "onBuildComplete has not run at birth"
                 );
@@ -1132,7 +1132,7 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
         "captured builder construct latch survives site status clear and skips rebuild score"
     );
     assert_eq!(
-        world.host_object(site).unwrap().weapon_lock_type,
+        world.host_object(site).unwrap().firing.weapon_lock_type,
         crate::game_logic::WeaponLockType::LockedPermanently
     );
     assert_eq!(world.get_player(0).unwrap().power_produced, power + 20);
@@ -1181,7 +1181,7 @@ fn begin_construct_routes_to_the_stored_rotated_work_dock_without_axis_swap() {
     let builder = logic.host_object(actor).unwrap();
     let dock = builder.dozer_dock_action().unwrap();
     assert!(dock.distance(center - forward * (35.0 + 13.0 + 5.0 + 10.0)) < 0.01, "{dock:?}");
-    assert_eq!(builder.requested_destination, Some(dock));
+    assert_eq!(builder.navigation.requested_destination, Some(dock));
     assert_eq!(builder.dozer_tasks.docks[0][0].point(), Some(dock));
     assert_eq!(builder.dozer_tasks.requests[0].target, Some(site));
     assert_eq!(logic.host_object(site).unwrap().construction.builder_id, Some(actor));

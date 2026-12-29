@@ -11,7 +11,7 @@ fn build_world(first: &str) -> GameLogic {
     );
     let mut dict = Dict::new();
     dict.set_ascii_string(key_player_name(), "BuildOwner");
-    world.prepared_map_sides.add_side(&dict);
+    world.player_setup.prepared_map_sides.add_side(&dict);
     for name in ["FirstBuilding", "SecondBuilding"] {
         let mut template = ThingTemplate::new(name);
         template.add_kind_of(KindOf::Structure).set_health(100.0);
@@ -26,7 +26,7 @@ fn build_world(first: &str) -> GameLogic {
         entry.set_health(73 + index as i32);
         entry.set_unsellable(index == 0);
         world
-            .prepared_map_sides
+            .player_setup.prepared_map_sides
             .get_side_info_mut(0)
             .unwrap()
             .add_to_build_list(entry, index as i32);
@@ -39,7 +39,7 @@ fn receiving_side_lists_keep_order_owner_and_ai_save_continuation() {
     let (mut owner, mut peer) = (build_world("FirstBuilding"), build_world("SecondBuilding"));
     assert!(
         owner
-            .prepared_map_sides
+            .player_setup.prepared_map_sides
             .get_side_info(0)
             .unwrap()
             .get_build_list()
@@ -117,8 +117,8 @@ fn staged_observer_grants_rank_one_sciences_without_a_published_world() {
 fn receiving_replay_observer_keeps_local_identity_through_peer_reset_and_restore() {
     let mut owner = GameLogic::new();
     let mut peer = GameLogic::new();
-    owner.game_mode = GameMode::Replay;
-    peer.game_mode = GameMode::Replay;
+    owner.match_rules.game_mode = GameMode::Replay;
+    peer.match_rules.game_mode = GameMode::Replay;
     owner.install_replay_observer_side();
     peer.install_replay_observer_side();
     let id = owner.replay_observer_player_id().unwrap();

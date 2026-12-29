@@ -38,8 +38,8 @@ impl PathfindingSystem {
             .unwrap_or_else(|| {
                 self.snap_closest_goal_position_with_receiver(
                     requested,
-                    unit.locomotor_surfaces,
-                    unit.crusher_level > 0,
+                    unit.locomotor.locomotor_surfaces,
+                    unit.collision.crusher_level > 0,
                     unit.geometry_info().bounding_circle_radius(),
                     ground,
                     Some((unit, objects)),
@@ -130,7 +130,7 @@ mod closest_path_ignored_footprint_tests {
         let mut mover = Object::new(mover_template, ObjectId(1), Team::USA);
         mover.set_position(start);
         mover.owner_player_id = Some(0);
-        mover.locomotor_surfaces = SURFACE_GROUND;
+        mover.locomotor.locomotor_surfaces = SURFACE_GROUND;
         mover.selection_radius = 1.0;
 
         let mut victim_template = ThingTemplate::new("ContactPathVictim");

@@ -77,7 +77,7 @@ fn wait_for_open_door() {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
         let building = ready_queue("DoorGateRanger", 1);
         // CLOSED: C++ ProductionUpdate must start its door cycle before spawn.
-        producer.production_doors.phases[0] = 0;
+        producer.production.production_doors.phases[0] = 0;
         producer.building_data = Some(Box::new(building));
     }
 
@@ -93,14 +93,14 @@ fn wait_for_open_door() {
         .iter()
         .find(|row| row.id == producer_id)
         .unwrap();
-    assert_eq!(queued.production_queue.len(), 1);
-    assert_eq!(queued.production_queue[0].template_name, "DoorGateRanger");
+    assert_eq!(queued.production.queue.len(), 1);
+    assert_eq!(queued.production.queue[0].template_name, "DoorGateRanger");
 
     // WAITING_OPEN permits one admission and removes the queue head.
     logic
         .host_object_mut(producer_id)
         .expect("producer object")
-        .production_doors.phases[0] = 2;
+        .production.production_doors.phases[0] = 2;
     logic.update_production(1.0 / 30.0);
     assert_eq!(logic.host_objects().registered_len(), before + 1);
     let opened = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -110,7 +110,7 @@ fn wait_for_open_door() {
         .iter()
         .find(|row| row.id == producer_id)
         .unwrap();
-    assert!(submitted.production_queue.is_empty());
+    assert!(submitted.production.queue.is_empty());
     assert_eq!(
         opened
             .objects
@@ -119,7 +119,7 @@ fn wait_for_open_door() {
             .count(),
         1
     );
-    assert_eq!(queued.production_queue.len(), 1);
+    assert_eq!(queued.production.queue.len(), 1);
     assert_eq!(
         logic
             .host_objects()
@@ -191,8 +191,8 @@ End",
         producer.pathfind_layer = 2;
         let building = ready_queue("DoorBatchRanger", 2);
         // C++ QuantityModifier loop is only reached after an exit is available.
-        producer.production_doors.phases[0] = 2;
-        producer.production_doors.phase_end_frames[0] = hold_open_until;
+        producer.production.production_doors.phases[0] = 2;
+        producer.production.production_doors.phase_end_frames[0] = hold_open_until;
         producer.building_data = Some(Box::new(building));
     }
 
@@ -270,8 +270,8 @@ fn queue_exit_delay() {
     {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
         let building = ready_queue("QueueSoleRanger", 2);
-        producer.production_doors.phases[0] = 2;
-        producer.production_doors.phase_end_frames[0] = hold_open_until;
+        producer.production.production_doors.phases[0] = 2;
+        producer.production.production_doors.phase_end_frames[0] = hold_open_until;
         producer.building_data = Some(Box::new(building));
     }
 
@@ -299,7 +299,7 @@ fn queue_exit_delay() {
     let runtime = logic
         .host_object(producer_id)
         .unwrap()
-        .production_exit_state;
+        .production.production_exit_state;
     assert_eq!(runtime.delay_frames, 9);
     let first_release = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(

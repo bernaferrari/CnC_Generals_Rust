@@ -246,10 +246,10 @@ EvaEvent GeneralLevelUp\nPriority = 1\nTimeBetweenChecksMS = 1000\nExpirationTim
     template.stealth_enemy_detection_eva = Some("superweaponready_ally_nuke".into());
     world.templates.insert("NamedStealthAgent".into(), template);
     let target = world.create_object("NamedStealthAgent", crate::game_logic::Team::China, glam::Vec3::ZERO).unwrap();
-    world.eva_announcements.request(EvaEvent::GeneralLevelUp);
+    world.feedback.eva_announcements.request(EvaEvent::GeneralLevelUp);
     world.try_eva_hero_detected(target);
     world.try_eva_hero_detected(target);
-    native.admit(&world.eva_announcements.take_delivery());
+    native.admit(&world.feedback.eva_announcements.take_delivery());
     let mut speech = Speech::default();
     let context = |frame| EvaFrameContext {
         frame,
@@ -262,13 +262,13 @@ EvaEvent GeneralLevelUp\nPriority = 1\nTimeBetweenChecksMS = 1000\nExpirationTim
     native.speaker.update_with_playback(&context(2), &mut speech, &mut |lo, _| lo);
     native.speaker.update_with_playback(&context(3), &mut speech, &mut |lo, _| lo);
     assert_eq!(speech.0, ["AllyNukeVoice", "LevelVoice"]);
-    world.eva_announcements.request_named("SuperweaponReady_Ally_Nuke");
-    native.admit(&world.eva_announcements.take_delivery());
+    world.feedback.eva_announcements.request_named("SuperweaponReady_Ally_Nuke");
+    native.admit(&world.feedback.eva_announcements.take_delivery());
     native.speaker.update_with_playback(&context(30), &mut speech, &mut |lo, _| lo);
     assert_eq!(speech.0.len(), 2);
     native.speaker.update_with_playback(&context(31), &mut speech, &mut |lo, _| lo);
-    world.eva_announcements.request_named("SuperweaponReady_Ally_Nuke");
-    native.admit(&world.eva_announcements.take_delivery());
+    world.feedback.eva_announcements.request_named("SuperweaponReady_Ally_Nuke");
+    native.admit(&world.feedback.eva_announcements.take_delivery());
     native.speaker.update_with_playback(&context(32), &mut speech, &mut |lo, _| lo);
     assert_eq!(speech.0, ["AllyNukeVoice", "LevelVoice", "AllyNukeVoice"]);
 }

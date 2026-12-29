@@ -665,8 +665,8 @@ mod tests {
         let obj = logic.host_object(id).expect("obj");
         let ai = obj.chinook_ai.as_ref().expect("chinook_ai");
         assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
-        assert!(obj.precise_z_pos, "Chinook landing PRECISE_Z_POS");
-        assert!(obj.ultra_accurate, "Chinook landing ULTRA_ACCURATE");
+        assert!(obj.locomotor.precise_z_pos, "Chinook landing PRECISE_Z_POS");
+        assert!(obj.locomotor.ultra_accurate, "Chinook landing ULTRA_ACCURATE");
         assert_eq!(ai.ai_free_to_exit(false), ChinookFreeToExit::WaitToExit);
     }
 
@@ -835,11 +835,11 @@ mod tests {
             .expect("authored");
         let n = logic.host_object(name_only).unwrap();
         assert!(!n.is_combat_chinook_style_container());
-        assert!(!n.passengers_allowed_to_fire);
+        assert!(!n.passengers.passengers_allowed_to_fire);
         assert!(n.chinook_ai.is_some(), "still a vanilla Chinook hull");
         let a = logic.host_object(authored).unwrap();
         assert!(a.is_combat_chinook_style_container());
-        assert!(a.passengers_allowed_to_fire);
+        assert!(a.passengers.passengers_allowed_to_fire);
     }
 }
 

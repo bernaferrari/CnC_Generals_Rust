@@ -162,8 +162,8 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
     assert_eq!((rack, jet), (peer_rack, peer_jet));
     for (owner, airfield, aircraft) in [(&mut world, rack, jet), (&mut peer, peer_rack, peer_jet)] {
         let object = owner.objects.get_mut(&aircraft).unwrap();
-        object.ground_height = 12.;
-        object.ground_height_from_terrain = true;
+        object.surface.ground_height = 12.;
+        object.surface.ground_height_from_terrain = true;
         object.health.current = 35.;
         assert!(!object.is_above_terrain());
         // This is the actual source parking reservation operation, not a raw
@@ -233,7 +233,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
             );
             assert_eq!(object.last_damage_timestamp, Some(40));
             assert_eq!(
-                object.last_damage_source, None,
+                object.damage.last_damage_source, None,
                 "Object::kill has INVALID_ID source"
             );
             assert_eq!(

@@ -12,7 +12,7 @@ fn frozen_step_burns_time_advances_nothing_and_still_runs_scripts() {
     let mut logic = GameLogic::new();
     logic.scripts_loaded = true;
     logic.set_script_time_frozen_for_test(true);
-    logic.mission_scripts.push_radar_forced(true);
+    logic.scripting.mission_scripts.push_radar_forced(true);
 
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
 

@@ -86,7 +86,7 @@ impl GameLogic {
                 // friend_getTunnelCount()==1 means this is the last (others already gone).
                 // Count other live tunnels; if 0, we are last.
                 if tunnel_count == 0 {
-                    let units = self.tunnel_network.contained_for_player(player_id);
+                    let units = self.infrastructure.tunnel_network.contained_for_player(player_id);
                     for (i, uid) in units.into_iter().enumerate() {
                         let Some(birth) = self.objects.get(&uid).map(|unit| unit.visual_object_generation)
                         else {
@@ -297,7 +297,7 @@ impl GameLogic {
                 )
             })
             .unwrap_or(object.thing().template.build_cost.supplies);
-        ((build_cost as f32) * self.session_sell_percentage).max(0.0) as u32
+        ((build_cost as f32) * self.combat_rules.session_sell_percentage).max(0.0) as u32
     }
 
     pub fn is_object_being_sold(&self, id: ObjectId) -> bool {

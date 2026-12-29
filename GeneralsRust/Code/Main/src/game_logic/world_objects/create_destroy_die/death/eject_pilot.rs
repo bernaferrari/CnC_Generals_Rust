@@ -73,7 +73,7 @@ impl GameLogic {
             && required_status_gate
             && !veterancy_gate
         {
-            self.usa_pilot.record_eject_veterancy_block();
+            self.unit_abilities.usa_pilot.record_eject_veterancy_block();
         }
         if matches!(
             metadata.death_types,
@@ -83,7 +83,7 @@ impl GameLogic {
             && required_status_gate
             && !death_types_gate
         {
-            self.usa_pilot.record_eject_death_type_block();
+            self.unit_abilities.usa_pilot.record_eject_death_type_block();
         }
         if matches!(metadata.exempt_status, EjectPilotExemptStatus::Hijacked)
             && veterancy_gate
@@ -91,7 +91,7 @@ impl GameLogic {
             && required_status_gate
             && !exempt_status_gate
         {
-            self.usa_pilot.record_eject_hijacked_block();
+            self.unit_abilities.usa_pilot.record_eject_hijacked_block();
         }
 
         if !metadata.allows_die_mux(death_type, veterancy, status_bits) {
@@ -129,7 +129,7 @@ impl GameLogic {
         let position = actor.get_position();
         let ground = self
             .terrain_ground_height_at(position)
-            .unwrap_or(actor.ground_height);
+            .unwrap_or(actor.surface.ground_height);
         let list = if actor.height_treats_as_airborne(position.y - ground) {
             air_creation_list
         } else {
@@ -191,13 +191,13 @@ impl GameLogic {
                 });
         }
         if ejected {
-            self.usa_pilot.record_ejection();
+            self.unit_abilities.usa_pilot.record_ejection();
         }
         if parachuted {
-            self.usa_pilot.record_air_ejection();
+            self.unit_abilities.usa_pilot.record_air_ejection();
         }
         if protected {
-            self.usa_pilot.record_invulnerable_grant();
+            self.unit_abilities.usa_pilot.record_invulnerable_grant();
         }
 
         // EjectPilotDie submits these cues after the OCL, even if a

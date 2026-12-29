@@ -46,7 +46,7 @@ impl Object {
     /// through both birth and restore, including map overrides.
     pub(crate) fn assisted_targeting(&self) -> Option<generals_sim::weapon::AssistedTargeting> {
         #[cfg(test)]
-        if let Some(fixture) = self.fixture_assisted_targeting {
+        if let Some(fixture) = self.firing.fixture_assisted_targeting {
             return Some(fixture);
         }
         self.get_template()
@@ -115,7 +115,7 @@ impl Object {
                 assets
                     .pristine_bones_for_selected_draw(
                         draw,
-                        self.drawable_instance_scale,
+                        self.appearance.drawable_instance_scale,
                         name,
                         index,
                         1,
@@ -199,7 +199,7 @@ impl Object {
                         let source = crate::assets::pristine_bones::PristineBoneSource {
                             drawings,
                             condition_bits: self.model_condition_bits,
-                            mesh_scale: self.drawable_instance_scale,
+                            mesh_scale: self.appearance.drawable_instance_scale,
                         };
                         assets
                             .pristine_bones_for_draws(&source, name, 0, 1)
@@ -652,13 +652,13 @@ impl Object {
                 let slot = self.selected_weapon_slot()?;
                 [primary_ready, secondary_ready, tertiary_ready][usize::from(slot)]
                     .then_some(slot)?
-            } else if self.weapon_lock_type != WeaponLockType::NotLocked {
+            } else if self.firing.weapon_lock_type != WeaponLockType::NotLocked {
                 // The lock owns its own concrete slot identity.  Do not use
                 // `active_weapon_slot` here: an asynchronous UI/writeback
                 // update can change the displayed slot while a permanent
                 // lock is still in effect, and must not redirect a tertiary
                 // command into PRIMARY or SECONDARY.
-                match self.weapon_lock_slot {
+                match self.firing.weapon_lock_slot {
                     0 if primary_ready => 0u8,
                     1 if secondary_ready => 1u8,
                     2 if tertiary_ready => 2u8,
@@ -667,11 +667,11 @@ impl Object {
                     // unavailable or still reloading.
                     _ => return None,
                 }
-            } else if self.active_weapon_slot == 2 && tertiary_ready {
+            } else if self.firing.active_weapon_slot == 2 && tertiary_ready {
                 // Active TERTIARY is an explicit weapon toggle, not an auto
                 // candidate.  Preserve that user selection.
                 2u8
-            } else if self.active_weapon_slot == 1 && secondary_ready {
+            } else if self.firing.active_weapon_slot == 1 && secondary_ready {
                 1u8
             } else if primary_ready {
                 0u8
@@ -737,12 +737,12 @@ impl Object {
             // Once armed, wait until ready_at; do NOT re-arm while ready_at is set
             // (even after it elapses) until record_shot_at_target clears it.
             let needs_arm =
-                self.pre_attack_target != target_object || self.pre_attack_ready_at <= 0.0;
+                self.firing.pre_attack_target != target_object || self.firing.pre_attack_ready_at <= 0.0;
             if needs_arm {
-                self.pre_attack_target = target_object;
+                self.firing.pre_attack_target = target_object;
 
-                self.pre_attack_ready_at = current_time + pre_delay;
-                self.weapon_fire_status = WeaponFireStatus::PreAttack;
+                self.firing.pre_attack_ready_at = current_time + pre_delay;
+                self.firing.weapon_fire_status = WeaponFireStatus::PreAttack;
                 self.sync_weapon_model_conditions_from_status();
 
                 // C++ Weapon::preFireWeapon LeechRange activate.
@@ -751,7 +751,7 @@ impl Object {
                     self.blow_defector_cover();
                 }
             }
-            if current_time + 1e-6 < self.pre_attack_ready_at {
+            if current_time + 1e-6 < self.firing.pre_attack_ready_at {
                 if let Some(target_id) = target_object {
                     self.note_attack_target_with_operation(
                         target_id,
@@ -773,7 +773,7 @@ impl Object {
             }
             // Delay complete — fall through to fire; record_shot clears ready_at.
         } else if let Some(target_id) = target_object {
-            self.pre_attack_target = Some(target_id);
+            self.firing.pre_attack_target = Some(target_id);
         }
 
         if let Some(target_id) = target_object {
@@ -925,7 +925,7 @@ impl Object {
             None
         } else {
             let barrel = self
-                .pending_weapon_visual_capture
+                .visuals.pending_weapon_visual_capture
                 .as_ref()
                 .map_or(0, |capture| capture.fired_barrel);
             self.projectile_launch_transform(slot, barrel, operation_effects.pristine_bones)
@@ -943,7 +943,7 @@ impl Object {
         };
         let mut auto_reloaded_clip = false;
         if defer_post_fire_commit {
-            self.pending_weapon_fire_commit = None; // replaced after pending is built
+            self.firing.pending_weapon_fire_commit = None; // replaced after pending is built
         } else {
             auto_reloaded_clip = self.commit_weapon_ammo_and_clock(
                 slot,
@@ -1054,7 +1054,7 @@ impl Object {
         self.activate_leech_range_for_slot(slot);
         if defer_post_fire_commit {
             // CPP privateFireWeapon commits ammo/timers only after fireWeaponTemplate.
-            self.pending_weapon_fire_commit = Some(Box::new(super::PendingWeaponFireCommit {
+            self.firing.pending_weapon_fire_commit = Some(Box::new(super::PendingWeaponFireCommit {
                 slot,
                 weapon_revision: self.weapon_instance_revision(slot)?,
                 rule: native_rule,
@@ -1094,7 +1094,7 @@ impl Object {
         random: Option<&game_engine::common::random_value::SessionRandom>,
         reload_rates: Option<&[f32; 3]>,
     ) -> Option<(u8, Option<ObjectId>, Option<String>)> {
-        let commit = self.pending_weapon_fire_commit.take()?;
+        let commit = self.firing.pending_weapon_fire_commit.take()?;
         self.commit_prepared_weapon_fire_after_effects(*commit, sound_events, solo_set, random, reload_rates)
     }
 
@@ -1197,7 +1197,7 @@ impl Object {
                 self.copy_authored_weapon_deadline(slot, auto_reload);
             }
             if auto_reload {
-                self.weapon_instances[slot as usize].rebuild_scatter_targets(rule);
+                self.firing.weapon_instances[slot as usize].rebuild_scatter_targets(rule);
             }
         } else if !empty && let Some(name) = name {
             let rolled = match random {
@@ -1271,12 +1271,12 @@ impl Object {
         }
         // AssistingClipSize residual: count one assist fire per real shot
         // committed while TEMP-locked on the AssistingWeaponSlot.
-        if self.weapon_lock_type == WeaponLockType::LockedTemporarily
+        if self.firing.weapon_lock_type == WeaponLockType::LockedTemporarily
             && self
                 .assisted_targeting()
                 .is_some_and(|assist| assist.weapon_slot == slot)
         {
-            self.assist_clip_fire_commits = self.assist_clip_fire_commits.saturating_add(1);
+            self.firing.assist_clip_fire_commits = self.firing.assist_clip_fire_commits.saturating_add(1);
         }
         // C++ --m_maxShotCount.
         self.consume_max_shot_count();
@@ -1292,8 +1292,8 @@ impl Object {
         // C++ Object::fireCurrentWeapon releases a temporary lock only when
         // the *locked* weapon completed an auto-reloading clip.
         if auto_reloaded_clip
-            && self.weapon_lock_type == WeaponLockType::LockedTemporarily
-            && self.weapon_lock_slot == slot
+            && self.firing.weapon_lock_type == WeaponLockType::LockedTemporarily
+            && self.firing.weapon_lock_slot == slot
         {
             self.release_weapon_lock(WeaponLockType::LockedTemporarily);
         }
@@ -1305,11 +1305,11 @@ impl Object {
             self.stamp_fire_sound_loop_after_shot(frame, fire_weapon_name, sound_events);
             self.stamp_auto_reload_when_idle_from_slot(slot, frame);
         }
-        self.last_fire_slot = slot;
-        self.last_fire_damage = self.weapon_slot(slot).map_or(0.0, |weapon| weapon.damage);
-        self.last_fire_sim_time = current_time;
-        self.last_fire_frame = logic_frame;
-        self.fire_intent_count = self.fire_intent_count.saturating_add(1);
+        self.firing.last_fire_slot = slot;
+        self.firing.last_fire_damage = self.weapon_slot(slot).map_or(0.0, |weapon| weapon.damage);
+        self.firing.last_fire_sim_time = current_time;
+        self.firing.last_fire_frame = logic_frame;
+        self.firing.fire_intent_count = self.firing.fire_intent_count.saturating_add(1);
     }
 
     pub(crate) fn move_to(
@@ -1340,7 +1340,7 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
         if self.is_mobile() && self.is_alive() {
-            self.movement_goal_object = None;
+            self.navigation.movement_goal_object = None;
             self.movement.target_position = Some(position);
             self.set_ai_state(AIState::Moving, frame, audio);
             self.set_status_moving(true);
@@ -1357,21 +1357,21 @@ impl Object {
         self.movement.clear_path();
         self.movement.target_position = None;
         self.set_status_moving(false);
-        self.queue_for_path_frame = 0;
-        self.waiting_for_path = false;
-        self.pending_quick_path_goal = false;
+        self.navigation.queue_for_path_frame = 0;
+        self.navigation.waiting_for_path = false;
+        self.navigation.pending_quick_path_goal = false;
         // None is meaningful: do not leave the temporary goal installed when
         // the underlying machine never had a physical destination.
-        self.requested_destination = previous_temporary.saved_destination;
-        self.path_goal_position = previous_temporary.saved_path_goal;
+        self.navigation.requested_destination = previous_temporary.saved_destination;
+        self.navigation.path_goal_position = previous_temporary.saved_path_goal;
     }
 
     pub(crate) fn movement_goal_object(&self) -> Option<ObjectId> {
-        self.movement_goal_object
+        self.navigation.movement_goal_object
     }
 
     pub(crate) fn set_movement_goal_object(&mut self, goal: Option<ObjectId>) {
-        self.movement_goal_object = goal;
+        self.navigation.movement_goal_object = goal;
     }
 
     pub fn stop_moving(&mut self, audio: &mut crate::game_logic::ObjectAudio<'_>) {
@@ -1396,27 +1396,27 @@ impl Object {
         if overlay {
             return false;
         }
-        self.movement_goal_object = None;
+        self.navigation.movement_goal_object = None;
         audio.stop_loop(self);
         self.movement.target_position = None;
         self.set_physical_velocity(Vec3::ZERO);
         self.set_status_moving(false);
-        self.queue_for_path_frame = 0;
+        self.navigation.queue_for_path_frame = 0;
         self.movement.clear_path();
         self.set_status_moving(false);
-        self.requested_destination = None;
-        self.waiting_for_path = false;
-        self.pending_quick_path_goal = false;
-        self.is_attack_path = false;
-        self.is_approach_path = false;
-        self.is_safe_path = false;
-        self.path_extra_distance = 0.0;
+        self.navigation.requested_destination = None;
+        self.navigation.waiting_for_path = false;
+        self.navigation.pending_quick_path_goal = false;
+        self.navigation.is_attack_path = false;
+        self.navigation.is_approach_path = false;
+        self.navigation.is_safe_path = false;
+        self.navigation.path_extra_distance = 0.0;
         if self.is_kind_of(crate::game_logic::KindOf::Projectile) {
             self.set_precise_z_pos(false);
         }
 
-        self.is_blocked = false;
-        self.is_blocked_and_stuck = false;
+        self.blocking.is_blocked = false;
+        self.blocking.is_blocked_and_stuck = false;
         // Physical movement can stop without completing the current AI state:
         // the C++ AI state machine, not Object locomotion, owns that transition.
         !matches!(
@@ -1463,11 +1463,11 @@ impl Object {
             operation_effects,
         );
         if self.can_attack() {
-            if self.pre_attack_target != Some(target_id) {
+            if self.firing.pre_attack_target != Some(target_id) {
                 // New target — fire_at will start PRE_ATTACK clock.
-                self.pre_attack_target = None;
+                self.firing.pre_attack_target = None;
 
-                self.pre_attack_ready_at = 0.0;
+                self.firing.pre_attack_ready_at = 0.0;
             }
             self.target = Some(target_id);
             self.target_location = None;
@@ -1510,9 +1510,9 @@ impl Object {
         if sound.is_empty() {
             return;
         }
-        let was_active = self.fire_sound_loop_until_frame > frame;
-        self.fire_sound_loop_until_frame = frame.wrapping_add(loop_frames);
-        self.fire_sound_loop_name = sound.clone();
+        let was_active = self.sounds.fire_sound_loop_until_frame > frame;
+        self.sounds.fire_sound_loop_until_frame = frame.wrapping_add(loop_frames);
+        self.sounds.fire_sound_loop_name = sound.clone();
         if !was_active {
             events.record(self.id, sound, true);
         }
@@ -1524,12 +1524,12 @@ impl Object {
         frame: u32,
         events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
     ) {
-        if self.fire_sound_loop_until_frame == 0 {
+        if self.sounds.fire_sound_loop_until_frame == 0 {
             return;
         }
-        if frame >= self.fire_sound_loop_until_frame {
-            let sound = std::mem::take(&mut self.fire_sound_loop_name);
-            self.fire_sound_loop_until_frame = 0;
+        if frame >= self.sounds.fire_sound_loop_until_frame {
+            let sound = std::mem::take(&mut self.sounds.fire_sound_loop_name);
+            self.sounds.fire_sound_loop_until_frame = 0;
             if !sound.is_empty() {
                 events.record(self.id, sound, false);
             }
@@ -1542,13 +1542,13 @@ impl Object {
         }
         match slot {
             0 => {
-                self.leech_range_active_primary = true;
+                self.firing.leech_range_active_primary = true;
             }
             1 => {
-                self.leech_range_active_secondary = true;
+                self.firing.leech_range_active_secondary = true;
             }
             2 => {
-                self.leech_range_active_tertiary = true;
+                self.firing.leech_range_active_tertiary = true;
             }
             _ => {}
         }
@@ -1556,9 +1556,9 @@ impl Object {
 
     /// C++ Object::clearLeechRangeModeForAllWeapons.
     pub fn clear_leech_range_mode_for_all_weapons(&mut self) {
-        self.leech_range_active_primary = false;
-        self.leech_range_active_secondary = false;
-        self.leech_range_active_tertiary = false;
+        self.firing.leech_range_active_primary = false;
+        self.firing.leech_range_active_secondary = false;
+        self.firing.leech_range_active_tertiary = false;
     }
 
     fn clear_attack_scalar_state(&mut self) {
@@ -1569,8 +1569,8 @@ impl Object {
         self.target = None;
         self.target_location = None;
         self.set_status_force_attack(false);
-        self.pre_attack_target = None;
-        self.pre_attack_ready_at = 0.0;
+        self.firing.pre_attack_target = None;
+        self.firing.pre_attack_ready_at = 0.0;
         // C++ attack exit clears the AI victim and weapon status, not the
         // independent FiringTracker (AIStates.cpp:5668-5691). FiringTracker
         // victim/count restart only in coolDown (FiringTracker.cpp:319-321),
@@ -1645,7 +1645,7 @@ impl Object {
 
     /// Remaining authored targets for an initialized WeaponSet slot.
     pub fn weapon_scatter_targets_remaining(&self, slot: u8) -> Option<&[i32]> {
-        self.weapon_instances.get(usize::from(slot))?
+        self.firing.weapon_instances.get(usize::from(slot))?
             .scatter_targets().map(generals_sim::weapon::ScatterTargets::remaining)
     }
 
@@ -1656,7 +1656,7 @@ impl Object {
         random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> Option<glam::Vec2> {
         let rule = self.selected_native_weapon_rule(slot)?;
-        self.weapon_instances.get_mut(usize::from(slot))?.take_scatter_offset(&rule, |last| {
+        self.firing.weapon_instances.get_mut(usize::from(slot))?.take_scatter_offset(&rule, |last| {
             random.map_or_else(
                 || game_engine::common::random_value::get_game_logic_random_value(0, last),
                 |random| random.next_int(0, last),
@@ -1716,8 +1716,8 @@ mod tests {
             &mut _attack_output,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
         ));
-        assert_eq!(attacker.last_fire_slot, 2);
-        assert!((attacker.last_fire_damage - 37.0).abs() < f32::EPSILON);
+        assert_eq!(attacker.firing.last_fire_slot, 2);
+        assert!((attacker.firing.last_fire_damage - 37.0).abs() < f32::EPSILON);
         assert_eq!(
             attacker
                 .tertiary_weapon

@@ -400,14 +400,14 @@ impl crate::game_logic::GameLogic {
     pub(crate) fn snapshot_warehouse_crippling_states(
         &self,
     ) -> Vec<(ObjectId, WarehouseCripplingState)> {
-        self.warehouse_healing.snapshot()
+        self.income.warehouse_healing.snapshot()
     }
 
     pub(crate) fn restore_warehouse_crippling_states(
         &mut self,
         entries: Vec<(ObjectId, WarehouseCripplingState)>,
     ) {
-        self.warehouse_healing.restore(entries);
+        self.income.warehouse_healing.restore(entries);
     }
 
     /// C++ `SupplyWarehouseCripplingBehavior` + `WAREHOUSE_SET_VALUE` drain.
@@ -424,7 +424,7 @@ impl crate::game_logic::GameLogic {
         self.drain_warehouse_script_set_values_with_effects(effects);
         let frame = self.frame as u32;
         let objects = &self.objects;
-        self.warehouse_healing.retain(|id| {
+        self.income.warehouse_healing.retain(|id| {
             objects.get(&id).is_some_and(|object| {
                 object.is_alive()
                     && object.thing().template.dock_kind
@@ -457,7 +457,7 @@ impl crate::game_logic::GameLogic {
             let cur = obj.health.current;
             let rules = warehouse_healing_rules_for_template(obj.get_template());
             let amount = self
-                .warehouse_healing
+                .income.warehouse_healing
                 .next_pulse(id, frame, cur, max_h, rules);
             // The module-state borrow ends before entering the receiving
             // world's synchronous Body/healing callbacks.
@@ -474,11 +474,11 @@ impl crate::game_logic::GameLogic {
                         std::sync::Arc::as_ptr(&object.visual_draw_identity_token),
                     )
                 }) {
-                    self.warehouse_healing
+                    self.income.warehouse_healing
                         .observe_health(id, object.health.current);
                 }
             } else {
-                self.warehouse_healing.observe_health(id, cur);
+                self.income.warehouse_healing.observe_health(id, cur);
             }
         }
         Ok(())
@@ -809,7 +809,7 @@ mod tests {
         let healed = receiving.host_object(id).unwrap();
         assert!((healed.health.current - 205.0).abs() < 0.01);
         assert_eq!(healed.last_damage_info_type, Some(DamageType::Healing));
-        assert_eq!(healed.last_damage_source, None);
+        assert_eq!(healed.damage.last_damage_source, None);
         assert_eq!(healed.last_healing_timestamp, Some(90));
         let foreign = peer.host_object(peer_id).unwrap();
         assert_eq!(foreign.health.current, 200.0);

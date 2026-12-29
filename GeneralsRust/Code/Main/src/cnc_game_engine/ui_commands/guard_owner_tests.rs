@@ -39,8 +39,8 @@ fn world(text: &str) -> (GameLogic, ObjectId) {
         .create_object_for_player("AuthoredGuard", 1, glam::Vec3::ZERO)
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
-    object.vision_range = 100.0;
-    object.ai_attitude = -2;
+    object.vision.vision_range = 100.0;
+    object.orders.ai_attitude = -2;
     (world, id)
 }
 
@@ -73,13 +73,13 @@ fn guard_cursor_uses_authored_driving_controller_with_foreign_same_id_core_ai_he
                 );
                 a.host_object_mut(id).unwrap().owner_player_id = Some(2);
                 assert_eq!(a.host_std_guard_ranges(id), (0.0, 0.0));
-                a.host_object_mut(id).unwrap().ai_attitude = 1;
+                a.host_object_mut(id).unwrap().orders.ai_attitude = 1;
                 assert_eq!(a.host_std_guard_ranges(id), (2400.0, 3000.0));
-                a.host_object_mut(id).unwrap().ai_attitude = 2;
+                a.host_object_mut(id).unwrap().orders.ai_attitude = 2;
                 assert_eq!(a.host_std_guard_ranges(id), (2800.0, 3500.0));
                 // Missing controlling player yields moodMatrix0, not AI Sleep.
                 a.host_object_mut(id).unwrap().owner_player_id = None;
-                a.host_object_mut(id).unwrap().ai_attitude = -2;
+                a.host_object_mut(id).unwrap().orders.ai_attitude = -2;
                 assert_eq!(a.host_std_guard_ranges(id), (400.0, 500.0));
                 a.host_object_mut(id).unwrap().contained_by = Some(ObjectId(777));
                 a.host_object_mut(id).unwrap().weapon = Some(Weapon {
@@ -99,7 +99,7 @@ fn guard_cursor_uses_authored_driving_controller_with_foreign_same_id_core_ai_he
                 let no_ai_id = a
                     .create_object_for_player("AuthoredWithoutAI", 1, glam::Vec3::ZERO)
                     .unwrap();
-                a.host_object_mut(no_ai_id).unwrap().vision_range = 900.0;
+                a.host_object_mut(no_ai_id).unwrap().vision.vision_range = 900.0;
                 a.set_ai_definition_base(authored(BASE_A));
                 assert_eq!(a.host_std_guard_ranges(no_ai_id), (0.0, 0.0));
                 let unknown = ThingTemplate::new("UnknownAIAdmission");
@@ -107,10 +107,10 @@ fn guard_cursor_uses_authored_driving_controller_with_foreign_same_id_core_ai_he
                 let unknown_id = a
                     .create_object_for_player("UnknownAIAdmission", 1, glam::Vec3::ZERO)
                     .unwrap();
-                a.host_object_mut(unknown_id).unwrap().vision_range = 900.0;
+                a.host_object_mut(unknown_id).unwrap().vision.vision_range = 900.0;
                 assert_eq!(a.host_std_guard_ranges(unknown_id), (0.0, 0.0));
                 // Admit a real CREATE_OVERRIDES parse into B while A is unchanged.
-                let draft = b.ai_definitions.map_override_draft();
+                let draft = b.map_definitions.ai_definitions.map_override_draft();
                 let path =
                     std::env::temp_dir().join(format!("guard-map-{}.ini", std::process::id()));
                 std::fs::write(&path, BASE_A).unwrap();
@@ -143,7 +143,7 @@ fn guard_controller_and_attitude_keep_save_semantics_separate_from_local_view() 
         "guard_controller_and_attitude_keep_save_semantics_separate_from_local_view",
         || {
             let (mut source, id) = world(BASE_A);
-            source.host_object_mut(id).unwrap().ai_attitude = 2;
+            source.host_object_mut(id).unwrap().orders.ai_attitude = 2;
             let mut dict = game_engine::common::dict::Dict::new();
             dict.set_bool(
                 game_engine::common::well_known_keys::key_player_is_human(),
@@ -186,7 +186,7 @@ fn guard_controller_and_attitude_keep_save_semantics_separate_from_local_view() 
                 !restored.ai_manager.ai_players.contains_key(&1),
                 "remote human is not registered as strategic AI on restore"
             );
-            assert_eq!(restored.host_object(id).unwrap().ai_attitude, 2);
+            assert_eq!(restored.host_object(id).unwrap().orders.ai_attitude, 2);
             assert_eq!(owned_radius_cursor_guard_range(&restored, Some(id)), 200.0);
             restored.host_object_mut(id).unwrap().owner_player_id = Some(2);
             assert_eq!(restored.host_std_guard_ranges(id), (2800.0, 3500.0));

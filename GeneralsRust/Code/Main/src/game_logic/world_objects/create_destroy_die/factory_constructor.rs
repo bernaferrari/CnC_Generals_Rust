@@ -121,7 +121,7 @@ impl GameLogic {
             .clone();
         for payload_name in payloads {
             if !self.templates.contains_key(&payload_name)
-                && !(self.receiving_module_content.is_some()
+                && !(self.object_content.receiving_module_content.is_some()
                     && self.ensure_host_spawn_template(&payload_name))
             {
                 continue;
@@ -152,8 +152,8 @@ impl GameLogic {
                 let parent = &self.objects[&destination];
                 let child = &self.objects[&payload];
                 let portable = child.is_kind_of(KindOf::PortableStructure);
-                let free_portable = parent.overlord_portable_occupant.is_none();
-                let special_helix = parent.is_helix_transport && portable && free_portable;
+                let free_portable = parent.passengers.overlord_portable_occupant.is_none();
+                let special_helix = parent.passengers.is_helix_transport && portable && free_portable;
                 let used: usize = parent
                     .contained_unit_ids()
                     .iter()
@@ -170,7 +170,7 @@ impl GameLogic {
                     && used.saturating_add(slots) <= parent.transport_capacity();
                 let attach_portable = portable
                     && free_portable
-                    && (parent.is_helix_transport || parent.is_overlord_style_container());
+                    && (parent.passengers.is_helix_transport || parent.is_overlord_style_container());
                 (attach_portable, special_helix || ordinary)
             };
             if !admitted {

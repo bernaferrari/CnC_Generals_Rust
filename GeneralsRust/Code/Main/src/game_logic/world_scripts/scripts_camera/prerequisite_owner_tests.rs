@@ -15,8 +15,8 @@ const LIST: &str = "OwnedPrerequisiteList";
 
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     world.add_player(Player::new(1, Team::USA, PLAYER, true).with_script_identity(PLAYER));
     let mut template = ThingTemplate::new(CANDIDATE);
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
@@ -189,8 +189,8 @@ fn same_ids_different_worlds_and_foreign_reset_keep_prerequisites_separate() {
 fn offline_skirmish_prerequisite_conditions_use_live_own_facilities() {
     let mut first = world();
     let mut peer = world();
-    first.game_mode = GameMode::Skirmish;
-    peer.game_mode = GameMode::Skirmish;
+    first.match_rules.game_mode = GameMode::Skirmish;
+    peer.match_rules.game_mode = GameMode::Skirmish;
     let first_facility = first.create_object_for_player(FACILITY, 1, Vec3::ZERO).unwrap();
     let peer_facility = peer.create_object_for_player(FACILITY, 1, Vec3::ZERO).unwrap();
     assert_eq!(first_facility, peer_facility);
@@ -447,7 +447,7 @@ fn prepared_bindings_and_player_tokens_are_explicit() {
         driver.skirmish_player_can_build_any("ownedprerequisiteplayer", 0, &candidates, None),
         ScriptOwnerQuery::Missing
     );
-    world.game_mode = GameMode::Skirmish;
+    world.match_rules.game_mode = GameMode::Skirmish;
     assert_eq!(
         HostScriptExecutionDriver::new(&mut world).skirmish_player_can_build_any(
             PLAYER,

@@ -568,12 +568,12 @@ mod tests {
         let healed = receiving.host_object(rider).unwrap();
         assert!((healed.health.current - 45.0).abs() < 0.01);
         assert_eq!(healed.last_damage_info_type, Some(DamageType::Healing));
-        assert_eq!(healed.last_damage_source, Some(carrier));
+        assert_eq!(healed.damage.last_damage_source, Some(carrier));
         assert_eq!(healed.last_healing_timestamp, Some(41));
         let foreign = peer.host_object(peer_rider).unwrap();
         assert_eq!(foreign.health.current, 20.0);
         assert_eq!(foreign.last_damage_info_type, None);
-        assert_eq!(foreign.last_damage_source, None);
+        assert_eq!(foreign.damage.last_damage_source, None);
         assert_eq!(foreign.last_healing_timestamp, None);
     }
 

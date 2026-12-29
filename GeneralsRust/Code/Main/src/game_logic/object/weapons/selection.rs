@@ -16,7 +16,7 @@ impl Object {
             target,
             current_time,
             None,
-            self.last_command_source,
+            self.orders.last_command_source,
             |rule| {
                 self.weapon_bonus_fields_with_owned_extra(
                     None,
@@ -38,8 +38,8 @@ impl Object {
         // C++ WeaponSet.cpp:782-783 / leftover weapon_set.rs:683-685 —
         // locked current slot stays until someone unlocks. A reloading
         // FireWeapon/flashbang/snipe waits; it does not auto-choose PRIMARY.
-        if self.weapon_lock_type != WeaponLockType::NotLocked {
-            return Some(self.weapon_lock_slot);
+        if self.firing.weapon_lock_type != WeaponLockType::NotLocked {
+            return Some(self.firing.weapon_lock_slot);
         }
         if let Some(row) = self.selected_authored_weapon_row() {
             return self.select_authored_combat_weapon_slot(
@@ -76,7 +76,7 @@ impl Object {
         );
 
         // Manual weapon-slot toggle (command residual).
-        if self.active_weapon_slot == 2 {
+        if self.firing.active_weapon_slot == 2 {
             // TERTIARY is intentionally not an auto-choice candidate.  This
             // handles an explicit selected/locked manual weapon only.
             let tertiary_ok = self.tertiary_weapon.as_ref().is_some_and(|w| {
@@ -122,7 +122,7 @@ impl Object {
             return Some(1);
         }
 
-        if self.active_weapon_slot == 1 {
+        if self.firing.active_weapon_slot == 1 {
             // Explicit secondary (flashbang / TOW) even if AutoChoose is NONE.
             let secondary_explicit = self.secondary_weapon.as_ref().is_some_and(|w| {
                 solo_set.map_or_else(
@@ -252,7 +252,7 @@ impl Object {
         let query = WeaponSelectionQuery {
             criteria: WeaponChoiceCriteria::PreferMostDamage,
             command_source: main_command_source_type(command_source),
-            current_weapon_locked: self.weapon_lock_type != WeaponLockType::NotLocked,
+            current_weapon_locked: self.firing.weapon_lock_type != WeaponLockType::NotLocked,
             victim: Some(WeaponSelectionVictimFacts {
                 anti_mask: target.weapon_target_anti_mask(),
                 kind_of_mask: target.kind_of_cpp_mask(),
@@ -272,7 +272,7 @@ impl Object {
                 found: true,
             } => Some(slot_to_commit as u8),
             WeaponSelectionDecision::Victim { found: false, .. } => None,
-            WeaponSelectionDecision::LockedCurrentWeapon => Some(self.weapon_lock_slot),
+            WeaponSelectionDecision::LockedCurrentWeapon => Some(self.firing.weapon_lock_slot),
             WeaponSelectionDecision::ResetPrimaryForGround => Some(0),
         }
     }
@@ -382,8 +382,8 @@ impl Object {
 
     /// Leftover chooseBest no-victim: lock keeps slot, else PRIMARY.
     pub fn choose_best_ground_slot(&self) -> u8 {
-        if self.weapon_lock_type != WeaponLockType::NotLocked {
-            self.weapon_lock_slot
+        if self.firing.weapon_lock_type != WeaponLockType::NotLocked {
+            self.firing.weapon_lock_slot
         } else {
             WeaponSlotType::Primary as u8
         }
@@ -391,7 +391,7 @@ impl Object {
 
     /// Leftover chooseBest no-victim: unlocked units reset PRIMARY.
     pub fn leftover_choose_best_reset_primary_for_ground(&mut self) {
-        if self.weapon_lock_type == WeaponLockType::NotLocked {
+        if self.firing.weapon_lock_type == WeaponLockType::NotLocked {
             self.set_active_weapon_slot(WeaponSlotType::Primary as u8);
         }
     }
@@ -457,17 +457,17 @@ impl Object {
     /// A hull on its way whose turret does the shooting. Whatever it fires at
     /// in passing is no reason to give up the order.
     pub(crate) fn fires_in_passing(&self) -> bool {
-        self.ai_state() == AIState::Moving && self.weapon_slot_has_turning_turret(self.active_weapon_slot)
+        self.ai_state() == AIState::Moving && self.weapon_slot_has_turning_turret(self.firing.active_weapon_slot)
     }
 
     /// In the air on its own wings, not merely thrown there.
     pub(crate) fn airborne_flier(&self) -> bool {
-        self.is_above_terrain() && self.locomotor_surfaces & super::super::LOCO_SURFACE_AIR != 0
+        self.is_above_terrain() && self.locomotor.locomotor_surfaces & super::super::LOCO_SURFACE_AIR != 0
     }
 
     /// Held, fixed and locomotor-less hulls cannot swing round to aim.
     pub(crate) fn hull_can_turn(&self) -> bool {
-        let no_authored_locomotor = self.selected_locomotor_definition.is_none()
+        let no_authored_locomotor = self.locomotor.selected_locomotor_definition.is_none()
             && self.thing().template.authored_locomotor_sets.is_some();
         !(self.status.disabled_held || self.is_kind_of(KindOf::Immobile) || no_authored_locomotor)
     }
@@ -489,7 +489,7 @@ impl Object {
         if !only_unpacked {
             return;
         }
-        match self.which_turret_for_weapon_slot(self.active_weapon_slot) {
+        match self.which_turret_for_weapon_slot(self.firing.active_weapon_slot) {
             TurretType::Primary => self.turret_ai.turret_enabled = live,
             TurretType::Secondary => {
                 if let Some(turret) = self.alt_turret_ai.as_deref_mut() {

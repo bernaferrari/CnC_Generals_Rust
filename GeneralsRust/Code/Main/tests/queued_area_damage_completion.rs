@@ -1009,7 +1009,7 @@ fn ordinary_library_queued_area_shock_after_nonlethal_damage() {
     f.accept();
     let victim = &f.world.host_objects()[&f.victim];
     assert_eq!(victim.health.current, 100.0);
-    assert_eq!(victim.last_damage_source, Some(f.shooters[0]));
+    assert_eq!(victim.damage.last_damage_source, Some(f.shooters[0]));
     assert_eq!(victim.last_damage_timestamp, Some(100));
     assert!(victim.movement.velocity.x > 0.0);
     assert!(victim.movement.velocity.y > 0.0);

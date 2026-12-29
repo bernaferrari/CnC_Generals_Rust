@@ -1226,7 +1226,7 @@ impl CnCGameEngine {
         let Some(key) = game_client::message_stream::meta_event::apply_receiving_graphics_meta(
             action,
             logic.world_services.common(),
-            &mut logic.show_behind_building_markers,
+            &mut logic.display_options.show_behind_building_markers,
         ) else {
             return;
         };

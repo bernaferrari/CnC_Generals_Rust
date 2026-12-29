@@ -19,7 +19,7 @@ fn ai_update_cluster_mood_matrix_human_and_mob_exemptions() {
     logic.objects.insert(ai_id, {
         let mut o = Object::new(ai_t, ai_id, Team::USA);
         o.owner_player_id = Some(1);
-        o.ai_attitude = -2; // Sleep would otherwise force idle on Attack
+        o.orders.ai_attitude = -2; // Sleep would otherwise force idle on Attack
         o
     });
 
@@ -49,7 +49,7 @@ fn ai_update_cluster_mood_matrix_human_and_mob_exemptions() {
     logic.objects.insert(mob_id, {
         let mut o = Object::new(mob_t, mob_id, Team::USA);
         o.owner_player_id = Some(1);
-        o.ai_attitude = -2;
+        o.orders.ai_attitude = -2;
         o
     });
     assert_eq!(
@@ -61,7 +61,7 @@ fn ai_update_cluster_mood_matrix_human_and_mob_exemptions() {
     // No controller → ACTION_OK default.
     if let Some(o) = logic.objects.get_mut(&ai_id) {
         o.owner_player_id = None;
-        o.ai_attitude = 2;
+        o.orders.ai_attitude = 2;
     }
     assert_eq!(
         logic.get_mood_matrix_action_adjustment(ai_id, MoodMatrixAction::Idle),

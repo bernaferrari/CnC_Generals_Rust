@@ -73,7 +73,7 @@ fn camo_netting_upgrade_stealths_gla_structures() {
     for id in [cc_id, tunnel_id] {
         let o = game_logic.host_object_mut(id).unwrap();
         o.set_status_stealthed(false);
-        o.innate_stealth = false;
+        o.concealment.innate_stealth = false;
     }
 
     game_logic.queue_command(GameCommand {
@@ -128,7 +128,7 @@ fn camo_netting_upgrade_stealths_gla_structures() {
 
     let cc = game_logic.host_object(cc_id).expect("cc");
     assert!(
-        cc.innate_stealth && !cc.status.stealthed,
+        cc.concealment.innate_stealth && !cc.status.stealthed,
         "Slth Command Center CAN_STEALTH after CamoNetting; StealthDelay not elapsed"
     );
     assert!(
@@ -139,7 +139,7 @@ fn camo_netting_upgrade_stealths_gla_structures() {
     let _ = cc;
     let tunnel = game_logic.host_object(tunnel_id).expect("tunnel");
     assert!(
-        tunnel.innate_stealth && !tunnel.status.stealthed,
+        tunnel.concealment.innate_stealth && !tunnel.status.stealthed,
         "Tunnel Network CAN_STEALTH after CamoNetting; StealthDelay not elapsed"
     );
     let _ = tunnel;
@@ -160,7 +160,7 @@ fn camo_netting_upgrade_stealths_gla_structures() {
 
     let rebel = game_logic.host_object(rebel_id).expect("rebel");
     assert!(
-        !rebel.innate_stealth && !rebel.status.stealthed,
+        !rebel.concealment.innate_stealth && !rebel.status.stealthed,
         "fail-closed: Rebel authors no CamoNetting StealthUpgrade"
     );
 }

@@ -35,8 +35,8 @@ pub(super) fn walk_cadence_multiplier(
     if synced.is_some() {
         return synced;
     }
-    let obj = animation_object.filter(|obj| obj.stride_from_speed)?;
-    inferred_cadence(animation_name, obj.move_max_speed, obj.ground_stride_speed())
+    let obj = animation_object.filter(|obj| obj.motion.stride_from_speed)?;
+    inferred_cadence(animation_name, obj.motion.move_max_speed, obj.ground_stride_speed())
 }
 
 fn inferred_cadence(animation_name: &str, max_speed: f32, speed: f32) -> Option<f32> {

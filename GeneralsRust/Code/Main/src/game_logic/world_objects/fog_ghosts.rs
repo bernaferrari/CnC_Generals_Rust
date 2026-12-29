@@ -60,7 +60,7 @@ impl GameLogic {
     }
 
     pub(crate) fn needs_landmark_capture(&self, object: &Object) -> bool {
-        self.chart_landmark(object) && !self.host_ghost_draws.contains_key(&object.id)
+        self.chart_landmark(object) && !self.draw_effects.host_ghost_draws.contains_key(&object.id)
     }
 
     /// The engine calls this after the actual native draw completes. Partial
@@ -77,9 +77,9 @@ impl GameLogic {
                 continue;
             }
             if draw.render_objects.is_empty() {
-                self.host_ghost_draws.remove(&id);
+                self.draw_effects.host_ghost_draws.remove(&id);
             } else {
-                self.host_ghost_draws.insert(id, draw);
+                self.draw_effects.host_ghost_draws.insert(id, draw);
             }
         }
     }
@@ -100,7 +100,7 @@ impl GameLogic {
     /// Save restoration owns scene and actor reconstruction independently.
     /// Suppress new ghost creation until the saved links can be assigned.
     pub(crate) fn install_saved_fog_ghost_scene(&mut self, mut scene: W3DGhostObjectManager) {
-        self.host_ghost_draws.clear();
+        self.draw_effects.host_ghost_draws.clear();
         self.partition_manager.release_ghost_partition_links();
         scene.set_lock_ghost_objects(true);
         *self.partition_manager.fog_scene_mut() = scene;
@@ -325,7 +325,7 @@ impl GameLogic {
                     < ObjectShroudStatus::Fogged as u8
                     || self.objects.get(&id).is_some_and(|o| self.chart_landmark(o)))
             {
-                let Some(draw) = self.host_ghost_draws.get(&id) else {
+                let Some(draw) = self.draw_effects.host_ghost_draws.get(&id) else {
                     continue;
                 };
                 let Some(object) = self.objects.get(&id) else {

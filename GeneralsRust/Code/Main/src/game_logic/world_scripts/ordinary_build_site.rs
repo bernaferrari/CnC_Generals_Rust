@@ -125,10 +125,10 @@ impl GameLogic {
             return Ok(None);
         };
         let start = actor.get_position();
-        let surfaces = if actor.locomotor_surfaces == 0 {
+        let surfaces = if actor.locomotor.locomotor_surfaces == 0 {
             generals_sim::pathfinding::SURFACE_GROUND
         } else {
-            actor.locomotor_surfaces
+            actor.locomotor.locomotor_surfaces
         };
         if !self.quick_path_exists_in_world(start, position, surfaces)
             && !self.set_owned_object_position_with_effects(
@@ -457,7 +457,7 @@ mod partition_tests {
             .create_object_for_player(MOVER, 1, site + Vec3::X * 3.0)
             .unwrap();
         for id in [first, second] {
-            world.host_object_mut(id).unwrap().ultra_accurate = true;
+            world.host_object_mut(id).unwrap().locomotor.ultra_accurate = true;
         }
         let ground = world.create_object_for_player(CLEARABLE, 1, site).unwrap();
         let elevated = world

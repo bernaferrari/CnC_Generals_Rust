@@ -16,13 +16,13 @@ fn repeated_letterbox_actions_keep_ordered_receiving_visibility_deliveries() {
         ],
         true,
     ));
-    let hooks = active.mission_scripts.clone();
+    let hooks = active.scripting.mission_scripts.clone();
     let _ = run(&mut active, engine(hooks, list));
     assert_eq!(
         active.session_view.pending_letterbox_visibility,
         [false, false, true, false]
     );
-    assert!(!active.cinematic_letterbox);
+    assert!(!active.cinematics.cinematic_letterbox);
     assert!(peer.session_view.pending_letterbox_visibility.is_empty());
     peer.reset();
     assert_eq!(

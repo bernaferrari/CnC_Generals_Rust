@@ -136,7 +136,7 @@ fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
     }
     {
         let object = owner.objects.get_mut(&id).unwrap();
-        object.heal(50.0, &mut owner.health_events, 7);
+        object.heal(50.0, &mut owner.feedback.health_events, 7);
         object.internal_change_health(50.0);
         for mode in [
             MaxHealthChange::PreserveRatio,
@@ -151,8 +151,8 @@ fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
         object.restore_body_observation(None);
     }
     assert_inactive(&owner, id);
-    assert!(owner.health_events.snapshot_damage().is_empty());
-    assert!(owner.health_events.snapshot_heal().is_empty());
+    assert!(owner.feedback.health_events.snapshot_damage().is_empty());
+    assert!(owner.feedback.health_events.snapshot_heal().is_empty());
     assert_eq!(owner.host_object(id).unwrap().last_damage_timestamp, None);
     assert_eq!(owner.host_object(id).unwrap().last_healing_timestamp, None);
     assert!(hit(
@@ -166,7 +166,7 @@ fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
         owner.host_object(id).unwrap().status.death_type,
         HostDeathType::Crushed
     );
-    assert!(owner.host_object(id).unwrap().inactive_body_die_called);
+    assert!(owner.host_object(id).unwrap().damage.inactive_body_die_called);
     assert!(!hit(
         &mut owner,
         id,

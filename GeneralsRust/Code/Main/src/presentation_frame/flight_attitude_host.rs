@@ -197,8 +197,8 @@ mod tests {
             .create_object("AmericaVehicleComanche", Team::USA, Vec3::new(100.0, 80.0, 100.0))
             .unwrap();
         let heli = world.host_object_mut(id).unwrap();
-        heli.loco_appearance = LocomotorAppearance::Hover;
-        heli.ground_height = 0.0;
+        heli.locomotor.loco_appearance = LocomotorAppearance::Hover;
+        heli.surface.ground_height = 0.0;
         (world, id)
     }
 
@@ -218,7 +218,7 @@ mod tests {
             let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
             for draw in 0..draws {
                 let alpha = (draw + 1) as f32 / draws as f32;
-                if let Some(p) = world.host_physics_visuals.advance_native_draw(
+                if let Some(p) = world.draw_effects.host_physics_visuals.advance_native_draw(
                     &frame, id, generation, &mut loco, &mut random, alpha,
                 ) {
                     pose = p;
@@ -250,7 +250,7 @@ mod tests {
         use crate::game_logic::crash_skid::CrashSkid;
         let (mut world, id) = world(MotionRules::Enhanced);
         let generation = world.host_object(id).unwrap().visual_object_generation;
-        world.host_object_mut(id).unwrap().crash_skid =
+        world.host_object_mut(id).unwrap().physics.crash_skid =
             Some(Box::new(CrashSkid { velocity: [90., 0.], impact_speed: 120., spin: 1., ..Default::default() }));
         let mut loco = None;
         let mut random = Default::default();
@@ -258,7 +258,7 @@ mod tests {
         for _ in 0..30 {
             let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
             pose = world
-                .host_physics_visuals
+                .draw_effects.host_physics_visuals
                 .advance_native_draw(&frame, id, generation, &mut loco, &mut random, 1.0)
                 .unwrap();
             world.frame += 1;
@@ -272,7 +272,7 @@ mod tests {
         use game_client::physics_visual::PhysicsVisualAppearance as A;
         for (rules, expected) in [(MotionRules::Enhanced, Some(FlightBody::Jet)), (MotionRules::Classic, None)] {
             let (mut world, id) = world(rules);
-            world.host_object_mut(id).unwrap().loco_appearance = LocomotorAppearance::Wings;
+            world.host_object_mut(id).unwrap().locomotor.loco_appearance = LocomotorAppearance::Wings;
             let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
             let object = &frame.host_physics_visuals.objects[&id];
             assert_eq!(object.facts.appearance, A::Wings);

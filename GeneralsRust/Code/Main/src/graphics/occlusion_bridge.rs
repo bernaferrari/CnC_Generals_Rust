@@ -285,9 +285,9 @@ pub(crate) fn stage_occluded_player_color_pass(
         let edge = Edge::for_unit(object.selected, hovered == Some(object.id.0))
             .filter(|_| outline_units
             && object.is_unit
-            && !object.sold
+            && !object.construction.sold
             && !object.masked
-            && object.contained_by.is_none()
+            && object.occupants.contained_by.is_none()
             && !object.fow_visibility.fully_obscures_drawable()
             && !frame.local_viewer_hides_stealthed(object));
         selected_count += usize::from(edge == Some(Edge::Selected));

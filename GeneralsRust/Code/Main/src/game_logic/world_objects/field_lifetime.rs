@@ -37,7 +37,7 @@ impl FieldLifetime {
                 .is_some_and(|deadline| deadline <= frame),
             // A contamination field's timestamp is a projection of its timer.
             // Missing or spent timers must stay asleep.
-            Self::Toxin | Self::Radiation => object.lifetime_update.as_ref().is_some_and(|timer| {
+            Self::Toxin | Self::Radiation => object.demise.lifetime_update.as_ref().is_some_and(|timer| {
                 timer.active && timer.expire_at_frame != 0 && timer.expire_at_frame <= frame
             }),
         }
@@ -129,7 +129,7 @@ impl GameLogic {
                 // Deletion bypasses Body and its death effects.
                 self.destroy_object_with_effects(id, effects)?;
             } else if object
-                .lifetime_update
+                .demise.lifetime_update
                 .as_mut()
                 .is_some_and(|timer| timer.take_expiration(frame))
             {

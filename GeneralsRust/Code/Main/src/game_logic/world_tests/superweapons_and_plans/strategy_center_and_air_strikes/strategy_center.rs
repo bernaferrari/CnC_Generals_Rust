@@ -6,8 +6,8 @@ fn admit_strategy_center_gun_weapon_catalog(logic: &mut GameLogic) {
         generals_sim::weapon::WeaponDefinitionLoadType::Normal,
     )])
     .expect("StrategyCenterGun catalog");
-    logic.weapon_definition_base = Some(catalog.clone());
-    logic.weapon_definitions = Some(catalog);
+    logic.combat_rules.weapon_definition_base = Some(catalog.clone());
+    logic.combat_rules.weapon_definitions = Some(catalog);
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
         sc.set_status_attacking(false);
         sc.turret_ai.turret_mood_target = false;
         sc.set_ai_attitude(HostAiAttitude::Sleep);
-        sc.last_damage_source = None;
+        sc.damage.last_damage_source = None;
         sc.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
         sc.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
         sc.turret_ai.turret_idle_scanning = false;
@@ -87,7 +87,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
         sc.set_ai_attitude(HostAiAttitude::Passive);
-        sc.last_damage_source = None;
+        sc.damage.last_damage_source = None;
         sc.turret_ai.turret_mood_target = false;
         sc.target = None;
         sc.set_ai_state(
@@ -115,7 +115,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
         sc.set_ai_attitude(HostAiAttitude::Passive);
-        sc.last_damage_source = Some(enemy_id);
+        sc.damage.last_damage_source = Some(enemy_id);
         sc.turret_ai.turret_mood_target = false;
         sc.target = None;
         sc.set_ai_state(
@@ -177,7 +177,7 @@ fn strategy_center_bombardment_turret_fire() {
 
     // Authored ProjectileObject fire spawns the retail shell object
     // (WeaponObjects.ini:542192 — KindOf PROJECTILE + MissileAIUpdate).
-    game_logic.projectile_definitions =
+    game_logic.combat_rules.projectile_definitions =
         crate::game_logic::projectile_definitions::fixture_projectile_definitions();
     game_logic.admit_default_locomotors_if_unadmitted();
     let mut shell_tpl = ThingTemplate::new("StrategyCenterArtilleryShell");
@@ -410,7 +410,7 @@ fn strategy_center_gun_scatter_misses_infantry() {
     // (WeaponObjects.ini:542192 — KindOf PROJECTILE + MissileAIUpdate).
     // Install the profile and admit the locomotor catalog before Object
     // content so the shell's SET_NORMAL binding resolves.
-    logic.projectile_definitions =
+    logic.combat_rules.projectile_definitions =
         crate::game_logic::projectile_definitions::fixture_projectile_definitions();
     logic.admit_default_locomotors_if_unadmitted();
     let mut shell_tpl = ThingTemplate::new("StrategyCenterArtilleryShell");

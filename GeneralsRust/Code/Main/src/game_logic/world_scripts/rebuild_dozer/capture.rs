@@ -47,7 +47,7 @@ impl GameLogic {
                 None => return Ok(false),
             };
         if is_pilot && self.can_execute_pilot_recrew(infantry_id, vehicle_id) {
-            let health_bonus = self.veterancy_health_bonus;
+            let health_bonus = self.combat_rules.veterancy_health_bonus;
             self.with_object_recrew_inputs(
                 vehicle_id,
                 |vehicle, ownership, audio, feedback, partition, locomotors| {
@@ -123,7 +123,7 @@ impl GameLogic {
             }
             None => {
                 hull.set_team_and_owner_with_partition_owner(
-                    faction, owner, &mut self.ownership_events, &mut self.partition_manager,
+                    faction, owner, &mut self.events.ownership_events, &mut self.partition_manager,
                 );
             }
         }
@@ -156,7 +156,7 @@ impl GameLogic {
             return;
         }
 
-        let registered = self.tunnel_network.player_holding_tunnel(tunnel_id);
+        let registered = self.infrastructure.tunnel_network.player_holding_tunnel(tunnel_id);
         let mut new_key = self
             .objects
             .get(&tunnel_id)
@@ -197,7 +197,7 @@ impl GameLogic {
             .collect();
 
         let outcome = self
-            .tunnel_network
+            .infrastructure.tunnel_network
             .on_tunnel_destroyed(old_key, tunnel_id, &remaining_old);
         if outcome.cave_in {
             for uid in outcome.cave_in_units {
@@ -232,7 +232,7 @@ impl GameLogic {
                 #[cfg(test)] { self.observations.construction.capture_tunnel_last_ejects = self.observations.construction.capture_tunnel_last_ejects.saturating_add(1); }
             }
         } else if let Some(valid) = outcome.remapped_to {
-            let pool = self.tunnel_network.contained_for_player(old_key);
+            let pool = self.infrastructure.tunnel_network.contained_for_player(old_key);
             let remapped: Vec<ObjectId> = pool
                 .into_iter()
                 .filter(|&uid| {
@@ -260,12 +260,12 @@ impl GameLogic {
                 }
                 self.admit_object_drawable_deselection(uid);
                 // C++ Object::onContainedBy restamps m_containedByFrame.
-                self.tunnel_network
+                self.infrastructure.tunnel_network
                     .stamp_contained_by_frame(uid, self.frame);
             }
         }
 
-        self.tunnel_network.on_tunnel_created(new_key, tunnel_id);
+        self.infrastructure.tunnel_network.on_tunnel_created(new_key, tunnel_id);
         #[cfg(test)] { self.observations.construction.capture_tunnel_transfers = self.observations.construction.capture_tunnel_transfers.saturating_add(1); }
         // C++ Object::onCapture → getAIUpdateInterface()->aiIdle(CMD_FROM_AI)
         // (Object.cpp:4512-4514): the captured entrance's AI decision flips
@@ -481,7 +481,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if self.objects.get(&container_id).is_some_and(|container| {
-            container.is_helix_transport || container.is_overlord_style_container()
+            container.passengers.is_helix_transport || container.is_overlord_style_container()
         }) {
             // Neither override calls TransportContain::onCapture for the hull.
             // The nested transfer may call it on the payload itself.
@@ -531,10 +531,10 @@ impl GameLogic {
             return;
         }
 
-        let portable_id = container.overlord_portable_occupant;
+        let portable_id = container.passengers.overlord_portable_occupant;
         // C++ OverlordContain::isKickOutOnCapture: FALSE unless redirected bunker.
         let overlord_no_redirect = container.is_overlord_style_container()
-            && !container.is_helix_transport
+            && !container.passengers.is_helix_transport
             && self.redirected_containment_owner(container_id) == container_id;
         if overlord_no_redirect {
             return;
@@ -547,7 +547,7 @@ impl GameLogic {
         let can_contain = container.can_contain();
         let template_lc = container.template_name.to_ascii_lowercase();
         let is_overlord_helix = container.is_overlord_style_container()
-            || container.is_helix_transport
+            || container.passengers.is_helix_transport
             || portable_id.is_some();
         let walk_exit = !immediate
             && !is_overlord_helix

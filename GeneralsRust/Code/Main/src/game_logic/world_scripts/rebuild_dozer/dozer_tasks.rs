@@ -124,7 +124,7 @@ impl GameLogic {
 
     pub(crate) fn vehicle_dock_clear(&self, builder: ObjectId, position: Vec3) -> bool {
         let Some(actor) = self.host_object(builder) else { return false; };
-        if actor.worker_ai_update || actor.status.airborne_target || actor.is_kind_of(KindOf::Aircraft)
+        if actor.orders.worker_ai_update || actor.status.airborne_target || actor.is_kind_of(KindOf::Aircraft)
             || actor.status.no_collisions || actor.is_kind_of(KindOf::NoCollide)
             || !actor.geometry_info().authored || !actor.is_kind_of(KindOf::Vehicle)
         {
@@ -221,7 +221,7 @@ impl GameLogic {
             }
             let surfaces = source_id
                 .and_then(|id| self.host_object(id))
-                .map(|object| object.locomotor_surfaces)
+                .map(|object| object.locomotor.locomotor_surfaces)
                 .filter(|surfaces| *surfaces != 0)
                 .unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
             self.quick_path_exists_in_world(from, to, surfaces)
@@ -238,7 +238,7 @@ impl GameLogic {
         };
         if !airborne
             && let Some(actor) = source_id.and_then(|id| self.host_object(id))
-            && !actor.worker_ai_update
+            && !actor.orders.worker_ai_update
             && let Some(site) = build_site.and_then(|id| self.host_object(id))
             && site.geometry_info().authored
             && (site.status.under_construction
@@ -443,7 +443,7 @@ impl GameLogic {
         let Some(dozer) = self.objects.get(&dozer_id) else {
             return crate::game_logic::host_repair::DOZER_BORED_RANGE;
         };
-        if dozer.worker_ai_update {
+        if dozer.orders.worker_ai_update {
             return crate::game_logic::host_repair::DOZER_BORED_RANGE;
         }
         let is_computer = self
@@ -462,7 +462,7 @@ impl GameLogic {
         let Some(worker) = self.objects.get_mut(&id) else {
             return;
         };
-        if !worker.worker_ai_update || !worker.status.attacking || worker.carried_supply_boxes() <= 0 {
+        if !worker.orders.worker_ai_update || !worker.status.attacking || worker.carried_supply_boxes() <= 0 {
             return;
         }
         let Some(metadata) = worker.get_template().supply_truck_metadata else {
@@ -660,11 +660,11 @@ impl GameLogic {
                 }
                 // Track idle timestamp.
                 if matches!(obj.ai_state(), AIState::Idle) {
-                    if obj.idle_since_frame == 0 {
-                        obj.idle_since_frame = now.max(1);
+                    if obj.orders.idle_since_frame == 0 {
+                        obj.orders.idle_since_frame = now.max(1);
                     }
                 } else {
-                    obj.idle_since_frame = 0;
+                    obj.orders.idle_since_frame = 0;
                     continue;
                 }
             }
@@ -672,7 +672,7 @@ impl GameLogic {
             let idle_since = self
                 .objects
                 .get(&id)
-                .map(|obj| obj.idle_since_frame)
+                .map(|obj| obj.orders.idle_since_frame)
                 .unwrap_or(0);
             if now.saturating_sub(idle_since) < bored {
                 continue;
@@ -685,14 +685,14 @@ impl GameLogic {
             }
             // Reset stamp so we don't scan every frame (C++ resets idle timestamp).
             if let Some(obj) = self.objects.get_mut(&id) {
-                obj.idle_since_frame = now.max(1);
+                obj.orders.idle_since_frame = now.max(1);
             }
 
             if let Some(target_id) = self.find_dozer_bored_repair_target(id) {
                 let claimed_by_other = self.objects.get(&target_id).is_some_and(|target| {
-                    self.frame <= target.sole_healing_benefactor_expiration_frame
+                    self.frame <= target.healing.sole_healing_benefactor_expiration_frame
                         && target
-                            .sole_healing_benefactor
+                            .healing.sole_healing_benefactor
                             .is_some_and(|healer| healer != id)
                 });
                 if claimed_by_other {
@@ -714,7 +714,7 @@ impl GameLogic {
                     .unwrap_or(glam::Vec3::ZERO);
                 if let Some(obj) = self.objects.get_mut(&id) {
                     obj.set_weapon_condition_at_frame(8, true, self.frame);
-                    obj.idle_since_frame = 0;
+                    obj.orders.idle_since_frame = 0;
                 }
 
                 // Combat engagement via decision authority; path_approach logs Attacking too.

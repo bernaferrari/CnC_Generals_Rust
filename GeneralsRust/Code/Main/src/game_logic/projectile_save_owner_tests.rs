@@ -53,7 +53,7 @@ fn continue_flight(world: &mut GameLogic, target: super::super::ObjectId) -> Vec
             retired,
             projectiles: arena_bytes(world),
             health: world.host_object(target).unwrap().health.current.to_bits(),
-            body: world.health_events.drain_ordered(),
+            body: world.feedback.health_events.drain_ordered(),
         });
         if world.combat_system.projectile_count() == 0 {
             break;
@@ -271,8 +271,8 @@ fn encoded_missing_target_keeps_actual_missile_retirement_without_body_damage() 
             original.update_owned_projectile_impacts(1.0 / 30.0).unwrap()
         );
         assert_eq!(arena_bytes(&restored), arena_bytes(&original));
-        assert!(original.health_events.drain_ordered().is_empty());
-        assert!(restored.health_events.drain_ordered().is_empty());
+        assert!(original.feedback.health_events.drain_ordered().is_empty());
+        assert!(restored.feedback.health_events.drain_ordered().is_empty());
         if original.combat_system.projectile_count() == 0 {
             break;
         }

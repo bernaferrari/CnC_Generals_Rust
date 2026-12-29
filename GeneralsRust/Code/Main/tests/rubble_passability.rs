@@ -50,7 +50,7 @@ fn ordinary_path_does_not_cross_rubble_without_the_surface() {
     let start = Vec3::new(25.0, 0.0, 55.0);
     let goal = Vec3::new(95.0, 0.0, 55.0);
     let mover = world.create_object_for_player("Crusher", 0, start).unwrap();
-    world.host_object_mut(mover).unwrap().crusher_level = 2;
+    world.host_object_mut(mover).unwrap().collision.crusher_level = 2;
     let mut finder = PathfindingSystem::new(120.0, 120.0);
     for y in 0..12 {
         finder

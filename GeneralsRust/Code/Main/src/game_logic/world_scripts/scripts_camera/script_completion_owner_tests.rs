@@ -182,12 +182,12 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
             let second_engine = walk(&mut second, second_engine);
             let stereo_engine = walk(&mut stereo, stereo_engine);
             assert_eq!(
-                &first.new_script_messages[2..],
+                &first.scripting.new_script_messages[2..],
                 ["speech:done", "audio:done"]
             );
-            assert_eq!(stereo.new_script_messages, first.new_script_messages);
+            assert_eq!(stereo.scripting.new_script_messages, first.scripting.new_script_messages);
             assert_eq!(
-                &second.new_script_messages[2..],
+                &second.scripting.new_script_messages[2..],
                 [
                     "speech:waiting",
                     "audio:waiting"
@@ -196,7 +196,7 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
             second.frame = 16;
             let second_engine = walk(&mut second, second_engine);
             assert_eq!(
-                &second.new_script_messages[4..],
+                &second.scripting.new_script_messages[4..],
                 ["speech:done", "audio:done"]
             );
             for speech in [true, false] {
@@ -230,7 +230,7 @@ fn completion_queries_use_authored_names_including_empty_strings() {
                 engine.restore_xfer_tail(&tail);
                 let engine = walk(&mut world, engine);
                 assert_eq!(
-                    &world.new_script_messages[..],
+                    &world.scripting.new_script_messages[..],
                     [
                         "speech:waiting",
                         "audio:waiting"
@@ -240,7 +240,7 @@ fn completion_queries_use_authored_names_including_empty_strings() {
                 world.frame = 11;
                 let engine = walk(&mut world, engine);
                 assert_eq!(
-                    &world.new_script_messages[2..],
+                    &world.scripting.new_script_messages[2..],
                     ["speech:done", "audio:done"],
                     "{name:?}"
                 );
@@ -261,23 +261,23 @@ fn actual_main_timed_audio_queries_ignore_foreign_retained_owners_and_flush_only
         || {
             let mut first = GameLogic::new();
             let mut second = GameLogic::new();
-            let first_engine = authored(Some(second.mission_scripts.clone()));
-            let second_engine = authored(Some(first.mission_scripts.clone()));
+            let first_engine = authored(Some(second.scripting.mission_scripts.clone()));
+            let second_engine = authored(Some(first.scripting.mission_scripts.clone()));
             seed(&mut first, &first_engine, 10, 10, 10);
             seed(&mut second, &second_engine, 20, 20, 10);
             let first_engine = walk(&mut first, first_engine);
             assert_eq!(
-                first.new_script_messages,
+                first.scripting.new_script_messages,
                 ["speech:done", "audio:done"]
             );
-            assert!(second.new_script_messages.is_empty());
+            assert!(second.scripting.new_script_messages.is_empty());
             for speech in [true, false] {
                 assert_eq!(completion_frame(&first_engine, speech, NAME), None);
                 assert_eq!(completion_frame(&second_engine, speech, NAME), Some(20));
             }
             let second_engine = walk(&mut second, second_engine);
             assert_eq!(
-                second.new_script_messages,
+                second.scripting.new_script_messages,
                 [
                     "speech:waiting",
                     "audio:waiting"
@@ -289,7 +289,7 @@ fn actual_main_timed_audio_queries_ignore_foreign_retained_owners_and_flush_only
             second.frame = 20;
             let second_engine = walk(&mut second, second_engine);
             assert_eq!(
-                second.new_script_messages,
+                second.scripting.new_script_messages,
                 [
                     "speech:waiting",
                     "audio:waiting",
@@ -304,7 +304,7 @@ fn actual_main_timed_audio_queries_ignore_foreign_retained_owners_and_flush_only
             // owner's newer clock or flushed rows. Missing sound length is zero.
             let _ = walk(&mut first, first_engine);
             assert_eq!(
-                first.new_script_messages,
+                first.scripting.new_script_messages,
                 [
                     "speech:done",
                     "audio:done",
@@ -329,7 +329,7 @@ fn actual_main_timed_audio_queries_use_the_driver_without_a_retained_handler() {
             assert!(engine.action_handler().is_none());
             let engine = walk(&mut world, engine);
             assert_eq!(
-                world.new_script_messages,
+                world.scripting.new_script_messages,
                 ["speech:done", "audio:waiting"]
             );
             assert_eq!(completion_frame(&engine, true, NAME), None);
@@ -357,13 +357,13 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
             let mut second = GameLogic::new();
             first.frame = 10;
             second.frame = 10;
-            let first_engine = authored(Some(second.mission_scripts.clone()));
-            let second_engine = authored(Some(first.mission_scripts.clone()));
+            let first_engine = authored(Some(second.scripting.mission_scripts.clone()));
+            let second_engine = authored(Some(first.scripting.mission_scripts.clone()));
             saved_timers(&first_engine, 10, 20);
             saved_timers(&second_engine, 20, 30);
             let first_engine = walk(&mut first, first_engine);
             assert_eq!(
-                first.new_script_messages,
+                first.scripting.new_script_messages,
                 ["speech:done", "audio:waiting"]
             );
             assert!(first_engine.snapshot_xfer_tail().testing_speech.is_empty());
@@ -377,7 +377,7 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
             );
             let second_engine = walk(&mut second, second_engine);
             assert_eq!(
-                second.new_script_messages,
+                second.scripting.new_script_messages,
                 [
                     "speech:waiting",
                     "audio:waiting"
@@ -399,13 +399,13 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
                 [(NAME.into(), 30)]
             );
             assert_eq!(
-                &second.new_script_messages[2..],
+                &second.scripting.new_script_messages[2..],
                 ["speech:done", "audio:waiting"]
             );
             // Interleaving a newer second-world frame does not finish first's audio.
             let first_engine = walk(&mut first, first_engine);
             assert_eq!(
-                &first.new_script_messages[2..],
+                &first.scripting.new_script_messages[2..],
                 ["speech:done", "audio:waiting"]
             );
             assert_eq!(
@@ -430,7 +430,7 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             saved_timers(&engine, 20, 30);
             let engine = walk(&mut source, engine);
             assert_eq!(
-                source.new_script_messages,
+                source.scripting.new_script_messages,
                 [
                     "speech:waiting",
                     "audio:waiting"
@@ -454,7 +454,7 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             let engine = restored.take_legacy_script_engine_for_test().unwrap();
             let engine = walk(&mut restored, engine);
             assert_eq!(
-                restored.new_script_messages,
+                restored.scripting.new_script_messages,
                 [
                     "speech:waiting",
                     "audio:waiting"
@@ -463,7 +463,7 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             restored.frame = 20;
             let engine = walk(&mut restored, engine);
             assert_eq!(
-                &restored.new_script_messages[2..],
+                &restored.scripting.new_script_messages[2..],
                 ["speech:done", "audio:waiting"]
             );
             assert!(engine.snapshot_xfer_tail().testing_speech.is_empty());
@@ -474,7 +474,7 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             restored.frame = 30;
             let engine = walk(&mut restored, engine);
             assert_eq!(
-                &restored.new_script_messages[4..],
+                &restored.scripting.new_script_messages[4..],
                 ["speech:done", "audio:done"]
             );
             assert!(engine.snapshot_xfer_tail().testing_audio.is_empty());

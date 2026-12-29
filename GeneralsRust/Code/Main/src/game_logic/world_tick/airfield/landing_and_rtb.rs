@@ -91,7 +91,7 @@ impl GameLogic {
         }
         if let Some(jet) = self.objects.get_mut(&jet_id) {
             jet.producer_id = Some(airfield_id);
-            jet.return_to_base_requested = true;
+            jet.flights.return_to_base_requested = true;
             jet.jet_ai.landing_in_progress = true;
             jet.jet_ai.allow_interrupt_for_reload = false;
             jet.target = None;
@@ -186,7 +186,7 @@ impl GameLogic {
             return false;
         }
         if let Some(jet) = self.objects.get_mut(&jet_id) {
-            jet.return_to_base_requested = true;
+            jet.flights.return_to_base_requested = true;
         }
         if self.try_return_to_base_rearm_with_effects(jet_id, effects) {
             true
@@ -194,7 +194,7 @@ impl GameLogic {
             // A physical command that cannot reserve a C++-valid parking
             // place is not accepted optimistically.
             if let Some(jet) = self.objects.get_mut(&jet_id) {
-                jet.return_to_base_requested = false;
+                jet.flights.return_to_base_requested = false;
             }
             false
         }
@@ -222,7 +222,7 @@ impl GameLogic {
             }
             (
                 jet.is_out_of_special_reload_ammo(self.frame),
-                jet.return_to_base_requested,
+                jet.flights.return_to_base_requested,
                 jet.get_position(),
             )
         };
@@ -391,7 +391,7 @@ impl GameLogic {
                 jet.status.airborne_target = false;
                 jet.apply_taxiing_locomotor_set_for_surfaces_in(
                     taxi_surfaces,
-                    self.locomotor_definitions.receiving(),
+                    self.combat_rules.locomotor_definitions.receiving(),
                 );
                 // C++ JetOrHeliTaxiState::onEnter (JetAIUpdate.cpp:615-616).
                 jet.set_precise_z_and_ultra_accurate(true);
@@ -404,7 +404,7 @@ impl GameLogic {
                 let need_path = self
                     .objects
                     .get(&jet_id)
-                    .is_some_and(|jet| jet.movement.path.is_empty() && !jet.waiting_for_path);
+                    .is_some_and(|jet| jet.movement.path.is_empty() && !jet.navigation.waiting_for_path);
                 if !need_path {
                     return true;
                 }
@@ -423,7 +423,7 @@ impl GameLogic {
             if let Some(jet) = self.objects.get_mut(&jet_id) {
                 jet.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_APPROACH;
                 jet.jet_ai.landing_in_progress = true;
-                jet.apply_airborne_locomotor_set_in(self.locomotor_definitions.receiving());
+                jet.apply_airborne_locomotor_set_in(self.combat_rules.locomotor_definitions.receiving());
                 jet.target = None;
                 jet.set_status_attacking(false);
                 entered_move = jet.ai_state() != AIState::Moving;
@@ -446,7 +446,7 @@ impl GameLogic {
                 let need_path = self
                     .objects
                     .get(&jet_id)
-                    .is_some_and(|jet| jet.movement.path.is_empty() && !jet.waiting_for_path);
+                    .is_some_and(|jet| jet.movement.path.is_empty() && !jet.navigation.waiting_for_path);
                 if !need_path {
                     return true;
                 }
@@ -463,10 +463,10 @@ impl GameLogic {
             }
             jet.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_LANDING;
             jet.jet_ai.landing_in_progress = true;
-            jet.apply_airborne_locomotor_set_in(self.locomotor_definitions.receiving());
+            jet.apply_airborne_locomotor_set_in(self.combat_rules.locomotor_definitions.receiving());
             jet.set_precise_z_and_ultra_accurate(true);
-            if jet.min_speed > 0.0 {
-                jet.movement.max_speed = jet.min_speed;
+            if jet.locomotor.min_speed > 0.0 {
+                jet.movement.max_speed = jet.locomotor.min_speed;
             }
             jet.target = None;
             jet.set_status_attacking(false);
@@ -475,7 +475,7 @@ impl GameLogic {
             let need_path = self
                 .objects
                 .get(&jet_id)
-                .is_some_and(|jet| jet.movement.path.is_empty() && !jet.waiting_for_path);
+                .is_some_and(|jet| jet.movement.path.is_empty() && !jet.navigation.waiting_for_path);
             if !need_path {
                 self.maybe_play_jet_wheel_screech(jet_id);
                 return true;
@@ -508,8 +508,8 @@ impl GameLogic {
             jet.movement.path = route;
             jet.movement.path_cursor = jet.movement.path.cursor_start();
             jet.movement.target_position = Some(dest);
-            jet.is_attack_path = false;
-            jet.is_exact_path = false;
+            jet.navigation.is_attack_path = false;
+            jet.navigation.is_exact_path = false;
             jet.refresh_follow_path_extra_distance();
             jet.set_status_moving(true);
         }
@@ -633,7 +633,7 @@ impl GameLogic {
             jet.jet_ai.rtb_landing_phase = 0;
             jet.apply_taxiing_locomotor_set_for_surfaces_in(
                 taxi_surfaces,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             );
             // C++ JetOrHeliTaxiState / JetTakeoffOrLandingState::onExit.
             jet.set_precise_z_and_ultra_accurate(false);
@@ -653,7 +653,7 @@ impl GameLogic {
             if let Some(orient) = parking_orientation {
                 jet.set_orientation_with_partition_owner(orient, &mut self.partition_manager);
             }
-            jet.return_to_base_requested = false;
+            jet.flights.return_to_base_requested = false;
             {}
             jet.begin_parked_airfield_rearm(self.frame);
             let _ = jet.tick_parked_airfield_rearm(self.frame);

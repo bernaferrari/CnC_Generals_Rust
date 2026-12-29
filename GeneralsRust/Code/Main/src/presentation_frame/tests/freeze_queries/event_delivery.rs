@@ -24,8 +24,8 @@ fn move_destination_freezes_from_host_movement() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert_eq!(ro.move_destination, Some(glam::Vec3::new(9.0, 0.0, 4.0)));
-    assert_eq!(ro.attack_target, Some(crate::game_logic::ObjectId(99)));
+    assert_eq!(ro.orders.move_destination, Some(glam::Vec3::new(9.0, 0.0, 4.0)));
+    assert_eq!(ro.orders.attack_target, Some(crate::game_logic::ObjectId(99)));
     assert_eq!(ro.path_waypoints.len(), 2);
 }
 
@@ -60,12 +60,12 @@ fn projectiles_freeze_from_combat_system() {
 fn combat_damage_does_not_spawn_floating_text() {
     // C++ addFloatingText is cash-only. DamageApplied stays an event, not a floater.
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.health_events.clear_damage();
+    logic.feedback.health_events.clear_damage();
     let target = super::super::admit_health_fixture_objects(&mut logic, 11);
     let (object, events) = logic.host_object_and_health_events_mut(target).unwrap();
     object.take_damage_from(25.0, Some(crate::game_logic::ObjectId(1)), 0, events);
     assert_eq!(object.health.current, 75.0);
-    let _ = logic.health_events.drain_damage();
+    let _ = logic.feedback.health_events.drain_damage();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame
@@ -84,12 +84,12 @@ fn combat_damage_does_not_spawn_floating_text() {
 #[test]
 fn damage_applied_freezes_from_last_drain() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.health_events.clear_damage();
+    logic.feedback.health_events.clear_damage();
     let target = super::super::admit_health_fixture_objects(&mut logic, 8);
     let (object, events) = logic.host_object_and_health_events_mut(target).unwrap();
     object.take_damage_from(12.5, Some(crate::game_logic::ObjectId(1)), 0, events);
     assert_eq!(object.health.current, 87.5);
-    let _ = logic.health_events.drain_damage();
+    let _ = logic.feedback.health_events.drain_damage();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame.events.iter().any(|e| {
@@ -114,10 +114,10 @@ fn move_ordered_freezes_only_completed_observations_from_its_producing_world() {
     let mut other = crate::game_logic::GameLogic::new();
     let unit = crate::game_logic::ObjectId(4);
     logic
-        .movement_events
+        .feedback.movement_events
         .record(7, unit, Some([10.0, 0.0, 20.0]));
-    let session = logic.movement_events.session().clone();
-    let _ = logic.movement_events.drain_for_host_boundary();
+    let session = logic.feedback.movement_events.session().clone();
+    let _ = logic.feedback.movement_events.drain_for_host_boundary();
     // A same-thread world cannot consume the producer's completed output.
     let foreign = PresentationFrame::try_build_from_logic(&mut other, 0).unwrap();
     assert!(
@@ -146,7 +146,7 @@ fn move_ordered_freezes_only_completed_observations_from_its_producing_world() {
             .any(|event| matches!(event, PresentationEvent::MoveOrdered { .. }))
     );
     logic
-        .movement_events
+        .feedback.movement_events
         .record(8, unit, Some([30.0, 0.0, 40.0]));
     let unfinished = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
@@ -156,17 +156,17 @@ fn move_ordered_freezes_only_completed_observations_from_its_producing_world() {
             .any(|event| matches!(event, PresentationEvent::MoveOrdered { .. })),
         "presentation must not finish a pending simulation operation"
     );
-    assert!(logic.movement_events.has_pending(unit));
+    assert!(logic.feedback.movement_events.has_pending(unit));
 }
 
 #[test]
 fn attack_targeted_freezes_from_last_drain() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.attack_events.record(
+    logic.events.attack_events.record(
         crate::game_logic::ObjectId(2),
         crate::game_logic::ObjectId(5),
     );
-    logic.attack_events.complete_boundary();
+    logic.events.attack_events.complete_boundary();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame.events.iter().any(|e| {
@@ -186,12 +186,12 @@ fn attack_targeted_freezes_from_last_drain() {
 #[test]
 fn owner_changed_freezes_from_last_drain() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.ownership_events.record(
+    logic.events.ownership_events.record(
         crate::game_logic::ObjectId(7),
         crate::game_logic::Team::China,
         None,
     );
-    logic.ownership_events.complete_boundary();
+    logic.events.ownership_events.complete_boundary();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame.events.iter().any(|e| {
@@ -211,12 +211,12 @@ fn owner_changed_freezes_from_last_drain() {
 #[test]
 fn production_complete_freezes_from_last_drain() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.production_events.record_complete(
+    logic.events.production_events.record_complete(
         crate::game_logic::ObjectId(1),
         "TestRanger",
         crate::game_logic::ObjectId(9),
     );
-    logic.production_events.complete_boundary();
+    logic.events.production_events.complete_boundary();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame.events.iter().any(|e| {

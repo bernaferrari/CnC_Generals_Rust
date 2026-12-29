@@ -15,11 +15,11 @@ impl GameLogic {
         if !u.is_mobile_for_ai_command() {
             return false;
         }
-        u.is_blocked = false;
-        u.is_blocked_and_stuck = false;
+        u.blocking.is_blocked = false;
+        u.blocking.is_blocked_and_stuck = false;
         u.target = Some(target_id);
         u.set_face_goal_pos(None);
-        u.set_face_can_turn_in_place(u.min_speed == 0.0);
+        u.set_face_can_turn_in_place(u.locomotor.min_speed == 0.0);
         u.set_face_active(true);
         u.set_face_loco_frame(0);
         let _ = u.arm_face_locomotor_goal(target_pos);
@@ -42,10 +42,10 @@ impl GameLogic {
         if !u.is_mobile_for_ai_command() {
             return false;
         }
-        u.is_blocked = false;
-        u.is_blocked_and_stuck = false;
+        u.blocking.is_blocked = false;
+        u.blocking.is_blocked_and_stuck = false;
         u.set_face_goal_pos(Some(pos));
-        u.set_face_can_turn_in_place(u.min_speed == 0.0);
+        u.set_face_can_turn_in_place(u.locomotor.min_speed == 0.0);
         u.set_face_active(true);
         u.set_face_loco_frame(0);
         let _ = u.arm_face_locomotor_goal(pos);
@@ -79,7 +79,7 @@ impl GameLogic {
             u.target_location = None;
 
             u.set_status_force_attack(false);
-            u.ignored_obstacle_id = None;
+            u.blocking.ignored_obstacle_id = None;
             if u.ai_state() != AIState::Idle {
                 u.set_ai_state(
                     AIState::Idle,
@@ -131,8 +131,8 @@ impl GameLogic {
         // current slot while locked.  In particular, do not auto-choose
         // PRIMARY/SECONDARY over an explicitly requested TERTIARY while its
         // clip is reloading or the target is currently out of range.
-        if u.weapon_lock_type != WeaponLockType::NotLocked {
-            return u.weapon_slot(u.weapon_lock_slot).is_some();
+        if u.firing.weapon_lock_type != WeaponLockType::NotLocked {
+            return u.weapon_slot(u.firing.weapon_lock_slot).is_some();
         }
         // Leftover chooseBest no-victim: lock already returned; else PRIMARY.
         let Some(vid) = victim_id else {
@@ -155,7 +155,7 @@ impl GameLogic {
                 row,
                 v,
                 current_time,
-                command_source.unwrap_or(u.last_command_source),
+                command_source.unwrap_or(u.orders.last_command_source),
                 |rule| self.receiving_weapon_bonus_fields(u, Some(rule)),
             )
         } else {
@@ -163,7 +163,7 @@ impl GameLogic {
                 u.select_legacy_combat_weapon_slot(
                     v,
                     current_time,
-                    Some(&self.solo_weapon_bonus_set),
+                    Some(&self.combat_rules.solo_weapon_bonus_set),
                 )
             })
         };

@@ -470,9 +470,9 @@ pub(super) fn render_bar_chrome(
                 idle += 1;
             }
             if modern && active_producer(frame, object) {
-                queued += object.production_queue.len();
+                queued += object.production.queue.len();
                 producers += 1;
-                furthest = furthest.max(object.production_queue[0].progress_ratio.clamp(0., 1.));
+                furthest = furthest.max(object.production.queue[0].progress_ratio.clamp(0., 1.));
             }
         }
         let idle_button = button(

@@ -52,14 +52,14 @@ fn tn_guard_nemesis_uses_tunnel_attack_goal() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    logic.tunnel_network.on_tunnel_created(gla_key, tnl);
-    assert!(logic.tunnel_network.record_enter(gla_key, uid, tnl));
+    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
+    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
 
     logic.objects.get_mut(&tnl).unwrap().target = Some(eid);
     let _ = logic.update_support_states(&[tnl, uid, eid], 1.0 / 30.0);
     assert_eq!(
         logic
-            .tunnel_network
+            .infrastructure.tunnel_network
             .get_cur_nemesis_id(gla_key, logic.frame),
         Some(eid),
         "tunnel getGoalObject must become the shared nemesis"
@@ -105,18 +105,18 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    logic.tunnel_network.on_tunnel_created(gla_key, tnl);
+    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
 
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
-        o.last_damage_source = Some(eid);
+        o.damage.last_damage_source = Some(eid);
         o.last_damage_timestamp = Some(logic.frame);
         o.last_damage_info_type = Some(DamageType::Status);
     }
     let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert!(
         logic
-            .tunnel_network
+            .infrastructure.tunnel_network
             .get_cur_nemesis_id(gla_key, logic.frame)
             .is_none(),
         "no-effect (status) damage must not rally the tunnel-guard pool"
@@ -136,7 +136,7 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
     let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert!(
         logic
-            .tunnel_network
+            .infrastructure.tunnel_network
             .get_cur_nemesis_id(gla_key, logic.frame)
             .is_none(),
         "stale last-damage at or past LOGICFRAMES_PER_SECOND (30) must not write nemesis"
@@ -150,13 +150,13 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
     let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert_eq!(
         logic
-            .tunnel_network
+            .infrastructure.tunnel_network
             .get_cur_nemesis_id(gla_key, logic.frame),
         Some(eid),
         "damage between GuardEnemyScanRate (15) and LOGICFRAMES_PER_SECOND (30) must write nemesis"
     );
 
-    logic.tunnel_network.clear_nemesis(gla_key);
+    logic.infrastructure.tunnel_network.clear_nemesis(gla_key);
     logic.frame = one_sec;
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
@@ -165,7 +165,7 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
     let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert_eq!(
         logic
-            .tunnel_network
+            .infrastructure.tunnel_network
             .get_cur_nemesis_id(gla_key, logic.frame),
         Some(eid),
         "fresh health-damaging hit inside LOGICFRAMES_PER_SECOND must write nemesis"
@@ -225,19 +225,19 @@ fn tn_guard_nemesis_rejects_unattackable_damager() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    logic.tunnel_network.on_tunnel_created(gla_key, tnl);
-    assert!(logic.tunnel_network.record_enter(gla_key, uid, tnl));
+    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
+    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
 
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
-        o.last_damage_source = Some(eid);
+        o.damage.last_damage_source = Some(eid);
         o.last_damage_timestamp = Some(logic.frame);
         o.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
     }
     let _ = logic.update_support_states(&[tnl, uid, eid], 1.0 / 30.0);
     assert!(
         logic
-            .tunnel_network
+            .infrastructure.tunnel_network
             .get_cur_nemesis_id(gla_key, logic.frame)
             .is_none(),
         "unattackable damager must not hijack the shared nemesis slot"
@@ -278,7 +278,7 @@ fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
         guard.set_position(Vec3::new(300.0, 0.0, 300.0));
         guard.set_guard_position_data(Some(Vec3::new(300.0, 0.0, 300.0)));
         guard.set_guard_area_trigger(Some(NAME.into()));
-        guard.vision_range = 100.0;
+        guard.vision.vision_range = 100.0;
         arm_guard(&mut guard);
         guard.set_ai_state(
             AIState::Attacking,

@@ -257,7 +257,7 @@ fn actual_passive_windup_emits_nothing_until_deadline_and_keeps_prior_pending_sh
         1.0,
         30,
         &mut game.combat_system,
-        &mut game.attack_events,
+        &mut game.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     ));
     let pending =
@@ -374,7 +374,7 @@ fn shipping_transport_passenger_driver_uses_owned_delayed_discharge() {
 fn normal_encoded_save_restores_selected_passive_slot_and_delayed_damage_once() {
     let mut game = world(AIState::Docked, 0.0, 1);
     admit_passive_container(&mut game, AIState::Docked);
-    game.objects.get_mut(&SOURCE).unwrap().active_weapon_slot = 1;
+    game.objects.get_mut(&SOURCE).unwrap().firing.active_weapon_slot = 1;
     let hp = health(&game);
     assert!(game.fire_owned_passive_weapon(SOURCE, TARGET, 1, MUZZLE));
     assert_eq!(delayed(&game), 1);
@@ -403,7 +403,7 @@ fn normal_encoded_save_restores_selected_passive_slot_and_delayed_damage_once() 
     manager
         .restore_game_snapshot(&decoded, &mut restored)
         .unwrap();
-    assert_eq!(restored.host_object(SOURCE).unwrap().active_weapon_slot, 1);
+    assert_eq!(restored.host_object(SOURCE).unwrap().firing.active_weapon_slot, 1);
     assert_eq!(
         restored.host_object(SOURCE).unwrap().ai_state(),
         AIState::Docked
@@ -487,7 +487,7 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     assert!(shot.scale_weapon_speed);
     assert_eq!(shot.min_weapon_speed, 3.0);
     assert!(
-        source.pending_weapon_fire_commit.is_some(),
+        source.firing.pending_weapon_fire_commit.is_some(),
         "solo-set prepare must defer C++ post-fire ammo commit"
     );
     assert_eq!(
@@ -495,7 +495,7 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
         before,
         "ammo stays pre-fire until commit_deferred"
     );
-    assert_eq!(source.last_fire_frame, 0);
+    assert_eq!(source.firing.last_fire_frame, 0);
     assert!(source.commit_deferred_weapon_fire_after_effects(
         &mut sound,
         Some(&solo),
@@ -507,8 +507,8 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
         Some(1),
         "commit decrements ammo once"
     );
-    assert_eq!(source.last_fire_frame, 7);
-    assert!(source.pending_weapon_fire_commit.is_none());
+    assert_eq!(source.firing.last_fire_frame, 7);
+    assert!(source.firing.pending_weapon_fire_commit.is_none());
 
     // The same physical slot is replaced after a second shot is prepared.
     let (_, pending) = source.prepare_passive_weapon_shot_with_operation_and_solo_set(
@@ -528,6 +528,6 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     let replacement = source.weapon_slot(1).unwrap();
     assert_eq!(replacement.ammo, Some(4));
     assert_eq!(replacement.last_fire_frame, 0);
-    assert!(source.pending_weapon_fire_commit.is_none());
+    assert!(source.firing.pending_weapon_fire_commit.is_none());
 
 }

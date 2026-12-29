@@ -344,7 +344,7 @@ End
         // (the circling state only begins once the jet's own move has finished).
         jet.movement.clear_path();
         jet.movement.target_position = None;
-        jet.waiting_for_path = false;
+        jet.navigation.waiting_for_path = false;
     }
     logic.queued_audio_events.clear();
     logic

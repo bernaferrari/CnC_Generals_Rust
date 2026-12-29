@@ -125,7 +125,7 @@ impl GameLogic {
                 Ok(())
             })?;
         }
-        self.replace_grant_command_upgrades
+        self.upgrade_effects.replace_grant_command_upgrades
             .record_replace(&source, target);
         Ok(())
     }
@@ -150,10 +150,10 @@ impl GameLogic {
             self.pathfinding_system.grid.clear_path_position_square(
                 id.0,
                 object.geometry_info().bounding_circle_radius(),
-                object.pathfind_cur_cell,
+                object.navigation.pathfind_cur_cell,
                 object.pathfind_layer,
             );
-            object.pathfind_cur_cell = (-1, -1);
+            object.navigation.pathfind_cur_cell = (-1, -1);
         }
         self.remove_registered_path_goal(id);
     }

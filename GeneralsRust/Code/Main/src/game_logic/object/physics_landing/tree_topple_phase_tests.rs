@@ -29,7 +29,7 @@ fn world() -> GameLogic {
     let mut object = Object::new(template, ObjectId(41), Team::USA);
     object.owner_player_id = Some(1);
     object.selection_radius = 8.0;
-    object.crusher_level = 2;
+    object.collision.crusher_level = 2;
     object.set_velocity_per_tick(glam::Vec3::new(4.0, 0.0, 0.0));
     world.objects.insert(object.id, object);
     world.frame = 37;

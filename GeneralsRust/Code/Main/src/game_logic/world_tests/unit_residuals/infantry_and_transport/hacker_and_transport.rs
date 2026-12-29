@@ -71,7 +71,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     assert_eq!(issued.target, Some(target_id));
     assert_eq!(
         issued
-            .hacker_disable_channel
+            .interactions.hacker_disable_channel
             .expect("approach channel")
             .phase,
         HackerDisableChannelPhase::Approaching
@@ -91,7 +91,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.hacker_disable_channel)
+            .and_then(|source| source.interactions.hacker_disable_channel)
             .expect("approach remains live")
             .phase,
         HackerDisableChannelPhase::Approaching
@@ -113,7 +113,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
             .expect("receiving AI operation succeeds");
         if game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.hacker_disable_channel)
+            .and_then(|source| source.interactions.hacker_disable_channel)
             .is_some_and(|channel| channel.phase == HackerDisableChannelPhase::Unpacking)
         {
             break;
@@ -122,7 +122,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.hacker_disable_channel)
+            .and_then(|source| source.interactions.hacker_disable_channel)
             .expect("unpack channel")
             .phase,
         HackerDisableChannelPhase::Unpacking
@@ -132,7 +132,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         .expect("receiving AI operation succeeds");
     let preparing = game_logic
         .host_object(hacker_id)
-        .and_then(|source| source.hacker_disable_channel)
+        .and_then(|source| source.interactions.hacker_disable_channel)
         .expect("initial preparation");
     assert_eq!(preparing.phase, HackerDisableChannelPhase::Preparing);
     assert!(
@@ -154,7 +154,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         .expect("receiving AI operation succeeds");
     let first = game_logic
         .host_object(hacker_id)
-        .and_then(|source| source.hacker_disable_channel)
+        .and_then(|source| source.interactions.hacker_disable_channel)
         .expect("persistent preparation after first trigger");
     assert_eq!(first.phase, HackerDisableChannelPhase::Preparing);
     assert!(
@@ -201,7 +201,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.hacker_disable_channel)
+            .and_then(|source| source.interactions.hacker_disable_channel)
             .expect("packing channel")
             .phase,
         HackerDisableChannelPhase::Packing
@@ -217,7 +217,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         .update_ai(&[hacker_id, target_id], 5.2)
         .expect("receiving AI operation succeeds");
     let finished = game_logic.host_object(hacker_id).expect("finished hacker");
-    assert!(finished.hacker_disable_channel.is_none());
+    assert!(finished.interactions.hacker_disable_channel.is_none());
     assert_eq!(finished.ai_state(), AIState::Idle);
     assert_eq!(finished.target, None);
 }
@@ -294,7 +294,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
             .expect("receiving AI operation succeeds");
         if game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.hacker_disable_channel)
+            .and_then(|source| source.interactions.hacker_disable_channel)
             .is_some_and(|channel| channel.phase == HackerDisableChannelPhase::Unpacking)
         {
             break;
@@ -303,7 +303,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.hacker_disable_channel)
+            .and_then(|source| source.interactions.hacker_disable_channel)
             .expect("unpack channel")
             .phase,
         HackerDisableChannelPhase::Unpacking
@@ -323,7 +323,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.hacker_disable_channel)
+            .and_then(|source| source.interactions.hacker_disable_channel)
             .expect("prep channel")
             .phase,
         HackerDisableChannelPhase::Preparing
@@ -354,7 +354,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.hacker_disable_channel)
+            .and_then(|source| source.interactions.hacker_disable_channel)
             .expect("packing channel")
             .phase,
         HackerDisableChannelPhase::Packing
@@ -412,7 +412,7 @@ fn hacker_disable_building_rejects_hacker_basename_without_typed_metadata() {
     game_logic.process_commands();
 
     let source = game_logic.host_object(hacker_id).expect("lookalike source");
-    assert!(source.hacker_disable_channel.is_none());
+    assert!(source.interactions.hacker_disable_channel.is_none());
     assert_ne!(source.ai_state(), AIState::SpecialAbility);
     assert!(
         !game_logic
@@ -437,7 +437,7 @@ fn troop_crawler_capacity_detect_and_payload() {
     assert!(crawler.is_troop_crawler_style_container());
     assert!(crawler.can_contain());
     assert_eq!(crawler.transport_capacity(), TROOP_CRAWLER_TRANSPORT_SLOTS);
-    assert!(!crawler.passengers_allowed_to_fire);
+    assert!(!crawler.passengers.passengers_allowed_to_fire);
     assert!(crawler.detector.enabled, "troop crawler detector residual");
     assert!(
         (crawler.detector.range - TROOP_CRAWLER_DETECTION_RANGE).abs() < 0.1,

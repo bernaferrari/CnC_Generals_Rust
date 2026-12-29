@@ -177,7 +177,7 @@ impl GameLogic {
                     continue;
                 };
                 if object.is_kind_of(crate::game_logic::KindOf::Transport) {
-                    let capacity = object.max_transport;
+                    let capacity = object.passengers.max_transport;
                     if object.can_contain() && capacity > 0 {
                         transport_spaces.push((member, capacity.min(u32::MAX as usize) as u32));
                     }
@@ -408,7 +408,7 @@ impl GameLogic {
         if !check_capacity {
             return true;
         }
-        let capacity = container.max_transport;
+        let capacity = container.passengers.max_transport;
         if capacity == 0 {
             return false;
         }
@@ -492,8 +492,8 @@ impl GameLogic {
             return;
         };
         let launch = object.get_position();
-        let wing_physics = object.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
-            && object.selected_locomotor_definition.is_some()
+        let wing_physics = object.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
+            && object.locomotor.selected_locomotor_definition.is_some()
             && object.authors_behavior_module("PhysicsBehavior")
             && object.authors_behavior_module("DeliverPayloadAIUpdate");
         let speed_per_frame = object.effective_max_speed() * SECONDS_PER_LOGICFRAME_REAL;
@@ -507,8 +507,8 @@ impl GameLogic {
         flight.delivery_distance = data.map_or(0.0, |data| data.max_distance_to_target);
         flight.pre_open_distance = 0.0;
         flight.speed_per_frame = speed_per_frame;
-        flight.map_min = self.world_min;
-        flight.map_max = self.world_max;
+        flight.map_min = self.bounds.world_min;
+        flight.map_max = self.bounds.world_max;
         if let Some(data) = data {
             // INI DropOffset/DropVariance are source X/Y/Z vectors; the host
             // uses X/height/Z.
@@ -532,7 +532,7 @@ impl GameLogic {
             flight.enable_wing_physics();
         }
         if let Some(object) = self.objects.get_mut(&id) {
-            object.artillery_barrage_transport = Some(Box::new(flight));
+            object.flights.artillery_barrage_transport = Some(Box::new(flight));
         }
         if wing_physics {
             self.issue_artillery_aircraft_move(id, destination);

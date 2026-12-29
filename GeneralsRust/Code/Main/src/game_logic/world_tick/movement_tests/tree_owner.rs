@@ -103,7 +103,7 @@ fn actual_movement_tick_delivers_tree_callbacks_only_to_its_receiving_world_at_o
     fn moving_unit() -> Object {
         let mut unit = ranger_at(9301, Vec3::ZERO);
         bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
-        unit.crusher_level = 2;
+        unit.collision.crusher_level = 2;
         unit.selection_radius = 8.0;
         unit.movement.max_speed = 60.0;
         unit.movement.acceleration = 1800.0;

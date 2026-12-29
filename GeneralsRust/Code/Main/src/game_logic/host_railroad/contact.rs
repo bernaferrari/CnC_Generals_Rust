@@ -16,7 +16,7 @@ impl GameLogic {
         contact_point: Vec3,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
-        let Some(car) = self.railroad.get(train_id) else {
+        let Some(car) = self.infrastructure.railroad.get(train_id) else {
             return Ok(());
         };
         if car.track.is_none() || car.waiting_in_wings || car.end_of_line {
@@ -31,7 +31,7 @@ impl GameLogic {
         let birth = std::sync::Arc::downgrade(&other.visual_draw_identity_token);
         let whistle = resolve_railroad_sound(&RailroadSound::Whistle, train.get_template());
         if self
-            .railroad
+            .infrastructure.railroad
             .get(other_id)
             .is_some_and(HostRailroadCar::is_railroad_contact_end)
         {
@@ -224,7 +224,7 @@ impl GameLogic {
         };
         let physics = owns_contact_physics(victim);
         let bounce = if physics {
-            &victim.landing_bounce.sound_name
+            &victim.collision.landing_bounce.sound_name
         } else {
             ""
         };
@@ -349,7 +349,7 @@ mod tests {
         let physics = "Behavior = PhysicsBehavior Phys\n Mass = 10\nEnd";
         let (mut world, train, victim) = world("VEHICLE", physics);
         let origin = world.host_object(victim).unwrap().get_position();
-        world.railroad.get_mut(train).unwrap().conductor_state = HostConductorState::WaitAtStation;
+        world.infrastructure.railroad.get_mut(train).unwrap().conductor_state = HostConductorState::WaitAtStation;
         world
             .dispatch_railroad_contact(train, victim, origin, &mut Default::default())
             .unwrap();
@@ -368,7 +368,7 @@ mod tests {
             1
         );
 
-        let loco = world.railroad.get_mut(train).unwrap();
+        let loco = world.infrastructure.railroad.get_mut(train).unwrap();
         loco.conductor_state = HostConductorState::Accelerate;
         loco.speed = 2.0;
         world

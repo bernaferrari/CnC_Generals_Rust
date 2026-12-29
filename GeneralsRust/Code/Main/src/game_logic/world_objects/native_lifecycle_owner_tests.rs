@@ -166,8 +166,8 @@ fn bound_empty_native_definition_does_not_install_name_peel_timers() {
         .update_ai(&[id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     let object = world.host_object(id).unwrap();
-    assert!(object.lifetime_update.is_none());
-    assert!(object.height_die.is_none());
+    assert!(object.demise.lifetime_update.is_none());
+    assert!(object.demise.height_die.is_none());
     assert!(!object.status.on_die_started && !object.status.destroyed);
 }
 
@@ -185,7 +185,7 @@ fn admitted_empty_lifecycle_ai_needs_no_legacy_terrain_sample() {
 
             let object = world.host_object(id).unwrap();
             assert!(object.native_lifecycle.as_ref().unwrap().states.is_empty());
-            assert!(object.height_die.is_none());
+            assert!(object.demise.height_die.is_none());
             assert_eq!(object.health.current, 100.0);
             assert!(!object.status.on_die_started);
         },
@@ -276,7 +276,7 @@ fn authored_crate_births_use_one_object_clock_or_none() {
     }
 
     let kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
-    let mission = world.host_deliver_payloads.queue_for_owner(
+    let mission = world.income.host_deliver_payloads.queue_for_owner(
         kind,
         ObjectId(1235),
         Team::USA,
@@ -287,7 +287,7 @@ fn authored_crate_births_use_one_object_clock_or_none() {
     );
     world.update_deliver_payloads();
     let cargo = world
-        .host_deliver_payloads
+        .income.host_deliver_payloads
         .get(mission)
         .unwrap()
         .spawned_payload_ids[0];
@@ -318,9 +318,9 @@ fn authored_crate_births_use_one_object_clock_or_none() {
         assert_eq!(loaded.host_object(ranged).is_some(), ranged_live);
         assert!(loaded.host_object(cargo).is_some());
     }
-    assert!(!loaded.host_money_crates.contains(fixed));
-    assert!(!loaded.host_money_crates.contains(ranged));
-    assert!(loaded.host_money_crates.contains(cargo));
+    assert!(!loaded.income.host_money_crates.contains(fixed));
+    assert!(!loaded.income.host_money_crates.contains(ranged));
+    assert!(loaded.income.host_money_crates.contains(cargo));
 }
 
 #[test]
@@ -483,14 +483,14 @@ fn authored_ai_consumes_crate_notification_without_chasing() {
     assert!(world.host_object(crate_id).unwrap().is_alive());
     assert!(world.notify_unit_crate(picker, crate_id));
     assert_eq!(
-        world.host_object(picker).unwrap().crate_created,
+        world.host_object(picker).unwrap().orders.crate_created,
         Some(crate_id)
     );
 
     assert!(!world.try_idle_crate_pickup(picker));
     let owner = world.host_object(picker).unwrap();
-    assert_eq!(owner.crate_created, None);
-    assert_eq!(owner.requested_destination, None);
+    assert_eq!(owner.orders.crate_created, None);
+    assert_eq!(owner.navigation.requested_destination, None);
 }
 
 #[test]
@@ -676,7 +676,7 @@ fn mounted_stock_scorpion_collects_authored_salvage_at_partition_contact() {
                     assert!(world.queued_audio_events.iter().any(|event| {
                         event.event_type == "CrateMoney" && event.object_id == Some(picker)
                     }));
-                    let floating = world.host_money_crates.money_floating_texts.last().unwrap();
+                    let floating = world.income.host_money_crates.money_floating_texts.last().unwrap();
                     assert_eq!(floating.amount, expected_money);
                     assert_eq!(floating.position, at_crate + Vec3::Y * 10.);
                     assert_eq!(floating.picker_id, picker);
@@ -700,7 +700,7 @@ fn neutron_missile_height_die_delivers_once_at_snapped_ground_only_when_armed() 
             30,
             start,
         );
-        world.host_object_mut(id).unwrap().ground_height = target.y;
+        world.host_object_mut(id).unwrap().surface.ground_height = target.y;
         let mut impact = target;
         if let Some(level) = water {
             world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
@@ -746,14 +746,14 @@ fn authored_height_die_uses_its_own_clock_and_sample_through_ai() {
     );
     let (peer, peer_id) = authored("NativeAltitudeOwner", "", 30, Vec3::ZERO);
     assert_eq!(id, peer_id);
-    world.host_object_mut(id).unwrap().ground_height = 4.0;
+    world.host_object_mut(id).unwrap().surface.ground_height = 4.0;
 
     for frame in [40, 41, 42] {
         world.frame = frame;
         world.update_ai(&[id], 1.0 / 30.0).unwrap();
         let object = world.host_object(id).unwrap();
         assert_eq!(object.health.current, 100.0);
-        assert!(object.height_die.is_none());
+        assert!(object.demise.height_die.is_none());
         let expected_position = if frame < 42 {
             Vec3::splat(-1.0)
         } else {
@@ -795,15 +795,15 @@ fn restored_legacy_height_die_still_samples_terrain_through_ai() {
         .unwrap();
     let object = source.host_object_mut(id).unwrap();
     assert!(object.native_lifecycle.is_none());
-    object.ground_height = 5.0;
-    object.height_die = Some(HostHeightDieData::with_target(2.0, true, 0));
+    object.surface.ground_height = 5.0;
+    object.demise.height_die = Some(HostHeightDieData::with_target(2.0, true, 0));
     source.frame = 40;
     source.update_ai(&[id], 1.0 / 30.0).unwrap();
     assert_eq!(
         source
             .host_object(id)
             .unwrap()
-            .height_die
+            .demise.height_die
             .as_ref()
             .unwrap()
             .last_height,
@@ -821,15 +821,15 @@ fn restored_legacy_height_die_still_samples_terrain_through_ai() {
         .unwrap();
     let restored = receiving.host_object_mut(id).unwrap();
     assert!(restored.native_lifecycle.is_none());
-    assert_eq!(restored.height_die.as_ref().unwrap().last_height, 17.0);
-    restored.ground_height = 5.0;
+    assert_eq!(restored.demise.height_die.as_ref().unwrap().last_height, 17.0);
+    restored.surface.ground_height = 5.0;
 
     receiving.set_fixture_object_position(id, Vec3::new(0.0, 6.0, 0.0));
     receiving.frame = 41;
     receiving.update_ai(&[id], 1.0 / 30.0).unwrap();
     let restored = receiving.host_object(id).unwrap();
     assert_eq!(restored.health.current, 0.0);
-    assert!(restored.height_die.as_ref().unwrap().has_died);
+    assert!(restored.demise.height_die.as_ref().unwrap().has_died);
     assert_eq!(source.host_object(id).unwrap().health.current, 100.0);
 }
 
@@ -854,7 +854,7 @@ fn height_threshold_is_strict_and_descent_observes_absolute_position() {
         !world.host_object(id).unwrap().status.on_die_started,
         "equal target does not die"
     );
-    world.host_object_mut(id).unwrap().ground_height = 9.0;
+    world.host_object_mut(id).unwrap().surface.ground_height = 9.0;
     drive(&mut world, id, 33);
     assert!(
         !world.host_object(id).unwrap().status.on_die_started,
@@ -1119,7 +1119,7 @@ fn hulk_override_is_kind_based_constructor_only_and_first_lifetime_range_is_loca
         Vec3::ZERO,
         "ChildObject NeutralDebris HulkSpellingIsNotAKind\nKindOf = IMMOBILE INERT NO_COLLIDE HULK\nEnd",
     );
-    owner.native_hulk_max_lifetime_override = 9;
+    owner.draw_effects.native_hulk_max_lifetime_override = 9;
     let named = owner
         .create_object("HulkSpellingIsNotAKind", Team::Neutral, Vec3::ZERO)
         .unwrap();
@@ -1157,10 +1157,10 @@ fn hulk_override_is_kind_based_constructor_only_and_first_lifetime_range_is_loca
     assert_eq!(deadline(&owner, id, 0), 34);
     assert_eq!(deadline(&owner, id, 1), 39);
     let mut peer = GameLogic::new();
-    peer.native_hulk_max_lifetime_override = 77;
+    peer.draw_effects.native_hulk_max_lifetime_override = 77;
     peer.reset();
-    assert_eq!(peer.native_hulk_max_lifetime_override, -1);
-    assert_eq!(owner.native_hulk_max_lifetime_override, 9);
+    assert_eq!(peer.draw_effects.native_hulk_max_lifetime_override, -1);
+    assert_eq!(owner.draw_effects.native_hulk_max_lifetime_override, 9);
 }
 
 #[test]
@@ -1409,7 +1409,7 @@ fn mounted_crusader_death_notifies_the_gla_salvager_of_its_authored_crate_once()
                 .expect("lethal receiving Body application");
 
             assert!(world.host_object(victim).unwrap().status.on_die_started);
-            let crate_id = world.host_object(killer).unwrap().crate_created
+            let crate_id = world.host_object(killer).unwrap().orders.crate_created
                 .expect("native Die callback immediately informs the GLA computer unit");
             let crate_object = world.host_object(crate_id).expect("real receiving crate object");
             assert_eq!(crate_object.template_name, "SalvageCrate");
@@ -1422,7 +1422,7 @@ fn mounted_crusader_death_notifies_the_gla_salvager_of_its_authored_crate_once()
                     if (940..=1090).contains(&die_frame.frame())
             ));
             assert_eq!(
-                crate_object.terrain_decal.decal_type,
+                crate_object.appearance.terrain_decal.decal_type,
                 crate::game_logic::host_battlemaster::TERRAIN_DECAL_CRATE
             );
 

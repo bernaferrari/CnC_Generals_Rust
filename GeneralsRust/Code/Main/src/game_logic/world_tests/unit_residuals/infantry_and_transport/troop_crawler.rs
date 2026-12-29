@@ -108,14 +108,14 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
             "aiEnter must not snap the fighter onto the hull"
         );
     }
-    assert!(game_logic.troop_crawler.wounded_retrieves >= 1);
+    assert!(game_logic.transports.troop_crawler.wounded_retrieves >= 1);
     // Second tick must not re-issue (already AI_ENTER).
-    let retrieves = game_logic.troop_crawler.wounded_retrieves;
+    let retrieves = game_logic.transports.troop_crawler.wounded_retrieves;
     game_logic
         .tick_assault_transport_updates()
         .expect("valid assault transport fixture");
     assert_eq!(
-        game_logic.troop_crawler.wounded_retrieves, retrieves,
+        game_logic.transports.troop_crawler.wounded_retrieves, retrieves,
         "already-Entering members skip a second aiEnter"
     );
 
@@ -162,7 +162,7 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
             "ExitEnd is past the old 6wu pop: dest={dest:?}"
         );
     }
-    assert!(game_logic.troop_crawler.healthy_redeploys > 0);
+    assert!(game_logic.transports.troop_crawler.healthy_redeploys > 0);
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn troop_crawler_death_gives_final_orders() {
     );
     let member = game_logic.host_object(healthy_id).expect("member");
     assert_eq!(
-        member.last_command_source, HUNT_CMD_FROM_PLAYER,
+        member.orders.last_command_source, HUNT_CMD_FROM_PLAYER,
         "giveFinalOrders must stamp CMD_FROM_PLAYER"
     );
     assert!(

@@ -940,7 +940,7 @@ mod aidata_owner_tests {
         wf.add_kind_of(crate::game_logic::KindOf::Structure);
         world.templates.insert("AmericaWarFactory".into(), wf);
 
-        let mut data = world.ai_definitions.data().clone();
+        let mut data = world.map_definitions.ai_definitions.data().clone();
         data.rotate_skirmish_bases = false;
         data.max_recruit_distance = wf_offset;
         data.team_resources_to_build = team_resources;
@@ -1196,7 +1196,7 @@ mod aidata_owner_tests {
             template: &str,
             location: (f32, f32),
         ) {
-            let mut data = world.ai_definitions.baseline().clone();
+            let mut data = world.map_definitions.ai_definitions.baseline().clone();
             data.max_recruit_distance = max_distance;
             data.team_resources_to_build = resources;
             data.rotate_skirmish_bases = rotate;
@@ -1218,7 +1218,7 @@ mod aidata_owner_tests {
             template: &str,
             location: (f32, f32),
         ) {
-            let data = world.ai_definitions.data();
+            let data = world.map_definitions.ai_definitions.data();
             assert_eq!(data.max_recruit_distance, max_distance);
             assert_eq!(data.team_resources_to_build, resources);
             assert_eq!(data.rotate_skirmish_bases, rotate);
@@ -1333,7 +1333,7 @@ mod aidata_owner_tests {
                 0,
             ));
             world.ai_manager.ai_players.insert(1, ai);
-            let mut data = world.ai_definitions.data().clone();
+            let mut data = world.map_definitions.ai_definitions.data().clone();
             data.max_recruit_distance = radius;
             world.set_ai_definition_base(data);
             (world, id)
@@ -1407,7 +1407,7 @@ mod aidata_owner_tests {
             unit.set_cost(700, 0);
             world.templates.insert(unit.name.clone(), unit);
             world.get_player_mut(1).unwrap().resources.supplies = 300;
-            let mut data = world.ai_definitions.data().clone();
+            let mut data = world.map_definitions.ai_definitions.data().clone();
             data.resources_poor = 1_000;
             data.team_poor_mod = rate;
             world.set_ai_definition_base(data);

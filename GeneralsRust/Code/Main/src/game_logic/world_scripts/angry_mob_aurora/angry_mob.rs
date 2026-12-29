@@ -11,7 +11,7 @@ impl GameLogic {
 
     /// Host GLA Angry Mob residual registry (member expand + aggregate fire).
     pub fn angry_mobs(&self) -> &crate::game_logic::host_angry_mob::HostAngryMobRegistry {
-        &self.angry_mobs
+        &self.unit_abilities.angry_mobs
     }
 
     /// Bind an authored mob slave after canonical SpawnBehavior roster admission.
@@ -35,11 +35,11 @@ impl GameLogic {
             return;
         }
         if let Some(child) = self.objects.get_mut(&child_id) {
-            child.angry_mob_member = true;
-            child.angry_mob_nexus_id = Some(parent_id);
+            child.squad.angry_mob_member = true;
+            child.squad.angry_mob_nexus_id = Some(parent_id);
         }
         self.construct_mob_member_slaved_update_state(child_id);
-        self.angry_mobs.record_member_spawned(1);
+        self.unit_abilities.angry_mobs.record_member_spawned(1);
     }
     /// C++ SpawnBehavior::computeAggregateStates for an authored aggregate parent.
     pub(crate) fn compute_spawn_behavior_aggregate(&mut self, parent_id: ObjectId) {
@@ -73,7 +73,7 @@ impl GameLogic {
             // C++ scans the first SlavedUpdate interface before the veterancy
             // propagation. Ordinary SlavedUpdate is never self-tasking; the
             // MobMemberSlavedUpdate runtime flag is the only true case.
-            if child.mob_member_self_tasking {
+            if child.squad.mob_member_self_tasking {
                 self_tasking_count += 1;
             }
             let child_level = child.experience.level;
@@ -178,7 +178,7 @@ impl GameLogic {
             .filter(|parent| parent.visual_object_generation == birth)
         else { return; };
         let offset = sum_position / count as f32 - parent.get_position();
-        parent.health_box_offset = [offset.x, offset.y, offset.z];
+        parent.appearance.health_box_offset = [offset.x, offset.y, offset.z];
         let percent = if count == 0 {
             0
         } else {
@@ -261,8 +261,8 @@ impl GameLogic {
                 if !obj.is_alive() || !obj.spawn_behavior.child_births().into_iter().any(|(child_id, birth)| {
                     self.objects.lookup(&child_id).is_some_and(|child| {
                         obj.spawn_behavior_child_birth_matches(child_id, &birth, child)
-                            && child.angry_mob_member
-                            && child.angry_mob_nexus_id == Some(*id)
+                            && child.squad.angry_mob_member
+                            && child.squad.angry_mob_nexus_id == Some(*id)
                             && child.is_alive()
                     })
                 }) {
@@ -282,11 +282,11 @@ impl GameLogic {
             })
             .collect();
 
-        self.angry_mobs.sync_mobs(&living, frame);
+        self.unit_abilities.angry_mobs.sync_mobs(&living, frame);
 
         self.update_angry_mob_member_follow_with_effects(effects);
 
-        if self.angry_mobs.active_count() == 0 {
+        if self.unit_abilities.angry_mobs.active_count() == 0 {
             return Ok(());
         }
 
@@ -341,7 +341,7 @@ impl GameLogic {
         // faction Team. 2v2 GLA+China Allies skipped; FFA same-faction hits.
         let objects = self.objects.read();
         let players = &self.players;
-        let plans = self.angry_mobs.plan_due_ticks_with_enemies(
+        let plans = self.unit_abilities.angry_mobs.plan_due_ticks_with_enemies(
             frame,
             &candidates,
             |team| armed_teams.contains(&team),
@@ -361,7 +361,7 @@ impl GameLogic {
                 parent.spawn_behavior.child_births().into_iter().filter_map(|(id, birth)| {
                     let child = objects.lookup(&id)?;
                     (parent.spawn_behavior_child_birth_matches(id, &birth, child)
-                        && child.angry_mob_member && child.is_alive()
+                        && child.squad.angry_mob_member && child.is_alive()
                         && !child.status.destroyed && !child.status.effectively_dead)
                         .then(|| child.get_position())
                 }).collect()
@@ -432,7 +432,7 @@ impl GameLogic {
             }
 
             let had_hits = applications > 0;
-            self.angry_mobs.record_tick_complete(
+            self.unit_abilities.angry_mobs.record_tick_complete(
                 plan.mob_id,
                 total_damage,
                 applications,

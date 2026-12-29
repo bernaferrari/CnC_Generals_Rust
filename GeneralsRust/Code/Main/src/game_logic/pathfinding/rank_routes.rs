@@ -271,7 +271,7 @@ mod tests {
             template.geometry_info.height = 10.;
         }
         let mut actor = Object::new(template, ObjectId(1), Team::USA);
-        actor.loco_appearance = if kind == KindOf::Vehicle {
+        actor.locomotor.loco_appearance = if kind == KindOf::Vehicle {
             LocomotorAppearance::Treads
         } else {
             LocomotorAppearance::LegsTwo

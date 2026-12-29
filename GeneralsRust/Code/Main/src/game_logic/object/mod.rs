@@ -26,6 +26,22 @@ pub(in crate::game_logic::object) use defaults::{
     default_pitch_roll_yaw_factor, default_true, default_unset_pathfind_cell, default_z_friction,
 };
 mod entity;
+mod actor_behavior;
+mod actor_combat;
+mod actor_motion;
+mod actor_presentation;
+pub use actor_behavior::{
+    CaptureActions, FlightMission, GroupMembership, OrderPolicy, PassengerHandling,
+    ProductionState, SightProjection, StealthAccess, StructuralMotion,
+};
+pub use actor_combat::{
+    AppliedUpgrades, DamageResponse, DeathSequence, DischargeHistory, HealingSources,
+    PowerActivation, WeaponControl,
+};
+pub use actor_motion::{
+    BlockedMovement, BodyPhysics, CollisionResponse, LocomotorState, RouteIntent, SurfaceContact,
+};
+pub use actor_presentation::{DrawPublication, DrawableAppearance, SoundPlayback};
 mod work;
 pub use work::{Construction, Docking, Supply};
 mod rare;

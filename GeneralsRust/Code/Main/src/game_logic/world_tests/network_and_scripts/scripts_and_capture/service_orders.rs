@@ -29,7 +29,7 @@ fn get_healed_enters_heal_contain_and_recovers_infantry_hp() {
         .health
         .current;
 
-    assert_eq!(game_logic.tunnel_network.heal_ticks, 0);
+    assert_eq!(game_logic.infrastructure.tunnel_network.heal_ticks, 0);
 
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::GetHealed {
@@ -67,7 +67,7 @@ fn get_healed_enters_heal_contain_and_recovers_infantry_hp() {
         "C++ GetHealed delegates to aiEnter; the occupant must be inside HealContain"
     );
     assert!(
-        game_logic.tunnel_network.heal_ticks > 0,
+        game_logic.infrastructure.tunnel_network.heal_ticks > 0,
         "must record HealContain occupant ticks, not proximity ticks"
     );
 }

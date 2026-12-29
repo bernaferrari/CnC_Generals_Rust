@@ -822,10 +822,10 @@ impl CnCGameEngine {
                                     ),
                                     // Selection HUD legality.
                                     destroyed: o.destroyed,
-                                    sold: o.sold,
-                                    unselectable: o.unselectable,
+                                    sold: o.construction.sold,
+                                    unselectable: o.selection.unselectable,
                                     masked: o.masked,
-                                    effectively_stealthed: o.effectively_stealthed,
+                                    effectively_stealthed: o.stealth.effectively_stealthed,
                                     team_name: o.team.get_name().to_owned(),
                                 }
                             })
@@ -886,57 +886,57 @@ impl CnCGameEngine {
                     selectable: UnitControlSystem::presentation_is_selectable(o),
                     position: [o.position.x, o.position.y, o.position.z],
                     orientation: o.orientation,
-                    disabled: o.disabled,
-                    under_construction: o.under_construction,
-                    construction_percent: o.construction_percent.clamp(0.0, 1.0),
-                    max_garrison: (o.max_garrison as u32).min(u16::MAX as u32) as u16,
-                    occupant_count: (o.occupant_count as u32).min(u16::MAX as u32) as u16,
-                    rappeller_count: o.rappeller_count,
-                    ocl_timer_seconds: o.ocl_timer_seconds,
-                    sold: o.sold,
-                    script_unsellable: o.script_unsellable,
-                    unselectable: o.unselectable,
+                    disabled: o.disables.disabled,
+                    under_construction: o.construction.under_construction,
+                    construction_percent: o.construction.construction_percent.clamp(0.0, 1.0),
+                    max_garrison: (o.occupants.max_garrison as u32).min(u16::MAX as u32) as u16,
+                    occupant_count: (o.occupants.occupant_count as u32).min(u16::MAX as u32) as u16,
+                    rappeller_count: o.occupants.rappeller_count,
+                    ocl_timer_seconds: o.indicators.ocl_timer_seconds,
+                    sold: o.construction.sold,
+                    script_unsellable: o.construction.script_unsellable,
+                    unselectable: o.selection.unselectable,
                     destroyed: o.destroyed,
                     masked: o.masked,
-                    effectively_stealthed: o.effectively_stealthed,
-                    disguised: o.disguised,
-                    disguise_as_template: o.disguise_as_template.clone(),
-                    disguise_as_team: o.disguise_as_team.map(|t| t.get_name().to_owned()),
+                    effectively_stealthed: o.stealth.effectively_stealthed,
+                    disguised: o.stealth.disguised,
+                    disguise_as_template: o.stealth.disguise_as_template.clone(),
+                    disguise_as_team: o.stealth.disguise_as_team.map(|t| t.get_name().to_owned()),
                     kind_names,
-                    special_power_ready: o.special_power_ready,
-                    special_power_module_states: o.special_power_module_states.to_vec(),
-                    airborne_target: o.airborne_target
+                    special_power_ready: o.special_power.ready,
+                    special_power_module_states: o.special_power.module_states.to_vec(),
+                    airborne_target: o.orders.airborne_target
                         || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
                     shroud_status: presentation_shroud_status(o.fow_visibility),
-                    slaver_object_id: o.producer_id.map(|id| id.0),
+                    slaver_object_id: o.production.producer_id.map(|id| id.0),
                     health_current: o.health_current,
                     health_maximum: if o.health_max > 0.0 {
                         o.health_max
                     } else {
                         1.0
                     },
-                    veterancy_overlay: presentation_veterancy_overlay(o.veterancy)
+                    veterancy_overlay: presentation_veterancy_overlay(o.experience.veterancy)
                         .map(str::to_owned),
-                    production_progress: o.production_queue.first().map(|p| p.progress_ratio),
+                    production_progress: o.production.queue.first().map(|p| p.progress_ratio),
                     production_template: o
-                        .production_queue
+                        .production.queue
                         .first()
                         .map(|p| p.template_name.clone()),
-                    production_paused: o.production_paused,
-                    command_set_name: if !o.command_set_name.is_empty() {
-                        o.command_set_name.clone()
+                    production_paused: o.production.paused,
+                    command_set_name: if !o.commands.command_set_name.is_empty() {
+                        o.commands.command_set_name.clone()
                     } else {
-                        o.command_set_override.clone()
+                        o.commands.command_set_override.clone()
                     },
                     hotkey_group,
                     caption: caption.to_owned(),
-                    warehouse_cash_value: (o.dock_kind
+                    warehouse_cash_value: (o.supply.dock_kind
                         == crate::game_logic::DockKind::SupplyWarehouse)
-                        .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value)),
+                        .then(|| o.supply.authored_warehouse_boxes.wrapping_mul(supply_box_value)),
                 };
                 let kind_cache = &self.kind_name_cache;
                 let beacon_captions = tick_meta.as_ref().map(|meta| &meta.beacon_captions);
-                let beacon_client = &self.game_logic.beacon_client;
+                let beacon_client = &self.game_logic.beacons.beacon_client;
                 let mut changed = false;
                 // `BasicDrawable` initializes presentation_hotkey_group = -1 and
                 // presentation_sold = false, so stamping is only observable for
@@ -971,7 +971,7 @@ impl CnCGameEngine {
                             ) {
                                 changed = true;
                                 if catalog[write].hotkey_group != hotkey
-                                    || catalog[write].sold != o.sold
+                                    || catalog[write].sold != o.construction.sold
                                 {
                                     drawable_stamps_changed = true;
                                 }
@@ -994,7 +994,7 @@ impl CnCGameEngine {
                                 &o.kind_of,
                             );
                             let fresh = build_entry(o, kind_names, hotkey, caption);
-                            if hotkey != -1 || o.sold {
+                            if hotkey != -1 || o.construction.sold {
                                 drawable_stamps_changed = true;
                             }
                             if write < catalog.len() {
@@ -1181,10 +1181,10 @@ fn presentation_selection_matches(
                 .map(String::as_str)
                 .eq(o.kind_of.iter().map(|k| k.name()))
             && entry.destroyed == o.destroyed
-            && entry.sold == o.sold
-            && entry.unselectable == o.unselectable
+            && entry.sold == o.construction.sold
+            && entry.unselectable == o.selection.unselectable
             && entry.masked == o.masked
-            && entry.effectively_stealthed == o.effectively_stealthed
+            && entry.effectively_stealthed == o.stealth.effectively_stealthed
             && entry.team_name == o.team.get_name();
         if !matches {
             return false;
@@ -1204,19 +1204,19 @@ fn catalog_entry_matches_object(
     caption: &str,
 ) -> bool {
     use crate::unit_control::UnitControlSystem;
-    let command_set_name = if !o.command_set_name.is_empty() {
-        o.command_set_name.as_str()
+    let command_set_name = if !o.commands.command_set_name.is_empty() {
+        o.commands.command_set_name.as_str()
     } else {
-        o.command_set_override.as_str()
+        o.commands.command_set_override.as_str()
     };
     let health_maximum = if o.health_max > 0.0 {
         o.health_max
     } else {
         1.0
     };
-    let warehouse_cash_value = (o.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
-        .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value));
-    let production_head = o.production_queue.first();
+    let warehouse_cash_value = (o.supply.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
+        .then(|| o.supply.authored_warehouse_boxes.wrapping_mul(supply_box_value));
+    let production_head = o.production.queue.first();
     entry.object_id == o.id.0
         && entry.template_name == o.template_name
         && entry.team_name == o.team.get_name()
@@ -1225,46 +1225,46 @@ fn catalog_entry_matches_object(
         && entry.position[1].to_bits() == o.position.y.to_bits()
         && entry.position[2].to_bits() == o.position.z.to_bits()
         && entry.orientation.to_bits() == o.orientation.to_bits()
-        && entry.disabled == o.disabled
-        && entry.under_construction == o.under_construction
+        && entry.disabled == o.disables.disabled
+        && entry.under_construction == o.construction.under_construction
         && entry.construction_percent.to_bits()
-            == o.construction_percent.clamp(0.0, 1.0).to_bits()
-        && entry.max_garrison == (o.max_garrison as u32).min(u16::MAX as u32) as u16
-        && entry.occupant_count == (o.occupant_count as u32).min(u16::MAX as u32) as u16
-        && entry.rappeller_count == o.rappeller_count
-        && entry.ocl_timer_seconds == o.ocl_timer_seconds
-        && entry.sold == o.sold
-        && entry.script_unsellable == o.script_unsellable
-        && entry.unselectable == o.unselectable
+            == o.construction.construction_percent.clamp(0.0, 1.0).to_bits()
+        && entry.max_garrison == (o.occupants.max_garrison as u32).min(u16::MAX as u32) as u16
+        && entry.occupant_count == (o.occupants.occupant_count as u32).min(u16::MAX as u32) as u16
+        && entry.rappeller_count == o.occupants.rappeller_count
+        && entry.ocl_timer_seconds == o.indicators.ocl_timer_seconds
+        && entry.sold == o.construction.sold
+        && entry.script_unsellable == o.construction.script_unsellable
+        && entry.unselectable == o.selection.unselectable
         && entry.destroyed == o.destroyed
         && entry.masked == o.masked
-        && entry.effectively_stealthed == o.effectively_stealthed
-        && entry.disguised == o.disguised
-        && entry.disguise_as_template == o.disguise_as_template
-        && entry.disguise_as_team.as_deref() == o.disguise_as_team.map(|t| t.get_name())
+        && entry.effectively_stealthed == o.stealth.effectively_stealthed
+        && entry.disguised == o.stealth.disguised
+        && entry.disguise_as_template == o.stealth.disguise_as_template
+        && entry.disguise_as_team.as_deref() == o.stealth.disguise_as_team.map(|t| t.get_name())
         && entry.kind_names.len() == o.kind_of.len()
         && entry
             .kind_names
             .iter()
             .map(String::as_str)
             .eq(o.kind_of.iter().map(|k| k.name()))
-        && entry.special_power_ready == o.special_power_ready
+        && entry.special_power_ready == o.special_power.ready
         && special_power_states_match(
             &entry.special_power_module_states,
-            &o.special_power_module_states,
+            &o.special_power.module_states,
         )
         && entry.airborne_target
-            == (o.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft"))
+            == (o.orders.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft"))
         && entry.shroud_status == presentation_shroud_status(o.fow_visibility)
-        && entry.slaver_object_id == o.producer_id.map(|id| id.0)
+        && entry.slaver_object_id == o.production.producer_id.map(|id| id.0)
         && entry.health_current.to_bits() == o.health_current.to_bits()
         && entry.health_maximum.to_bits() == health_maximum.to_bits()
-        && entry.veterancy_overlay.as_deref() == presentation_veterancy_overlay(o.veterancy)
+        && entry.veterancy_overlay.as_deref() == presentation_veterancy_overlay(o.experience.veterancy)
         && entry.production_progress.map(f32::to_bits)
             == production_head.map(|p| p.progress_ratio.to_bits())
         && entry.production_template.as_deref()
             == production_head.map(|p| p.template_name.as_str())
-        && entry.production_paused == o.production_paused
+        && entry.production_paused == o.production.paused
         && entry.command_set_name == command_set_name
         && entry.hotkey_group == hotkey_group
         && entry.caption == caption
@@ -1302,41 +1302,41 @@ fn update_catalog_entry_in_place(
     entry.selectable = UnitControlSystem::presentation_is_selectable(o);
     entry.position = [o.position.x, o.position.y, o.position.z];
     entry.orientation = o.orientation;
-    entry.disabled = o.disabled;
-    entry.under_construction = o.under_construction;
-    entry.construction_percent = o.construction_percent.clamp(0.0, 1.0);
-    entry.max_garrison = (o.max_garrison as u32).min(u16::MAX as u32) as u16;
-    entry.occupant_count = (o.occupant_count as u32).min(u16::MAX as u32) as u16;
-    entry.rappeller_count = o.rappeller_count;
-    entry.ocl_timer_seconds = o.ocl_timer_seconds;
-    entry.sold = o.sold;
-    entry.script_unsellable = o.script_unsellable;
-    entry.unselectable = o.unselectable;
+    entry.disabled = o.disables.disabled;
+    entry.under_construction = o.construction.under_construction;
+    entry.construction_percent = o.construction.construction_percent.clamp(0.0, 1.0);
+    entry.max_garrison = (o.occupants.max_garrison as u32).min(u16::MAX as u32) as u16;
+    entry.occupant_count = (o.occupants.occupant_count as u32).min(u16::MAX as u32) as u16;
+    entry.rappeller_count = o.occupants.rappeller_count;
+    entry.ocl_timer_seconds = o.indicators.ocl_timer_seconds;
+    entry.sold = o.construction.sold;
+    entry.script_unsellable = o.construction.script_unsellable;
+    entry.unselectable = o.selection.unselectable;
     entry.destroyed = o.destroyed;
     entry.masked = o.masked;
-    entry.effectively_stealthed = o.effectively_stealthed;
-    entry.disguised = o.disguised;
-    catalog_assign_opt_string(&mut entry.disguise_as_template, o.disguise_as_template.as_deref());
+    entry.effectively_stealthed = o.stealth.effectively_stealthed;
+    entry.disguised = o.stealth.disguised;
+    catalog_assign_opt_string(&mut entry.disguise_as_template, o.stealth.disguise_as_template.as_deref());
     catalog_assign_opt_string(
         &mut entry.disguise_as_team,
-        o.disguise_as_team.map(|t| t.get_name()),
+        o.stealth.disguise_as_team.map(|t| t.get_name()),
     );
     // The kind-name cache is content-keyed, so pointer equality implies value
     // equality; assigning the cached arc matches a full rebuild exactly.
     if !std::sync::Arc::ptr_eq(&entry.kind_names, &kind_names) {
         entry.kind_names = kind_names;
     }
-    entry.special_power_ready = o.special_power_ready;
+    entry.special_power_ready = o.special_power.ready;
     if !special_power_states_match(
         &entry.special_power_module_states,
-        &o.special_power_module_states,
+        &o.special_power.module_states,
     ) {
-        entry.special_power_module_states = o.special_power_module_states.to_vec();
+        entry.special_power_module_states = o.special_power.module_states.to_vec();
     }
     entry.airborne_target =
-        o.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft");
+        o.orders.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft");
     entry.shroud_status = presentation_shroud_status(o.fow_visibility);
-    entry.slaver_object_id = o.producer_id.map(|id| id.0);
+    entry.slaver_object_id = o.production.producer_id.map(|id| id.0);
     entry.health_current = o.health_current;
     entry.health_maximum = if o.health_max > 0.0 {
         o.health_max
@@ -1345,25 +1345,25 @@ fn update_catalog_entry_in_place(
     };
     catalog_assign_opt_string(
         &mut entry.veterancy_overlay,
-        presentation_veterancy_overlay(o.veterancy),
+        presentation_veterancy_overlay(o.experience.veterancy),
     );
-    let production_head = o.production_queue.first();
+    let production_head = o.production.queue.first();
     entry.production_progress = production_head.map(|p| p.progress_ratio);
     catalog_assign_opt_string(
         &mut entry.production_template,
         production_head.map(|p| p.template_name.as_str()),
     );
-    entry.production_paused = o.production_paused;
-    let command_set_name = if !o.command_set_name.is_empty() {
-        o.command_set_name.as_str()
+    entry.production_paused = o.production.paused;
+    let command_set_name = if !o.commands.command_set_name.is_empty() {
+        o.commands.command_set_name.as_str()
     } else {
-        o.command_set_override.as_str()
+        o.commands.command_set_override.as_str()
     };
     catalog_assign_string(&mut entry.command_set_name, command_set_name);
     entry.hotkey_group = hotkey_group;
     catalog_assign_string(&mut entry.caption, caption);
-    entry.warehouse_cash_value = (o.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
-        .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value));
+    entry.warehouse_cash_value = (o.supply.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
+        .then(|| o.supply.authored_warehouse_boxes.wrapping_mul(supply_box_value));
 }
 
 #[cfg(test)]
@@ -1488,9 +1488,9 @@ mod catalog_in_place_tests {
 
         // String churn: disguise + production template + command set.
         let mut churned = moved.clone();
-        churned.disguise_as_template = Some("DisguiseTank".to_owned());
-        churned.disguised = true;
-        churned.command_set_name = "AltCommandSet".to_owned();
+        churned.stealth.disguise_as_template = Some("DisguiseTank".to_owned());
+        churned.stealth.disguised = true;
+        churned.commands.command_set_name = "AltCommandSet".to_owned();
         churned.template_name = "RenamedTemplate".to_owned();
         let kind_names = std::sync::Arc::new(
             churned.kind_of.iter().map(|k| k.name().to_owned()).collect::<Vec<_>>(),

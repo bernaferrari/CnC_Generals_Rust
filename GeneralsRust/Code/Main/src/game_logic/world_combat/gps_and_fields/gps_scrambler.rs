@@ -135,8 +135,8 @@ impl GameLogic {
             presentation_effects,
         );
 
-        let entry_id = self.gps_scramblers.alloc_id();
-        self.gps_scramblers.record_activation(HostGpsScrambler {
+        let entry_id = self.tactical_powers.gps_scramblers.alloc_id();
+        self.tactical_powers.gps_scramblers.record_activation(HostGpsScrambler {
             id: entry_id,
             player_id,
             location,

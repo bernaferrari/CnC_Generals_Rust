@@ -72,8 +72,8 @@ impl CnCGameEngine {
         let original_mode = recorder.get_game_mode();
         let mut config = match crate::skirmish_config::replay_admission::config_from_recorded_info(
             &info,
-            self.game_logic.player_template_definitions.as_ref(),
-            self.game_logic.multiplayer_definitions.as_deref(),
+            self.game_logic.player_setup.player_template_definitions.as_ref(),
+            self.game_logic.player_setup.multiplayer_definitions.as_deref(),
         ) {
             Ok(config) => config,
             Err(error) => {
@@ -318,7 +318,7 @@ impl CnCGameEngine {
             logic_base_seed: self.game_logic.logic_base_seed,
             logic_rng_seed_words: self.game_logic.logic_random.seed_words(),
             application_map_fallback: self.application_map_fallback.clone(),
-            session_difficulty: self.game_logic.session_difficulty,
+            session_difficulty: self.game_logic.scripting.session_difficulty,
             script_difficulty: self
                 .game_logic
                 .script_interpreter()
@@ -347,7 +347,7 @@ impl CnCGameEngine {
     fn reject_source_preparation(&mut self, before: SourcePreparationBefore) {
         self.last_new_game_identity = before.identity;
         self.game_logic.prepare_native_command_mode(before.mode);
-        self.game_logic.session_difficulty = before.session_difficulty;
+        self.game_logic.scripting.session_difficulty = before.session_difficulty;
         self.game_logic
             .script_interpreter()
             .expect("receiving interpreter")

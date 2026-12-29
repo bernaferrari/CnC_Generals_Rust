@@ -112,8 +112,8 @@ impl FixedStepWorld for GameLogic {
             self.exchange_atmosphere(frame, rain, scene);
             self.pathfinding_system
                 .grid
-                .refresh_landscape(&mut self.landscape.ground);
-            if let Some(surface) = &mut self.ground_surface {
+                .refresh_landscape(&mut self.environment.landscape.ground);
+            if let Some(surface) = &mut self.environment.ground_surface {
                 surface.moisture.advance_tick(rain);
             }
         }
@@ -430,7 +430,7 @@ impl GameLogic {
             this.combat_particles.clear_frame_events();
             // A resumed command continues the current step without re-entering here.
             #[cfg(feature = "game_client")]
-            this.surface_impacts.clear();
+            this.frame_scratch.surface_impacts.clear();
             // The driving world already owns its live Object values.
             // A comparison session never supplies begin-step state.
             this.with_host_logic_step(|logic| {

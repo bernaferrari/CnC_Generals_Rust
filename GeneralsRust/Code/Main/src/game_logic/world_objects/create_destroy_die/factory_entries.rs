@@ -41,7 +41,7 @@ impl GameLogic {
         // This is a weapon spawn, not map-object ingestion. Materialize an
         // admitted projectile before the factory's map skip-list check so a
         // valid projectile name on that list remains spawnable.
-        if self.receiving_module_content.is_some()
+        if self.object_content.receiving_module_content.is_some()
             && !self.ensure_host_spawn_template(template_name)
         {
             return Ok(None);
@@ -74,7 +74,7 @@ impl GameLogic {
         team_identity: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
-        if self.receiving_module_content.is_some()
+        if self.object_content.receiving_module_content.is_some()
             && !self.ensure_host_spawn_template(template_name)
         {
             return Ok(None);
@@ -264,7 +264,7 @@ impl GameLogic {
             };
             object.set_orientation_with_partition_owner(orientation, &mut self.partition_manager);
         }
-        self.movement_events.record(
+        self.feedback.movement_events.record(
             self.frame,
             id,
             Some([ground_position.x, ground_position.y, ground_position.z]),
@@ -308,12 +308,12 @@ impl GameLogic {
     pub(crate) fn ensure_host_spawn_template(&mut self, template_name: &str) -> bool {
         // The production receiving route resolves only its admitted content.
         // Global asset aliases/pending overrides are compatibility adapters.
-        if let Some(content) = &self.receiving_module_content {
+        if let Some(content) = &self.object_content.receiving_module_content {
             let Some(plan) = content.admitted_template(template_name) else {
                 return false;
             };
             let Some(definition) = self
-                .receiving_object_definitions
+                .object_content.receiving_object_definitions
                 .as_ref()
                 .and_then(|definitions| definitions.get(template_name))
                 .cloned()
@@ -335,7 +335,7 @@ impl GameLogic {
                 &definition,
                 definition.get_primary_texture(),
                 Some(content),
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             ) {
                 Ok(template) => template,
                 Err(error) => {
@@ -347,7 +347,7 @@ impl GameLogic {
             template.receiving_client_template =
                 Some(crate::game_logic::thing::ReceivingClientTemplate::new(plan));
             self.templates.insert(template_name.to_owned(), template);
-            self.unresolved_spawn_templates.remove(template_name);
+            self.template_cache.unresolved_spawn_templates.remove(template_name);
             return true;
         }
         if self.templates.contains_key(template_name) {
@@ -365,7 +365,7 @@ impl GameLogic {
             self.apply_pending_object_override(template_name);
             return true;
         }
-        if self.unresolved_spawn_templates.contains(template_name) {
+        if self.template_cache.unresolved_spawn_templates.contains(template_name) {
             return false;
         }
 
@@ -428,10 +428,10 @@ impl GameLogic {
 
         if injected {
             self.apply_pending_object_override(template_name);
-            self.unresolved_spawn_templates.remove(template_name);
+            self.template_cache.unresolved_spawn_templates.remove(template_name);
             true
         } else {
-            self.unresolved_spawn_templates
+            self.template_cache.unresolved_spawn_templates
                 .insert(template_name.to_string());
             false
         }

@@ -336,7 +336,7 @@ mod tests {
             world.check_owned_ai_ready_teams(1);
             assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
             assert_eq!(world.host_object(escort).unwrap().ai_state(), AIState::Idle);
-            assert!(world.host_object(escort).unwrap().requested_destination.is_none());
+            assert!(world.host_object(escort).unwrap().navigation.requested_destination.is_none());
         }
     }
 

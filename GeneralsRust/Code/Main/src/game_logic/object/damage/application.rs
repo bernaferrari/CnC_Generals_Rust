@@ -504,7 +504,7 @@ impl ActiveDamageContinuation {
         );
         // C++ ActiveBody.cpp:655–662 follows DamageFX, even on a lethal hit.
         if enable_repulsors && victim.is_kind_of(KindOf::CanBeRepulsed) && !victim.status.repulsor {
-            victim.repulsor_until_frame = 60; // 2 seconds @ 30Hz
+            victim.blocking.repulsor_until_frame = 60; // 2 seconds @ 30Hz
             victim.set_status_repulsor(true);
         }
         // C++ UndeadBody.cpp:68–72 completes ActiveBody before second life.

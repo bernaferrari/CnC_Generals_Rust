@@ -23,12 +23,12 @@ impl GameLogic {
     ) -> bool {
         let Some(host) = self.objects.get(&host_id) else { return false };
         let Some(occupant) = self.objects.get(&occupant_id) else { return false };
-        if occupant.contained_by == Some(host_id) && host.overlord_portable_occupant == Some(occupant_id) {
+        if occupant.contained_by == Some(host_id) && host.passengers.overlord_portable_occupant == Some(occupant_id) {
             return true;
         }
         // HelixContain::addToContain bypasses OpenContain entirely for its
         // separate portable slot: only the ID and contained-by pointer change.
-        if host.is_helix_transport {
+        if host.passengers.is_helix_transport {
             let Some(occupant) = self.objects.get_mut(&occupant_id) else {
                 return false;
             };
@@ -36,7 +36,7 @@ impl GameLogic {
             let Some(host) = self.objects.get_mut(&host_id) else {
                 return false;
             };
-            host.overlord_portable_occupant = Some(occupant_id);
+            host.passengers.overlord_portable_occupant = Some(occupant_id);
             return true;
         }
         let experience_sink = host.is_overlord_style_container()
@@ -73,10 +73,10 @@ impl GameLogic {
         let Some(host) = self.objects.get_mut(&host_id) else {
             return false;
         };
-        host.overlord_portable_occupant = Some(occupant_id);
+        host.passengers.overlord_portable_occupant = Some(occupant_id);
         let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();
         host.model_condition_bits |= 1u128 << bit;
-        host.overlord_redirection_active = host.is_overlord_style_container();
+        host.passengers.overlord_redirection_active = host.is_overlord_style_container();
         if experience_sink {
             let Some(occupant) = self.objects.get_mut(&occupant_id) else {
                 return false;
@@ -116,7 +116,7 @@ impl GameLogic {
             (
                 overlord_addon_mirrored_damage_state(host.body_damage_state),
                 host.get_position(),
-                host.is_helix_transport.then(|| host.get_orientation()),
+                host.passengers.is_helix_transport.then(|| host.get_orientation()),
             )
         };
         let occupant_id = self.overlord_helix_portable_occupant_id(host_id);
@@ -158,7 +158,7 @@ impl GameLogic {
         host_id: ObjectId,
     ) -> Option<ObjectId> {
         let host = self.objects.get(&host_id)?;
-        let id = host.overlord_portable_occupant?;
+        let id = host.passengers.overlord_portable_occupant?;
         self.objects.get(&id)
             .filter(|occ| occ.contained_by == Some(host_id))
             .map(|_| id)
@@ -175,8 +175,8 @@ impl GameLogic {
         let Some(host) = self.objects.get(&host_id) else {
             return Ok(());
         };
-        let payload = if host.is_helix_transport {
-            host.overlord_portable_occupant
+        let payload = if host.passengers.is_helix_transport {
+            host.passengers.overlord_portable_occupant
         } else {
             host.occupants.first().copied()
         };

@@ -176,11 +176,11 @@ impl GameLogic {
     pub(crate) fn production_template_is_dozer(&self, name: &str) -> bool {
         use game_engine::common::system::kind_of::KindOfMask;
 
-        if let Some(content) = &self.receiving_module_content {
+        if let Some(content) = &self.object_content.receiving_module_content {
             if let Some(master) = content.master_template(name) {
                 return master.template().is_kind_of_mask(KindOfMask::DOZER.bits());
             }
-            if self.map_definition_source.is_some() {
+            if self.map_load.map_definition_source.is_some() {
                 return false;
             }
         }
@@ -203,7 +203,7 @@ impl GameLogic {
             return false;
         }
         let is_structure = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.master_template(name))
             .map_or_else(
@@ -333,7 +333,7 @@ impl GameLogic {
             let (head_exit_available, exit_release_limit) = match exit_metadata.as_ref() {
                 Some(metadata) if metadata.is_queue() => {
                     let available = obj.queue_exit_available(metadata);
-                    let state = obj.production_exit_state;
+                    let state = obj.production.production_exit_state;
                     let limit = if metadata.exit_delay_frames == 0 {
                         u32::MAX
                     } else if state.burst_remaining > 0 {
@@ -760,7 +760,7 @@ impl GameLogic {
                 }
             }
         }
-        self.production_events
+        self.events.production_events
             .record_complete(producer_id, upgrade_name, ObjectId(0));
     }
 
@@ -914,7 +914,7 @@ impl GameLogic {
                 if !same_birth(new_id, &new_birth) || !same_birth(producer_id, &producer_birth) {
                     continue;
                 }
-                self.production_events
+                self.events.production_events
                     .record_complete(producer_id, template.clone(), new_id);
                 self.record_production_spawn_completion(
                     new_id,
@@ -949,7 +949,7 @@ impl GameLogic {
             || unit.is_kind_of(KindOf::Infantry)
             || unit.is_kind_of(KindOf::Worker)
             || unit.is_kind_of(KindOf::Aircraft)
-            || unit.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+            || unit.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
         {
             return point;
         }
@@ -1047,7 +1047,7 @@ impl GameLogic {
         let grid = &self.pathfinding_system.grid;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            self.map_loaded,
+            self.map_load.map_loaded,
             self.terrain.as_ref(),
             grid,
         );
@@ -1093,7 +1093,7 @@ impl GameLogic {
         let ground_exit = ignore_producer.is_some()
             && unit.can_move()
             && !unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
-            && unit.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR == 0;
+            && unit.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR == 0;
         if ground_exit {
             let start = unit.get_position();
             let nodes = crate::game_logic::PathfindingSystem::leftover_compute_quick_path_nodes(
@@ -1104,9 +1104,9 @@ impl GameLogic {
             route.set_node_layer(1, Some(1)); // LAYER_GROUND
             // The step out of the door is no destination: whoever thinks
             // so gathers there with his friends instead of at the flag.
-            unit.requested_destination = if self.motion_rules.enhanced() { path.last() } else { path.first() }.copied();
-            unit.is_final_goal = path.len() == 1;
-            unit.ignored_obstacle_id = ignore_producer;
+            unit.navigation.requested_destination = if self.motion_rules.enhanced() { path.last() } else { path.first() }.copied();
+            unit.navigation.is_final_goal = path.len() == 1;
+            unit.blocking.ignored_obstacle_id = ignore_producer;
             // Consume the exit-only permission before searching the rally leg.
             unit.set_can_path_through_units(false);
             self.apply_computed_unit_path(unit_id, start, path[0], route, false);
@@ -1176,7 +1176,7 @@ impl GameLogic {
         }
         // Both must name the flag, or he plans anew from inside the walls.
         if let Some(unit) = self.objects.get_mut(&unit_id).filter(|_| ground_exit && self.motion_rules.enhanced()) {
-            unit.path_goal_position = unit.requested_destination;
+            unit.navigation.path_goal_position = unit.navigation.requested_destination;
         }
         self.resolve_installed_path_layers(unit_id);
         // After the path is installed — move_object_with_pathfinding
@@ -1191,9 +1191,9 @@ impl GameLogic {
             if !ground_exit {
                 unit.set_can_path_through_units(true);
             }
-            unit.ignored_obstacle_id = ignore_producer;
-            unit.is_attack_path = false;
-            unit.last_command_source =
+            unit.blocking.ignored_obstacle_id = ignore_producer;
+            unit.navigation.is_attack_path = false;
+            unit.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             // C++ AIFollowPathState::onEnter writes m_adjustFinal after
             // requestPath has already copied the pre-search false.
@@ -1222,7 +1222,7 @@ impl GameLogic {
         spawn_pos: [f32; 3],
         rally: Option<[f32; 3]>,
     ) {
-        self.production_spawn_completions.push(
+        self.events.production_spawn_completions.push(
             crate::game_logic::host_production_spawn_ready_log::HostProductionSpawnReadyEvent {
                 unit,
                 producer,
@@ -1244,7 +1244,7 @@ impl GameLogic {
         &mut self,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<usize> {
-        let events = std::mem::take(&mut self.production_spawn_completions);
+        let events = std::mem::take(&mut self.events.production_spawn_completions);
         self.apply_spawn_ready_events(
             events,
             |world, id, ui| world.apply_create_modules_on_build_complete_with_effects(id, None, ui),
@@ -1257,7 +1257,7 @@ impl GameLogic {
         &mut self,
         mut on_build_complete: impl FnMut(&mut Self, ObjectId),
     ) -> generals_sim::GameLogicResult<usize> {
-        let events = std::mem::take(&mut self.production_spawn_completions);
+        let events = std::mem::take(&mut self.events.production_spawn_completions);
         self.apply_spawn_ready_events(
             events,
             |world, id, _| on_build_complete(world, id),
@@ -1300,9 +1300,9 @@ impl GameLogic {
                     &prod.template_name,
                 );
                 let door = reserved_door
-                    .unwrap_or(prod.production_doors.active_index as usize)
+                    .unwrap_or(prod.production.production_doors.active_index as usize)
                     .min(3);
-                if door_count > 0 && prod.production_doors.phases[door] == 2 {
+                if door_count > 0 && prod.production.production_doors.phases[door] == 2 {
                     // C++ ProductionUpdate's `m_doorWaitOpenFrame = now` keeps
                     // an already-open reserved exit available for every member
                     // of the terminal QuantityModifier batch.  Do not restart
@@ -1311,8 +1311,8 @@ impl GameLogic {
                         &prod.template_name,
                         2,
                     );
-                    prod.production_doors.phase_end_frames[door] = now.saturating_add(wait);
-                } else if door_count > 0 && prod.production_doors.phases[door] == 0 {
+                    prod.production.production_doors.phase_end_frames[door] = now.saturating_add(wait);
+                } else if door_count > 0 && prod.production.production_doors.phases[door] == 0 {
                     prod.start_production_door_cycle_at(self.frame, door);
                     #[cfg(test)] { self.observations.construction.production_door_cycles = self.observations.construction.production_door_cycles.saturating_add(1); }
                 }
@@ -1326,7 +1326,7 @@ impl GameLogic {
             // SCIENCE_StealthFighter residual: record gated production spawn.
             if crate::game_logic::host_stealth_fighter::requires_stealth_fighter_science(&template)
             {
-                self.stealth_fighter_science.record_production_spawn();
+                self.upgrade_effects.stealth_fighter_science.record_production_spawn();
             }
             // Airfield outputs are placed by ParkingPlace exitObjectViaDoor:
             // ParkInHangars=Yes jets are already docked (is_parked_at_airfield);
@@ -1383,7 +1383,7 @@ impl GameLogic {
                         let mass = unit.physics_get_mass();
                         unit.apply_motive_force(vel * mass, self.frame);
                         const STARTING_PITCH_COEFF: f32 = 0.04;
-                        unit.shock.pitch_rate = unit.center_of_mass_offset * STARTING_PITCH_COEFF;
+                        unit.shock.pitch_rate = unit.physics.center_of_mass_offset * STARTING_PITCH_COEFF;
                     }
                 }
             }
@@ -1398,8 +1398,8 @@ impl GameLogic {
                     .map(|unit| unit.selection_radius)
                     .unwrap_or(8.0);
                 let ground_move = self.objects.get(&new_id).is_some_and(|unit| {
-                    unit.locomotor_surfaces == 0
-                        || unit.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_GROUND != 0
+                    unit.locomotor.locomotor_surfaces == 0
+                        || unit.locomotor.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_GROUND != 0
                 });
                 let mut natural = if let Some(prod) = self.objects.get(&producer_id) {
                     if let Some(exit) = producer_exit_metadata {
@@ -1596,7 +1596,7 @@ impl GameLogic {
             // creation skips the player and the starting units with it. This
             // spawner can run twice within one map load, so the per-load
             // roster reproduces the single C++ startNewGame pass.
-            if !self.skirmish_starter_players.insert(pid) {
+            if !self.map_load.skirmish_starter_players.insert(pid) {
                 continue;
             }
 
@@ -1616,7 +1616,7 @@ impl GameLogic {
             let waypoint_pos = self
                 .cached_player_start_waypoints()
                 .or_else(|| {
-                    super::super::script_loader::parse_player_start_waypoints(&self.map_name).ok()
+                    super::super::script_loader::parse_player_start_waypoints(&self.map_load.map_name).ok()
                 })
                 .and_then(|starts| {
                     starts

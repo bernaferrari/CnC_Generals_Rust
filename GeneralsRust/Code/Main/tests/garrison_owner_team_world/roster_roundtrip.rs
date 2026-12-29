@@ -279,12 +279,12 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
     original.host_object_mut(host).unwrap().name = "EnteredHost".into();
     enter(&mut original, host, rider);
     // Save an unconsumed pulse, as can be produced after the container's update.
-    original.host_object_mut(host).unwrap().player_who_entered = Some(players.rider);
+    original.host_object_mut(host).unwrap().passengers.player_who_entered = Some(players.rider);
     let plain = original
         .create_object_for_player("PlainNonContainer", players.host, Vec3::new(70.0, 0.0, 70.0))
         .unwrap();
     assert_eq!(
-        original.host_object(host).unwrap().player_who_entered,
+        original.host_object(host).unwrap().passengers.player_who_entered,
         Some(players.rider)
     );
     let builder = SnapshotBuilder::new();
@@ -378,7 +378,7 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
     builder.restore_from_snapshot(&binary, &mut first).unwrap();
     builder.restore_from_snapshot(&direct, &mut second).unwrap();
     for game in [&mut first, &mut second] {
-        assert_eq!(game.host_object(host).unwrap().player_who_entered, Some(players.rider));
+        assert_eq!(game.host_object(host).unwrap().passengers.player_who_entered, Some(players.rider));
         assert!(observe_building_entered(game, "GarrisonRider"));
         assert!(!observe_building_entered(game, "GarrisonHost"));
     }

@@ -60,8 +60,8 @@ enum FactoryCreationPurpose {
 
 /// Zero the continuous-fire ramp state when a template re-seeds base weapons.
 fn reset_continuous_fire_state(object: &mut Object) {
-    object.continuous_fire_level = 0;
-    object.continuous_fire_coast_until_frame = 0;
+    object.discharge.continuous_fire_level = 0;
+    object.discharge.continuous_fire_coast_until_frame = 0;
 }
 
 impl GameLogic {
@@ -179,7 +179,7 @@ impl GameLogic {
         const TEMPLATE: &str = "GenericBridge";
         // Receiving content resolves its authored ThingFactory entry. In a
         // standalone host, require an already admitted template.
-        if self.receiving_module_content.is_none()
+        if self.object_content.receiving_module_content.is_none()
             && !self
                 .templates
                 .keys()

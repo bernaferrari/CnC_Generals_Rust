@@ -941,7 +941,7 @@ impl BuildingBehavior {
                                 game_logic.host_object_attack_audio_partition_mut(new_id)
                             {
                                 if unit.is_alive() && !unit.can_move() {
-                                    unit.pending_move = Some(rally);
+                                    unit.navigation.pending_move = Some(rally);
                                     unit.movement.target_position = None;
                                     unit.movement.clear_path();
                                     unit.set_ai_state(
@@ -1050,8 +1050,8 @@ impl BuildingBehavior {
 
         for obj in objects.registered_values() {
             if obj.team == team && obj.is_constructed() && obj.is_alive() {
-                power_produced += obj.power_provided;
-                power_consumed += obj.power_consumed.abs();
+                power_produced += obj.production.power_provided;
+                power_consumed += obj.production.power_consumed.abs();
             }
         }
 
@@ -1323,7 +1323,7 @@ mod tests {
             vec![None, Some(ObjectId(11)), None]
         );
         assert_eq!(
-            objects.lookup(&ObjectId(10)).unwrap().safe_occlusion_frame,
+            objects.lookup(&ObjectId(10)).unwrap().appearance.safe_occlusion_frame,
             30_000,
             "dead garrison occupant must stamp HUGE_FRAME_IN_FUTURE"
         );

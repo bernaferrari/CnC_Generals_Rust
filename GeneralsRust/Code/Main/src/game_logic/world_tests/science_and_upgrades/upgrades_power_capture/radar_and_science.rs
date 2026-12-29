@@ -44,8 +44,8 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         obj.model_condition_bits,
         radar_extending_model_bit()
     ));
-    assert!(!obj.radar_extension.is_complete());
-    assert!(obj.radar_extension.is_active());
+    assert!(!obj.vision.radar_extension.is_complete());
+    assert!(obj.vision.radar_extension.is_active());
     // Advance past extend window.
     logic.frame = EXTEND_FRAMES.saturating_add(1);
     let frame = logic.frame;
@@ -53,7 +53,7 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         assert!(o.tick_radar_extend(frame));
     }
     let obj = logic.host_object(id).expect("o2");
-    assert!(obj.radar_extension.is_complete());
+    assert!(obj.vision.radar_extension.is_complete());
     assert!(host_model_condition_has(
         obj.model_condition_bits,
         radar_upgraded_model_bit()
@@ -67,7 +67,7 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
     // deadline, but the completion latch prevents a second completion.
     let obj = logic.host_object_mut(id).unwrap();
     obj.extend_radar(2 * EXTEND_FRAMES);
-    assert!(obj.radar_extension.is_complete());
+    assert!(obj.vision.radar_extension.is_complete());
     assert!(host_model_condition_has(
         obj.model_condition_bits,
         radar_extending_model_bit()
@@ -77,7 +77,7 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         radar_upgraded_model_bit()
     ));
     assert!(!obj.tick_radar_extend(2 * EXTEND_FRAMES + 1));
-    assert_eq!(obj.radar_extension.deadline(), 2 * EXTEND_FRAMES);
+    assert_eq!(obj.vision.radar_extension.deadline(), 2 * EXTEND_FRAMES);
 }
 
 #[test]
@@ -203,20 +203,20 @@ fn eva_beacon_detected_for_ally_placer_only() {
 
     // Ally place → EVA
     logic.try_eva_beacon_detected(1);
-    assert!(logic.eva_beacon_detected > 0);
+    assert!(logic.alerts.eva_beacon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BeaconDetected),
         "{events:?}"
     );
     // Self place → EVA (C++ PlayerList self-relationship is ALLIES)
-    let before = logic.eva_beacon_detected;
+    let before = logic.alerts.eva_beacon_detected;
     logic.try_eva_beacon_detected(0);
-    assert!(logic.eva_beacon_detected > before);
+    assert!(logic.alerts.eva_beacon_detected > before);
     // Enemy place → no EVA (re-capture: the self place already incremented)
-    let after_self = logic.eva_beacon_detected;
+    let after_self = logic.alerts.eva_beacon_detected;
     logic.try_eva_beacon_detected(2);
-    assert_eq!(logic.eva_beacon_detected, after_self);
+    assert_eq!(logic.alerts.eva_beacon_detected, after_self);
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn eva_hero_detected_own_and_enemy_lotus() {
         .expect("enemy lotus");
     logic.try_eva_hero_detected(enemy);
     assert!(logic.observations.announcements.eva_hero_detected > 0);
-    let events = logic.eva_announcements.take_delivery().operations;
+    let events = logic.feedback.eva_announcements.take_delivery().operations;
     assert_eq!(events, vec![EvaOperation::RequestNamed("EnemyBlackLotusDetected".into())]);
     // Own lotus
     let mut own_t = ThingTemplate::new("AmericaInfantryColonelBurton");
@@ -265,9 +265,9 @@ fn eva_hero_detected_own_and_enemy_lotus() {
             glam::Vec3::new(5.0, 0.0, 5.0),
         )
         .expect("own burton");
-    let _ = logic.eva_announcements.take_delivery();
+    let _ = logic.feedback.eva_announcements.take_delivery();
     logic.try_eva_hero_detected(own);
-    let events = logic.eva_announcements.take_delivery().operations;
+    let events = logic.feedback.eva_announcements.take_delivery().operations;
     assert_eq!(events, vec![EvaOperation::RequestNamed("OwnColonelBurtonDetected".into())]);
     let mut custom = ThingTemplate::new("UnrelatedAgent");
     custom.set_health(100.0);
@@ -278,7 +278,7 @@ fn eva_hero_detected_own_and_enemy_lotus() {
         "UnrelatedAgent", Team::China, glam::Vec3::ZERO
     ).unwrap();
     logic.try_eva_hero_detected(custom_id);
-    assert_eq!(logic.eva_announcements.take_delivery().operations,
+    assert_eq!(logic.feedback.eva_announcements.take_delivery().operations,
         vec![EvaOperation::RequestNamed("SuperweaponReady_Ally_Nuke".into())]);
 }
 

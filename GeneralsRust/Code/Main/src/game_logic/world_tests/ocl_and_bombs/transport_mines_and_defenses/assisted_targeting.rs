@@ -25,7 +25,7 @@ fn patriot_aa_secondary_auto_fires() {
         .host_object(air_id)
         .map(|e| e.health.current)
         .unwrap_or(0.0);
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     let assets = game_logic.application_assets().expect("retail W3D owner");
     let mut observed_aa_flight = false;
     for _ in 0..80 {
@@ -48,7 +48,7 @@ fn patriot_aa_secondary_auto_fires() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
     let dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         air_id,
         air_hp_before,
         air_hp_after,
@@ -98,7 +98,7 @@ fn patriot_assisted_targeting_request_assist_range() {
         .host_object(enemy_id)
         .map(|e| e.health.current)
         .unwrap_or(0.0);
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
 
     let assets = game_logic.application_assets().expect("retail W3D owner");
     let mut observed_assist_flight = false;
@@ -132,7 +132,7 @@ fn patriot_assisted_targeting_request_assist_range() {
     // Assist fires count at fire commit, so the same-frame
     // evidence is the AssistedTargetingUpdate TEMP lock on the assist slot.
     assert_eq!(
-        game_logic.host_object(assistant_id).map(|a| (a.weapon_lock_type, a.weapon_lock_slot)),
+        game_logic.host_object(assistant_id).map(|a| (a.firing.weapon_lock_type, a.firing.weapon_lock_slot)),
         Some((crate::game_logic::WeaponLockType::LockedTemporarily, 1)),
         "accepted assistant must TEMP-lock AssistingWeaponSlot = SECONDARY"
     );
@@ -159,7 +159,7 @@ fn patriot_assisted_targeting_request_assist_range() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
     let damage_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         enemy_hp_before,
         enemy_hp_after,
@@ -174,7 +174,7 @@ fn patriot_assisted_targeting_request_assist_range() {
     // Far patriot never accepted.
     assert!(
         !game_logic
-            .pending_patriot_assists
+            .weapon_fire.pending_patriot_assists
             .iter()
             .any(|p| p.assistant_id == far_id),
         "far patriot outside RequestAssistRange must not assist"
@@ -221,7 +221,7 @@ fn patriot_requests_assist_before_fire_even_when_shot_kills() {
             assert!(game_logic.patriot_assist_requests() > 0);
             assert!(game_logic.patriot_assist_accepts() >= 1);
             assert_eq!(
-                game_logic.host_object(assistant).unwrap().weapon_lock_type,
+                game_logic.host_object(assistant).unwrap().firing.weapon_lock_type,
                 crate::game_logic::WeaponLockType::LockedTemporarily,
             );
             saw_launch = true;
@@ -382,7 +382,7 @@ fn patriot_temp_locked_assistant_does_not_re_request_assist() {
     );
     assert!(
         !game_logic
-            .pending_patriot_assists
+            .weapon_fire.pending_patriot_assists
             .iter()
             .any(|p| p.assistant_id == free_id),
         "no new assistant may be recruited by an assisting Patriot"
@@ -432,7 +432,7 @@ fn patriot_assist_clip_counts_exactly_four_fire_commits_via_update() {
         .create_object("USA_Patriot", Team::USA, Vec3::new(190.0, 0.0, 0.0))
         .expect("assistant");
     for id in [assistant_id] {
-        game_logic.host_object_mut(id).unwrap().fixture_assisted_targeting =
+        game_logic.host_object_mut(id).unwrap().firing.fixture_assisted_targeting =
             Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
     }
     let enemy_id = game_logic
@@ -456,14 +456,14 @@ fn patriot_assist_clip_counts_exactly_four_fire_commits_via_update() {
                 "f={} fires={} lock={:?}/{} max={} tgt={:?}",
                 game_logic.frame,
                 game_logic.patriot_assist_fires(),
-                a.weapon_lock_type,
-                a.weapon_lock_slot,
-                a.max_shots_to_fire,
+                a.firing.weapon_lock_type,
+                a.firing.weapon_lock_slot,
+                a.firing.max_shots_to_fire,
                 a.target
             );
         }
-        if a.weapon_lock_type == WeaponLockType::LockedTemporarily {
-            assert_eq!(a.weapon_lock_slot, 1, "assist lock on SECONDARY");
+        if a.firing.weapon_lock_type == WeaponLockType::LockedTemporarily {
+            assert_eq!(a.firing.weapon_lock_slot, 1, "assist lock on SECONDARY");
             saw_temp_lock = true;
         } else if saw_temp_lock {
             released = true;
@@ -527,7 +527,7 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
         .expect("busy helper");
     let victim_far = PATRIOT_REQUEST_ASSIST_RANGE * 0.5 + 600.0;
     for id in [far_helper, busy_helper] {
-        game_logic.host_object_mut(id).unwrap().fixture_assisted_targeting =
+        game_logic.host_object_mut(id).unwrap().firing.fixture_assisted_targeting =
             Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
     }
     let enemy_id = game_logic
@@ -549,7 +549,7 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
         .unwrap()
         .assisted_targeting()
         .expect("assist module");
-    game_logic.pending_patriot_assists.push(PendingPatriotAssist::new(
+    game_logic.weapon_fire.pending_patriot_assists.push(PendingPatriotAssist::new(
         busy_helper,
         enemy_id,
         requester_id,
@@ -562,7 +562,7 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
     game_logic.process_patriot_assist_request(requester_id, enemy_id, 0);
 
     let accepted: Vec<_> = game_logic
-        .pending_patriot_assists
+        .weapon_fire.pending_patriot_assists
         .iter()
         .map(|p| p.assistant_id)
         .collect();
@@ -623,7 +623,7 @@ fn signed_negative_request_assist_range_recruits_within_squared_radius() {
         .expect("victim");
     for id in [requester, near_helper, far_helper] {
         let object = game_logic.host_object_mut(id).unwrap();
-        object.fixture_assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
+        object.firing.fixture_assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
         for slot in 0..3u8 {
             if let Some(weapon) = object.weapon_slot_mut(slot) {
                 weapon.last_fire_time = -10.0;
@@ -639,14 +639,14 @@ fn signed_negative_request_assist_range_recruits_within_squared_radius() {
 
     assert!(
         game_logic
-            .pending_patriot_assists
+            .weapon_fire.pending_patriot_assists
             .iter()
             .any(|pending| pending.assistant_id == near_helper),
         "negative signed RequestAssistRange must still recruit inside radius^2"
     );
     assert!(
         !game_logic
-            .pending_patriot_assists
+            .weapon_fire.pending_patriot_assists
             .iter()
             .any(|pending| pending.assistant_id == far_helper),
         "the squared negative radius must still exclude assistants beyond it"
@@ -696,7 +696,7 @@ fn assist_scan_does_not_recheck_victim_aliveness() {
         .expect("victim");
     for id in [requester, helper] {
         let object = game_logic.host_object_mut(id).unwrap();
-        object.fixture_assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
+        object.firing.fixture_assisted_targeting = Some(RETAIL_PATRIOT_ASSIST);
         for slot in 0..3u8 {
             if let Some(weapon) = object.weapon_slot_mut(slot) {
                 weapon.last_fire_time = -10.0;
@@ -717,7 +717,7 @@ fn assist_scan_does_not_recheck_victim_aliveness() {
 
     assert!(
         game_logic
-            .pending_patriot_assists
+            .weapon_fire.pending_patriot_assists
             .iter()
             .any(|pending| pending.assistant_id == helper),
         "C++ scans assistants for the supplied victim without an aliveness re-check"
@@ -762,7 +762,7 @@ fn patriot_re_ask_replaces_pending_assist_and_resets_clip() {
         .create_object("USA_Patriot", Team::USA, Vec3::new(0.0, 0.0, 50.0))
         .expect("helper");
     for id in [helper] {
-        game_logic.host_object_mut(id).unwrap().fixture_assisted_targeting =
+        game_logic.host_object_mut(id).unwrap().firing.fixture_assisted_targeting =
             Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
     }
     let old_victim = game_logic
@@ -790,12 +790,12 @@ fn patriot_re_ask_replaces_pending_assist_and_resets_clip() {
     // Mid-clip: one shot left on the old victim.
     let mut mid = PendingPatriotAssist::new(helper, old_victim, old_requester, 0, "USA_Patriot", assist, false);
     mid.shots_remaining = 1;
-    game_logic.pending_patriot_assists.push(mid);
+    game_logic.weapon_fire.pending_patriot_assists.push(mid);
     game_logic.frame = 1;
     game_logic.process_patriot_assist_request(requester_id, new_victim, 0);
 
     let mine: Vec<_> = game_logic
-        .pending_patriot_assists
+        .weapon_fire.pending_patriot_assists
         .iter()
         .filter(|p| p.assistant_id == helper)
         .cloned()
@@ -847,7 +847,7 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
             let o = game_logic.host_object_mut(id).unwrap();
             // Programmatic templates do not carry an admitted Behavior block.
             // Install the authored module explicitly rather than deriving it from the name.
-            o.fixture_assisted_targeting = Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
+            o.firing.fixture_assisted_targeting = Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
             for slot in 0..3u8 {
                 if let Some(w) = o.weapon_slot_mut(slot) {
                     w.last_fire_time = -10.0;
@@ -861,23 +861,23 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
         // The assist weapon has zero RequestAssistRange. It must not inherit
         // the request range of the primary simply because that value is zero.
         game_logic.process_patriot_assist_request(requester, enemy, 1);
-        assert!(game_logic.pending_patriot_assists.is_empty(), "{name}: assist weapon cannot recruit");
-        game_logic.host_object_mut(helper).unwrap().fixture_assisted_targeting = None;
+        assert!(game_logic.weapon_fire.pending_patriot_assists.is_empty(), "{name}: assist weapon cannot recruit");
+        game_logic.host_object_mut(helper).unwrap().firing.fixture_assisted_targeting = None;
         game_logic.process_patriot_assist_request(requester, enemy, 0);
-        assert!(game_logic.pending_patriot_assists.is_empty(), "{name}: helper without module cannot assist");
-        game_logic.host_object_mut(helper).unwrap().fixture_assisted_targeting =
+        assert!(game_logic.weapon_fire.pending_patriot_assists.is_empty(), "{name}: helper without module cannot assist");
+        game_logic.host_object_mut(helper).unwrap().firing.fixture_assisted_targeting =
             Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
         game_logic.process_patriot_assist_request(requester, enemy, 0);
         let clip = game_logic
-            .pending_patriot_assists
+            .weapon_fire.pending_patriot_assists
             .iter()
             .find(|p| p.assistant_id == helper)
             .unwrap_or_else(|| panic!("{name}: helper must accept the assist request"));
         assert_eq!(clip.assistant_laser, expected_laser, "{name}");
-        game_logic.pending_patriot_assists.clear();
+        game_logic.weapon_fire.pending_patriot_assists.clear();
         game_logic.process_patriot_assist_request(requester, enemy, 2);
         assert!(
-            game_logic.pending_patriot_assists.iter().any(|p| p.assistant_id == helper),
+            game_logic.weapon_fire.pending_patriot_assists.iter().any(|p| p.assistant_id == helper),
             "{name}: the authored air weapon also requests assistance",
         );
     }

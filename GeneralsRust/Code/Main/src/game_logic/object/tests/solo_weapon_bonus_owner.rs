@@ -16,12 +16,12 @@ fn explicit_solo_set_is_authoritative_and_neutral_when_missing_condition() {
     let first_fields = object.weapon_bonus_fields_with_name(
         None,
         Some("AbsentExtraWeapon"),
-        Some(&first.solo_weapon_bonus_set),
+        Some(&first.combat_rules.solo_weapon_bonus_set),
     );
     let second_fields = object.weapon_bonus_fields_with_name(
         None,
         Some("AbsentExtraWeapon"),
-        Some(&second.solo_weapon_bonus_set),
+        Some(&second.combat_rules.solo_weapon_bonus_set),
     );
     assert_eq!(first_fields.0, 1.5);
     assert_eq!(second_fields.0, 2.0);

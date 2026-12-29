@@ -63,10 +63,10 @@ fn disabled_spawn_site_runs_child_ai_idle_in_its_receiving_world_first() {
     let (mut peer, peer_site, peer_child) = world();
     assert_eq!((site, child), (peer_site, peer_child));
 
-    owner.host_object_mut(child).unwrap().last_command_source = 71;
+    owner.host_object_mut(child).unwrap().orders.last_command_source = 71;
     peer.host_object_mut(peer_child)
         .unwrap()
-        .last_command_source = 71;
+        .orders.last_command_source = 71;
     owner
         .host_object_mut(child)
         .unwrap()
@@ -79,7 +79,7 @@ fn disabled_spawn_site_runs_child_ai_idle_in_its_receiving_world_first() {
     let owner_child = owner.host_object(child).unwrap();
     assert!(owner_child.status.disabled_emp);
     assert_eq!(
-        owner_child.last_command_source,
+        owner_child.orders.last_command_source,
         2, // C++ CMD_FROM_AI, set by the owned derived Idle before disable.
     );
     assert_ne!(
@@ -89,5 +89,5 @@ fn disabled_spawn_site_runs_child_ai_idle_in_its_receiving_world_first() {
     );
     let peer_child = peer.host_object(peer_child).unwrap();
     assert!(!peer_child.status.disabled_emp);
-    assert_eq!(peer_child.last_command_source, 71);
+    assert_eq!(peer_child.orders.last_command_source, 71);
 }

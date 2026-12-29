@@ -15,8 +15,8 @@ fn every_action_uses_the_receiving_dispatcher_with_missing_subjects() {
         for (ordinal, definition) in catalog.actions().iter().enumerate() {
             let kind = ScriptActionType::from_u32(ordinal as u32).unwrap();
             let mut world = GameLogic::new();
-            world.game_mode = mode;
-            world.session_scripts = None;
+            world.match_rules.game_mode = mode;
+            world.scripting.session_scripts = None;
             let mut action = ScriptAction::new(kind);
             let parameters: &[ParameterType] = match kind {
                 // The original dispatcher keeps the retired upgrade opcode

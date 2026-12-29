@@ -21,7 +21,7 @@ pub(super) fn classic(
         .find(|&id| {
             frame
                 .objects
-                .matching(id, |o| local(o) && o.under_construction && !o.sold)
+                .matching(id, |o| local(o) && o.construction.under_construction && !o.construction.sold)
                 .is_some()
         })
         .or_else(|| {
@@ -67,7 +67,7 @@ pub(super) fn modern(
     camera_target: Vec3,
 ) -> Option<(ObjectId, ObjectId)> {
     let player = frame.local_player_id;
-    let is_site = |o: &RenderableObject| o.is_structure && o.under_construction;
+    let is_site = |o: &RenderableObject| o.is_structure && o.construction.under_construction;
     let is_builder =
         |o: &RenderableObject| o.is_mobile && PresentationFrame::object_has_kind(o, KindOf::Dozer);
     let usable = |o: &RenderableObject| {
@@ -98,7 +98,7 @@ pub(super) fn modern(
         // A deliberate selection can retask a moving dozer, unlike automatic pickup.
         nearest(
             picked().filter(|o| {
-                is_builder(o) && !o.disabled && usable(o) && site.is_none_or(|s| accepts(o, s))
+                is_builder(o) && !o.disables.disabled && usable(o) && site.is_none_or(|s| accepts(o, s))
             }),
             anchor,
         )

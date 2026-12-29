@@ -9,8 +9,8 @@ fn physics_get_mass_adds_contained_riders() {
     hull_t.add_kind_of(KindOf::Vehicle);
     let hid = ObjectId(7701);
     let mut hull = Object::new(hull_t, hid, Team::USA);
-    hull.physics_mass = 50.0;
-    hull.max_transport = 8;
+    hull.physics.physics_mass = 50.0;
+    hull.passengers.max_transport = 8;
     hull.set_position(Vec3::ZERO);
     logic.objects.insert(hid, hull);
 
@@ -18,7 +18,7 @@ fn physics_get_mass_adds_contained_riders() {
     rider_t.add_kind_of(KindOf::Infantry);
     let rid = ObjectId(7702);
     let mut rider = Object::new(rider_t, rid, Team::USA);
-    rider.physics_mass = 25.0;
+    rider.physics.physics_mass = 25.0;
     logic.objects.insert(rid, rider);
 
     {
@@ -64,7 +64,7 @@ fn highest_layer_surface_falls_back_to_ground() {
     let id = ObjectId(7703);
     let mut object = Object::new(actor, id, Team::USA);
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(&mut object, &binding);
-    object.ground_height = 3.;
+    object.surface.ground_height = 3.;
     object.set_position(Vec3::new(0., 4., 0.));
     world.objects.insert(id, object);
     let view = crate::game_logic::game_logic::FlightTerrainView {
@@ -86,7 +86,7 @@ fn highest_layer_surface_falls_back_to_ground() {
         "force admission cannot advance pose"
     );
     assert_eq!(
-        object.loco_behavior_z,
+        object.locomotor.loco_behavior_z,
         LocomotorBehaviorZ::SmoothRelativeToHighestLayer
     );
 }
@@ -98,7 +98,7 @@ fn group_speed_factor_caps_do_locomotor_speed() {
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(7704), Team::USA);
     o.movement.max_speed = 40.0;
-    o.group_speed_factor = 0.5;
+    o.locomotor.group_speed_factor = 0.5;
     let capped = o.apply_do_locomotor_blocked_speed(40.0);
     assert!(
         (capped - 20.0).abs() < 1e-3,
@@ -179,10 +179,10 @@ fn apply_motive_force_arms_lateral_window() {
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(941), Team::USA);
     o.set_orientation(0.0);
-    o.physics_mass = 1.0;
+    o.physics.physics_mass = 1.0;
     // Motive force applies full forward push then arms motive.
     o.apply_motive_force(Vec3::new(10.0, 0.0, 0.0), 0);
-    assert_eq!(o.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
+    assert_eq!(o.physics.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
     o.apply_pending_velocity_change();
     assert!(o.movement.velocity.x > 1.0);
     // While motive, lateral-only on subsequent apply_physics_force.
@@ -203,22 +203,22 @@ fn reset_dynamic_physics_clears_motion_without_clearing_motive_deadline() {
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(942), Team::USA);
     o.movement.velocity = Vec3::new(1.0, 2.0, 3.0);
-    o.pending_velocity_change = Vec3::ONE;
+    o.physics.pending_velocity_change = Vec3::ONE;
     o.shock.yaw_rate = 0.5;
-    o.physics_turning = PhysicsTurningType::TurnPositive;
+    o.physics.physics_turning = PhysicsTurningType::TurnPositive;
     o.set_orientation(0.0);
     // PhysicsUpdate.cpp:389-399, 403-418: reset clears motion and
     // turning, but the existing motive deadline remains in force.
     o.apply_motive_force(Vec3::ZERO, 100);
     o.reset_dynamic_physics();
     assert_eq!(o.movement.velocity, Vec3::ZERO);
-    assert_eq!(o.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(o.physics.pending_velocity_change, Vec3::ZERO);
     assert_eq!(o.shock.yaw_rate, 0.0);
-    assert_eq!(o.physics_turning, PhysicsTurningType::TurnNone);
+    assert_eq!(o.physics.physics_turning, PhysicsTurningType::TurnNone);
     o.apply_physics_force(Vec3::new(5.0, 0.0, 0.0), 101);
-    assert_eq!(o.pending_velocity_change, Vec3::ZERO, "active motive rejects forward force");
+    assert_eq!(o.physics.pending_velocity_change, Vec3::ZERO, "active motive rejects forward force");
     o.apply_physics_force(Vec3::new(5.0, 0.0, 0.0), 110);
-    assert!(o.pending_velocity_change.x > 0.0, "forward force resumes at expiry");
+    assert!(o.physics.pending_velocity_change.x > 0.0, "forward force resumes at expiry");
 }
 
 #[test]
@@ -233,8 +233,8 @@ fn motion_step_kills_when_resting() {
     o.movement.velocity = Vec3::ZERO;
     o.status.airborne_target = false;
     o.physics_motion.was_airborne_last_frame = false;
-    o.kill_when_resting_on_ground = true;
-    o.immune_to_falling_damage = true;
+    o.collision.kill_when_resting_on_ground = true;
+    o.collision.immune_to_falling_damage = true;
     let mut health_events = crate::game_logic::HostHealthEvents::default();
     let _ = o.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(
@@ -255,7 +255,7 @@ fn tick_physics_motion_step_clamps_ground() {
     o.shock.allow_bounce = true;
     o.physics_motion.original_allow_bounce = false;
     o.physics_motion.was_airborne_last_frame = true;
-    o.immune_to_falling_damage = true; // isolate clamp
+    o.collision.immune_to_falling_damage = true; // isolate clamp
     let mut health_events = crate::game_logic::HostHealthEvents::default();
     let bounced = o.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(
@@ -271,9 +271,9 @@ fn tick_physics_motion_step_clamps_ground() {
     // C++ PhysicsBehavior::handleBounce applies an upward force; the next
     // PhysicsUpdate integrates it into velocity.
     assert!(
-        o.pending_velocity_change.y > 0.0,
+        o.physics.pending_velocity_change.y > 0.0,
         "ground bounce must push the body back up, accel={:?}",
-        o.pending_velocity_change
+        o.physics.pending_velocity_change
     );
 }
 
@@ -342,8 +342,8 @@ fn tick_physics_motion_step_flying_aircraft_without_lift_falls() {
     o.status.airborne_target = true;
     o.physics_motion.allow_to_fall = false;
     o.shock.was_airborne = false;
-    o.max_lift = 0.0;
-    o.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    o.locomotor.max_lift = 0.0;
+    o.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
     o.health.current = 0.0;
     assert!(o.host_skip_dead_locomotor());
     let mut health_events = crate::game_logic::HostHealthEvents::default();
@@ -523,14 +523,14 @@ fn thrust_and_non_thrust_surface_relative_lift_produce_same_altitude_delta() {
         .expect("fixture locomotor");
         binding.max_lift = 3.0;
         binding.max_lift_damaged = 3.0;
-        o.selected_locomotor_definition = Some(binding);
-        o.loco_appearance = appearance;
-        o.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-        o.loco_preferred_height = 50.0;
-        o.loco_preferred_height_damping = 1.0;
-        o.max_lift = 3.0;
-        o.speed_limit_z = 20.0;
-        o.physics_mass = 2.0;
+        o.locomotor.selected_locomotor_definition = Some(binding);
+        o.locomotor.loco_appearance = appearance;
+        o.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+        o.locomotor.loco_preferred_height = 50.0;
+        o.locomotor.loco_preferred_height_damping = 1.0;
+        o.locomotor.max_lift = 3.0;
+        o.locomotor.speed_limit_z = 20.0;
+        o.physics.physics_mass = 2.0;
         o.set_position(Vec3::new(0.0, 10.0, 0.0));
         o.movement.velocity = Vec3::ZERO;
         o
@@ -571,10 +571,10 @@ fn maintain_scrubs_ground_appearance_even_with_non_default_behavior_z() {
     let mut t = ThingTemplate::new("GroundSurfaceRel");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(9903), Team::USA);
-    o.loco_appearance = LocomotorAppearance::Treads;
-    o.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    o.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    o.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
     o.movement.velocity = Vec3::new(8.0, 0.0, -4.0);
-    o.motive_force_expires = 10;
+    o.physics.motive_force_expires = 10;
     let _ = o.loco_maintain_current_position(0.0, 1.0 / 30.0, 0);
     assert!(
         o.movement.velocity.x.abs() < 1e-5 && o.movement.velocity.z.abs() < 1e-5,
@@ -594,8 +594,8 @@ fn fix_invalid_position_matches_cpp_3x3_veto_and_pending_accel() {
     let mut t = ThingTemplate::new("AirUnstick");
     t.add_kind_of(KindOf::Aircraft);
     let mut o = Object::new(t, ObjectId(9904), Team::USA);
-    o.physics_mass = 5.0;
-    o.cell_is_cliff = true;
+    o.physics.physics_mass = 5.0;
+    o.surface.cell_is_cliff = true;
     o.set_orientation(0.0); // facing +X, so forward half-plane (+X) is invalid.
 
     // Already leaving (-X velocity => dot > 0.25) -> vetoed!
@@ -604,7 +604,7 @@ fn fix_invalid_position_matches_cpp_3x3_veto_and_pending_accel() {
         !o.fix_invalid_position(0),
         "already-leaving unit must be vetoed by dot > 0.25"
     );
-    assert_eq!(o.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(o.physics.pending_velocity_change, Vec3::ZERO);
 
     // Moving into invalid (+X velocity => dot < 0) -> applies extra sqrt(-dot)*mass + correction
     // as pending acceleration (velocity unchanged until physics tick).
@@ -618,9 +618,9 @@ fn fix_invalid_position_matches_cpp_3x3_veto_and_pending_accel() {
     // 3x3 vote on x>=0 invalid yields dx_acc = -3 => correction.x = -3*mass/5 = -3,
     // plus extra push -sqrt(4)*mass = -10 => total force.x = -13, accel.x = -13/5 = -2.6.
     assert!(
-        (o.pending_velocity_change.x - (-2.6)).abs() < 1e-4,
+        (o.physics.pending_velocity_change.x - (-2.6)).abs() < 1e-4,
         "expected accel.x = -2.6, got {}",
-        o.pending_velocity_change.x
+        o.physics.pending_velocity_change.x
     );
 }
 
@@ -633,8 +633,8 @@ fn velocity_addition_and_blocking_report_current_speed() {
     assert_eq!(o.velocity_magnitude(), 5.);
     o.add_velocity(Vec3::new(3., 12., 4.));
     assert_eq!(o.velocity_magnitude(), 244.0_f32.sqrt());
-    o.is_blocked = true;
-    o.cur_max_blocked_speed = 5.;
+    o.blocking.is_blocked = true;
+    o.blocking.cur_max_blocked_speed = 5.;
     o.apply_blocked_speed_cap();
     assert_eq!(o.movement.velocity, Vec3::new(3., 12., 4.));
     assert_eq!(o.velocity_magnitude(), 13.);
@@ -647,14 +647,14 @@ fn invalid_forces_preserve_valid_motion_and_control() {
     use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
     use glam::Vec3;
     let mut o = Object::new(ThingTemplate::new("Forces"), ObjectId(9906), Team::USA);
-    o.physics_mass = 0.5;
+    o.physics.physics_mass = 0.5;
     o.apply_physics_force(Vec3::Y, 0);
     for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX, 1.0e19] {
         let force = Vec3::new(1., value, 1.);
         o.apply_physics_force(force, 0);
         o.apply_motive_force(force, 0);
         assert!(!o.apply_shock_wave_impulse(force));
-        assert_eq!(o.pending_velocity_change, Vec3::Y * 2.);
+        assert_eq!(o.physics.pending_velocity_change, Vec3::Y * 2.);
         assert!(!o.is_motive(0) && !o.is_shock_stunned());
     }
     o.apply_pending_velocity_change();

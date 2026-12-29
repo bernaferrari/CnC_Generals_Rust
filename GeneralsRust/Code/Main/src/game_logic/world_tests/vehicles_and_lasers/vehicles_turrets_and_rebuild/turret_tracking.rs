@@ -99,8 +99,8 @@ fn nested_attack_machine_fires_an_explicit_tertiary_slot() {
     logic.update_combat(&[attacker_id], 0.0).unwrap();
 
     let attacker = logic.host_object(attacker_id).expect("attacker");
-    assert_eq!(attacker.last_fire_slot, 2);
-    assert_eq!(attacker.last_fire_damage, 73.0);
+    assert_eq!(attacker.firing.last_fire_slot, 2);
+    assert_eq!(attacker.firing.last_fire_damage, 73.0);
 }
 
 #[test]
@@ -556,9 +556,9 @@ fn voice_rapid_fire_plays_authored_per_unit_sound() {
         .expect("tank");
     {
         let o = logic.objects.get_mut(&tank).unwrap();
-        o.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
-        o.consecutive_shots_at_target = 6;
-        o.consecutive_shot_target = Some(ObjectId(99));
+        o.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
+        o.firing.consecutive_shots_at_target = 6;
+        o.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_continuous_fire(tank, Some(ObjectId(99)), 0);
     assert!(
@@ -579,9 +579,9 @@ fn voice_rapid_fire_plays_authored_per_unit_sound() {
         .expect("cannon");
     {
         let o = logic.objects.get_mut(&bld).unwrap();
-        o.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
-        o.consecutive_shots_at_target = 6;
-        o.consecutive_shot_target = Some(ObjectId(99));
+        o.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
+        o.firing.consecutive_shots_at_target = 6;
+        o.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_building_continuous_fire(bld, Some(ObjectId(99)), 0);
     assert!(
@@ -604,11 +604,11 @@ fn voice_rapid_fire_plays_authored_per_unit_sound() {
         .expect("minigunner");
     {
         let o = logic.objects.get_mut(&mini).unwrap();
-        o.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
+        o.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
         // Retail Weapon.ini Infa_MiniGunnerGun ContinuousFireTwo = 12: the shot
         // must push consecutive PAST Two (FiringTracker.cpp:117-121) to enter FAST.
-        o.consecutive_shots_at_target = 12;
-        o.consecutive_shot_target = Some(ObjectId(99));
+        o.firing.consecutive_shots_at_target = 12;
+        o.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_minigunner_continuous_fire(mini, Some(ObjectId(99)), 0);
     assert!(
@@ -646,9 +646,9 @@ fn voice_rapid_fire_missing_unit_sound_stays_silent() {
         .expect("silent");
     {
         let o = logic.objects.get_mut(&id).unwrap();
-        o.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
-        o.consecutive_shots_at_target = 6;
-        o.consecutive_shot_target = Some(ObjectId(99));
+        o.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
+        o.firing.consecutive_shots_at_target = 6;
+        o.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_continuous_fire(id, Some(ObjectId(99)), 0);
     assert!(
@@ -692,15 +692,15 @@ fn continuous_fire_coast_deadline_uses_fired_shot_level() {
     // shot was FIRED at BASE, so the deadline keeps the BASE delay (12f).
     {
         let o = logic.objects.get_mut(&tank).unwrap();
-        o.consecutive_shots_at_target = GATTLING_CONTINUOUS_FIRE_ONE;
-        o.consecutive_shot_target = Some(ObjectId(99));
+        o.firing.consecutive_shots_at_target = GATTLING_CONTINUOUS_FIRE_ONE;
+        o.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_continuous_fire(tank, Some(ObjectId(99)), 0);
     {
         let o = logic.objects.get(&tank).unwrap();
-        assert_eq!(o.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
+        assert_eq!(o.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
         assert_eq!(
-            o.continuous_fire_coast_until_frame,
+            o.discharge.continuous_fire_coast_until_frame,
             100 + GATTLING_BASE_DELAY_FRAMES + GATTLING_COAST_FRAMES
         );
     }
@@ -709,17 +709,17 @@ fn continuous_fire_coast_deadline_uses_fired_shot_level() {
     // deadline keeps the FIRED (MEAN) delay.
     {
         let o = logic.objects.get_mut(&tank).unwrap();
-        o.consecutive_shots_at_target = 0;
-        o.consecutive_shot_target = Some(ObjectId(99));
+        o.firing.consecutive_shots_at_target = 0;
+        o.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_continuous_fire(tank, Some(ObjectId(99)), 0);
     {
         let o = logic.objects.get(&tank).unwrap();
-        assert_eq!(o.continuous_fire_level, GattlingFireLevel::Base.as_u8());
-        assert_eq!(o.consecutive_shots_at_target, 0);
-        assert_eq!(o.consecutive_shot_target.map_or(0, |id| id.0), 0);
+        assert_eq!(o.discharge.continuous_fire_level, GattlingFireLevel::Base.as_u8());
+        assert_eq!(o.firing.consecutive_shots_at_target, 0);
+        assert_eq!(o.firing.consecutive_shot_target.map_or(0, |id| id.0), 0);
         assert_eq!(
-            o.continuous_fire_coast_until_frame,
+            o.discharge.continuous_fire_coast_until_frame,
             100 + gattling_delay_frames_for_level(GattlingFireLevel::Mean) + GATTLING_COAST_FRAMES
         );
     }
@@ -734,15 +734,15 @@ fn continuous_fire_coast_deadline_uses_fired_shot_level() {
     logic.frame = 200;
     {
         let o = logic.objects.get_mut(&bld).unwrap();
-        o.consecutive_shots_at_target = 1; // → 2 > ONE(1)
-        o.consecutive_shot_target = Some(ObjectId(99));
+        o.firing.consecutive_shots_at_target = 1; // → 2 > ONE(1)
+        o.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_building_continuous_fire(bld, Some(ObjectId(99)), 0);
     {
         let o = logic.objects.get(&bld).unwrap();
-        assert_eq!(o.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
+        assert_eq!(o.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
         assert_eq!(
-            o.continuous_fire_coast_until_frame,
+            o.discharge.continuous_fire_coast_until_frame,
             200 + GATTLING_BUILDING_BASE_DELAY_FRAMES + GATTLING_BUILDING_COAST_FRAMES
         );
     }
@@ -760,15 +760,15 @@ fn continuous_fire_coast_deadline_uses_fired_shot_level() {
     logic.frame = 300;
     {
         let o = logic.objects.get_mut(&mini).unwrap();
-        o.consecutive_shots_at_target = 6;
-        o.consecutive_shot_target = Some(ObjectId(99));
+        o.firing.consecutive_shots_at_target = 6;
+        o.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_minigunner_continuous_fire(mini, Some(ObjectId(99)), 0);
     {
         let o = logic.objects.get(&mini).unwrap();
-        assert_eq!(o.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
+        assert_eq!(o.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
         assert_eq!(
-            o.continuous_fire_coast_until_frame,
+            o.discharge.continuous_fire_coast_until_frame,
             300 + MINIGUNNER_BASE_DELAY_FRAMES + MINIGUNNER_COAST_FRAMES
         );
     }

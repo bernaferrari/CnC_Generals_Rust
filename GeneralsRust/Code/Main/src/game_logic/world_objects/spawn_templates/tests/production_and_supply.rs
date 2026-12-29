@@ -626,7 +626,7 @@ End
         // The probe must turn through PI before its 200ms unpack begins.
         // Keep a bounded turn capability, rather than snapping its yaw.
         assert_eq!(
-            burton.cur_locomotor_name.as_deref(),
+            burton.locomotor.cur_locomotor_name.as_deref(),
             Some("ColonelBurtonGroundLocomotor")
         );
         assert!(burton.movement.max_speed > 0.0);
@@ -721,8 +721,8 @@ End
     );
     let fleeing = logic.host_object(burton_id).expect("flee order");
     assert_eq!(fleeing.ai_state(), AIState::Moving);
-    assert!(fleeing.requested_destination.is_some());
-    assert_eq!(fleeing.ignored_obstacle_id, Some(target_id));
+    assert!(fleeing.navigation.requested_destination.is_some());
+    assert_eq!(fleeing.blocking.ignored_obstacle_id, Some(target_id));
     for _ in 0..120 {
         let pos = logic
             .host_object(burton_id)

@@ -336,7 +336,7 @@ fn capture_building_button_uses_ready_and_in_use() {
             .iter()
             .find(|o| o.id == id)
             .unwrap()
-            .capture_power_ready,
+            .capture.capture_power_ready,
         "button must follow capture_power_ready"
     );
 

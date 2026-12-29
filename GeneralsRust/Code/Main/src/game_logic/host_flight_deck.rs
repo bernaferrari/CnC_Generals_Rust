@@ -962,8 +962,8 @@ impl GameLogic {
         let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else {
             return true;
         };
-        let mut movement_events = self.movement_events.writer(self.frame);
-        let attack_events = &mut self.attack_events;
+        let mut movement_events = self.feedback.movement_events.writer(self.frame);
+        let attack_events = &mut self.events.attack_events;
         match command {
             HostFlightDeckCommand::GuardPosition
             | HostFlightDeckCommand::AttackPosition
@@ -1025,8 +1025,8 @@ impl GameLogic {
         let Some(jet) = self.objects.get_mut(&jet_id) else {
             return;
         };
-        let mut movement_events = self.movement_events.writer(self.frame);
-        let attack_events = &mut self.attack_events;
+        let mut movement_events = self.feedback.movement_events.writer(self.frame);
+        let attack_events = &mut self.events.attack_events;
         match command {
             HostFlightDeckCommand::GuardPosition => {
                 jet.status.airborne_target = true;
@@ -1098,7 +1098,7 @@ impl GameLogic {
                 jet.status.airborne_target = false;
                 // Entering must pass the carrier. Do not keep the building
                 // the jet was attacking, and do not blank the ignore.
-                jet.ignored_obstacle_id = Some(carrier_id);
+                jet.blocking.ignored_obstacle_id = Some(carrier_id);
             }
             HostFlightDeckCommand::NoCommand => {}
         }

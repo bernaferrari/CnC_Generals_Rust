@@ -99,7 +99,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(id) {
                 o.set_physical_velocity(Vec3::ZERO);
             }
-            self.crews.spare(*id, now.wrapping_add(40));
+            self.field_operations.crews.spare(*id, now.wrapping_add(40));
             self.stroll(*id, walls.id, at + away * (16. + 14. * noise(id.0, 121)));
         }
     }
@@ -153,9 +153,9 @@ mod tests {
             let o = world.objects.get_mut(&id).unwrap();
             let binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("BasicHumanLocomotor").expect("a locomotor");
             crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(o, &binding);
-            (o.movement.max_speed, o.movement.acceleration, o.braking, o.movement.turn_rate) = (20., 80., 80., 8.);
-            o.loco_appearance = LocomotorAppearance::LegsTwo;
-            o.wander_width_factor = 0.;
+            (o.movement.max_speed, o.movement.acceleration, o.locomotor.braking, o.movement.turn_rate) = (20., 80., 80., 8.);
+            o.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+            o.locomotor.wander_width_factor = 0.;
             id
         }).collect();
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
@@ -174,7 +174,7 @@ mod tests {
         world.release_structure(house, walls, 60., false);
         world.release_collapsing_footprint(house);
         world.objects.remove(&house);
-        world.pathfinding_system.grid.observe_landscape(&world.landscape.ground);
+        world.pathfinding_system.grid.observe_landscape(&world.environment.landscape.ground);
         assert!(!world.pathfinding_system.grid.is_static_blocked(middle));
         for (id, at) in men.iter().zip(&start) {
             world.move_object_with_pathfinding_for_test(*id, at.with_x(420.), Some(AIState::Moving));

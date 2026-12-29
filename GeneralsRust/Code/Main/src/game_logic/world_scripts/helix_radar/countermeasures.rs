@@ -64,7 +64,7 @@ impl GameLogic {
             o.payload.countermeasure_flare_expires_frame = Some(expires);
             o.producer_id = Some(aircraft_id);
             o.health.maximum = FLARE_MAX_HEALTH;
-            Self::write_object_health_authority_aware(o, FLARE_MAX_HEALTH, &mut self.health_events);
+            Self::write_object_health_authority_aware(o, FLARE_MAX_HEALTH, &mut self.feedback.health_events);
             o.weapon = None;
             o.secondary_weapon = None;
         }
@@ -105,7 +105,7 @@ impl GameLogic {
             let behavior_update_active = self.objects.get(&id).is_some_and(|o| {
                 o.is_alive()
                     && generals_sim::combat::countermeasures::aircraft_has_countermeasures_upgrade(
-                        &o.applied_upgrades,
+                        &o.upgrades.applied_upgrades,
                     )
             });
             if behavior_update_active {

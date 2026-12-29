@@ -28,7 +28,7 @@ fn hero_spawn_waits_stealth_delay() {
         .expect("burton");
     {
         let b = game_logic.host_object(burton_id).expect("burton");
-        assert!(b.innate_stealth);
+        assert!(b.concealment.innate_stealth);
         assert!(
             !b.status.stealthed,
             "C++ ctor sets CAN_STEALTH only; STEALTHED waits StealthDelay"
@@ -167,8 +167,8 @@ fn supw_patriot_emp_dual_slot_and_disable() {
                     world.objects[&effect].native_lifecycle,
                 );
                 assert_eq!(
-                    receiving.objects[&effect].drawable_instance_scale.to_bits(),
-                    world.objects[&effect].drawable_instance_scale.to_bits(),
+                    receiving.objects[&effect].appearance.drawable_instance_scale.to_bits(),
+                    world.objects[&effect].appearance.drawable_instance_scale.to_bits(),
                 );
                 tick(receiving);
             }

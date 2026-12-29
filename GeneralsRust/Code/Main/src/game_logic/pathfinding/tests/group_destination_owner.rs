@@ -155,9 +155,9 @@ fn assert_member_heights(world: &mut GameLogic, id: ObjectId, raw: f32, deck: f3
             "actual owned layer {expected_layer}"
         );
         let grid = &world.pathfinding_system.grid;
-        assert_eq!(world.host_object(id).unwrap().pathfind_goal_layer, expected_layer);
+        assert_eq!(world.host_object(id).unwrap().navigation.pathfind_goal_layer, expected_layer);
         assert_eq!(
-            world.host_object(id).unwrap().pathfind_goal_cell,
+            world.host_object(id).unwrap().navigation.pathfind_goal_cell,
             {
                 let c = grid.world_to_grid(adjusted);
                 (c.x, c.y)
@@ -250,7 +250,7 @@ fn enhanced_group_slot_keeps_spacing_and_uses_its_own_slope_height() {
                 assert!((adjusted.y - 46.5).abs() < 1e-5, "{adjusted:?}");
                 let cell = world.pathfinding_system.grid.world_to_grid(slot);
                 assert_eq!(
-                    world.host_object(id).unwrap().pathfind_goal_cell,
+                    world.host_object(id).unwrap().navigation.pathfind_goal_cell,
                     (cell.x, cell.y)
                 );
             });

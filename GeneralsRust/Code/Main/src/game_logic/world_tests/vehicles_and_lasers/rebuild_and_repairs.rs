@@ -19,20 +19,20 @@ fn production_door_cycle_skips_waiting_to_close() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
         o.start_production_door_cycle(0);
-        assert_eq!(o.production_doors.phases[0], 1);
+        assert_eq!(o.production.production_doors.phases[0], 1);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_opening_model_bit()
         ));
         assert!(!o.tick_production_door(15));
-        assert_eq!(o.production_doors.phases[0], 2);
+        assert_eq!(o.production.production_doors.phases[0], 2);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_waiting_open_model_bit()
         ));
         // WAITING_OPEN → CLOSING (C++ never sets theWaitingToCloseFlags).
         assert!(!o.tick_production_door(45));
-        assert_eq!(o.production_doors.phases[0], 4);
+        assert_eq!(o.production.production_doors.phases[0], 4);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_closing_model_bit()
@@ -42,7 +42,7 @@ fn production_door_cycle_skips_waiting_to_close() {
             door_1_waiting_to_close_model_bit()
         ));
         assert!(o.tick_production_door(46));
-        assert_eq!(o.production_doors.phases[0], 0);
+        assert_eq!(o.production.production_doors.phases[0], 0);
     }
 }
 
@@ -91,7 +91,7 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.idle_since_frame = 1;
+        o.orders.idle_since_frame = 1;
     }
 
     logic.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
@@ -131,7 +131,7 @@ fn dozer_bored_auto_repair_assigns_damaged_structure() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.idle_since_frame = 1;
+        o.orders.idle_since_frame = 1;
     }
     // Before bored time: no assign.
     logic.frame = 50;
@@ -216,7 +216,7 @@ fn dozer_repair_sole_benefactor_rejects_second_dozer() {
     };
     assert!(ok2b);
     assert_eq!(
-        logic.host_object(sid).unwrap().sole_healing_benefactor,
+        logic.host_object(sid).unwrap().healing.sole_healing_benefactor,
         Some(d2)
     );
 }

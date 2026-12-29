@@ -282,7 +282,7 @@ impl GameLogic {
             if let Some(unit) = self.host_object_mut(id)
                 && unit.has_ai_update_interface()
             {
-                unit.ai_attitude = attitude;
+                unit.orders.ai_attitude = attitude;
             }
         }
         Ok(())
@@ -298,7 +298,7 @@ impl GameLogic {
             && let Some(unit) = self.host_object_mut(id)
             && unit.has_ai_update_interface()
         {
-            unit.ai_attitude = script_attitude(mood)?;
+            unit.orders.ai_attitude = script_attitude(mood)?;
         }
         Ok(())
     }

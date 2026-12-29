@@ -250,7 +250,7 @@ fn path_through_units_does_not_enable_tunneling_through_walls() {
     use generals_sim::pathfinding::PathfindCellType;
     use generals_main::game_logic::pathfinding::GridPos;
     let (mut world, large, small) = make_world();
-    world.host_object_mut(small).unwrap().can_path_through_units = true;
+    world.host_object_mut(small).unwrap().collision.can_path_through_units = true;
     let ground = PathfindingGround::Flat(0.0);
     let mut finder = PathfindingSystem::new(400.0, 400.0);
     for pos in [
@@ -289,7 +289,7 @@ fn tiny_collision_world() -> (GameLogic, ObjectId, ObjectId) {
     world
         .host_object_mut(yielding)
         .unwrap()
-        .is_blocked_and_stuck = true;
+        .blocking.is_blocked_and_stuck = true;
     (world, mover, yielding)
 }
 
@@ -301,22 +301,22 @@ fn collision_retry_sets_unit_flag_even_when_no_route_exists() {
     world
         .host_object_mut(yielding)
         .unwrap()
-        .is_blocked_and_stuck = true;
+        .blocking.is_blocked_and_stuck = true;
     peer.host_object_mut(peer_yielding)
         .unwrap()
-        .is_blocked_and_stuck = true;
+        .blocking.is_blocked_and_stuck = true;
     let actor = world.host_object_mut(mover).unwrap();
-    actor.allow_collide_force = false;
+    actor.collision.allow_collide_force = false;
     actor.movement.path = PathRoute::from_coords(vec![Vec3::new(-100.0, 0.0, 0.0), Vec3::new(100.0, 0.0, 0.0)]);
     actor.movement_yield.request_other_move_away = Some(yielding);
     world.try_physics_collide(mover, yielding, 1.0).unwrap();
     let actor = world.host_object(yielding).unwrap();
     assert!(
-        actor.can_path_through_units,
+        actor.collision.can_path_through_units,
         "the retry flag persists even if no route is found"
     );
     assert!(
-        !actor.is_blocked_and_stuck,
+        !actor.blocking.is_blocked_and_stuck,
         "the C++ setter clears stuck state"
     );
     assert!(
@@ -325,11 +325,11 @@ fn collision_retry_sets_unit_flag_even_when_no_route_exists() {
     );
     let peer_unit = peer.host_object(peer_yielding).unwrap();
     assert!(
-        !peer_unit.can_path_through_units,
+        !peer_unit.collision.can_path_through_units,
         "the peer's unit did not receive the retry"
     );
     assert!(
-        peer_unit.is_blocked_and_stuck,
+        peer_unit.blocking.is_blocked_and_stuck,
         "the peer's stuck state is independent"
     );
 }
@@ -617,7 +617,7 @@ fn even_footprint_rejects_allied_goals_and_uncrushable_enemy_occupants() {
 fn move_away_destination_accepts_the_movers_ignored_obstacle() {
     use generals_main::game_logic::pathfinding::GridPos;
     let (mut world, large, small) = make_world();
-    world.host_object_mut(large).unwrap().ignored_obstacle_id = Some(small);
+    world.host_object_mut(large).unwrap().blocking.ignored_obstacle_id = Some(small);
     let ground = PathfindingGround::Flat(0.0);
     let mut finder = PathfindingSystem::new(400.0, 400.0);
     finder.grid.set_cell_obstacle_owned(
@@ -681,7 +681,7 @@ fn collision_moves_away_from_a_single_node_path() {
     let (mut world, mover, yielding) = tiny_collision_world();
     let (peer, _, peer_yielding) = tiny_collision_world();
     let actor = world.host_object_mut(mover).unwrap();
-    actor.allow_collide_force = false;
+    actor.collision.allow_collide_force = false;
     actor.movement.path = PathRoute::from_coords(vec![Vec3::ZERO]);
     actor.movement_yield.request_other_move_away = Some(yielding);
     world.try_physics_collide(mover, yielding, 1.0).unwrap();
@@ -695,6 +695,6 @@ fn collision_moves_away_from_a_single_node_path() {
         !peer
             .host_object(peer_yielding)
             .unwrap()
-            .can_path_through_units
+            .collision.can_path_through_units
     );
 }

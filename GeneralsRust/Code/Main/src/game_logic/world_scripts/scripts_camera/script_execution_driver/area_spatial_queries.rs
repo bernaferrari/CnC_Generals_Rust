@@ -279,7 +279,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(player_id) = self.script_player_id(player, current_player) else {
             return ScriptOwnerQuery::Missing;
         };
-        ScriptOwnerQuery::Present(object.player_who_entered == Some(player_id))
+        ScriptOwnerQuery::Present(object.passengers.player_who_entered == Some(player_id))
     }
 
     pub(super) fn drive_sighting_observer(
@@ -305,7 +305,7 @@ impl HostScriptExecutionDriver<'_> {
         };
         let observer = ScriptSightingObserver {
             position: looker.get_position(),
-            vision_range: looker.vision_range,
+            vision_range: looker.vision.vision_range,
             off_map: looker.status.off_map,
         };
         // CPP filters candidate life, not the looking object's life.
@@ -407,10 +407,10 @@ impl HostScriptExecutionDriver<'_> {
             let position = object.get_position();
             if !object.is_kind_of(KindOf::TechBuilding)
                 || object.owner_player_id == Some(player.id)
-                || position.x < self.world.world_min.x
-                || position.x > self.world.world_max.x
-                || position.z < self.world.world_min.z
-                || position.z > self.world.world_max.z
+                || position.x < self.world.bounds.world_min.x
+                || position.x > self.world.bounds.world_max.x
+                || position.z < self.world.bounds.world_min.z
+                || position.z > self.world.bounds.world_max.z
             {
                 return false;
             }

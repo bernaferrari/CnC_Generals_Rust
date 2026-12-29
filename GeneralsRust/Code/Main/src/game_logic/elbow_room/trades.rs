@@ -45,7 +45,7 @@ impl Berth {
                 return Participation::KeepPost;
             }
             AIState::Moving
-                if o.requested_destination
+                if o.navigation.requested_destination
                     .is_some_and(|to| to.xz().distance(self.at) < 2.) =>
             {
                 false
@@ -69,7 +69,7 @@ impl Berth {
             return Participation::KeepPost;
         }
         let slow = o.physical_velocity().xz().length() < 0.35 * o.effective_max_speed();
-        self.slow = if !parked && slow && !o.waiting_for_path {
+        self.slow = if !parked && slow && !o.navigation.waiting_for_path {
             (self.slow + 1).min(40)
         } else {
             0
@@ -210,16 +210,16 @@ fn plan_exchanges(world: &GameLogic, members: &mut [Member]) -> Vec<usize> {
 
 impl GameLogic {
     pub(in crate::game_logic) fn trade_places(&mut self) {
-        if self.fieldcraft.room.berths.is_empty() {
+        if self.field_operations.fieldcraft.room.berths.is_empty() {
             return;
         }
-        let mut berths = std::mem::take(&mut self.fieldcraft.room.berths);
+        let mut berths = std::mem::take(&mut self.field_operations.fieldcraft.room.berths);
         let mut members = Vec::new();
         berths.retain(|&id, berth| {
             let Some(o) = self.objects.get(&id) else {
                 return false;
             };
-            match berth.participation(o, &self.fieldcraft.room) {
+            match berth.participation(o, &self.field_operations.fieldcraft.room) {
                 Participation::Release => false,
                 Participation::KeepPost => true,
                 Participation::CanTrade(member) => {
@@ -246,11 +246,11 @@ impl GameLogic {
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
-                self.fieldcraft.room.stalls.remove(&id);
-                self.fieldcraft.room.errands.remove(&id);
+                self.field_operations.fieldcraft.room.stalls.remove(&id);
+                self.field_operations.fieldcraft.room.errands.remove(&id);
             }
         }
-        self.fieldcraft.room.berths = berths;
+        self.field_operations.fieldcraft.room.berths = berths;
     }
 }
 

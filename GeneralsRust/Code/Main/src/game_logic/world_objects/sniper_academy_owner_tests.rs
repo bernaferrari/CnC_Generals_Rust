@@ -69,7 +69,7 @@ fn all_three_kill_pilot_vehicle_branches_update_actual_neutral_only() {
         let (peer, peer_ids) = world(700);
         assert_eq!([victim, source], peer_ids);
         let object = owner.host_object_mut(victim).unwrap();
-        object.is_combat_cycle_transport = rider;
+        object.passengers.is_combat_cycle_transport = rider;
         object.status.moving = moving;
         snipe(&mut owner, victim, source);
         assert_eq!(count(&owner, 0), 1, "rider={rider} moving={moving}");

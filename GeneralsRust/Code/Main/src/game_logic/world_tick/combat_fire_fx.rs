@@ -45,23 +45,23 @@ impl GameLogic {
         particle_owner: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess,
     ) {
         let frame = self.frame;
-        let receiving_active = self.receiving_module_content.is_some();
+        let receiving_active = self.object_content.receiving_module_content.is_some();
         let has_bone_poses = particle_owner.has_bone_pose_capability();
         let has_client_view = particle_owner.has_client_view();
         let can_cache_bones = !has_client_view && receiving_active;
         let local_player_hint = particle_owner
             .receiving_local_player_id()
             .or_else(|| self.local_player_id());
-        let mut bone_systems = std::mem::take(&mut self.particle_bone_owners_scratch);
+        let mut bone_systems = std::mem::take(&mut self.frame_scratch.particle_bone_owners_scratch);
         self.combat_particles
             .fill_active_bone_systems_by_owner(&mut bone_systems);
-        if !can_cache_bones && !self.particle_bone_sync_cache.is_empty() {
-            self.particle_bone_sync_cache.clear();
+        if !can_cache_bones && !self.frame_scratch.particle_bone_sync_cache.is_empty() {
+            self.frame_scratch.particle_bone_sync_cache.clear();
         }
         let fx_local_player = self.local_player_id();
         let shroud_owner = self.world_services.shroud();
         let mut shroud_guard = None;
-        let definitions = self.receiving_object_definitions.as_ref();
+        let definitions = self.object_content.receiving_object_definitions.as_ref();
         let mut selections = crate::assets::ParticleSelections::default();
         // Existing emitters must receive their final stop even after losing
         // the last eligible state. Unknown or freshly changed rows always run.
@@ -148,7 +148,7 @@ impl GameLogic {
                 owned_count,
             );
             if can_cache_bones
-                && self.particle_bone_sync_cache.get(&id) == Some(&sync_key)
+                && self.frame_scratch.particle_bone_sync_cache.get(&id) == Some(&sync_key)
             {
                 continue;
             }
@@ -164,7 +164,7 @@ impl GameLogic {
             };
             if bones.is_empty() && owned.is_empty() {
                 if can_cache_bones {
-                    self.particle_bone_sync_cache.insert(id, sync_key);
+                    self.frame_scratch.particle_bone_sync_cache.insert(id, sync_key);
                 }
                 // Nothing authored and nothing live to retire.
                 continue;
@@ -212,10 +212,10 @@ impl GameLogic {
                     .saturating_sub(before_sync);
                 let mut stored_key = sync_key;
                 stored_key.6 = post_count;
-                self.particle_bone_sync_cache.insert(id, stored_key);
+                self.frame_scratch.particle_bone_sync_cache.insert(id, stored_key);
             }
         }
-        self.particle_bone_owners_scratch = bone_systems;
+        self.frame_scratch.particle_bone_owners_scratch = bone_systems;
         // ActiveBody replaces its auto particles at its own visual and
         // AFLAME callbacks, not by reconciling Body state each frame.
         self.combat_particles
@@ -238,8 +238,8 @@ mod particle_sys_bone_owner_tests {
         .unwrap();
         let (modules, definitions) = content.into_parts();
         let mut world = GameLogic::new();
-        world.receiving_module_content = Some(modules);
-        world.receiving_object_definitions = Some(definitions);
+        world.object_content.receiving_module_content = Some(modules);
+        world.object_content.receiving_object_definitions = Some(definitions);
         world
     }
 
@@ -251,8 +251,8 @@ mod particle_sys_bone_owner_tests {
         .unwrap();
         let (modules, definitions) = content.into_parts();
         let mut world = GameLogic::new();
-        world.receiving_module_content = Some(modules);
-        world.receiving_object_definitions = Some(definitions);
+        world.object_content.receiving_module_content = Some(modules);
+        world.object_content.receiving_object_definitions = Some(definitions);
         world
     }
 
@@ -262,22 +262,22 @@ mod particle_sys_bone_owner_tests {
         let a = world_with_receiving_template("WorldAFire");
         let b = world_with_receiving_template("WorldBFire");
         assert!(matches!(
-            GameLogic::receiving_particle_sys_bones(a.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
+            GameLogic::receiving_particle_sys_bones(a.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
             std::borrow::Cow::Borrowed(_)
         ));
         assert_eq!(
-            GameLogic::receiving_particle_sys_bones(a.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
+            GameLogic::receiving_particle_sys_bones(a.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
             vec![("fire".to_owned(), "WorldAFire".to_owned())]
         );
         assert_eq!(
-            GameLogic::receiving_particle_sys_bones(b.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
+            GameLogic::receiving_particle_sys_bones(b.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
             vec![("fire".to_owned(), "WorldBFire".to_owned())]
         );
-        assert!(GameLogic::receiving_particle_sys_bones(a.receiving_object_definitions.as_ref(), &mut selections, "MissingInReceivingCatalog", 0, |_, _| false)
+        assert!(GameLogic::receiving_particle_sys_bones(a.object_content.receiving_object_definitions.as_ref(), &mut selections, "MissingInReceivingCatalog", 0, |_, _| false)
             .is_empty());
         let empty = world_with_empty_receiving_template("RepairVehiclesInAreaMarker");
         assert!(
-            GameLogic::receiving_particle_sys_bones(empty.receiving_object_definitions.as_ref(), &mut selections, "RepairVehiclesInAreaMarker", 0, |_, _| false)
+            GameLogic::receiving_particle_sys_bones(empty.object_content.receiving_object_definitions.as_ref(), &mut selections, "RepairVehiclesInAreaMarker", 0, |_, _| false)
                 .is_empty(),
             "admitted empty definitions do not select legacy global or name fallback"
         );

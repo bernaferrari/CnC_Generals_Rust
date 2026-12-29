@@ -339,7 +339,7 @@ impl GameLogic {
             return false;
         }
         if let Some(actions) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
         {
@@ -369,7 +369,7 @@ impl GameLogic {
         ability: &str,
     ) -> SpecialPowerCommandOption {
         if let Some(actions) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
         {
@@ -712,7 +712,7 @@ impl GameLogic {
             }
         }
         if let Some(unit_name) = name {
-            if old_named_object.is_some() || self.named_script_cache.did_exist(unit_name) {
+            if old_named_object.is_some() || self.scripting.named_script_cache.did_exist(unit_name) {
                 self.transfer_receiving_script_name(unit_name, id);
             } else {
                 self.add_receiving_named_script_object(id);
@@ -774,7 +774,7 @@ impl GameLogic {
                 // evacuation callbacks.
                 let Some((position, ground_height)) = self
                     .host_object(id)
-                    .map(|object| (object.get_position(), object.ground_height))
+                    .map(|object| (object.get_position(), object.surface.ground_height))
                 else {
                     continue;
                 };
@@ -902,7 +902,7 @@ impl GameLogic {
         if let Some(bd) = obj.building_data.as_ref() {
             return bd.max_garrison as i32 - bd.garrisoned_units.len() as i32;
         }
-        let max = obj.max_transport as i32;
+        let max = obj.passengers.max_transport as i32;
         if max > 0 {
             return max - obj.occupants.len() as i32;
         }
@@ -927,8 +927,8 @@ impl GameLogic {
         if Self::host_script_contain_slots_available(building) <= 0 {
             return false;
         }
-        building.player_who_entered.is_none()
-            || (player_id.is_some() && building.player_who_entered == player_id)
+        building.passengers.player_who_entered.is_none()
+            || (player_id.is_some() && building.passengers.player_who_entered == player_id)
     }
 
     pub(super) fn host_script_ai_enter(
@@ -952,7 +952,7 @@ impl GameLogic {
         if !self.unit_command_path_with_state_ignoring(unit, pos, AIState::Entering, Some(dest))? {
             let frame = self.frame;
             if let Some((obj, audio_events)) = self.host_object_and_audio_events_mut(unit) {
-                obj.ignored_obstacle_id = Some(dest);
+                obj.blocking.ignored_obstacle_id = Some(dest);
                 obj.set_ai_state(
                     AIState::Entering,
                     frame,
@@ -1156,8 +1156,8 @@ impl GameLogic {
             {
                 continue;
             }
-            if obj.player_who_entered.is_some()
-                && (player_id.is_none() || obj.player_who_entered != player_id)
+            if obj.passengers.player_who_entered.is_some()
+                && (player_id.is_none() || obj.passengers.player_who_entered != player_id)
             {
                 continue;
             }
@@ -1259,7 +1259,7 @@ impl GameLogic {
             return false;
         }
         if let Some(actions) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
         {
@@ -1461,7 +1461,7 @@ impl GameLogic {
             }
             if let Some(unit) = self.host_object_mut(unit_id) {
                 unit.clear_pending_waypoint_labels();
-                unit.last_command_source =
+                unit.orders.last_command_source =
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
             }
             let _ = self.unit_command_waypoint_path_prep(unit_id, as_team);
@@ -1494,7 +1494,7 @@ impl GameLogic {
     ) {
         let form_off = self
             .host_object(unit)
-            .map(|o| o.formation_offset)
+            .map(|o| o.navigation.formation_offset)
             .unwrap_or(glam::Vec2::ZERO);
         let shifted: Vec<glam::Vec3> = if form_off == glam::Vec2::ZERO {
             path.to_vec()
@@ -1593,8 +1593,8 @@ impl GameLogic {
         if let Some(object) = self.host_object_mut(id) {
             object.set_max_shots_to_fire(-1);
             object.set_auto_acquire_when_idle(true);
-            object.attack_priority_set = Some(format!("AIGroup.AttackTeam.{identity}"));
-            object.last_command_source =
+            object.orders.attack_priority_set = Some(format!("AIGroup.AttackTeam.{identity}"));
+            object.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
         }
         Ok(())
@@ -1672,7 +1672,7 @@ impl GameLogic {
         };
         if let Some(unit) = self.objects.get_mut(&unit_id) {
             unit.set_auto_acquire_when_idle(true);
-            unit.attack_priority_set = Some(tag.clone());
+            unit.orders.attack_priority_set = Some(tag.clone());
         }
         let victim = self.find_attack_area_victim(
             unit_id,
@@ -1686,12 +1686,12 @@ impl GameLogic {
             self.unit_command_script_attack_with_effects(unit_id, vid, effects)?;
             if let Some(unit) = self.objects.get_mut(&unit_id) {
                 unit.set_auto_acquire_when_idle(true);
-                unit.attack_priority_set = Some(tag);
+                unit.orders.attack_priority_set = Some(tag);
             }
         } else {
             let _ = self.unit_command_script_attack_move_to_with_effects(unit_id, center, effects);
             if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.attack_priority_set = Some(tag);
+                unit.orders.attack_priority_set = Some(tag);
             }
         }
         Ok(())
@@ -1794,11 +1794,11 @@ End
             assert!(logic.apply_unit_locomotor_set(foot, "normal"));
             assert!(logic.unit_can_move(air));
             assert!(logic.unit_can_move(foot));
-            assert!(logic.host_object(air).unwrap().cur_locomotor_name.is_some());
+            assert!(logic.host_object(air).unwrap().locomotor.cur_locomotor_name.is_some());
             assert!(logic
                 .host_object(foot)
                 .unwrap()
-                .cur_locomotor_name
+                .locomotor.cur_locomotor_name
                 .is_some());
             assert!(
                 !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(
@@ -1824,7 +1824,7 @@ End
                 "infantry on the ground keeps the move-request flag"
             );
             assert_eq!(
-                logic.host_object(foot).unwrap().path_goal_position,
+                logic.host_object(foot).unwrap().navigation.path_goal_position,
                 Some(wps[0]),
                 "actual waypoint command admitted"
             );

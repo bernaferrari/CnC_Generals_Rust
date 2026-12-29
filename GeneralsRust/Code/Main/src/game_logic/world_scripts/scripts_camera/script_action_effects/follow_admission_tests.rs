@@ -15,7 +15,7 @@ fn public_follow_requests_latch_snap_until_exact_receiving_view_admission() {
             .unwrap_or(0.),
         1.2,
     );
-    let handler = MissionScriptActionHandler::new(a.mission_scripts.clone());
+    let handler = MissionScriptActionHandler::new(a.scripting.mission_scripts.clone());
     handler.camera_follow_object(42, true).unwrap();
     a.apply_script_action_requests();
     assert_eq!(a.camera_follow_object_id(), Some(ObjectId(42)));

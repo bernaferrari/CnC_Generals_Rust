@@ -9,7 +9,7 @@ use generals_sim::time::{LOGIC_FRAMES_PER_SECOND, LOGIC_FRAME_TIMESTEP};
 /// world units per second and must include the wreck's actual loaded mass.
 fn assert_vertical_launch(wreck: &crate::game_logic::Object, magnitude: f32) {
     let expected = magnitude / wreck.physics_get_mass();
-    let actual = wreck.pending_velocity_change.y / LOGIC_FRAMES_PER_SECOND;
+    let actual = wreck.physics.pending_velocity_change.y / LOGIC_FRAMES_PER_SECOND;
     assert!((actual - expected).abs() < 1e-5, "expected {expected}, got {actual}");
 }
 
@@ -114,14 +114,14 @@ fn authored_object_death_consumes_force_draws_on_the_receiving_world() {
     assert!((object.shock.pitch_rate - rates[2]).abs() < 1e-7);
     assert_eq!(first.logic_random.seed_words(), expected.seed_words());
     assert_eq!(peer.logic_random.seed_words(), original_peer_seed);
-    assert_eq!(peer.objects[&id].pending_velocity_change, Vec3::ZERO);
+    assert_eq!(peer.objects[&id].physics.pending_velocity_change, Vec3::ZERO);
 
     kill(&mut peer, id);
     let peer_object = &peer.objects[&id];
     assert_vertical_launch(peer_object, 100.0);
     let seed = no_physics.logic_random.seed_words();
     kill(&mut no_physics, id);
-    assert_eq!(no_physics.objects[&id].pending_velocity_change, Vec3::ZERO);
+    assert_eq!(no_physics.objects[&id].physics.pending_velocity_change, Vec3::ZERO);
     assert_eq!(no_physics.logic_random.seed_words(), seed);
 }
 
@@ -154,11 +154,11 @@ fn ordinary_slow_death_runs_initial_force_once_at_admission() {
             .as_ref()
             .is_some_and(|death| death.is_active())
     );
-    let accel = wreck.pending_velocity_change;
+    let accel = wreck.physics.pending_velocity_change;
     assert_vertical_launch(wreck, 75.0);
     assert_eq!(world.logic_random.seed_words(), expected.seed_words());
     kill(&mut world, id);
-    assert_eq!(world.objects[&id].pending_velocity_change, accel);
+    assert_eq!(world.objects[&id].physics.pending_velocity_change, accel);
     assert_eq!(world.logic_random.seed_words(), expected.seed_words());
 }
 
@@ -241,7 +241,7 @@ End";
     let ordinary_id = spawn(&mut ordinary);
     assert_eq!(scripted_id, ordinary_id);
     assert!(scripted.objects[&scripted_id].is_kind_of(KindOf::Hulk));
-    scripted.native_hulk_max_lifetime_override = 9;
+    scripted.draw_effects.native_hulk_max_lifetime_override = 9;
     let seed = [100, 0, 0, 0, 0, 0];
     scripted.logic_random.set_seed_words(seed);
     ordinary.logic_random.set_seed_words(seed);
@@ -308,7 +308,7 @@ End";
     peer.with_own_services(|| kill(&mut owner, id));
     let wreck = &owner.objects[&id];
     assert!(
-        (wreck.pending_velocity_change / LOGIC_FRAMES_PER_SECOND)
+        (wreck.physics.pending_velocity_change / LOGIC_FRAMES_PER_SECOND)
             .abs_diff_eq(force / wreck.physics_get_mass(), 1e-5)
     );
     assert_eq!(wreck.movement.velocity, initial_velocity);
@@ -330,7 +330,7 @@ End";
     kill(&mut peer, id);
     let wreck = &peer.objects[&id];
     assert_eq!(wreck.get_position(), Vec3::ZERO);
-    assert_eq!(wreck.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(wreck.physics.pending_velocity_change, Vec3::ZERO);
     assert_eq!(wreck.movement.velocity, initial_velocity);
     assert_eq!(peer.logic_random.seed_words(), no_physics_seed);
 }
@@ -519,7 +519,7 @@ fn sinking_decal_world(kinds: &str, definition: &str) -> (GameLogic, ObjectId) {
     for _ in 0..4 {
         world.update();
     }
-    assert_eq!(world.objects[&id].terrain_decal.opacity, 1.0);
+    assert_eq!(world.objects[&id].appearance.terrain_decal.opacity, 1.0);
     (world, id)
 }
 
@@ -532,14 +532,14 @@ fn observe_sinking_visuals(world: &mut GameLogic, id: ObjectId) -> String {
         .into_iter()
         .find(|item| item.object_id == id)
         .map_or(0.0, |item| item.opacity);
-    assert_eq!(object.terrain_decal_opacity, rendered);
+    assert_eq!(object.decal.opacity, rendered);
     let state = &world.objects[&id];
     format!(
         "{} {:.3} {:.3} {:.3}",
-        u8::from(object.shadows_enabled),
+        u8::from(object.shadow.enabled),
         rendered,
-        state.terrain_decal.opacity,
-        state.terrain_decal.fade_rate,
+        state.appearance.terrain_decal.opacity,
+        state.appearance.terrain_decal.fade_rate,
     )
 }
 
@@ -560,7 +560,7 @@ fn a_dead_mans_ground_decal_fades_the_same_after_loading() {
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    let mut last = owner.objects[&id].terrain_decal.opacity;
+    let mut last = owner.objects[&id].appearance.terrain_decal.opacity;
     for _ in 0..6 {
         owner.update();
         restored.update();
@@ -568,7 +568,7 @@ fn a_dead_mans_ground_decal_fades_the_same_after_loading() {
             observe_sinking_visuals(&mut owner, id),
             observe_sinking_visuals(&mut restored, id)
         );
-        let opacity = owner.objects[&id].terrain_decal.opacity;
+        let opacity = owner.objects[&id].appearance.terrain_decal.opacity;
         assert!(opacity < last || opacity == 0.0, "{opacity} after {last}");
         last = opacity;
     }
@@ -669,8 +669,8 @@ End";
         .unwrap();
     assert_eq!(read(&source), read(&restored));
     assert_eq!(
-        source.objects[&id].pending_velocity_change,
-        restored.objects[&id].pending_velocity_change
+        source.objects[&id].physics.pending_velocity_change,
+        restored.objects[&id].physics.pending_velocity_change
     );
     assert_eq!(
         source.objects[&id].get_transform_matrix(),
@@ -752,7 +752,7 @@ End";
         world.frame,
         &mut Default::default(),
     ));
-    world.objects.get_mut(&id).unwrap().collision_interaction.last_collidee = Some(tree);
+    world.objects.get_mut(&id).unwrap().collision.collision_interaction.last_collidee = Some(tree);
     assert!(
         world
             .tick_authored_slow_death_base(id, &mut Default::default())
@@ -805,7 +805,7 @@ fn location_ocl_with_owner_id_never_draws_object_force() {
             Vec3::X,
         )
         .unwrap();
-    assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
+    assert_eq!(world.objects[&id].physics.pending_velocity_change, Vec3::ZERO);
     assert_eq!(world.logic_random.seed_words(), seed);
 }
 
@@ -871,7 +871,7 @@ End";
         .unwrap();
     // A cached support plane at the plane's altitude must not look like
     // ground contact to a jet whose deck offset is clear.
-    world.objects.get_mut(&id).unwrap().ground_height = 25.0;
+    world.objects.get_mut(&id).unwrap().surface.ground_height = 25.0;
     let seed = world.logic_random.seed_words();
     let mut expected = game_engine::common::random_value::RandomState::default();
     expected.set_seed_words(seed);
@@ -890,7 +890,7 @@ End";
     kill(&mut world, id);
     let wreck = &world.objects[&id];
     assert_vertical_launch(wreck, 100.0);
-    let jet = wreck.jet_slow_death.as_ref().unwrap();
+    let jet = wreck.demise.jet_slow_death.as_ref().unwrap();
     assert_eq!(jet.death_frame, 41);
     assert_eq!(jet.roll_rate, 0.125);
     assert_eq!(jet.roll_rate_delta, 0.5);
@@ -979,14 +979,14 @@ End";
     );
     tick(&mut source, 42);
     let builder = crate::save_load::SnapshotBuilder::new();
-    let state = source.objects.get_mut(&id).unwrap().jet_slow_death.take();
+    let state = source.objects.get_mut(&id).unwrap().demise.jet_slow_death.take();
     let error = builder.create_world_snapshot(&source).unwrap_err();
     assert!(
         error
             .to_string()
             .contains("selected slot and Jet continuation disagree")
     );
-    source.objects.get_mut(&id).unwrap().jet_slow_death = state;
+    source.objects.get_mut(&id).unwrap().demise.jet_slow_death = state;
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
@@ -1008,7 +1008,7 @@ End";
         ));
         tick(world, 44);
         let object = &world.objects[&id];
-        let jet = object.jet_slow_death.as_ref().unwrap();
+        let jet = object.demise.jet_slow_death.as_ref().unwrap();
         assert_eq!(jet.hit_ground_frame, 44);
         assert_eq!(jet.death_frame, 0);
         assert_eq!(object.shock.pitch_rate, 0.375);
@@ -1060,7 +1060,7 @@ fn legacy_air_death_name_does_not_supply_an_unauthored_force() {
     let velocity = world.objects[&id].movement.velocity;
     kill(&mut world, id);
     assert_eq!(world.objects[&id].movement.velocity, velocity);
-    assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
+    assert_eq!(world.objects[&id].physics.pending_velocity_change, Vec3::ZERO);
 }
 
 #[test]
@@ -1075,7 +1075,7 @@ fn same_frame_slow_death_runs_midpoint_then_final_before_retirement() {
         .create_object("AuthoredWreck", Team::GLA, Vec3::ZERO)
         .unwrap();
     kill(&mut world, id);
-    assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
+    assert_eq!(world.objects[&id].physics.pending_velocity_change, Vec3::ZERO);
     let mut expected = game_engine::common::random_value::RandomState::default();
     expected.set_seed_words(world.logic_random.seed_words());
     let mut expected_force = 0.0;
@@ -1150,10 +1150,10 @@ fn saved_slow_death_resumes_selected_clock_without_replaying_midpoint() {
         Some(receipt)
     );
     let post_midpoint = restored.logic_random.seed_words();
-    let saved_accel = restored.objects[&id].pending_velocity_change;
+    let saved_accel = restored.objects[&id].physics.pending_velocity_change;
     restored.update_ai(&[id], LOGIC_FRAME_TIMESTEP).unwrap();
     assert_eq!(restored.logic_random.seed_words(), post_midpoint);
-    assert_eq!(restored.objects[&id].pending_velocity_change, saved_accel);
+    assert_eq!(restored.objects[&id].physics.pending_velocity_change, saved_accel);
     for world in [&mut restored, &mut source] {
         world.frame = final_frame;
         world.update_ai(&[id], LOGIC_FRAME_TIMESTEP).unwrap();
@@ -1267,7 +1267,7 @@ End";
         let terrain = owner.read().unwrap();
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            world.map_loaded,
+            world.map_load.map_loaded,
             world.terrain.as_ref(),
             &world.pathfinding_system.grid,
         );
@@ -1352,7 +1352,7 @@ End";
         let x = blade_position.next().unwrap();
         let z = blade_position.next().unwrap();
         let y = blade_position.next().unwrap();
-        assert_ne!(blade.pending_velocity_change, Vec3::ZERO);
+        assert_ne!(blade.physics.pending_velocity_change, Vec3::ZERO);
         assert_eq!(blade.get_orientation(), 0.0);
         assert!((blade.get_position() - Vec3::new(x, y, z)).length() < 0.001);
         check_heading(world, 1.0);
@@ -1427,7 +1427,7 @@ fn enhanced_slow_death_leaves_a_body_that_never_sinks_or_fades() {
         assert_eq!(body.sinking_body_opacity(world.frame), 1.0);
     }
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(frame.objects.iter().find(|o| o.id == id).unwrap().shadows_enabled);
+    assert!(frame.objects.iter().find(|o| o.id == id).unwrap().shadow.enabled);
     while world.frame <= end + 1 {
         world.update();
     }
@@ -1454,7 +1454,7 @@ fn neutron_flash_retires_only_fatal_core_infantry_visuals() {
             let body = &world.objects[&id];
             assert!(!body.is_alive());
             let flash = rules.enhanced() && id == core;
-            assert_eq!(body.drawable_hidden, flash);
+            assert_eq!(body.appearance.drawable_hidden, flash);
             assert_eq!(body.retired_blast_shell(), flash);
             if rules.enhanced() && id == outer {
                 assert!(body.movement.velocity.x > 0. && body.movement.velocity.y > 0.);
@@ -1528,7 +1528,7 @@ fn neutron_surface_receives_one_map_space_impact_even_on_empty_ground() {
     for tick in 1..=110 {
         world.frame += 1;
         world.update_neutron_slow_death_fields_with_effects(&mut effects).unwrap();
-        let impacts = std::mem::take(&mut world.surface_impacts);
+        let impacts = std::mem::take(&mut world.frame_scratch.surface_impacts);
         if tick == 28 {
             assert_eq!(impacts.len(), 1);
             assert_eq!(impacts[0].position.x, 405.);
@@ -1609,8 +1609,8 @@ fn a_later_flash_consumes_a_parked_wreck_without_restarting_its_timer() {
     let [wreck, light, heavy] = [0., 1., 2.].map(|z| {
         world.create_object("AuthoredWreck", Team::GLA, Vec3::new(138., 0., z)).unwrap()
     });
-    for id in [wreck, light] { world.objects.get_mut(&id).unwrap().crushable_level = 1; }
-    world.objects.get_mut(&heavy).unwrap().crushable_level = 2;
+    for id in [wreck, light] { world.objects.get_mut(&id).unwrap().collision.crushable_level = 1; }
+    world.objects.get_mut(&heavy).unwrap().collision.crushable_level = 2;
     kill(&mut world, wreck);
     let deadline = world.objects[&wreck].slow_death.as_ref().unwrap().destroy_at_frame;
     world.special_power_strikes.spawn_neutron_slow_death_field(

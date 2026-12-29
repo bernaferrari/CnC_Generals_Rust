@@ -42,19 +42,19 @@ fn supplied_script_object_effects_are_synchronous_and_same_id_isolated() {
         !owner
             .host_object(id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
     assert!(
         peer.host_object(id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
     execute(&mut owner, ScriptActionType::EnableObjectSound, &name, None);
     assert!(
         owner
             .host_object(id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
     execute(
         &mut owner,

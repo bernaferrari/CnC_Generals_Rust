@@ -21,7 +21,7 @@ fn toss(height: f32, speed: f32) -> GameLogic {
     body.shock.allow_bounce = true;
     body.shock.was_airborne = true;
     body.set_bounce_sound("DebrisBounce");
-    body.immune_to_falling_damage = true;
+    body.collision.immune_to_falling_damage = true;
     world.add_object(body);
     world.queued_audio_events.clear();
     world
@@ -57,14 +57,14 @@ fn stunned_rebound_is_independent_of_where_the_tick_crosses_the_floor() {
         let body = &world.objects[&BODY];
         assert_eq!(body.get_position().y, 0.);
         assert_eq!(body.movement.velocity.y, 0.);
-        assert!((body.pending_velocity_change.y - kick * generals_sim::time::LOGIC_FRAMES_PER_SECOND).abs() < 0.0001);
+        assert!((body.physics.pending_velocity_change.y - kick * generals_sim::time::LOGIC_FRAMES_PER_SECOND).abs() < 0.0001);
         assert!(body.is_shock_stunned() && body.shock.grounded_once);
-        assert_eq!(body.landing_bounce.events, 1);
+        assert_eq!(body.collision.landing_bounce.events, 1);
         world.frame += 1;
         world.tick_shock_stun_all();
         let body = &world.objects[&BODY];
         assert!((body.get_position().y - (kick + g)).abs() < 0.0001);
-        assert_eq!(body.landing_bounce.events, 1);
+        assert_eq!(body.collision.landing_bounce.events, 1);
         assert_eq!(world.queued_audio_events.iter().filter(|e| e.event_type == "DebrisBounce").count(), 1);
     }
 }
@@ -80,7 +80,7 @@ fn stunned_held_cargo_never_tumbles_or_falls_out_of_its_carrier() {
     let body = &world.objects[&BODY];
     assert_eq!(body.get_transform_matrix(), pose);
     assert_eq!(body.velocity_per_tick(), -Vec3::Y * 4.);
-    assert_eq!(body.landing_bounce.events, 0);
+    assert_eq!(body.collision.landing_bounce.events, 0);
 }
 
 #[test]
@@ -99,15 +99,15 @@ fn stunned_body_lands_on_its_bridge_without_resampling_the_riverbed() {
     let layer = grid.first_bridge_layer_id().expect("bridge layer");
     let body = world.objects.get_mut(&BODY).unwrap();
     body.pathfind_layer = layer;
-    body.cell_is_cliff = true;
-    body.cell_is_underwater = true;
+    body.surface.cell_is_cliff = true;
+    body.surface.cell_is_underwater = true;
     world.tick_shock_stun_all();
     let body = &world.objects[&BODY];
     assert!(body.is_alive());
-    assert_eq!(body.ground_height, 20.);
+    assert_eq!(body.surface.ground_height, 20.);
     assert_eq!(body.get_position().y, 20.);
-    assert!(body.pending_velocity_change.y > 0.);
-    assert!(!body.cell_is_cliff && !body.cell_is_underwater);
+    assert!(body.physics.pending_velocity_change.y > 0.);
+    assert!(!body.surface.cell_is_cliff && !body.surface.cell_is_underwater);
     assert!(!body.status.disabled_freefall && body.shock.grounded_once);
 }
 
@@ -132,7 +132,7 @@ fn landing_audio_does_not_wake_a_resting_peer_or_advance_an_inactive_body() {
     let body = &world.objects[&BODY];
     assert_eq!(body.get_transform_matrix(), pose);
     assert_eq!(body.movement.velocity, Vec3::ZERO);
-    assert_eq!(body.landing_bounce.audio_pending, 0);
+    assert_eq!(body.collision.landing_bounce.audio_pending, 0);
     assert!(world.objects.is_resting(&peer));
 }
 
@@ -173,16 +173,16 @@ fn loose_landing_schedules_audio_in_the_impact_tick() {
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
     let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 0.5, 200.));
-    body.physics_mass = 25.;
-    body.landing_bounce.sound_name = "DebrisBounce".into();
+    body.physics.physics_mass = 25.;
+    body.collision.landing_bounce.sound_name = "DebrisBounce".into();
     body.set_loose(Vec3::ONE).push(-Vec3::Y * 60., Vec3::ZERO);
     world.add_object(body);
     world.queued_audio_events.clear();
     assert_eq!(world.objects.active_mask() & GameLogic::STUN_OR_LANDING, 0);
 
     assert!(integrate(&mut world));
-    assert!(world.objects[&BODY].landing_bounce.audio_pending > 0);
+    assert!(world.objects[&BODY].collision.landing_bounce.audio_pending > 0);
     world.finish_stuns_and_queue_landing_audio();
-    assert_eq!(world.objects[&BODY].landing_bounce.audio_pending, 0);
+    assert_eq!(world.objects[&BODY].collision.landing_bounce.audio_pending, 0);
     assert!(world.queued_audio_events.iter().any(|e| e.event_type == "DebrisBounce"));
 }

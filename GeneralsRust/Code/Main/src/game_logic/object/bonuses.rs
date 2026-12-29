@@ -105,15 +105,15 @@ impl Object {
         };
         set(C::Garrisoned, self.bonuses.garrisoned);
         set(C::Horde, self.bonuses.horde);
-        set(C::ContinuousFireMean, self.continuous_fire_level & 1 != 0);
-        set(C::ContinuousFireFast, self.continuous_fire_level & 2 != 0);
+        set(C::ContinuousFireMean, self.discharge.continuous_fire_level & 1 != 0);
+        set(C::ContinuousFireFast, self.discharge.continuous_fire_level & 2 != 0);
         set(C::Nationalism, self.bonuses.nationalism);
-        set(C::PlayerUpgrade, self.weapon_bonus_player_upgrade);
+        set(C::PlayerUpgrade, self.upgrades.weapon_bonus_player_upgrade);
         set(C::DroneSpotting, self.bonuses.drone_spotting);
         set(C::Enthusiastic, self.bonuses.enthusiastic);
-        set(C::Veteran, self.weapon_bonus_veteran);
-        set(C::Elite, self.weapon_bonus_elite);
-        set(C::Hero, self.weapon_bonus_hero);
+        set(C::Veteran, self.upgrades.weapon_bonus_veteran);
+        set(C::Elite, self.upgrades.weapon_bonus_elite);
+        set(C::Hero, self.upgrades.weapon_bonus_hero);
         set(
             C::BattleplanBombardment,
             self.bonuses.battle_plan_bombardment,
@@ -207,7 +207,7 @@ impl Object {
     /// C++ BodyModule::getDamageScalar. Battle-plan armor is persistent body
     /// state, not a dynamic projection of the current weapon-bonus bit.
     pub fn battle_plan_armor_damage_scalar(&self) -> f32 {
-        self.body_damage_scalar
+        self.upgrades.body_damage_scalar
     }
 
     /// C++ OpenContain::isWeaponBonusPassedToPassengers.
@@ -232,9 +232,9 @@ impl Object {
         container: Option<&Object>,
     ) -> (f32, f32, f32, f32, f32) {
         let name = self
-            .weapon_name_for_slot(self.active_weapon_slot)
+            .weapon_name_for_slot(self.firing.active_weapon_slot)
             .or_else(|| self.primary_weapon_name());
-        self.weapon_bonus_fields_for_slot_named(container, self.active_weapon_slot, name, None)
+        self.weapon_bonus_fields_for_slot_named(container, self.firing.active_weapon_slot, name, None)
     }
 
     pub(crate) fn weapon_bonus_fields_with_solo_set(
@@ -242,9 +242,9 @@ impl Object {
         solo_set: &generals_sim::weapon::WeaponBonusSet,
     ) -> (f32, f32, f32, f32, f32) {
         let name = self
-            .weapon_name_for_slot(self.active_weapon_slot)
+            .weapon_name_for_slot(self.firing.active_weapon_slot)
             .or_else(|| self.primary_weapon_name());
-        self.weapon_bonus_fields_for_slot_named(None, self.active_weapon_slot, name, Some(solo_set))
+        self.weapon_bonus_fields_for_slot_named(None, self.firing.active_weapon_slot, name, Some(solo_set))
     }
 
     /// Concrete-slot Object bonuses using the receiving session's admitted SOLO set.
@@ -430,20 +430,20 @@ impl Object {
         if key.is_empty() || key == "NONE" {
             return;
         }
-        if !self.status_damage_tracked.is_empty() && self.status_damage_tracked != key {
-            let old = std::mem::take(&mut self.status_damage_tracked);
+        if !self.damage.status_damage_tracked.is_empty() && self.damage.status_damage_tracked != key {
+            let old = std::mem::take(&mut self.damage.status_damage_tracked);
             self.set_named_object_status(&old, false);
-            self.status_damage_heal_frame = 0;
+            self.damage.status_damage_heal_frame = 0;
         }
         self.set_named_object_status(&key, true);
         let until = current_frame.saturating_add(duration_frames);
         if key == "FAERIE_FIRE" {
             // Legacy residual readers (weapon-bonus paint queries, snapshots)
             // track the same deadline through faerie_fire_until_frame.
-            self.faerie_fire_until_frame = until;
+            self.damage.faerie_fire_until_frame = until;
         }
-        self.status_damage_tracked = key;
-        self.status_damage_heal_frame = until;
+        self.damage.status_damage_tracked = key;
+        self.damage.status_damage_heal_frame = until;
     }
 
     /// C++ Object::setStatus/clearStatus for the StatusDamageHelper path:
@@ -505,36 +505,36 @@ impl Object {
     /// (StatusDamageHelper.cpp:41-48, clearStatusCondition).
     #[inline]
     pub fn tick_status_damage(&mut self, current_frame: u32) {
-        if self.status_damage_tracked.is_empty() {
+        if self.damage.status_damage_tracked.is_empty() {
             return;
         }
-        if current_frame >= self.status_damage_heal_frame {
-            let old = std::mem::take(&mut self.status_damage_tracked);
+        if current_frame >= self.damage.status_damage_heal_frame {
+            let old = std::mem::take(&mut self.damage.status_damage_tracked);
             self.set_named_object_status(&old, false);
-            self.status_damage_heal_frame = 0;
+            self.damage.status_damage_heal_frame = 0;
             if old == "FAERIE_FIRE" {
-                self.faerie_fire_until_frame = 0;
+                self.damage.faerie_fire_until_frame = 0;
             }
         }
     }
 
     pub fn apply_faerie_fire(&mut self, until_frame: u32) {
         self.set_status_faerie_fire(true);
-        self.faerie_fire_until_frame = until_frame;
+        self.damage.faerie_fire_until_frame = until_frame;
     }
 
     /// Clear FAERIE_FIRE residual status.
     pub fn clear_faerie_fire(&mut self) {
         self.set_status_faerie_fire(false);
-        self.faerie_fire_until_frame = 0;
+        self.damage.faerie_fire_until_frame = 0;
     }
 
     /// Expire FAERIE_FIRE residual when host frame passes the residual timer.
     #[inline]
     pub fn tick_faerie_fire(&mut self, current_frame: u32) {
         if self.status.faerie_fire
-            && self.faerie_fire_until_frame > 0
-            && current_frame >= self.faerie_fire_until_frame
+            && self.damage.faerie_fire_until_frame > 0
+            && current_frame >= self.damage.faerie_fire_until_frame
         {
             self.clear_faerie_fire();
         }
@@ -547,15 +547,15 @@ impl Object {
     #[inline]
     pub fn tick_repulsor_status(&mut self, _current_frame: u32) {
         if !self.status.repulsor {
-            self.repulsor_until_frame = 0;
+            self.blocking.repulsor_until_frame = 0;
             return;
         }
-        if self.repulsor_until_frame == 0 {
+        if self.blocking.repulsor_until_frame == 0 {
             // Permanent script-set REPULSOR (no helper timer).
             return;
         }
-        self.repulsor_until_frame = self.repulsor_until_frame.saturating_sub(1);
-        if self.repulsor_until_frame == 0 {
+        self.blocking.repulsor_until_frame = self.blocking.repulsor_until_frame.saturating_sub(1);
+        if self.blocking.repulsor_until_frame == 0 {
             self.set_status_repulsor(false);
         }
     }
@@ -724,9 +724,9 @@ impl Object {
         }
         if let Some(d) = donor {
             // C++ setVisionRange / setShroudClearingRange from converter.
-            self.vision_range = d.vision_range;
+            self.vision.vision_range = d.vision.vision_range;
             self.set_shroud_clearing_range_with_partition_context(
-                d.shroud_clearing_range.max(d.vision_range),
+                d.vision.shroud_clearing_range.max(d.vision.vision_range),
                 partition.as_deref_mut(),
             );
             // C++ ExperienceTracker::setVeterancyLevel(converter level).
@@ -784,7 +784,7 @@ impl Object {
 
     /// C++ HijackerUpdate setup and status bits run before Object::leaveGroup.
     pub(crate) fn prepare_hijacker_in_vehicle(&mut self, vehicle_id: ObjectId) {
-        self.hijacker.enter_vehicle(vehicle_id);
+        self.interactions.hijacker.enter_vehicle(vehicle_id);
         self.set_status_no_collisions(true);
         self.set_status_masked(true);
         self.set_status_unselectable(true);
@@ -930,9 +930,9 @@ impl Object {
         if let Some(d) = donor {
             // C++ other->setVisionRange / setShroudClearingRange from hijacker
             // ("since we are driving"). Exact copy, not MAX.
-            self.vision_range = d.vision_range;
+            self.vision.vision_range = d.vision.vision_range;
             self.set_shroud_clearing_range_with_partition_context(
-                d.shroud_clearing_range,
+                d.vision.shroud_clearing_range,
                 partition.as_deref_mut(),
             );
 

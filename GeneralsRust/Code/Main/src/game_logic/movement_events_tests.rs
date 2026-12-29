@@ -29,7 +29,7 @@ fn immediate_move_records_with_the_object_owner_and_preserves_force_inputs() {
     assert_eq!(object.movement.path.cursor_ordinal(&object.movement.path_cursor), 1);
     assert_eq!(object.movement.target_position, Some(goal));
     assert!(object.status.moving);
-    let receipts = first.movement_events.snapshot_pending().to_vec();
+    let receipts = first.feedback.movement_events.snapshot_pending().to_vec();
     assert_eq!(receipts.len(), 1);
     assert_eq!(receipts[0].unit, id);
     assert_eq!(receipts[0].logic_frame, 7);
@@ -39,14 +39,14 @@ fn immediate_move_records_with_the_object_owner_and_preserves_force_inputs() {
     foreign.frame = 9;
     assert!(foreign.move_object_to(id, glam::Vec3::splat(99.0)));
     assert_ne!(
-        foreign.movement_events.session(),
-        first.movement_events.session()
+        foreign.feedback.movement_events.session(),
+        first.feedback.movement_events.session()
     );
-    assert_eq!(first.movement_events.snapshot_pending(), receipts);
+    assert_eq!(first.feedback.movement_events.snapshot_pending(), receipts);
     assert!(!first.move_object_to(ObjectId(48_111), goal));
-    assert_eq!(first.movement_events.snapshot_pending(), receipts);
+    assert_eq!(first.feedback.movement_events.snapshot_pending(), receipts);
     drop(foreign);
-    assert_eq!(first.movement_events.snapshot_pending(), receipts);
+    assert_eq!(first.feedback.movement_events.snapshot_pending(), receipts);
 }
 
 #[test]

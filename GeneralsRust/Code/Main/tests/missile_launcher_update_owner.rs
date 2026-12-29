@@ -23,13 +23,13 @@ fn launcher_initialization_waits_for_construction_and_stays_world_owned() {
         owner
             .host_object(id)
             .unwrap()
-            .missile_launcher_building
+            .powers.missile_launcher_building
             .is_none()
     );
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .missile_launcher_building
+            .powers.missile_launcher_building
             .is_none()
     );
     owner.host_object_mut(id).unwrap().status.under_construction = false;
@@ -38,20 +38,20 @@ fn launcher_initialization_waits_for_construction_and_stays_world_owned() {
         owner
             .host_object(id)
             .unwrap()
-            .missile_launcher_building
+            .powers.missile_launcher_building
             .is_some()
     );
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .missile_launcher_building
+            .powers.missile_launcher_building
             .is_none()
     );
     peer.update();
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .missile_launcher_building
+            .powers.missile_launcher_building
             .is_some()
     );
 }

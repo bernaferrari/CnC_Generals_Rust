@@ -5,17 +5,17 @@ impl Object {
     /// C++ TransportContain Slots=8, PassengersAllowedToFire=Yes,
     /// ArmedRidersUpgradeMyWeaponSet=Yes, AllowInsideKindOf=INFANTRY.
     pub fn install_battle_bus_transport(&mut self) {
-        self.is_battle_bus_transport = true;
-        self.max_transport = crate::game_logic::host_battle_bus::BATTLE_BUS_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = true;
-        self.armed_riders_upgrade_weapon_set = true;
+        self.passengers.is_battle_bus_transport = true;
+        self.passengers.max_transport = crate::game_logic::host_battle_bus::BATTLE_BUS_TRANSPORT_SLOTS;
+        self.passengers.passengers_allowed_to_fire = true;
+        self.passengers.armed_riders_upgrade_weapon_set = true;
         self.thing
             .template
             .contain_module
             .weapon_bonus_passed_to_passengers =
             crate::game_logic::host_battle_bus::BATTLE_BUS_WEAPON_BONUS_PASSED_TO_PASSENGERS;
-        if self.battle_bus_body.is_none() {
-            self.battle_bus_body =
+        if self.damage.battle_bus_body.is_none() {
+            self.damage.battle_bus_body =
                 Some(crate::game_logic::host_battle_bus::HostBattleBusBodyData::new());
         }
         // First-life max health (UndeadBody / ActiveBody).
@@ -27,7 +27,7 @@ impl Object {
 
     /// True when this vehicle is a Battle Bus residual transport.
     pub fn is_battle_bus_style_container(&self) -> bool {
-        self.is_battle_bus_transport
+        self.passengers.is_battle_bus_transport
     }
 
     #[cfg(test)]
@@ -61,7 +61,7 @@ impl Object {
             BATTLE_BUS_THROW_FORCE, HostBattleBusBodyData, battle_bus_start_undeath_fx_name,
         };
         let body = self
-            .battle_bus_body
+            .damage.battle_bus_body
             .get_or_insert_with(HostBattleBusBodyData::new);
         if body.is_second_life && !body.is_in_first_death {
             // Already converted.
@@ -77,7 +77,7 @@ impl Object {
             crate::game_logic::object::MaxHealthChange::FullyHeal,
             body_fx,
         );
-        self.armor_set_second_life = true;
+        self.upgrades.armor_set_second_life = true;
         self.status.effectively_dead = false;
         // C++ UndeadBody.cpp:91-104: always draws GameLogicRandomValue(1, total)
         // when selecting the SlowDeathBehavior for second life, even when total == 1,
@@ -140,13 +140,13 @@ impl Object {
         current_frame: u32,
         passenger_count: usize,
     ) -> (bool, bool) {
-        if self.battle_bus_body.is_none() {
+        if self.damage.battle_bus_body.is_none() {
             return (false, false);
         }
         // C++ Thing::isAboveTerrain is strict `heightAboveTerrain > 0`.
-        let above = self.get_position().y - self.ground_height > 0.0;
+        let above = self.get_position().y - self.surface.ground_height > 0.0;
         let landed = self
-            .battle_bus_body
+            .damage.battle_bus_body
             .as_mut()
             .map(|b| b.try_land_first_death(current_frame, above))
             .unwrap_or(false);
@@ -155,7 +155,7 @@ impl Object {
             return (true, false);
         }
         let empty_kill = self
-            .battle_bus_body
+            .damage.battle_bus_body
             .as_mut()
             .map(|b| b.tick_empty_hulk(passenger_count, current_frame))
             .unwrap_or(false);
@@ -185,7 +185,7 @@ impl Object {
         damage_type: crate::game_logic::combat::DamageType,
         raw_amount: f32,
     ) -> bool {
-        if !self.is_battle_bus_transport {
+        if !self.passengers.is_battle_bus_transport {
             return false;
         }
         // C++ UndeadBody.cpp:58-62 — only DAMAGE_UNRESISTABLE and
@@ -199,7 +199,7 @@ impl Object {
             return false;
         }
         let second = self
-            .battle_bus_body
+            .damage.battle_bus_body
             .as_ref()
             .map(|b| b.is_second_life)
             .unwrap_or(false);

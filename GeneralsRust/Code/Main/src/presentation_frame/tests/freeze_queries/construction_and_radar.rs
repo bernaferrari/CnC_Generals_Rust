@@ -29,8 +29,8 @@ fn sold_status_freezes_into_presentation() {
         .iter()
         .find(|o| o.id == id)
         .expect("renderable");
-    assert!(ro.sold, "sold residual must freeze");
-    assert!(ro.unselectable, "unselectable residual must freeze");
+    assert!(ro.construction.sold, "sold residual must freeze");
+    assert!(ro.selection.unselectable, "unselectable residual must freeze");
     assert!(
         (ro.model_condition_bits
             & (1u128
@@ -57,8 +57,8 @@ fn reconstructing_freezes_into_presentation() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert!(ro.reconstructing);
-    assert!(ro.under_construction);
+    assert!(ro.construction.reconstructing);
+    assert!(ro.construction.under_construction);
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn production_door_opening_freezes_into_presentation() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert_eq!(ro.production_door_phase, 1);
+    assert_eq!(ro.production.door_phase, 1);
     assert!(host_model_condition_has(
         ro.model_condition_bits,
         door_1_opening_model_bit()
@@ -102,7 +102,7 @@ fn production_door_opening_freezes_into_presentation() {
 fn construction_complete_freezes_into_presentation_events() {
     let mut logic = crate::game_logic::GameLogic::new();
     logic
-        .construction_events
+        .feedback.construction_events
         .record(crate::game_logic::ObjectId(42), "TestBarracks");
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
@@ -119,7 +119,7 @@ fn construction_complete_freezes_into_presentation_events() {
         frame.events
     );
     // drained
-    assert!(logic.construction_events.pending().is_empty());
+    assert!(logic.feedback.construction_events.pending().is_empty());
 }
 
 #[test]
@@ -380,7 +380,7 @@ fn construction_completion_refreshes_owned_control_bar_without_another_tick() {
             .iter()
             .find(|object| object.id == id)
             .unwrap()
-            .under_construction
+            .construction.under_construction
     );
     assert!(
         !after
@@ -405,19 +405,19 @@ fn construction_completion_capture_does_not_consume_same_id_peer_output() {
     let mut owner = crate::game_logic::GameLogic::new();
     let mut peer = crate::game_logic::GameLogic::new();
     let id = crate::game_logic::ObjectId(42);
-    owner.construction_events.record(id, "OwnerBarracks");
-    peer.construction_events.record(id, "PeerBarracks");
+    owner.feedback.construction_events.record(id, "OwnerBarracks");
+    peer.feedback.construction_events.record(id, "PeerBarracks");
     let owner_frame = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
     assert!(owner_frame.events.iter().any(|event| matches!(event,
         PresentationEvent::ConstructionComplete { id: got, template } if *got == id && template == "OwnerBarracks")));
     assert!(!owner_frame.events.iter().any(|event| matches!(event,
         PresentationEvent::ConstructionComplete { template, .. } if template == "PeerBarracks")));
-    assert!(peer.construction_events.has_pending(id));
-    assert!(!owner.construction_events.has_pending(id));
+    assert!(peer.feedback.construction_events.has_pending(id));
+    assert!(!owner.feedback.construction_events.has_pending(id));
     let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
     assert!(peer_frame.events.iter().any(|event| matches!(event,
         PresentationEvent::ConstructionComplete { id: got, template } if *got == id && template == "PeerBarracks")));
-    assert!(!peer.construction_events.has_pending(id));
+    assert!(!peer.feedback.construction_events.has_pending(id));
     let next_owner = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
     assert!(
         !next_owner
@@ -431,14 +431,14 @@ fn construction_completion_capture_does_not_consume_same_id_peer_output() {
 fn construction_completion_output_is_not_replayed_after_snapshot_restore() {
     let mut source = crate::game_logic::GameLogic::new();
     source
-        .construction_events
+        .feedback.construction_events
         .record(crate::game_logic::ObjectId(42), "CompletedBeforeSave");
     let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
     let mut restored = crate::game_logic::GameLogic::new();
     restored
-        .construction_events
+        .feedback.construction_events
         .record(crate::game_logic::ObjectId(7), "PreviousMatch");
     crate::save_load::snapshot::SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -452,7 +452,7 @@ fn construction_completion_output_is_not_replayed_after_snapshot_restore() {
     );
     assert!(
         source
-            .construction_events
+            .feedback.construction_events
             .has_pending(crate::game_logic::ObjectId(42))
     );
 }

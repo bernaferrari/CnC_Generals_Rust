@@ -51,7 +51,7 @@ impl GameLogic {
             && !target.status.under_construction
             && target.health.current != target.health.maximum
             && self.repair_relationship_is_not_enemy(id, target.id)
-            && (actor.last_command_source
+            && (actor.orders.last_command_source
                 == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
                 || !self.is_enter_target_shrouded_for_action(id, target.id))
     }
@@ -183,10 +183,10 @@ impl GameLogic {
                         DozerTask::Build => target_object.construction.builder_id == Some(id),
                         DozerTask::Repair => {
                             target_object
-                                .sole_healing_benefactor
+                                .healing.sole_healing_benefactor
                                 .is_none_or(|healer| healer == id)
                                 || self.frame
-                                    > target_object.sole_healing_benefactor_expiration_frame
+                                    > target_object.healing.sole_healing_benefactor_expiration_frame
                         }
                         _ => true,
                     };
@@ -224,7 +224,7 @@ impl GameLogic {
                     actor.target = Some(ObjectId(target));
                     actor.set_adjust_destinations(false);
                     actor.set_actively_constructing(false);
-                    actor.last_command_source =
+                    actor.orders.last_command_source =
                         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                 }
                 self.path_approach_with_state_ignoring(
@@ -290,7 +290,7 @@ impl GameLogic {
                         if let Some(destination) = action.filter(|&to| !self.bound_for_work(id, to)) {
                             if let Some(actor) = self.objects.get_mut(&id) {
                                 actor.set_actively_constructing(false);
-                                actor.last_command_source =
+                                actor.orders.last_command_source =
                                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                             }
                             self.path_approach_with_state_ignoring(

@@ -64,7 +64,7 @@ impl Object {
             );
             player_effects(BodyPlayerEffect::AttackedBy {
                 victim_player: self.owner_player_id,
-                selected_source: self.last_damage_source,
+                selected_source: self.damage.last_damage_source,
             });
         }
         body_fx(
@@ -104,7 +104,7 @@ impl Object {
         );
         // Weapon.cpp sets m_sourcePlayerMask before projectile→launcher rewrite.
         // Refresh every impact so Object.cpp radar gating never re-reads sourceID.
-        self.last_damage_source_player_mask = context.source_player_mask();
+        self.damage.last_damage_source_player_mask = context.source_player_mask();
     }
 
     fn stamp_last_damage_cpp_with_observations(
@@ -124,8 +124,8 @@ impl Object {
         // ID and a lethal result cannot stand in for current source identity.
         if !same_or_next || (incoming.exists && (!previous.exists || incoming.preferred)) {
             self.last_damage_info_type = Some(damage_type);
-            self.last_damage_source = source;
-            self.last_damage_source_template = source_template;
+            self.damage.last_damage_source = source;
+            self.damage.last_damage_source_template = source_template;
             self.last_damage_cleared = false;
             self.last_damage_timestamp = Some(frame);
         }

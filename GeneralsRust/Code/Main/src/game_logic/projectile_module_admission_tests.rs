@@ -32,8 +32,8 @@ fn missile_launch_uses_receiving_locomotor_and_physics_content() {
         world.admit_locomotor_definitions(store).unwrap();
         world.admit_weapon_content_snapshot(Vec::new(), &rows).unwrap();
     }
-    let a = first.projectile_definitions.get("OwnedMissile").unwrap();
-    let b = second.projectile_definitions.get("OwnedMissile").unwrap();
+    let a = first.combat_rules.projectile_definitions.get("OwnedMissile").unwrap();
+    let b = second.combat_rules.projectile_definitions.get("OwnedMissile").unwrap();
     assert_eq!(a.locomotor.unwrap().movement.max_speed, 60.0);
     assert_eq!(b.locomotor.unwrap().movement.max_speed, 120.0);
     assert_eq!(a.behaviors.iter().find_map(|module| module.physics.as_ref()).unwrap().mass, 7.0);
@@ -44,7 +44,7 @@ fn missile_launch_uses_receiving_locomotor_and_physics_content() {
     assert_eq!(launch.distance_before_diving, 40.0);
     let mut absent = GameLogic::new();
     absent.admit_weapon_content_snapshot(Vec::new(), &rows).unwrap();
-    assert!(absent.projectile_definitions.get("OwnedMissile").unwrap().locomotor.is_none());
+    assert!(absent.combat_rules.projectile_definitions.get("OwnedMissile").unwrap().locomotor.is_none());
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn receiving_profile_keeps_all_authored_modules_tags_and_physics_after_flight() 
         .admit_weapon_content_snapshot(Vec::new(), &rows)
         .unwrap();
     let profile = owner
-        .projectile_definitions
+        .combat_rules.projectile_definitions
         .get("AuthoredProjectile")
         .unwrap();
     let tags: Vec<_> = profile
@@ -236,7 +236,7 @@ fn same_name_receiving_physics_defaults_and_height_use_each_content_owner() {
     }
     let speed = |world: &GameLogic| {
         world
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .get("AuthoredProjectile")
             .unwrap()
             .behaviors[2]
@@ -275,7 +275,7 @@ fn invalid_later_physics_cannot_replace_admitted_archive_catalog() {
             "later authored Physics must reject {invalid}"
         );
         let profile = owner
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .get("AuthoredProjectile")
             .unwrap();
         assert_eq!(profile.behaviors[2].physics.as_ref().unwrap().mass, 7.0);
@@ -299,7 +299,7 @@ fn mixed_case_physics_scalar_uses_last_authored_value() {
         .admit_weapon_content_snapshot(Vec::new(), &rows)
         .unwrap();
     let data = world
-        .projectile_definitions
+        .combat_rules.projectile_definitions
         .get("AuthoredProjectile")
         .unwrap()
         .behaviors[2]
@@ -335,7 +335,7 @@ fn projectile_physics_rebinds_only_with_its_receiving_validated_gravity() {
         .unwrap();
     let speed = |world: &GameLogic| {
         world
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .get("AuthoredProjectile")
             .unwrap()
             .behaviors
@@ -351,12 +351,12 @@ fn projectile_physics_rebinds_only_with_its_receiving_validated_gravity() {
     assert!((speed(&owner) - baseline * 2.0).abs() < 0.00001);
     assert_eq!(speed(&peer), baseline);
     let before = speed(&owner);
-    let before_rules = owner.physics_definitions.effective;
+    let before_rules = owner.combat_rules.physics_definitions.effective;
     rules.gravity = f32::NAN;
     assert!(owner.admit_physics_map_rules(rules).is_err());
     assert_eq!(speed(&owner), before);
     assert_eq!(
-        owner.physics_definitions.effective.gravity,
+        owner.combat_rules.physics_definitions.effective.gravity,
         before_rules.gravity
     );
     assert_eq!(speed(&peer), baseline);
@@ -396,7 +396,7 @@ fn receiving_map_solo_and_reset_rebuild_only_the_effective_projectile_catalog() 
     let mut owner = world(1000);
     let peer = world(10000);
     let fuel = |world: &GameLogic| match world
-        .projectile_definitions
+        .combat_rules.projectile_definitions
         .get("MapProjectile")
         .unwrap()
         .lifecycle
@@ -415,9 +415,9 @@ fn receiving_map_solo_and_reset_rebuild_only_the_effective_projectile_catalog() 
     ]).unwrap();
     assert_eq!(fuel(&owner), 90);
     assert_eq!(fuel(&peer), 300);
-    let profile = owner.projectile_definitions.get("MapProjectile").unwrap();
+    let profile = owner.combat_rules.projectile_definitions.get("MapProjectile").unwrap();
     let effective = owner
-        .receiving_object_definitions
+        .object_content.receiving_object_definitions
         .as_ref()
         .unwrap()
         .get("MapProjectile")
@@ -541,7 +541,7 @@ fn first_unsupported_projectile_update_family_fails_closed() {
             .field("WeaponSpeed = 999999")],
     );
     assert!(
-        world.projectile_definitions.get("NeutronFirstPayload").is_none(),
+        world.combat_rules.projectile_definitions.get("NeutronFirstPayload").is_none(),
         "Weapon.cpp:1118-1123 selects the first interface; the later supported module is not a substitute"
     );
     let mut owner = Player::new(0, Team::USA, "source", false);

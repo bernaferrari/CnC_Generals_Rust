@@ -16,10 +16,10 @@ impl Object {
         partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
     ) {
         self.require_partition_owner(partition.as_deref());
-        if self.shroud_clearing_range == range {
+        if self.vision.shroud_clearing_range == range {
             return;
         }
-        self.shroud_clearing_range = range;
+        self.vision.shroud_clearing_range = range;
         if self.get_position() != Vec3::ZERO {
             if let Some(partition) = partition {
                 self.handle_partition_cell_maintenance_with_partition_owner(partition);
@@ -42,8 +42,8 @@ impl Object {
         let Some(stamp) = self.desired_partition_scalar_stamp() else {
             return;
         };
-        self.partition_last_affect_applied = partition.apply_scalar_stamp(&stamp, true);
-        self.partition_last_affect = Some(stamp);
+        self.vision.partition_last_affect_applied = partition.apply_scalar_stamp(&stamp, true);
+        self.vision.partition_last_affect = Some(stamp);
     }
 
     fn desired_partition_scalar_stamp(
@@ -52,7 +52,7 @@ impl Object {
         // C++ Object.cpp4819: queued DESTROYED is not effectivelyDead.
         if self.status.under_construction
             || self.status.effectively_dead
-            || self.shroud_clearing_range <= 0.0
+            || self.vision.shroud_clearing_range <= 0.0
         {
             return None;
         }
@@ -62,9 +62,9 @@ impl Object {
         let stamp = crate::game_logic::partition_manager::HostPartitionAffectStamp {
             x: self.get_position().x,
             z: self.get_position().z,
-            range: self.vision_range,
-            value: self.partition_cash_value,
-            threat: self.partition_threat_value,
+            range: self.vision.vision_range,
+            value: self.vision.partition_cash_value,
+            threat: self.vision.partition_threat_value,
             mask: 1u32 << player_id.min(15),
         };
         Some(stamp)
@@ -79,15 +79,15 @@ impl Object {
         self.require_partition_owner(Some(partition));
         // An authored Create callback may already have maintained range/team.
         // Keep its exact receipt; factory metadata must not replace it.
-        if self.partition_last_affect_applied {
+        if self.vision.partition_last_affect_applied {
             return;
         }
-        self.partition_last_affect = self.desired_partition_scalar_stamp();
+        self.vision.partition_last_affect = self.desired_partition_scalar_stamp();
     }
 
     pub(crate) fn forget_retired_partition_scalar_receipt(&mut self) {
-        self.partition_last_affect = None;
-        self.partition_last_affect_applied = false;
+        self.vision.partition_last_affect = None;
+        self.vision.partition_last_affect_applied = false;
     }
 
     pub(crate) fn unstamp_partition_value_threat_with_partition_owner(
@@ -95,12 +95,12 @@ impl Object {
         partition: &mut crate::game_logic::partition_manager::PartitionManager,
     ) {
         self.require_partition_owner(Some(partition));
-        if let Some(stamp) = self.partition_last_affect.take() {
-            if self.partition_last_affect_applied {
+        if let Some(stamp) = self.vision.partition_last_affect.take() {
+            if self.vision.partition_last_affect_applied {
                 partition.apply_scalar_stamp(&stamp, false);
             }
         }
-        self.partition_last_affect_applied = false;
+        self.vision.partition_last_affect_applied = false;
     }
 
     pub fn handle_partition_cell_maintenance(&mut self) {

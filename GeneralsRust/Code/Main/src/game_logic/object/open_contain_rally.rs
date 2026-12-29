@@ -13,7 +13,7 @@ impl Object {
                 .building_data
                 .as_ref()
                 .and_then(|building| building.rally_point),
-            crate::game_logic::RallyPointExitOwner::OpenContain => self.open_contain_rally_point,
+            crate::game_logic::RallyPointExitOwner::OpenContain => self.passengers.open_contain_rally_point,
             crate::game_logic::RallyPointExitOwner::OtherBehavior
             | crate::game_logic::RallyPointExitOwner::None => None,
         }
@@ -30,7 +30,7 @@ impl Object {
                 }
             }
             crate::game_logic::RallyPointExitOwner::OpenContain => {
-                self.open_contain_rally_point = Some(point);
+                self.passengers.open_contain_rally_point = Some(point);
             }
             crate::game_logic::RallyPointExitOwner::OtherBehavior
             | crate::game_logic::RallyPointExitOwner::None => {}

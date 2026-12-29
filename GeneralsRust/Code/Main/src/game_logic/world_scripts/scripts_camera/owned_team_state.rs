@@ -137,7 +137,7 @@ impl GameLogic {
             }
             if needs_enemy_sighting && !observation.enemy_sighted {
                 let position = object.get_position();
-                let radius_sq = object.vision_range * object.vision_range;
+                let radius_sq = object.vision.vision_range * object.vision.vision_range;
                 observation.enemy_sighted =
                     self.host_objects()
                         .registered()

@@ -46,7 +46,7 @@ impl GameLogic {
                     return true;
                 }
             }
-            object.last_command_source =
+            object.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
         }
         self.unit_command_move_owned(id, destination, false)
@@ -66,7 +66,7 @@ impl GameLogic {
         else {
             return false;
         };
-        object.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+        object.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
         if self.note_hacker_ai_command(
             id,
             crate::game_logic::host_hacker_income::PendingHackerCommand::MoveTo(destination),
@@ -124,7 +124,7 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.clear_persistent_attack_order();
                 unit.unit_ai_runtime.cancel_tighten_path_check();
-                unit.ignored_obstacle_id = None;
+                unit.blocking.ignored_obstacle_id = None;
                 end_hunt_on_player_parent_order(unit);
                 unit.set_ai_state(
                     AIState::Moving,
@@ -145,7 +145,7 @@ impl GameLogic {
             if unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
                 && unit.is_significantly_above_terrain()
             {
-                fudge = fudge.max(unit.loco_preferred_height);
+                fudge = fudge.max(unit.locomotor.loco_preferred_height);
             }
         }
         let (min, max) = self.world_bounds();
@@ -198,7 +198,7 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.clear_persistent_attack_order();
                 unit.unit_ai_runtime.cancel_tighten_path_check();
-                unit.ignored_obstacle_id = None;
+                unit.blocking.ignored_obstacle_id = None;
             }
         }
         ok
@@ -234,7 +234,7 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.clear_persistent_attack_order();
             unit.unit_ai_runtime.cancel_tighten_path_check();
-            unit.ignored_obstacle_id = None;
+            unit.blocking.ignored_obstacle_id = None;
             end_hunt_on_player_parent_order(unit);
             unit.set_ai_state(
                 AIState::Moving,
@@ -354,7 +354,7 @@ impl GameLogic {
             ObjectAttack::GroundSelection { max_shots } => max_shots,
             ObjectAttack::Script | ObjectAttack::Ai => {
                 if let Some(unit) = self.objects.get_mut(&id) {
-                    unit.last_command_source = if matches!(order, ObjectAttack::Script) {
+                    unit.orders.last_command_source = if matches!(order, ObjectAttack::Script) {
                         HUNT_CMD_FROM_SCRIPT
                     } else {
                         HUNT_CMD_FROM_AI
@@ -415,7 +415,7 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.set_target_with_operation(
                     Some(target_id),
-                    &mut self.attack_events,
+                    &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     self.frame,
                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -429,8 +429,8 @@ impl GameLogic {
         }
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.clear_persistent_attack_order();
-            if unit.ignored_obstacle_id.is_some_and(|old| old != target_id) {
-                unit.ignored_obstacle_id = None;
+            if unit.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
+                unit.blocking.ignored_obstacle_id = None;
             }
         }
         self.clear_unit_hunt_scan(id);
@@ -523,7 +523,7 @@ impl GameLogic {
             && self
                 .objects
                 .get(&id)
-                .is_some_and(|unit| unit.forbid_player_commands);
+                .is_some_and(|unit| unit.orders.forbid_player_commands);
         if self.unit_refuses_ai_orders(id) || forbids_player_command {
             return Ok(false);
         }
@@ -531,7 +531,7 @@ impl GameLogic {
             return Ok(false);
         }
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.last_command_source = source;
+            unit.orders.last_command_source = source;
             // StateMachine::setGoalObject also preserves a locked parent goal.
             if unit.transport_movement().state.is_none() {
                 unit.set_movement_goal_object(None);
@@ -555,12 +555,12 @@ impl GameLogic {
             return Ok(false);
         };
         unit.mark_jet_command_for_reload_interrupt(false);
-        unit.pending_move = None;
+        unit.navigation.pending_move = None;
         unit.clear_guard_chase();
         end_hunt_on_player_parent_order(unit);
         unit.set_target_with_operation(
             Some(target_id),
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -569,8 +569,8 @@ impl GameLogic {
         if unit.selected_weapon_slot().is_some() {
             unit.set_max_shots_to_fire(max_shots);
         }
-        if unit.ignored_obstacle_id.is_some_and(|old| old != target_id) {
-            unit.ignored_obstacle_id = None;
+        if unit.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
+            unit.blocking.ignored_obstacle_id = None;
         }
         self.clear_unit_hunt_scan(id);
         self.admit_jet_targeter_with_effects(target_id, id, true, effects)?;
@@ -638,7 +638,7 @@ impl GameLogic {
 
         unit.set_target_with_operation(
             Some(target_id),
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -646,8 +646,8 @@ impl GameLogic {
         unit.set_force_attack(true);
         let _ = unit;
         if let Some(unit) = self.objects.get_mut(&id) {
-            if unit.ignored_obstacle_id.is_some_and(|old| old != target_id) {
-                unit.ignored_obstacle_id = None;
+            if unit.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
+                unit.blocking.ignored_obstacle_id = None;
             }
         }
         self.clear_unit_hunt_scan(id);
@@ -755,7 +755,7 @@ impl GameLogic {
             .unwrap_or_default();
         let ok = self.unit_command_stop_self_with_effects(id, effects)?;
         if ok {
-            self.fieldcraft.room.release_post(id);
+            self.field_operations.fieldcraft.room.release_post(id);
             self.cancel_shelter_rally(id);
             self.clear_replaced_attack_order(id);
             let jet_airborne_return = self.objects.get(&id).is_some_and(|unit| {
@@ -769,7 +769,7 @@ impl GameLogic {
             if !jet_airborne_return {
                 if let Some(unit) = self.objects.get_mut(&id) {
                     unit.movement_yield.finish_move_away();
-                    unit.last_command_source = source;
+                    unit.orders.last_command_source = source;
                 }
                 for occ in occupants {
                     if occ != id {
@@ -878,14 +878,14 @@ impl GameLogic {
             return Ok(false);
         };
         let needs_idle_entry = unit.ai_state() != AIState::Idle;
-        unit.pending_move = None;
+        unit.navigation.pending_move = None;
         unit.stop_moving_for_owned_idle_entry(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
         unit.stop_attack(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
-        unit.ignored_obstacle_id = None;
+        unit.blocking.ignored_obstacle_id = None;
         unit.clear_target(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
@@ -933,7 +933,7 @@ impl GameLogic {
         let prior = self
             .objects
             .get(&id)
-            .map(|unit| (unit.last_command_source, unit.movement_goal_object()));
+            .map(|unit| (unit.orders.last_command_source, unit.movement_goal_object()));
         self.stamp_player_command_source(id);
         if self.flight_deck_ai_do_command_with_effects(
             id,
@@ -954,7 +954,7 @@ impl GameLogic {
         // Ordinary guard publishes its command source only after exit.
         // The special AI overrides above retain their existing admission path.
         if let (Some(unit), Some((source, goal))) = (self.objects.get_mut(&id), prior) {
-            unit.last_command_source = source;
+            unit.orders.last_command_source = source;
             unit.set_movement_goal_object(goal);
         }
         let was_retaliating = self
@@ -1006,8 +1006,8 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&unit_id) else {
             return;
         };
-        let surfaces = if obj.locomotor_surfaces != 0 {
-            obj.locomotor_surfaces
+        let surfaces = if obj.locomotor.locomotor_surfaces != 0 {
+            obj.locomotor.locomotor_surfaces
         } else {
             crate::game_logic::object::LOCO_SURFACE_GROUND
         };
@@ -1029,7 +1029,7 @@ impl GameLogic {
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &*grid,
             );
@@ -1051,7 +1051,7 @@ impl GameLogic {
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &*grid,
             );
@@ -1085,11 +1085,11 @@ impl GameLogic {
         let prior = self
             .objects
             .get(&id)
-            .map(|unit| (unit.last_command_source, unit.movement_goal_object()));
+            .map(|unit| (unit.orders.last_command_source, unit.movement_goal_object()));
         if player {
             self.stamp_player_command_source(id);
         } else if let Some(unit) = self.objects.get_mut(&id) {
-            unit.last_command_source =
+            unit.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
         }
         if self.note_hacker_ai_command(
@@ -1099,7 +1099,7 @@ impl GameLogic {
             return true;
         }
         if let (Some(unit), Some((source, goal))) = (self.objects.get_mut(&id), prior) {
-            unit.last_command_source = source;
+            unit.orders.last_command_source = source;
             unit.set_movement_goal_object(goal);
         }
         if self
@@ -1132,7 +1132,7 @@ impl GameLogic {
         if player {
             self.stamp_player_command_source(id);
         } else if let Some(unit) = self.objects.get_mut(&id) {
-            unit.last_command_source =
+            unit.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
         }
         {
@@ -1195,7 +1195,7 @@ impl GameLogic {
             return Ok(false);
         }
         if let Some(unit) = self.host_object_mut(id) {
-            unit.last_command_source =
+            unit.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
             unit.set_movement_goal_object(None);
         }
@@ -1253,15 +1253,15 @@ impl GameLogic {
             ));
             unit.set_force_attack(false);
             unit.set_max_shots_to_fire(max_shots);
-            unit.attack_move_retry_count = 5;
-            unit.attack_move_sleep_until = 0;
+            unit.navigation.attack_move_retry_count = 5;
+            unit.navigation.attack_move_sleep_until = 0;
             let landed_chinook = unit.chinook_ai.as_ref().is_some_and(|ai| {
                 ai.flight_status
                     == generals_sim::chinook::ChinookFlightStatus::Landed
             });
-            unit.is_final_goal = !unit.is_parachuting()
+            unit.navigation.is_final_goal = !unit.is_parachuting()
                 && !landed_chinook
-                && !(unit.chinook_ai.is_some() && unit.allow_invalid_position)
+                && !(unit.chinook_ai.is_some() && unit.navigation.allow_invalid_position)
                 && unit.adjust_destinations();
         }
         let destination = self.clip_player_goal(id, destination);
@@ -1277,10 +1277,10 @@ impl GameLogic {
             && self
                 .objects
                 .get(&id)
-                .is_some_and(|unit| unit.path_timestamp == self.frame && unit.retry_path);
+                .is_some_and(|unit| unit.navigation.path_timestamp == self.frame && unit.blocking.retry_path);
         let deploy_blocked = !path_ok
             && self.objects.get(&id).is_some_and(|unit| {
-                unit.deploy_style
+                unit.squad.deploy_style
                     .as_ref()
                     .is_some_and(|style| !style.is_ready_to_move())
             });
@@ -1294,17 +1294,17 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             end_hunt_on_player_parent_order(unit);
             if hard_miss {
-                unit.requested_destination = None;
-                unit.retry_path = false;
+                unit.navigation.requested_destination = None;
+                unit.blocking.retry_path = false;
                 if unit.ai_state() != AIState::Idle {
                     entered_idle = true;
                 }
             } else if path_ok || deploy_blocked || already_there {
                 if path_ok {
-                    unit.ignored_obstacle_id = None;
+                    unit.blocking.ignored_obstacle_id = None;
                 }
                 unit.set_auto_acquire_when_idle(true);
-                unit.requested_destination = Some(destination);
+                unit.navigation.requested_destination = Some(destination);
                 if unit.ai_state() != AIState::AttackMoving {
                     unit.set_ai_state(
                         AIState::AttackMoving,
@@ -1353,10 +1353,10 @@ impl GameLogic {
             if let Some(slot) = unit.find_waypoint_following_capable_weapon_slot() {
                 unit.set_active_weapon_slot(slot);
             }
-            unit.attack_move_retry_count = 5;
-            unit.attack_move_sleep_until = 0;
-            if unit.requested_destination.is_none() {
-                unit.requested_destination = unit
+            unit.navigation.attack_move_retry_count = 5;
+            unit.navigation.attack_move_sleep_until = 0;
+            if unit.navigation.requested_destination.is_none() {
+                unit.navigation.requested_destination = unit
                     .movement
                     .path
                     .last()
@@ -1370,7 +1370,7 @@ impl GameLogic {
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
-            if let Some(goal) = unit.requested_destination {
+            if let Some(goal) = unit.navigation.requested_destination {
                 unit.unit_ai_runtime.set_attack_move_goal(goal);
             }
             let _ = unit;

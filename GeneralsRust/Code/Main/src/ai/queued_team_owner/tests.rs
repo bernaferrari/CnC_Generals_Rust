@@ -255,7 +255,7 @@ fn callback_world_with(content: &[crate::fixture_content::FixtureObject]) -> Gam
     let unit = world
         .create_object_for_player("AmericaInfantryRanger", 1, Vec3::ZERO)
         .unwrap();
-    world.host_object_mut(unit).unwrap().is_recruitable = false;
+    world.host_object_mut(unit).unwrap().orders.is_recruitable = false;
     prototype(&mut world, "Parent", "CurrentOwner", "BuildChild");
     prototype(&mut world, "Child", "CurrentOwner", "BuildPeer");
     prototype(&mut world, "PeerChild", "PeerOwner", "NestedReceipt");
@@ -571,7 +571,7 @@ fn ordinary_team_cadence_pauses_and_selects_with_the_signed_clock() {
         team_delay: 77,
         ..initial
     });
-    let mut definitions = world.ai_definitions.data().clone();
+    let mut definitions = world.map_definitions.ai_definitions.data().clone();
     definitions.resources_poor = 0;
     definitions.resources_wealthy = 7_000;
     definitions.team_wealthy_mod = 2.0;
@@ -656,8 +656,8 @@ fn ordinary_work_orders_recruit_again_after_an_active_singleton_trains() {
         .create_object_for_player(RANGER, 1, Vec3::new(25., 0., 30.))
         .unwrap();
     let unit = world.host_object_mut(recruit).unwrap();
-    unit.is_recruitable = true;
-    unit.last_command_source = crate::game_logic::HUNT_CMD_FROM_SCRIPT;
+    unit.orders.is_recruitable = true;
+    unit.orders.last_command_source = crate::game_logic::HUNT_CMD_FROM_SCRIPT;
 
     prototype(&mut world, LOW, "CurrentOwner", "");
     prototype(&mut world, HIGH, "CurrentOwner", "");
@@ -711,7 +711,7 @@ fn ordinary_work_orders_recruit_again_after_an_active_singleton_trains() {
     let high_id = ai.team_queue[1].team_id.unwrap();
     let cash = world.host_authoritative_cash(1).unwrap();
 
-    let mut definitions = world.ai_definitions.data().clone();
+    let mut definitions = world.map_definitions.ai_definitions.data().clone();
     definitions.max_recruit_distance = 200.;
     world.set_ai_definition_base(definitions);
     let data = AiDataView::from_world(&world);
@@ -743,7 +743,7 @@ fn ordinary_work_orders_recruit_again_after_an_active_singleton_trains() {
     let unit = world.host_object(recruit).unwrap();
     assert_eq!(unit.team_instance_id, Some(high_id));
     assert_eq!(
-        unit.last_command_source,
+        unit.orders.last_command_source,
         crate::game_logic::HUNT_CMD_FROM_AI
     );
     assert_eq!(unit.capture_base_ai_continuation().goals.position, base);

@@ -361,7 +361,7 @@ impl PathfindingGrid {
         // object actually has an AIUpdateInterface (AIPathfind.cpp:4907-4913).
         let has_ai = mover.has_ai_update_interface();
         let seeker = if has_ai { mover.id.0 } else { 0 };
-        let ignored = if has_ai { mover.ignored_obstacle_id.map_or(0, |id| id.0) } else { 0 };
+        let ignored = if has_ai { mover.blocking.ignored_obstacle_id.map_or(0, |id| id.0) } else { 0 };
         let checks_aircraft = has_ai && Self::is_aircraft_that_adjusts_destination(mover);
         let xs = cell.x - radius..cell.x + above;
         let ys = cell.y - radius..cell.y + above;

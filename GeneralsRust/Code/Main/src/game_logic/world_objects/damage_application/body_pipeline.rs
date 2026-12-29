@@ -30,7 +30,7 @@ impl GameLogic {
         let Some(previous_source) = self
             .objects
             .get(&victim_id)
-            .map(|victim| victim.last_damage_source)
+            .map(|victim| victim.damage.last_damage_source)
         else {
             return Ok(None);
         };
@@ -173,7 +173,7 @@ impl GameLogic {
         let has_installed_reaction_weapons = self
             .objects
             .get(&victim_id)
-            .is_some_and(|object| !object.temporary_weapon_runtime.damaged.is_empty());
+            .is_some_and(|object| !object.powers.temporary_weapon_runtime.damaged.is_empty());
         let healing = damage_type == crate::game_logic::combat::DamageType::Healing;
         // ActiveBody.cpp:824 admits onHealing only for a real health increase;
         // clamping an already over-maximum Body downward is not onDamage.
@@ -310,7 +310,7 @@ impl GameLogic {
             effects,
         );
         if destroyed && hp_lost > 0. && self.motion_rules.enhanced() && !context.is_kill() {
-            self.landscape.shed(
+            self.environment.landscape.shed(
                 victim_id.0,
                 glam::Vec2::new(victim_position.x, victim_position.z),
             );
@@ -324,7 +324,7 @@ impl GameLogic {
             // An animated collapse owns its impact when the facade starts
             // moving. Instant deaths have no later contact callback.
             if !self.objects.get(&victim_id).is_some_and(|o| {
-                o.structure_collapse_data
+                o.collapse.structure_collapse_data
                     .as_ref()
                     .is_some_and(|d| d.state != HostStructureCollapseState::Standing)
             }) {

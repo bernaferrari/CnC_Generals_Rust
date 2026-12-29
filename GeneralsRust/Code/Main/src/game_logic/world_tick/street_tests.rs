@@ -239,7 +239,7 @@ fn drive<const N: usize>(
     let ids = start.map(|p| world.create_object("StreetVehicle", Team::USA, p).unwrap());
     if appearance == "FOUR_WHEELS" {
         let (driver, _) = world.host_object_and_partition_mut(ids[0]).unwrap();
-        let default = driver.min_turn_speed;
+        let default = driver.locomotor.min_turn_speed;
         assert_eq!(
             driver.wheeled_turn_speed_floor_for(MotionRules::Classic),
             99999.
@@ -248,11 +248,11 @@ fn drive<const N: usize>(
             driver.wheeled_turn_speed_floor_for(MotionRules::Enhanced),
             7.5
         );
-        driver.min_turn_speed = 12.;
+        driver.locomotor.min_turn_speed = 12.;
         for rules in [MotionRules::Classic, MotionRules::Enhanced] {
             assert_eq!(driver.wheeled_turn_speed_floor_for(rules), 12.);
         }
-        driver.min_turn_speed = default;
+        driver.locomotor.min_turn_speed = default;
     }
     for i in 0..N {
         if targets[i].x < start[i].x {
@@ -289,8 +289,8 @@ fn drive<const N: usize>(
             // which the next progress and steering decisions are measured.
             for id in ids {
                 assert_eq!(
-                    loaded.host_object(id).unwrap().standstill,
-                    world.host_object(id).unwrap().standstill,
+                    loaded.host_object(id).unwrap().blocking.standstill,
+                    world.host_object(id).unwrap().blocking.standstill,
                     "lost progress reference for {id:?} at frame {tick}"
                 );
             }
@@ -427,7 +427,7 @@ fn brake_run(appearance: &str, material: generals_sim::material::Material, after
     let mut world = street(Street::Open, appearance);
     world.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     if after_rain {
         world.set_weather_visible(false);
         world.set_weather_state("rain", 1., 0., 0.);
@@ -435,7 +435,7 @@ fn brake_run(appearance: &str, material: generals_sim::material::Material, after
             world.update_with_dt(1. / 30.);
         }
         world.set_weather_state("normal", 0., 0., 0.);
-        assert!(world.ground_surface.as_ref().unwrap().moisture.get(material) > 0.6);
+        assert!(world.environment.ground_surface.as_ref().unwrap().moisture.get(material) > 0.6);
     }
     // Even-width vehicles plan on grid intersections, not cell centres.
     let start = Vec3::new(60., 0., 210.);
@@ -456,13 +456,13 @@ fn brake_run(appearance: &str, material: generals_sim::material::Material, after
         last = p;
         if let Some(loaded) = &mut replay {
             loaded.update_with_dt(1. / 30.);
-            assert_eq!(loaded.ground_surface.as_ref().unwrap().moisture,
-                       world.ground_surface.as_ref().unwrap().moisture);
+            assert_eq!(loaded.environment.ground_surface.as_ref().unwrap().moisture,
+                       world.environment.ground_surface.as_ref().unwrap().moisture);
             let peer = loaded.host_object(id).unwrap();
             assert!(peer.get_position().distance(p) < 0.01, "{appearance} {material:?} tick {tick} {:?} vs {p:?}", peer.get_position());
             assert!(peer.movement.velocity.distance(driver.movement.velocity) < 0.01,
                 "{appearance} {material:?} tick {tick} velocity {:?} vs {:?}", peer.movement.velocity, driver.movement.velocity);
-        } else if driver.is_braking && driver.movement.velocity.x > 1. {
+        } else if driver.locomotor.is_braking && driver.movement.velocity.x > 1. {
             braking_at = Some(goal.x - p.x);
             let dir = tempfile::TempDir::new().unwrap();
             let mut saves = crate::save_load::SaveFileManager::with_save_directory(dir.path());
@@ -586,7 +586,7 @@ fn shared_crossing_replays_after_save() {
                     let p = world.host_object(ids[i]).unwrap().get_position();
                     assert!(
                         p.distance(center + legs[i] * 80.) < 12.,
-                        "{appearance} turned {turn_around} driver {i} stuck at {p:?} {:?}", world.host_object(ids[i]).map(|o| (o.ai_state(), o.movement.velocity, o.get_orientation(), o.movement.target_position, o.movement.path.last().copied(), o.movement_yield, o.is_braking))
+                        "{appearance} turned {turn_around} driver {i} stuck at {p:?} {:?}", world.host_object(ids[i]).map(|o| (o.ai_state(), o.movement.velocity, o.get_orientation(), o.movement.target_position, o.movement.path.last().copied(), o.movement_yield, o.locomotor.is_braking))
                     );
                 }
             }

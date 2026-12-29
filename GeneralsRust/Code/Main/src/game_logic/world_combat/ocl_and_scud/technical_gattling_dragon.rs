@@ -25,7 +25,7 @@ impl GameLogic {
         if !Self::has_authored_dragon_flame_weapon(obj) {
             return false;
         }
-        obj.applied_upgrades
+        obj.upgrades.applied_upgrades
             .insert(UPGRADE_CHINA_BLACK_NAPALM.to_string());
         let _ = obj.replace_weapon_set_slot(0, Some(dragon_flame_weapon(true)));
         #[cfg(test)] {
@@ -68,9 +68,9 @@ impl GameLogic {
         let Some(is_tank) = Self::gattling_chain_guns_lane(obj) else {
             return false;
         };
-        obj.applied_upgrades
+        obj.upgrades.applied_upgrades
             .insert(UPGRADE_CHINA_CHAIN_GUNS.to_string());
-        let level = GattlingFireLevel::from_u8(obj.continuous_fire_level);
+        let level = GattlingFireLevel::from_u8(obj.discharge.continuous_fire_level);
         if is_tank {
             // Chain Guns is a C++ WeaponBonusUpgrade, so it must retain the
             // live weapon/barrel state rather than rebind the WeaponSet.
@@ -101,11 +101,11 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&attacker_id) else {
             return;
         };
-        let prev_level = GattlingFireLevel::from_u8(obj.continuous_fire_level);
-        let prev_consec = obj.consecutive_shots_at_target;
-        let prev_victim = obj.consecutive_shot_target.map(|id| id.0);
+        let prev_level = GattlingFireLevel::from_u8(obj.discharge.continuous_fire_level);
+        let prev_consec = obj.firing.consecutive_shots_at_target;
+        let prev_victim = obj.firing.consecutive_shot_target.map(|id| id.0);
         let new_victim = target_id.map(|id| id.0);
-        let coast_until = obj.continuous_fire_coast_until_frame;
+        let coast_until = obj.discharge.continuous_fire_coast_until_frame;
 
         let (new_level, consecutive, entered_fast) = gattling_building_on_shot_fired(
             prev_level,
@@ -116,17 +116,17 @@ impl GameLogic {
             coast_until,
         );
 
-        let chain = gattling_building_has_chain_guns(&obj.applied_upgrades);
-        obj.continuous_fire_level = new_level.as_u8();
-        obj.consecutive_shots_at_target = consecutive;
+        let chain = gattling_building_has_chain_guns(&obj.upgrades.applied_upgrades);
+        obj.discharge.continuous_fire_level = new_level.as_u8();
+        obj.firing.consecutive_shots_at_target = consecutive;
         // C++ coolDown resets the victim together with the count
         // (FiringTracker.cpp:319-321); consecutive == 0 marks that reset.
-        obj.consecutive_shot_target = if consecutive == 0 { None } else { target_id };
+        obj.firing.consecutive_shot_target = if consecutive == 0 { None } else { target_id };
         // C++ m_frameToStartCooldown = getPossibleNextShotFrame() + coast
         // (FiringTracker.cpp:106-110): the next-shot frame was stamped with
         // the FIRED shot's (pre-promotion) delay (Weapon.cpp:2645-2647;
         // speedUp runs after firing), so the deadline uses prev_level.
-        obj.continuous_fire_coast_until_frame =
+        obj.discharge.continuous_fire_coast_until_frame =
             gattling_building_coast_until_after_shot(frame, prev_level);
 
         if let Some(w) = obj.weapon.as_mut() {
@@ -201,11 +201,11 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&attacker_id) else {
             return;
         };
-        let prev_level = GattlingFireLevel::from_u8(obj.continuous_fire_level);
-        let prev_consec = obj.consecutive_shots_at_target;
-        let prev_victim = obj.consecutive_shot_target.map(|id| id.0);
+        let prev_level = GattlingFireLevel::from_u8(obj.discharge.continuous_fire_level);
+        let prev_consec = obj.firing.consecutive_shots_at_target;
+        let prev_victim = obj.firing.consecutive_shot_target.map(|id| id.0);
         let new_victim = target_id.map(|id| id.0);
-        let coast_until = obj.continuous_fire_coast_until_frame;
+        let coast_until = obj.discharge.continuous_fire_coast_until_frame;
 
         let (new_level, consecutive, entered_fast) = gattling_on_shot_fired(
             prev_level,
@@ -216,17 +216,17 @@ impl GameLogic {
             coast_until,
         );
 
-        let chain = has_chain_guns_upgrade(&obj.applied_upgrades);
-        obj.continuous_fire_level = new_level.as_u8();
-        obj.consecutive_shots_at_target = consecutive;
+        let chain = has_chain_guns_upgrade(&obj.upgrades.applied_upgrades);
+        obj.discharge.continuous_fire_level = new_level.as_u8();
+        obj.firing.consecutive_shots_at_target = consecutive;
         // C++ coolDown resets the victim together with the count
         // (FiringTracker.cpp:319-321); consecutive == 0 marks that reset.
-        obj.consecutive_shot_target = if consecutive == 0 { None } else { target_id };
+        obj.firing.consecutive_shot_target = if consecutive == 0 { None } else { target_id };
         // C++ m_frameToStartCooldown = getPossibleNextShotFrame() + coast
         // (FiringTracker.cpp:106-110): the next-shot frame was stamped with
         // the FIRED shot's (pre-promotion) delay (Weapon.cpp:2645-2647;
         // speedUp runs after firing), so the deadline uses prev_level.
-        obj.continuous_fire_coast_until_frame = gattling_coast_until_after_shot(frame, prev_level);
+        obj.discharge.continuous_fire_coast_until_frame = gattling_coast_until_after_shot(frame, prev_level);
 
         if let Some(w) = obj.weapon.as_mut() {
             let refreshed = gattling_ground_weapon(new_level, chain);

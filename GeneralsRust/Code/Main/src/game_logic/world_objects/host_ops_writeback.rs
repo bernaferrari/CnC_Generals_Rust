@@ -199,11 +199,11 @@ impl GameLogic {
         let Some(host) = self.objects.get(&host_id) else {
             return;
         };
-        if !host.is_overlord_style_container() && !host.is_helix_transport {
+        if !host.is_overlord_style_container() && !host.passengers.is_helix_transport {
             return;
         }
-        let flash: Vec<ObjectId> = if host.is_helix_transport {
-            host.overlord_portable_occupant.into_iter().collect()
+        let flash: Vec<ObjectId> = if host.passengers.is_helix_transport {
+            host.passengers.overlord_portable_occupant.into_iter().collect()
         } else {
             host.occupants.iter().copied().filter(|&id| {
                 self.objects.get(&id)
@@ -428,7 +428,7 @@ impl GameLogic {
                         if removed_local {
                             self.select_local_player(None);
                         }
-                        self.player_template_bindings.remove(&player_id);
+                        self.player_setup.player_template_bindings.remove(&player_id);
                         success = false;
                     }
                 } else {
@@ -589,7 +589,7 @@ impl GameLogic {
                         }),
                     );
                 }
-                self.special_power_completion_log.record_rods_complete();
+                self.tactical_powers.special_power_completion_log.record_rods_complete();
             }
             HostStateChange::SetWeaponBonusHorde {
                 id,
@@ -694,9 +694,9 @@ impl GameLogic {
 
     pub(crate) fn occupant_count_at(&self, container: &Object) -> u16 {
         let count = if container.is_tunnel_network_style_container() {
-            self.tunnel_network.contain_count(container.tunnel_system_key())
+            self.infrastructure.tunnel_network.contain_count(container.tunnel_system_key())
         } else if container.is_cave_style_container() {
-            self.cave_system.contain_count(container.cave_index)
+            self.infrastructure.cave_system.contain_count(container.passengers.cave_index)
         } else {
             container.contained_unit_ids().len()
         };
@@ -715,11 +715,11 @@ impl GameLogic {
     pub(crate) fn contained_units_at(&self, container: &Object) -> Vec<ObjectId> {
         if container.is_tunnel_network_style_container() {
             return self
-                .tunnel_network
+                .infrastructure.tunnel_network
                 .contained_for_player(container.tunnel_system_key());
         }
         if container.is_cave_style_container() {
-            return self.cave_system.contained_for_index(container.cave_index);
+            return self.infrastructure.cave_system.contained_for_index(container.passengers.cave_index);
         }
         container.contained_units()
     }
@@ -903,7 +903,7 @@ impl GameLogic {
         }
         object.set_target_with_operation(
             Some(target),
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -927,7 +927,7 @@ impl GameLogic {
         let _ = self.host_object_mut(id)?;
         Some((
             self.objects.get_mut(&id)?,
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut self.queued_audio_events,
             &mut self.partition_manager,
         ))
@@ -945,7 +945,7 @@ impl GameLogic {
         let _ = self.host_object_mut(id)?;
         Some((
             self.objects.get_mut(&id)?,
-            self.movement_events.writer(self.frame),
+            self.feedback.movement_events.writer(self.frame),
             &mut self.queued_audio_events,
             &mut self.partition_manager,
         ))
@@ -1026,7 +1026,7 @@ impl GameLogic {
         let _ = self.host_object_mut(id)?;
         Some((
             self.objects.get_mut(&id)?,
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut self.queued_audio_events,
         ))
     }
@@ -1042,7 +1042,7 @@ impl GameLogic {
         let _ = self.host_object_mut(id)?;
         Some((
             self.objects.get_mut(&id)?,
-            self.movement_events.writer(self.frame),
+            self.feedback.movement_events.writer(self.frame),
             &mut self.queued_audio_events,
         ))
     }
@@ -1057,7 +1057,7 @@ impl GameLogic {
     )> {
         self.objects
             .get_mut(&id)
-            .map(|object| (object, &mut self.attack_events))
+            .map(|object| (object, &mut self.events.attack_events))
     }
 
     pub(crate) fn host_object_ownership_partition_mut(
@@ -1071,7 +1071,7 @@ impl GameLogic {
         self.objects.get_mut(&id).map(|object| {
             (
                 object,
-                &mut self.ownership_events,
+                &mut self.events.ownership_events,
                 &mut self.partition_manager,
             )
         })
@@ -1086,7 +1086,7 @@ impl GameLogic {
     )> {
         self.objects
             .get_mut(&id)
-            .map(|object| (object, &mut self.health_events, &mut self.partition_manager))
+            .map(|object| (object, &mut self.feedback.health_events, &mut self.partition_manager))
     }
 
     pub(crate) fn set_host_object_name(&mut self, id: ObjectId, name: &str) -> bool {
@@ -1134,7 +1134,7 @@ impl GameLogic {
     )> {
         self.objects
             .get_mut(&id)
-            .map(|object| (object, &mut self.health_events))
+            .map(|object| (object, &mut self.feedback.health_events))
     }
 
     /// Borrow an admitted object and a bounded recorder from the same owner.
@@ -1149,7 +1149,7 @@ impl GameLogic {
     )> {
         self.objects
             .get_mut(&id)
-            .map(|object| (object, self.movement_events.writer(self.frame)))
+            .map(|object| (object, self.feedback.movement_events.writer(self.frame)))
     }
 
     /// Issue attack command to selected objects
@@ -1217,7 +1217,7 @@ impl GameLogic {
                     obj_mut.set_force_attack(false);
                     obj_mut.attack_target_with_operation(
                         target_id,
-                        &mut self.attack_events,
+                        &mut self.events.attack_events,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                         self.frame,
                         &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),

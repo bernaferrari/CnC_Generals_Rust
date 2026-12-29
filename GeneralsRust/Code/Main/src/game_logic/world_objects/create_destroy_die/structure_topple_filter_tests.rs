@@ -73,7 +73,7 @@ fn owned_die_mux_rejection_precedes_topple_selection_ai_and_effect_mutation() {
                 let object = owner.host_object(id).unwrap();
                 assert!(object.status.selected);
                 assert_eq!(object.ai_state(), AIState::Moving);
-                assert!(object.structure_topple_data.is_none());
+                assert!(object.collapse.structure_topple_data.is_none());
                 assert_eq!(object.get_transform_matrix(), before);
                 assert_eq!(effects.try_iter().count(), 0, "{filter}");
             }
@@ -94,7 +94,7 @@ fn owned_die_mux_rejection_precedes_topple_selection_ai_and_effect_mutation() {
             // StructureToppleUpdate.cpp:174-176 marks only an existing
             // AIUpdateInterface dead; this structure authors none.
             assert!(!object.ai_death_pending());
-            assert!(object.structure_topple_data.is_some());
+            assert!(object.collapse.structure_topple_data.is_some());
             assert_eq!(effects.try_iter().count(), 1);
         },
     );
@@ -136,7 +136,7 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
                 owner
                     .host_object(id)
                     .unwrap()
-                    .structure_topple_data
+                    .collapse.structure_topple_data
                     .is_none()
             );
             assert_eq!(effects.try_iter().count(), 0);
@@ -153,7 +153,7 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
             assert!(
                 peer.host_object(peer_id)
                     .unwrap()
-                    .structure_topple_data
+                    .collapse.structure_topple_data
                     .is_some()
             );
             let admitted = peer.host_object(peer_id).unwrap();
@@ -168,7 +168,7 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
                 owner
                     .host_object(id)
                     .unwrap()
-                    .structure_topple_data
+                    .collapse.structure_topple_data
                     .is_none()
             );
         },
@@ -240,7 +240,7 @@ fn damage_fx_none_suppresses_every_phase_but_not_crushing_or_completion() {
             let object = owner.host_object(id).unwrap();
             assert_eq!(object.health.current, 0.0);
             assert_eq!(
-                object.structure_topple_data.as_ref().unwrap().state,
+                object.collapse.structure_topple_data.as_ref().unwrap().state,
                 crate::game_logic::host_structure_topple::HostStructureToppleState::Done
             );
             assert!(rotated);

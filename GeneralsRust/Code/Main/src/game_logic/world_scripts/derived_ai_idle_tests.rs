@@ -98,7 +98,7 @@ fn guard(world: &mut GameLogic, id: ObjectId) {
     let unit = world.objects.get_mut(&id).unwrap();
     unit.set_guard_position_data(Some(Vec3::new(19.0, 0.0, 7.0)));
     unit.restore_ai_state(AIState::GuardingArea);
-    unit.last_command_source = 71;
+    unit.orders.last_command_source = 71;
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn actual_flight_deck_ai_idle_is_noop_and_preserves_same_id_peer() {
             Some(Vec3::new(19.0, 0.0, 7.0))
         );
         assert_eq!(world.objects[&id].ai_state(), AIState::GuardingArea);
-        assert_eq!(world.objects[&id].last_command_source, 71);
+        assert_eq!(world.objects[&id].orders.last_command_source, 71);
     }
 }
 
@@ -171,7 +171,7 @@ fn actual_ai_sleep_gate_distinguishes_remote_human_from_ai_controller() {
             .unit_command_ai_idle_owned(id)
             .expect("receiving Idle succeeds")
     );
-    assert_eq!(world.objects[&id].last_command_source, 71);
+    assert_eq!(world.objects[&id].orders.last_command_source, 71);
     world.players.get_mut(&1).unwrap().is_human = true;
     assert!(
         world
@@ -181,7 +181,7 @@ fn actual_ai_sleep_gate_distinguishes_remote_human_from_ai_controller() {
     assert_eq!(world.objects[&id].ai_state(), AIState::Idle);
     assert!(world.objects[&id].active_guard_position().is_none());
     assert_eq!(
-        world.objects[&id].last_command_source,
+        world.objects[&id].orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
     );
 }
@@ -213,7 +213,7 @@ fn actual_jet_idle_waits_for_flight_then_replays_owned_idle() {
         world.objects[&id].guard_position(),
         Some(Vec3::new(19.0, 0.0, 7.0))
     );
-    assert_eq!(world.objects[&id].last_command_source, 71);
+    assert_eq!(world.objects[&id].orders.last_command_source, 71);
     assert!(!peer.objects[&peer_id].jet_ai.has_pending_command);
     {
         let jet = world.objects.get_mut(&id).unwrap();
@@ -226,8 +226,8 @@ fn actual_jet_idle_waits_for_flight_then_replays_owned_idle() {
         .tick_jet_ai_update_all()
         .expect("receiving AI operation succeeds");
     assert!(!world.objects[&id].jet_ai.has_pending_command);
-    assert!(world.objects[&id].return_to_base_requested);
-    assert_eq!(peer.objects[&peer_id].last_command_source, 71);
+    assert!(world.objects[&id].flights.return_to_base_requested);
+    assert_eq!(peer.objects[&peer_id].orders.last_command_source, 71);
     assert_eq!(
         peer.objects[&peer_id].guard_position(),
         Some(Vec3::new(19.0, 0.0, 7.0))
@@ -270,7 +270,7 @@ fn actual_chinook_idle_replays_before_auto_land_without_touching_peer() {
         Some(generals_sim::chinook::ChinookPendingCommand::Idle)
     );
     assert_eq!(ai.airfield_id, None);
-    assert_eq!(world.objects[&id].last_command_source, 71);
+    assert_eq!(world.objects[&id].orders.last_command_source, 71);
     assert_eq!(world.objects[&id].ai_state(), AIState::GuardingArea);
     {
         let unit = world.objects.get_mut(&id).unwrap();
@@ -317,20 +317,20 @@ fn actual_hacker_idle_replaces_pending_command_without_restarting_pack_deadline(
     assert_eq!(id, peer_id);
     guard(&mut world, id);
     guard(&mut peer, peer_id);
-    world.hacker_income.start_hacking(id, 0, 0, 100);
-    peer.hacker_income.start_hacking(peer_id, 0, 0, 100);
-    assert!(world.hacker_income.finish_unpack_if_due(id, 0));
-    assert!(peer.hacker_income.finish_unpack_if_due(peer_id, 0));
+    world.income.hacker_income.start_hacking(id, 0, 0, 100);
+    peer.income.hacker_income.start_hacking(peer_id, 0, 0, 100);
+    assert!(world.income.hacker_income.finish_unpack_if_due(id, 0));
+    assert!(peer.income.hacker_income.finish_unpack_if_due(peer_id, 0));
     assert!(
         world
             .unit_command_ai_idle_owned(id)
             .expect("receiving Idle succeeds")
     );
     assert_eq!(
-        world.hacker_income.peek_pending_command(id),
+        world.income.hacker_income.peek_pending_command(id),
         Some(crate::game_logic::host_hacker_income::PendingHackerCommand::AiIdle),
     );
-    let deadline = world.hacker_income.peek_pack_until(id);
+    let deadline = world.income.hacker_income.peek_pack_until(id);
     assert_eq!(deadline, Some(30));
     world.frame = 500;
     assert!(
@@ -338,9 +338,9 @@ fn actual_hacker_idle_replaces_pending_command_without_restarting_pack_deadline(
             .unit_command_ai_idle_owned(id)
             .expect("receiving Idle succeeds")
     );
-    assert_eq!(world.hacker_income.peek_pack_until(id), deadline);
-    assert_eq!(peer.hacker_income.peek_pending_command(peer_id), None);
-    assert_eq!(peer.hacker_income.peek_pack_until(peer_id), None);
+    assert_eq!(world.income.hacker_income.peek_pack_until(id), deadline);
+    assert_eq!(peer.income.hacker_income.peek_pending_command(peer_id), None);
+    assert_eq!(peer.income.hacker_income.peek_pack_until(peer_id), None);
     world
         .update_hacker_income()
         .expect("receiving AI operation succeeds");

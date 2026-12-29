@@ -59,7 +59,7 @@ fn world() -> (GameLogic, ObjectId) {
     world
         .host_object_mut(builder)
         .unwrap()
-        .command_set_override = Some("CommandUiBuildSet".into());
+        .orders.command_set_override = Some("CommandUiBuildSet".into());
     (world, builder)
 }
 

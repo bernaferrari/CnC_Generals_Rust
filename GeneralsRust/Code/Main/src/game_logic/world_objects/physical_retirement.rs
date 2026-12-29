@@ -77,7 +77,7 @@ impl GameLogic {
             return Ok(None);
         };
         #[cfg(feature = "game_client")]
-        if let Some(changes) = &mut self.worker_pose_changes {
+        if let Some(changes) = &mut self.snapshot_cache.worker_pose_changes {
             changes.settled.remove(&id);
             changes.retired.push(id);
         }
@@ -92,16 +92,16 @@ impl GameLogic {
                 self.pathfinding_system.grid.clear_path_position_square(
                     id.0,
                     object.geometry_info().bounding_circle_radius(),
-                    object.pathfind_cur_cell,
+                    object.navigation.pathfind_cur_cell,
                     object.pathfind_layer,
                 );
-                object.pathfind_cur_cell = (-1, -1);
+                object.navigation.pathfind_cur_cell = (-1, -1);
             }
             self.pathfinding_system.grid.clear_path_goal_square(
                 id.0,
                 object.geometry_info().bounding_circle_radius(),
-                object.pathfind_goal_cell,
-                object.pathfind_goal_layer,
+                object.navigation.pathfind_goal_cell,
+                object.navigation.pathfind_goal_layer,
             );
         }
         self.pathfinding_system.retire_detached_wall_piece(&object);
@@ -137,7 +137,7 @@ impl GameLogic {
         self.cancel_retiring_dock_reservation(&object);
         // Object::~Object623 follows Drawable/sendDestroyed/team teardown and
         // precedes module destruction. Pending dirty identity retires with it.
-        self.host_ghost_draws.remove(&id);
+        self.draw_effects.host_ghost_draws.remove(&id);
         if !self.partition_manager.unregister_object(id.0) {
             // Contained actors can still have visibility-query cache entries.
             self.partition_manager
@@ -161,13 +161,13 @@ impl GameLogic {
         }
 
         // BoneFXUpdate::~BoneFXUpdate releases its emitters at physical removal.
-        if let Some(bone_fx) = object.bone_fx_damage.as_mut() {
+        if let Some(bone_fx) = object.damage.bone_fx_damage.as_mut() {
             bone_fx.kill_running_particle_systems_with_owner(effects);
         }
 
         // FlammableUpdate.cpp:70–73 and 227–234 stop this module's handle.
         let position = object.get_position();
-        if let Some(fire) = object.fire_spread.as_mut()
+        if let Some(fire) = object.damage.fire_spread.as_mut()
             && std::mem::take(&mut fire.burning_sound_active)
         {
             self.stop_fire_spread_burning_sound(id, position, &fire.burning_sound_name);
@@ -176,12 +176,12 @@ impl GameLogic {
         self.retire_railroad_car(&object);
 
         // Retire the host CrateCollide entry with its Object.
-        self.host_money_crates.forget(id);
+        self.income.host_money_crates.forget(id);
 
         // Object.cpp665 follows current destructor obligations. Ordinary
         // death and direct deletion converge here on the same Object birth.
         if !object.name.is_empty() {
-            self.named_script_cache
+            self.scripting.named_script_cache
                 .remove(id, &object.visual_draw_identity_token);
         }
         self.script_interpreter()

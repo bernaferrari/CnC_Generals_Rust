@@ -15,7 +15,7 @@ impl GameLogic {
         };
         unit.set_order_target_with_operation(
             target,
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -61,7 +61,7 @@ impl GameLogic {
         };
         unit.set_order_target_with_operation(
             target,
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -85,13 +85,13 @@ impl GameLogic {
         ));
         unit.set_order_target_with_operation(
             Some(target),
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
-        unit.capture_channel = None;
+        unit.interactions.capture_channel = None;
         unit.set_status_using_ability(false);
         unit.set_ai_state(
             AIState::Capturing,
@@ -124,13 +124,13 @@ impl GameLogic {
         ));
         unit.set_order_target_with_operation(
             Some(target),
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
-        unit.hacker_disable_channel = Some(crate::game_logic::HackerDisableChannelState::new(
+        unit.interactions.hacker_disable_channel = Some(crate::game_logic::HackerDisableChannelState::new(
             target,
             crate::game_logic::HackerDisableChannelPhase::Approaching,
             0,
@@ -279,7 +279,7 @@ impl GameLogic {
             unit.supply.choose_dock(supply_center);
             unit.set_order_target_with_operation(
                 Some(supply_center),
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -290,7 +290,7 @@ impl GameLogic {
                 self.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
-            unit.ignored_obstacle_id = None;
+            unit.blocking.ignored_obstacle_id = None;
         } else {
             return false;
         }
@@ -337,7 +337,7 @@ impl GameLogic {
             unit.supply.choose_dock(warehouse);
             unit.set_order_target_with_operation(
                 Some(warehouse),
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -348,7 +348,7 @@ impl GameLogic {
                 self.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
-            unit.ignored_obstacle_id = None;
+            unit.blocking.ignored_obstacle_id = None;
         } else {
             return false;
         }
@@ -378,7 +378,7 @@ impl GameLogic {
         ));
         unit.set_order_target_with_operation(
             Some(transport),
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -679,9 +679,9 @@ impl GameLogic {
         if prep_move && obj.transport_movement().state.is_some() {
             // AIUpdate.cpp3042–3048: clear/goal/state setters are locked,
             // but command bookkeeping still executes in its original order.
-            obj.num_frames_blocked = 0;
-            obj.is_blocked = false;
-            obj.is_blocked_and_stuck = false;
+            obj.blocking.num_frames_blocked = 0;
+            obj.blocking.is_blocked = false;
+            obj.blocking.is_blocked_and_stuck = false;
             return true;
         }
         let mut movement = obj.transport_movement();
@@ -742,7 +742,7 @@ impl GameLogic {
         };
         unit.set_order_target_with_operation(
             Some(target_id),
-            &mut self.attack_events,
+            &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -754,7 +754,7 @@ impl GameLogic {
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         // C++ AIEnterState::onEnter ignoreObstacle(goalObject).
-        unit.ignored_obstacle_id = Some(target_id);
+        unit.blocking.ignored_obstacle_id = Some(target_id);
         true
     }
 
@@ -868,7 +868,7 @@ impl GameLogic {
         if let Some(tid) = target_object {
             unit.set_target_with_operation(
                 Some(tid),
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -1019,7 +1019,7 @@ impl GameLogic {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
         };
-        let candidates = match unit.active_weapon_slot {
+        let candidates = match unit.firing.active_weapon_slot {
             0 => [1u8, 2u8, 0u8],
             1 => [2u8, 0u8, 1u8],
             2 => [0u8, 1u8, 2u8],
@@ -1064,7 +1064,7 @@ impl GameLogic {
             }
             unit.set_special_power_overridable_destination(location, None);
             let mut overridable = true;
-            if let Some(flight) = unit.spectre_gunship_update.as_mut() {
+            if let Some(flight) = unit.powers.spectre_gunship_update.as_mut() {
                 // C++ :271-281 — the click lands only while status < DEPARTING;
                 // it is stored UNCLAMPED. The AttackAreaRadius -
                 // TargetingReticleRadius constraint applies in the update tick
@@ -1124,10 +1124,10 @@ impl GameLogic {
         // C++ ProductionUpdate::queueUpgrade — STOP cheaters:
         // Object::canProduceUpgrade CommandSet walk.
         if !crate::game_logic::host_upgrades::object_can_produce_upgrade_receiving(
-            self.receiving_module_content
+            self.object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions()),
-            self.command_overrides.buttons(),
+            self.player_setup.command_overrides.buttons(),
             obj,
             upgrade_name,
         ) {
@@ -1216,9 +1216,9 @@ impl GameLogic {
         }
         if let Some(unit) = self.objects.get_mut(&id) {
             if ignore_obstacle.is_some() {
-                unit.ignored_obstacle_id = ignore_obstacle;
+                unit.blocking.ignored_obstacle_id = ignore_obstacle;
             } else if !matches!(state, AIState::Entering) {
-                unit.ignored_obstacle_id = None;
+                unit.blocking.ignored_obstacle_id = None;
             }
         }
         self.set_ai_state_decision_aware_with_effects(id, state, effects)?;
@@ -1251,16 +1251,16 @@ impl GameLogic {
         };
         let stealth_delay = stealth_data.stealth_delay_frames;
         let auto_acquire_while_stealthed = stealth_data.granted_by_special_power
-            || unit.auto_acquire_idle_bits & AUTO_ACQUIRE_IDLE_STEALTHED != 0;
-        if unit.innate_stealth
-            && unit.auto_acquire_idle_bits != 0
+            || unit.orders.auto_acquire_idle_bits & AUTO_ACQUIRE_IDLE_STEALTHED != 0;
+        if unit.concealment.innate_stealth
+            && unit.orders.auto_acquire_idle_bits != 0
             && !unit.status.stealthed
             && !unit.status.detected
             && !auto_acquire_while_stealthed
         {
             let random_frames =
                 logic_random.next_int(0, generals_sim::time::LOGIC_HZ as i32) as u32;
-            unit.next_mood_check_time = now_frame
+            unit.orders.next_mood_check_time = now_frame
                 .wrapping_add(stealth_delay)
                 .wrapping_add(random_frames);
             return true;
@@ -1340,17 +1340,17 @@ impl GameLogic {
             AIState::GuardingArea | AIState::GuardingObject
         ) || obj.active_guard_position().is_some()
             || obj.active_guard_target().is_some();
-        if !guarding && obj.guard_radius <= 0.0 {
+        if !guarding && obj.orders.guard_radius <= 0.0 {
             let base = obj.selection_radius.max(20.0) * 2.0;
-            obj.guard_radius = (base + delta).clamp(30.0, 400.0);
+            obj.orders.guard_radius = (base + delta).clamp(30.0, 400.0);
         } else {
-            let cur = if obj.guard_radius > 1.0 {
-                obj.guard_radius
+            let cur = if obj.orders.guard_radius > 1.0 {
+                obj.orders.guard_radius
             } else {
                 obj.selection_radius.max(20.0) * 2.0
             };
-            obj.guard_radius = (cur + delta).clamp(30.0, 400.0);
+            obj.orders.guard_radius = (cur + delta).clamp(30.0, 400.0);
         }
-        Some(obj.guard_radius)
+        Some(obj.orders.guard_radius)
     }
 }

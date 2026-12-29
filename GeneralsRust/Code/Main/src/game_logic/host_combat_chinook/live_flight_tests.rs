@@ -168,7 +168,7 @@ fn live_takeoff_publishes_explicit_goal_and_preserves_pose() {
                 .expect("receiving AI operation succeeds");
             let object = logic.host_object(transport).unwrap();
             assert_eq!(object.get_position(), before);
-            assert_eq!(object.locomotor_goal_type, LocoGoalType::PositionExplicit);
+            assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
             assert_eq!(
                 object.movement.target_position,
                 Some(before + Vec3::Y * 20.0)
@@ -208,9 +208,9 @@ fn live_takeoff_exit_arms_original_position_path_without_integrating() {
             let goal = Vec3::new(original[0], original[2], original[1]);
             assert_eq!(object.movement.path.last(), Some(&goal));
             assert_eq!(object.movement.target_position, Some(goal));
-            assert_eq!(object.locomotor_goal_type, LocoGoalType::PositionOnPath);
-            assert!(object.allow_invalid_position);
-            assert!(!object.precise_z_pos && !object.ultra_accurate);
+            assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::PositionOnPath);
+            assert!(object.navigation.allow_invalid_position);
+            assert!(!object.locomotor.precise_z_pos && !object.locomotor.ultra_accurate);
             logic
                 .tick_chinook_ai(1.0)
                 .expect("receiving AI operation succeeds");
@@ -258,7 +258,7 @@ fn authored_evacuation_retains_passenger_through_takeoff_and_landing() {
             object.set_position_with_partition_owner(landed, 0, &mut Default::default(), partition);
             // removeAllContained(FALSE) is immediate even when normal
             // passenger ExitBusy/ExitDelay streaming is unavailable.
-            object.frame_exit_not_busy = 10_000;
+            object.passengers.frame_exit_not_busy = 10_000;
             let ai = object.chinook_ai.as_mut().unwrap();
             ai.pos = [landed.x, landed.z, landed.y];
             ai.state = ChinookAiState::Idle;
@@ -405,7 +405,7 @@ fn authored_explicit_vertical_goal_does_not_add_maintain_height_force() {
             object.set_position_with_partition_owner(start, 0, &mut Default::default(), partition);
             object.set_precise_z_and_ultra_accurate(true);
             object.set_locomotor_goal_position_explicit(start + Vec3::Y * 100.0);
-            assert_eq!(object.pending_velocity_change.y, 0.0);
+            assert_eq!(object.physics.pending_velocity_change.y, 0.0);
             // Exercise the real owned movement phase without a Chinook
             // callback. It already consumes lift/gravity in its height Euler
             // step, so a later maintain-position call must not add another
@@ -420,9 +420,9 @@ fn authored_explicit_vertical_goal_does_not_add_maintain_height_force() {
             assert!(object.get_position().y > start.y);
             assert!(object.movement.velocity.y > 0.0);
             assert!(
-                object.pending_velocity_change.y.abs() < 0.00001,
+                object.physics.pending_velocity_change.y.abs() < 0.00001,
                 "one explicit-goal height update must consume its force, without a second maintain-height force: {}",
-                object.pending_velocity_change.y
+                object.physics.pending_velocity_change.y
             );
         },
     );
@@ -447,7 +447,7 @@ fn live_host_chinooks_unstack_landing_dest() {
             .expect("second authored Chinook");
         {
             let object = logic.host_object_mut(arriving).unwrap();
-            assert!(object.cur_locomotor_name.is_some());
+            assert!(object.locomotor.cur_locomotor_name.is_some());
             object.unit_ai_runtime.update_transport_movement(|movement| {
                 movement.pending_evacuate = true;
             });
@@ -463,8 +463,8 @@ fn live_host_chinooks_unstack_landing_dest() {
         let object = logic.host_object(arriving).unwrap();
         let ai = object.chinook_ai.as_ref().unwrap();
         assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
-        assert_eq!(object.locomotor_goal_type, LocoGoalType::PositionExplicit);
-        assert!(object.precise_z_pos && object.ultra_accurate);
+        assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
+        assert!(object.locomotor.precise_z_pos && object.locomotor.ultra_accurate);
         assert_eq!(
             object.movement.target_position,
             Some(Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]))
@@ -553,7 +553,7 @@ fn near_ground_chinook_resolves_occupied_pad_after_ordered_cargo_loss() {
             assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
             let target = Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]);
             assert!(target.distance(close) > 3.0);
-            assert_eq!(carrier.locomotor_goal_type, LocoGoalType::PositionExplicit);
+            assert_eq!(carrier.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
             assert_eq!(carrier.movement.target_position, Some(target));
             assert!(logic.host_object(waiting).unwrap().contained_by.is_none());
         }

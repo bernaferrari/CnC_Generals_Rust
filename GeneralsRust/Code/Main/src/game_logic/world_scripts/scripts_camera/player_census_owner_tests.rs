@@ -76,8 +76,8 @@ fn factory_birth_and_physical_retirement_refresh_only_the_receiving_script_censu
     );
     let (mut peer, peer_unit, _) = world();
     assert_eq!(unit, peer_unit);
-    owner.game_mode = GameMode::SinglePlayer;
-    peer.game_mode = GameMode::SinglePlayer;
+    owner.match_rules.game_mode = GameMode::SinglePlayer;
+    peer.match_rules.game_mode = GameMode::SinglePlayer;
     let mut condition = side(ConditionType::PlayerHasObjectComparison, "NamedOwner");
     for parameter in [
         Parameter::with_int(ParameterType::Comparison, ComparisonType::Greater as i32),

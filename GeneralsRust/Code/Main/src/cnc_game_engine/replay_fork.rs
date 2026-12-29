@@ -68,7 +68,7 @@ pub(super) fn playable_replay_slots(world: &GameLogic) -> Result<Vec<u32>, Strin
         return Err("Wait for the replay to finish loading.".into());
     }
     let admission = world
-        .initial_skirmish_admission
+        .player_setup.initial_skirmish_admission
         .as_ref()
         .ok_or("Takeover is available for skirmish replays with player slots.")?;
     let mut playable = Vec::new();
@@ -115,7 +115,7 @@ pub(super) fn take_control(
 ) -> Result<u32, String> {
     let playable = playable_replay_slots(world)?;
     let mut admission = world
-        .initial_skirmish_admission
+        .player_setup.initial_skirmish_admission
         .clone()
         .ok_or("Takeover is available for skirmish replays with player slots.")?;
     let local = requested
@@ -148,7 +148,7 @@ pub(super) fn take_control(
     }
     world.prepare_native_command_mode(GameMode::Skirmish);
     world.prepare_native_command_difficulty(code);
-    world.replay_fork_origin = world.initial_skirmish_admission.replace(admission);
+    world.player_setup.replay_fork_origin = world.player_setup.initial_skirmish_admission.replace(admission);
     crate::skirmish_config::saved_admission::sync_fork_controllers(world);
     for id in playable {
         let human = id == local;
@@ -213,7 +213,7 @@ mod tests {
         assert!(!world.get_player(0).unwrap().is_human);
         assert!(world.is_host_ai_active(0));
         assert_eq!(world.host_ai_difficulty(0), Some(AIDifficulty::Hard));
-        let admission = world.initial_skirmish_admission.as_ref().unwrap();
+        let admission = world.player_setup.initial_skirmish_admission.as_ref().unwrap();
         admission.validate().unwrap();
         assert_eq!(admission.local_slot, Some(1));
         assert_eq!(
@@ -227,22 +227,22 @@ mod tests {
     fn replay_fork_picker_includes_ai_and_never_converts_a_finished_match() {
         let mut world = replay_world();
         assert_eq!(playable_replay_slots(&world).unwrap(), [0, 1]);
-        let original = world.initial_skirmish_admission.clone();
+        let original = world.player_setup.initial_skirmish_admission.clone();
         world.get_player_mut(1).unwrap().is_alive = false;
         assert!(playable_replay_slots(&world).is_err());
         assert!(take_control(&mut world, Some(0), AIDifficulty::Easy).is_err());
         assert_eq!(world.game_mode(), GameMode::Replay);
-        assert_eq!(world.initial_skirmish_admission, original);
+        assert_eq!(world.player_setup.initial_skirmish_admission, original);
     }
 
     #[test]
     fn replay_fork_rejects_invalid_target_without_losing_replay() {
         let mut world = replay_world();
         let observer = world.local_player_id();
-        let initial = world.initial_skirmish_admission.clone();
+        let initial = world.player_setup.initial_skirmish_admission.clone();
         assert!(take_control(&mut world, Some(99), AIDifficulty::Hard).is_err());
         assert_eq!(world.local_player_id(), observer);
-        assert_eq!(world.initial_skirmish_admission, initial);
+        assert_eq!(world.player_setup.initial_skirmish_admission, initial);
         assert_eq!(world.game_mode(), GameMode::Replay);
         assert_eq!(world.host_ai_difficulty(1), Some(AIDifficulty::Medium));
         assert_eq!(take_control(&mut world, None, AIDifficulty::Easy), Ok(0));

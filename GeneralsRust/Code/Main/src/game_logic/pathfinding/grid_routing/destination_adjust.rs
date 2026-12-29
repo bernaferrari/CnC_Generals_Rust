@@ -210,10 +210,10 @@ impl PathfindingGrid {
             .and_then(|id| objects.controller_is_human(id))
             .unwrap_or(true);
         let aircraft = mover.is_kind_of(crate::game_logic::KindOf::Aircraft);
-        let surfaces = if mover.locomotor_surfaces == 0 {
+        let surfaces = if mover.locomotor.locomotor_surfaces == 0 {
             SURFACE_GROUND
         } else {
-            mover.locomotor_surfaces
+            mover.locomotor.locomotor_surfaces
         };
         let reachable = |from, to| self.quick_path_exists_with_ground(from, to, surfaces, ground);
         let origin = mover.get_position();
@@ -291,7 +291,7 @@ impl PathfindingGrid {
             start,
             dest,
             surfaces,
-            obj.crusher_level > 0,
+            obj.collision.crusher_level > 0,
             obj.geometry_info().bounding_circle_radius(),
             receiver,
             ground_source,

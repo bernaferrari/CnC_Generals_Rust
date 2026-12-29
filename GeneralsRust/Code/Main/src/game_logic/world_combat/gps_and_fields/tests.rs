@@ -267,7 +267,7 @@ fn propaganda_clock_delete_clears_immediately_even_with_another_tower_covering()
         let target = game.host_object(id).unwrap();
         assert!(!target.bonuses.enthusiastic && !target.bonuses.subliminal);
     }
-    assert!(game.propaganda_scan.inside(towers[0]).is_empty());
+    assert!(game.healing.propaganda_scan.inside(towers[0]).is_empty());
     game.destroy_object(towers[0]).unwrap();
     assert_eq!(game.logic_random.seed_words(), expected.seed_words());
     game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -859,7 +859,7 @@ fn gps_grants_default_stealth_to_vehicle_infantry() {
         .create_object("AmericaJetRaptor", Team::GLA, Vec3::new(6.0, 0.0, 0.0))
         .expect("raptor");
     if let Some(o) = logic.host_object_mut(pf) {
-        o.innate_stealth = true;
+        o.concealment.innate_stealth = true;
     }
 
     assert!(
@@ -867,7 +867,7 @@ fn gps_grants_default_stealth_to_vehicle_infantry() {
         "plain Paladin inherits default StealthUpdate"
     );
     assert!(
-        !logic.host_object(pal).unwrap().innate_stealth,
+        !logic.host_object(pal).unwrap().concealment.innate_stealth,
         "default module is not InnateStealth"
     );
     assert!(
@@ -893,25 +893,25 @@ fn gps_grants_default_stealth_to_vehicle_infantry() {
         "Raptor ImmuneToGPS stays visible"
     );
     assert_eq!(
-        logic.host_object(pf).unwrap().selection_flash.remaining,
+        logic.host_object(pf).unwrap().appearance.selection_flash.remaining,
         crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
         "granted Pathfinder must flashAsSelected"
     );
     assert_eq!(
-        logic.host_object(pal).unwrap().selection_flash.remaining,
+        logic.host_object(pal).unwrap().appearance.selection_flash.remaining,
         crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
         "granted Paladin must flashAsSelected"
     );
     assert_eq!(
-        logic.host_object(jet).unwrap().selection_flash.remaining,
+        logic.host_object(jet).unwrap().appearance.selection_flash.remaining,
         0,
         "ungranted Raptor must not flash"
     );
     assert!(
-        logic.host_object(pal).unwrap().innate_stealth,
+        logic.host_object(pal).unwrap().concealment.innate_stealth,
         "receiveGrant sets CAN_STEALTH / innate_stealth"
     );
-    assert!(logic.host_object(rng).unwrap().innate_stealth);
+    assert!(logic.host_object(rng).unwrap().concealment.innate_stealth);
 }
 
 /// C++ ThingTemplate.cpp:391 KINDOF_MOB_NEXUS is ImmuneToGPS — no default
@@ -971,7 +971,7 @@ fn gps_does_not_cloak_angry_mob_nexus() {
         "nearby Rebel still receives GPS grant"
     );
     assert_eq!(
-        logic.host_object(nid).unwrap().selection_flash.remaining,
+        logic.host_object(nid).unwrap().appearance.selection_flash.remaining,
         0,
         "ungranted nexus must not flashAsSelected"
     );
@@ -1001,7 +1001,7 @@ fn gps_recloaks_destalthed_hijacker() {
         .expect("hijacker");
     {
         let h = logic.host_object_mut(hid).expect("hijacker mut");
-        assert!(h.innate_stealth, "authored InnateStealth sets CAN_STEALTH");
+        assert!(h.concealment.innate_stealth, "authored InnateStealth sets CAN_STEALTH");
         h.set_status_stealthed(false);
         h.stealth_update.allowed_frame = 75;
     }
@@ -1017,7 +1017,7 @@ fn gps_recloaks_destalthed_hijacker() {
         "GPS must recloak a destalthed Hijacker"
     );
     assert_eq!(
-        logic.host_object(hid).unwrap().selection_flash.remaining,
+        logic.host_object(hid).unwrap().appearance.selection_flash.remaining,
         crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
         "granted Hijacker must flashAsSelected"
     );
@@ -1069,7 +1069,7 @@ fn gps_grants_allied_other_faction_not_same_faction_enemy() {
         .expect("enemy");
     for id in [caster, ally, enemy] {
         if let Some(o) = logic.host_object_mut(id) {
-            o.innate_stealth = true;
+            o.concealment.innate_stealth = true;
         }
     }
     if let Some(o) = logic.host_object_mut(caster) {
@@ -1092,12 +1092,12 @@ fn gps_grants_allied_other_faction_not_same_faction_enemy() {
         "enemy China tank must not receive GPS grant"
     );
     assert_eq!(
-        logic.host_object(ally).unwrap().selection_flash.remaining,
+        logic.host_object(ally).unwrap().appearance.selection_flash.remaining,
         crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
         "C++ grantStealthToObject flashes granted units"
     );
     assert_eq!(
-        logic.host_object(enemy).unwrap().selection_flash.remaining,
+        logic.host_object(enemy).unwrap().appearance.selection_flash.remaining,
         0,
         "ungranted enemy must not flashAsSelected"
     );

@@ -74,7 +74,7 @@ fn lazr_patriot_assist_equivalent_family() {
     }
     for id in [lazr_a, lazr_b, stock] {
         if let Some(p) = game_logic.host_object_mut(id) {
-            p.fixture_assisted_targeting =
+            p.firing.fixture_assisted_targeting =
                 Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
             if let Some(w) = p.weapon.as_mut() {
                 w.last_fire_time = -10.0;
@@ -89,14 +89,14 @@ fn lazr_patriot_assist_equivalent_family() {
     // Stock must not accept Lazr assist request.
     assert!(
         !game_logic
-            .pending_patriot_assists
+            .weapon_fire.pending_patriot_assists
             .iter()
             .any(|p| p.assistant_id == stock),
         "stock Patriot must not assist Lazr family residual"
     );
     // Lazr assist damage residual honesty via pending clip or fires.
     if let Some(clip) = game_logic
-        .pending_patriot_assists
+        .weapon_fire.pending_patriot_assists
         .iter()
         .find(|p| p.assistant_id == lazr_b)
     {
@@ -106,7 +106,7 @@ fn lazr_patriot_assist_equivalent_family() {
         // Fires count at fire commit; accepted assistant
         // holds the AssistedTargetingUpdate TEMP lock this frame.
         assert_eq!(
-            game_logic.host_object(lazr_b).map(|o| o.weapon_lock_type),
+            game_logic.host_object(lazr_b).map(|o| o.firing.weapon_lock_type),
             Some(crate::game_logic::WeaponLockType::LockedTemporarily)
         );
     }
@@ -325,7 +325,7 @@ fn gattling_building_ramp_fire_rate_and_aa() {
         assert!(sec.can_target_air);
         assert!(!sec.can_target_ground);
         assert!((sec.damage - GATTLING_BUILDING_AIR_DAMAGE).abs() < 0.01);
-        assert_eq!(g.continuous_fire_level, 0);
+        assert_eq!(g.discharge.continuous_fire_level, 0);
         prim.reload_time
     };
 
@@ -382,9 +382,9 @@ fn gattling_building_ramp_fire_rate_and_aa() {
     {
         let g = game_logic.host_object(gattling_id).expect("gattling");
         assert!(
-            g.continuous_fire_level >= GattlingFireLevel::Mean.as_u8(),
+            g.discharge.continuous_fire_level >= GattlingFireLevel::Mean.as_u8(),
             "after multi-shot residual must be MEAN or FAST, level={}",
-            g.continuous_fire_level
+            g.discharge.continuous_fire_level
         );
         let prim = g.weapon.as_ref().expect("ramped gun");
         // MEAN reload 4/30≈0.133, FAST 2/30≈0.067 — both < base 8/30≈0.267
@@ -852,7 +852,7 @@ fn neutron_shell_primary_does_not_blast() {
     {
         let c = game_logic.host_object_mut(cannon_id).unwrap();
         c.apply_upgrade_tag(UPGRADE_CHINA_NEUTRON_SHELLS);
-        c.active_weapon_slot = 0; // primary
+        c.firing.active_weapon_slot = 0; // primary
         if let Some(w) = c.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
@@ -1205,7 +1205,7 @@ fn kill_garrisoned_prescores_but_death_has_no_damage_source() {
         "explicit pre-kill scoreTheKill still awards the victim's XP"
     );
     assert_eq!(
-        logic.host_object(occupant).unwrap().last_damage_source,
+        logic.host_object(occupant).unwrap().damage.last_damage_source,
         None,
         "victim->kill(nullptr) has no damage source in C++"
     );
@@ -1362,7 +1362,7 @@ fn microwave_disable_spawns_laser_stream() {
     assert!(beams >= 1, "MicrowaveDisableStream beam object expected");
     assert!(
         logic
-            .weapon_lasers
+            .weapon_fire.weapon_lasers
             .iter()
             .any(|l| l.laser_name == HOST_MICROWAVE_LASER_NAME),
         "presentation residual laser expected"

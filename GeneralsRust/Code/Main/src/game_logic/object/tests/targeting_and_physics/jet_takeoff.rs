@@ -81,7 +81,7 @@ End
     let off = aurora.get_sneaky_targeting_offset(50).expect("sneaky");
     assert!((off.length() - 20.0).abs() < 0.01);
     assert_eq!(
-        aurora.cur_locomotor_set.as_deref(),
+        aurora.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_SUPERSONIC")
     );
     assert!(
@@ -100,7 +100,7 @@ End
     let _ = aurora.tick_jet_ai_update(50 + persist_frames);
     assert_eq!(aurora.jet_ai.attack_loco_expire_frame, 0);
     assert_eq!(
-        aurora.cur_locomotor_set.as_deref(),
+        aurora.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL")
     );
     aurora.status.attacking = true;
@@ -229,7 +229,7 @@ fn jet_takeoff_pause_afterburner_and_lift_ramp() {
             assert!((flight_binding.max_lift - 120.0 / 900.0).abs() < 1e-6);
             jet.set_position(Vec3::new(0.0, 0.0, 0.0));
             jet.apply_taxiing_locomotor_set_for_surfaces_in(0, Some(&catalog));
-            assert_eq!(jet.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
+            assert_eq!(jet.locomotor.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
             // Retail Locomotor.ini: BasicJetTaxiLocomotor Speed = 50 dist/sec.
             assert!((jet.movement.max_speed - 50.0).abs() < 0.05);
 
@@ -242,7 +242,7 @@ fn jet_takeoff_pause_afterburner_and_lift_ramp() {
             );
             assert!(jet.jet_ai.afterburners_on);
             assert!(jet.jet_ai.takeoff_in_progress);
-            assert_eq!(jet.max_lift, 0.0);
+            assert_eq!(jet.locomotor.max_lift, 0.0);
             assert!(
                 !jet.jet_ai.allow_air_loco,
                 "pause still uses the taxi locomotor"
@@ -258,11 +258,11 @@ fn jet_takeoff_pause_afterburner_and_lift_ramp() {
                 "C++ captures flight lift when the pause ends and NORMAL is selected"
             );
             assert!(
-                jet.max_lift > 0.0 && jet.max_lift < flight_binding.max_lift,
+                jet.locomotor.max_lift > 0.0 && jet.locomotor.max_lift < flight_binding.max_lift,
                 "lift={}",
-                jet.max_lift
+                jet.locomotor.max_lift
             );
-            assert_eq!(jet.max_lift, flight_binding.max_lift * 0.25);
+            assert_eq!(jet.locomotor.max_lift, flight_binding.max_lift * 0.25);
         },
     );
 }
@@ -295,12 +295,12 @@ fn jet_takeoff_recaptures_damage_conditioned_flight_lift_each_episode() {
         let deadline = jet.jet_ai.takeoff_pause_until;
         let _ = jet.tick_jet_ai_update(deadline - 1);
         assert!(!jet.jet_ai.allow_air_loco);
-        assert_eq!(jet.max_lift, 0.0);
+        assert_eq!(jet.locomotor.max_lift, 0.0);
         jet.set_position(Vec3::new(50.0, 0.0, 0.0));
         let _ = jet.tick_jet_ai_update(deadline);
         assert!(jet.jet_ai.allow_air_loco);
         assert_eq!(jet.jet_ai.takeoff_max_lift, expected_lift);
-        assert_eq!(jet.max_lift, expected_lift * 0.25);
+        assert_eq!(jet.locomotor.max_lift, expected_lift * 0.25);
         jet.finish_jet_takeoff();
         assert_eq!(
             jet.max_lift_per_tick_squared(),
@@ -308,7 +308,7 @@ fn jet_takeoff_recaptures_damage_conditioned_flight_lift_each_episode() {
             "source damage-conditioned template remains effective after cap release"
         );
         assert_eq!(
-            jet.max_lift,
+            jet.locomotor.max_lift,
             crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP
         );
     }
@@ -391,17 +391,17 @@ fn jet_taxi_takeoff_sets_precise_z_and_ultra_accurate() {
         80.0,
         false,
     );
-    assert!(jet.precise_z_pos, "JetTaxi PRECISE_Z_POS");
-    assert!(jet.ultra_accurate, "JetTaxi ULTRA_ACCURATE");
-    assert!(jet.allow_invalid_position, "JetTaxi ALLOW_INVALID_POSITION");
+    assert!(jet.locomotor.precise_z_pos, "JetTaxi PRECISE_Z_POS");
+    assert!(jet.locomotor.ultra_accurate, "JetTaxi ULTRA_ACCURATE");
+    assert!(jet.navigation.allow_invalid_position, "JetTaxi ALLOW_INVALID_POSITION");
     jet.begin_jet_runway_takeoff(10, Vec3::new(120.0, 50.0, 0.0), 80.0, false);
-    assert!(jet.precise_z_pos, "JetTakeoff PRECISE_Z_POS");
-    assert!(jet.ultra_accurate, "JetTakeoff ULTRA_ACCURATE");
+    assert!(jet.locomotor.precise_z_pos, "JetTakeoff PRECISE_Z_POS");
+    assert!(jet.locomotor.ultra_accurate, "JetTakeoff ULTRA_ACCURATE");
     jet.finish_jet_takeoff();
-    assert!(!jet.precise_z_pos, "takeoff onExit clears PRECISE_Z_POS");
-    assert!(!jet.ultra_accurate, "takeoff onExit clears ULTRA_ACCURATE");
+    assert!(!jet.locomotor.precise_z_pos, "takeoff onExit clears PRECISE_Z_POS");
+    assert!(!jet.locomotor.ultra_accurate, "takeoff onExit clears ULTRA_ACCURATE");
     assert!(
-        !jet.allow_invalid_position,
+        !jet.navigation.allow_invalid_position,
         "takeoff onExit clears ALLOW_INVALID_POSITION"
     );
 }
@@ -497,7 +497,7 @@ End
         .expect("checked Stop operation"));
     let j = logic.objects.get(&jet).unwrap();
     assert!(
-        j.return_to_base_requested || j.contained_by == Some(af) || j.ai_state() == AIState::Moving
+        j.flights.return_to_base_requested || j.contained_by == Some(af) || j.ai_state() == AIState::Moving
     );
 
     let jet2 = logic
@@ -682,7 +682,7 @@ End
     // producer before entering RETURNING_FOR_LANDING.
     assert!(logic.host_object(inbound).unwrap().status.off_map);
     assert!(!logic.host_object(af).unwrap().status.off_map);
-    logic.objects.get_mut(&inbound).unwrap().return_to_base_requested = true;
+    logic.objects.get_mut(&inbound).unwrap().flights.return_to_base_requested = true;
     assert!(!logic.try_return_to_base_rearm(inbound));
     assert_eq!(logic.host_object(inbound).unwrap().producer_id, None);
     assert!(logic.do_jet_landing_command(inbound, af));

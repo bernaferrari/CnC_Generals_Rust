@@ -11,9 +11,9 @@ fn grounded_aircraft_do_not_stamp_unit_present() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut jet = Object::new(tmpl, ObjectId(7), Team::USA);
     jet.object_type = ObjectType::Aircraft;
-    jet.loco_appearance = LocomotorAppearance::Wings;
-    jet.cur_locomotor_name = Some("TestWingLocomotor".into());
-    jet.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.locomotor.cur_locomotor_name = Some("TestWingLocomotor".into());
+    jet.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     jet.status.airborne_target = false;
     jet.set_position(Vec3::new(55.0, 0.0, 55.0));
     jet.owner_player_id = Some(0);
@@ -36,13 +36,13 @@ fn ground_movement_requires_live_ground_locomotor_and_not_held_or_falling() {
     use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
 
     let mut mover = Object::new(ThingTemplate::new("TestMover"), ObjectId(70), Team::USA);
-    mover.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    mover.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     assert!(
         !PathfindingGrid::is_doing_ground_movement(&mover),
         "CPP isDoingGroundMovement returns false when m_curLocomotor is null"
     );
 
-    mover.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    mover.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
     assert!(PathfindingGrid::is_doing_ground_movement(&mover));
 
     mover.status.disabled_held = true;
@@ -426,8 +426,8 @@ fn downhill_only_will_not_step_up_a_sampled_ridge() {
     let mut tmpl = ThingTemplate::new("Ski");
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(3), Team::USA);
-    unit.downhill_only = true;
-    unit.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
+    unit.locomotor.downhill_only = true;
+    unit.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
     objects.admit(unit.id, unit);
     let from = sys.grid.grid_to_world(GridPos::new(1, 1), &ground_source);
     let to = sys.grid.grid_to_world(GridPos::new(5, 1), &ground_source);
@@ -443,7 +443,7 @@ fn downhill_only_will_not_step_up_a_sampled_ridge() {
         .is_none(),
         "downhill-only must not cross a 20-high ridge"
     );
-    objects.get_mut(&ObjectId(3)).unwrap().downhill_only = false;
+    objects.get_mut(&ObjectId(3)).unwrap().locomotor.downhill_only = false;
     assert!(
         sys.find_path_ex(
             from,

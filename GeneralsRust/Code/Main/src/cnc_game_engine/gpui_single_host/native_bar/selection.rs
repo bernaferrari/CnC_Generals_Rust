@@ -115,16 +115,16 @@ pub(super) fn render_multi_selection(
             let Some(unit) = engine.presentation_ro(id) else {
                 continue;
             };
-            if unit.destroyed || unit.sold || unit.masked || unit.unselectable {
+            if unit.destroyed || unit.construction.sold || unit.masked || unit.selection.unselectable {
                 continue;
             }
             let owned = frame.is_owned_by_local(unit);
             let key = frame.selected_portraits.get(&id).and_then(Option::as_deref);
             // Do not reveal a concealed identity in a mixed selection.
-            let kind = if owned || !unit.disguised {
+            let kind = if owned || !unit.stealth.disguised {
                 unit.template_name.as_str()
             } else {
-                unit.disguise_as_template.as_deref().unwrap_or("")
+                unit.stealth.disguise_as_template.as_deref().unwrap_or("")
             };
             let ratio = (unit.health_max > 0.)
                 .then(|| (unit.health_current / unit.health_max).clamp(0., 1.));
@@ -369,15 +369,15 @@ pub(super) fn render_single_unit(
         ..
     } = *layout;
     let Some((hp, max_hp, condition)) = engine.presentation_ro(selected_id).map(|object| {
-        let condition = if object.under_construction {
+        let condition = if object.construction.under_construction {
             Some("Under construction")
-        } else if object.disabled_underpowered {
+        } else if object.disables.underpowered {
             Some("Low power")
-        } else if object.is_dozer_task_pending {
+        } else if object.construction.is_dozer_task_pending {
             Some("Building")
-        } else if object.attacking {
+        } else if object.weapon.attacking {
             Some("Attacking")
-        } else if object.moving {
+        } else if object.motion.moving {
             Some("Moving")
         } else {
             None

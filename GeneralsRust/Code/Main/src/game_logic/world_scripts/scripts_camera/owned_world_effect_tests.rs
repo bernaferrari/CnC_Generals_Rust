@@ -16,7 +16,7 @@ fn authored_freeze_speed_weather_follow_receiver_without_or_with_foreign_handler
                 if foreign_handler {
                     engine.set_action_handler(Some(Arc::new(
                         crate::game_logic::mission_scripts::MissionScriptActionHandler::new(
-                            Arc::clone(&peer.mission_scripts),
+                            Arc::clone(&peer.scripting.mission_scripts),
                         ),
                     )));
                 }
@@ -57,11 +57,11 @@ fn authored_freeze_speed_weather_follow_receiver_without_or_with_foreign_handler
                     assert_eq!(owner.weather_state().visible, visible);
                     assert!(!peer.is_script_time_frozen());
                     assert_eq!(peer.visual_speed_multiplier(), 1.0);
-                    let peer_timing = peer.mission_scripts.take_camera_timing_requests();
+                    let peer_timing = peer.scripting.mission_scripts.take_camera_timing_requests();
                     assert!(peer_timing.freeze_script_time.is_none());
                     assert!(peer_timing.visual_speed.is_none());
                     assert!(
-                        peer.mission_scripts
+                        peer.scripting.mission_scripts
                             .drain_weather_visibility_updates()
                             .is_empty()
                     );

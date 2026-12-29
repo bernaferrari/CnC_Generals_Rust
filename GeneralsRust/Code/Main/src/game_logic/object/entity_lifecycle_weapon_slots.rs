@@ -24,7 +24,7 @@ impl WeaponSlots {
         object.weapon.is_some()
             || object.secondary_weapon.is_some()
             || object.tertiary_weapon.is_some()
-            || object.active_weapon_slot != 0
+            || object.firing.active_weapon_slot != 0
             || object.bonuses.target_faerie_fire
             || object.bonuses.garrisoned
     }
@@ -33,7 +33,7 @@ impl WeaponSlots {
             primary: object.weapon.clone(),
             secondary: object.secondary_weapon.clone(),
             tertiary: object.tertiary_weapon.clone(),
-            active_slot: object.active_weapon_slot,
+            active_slot: object.firing.active_weapon_slot,
             weapon_bonus_target_faerie_fire: object.bonuses.target_faerie_fire,
             weapon_bonus_garrisoned: object.bonuses.garrisoned,
             frame_statuses: std::array::from_fn(|slot| {
@@ -55,7 +55,7 @@ impl WeaponSlots {
         object.weapon = self.primary;
         object.secondary_weapon = self.secondary;
         object.tertiary_weapon = self.tertiary;
-        object.active_weapon_slot = self.active_slot;
+        object.firing.active_weapon_slot = self.active_slot;
         object.bonuses.target_faerie_fire = self.weapon_bonus_target_faerie_fire;
         object.bonuses.garrisoned = self.weapon_bonus_garrisoned;
         for slot in 0..3 {
@@ -116,7 +116,7 @@ mod tests {
             ammo: Some(0),
             ..Weapon::default()
         });
-        source.active_weapon_slot = 2;
+        source.firing.active_weapon_slot = 2;
         source.bonuses.target_faerie_fire = true;
         source.bonuses.garrisoned = true;
         let mut restored = Object::new(
@@ -141,13 +141,13 @@ mod tests {
         assert!(tertiary.frame_clock_active);
         assert_eq!(tertiary.ammo, Some(0));
         assert_eq!(tertiary.frame_clock_status, WeaponFireStatus::OutOfAmmo);
-        assert_eq!(restored.active_weapon_slot, 2);
+        assert_eq!(restored.firing.active_weapon_slot, 2);
         assert!(restored.bonuses.target_faerie_fire);
         assert!(restored.bonuses.garrisoned);
         source.weapon = None;
         source.secondary_weapon = None;
         source.tertiary_weapon = None;
-        source.active_weapon_slot = 0;
+        source.firing.active_weapon_slot = 0;
         let saved = source.capture_object_lifecycle().unwrap();
         assert!(saved.behaviors.weapon_slots.is_some(), "condition survives without a weapon");
         restored.apply_object_lifecycle(&saved).unwrap();
@@ -170,7 +170,7 @@ mod tests {
             last_fire_time: 0.25,
             ..Weapon::default()
         });
-        owner.path_extra_distance = 7.0;
+        owner.navigation.path_extra_distance = 7.0;
         let mut envelope = owner.capture_object_lifecycle().unwrap();
         envelope.behaviors.weapon_slots.as_mut().unwrap().active_slot = 3;
         envelope.components.path_follow = Some(PathFollow {
@@ -179,7 +179,7 @@ mod tests {
             is_attack_path: false,
         });
         assert!(owner.apply_object_lifecycle(&envelope).is_err());
-        assert_eq!(owner.path_extra_distance, 7.0);
+        assert_eq!(owner.navigation.path_extra_distance, 7.0);
         assert_eq!(owner.weapon.as_ref().unwrap().ammo, Some(1));
         assert_eq!(owner.weapon.as_ref().unwrap().last_fire_time, 0.25);
         assert!(!owner.test_weapon_condition(8));

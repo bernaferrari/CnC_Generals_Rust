@@ -298,7 +298,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     let member_ids: Vec<_> = game_logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.angry_mob_member && o.angry_mob_nexus_id == Some(mob_id))
+        .filter(|o| o.squad.angry_mob_member && o.squad.angry_mob_nexus_id == Some(mob_id))
         .map(|o| o.id)
         .collect();
     assert_eq!(member_ids.len() as u32, ANGRY_MOB_MAX_MEMBERS);
@@ -376,7 +376,7 @@ fn production_upgrade_researches_on_building_queue() {
     logic
         .host_object_mut(barracks_id)
         .expect("barracks object")
-        .power_consumed = 0;
+        .production.power_consumed = 0;
 
     logic.queue_command(GameCommand {
         command_type: CommandType::QueueUpgrade {

@@ -48,5 +48,5 @@ fn idle_order_target_publishes_without_starting_an_attack() {
 
     let presentation = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = presentation.objects.iter().find(|row| row.id == u).unwrap();
-    assert_eq!(row.attack_target, Some(b));
+    assert_eq!(row.orders.attack_target, Some(b));
 }

@@ -151,12 +151,12 @@ fn leech_range_waives_max_range_after_activate() {
 
     // Activate leech (as if pre-fire / fire occurred in range).
     atk.activate_leech_range_for_slot(0);
-    assert!(atk.leech_range_active_primary);
+    assert!(atk.firing.leech_range_active_primary);
     assert!(atk.can_target_with_slot(&tgt, atk.weapon.as_ref().unwrap(), Some(0)));
 
     // stop_attack clears.
     atk.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-    assert!(!atk.leech_range_active_primary);
+    assert!(!atk.firing.leech_range_active_primary);
     assert!(!atk.can_target_with_slot(&tgt, atk.weapon.as_ref().unwrap(), Some(0)));
 
     // C++ allocates and serializes a separate Weapon instance for every
@@ -172,10 +172,10 @@ fn leech_range_waives_max_range_after_activate() {
         ..Weapon::default()
     });
     atk.activate_leech_range_for_slot(2);
-    assert!(atk.leech_range_active_tertiary);
-    assert!(!atk.leech_range_active_primary);
+    assert!(atk.firing.leech_range_active_tertiary);
+    assert!(!atk.firing.leech_range_active_primary);
     atk.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-    assert!(!atk.leech_range_active_tertiary);
+    assert!(!atk.firing.leech_range_active_tertiary);
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert!((atk.pre_attack_ready_at - 10.5).abs() < 1e-4);
+    assert!((atk.firing.pre_attack_ready_at - 10.5).abs() < 1e-4);
     // Still winding
     assert!(!atk.fire_at(
         tgt,
@@ -284,7 +284,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.consecutive_shots_at_target, 1);
+    assert_eq!(atk.firing.consecutive_shots_at_target, 1);
     // PER_SHOT: next shot needs a new delay even vs same target
     assert!(!atk.fire_at(
         tgt,
@@ -294,7 +294,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert!(atk.pre_attack_ready_at > 10.5);
+    assert!(atk.firing.pre_attack_ready_at > 10.5);
     assert!(!atk.fire_at(
         tgt,
         10.7,
@@ -311,7 +311,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.consecutive_shots_at_target, 2);
+    assert_eq!(atk.firing.consecutive_shots_at_target, 2);
 }
 
 #[test]
@@ -367,7 +367,7 @@ fn pre_attack_type_per_attack_delays_once_per_target() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.consecutive_shots_at_target, 2);
+    assert_eq!(atk.firing.consecutive_shots_at_target, 2);
     // New target: delay again
     let tgt2 = ObjectId(10);
     assert!(!atk.fire_at(
@@ -508,7 +508,7 @@ fn authored_body_promotion_precedes_bonus_updates_and_ignores_ui_hide() {
     owner
         .admit_combat_bonus_ini_sources(["GameData\n HealthBonus_Veteran = 120%\nEnd\n"])
         .unwrap();
-    let health_bonus = owner.veterancy_health_bonus;
+    let health_bonus = owner.combat_rules.veterancy_health_bonus;
     let mut object = make_test_object();
     let id = object.id;
     object.health.maximum = 250.0;
@@ -524,7 +524,7 @@ fn authored_body_promotion_precedes_bonus_updates_and_ignores_ui_hide() {
                     request.event_type,
                     object.health.maximum,
                     object.health.current,
-                    object.armor_set_veteran,
+                    object.upgrades.armor_set_veteran,
                     object.experience.level,
                 ));
             };
@@ -554,7 +554,7 @@ fn authored_body_promotion_precedes_bonus_updates_and_ignores_ui_hide() {
         "XP level changes before callback"
     );
     assert!((owner.objects[&id].health.maximum - 300.0).abs() < 0.01);
-    assert!(owner.objects[&id].armor_set_veteran);
+    assert!(owner.objects[&id].upgrades.armor_set_veteran);
     assert!(
         owner
             .session_view

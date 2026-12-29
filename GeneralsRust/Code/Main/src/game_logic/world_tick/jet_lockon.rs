@@ -73,7 +73,7 @@ impl GameLogic {
         let Some(template) = self.templates.get(cursor) else {
             return Ok(None);
         };
-        let Some(content) = self.receiving_module_content.as_ref() else {
+        let Some(content) = self.object_content.receiving_module_content.as_ref() else {
             return Err("native lock-on requires receiving module content".into());
         };
         // findTemplate failure is original NoDraw, never a retail-file fallback.
@@ -177,7 +177,7 @@ impl GameLogic {
                     let receipt = view
                         .create_jet_lockon(
                             &source,
-                            self.receiving_module_content
+                            self.object_content.receiving_module_content
                                 .as_mut()
                                 .expect("validated receiving definitions")
                                 .module_factory_mut(),
@@ -317,7 +317,7 @@ impl GameLogic {
                     }
                     continue;
                 };
-                let Some(content) = self.receiving_module_content.as_mut() else {
+                let Some(content) = self.object_content.receiving_module_content.as_mut() else {
                     return Err(Configuration(
                         "saved lock-on reconstruction requires receiving module content".into(),
                     ));

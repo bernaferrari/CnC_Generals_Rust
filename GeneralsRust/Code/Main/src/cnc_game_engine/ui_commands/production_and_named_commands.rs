@@ -247,10 +247,10 @@ impl CnCGameEngine {
                 object.id == *id
                     && frame.is_owned_by_local(object)
                     && !object.destroyed
-                    && !object.sold
-                    && !object.disabled
-                    && object.hacker_disable_building_capable
-                    && object.hacker_disable_building_ready
+                    && !object.construction.sold
+                    && !object.disables.disabled
+                    && object.capture.hacker_disable_building_capable
+                    && object.capture.hacker_disable_building_ready
             })
         })
     }
@@ -302,7 +302,7 @@ impl CnCGameEngine {
                     .unwrap_or(0)
             } else {
                 self.presentation_ro(id)
-                    .map(|object| object.production_queue.len())
+                    .map(|object| object.production.queue.len())
                     .unwrap_or(0)
             };
             for _ in 0..queue_len {
@@ -429,12 +429,12 @@ impl CnCGameEngine {
             let Some(frame) = self.last_presentation_frame.as_ref() else { return };
             let lanes = producers.iter().filter_map(|&id| {
                 let producer = self.presentation_ro(id)?;
-                if !frame.is_owned_by_local(producer) || producer.sold || producer.disabled {
+                if !frame.is_owned_by_local(producer) || producer.construction.sold || producer.disables.disabled {
                     return None;
                 }
                 // Multiple clicks during a planning pause share a frozen frame.
                 // Include commands already admitted but not executed yet.
-                let mut depth = producer.production_queue.len();
+                let mut depth = producer.production.queue.len();
                 for queued in &self.game_logic.command_queue {
                     if queued.player_id == player_id && queued.selected_units.contains(&id) {
                         use crate::command_system::CommandType;
@@ -448,7 +448,7 @@ impl CnCGameEngine {
                         }
                     }
                 }
-                Some((id, depth, producer.production_paused))
+                Some((id, depth, producer.production.paused))
             });
             let batches = distribute_training(lanes, quantity);
             // QueueUnitCreate in retail replays has no factory ID. Bracket each
@@ -567,11 +567,11 @@ impl CnCGameEngine {
                 let mut resolved = None;
                 for id in &selected {
                     if let Some(object) = self.presentation_ro(*id) {
-                        if object.destroyed || object.health_current <= 0.0 || object.under_construction {
+                        if object.destroyed || object.health_current <= 0.0 || object.construction.under_construction {
                             continue;
                         }
                         if let Some((power, module)) = selected_module_for_button(
-                            &requested, &object.special_power_module_states,
+                            &requested, &object.special_power.module_states,
                         ) {
                             if module.ready && !module.in_use && !module.detonate_without_charges {
                                 resolved = Some(power);

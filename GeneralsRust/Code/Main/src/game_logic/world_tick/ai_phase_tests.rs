@@ -107,7 +107,7 @@ fn queued_mover(start: Vec3, destination: Vec3) -> GameLogic {
     mover.set_orientation(heading.z.atan2(heading.x));
     logic.objects.insert(mover.id, mover);
     assert!(logic.unit_command_move_to(ObjectId(301), destination));
-    assert!(logic.objects[&ObjectId(301)].waiting_for_path);
+    assert!(logic.objects[&ObjectId(301)].navigation.waiting_for_path);
     assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
     logic
 }
@@ -141,7 +141,7 @@ fn skirmish_rules_and_wall_height_belong_to_the_driving_match() {
     let mut first = match_with_player();
     let mut second = match_with_player();
     for (logic, repulsed, wall) in [(&mut first, 40.0, 21.0), (&mut second, 90.0, 55.0)] {
-        let mut data = logic.ai_definitions.data().clone();
+        let mut data = logic.map_definitions.ai_definitions.data().clone();
         data.repulsed_distance = repulsed;
         data.wall_height = wall;
         logic.set_ai_definition_base(data);
@@ -149,7 +149,7 @@ fn skirmish_rules_and_wall_height_belong_to_the_driving_match() {
     for (logic, repulsed, wall) in [(&mut first, 40.0, 21.0), (&mut second, 90.0, 55.0)] {
         logic.setup_skirmish_ai(0);
         {
-            let data = logic.ai_definitions.data();
+            let data = logic.map_definitions.ai_definitions.data();
             assert_eq!(data.repulsed_distance, repulsed);
             assert_eq!(data.wall_height, wall);
         }
@@ -248,13 +248,13 @@ fn frozen_steps_preserve_queued_paths_until_the_owned_ai_phase() {
         1,
         "GameLogic.cpp:3616 returns before TheAI->UPDATE"
     );
-    assert!(logic.objects[&ObjectId(301)].waiting_for_path);
+    assert!(logic.objects[&ObjectId(301)].navigation.waiting_for_path);
     assert_eq!(logic.objects[&ObjectId(301)].get_position(), start);
     logic.set_script_time_frozen_for_test(false);
     logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(logic.frame, 1);
     assert_eq!(logic.pathfinding_system.pending_path_count(), 0);
-    assert!(!logic.objects[&ObjectId(301)].waiting_for_path);
+    assert!(!logic.objects[&ObjectId(301)].navigation.waiting_for_path);
     assert_eq!(
         logic.objects[&ObjectId(301)].get_position(),
         start,
@@ -274,20 +274,20 @@ fn frozen_steps_do_not_reissue_deferred_move_orders() {
     let mut logic = queued_mover(start, destination);
     logic.pathfinding_system.take_pending_paths();
     let mover = logic.objects.get_mut(&ObjectId(301)).unwrap();
-    mover.waiting_for_path = false;
-    mover.pending_move = Some(destination);
+    mover.navigation.waiting_for_path = false;
+    mover.navigation.pending_move = Some(destination);
     logic.set_script_time_frozen_for_test(true);
     logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(
-        logic.objects[&ObjectId(301)].pending_move,
+        logic.objects[&ObjectId(301)].navigation.pending_move,
         Some(destination)
     );
     assert_eq!(logic.pathfinding_system.pending_path_count(), 0);
     logic.set_script_time_frozen_for_test(false);
     logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     let mover = &logic.objects[&ObjectId(301)];
-    assert_eq!(mover.pending_move, None);
-    assert!(!mover.waiting_for_path);
+    assert_eq!(mover.navigation.pending_move, None);
+    assert!(!mover.navigation.waiting_for_path);
     assert!(!mover.movement.path.is_empty());
     assert_eq!(mover.get_position(), start);
 }
@@ -415,20 +415,20 @@ fn idle_wings_circle_without_a_second_altitude_step() {
     template.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(template, ObjectId(46300), Team::USA);
     jet.set_position(Vec3::new(80.0, 100.0, 80.0));
-    jet.loco_appearance = LocomotorAppearance::Wings;
-    jet.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    jet.loco_preferred_height = 100.0;
-    jet.loco_preferred_height_damping = 1.0;
-    jet.max_lift = 300.0 / 900.0;
-    jet.speed_limit_z = 1.0;
-    jet.min_speed = 20.0;
-    jet.circling_radius = 40.0;
+    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    jet.locomotor.loco_preferred_height = 100.0;
+    jet.locomotor.loco_preferred_height_damping = 1.0;
+    jet.locomotor.max_lift = 300.0 / 900.0;
+    jet.locomotor.speed_limit_z = 1.0;
+    jet.locomotor.min_speed = 20.0;
+    jet.locomotor.circling_radius = 40.0;
     jet.movement.max_speed = 80.0;
     jet.movement.acceleration = 100.0;
     jet.movement.velocity = Vec3::new(20.0, 2.0, 0.0);
-    jet.motive_force_expires = 10;
-    jet.maintain_pos = Some(jet.get_position());
-    jet.maintain_pos_valid = true;
+    jet.physics.motive_force_expires = 10;
+    jet.locomotor.maintain_pos = Some(jet.get_position());
+    jet.locomotor.maintain_pos_valid = true;
     let start = jet.get_position();
     let mut altitude_only = jet.clone();
     GameLogic::apply_live_handle_behavior_z_for_test(&mut altitude_only, 0.0, Some(start.y));

@@ -8,8 +8,8 @@ fn bind_blocking_fixture_locomotor(object: &mut Object, name: &str) {
         apply_host_locomotor_binding, fixture_locomotor_binding,
     };
     let binding = fixture_locomotor_binding(name).expect("authored ground locomotor");
-    object.cur_locomotor_name = Some(name.to_owned());
-    object.locomotor_set_names = vec![name.to_owned()];
+    object.locomotor.cur_locomotor_name = Some(name.to_owned());
+    object.locomotor.locomotor_set_names = vec![name.to_owned()];
     apply_host_locomotor_binding(object, &binding);
     assert!(crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(object));
 }

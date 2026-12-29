@@ -33,7 +33,7 @@ impl GameLogic {
             .filter(|(_, o)| {
                 o.is_alive()
                     && (o.is_kind_of(KindOf::Aircraft) || o.object_type == ObjectType::Aircraft)
-                    && (o.return_to_base_requested
+                    && (o.flights.return_to_base_requested
                         || o.jet_circling_dead_airfield()
                         || (o.is_out_of_special_reload_ammo(self.frame) && Self::jet_is_idle_for_rtb(o)))
             })
@@ -102,7 +102,7 @@ impl GameLogic {
                 let Some(jet) = self.objects.get_mut(&id) else {
                     continue;
                 };
-                let action = jet.tick_jet_ai_update_in(now, self.locomotor_definitions.receiving());
+                let action = jet.tick_jet_ai_update_in(now, self.combat_rules.locomotor_definitions.receiving());
                 let lockon_tick = jet.take_jet_lockon_tick();
                 if jet.jet_should_transfer_runway(now) {
                     transfers.push(id);
@@ -127,7 +127,7 @@ impl GameLogic {
             match action {
                 JetAiTickAction::ReturnToBase => {
                     if let Some(jet) = self.objects.get_mut(&id) {
-                        jet.return_to_base_requested = true;
+                        jet.flights.return_to_base_requested = true;
                     }
                     if self.try_return_to_base_rearm_with_effects(id, effects) {
                         if let Some(jet) = self.objects.get_mut(&id) {
@@ -369,7 +369,7 @@ impl GameLogic {
             }
             let pos = jet.get_position();
             if !force_touchdown {
-                let ground = jet.ground_height + self.carrier_deck_height_for(jet);
+                let ground = jet.surface.ground_height + self.carrier_deck_height_for(jet);
                 // C++ `zPos - zSlop <= groundZ`
                 if pos.y - JET_WHEEL_SCREECH_Z_SLOP > ground {
                     return;
@@ -422,7 +422,7 @@ impl GameLogic {
                 end,
                 dist,
                 waited,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             );
             end
         };
@@ -464,10 +464,10 @@ impl GameLogic {
             if reserved {
                 jet.apply_taxiing_locomotor_set_for_surfaces_in(
                     0,
-                    self.locomotor_definitions.receiving(),
+                    self.combat_rules.locomotor_definitions.receiving(),
                 );
             } else {
-                jet.apply_airborne_locomotor_set_in(self.locomotor_definitions.receiving());
+                jet.apply_airborne_locomotor_set_in(self.combat_rules.locomotor_definitions.receiving());
             }
         }
     }
@@ -533,7 +533,7 @@ impl GameLogic {
                     AIState::JetReturnToDeadAirfield | AIState::JetCirclingDeadAirfield
                 ),
                 jet.jet_circling_dead_airfield()
-                    || (!jet.waiting_for_path
+                    || (!jet.navigation.waiting_for_path
                         && jet.movement.path.is_empty()
                         && jet.movement.target_position.is_none()),
                 jet.jet_producer_location_vec(),
@@ -563,7 +563,7 @@ impl GameLogic {
             let need_path = self
                 .objects
                 .get(&jet_id)
-                .is_some_and(|jet| jet.movement.path.is_empty() && !jet.waiting_for_path);
+                .is_some_and(|jet| jet.movement.path.is_empty() && !jet.navigation.waiting_for_path);
             if need_path {
                 if let Some(goal) = goal {
                     let _ = self.assign_unit_path(jet_id, goal, &[]);
@@ -584,7 +584,7 @@ impl GameLogic {
                 .is_some_and(|jet| !jet.jet_circling_dead_airfield())
         {
             if let Some(jet) = self.objects.get_mut(&jet_id) {
-                jet.return_to_base_requested = false;
+                jet.flights.return_to_base_requested = false;
             }
             // Full-ammo map placed units fail Circling::onEnter -> AI_IDLE.
             // No checked callback occurs between clear and this base entry.

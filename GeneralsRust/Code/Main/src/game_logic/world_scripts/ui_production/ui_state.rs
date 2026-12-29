@@ -14,7 +14,7 @@ fn receiving_minimap_beacon_entries(logic: &GameLogic) -> Vec<(u32, glam::Vec3)>
         };
         if !object.is_alive()
             || !crate::command_executor::host_object_is_beacon(logic, *id)
-            || object.drawable_hidden
+            || object.appearance.drawable_hidden
             || crate::command_executor::host_beacon_is_hidden(logic, *id)
         {
             continue;
@@ -101,7 +101,7 @@ impl GameLogic {
                         veterancy_overlay: None,
                         production_progress: None,
                         production_template: None,
-                        command_set_override: obj.command_set_override.clone().unwrap_or_default(),
+                        command_set_override: obj.orders.command_set_override.clone().unwrap_or_default(),
                         can_produce: obj.building_data.is_some()
                             && !obj.status.under_construction
                             && obj.construction.percent >= 1.0,
@@ -216,7 +216,7 @@ impl GameLogic {
         ui_state.performance_score = 1.0;
         ui_state.minimap_unit_dots = minimap_unit_dots;
         ui_state.minimap_beacons = minimap_beacons.clone();
-        ui_state.new_beacons = std::mem::take(&mut self.recent_beacons)
+        ui_state.new_beacons = std::mem::take(&mut self.beacons.recent_beacons)
             .into_iter()
             .filter(|p| !crate::command_executor::host_beacon_position_is_hidden(self, *p))
             .collect();
@@ -265,7 +265,7 @@ impl GameLogic {
             }
         }
 
-        let radar_entries = self.radar_notifications.drain();
+        let radar_entries = self.alerts.radar_notifications.drain();
         const RADAR_PING_LIFETIME: f32 = 6.0;
         let mut latest_by_kind: [Option<RadarEntry>; 3] = [None, None, None];
         ui_state.radar_messages = radar_entries
@@ -331,17 +331,17 @@ impl GameLogic {
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
         {
-            self.last_radar_event = Some(entry.clone());
+            self.alerts.last_radar_event = Some(entry.clone());
         }
-        ui_state.last_radar_ping = self.last_radar_event.as_ref().map(|e| e.position);
+        ui_state.last_radar_ping = self.alerts.last_radar_event.as_ref().map(|e| e.position);
         ui_state.script_messages = self
-            .script_broadcasts
+            .scripting.script_broadcasts
             .iter()
             .map(|msg| msg.text.clone())
             .collect();
-        ui_state.cinematic_letterbox = self.cinematic_letterbox;
-        ui_state.cinematic_text = self.cinematic_text.as_ref().map(|(text, _)| text.clone());
-        ui_state.military_caption = self.military_caption.as_ref().map(|(text, _)| text.clone());
+        ui_state.cinematic_letterbox = self.cinematics.cinematic_letterbox;
+        ui_state.cinematic_text = self.cinematics.cinematic_text.as_ref().map(|(text, _)| text.clone());
+        ui_state.military_caption = self.cinematics.military_caption.as_ref().map(|(text, _)| text.clone());
         // C++ W3DControlBar / ControlBarCallback:
         // isRadarForced() || (!isRadarHidden() && player->hasRadar())
         // radar_enabled here is script "not hidden"; has_radar is ownership residual.
@@ -350,15 +350,15 @@ impl GameLogic {
             .and_then(|id| self.get_player(id))
             .map(|p| p.has_radar())
             .unwrap_or(false);
-        ui_state.radar_enabled = self.radar_forced || (self.radar_enabled && local_has_radar);
-        ui_state.radar_forced = self.radar_forced;
-        ui_state.objectives = self.mission_objectives.clone();
+        ui_state.radar_enabled = self.cinematics.radar_forced || (self.cinematics.radar_enabled && local_has_radar);
+        ui_state.radar_forced = self.cinematics.radar_forced;
+        ui_state.objectives = self.objectives.mission_objectives.clone();
         ui_state
     }
 
     /// Active script broadcast texts (presentation freeze).
     pub fn script_broadcast_texts(&self) -> Vec<String> {
-        self.script_broadcasts
+        self.scripting.script_broadcasts
             .iter()
             .map(|msg| msg.text.clone())
             .collect()
@@ -366,34 +366,34 @@ impl GameLogic {
 
     /// Pending script messages this frame (presentation freeze; non-draining).
     pub fn peek_new_script_messages(&self) -> &[String] {
-        &self.new_script_messages
+        &self.scripting.new_script_messages
     }
 
     pub fn cinematic_letterbox(&self) -> bool {
-        self.cinematic_letterbox
+        self.cinematics.cinematic_letterbox
     }
 
     #[cfg(test)]
     pub(crate) fn set_cinematic_letterbox(&mut self, enabled: bool) {
-        self.cinematic_letterbox = enabled;
+        self.cinematics.cinematic_letterbox = enabled;
     }
 
     pub fn cinematic_text(&self) -> Option<&str> {
-        self.cinematic_text.as_ref().map(|(t, _)| t.as_str())
+        self.cinematics.cinematic_text.as_ref().map(|(t, _)| t.as_str())
     }
 
     /// C++ FONT_NAME leftover for `doDisplayCinematicText`.
     pub fn cinematic_font(&self) -> Option<&str> {
-        self.cinematic_font.as_deref()
+        self.cinematics.cinematic_font.as_deref()
     }
 
     pub fn military_caption_text(&self) -> Option<&str> {
-        self.military_caption.as_ref().map(|(t, _)| t.as_str())
+        self.cinematics.military_caption.as_ref().map(|(t, _)| t.as_str())
     }
 
     /// Remaining military caption lifetime in milliseconds (0 if expired/absent).
     pub fn military_caption_remaining_ms(&self) -> Option<i32> {
-        self.military_caption.as_ref().map(|(_, expiry)| {
+        self.cinematics.military_caption.as_ref().map(|(_, expiry)| {
             let rem = (*expiry - self.get_total_play_time()).max(0.0);
             (rem * 1000.0).round() as i32
         })
@@ -401,18 +401,18 @@ impl GameLogic {
 
     /// Remaining cinematic text lifetime in milliseconds.
     pub fn cinematic_text_remaining_ms(&self) -> Option<i32> {
-        self.cinematic_text.as_ref().map(|(_, expiry)| {
+        self.cinematics.cinematic_text.as_ref().map(|(_, expiry)| {
             let rem = (*expiry - self.get_total_play_time()).max(0.0);
             (rem * 1000.0).round() as i32
         })
     }
 
     pub fn radar_script_enabled(&self) -> bool {
-        self.radar_enabled
+        self.cinematics.radar_enabled
     }
 
     pub fn radar_forced(&self) -> bool {
-        self.radar_forced
+        self.cinematics.radar_forced
     }
 
     /// Push a script/UI message (broadcast + new-message feed).
@@ -421,28 +421,28 @@ impl GameLogic {
         if msg.is_empty() {
             return;
         }
-        self.script_broadcasts.push(ScriptBroadcast {
+        self.scripting.script_broadcasts.push(ScriptBroadcast {
             text: msg.clone(),
             expires_at: self.get_total_play_time() + 10.0,
         });
-        self.new_script_messages.push(msg);
+        self.scripting.new_script_messages.push(msg);
     }
 
     #[cfg(test)]
     pub fn set_cinematic_text(&mut self, text: Option<String>) {
         if text.is_none() {
-            self.cinematic_font = None;
+            self.cinematics.cinematic_font = None;
         }
-        self.cinematic_text = text.map(|t| (t, self.get_total_play_time() + 10.0));
+        self.cinematics.cinematic_text = text.map(|t| (t, self.get_total_play_time() + 10.0));
     }
 
     #[cfg(test)]
     pub fn set_military_caption(&mut self, text: Option<String>) {
-        self.military_caption = text.map(|t| (t, self.get_total_play_time() + 10.0));
+        self.cinematics.military_caption = text.map(|t| (t, self.get_total_play_time() + 10.0));
     }
 
     pub fn set_radar_forced(&mut self, forced: bool) {
-        self.radar_forced = forced;
+        self.cinematics.radar_forced = forced;
     }
 
     /// Snapshot number of active beacons (used by HUD to clear highlights).
@@ -465,6 +465,6 @@ impl GameLogic {
 
     /// Peek beacon placements queued this frame (HUD bloom residual).
     pub fn recent_beacons(&self) -> &[glam::Vec3] {
-        &self.recent_beacons
+        &self.beacons.recent_beacons
     }
 }

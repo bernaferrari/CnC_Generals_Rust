@@ -81,14 +81,14 @@ impl GameLogic {
         }
 
         if module == "hackinternetaiupdate" {
-            if self.hacker_income.replace_packing_command(
+            if self.income.hacker_income.replace_packing_command(
                 id,
                 crate::game_logic::host_hacker_income::PendingHackerCommand::AiIdle,
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
             ) {
                 return Ok(true);
             }
-            let was_hacking = self.hacker_income.pack_phase(id)
+            let was_hacking = self.income.hacker_income.pack_phase(id)
                 == Some(crate::game_logic::host_hacker_income::HackerInternetPhase::Hacking);
             if self.note_hacker_ai_command(
                 id,
@@ -96,7 +96,7 @@ impl GameLogic {
             ) {
                 if was_hacking {
                     if let Some(unit) = self.objects.get_mut(&id) {
-                        unit.last_command_source =
+                        unit.orders.last_command_source =
                             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                     }
                 }
@@ -153,7 +153,7 @@ impl GameLogic {
             return Ok(false);
         }
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.last_command_source =
+            unit.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
         }
         let occupants = self

@@ -98,7 +98,7 @@ fn projectile_with_only_secondary_radius_hits_outer_ring() {
             &[KindOf::Infantry, KindOf::Attackable],
             0.0,
         );
-        victim.physics_mass = 1.0;
+        victim.physics.physics_mass = 1.0;
         victim.shock.resistance = 0.0;
         objects.insert(id, victim);
     }
@@ -129,9 +129,9 @@ fn projectile_with_only_secondary_radius_hits_outer_ring() {
     assert_eq!(objects[&target].health.current, 175.0);
     assert_eq!(objects[&outer].health.current, 195.0);
     let impulse = Vec3::new(40., 40., 0.) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
-    assert!((objects[&outer].pending_velocity_change - impulse).length() < 0.001);
+    assert!((objects[&outer].physics.pending_velocity_change - impulse).length() < 0.001);
     assert_eq!(objects[&outside].health.current, 200.0);
-    assert_eq!(objects[&outside].pending_velocity_change, Vec3::ZERO);
+    assert_eq!(objects[&outside].physics.pending_velocity_change, Vec3::ZERO);
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn shock_wave_pushes_mobile_units_outward() {
             "C++ attemptDamage must stun / STUNNED_FLAILING"
     );
     assert!(
-        victim.pending_velocity_change.length() > 0.0,
+        victim.physics.pending_velocity_change.length() > 0.0,
             "shockwave must enter applyForce's acceleration accumulator"
     );
     assert_eq!(
@@ -396,7 +396,7 @@ fn radius_damage_affects_not_airborne_skips_significantly_above() {
         &[KindOf::Vehicle, KindOf::Attackable],
         5.0,
     );
-    flyer.ground_height = 0.0;
+    flyer.surface.ground_height = 0.0;
     flyer.selection_radius = 0.0;
     flyer.template_mut().geometry_info.authored = true;
     flyer.template_mut().geometry_info.major_radius = 0.0;

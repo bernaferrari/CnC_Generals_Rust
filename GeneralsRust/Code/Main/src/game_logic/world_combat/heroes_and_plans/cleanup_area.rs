@@ -31,7 +31,7 @@ impl GameLogic {
         let from = caster.get_position();
 
         // C++ CleanupHazardUpdate::setCleanupAreaParameters: store pos/range, aiMoveToPosition.
-        self.cleanup_areas
+        self.tactical_powers.cleanup_areas
             .set_cleanup_area_parameters(HostCleanupAreaOrder {
                 caster_id: cid,
                 player_id,
@@ -44,8 +44,8 @@ impl GameLogic {
         // later player/script order is detectable and aborts the cleanup.
         self.unit_command_ai_move_to(cid, location);
 
-        let entry_id = self.cleanup_areas.alloc_id();
-        self.cleanup_areas.record_activation(HostCleanupArea {
+        let entry_id = self.tactical_powers.cleanup_areas.alloc_id();
+        self.tactical_powers.cleanup_areas.record_activation(HostCleanupArea {
             id: entry_id,
             player_id,
             location,
@@ -82,7 +82,7 @@ impl GameLogic {
         };
 
         let frame = self.frame;
-        let orders = self.cleanup_areas.take_orders();
+        let orders = self.tactical_powers.cleanup_areas.take_orders();
         let mut keep = Vec::new();
         for mut order in orders {
             let Some(caster) = self.objects.get(&order.caster_id) else {
@@ -167,7 +167,7 @@ impl GameLogic {
                 keep.push(order);
             }
         }
-        self.cleanup_areas.restore_orders(keep);
+        self.tactical_powers.cleanup_areas.restore_orders(keep);
         Ok(())
     }
 
@@ -269,8 +269,8 @@ impl GameLogic {
         }
 
         // Bookkeeping entry (even if nothing cleared — activation honesty).
-        let entry_id = self.cleanup_areas.alloc_id();
-        self.cleanup_areas.record_activation(HostCleanupArea {
+        let entry_id = self.tactical_powers.cleanup_areas.alloc_id();
+        self.tactical_powers.cleanup_areas.record_activation(HostCleanupArea {
             id: entry_id,
             player_id,
             location,
@@ -338,7 +338,7 @@ impl GameLogic {
         };
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        if self.receiving_module_content.is_some() {
+        if self.object_content.receiving_module_content.is_some() {
             // Projectile rows can be absent from map seeding. Lazy
             // creation must still use this world's already admitted definition.
             if !self.ensure_host_spawn_template(HOST_CLEANUP_PROJECTILE) {
@@ -394,7 +394,7 @@ impl GameLogic {
                 }),
             );
         }
-        self.projectile_streams.add_projectile(
+        self.weapon_fire.projectile_streams.add_projectile(
             source_id,
              0,
             HOST_CLEANUP_PROJECTILE_STREAM,
@@ -403,8 +403,8 @@ impl GameLogic {
             Some(aim),
             self.frame,
         );
-        self.cleanup_stream_missiles_spawned =
-            self.cleanup_stream_missiles_spawned.saturating_add(1);
+        self.contamination.cleanup_stream_missiles_spawned =
+            self.contamination.cleanup_stream_missiles_spawned.saturating_add(1);
         Some(pid)
     }
 
@@ -477,7 +477,7 @@ impl GameLogic {
             }
         }
         for (sid, pos, aim) in stream_pts {
-            self.projectile_streams.add_projectile(
+            self.weapon_fire.projectile_streams.add_projectile(
                 sid,
                  0,
                 HOST_CLEANUP_PROJECTILE_STREAM,

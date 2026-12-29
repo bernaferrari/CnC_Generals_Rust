@@ -396,7 +396,7 @@ fn replay_production_round_trips_catalog_template_id_across_worlds() {
     let mut writer = load_world();
     let mut reader = load_world();
     let id = writer
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .master_template("AmericaVehicleDozer")

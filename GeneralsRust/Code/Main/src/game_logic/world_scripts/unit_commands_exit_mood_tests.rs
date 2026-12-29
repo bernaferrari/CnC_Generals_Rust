@@ -53,8 +53,8 @@ End
     assert!(logic.host_object_mut(bunker).unwrap().add_occupant(ranger));
     if let Some((u, partition)) = logic.host_object_and_partition_mut(ranger) {
         u.set_contained_by_with_partition_owner(Some(bunker), true, partition);
-        u.next_mood_check_time = 9999;
-        u.randomly_offset_mood_check = false;
+        u.orders.next_mood_check_time = 9999;
+        u.orders.randomly_offset_mood_check = false;
     }
     // Capture removal detaches the occupant before issuing its drop command.
     assert!(logic.unit_command_remove_occupant(bunker, ranger).unwrap());
@@ -67,8 +67,8 @@ End
 }
     ).expect("result"), true);
     let u = logic.host_object(ranger).unwrap();
-    assert_eq!(u.next_mood_check_time, 9999);
-    assert!(!u.randomly_offset_mood_check);
+    assert_eq!(u.orders.next_mood_check_time, 9999);
+    assert!(!u.orders.randomly_offset_mood_check);
     assert_eq!(u.contained_by, None);
     assert!(
         !logic

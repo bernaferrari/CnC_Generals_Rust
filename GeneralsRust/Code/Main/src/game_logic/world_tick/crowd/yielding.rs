@@ -111,7 +111,7 @@ impl YieldRequest {
 
 impl GameLogic {
     pub(in super::super) fn step_aside(&mut self, crowd: &mut Crowd) {
-        self.fieldcraft.halt.append(&mut crowd.stop_at_post);
+        self.field_operations.fieldcraft.halt.append(&mut crowd.stop_at_post);
         let mut reservations = Reservations::default();
         for (id, request) in std::mem::take(&mut crowd.requests) {
             let Some(body) = crowd.body(id) else { continue };
@@ -119,7 +119,7 @@ impl GameLogic {
                 continue;
             };
             if self.stroll(id, request.driver, step.destination) {
-                self.fieldcraft.room.ask(id, step.return_to, self.frame);
+                self.field_operations.fieldcraft.room.ask(id, step.return_to, self.frame);
                 reservations.reserve(body, step.destination);
             }
         }
@@ -132,7 +132,7 @@ impl GameLogic {
         body: &Body,
         request: YieldRequest,
     ) -> Option<CourtesyStep> {
-        let room = &self.fieldcraft.room;
+        let room = &self.field_operations.fieldcraft.room;
         if room
             .errand(body.id)
             .is_some_and(|e| !e.can_step_aside(self.frame))
@@ -180,7 +180,7 @@ impl GameLogic {
                 from,
                 to,
                 o.ground_surfaces(),
-                o.crusher_level > 0,
+                o.collision.crusher_level > 0,
             )
         {
             return false;
@@ -210,7 +210,7 @@ fn parked_tanks(positions: &[(ObjectId, f32, f32)]) -> GameLogic {
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     for &(id, x, z) in positions {
         let mut tank = Object::new(template.clone(), id, Team::USA);
-        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
         tank.set_position(Vec3::new(x, 0., z));
         let mut shape = *tank.geometry_info();
         shape.authored = true;
@@ -230,7 +230,7 @@ fn another_passing_vehicle_cannot_walk_a_soldier_away_from_its_post() {
     let mut template = ThingTemplate::new("PostedWalker");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
     let mut soldier = Object::new(template, walker, Team::USA);
-    soldier.loco_appearance = LocomotorAppearance::LegsTwo;
+    soldier.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     soldier.set_position(Vec3::new(120., 0., 108.));
     world.objects.insert(walker, soldier);
     let crowd = Crowd::survey(&world);
@@ -250,7 +250,7 @@ fn another_passing_vehicle_cannot_walk_a_soldier_away_from_its_post() {
     };
     // Without an assigned post the nearest shoulder is available.
     assert!(step(&world).destination.y < 108.);
-    world.fieldcraft.room.assign([(walker, post)].into_iter());
+    world.field_operations.fieldcraft.room.assign([(walker, post)].into_iter());
     let next = step(&world);
     assert_eq!(next.return_to, post);
     assert!(next.destination.distance(post) < 12.);
@@ -292,7 +292,7 @@ fn order_received_after_survey_takes_priority_over_a_request_to_yield() {
         .target_position = order;
     world.step_aside(&mut crowd);
     assert_eq!(world.objects[&parked].movement.target_position, order);
-    assert!(world.fieldcraft.room.errand(parked).is_none());
+    assert!(world.field_operations.fieldcraft.room.errand(parked).is_none());
 }
 
 #[test]
@@ -335,14 +335,14 @@ fn crossing_formations_can_ask_a_parked_hull_to_yield_and_keep_its_post() {
         1,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.requested_destination = Some(goal);
+    unit.navigation.requested_destination = Some(goal);
     for (leader, destination) in [(driver, goal.xz()), (parked, post)] {
         world
-            .fieldcraft
+            .field_operations.fieldcraft
             .room
             .assign((0..MASS_ORDER as u32).map(|i| (ObjectId(leader.0 + 2 * i), destination)));
     }
-    let room = &world.fieldcraft.room;
+    let room = &world.field_operations.fieldcraft.room;
     assert!(room.in_rank(&world.objects[&driver]));
     assert!(room.in_rank(&world.objects[&parked]));
     let mut crowd = Crowd::survey(&world);
@@ -354,9 +354,9 @@ fn crossing_formations_can_ask_a_parked_hull_to_yield_and_keep_its_post() {
         parked_unit.movement.target_position.unwrap().xz(),
         Vec2::new(120., 104.)
     );
-    assert!(world.fieldcraft.room.bound_for(parked, post));
-    assert!(world.fieldcraft.room.errand(parked).is_some());
-    assert_eq!(world.objects[&driver].requested_destination, Some(goal));
+    assert!(world.field_operations.fieldcraft.room.bound_for(parked, post));
+    assert!(world.field_operations.fieldcraft.room.errand(parked).is_some());
+    assert_eq!(world.objects[&driver].navigation.requested_destination, Some(goal));
 }
 
 #[test]
@@ -372,7 +372,7 @@ fn passing_ranks_do_not_issue_a_second_yield_order_to_parked_hulls() {
     for (id, at) in [(driver, post - Vec3::X * 24.), (parked, post)] {
         let mut tank = Object::new(template.clone(), id, Team::USA);
         tank.owner_player_id = Some(1);
-        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
         tank.set_position(at);
         if id == driver {
             tank.set_ai_state(
@@ -380,7 +380,7 @@ fn passing_ranks_do_not_issue_a_second_yield_order_to_parked_hulls() {
                 1,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
-            tank.requested_destination = Some(goal);
+            tank.navigation.requested_destination = Some(goal);
         }
         world.objects.insert(id, tank);
     }
@@ -390,7 +390,7 @@ fn passing_ranks_do_not_issue_a_second_yield_order_to_parked_hulls() {
             if i == driver.0 { goal.xz() } else { post.xz() },
         )
     });
-    world.fieldcraft.room.assign(posts);
+    world.field_operations.fieldcraft.room.assign(posts);
     let request = |world: &mut GameLogic| {
         let mut crowd = Crowd::survey(world);
         crowd.request_yield(parked, driver, Vec2::X);
@@ -399,7 +399,7 @@ fn passing_ranks_do_not_issue_a_second_yield_order_to_parked_hulls() {
     };
     assert!(!request(&mut world));
     world
-        .fieldcraft
+        .field_operations.fieldcraft
         .room
         .assign([(driver, goal.xz())].into_iter());
     assert!(request(&mut world), "an independent move may ask for room");

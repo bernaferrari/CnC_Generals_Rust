@@ -47,7 +47,7 @@ fn black_lotus_cash_steal_records_score_and_floating_text() {
         .find(|p| p.team == Team::China)
         .expect("china");
     assert!(china.statistics.money_earned() >= 1000);
-    assert!(logic.saboteur.cash_floating_texts >= 1);
+    assert!(logic.unit_abilities.saboteur.cash_floating_texts >= 1);
     let events = logic.take_eva_requests();
     assert!(events.iter().any(|e| *e == EvaEvent::CashStolen));
 }
@@ -88,7 +88,7 @@ fn sabotage_cash_steal_spawns_add_and_lose_floating_text() {
         )
         .expect("sab");
     logic.spawn_sabotage_cash_floating_texts(saboteur, victim, 1000);
-    assert!(logic.saboteur.cash_floating_texts >= 1);
+    assert!(logic.unit_abilities.saboteur.cash_floating_texts >= 1);
     let texts = &logic.host_money_crates().money_floating_texts;
     assert_eq!(texts.len(), 2, "add+lose pair");
     let add = texts
@@ -127,18 +127,18 @@ fn do_sabotage_feedback_fx_flash_and_audio_by_kind() {
         )
         .expect("wf");
     logic.do_sabotage_feedback_fx(id, SaboteurEffectKind::MilitaryFactory);
-    assert!(logic.saboteur.feedback_fx >= 1);
-    assert!(logic.saboteur.flash_as_selected >= 1);
+    assert!(logic.unit_abilities.saboteur.feedback_fx >= 1);
+    assert!(logic.unit_abilities.saboteur.flash_as_selected >= 1);
     let obj = logic.host_object(id).expect("obj");
-    assert_eq!(obj.selection_flash.remaining, SABOTEUR_FLASH_DECAY_FRAMES);
+    assert_eq!(obj.appearance.selection_flash.remaining, SABOTEUR_FLASH_DECAY_FRAMES);
     assert_eq!(
         SaboteurEffectKind::MilitaryFactory.feedback_audio(),
         Some(SABOTEUR_SHUTDOWN_AUDIO)
     );
     // Fake building: no flash/audio residual.
-    let before_flash = logic.saboteur.flash_as_selected;
+    let before_flash = logic.unit_abilities.saboteur.flash_as_selected;
     logic.do_sabotage_feedback_fx(id, SaboteurEffectKind::FakeBuilding);
-    assert_eq!(logic.saboteur.flash_as_selected, before_flash);
+    assert_eq!(logic.unit_abilities.saboteur.flash_as_selected, before_flash);
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn sabotage_queues_eva_building_sabotaged_for_local_victim() {
     assert!(logic.is_object_locally_controlled(factory));
     logic.try_eva_building_sabotaged(factory);
     assert!(
-        logic.saboteur.eva_building_sabotaged >= 1,
+        logic.unit_abilities.saboteur.eva_building_sabotaged >= 1,
         "EVA BuildingSabotaged counter"
     );
     let events = logic.take_eva_requests();
@@ -214,7 +214,7 @@ fn supply_center_cash_steal_queues_eva_cash_stolen() {
         )
         .expect("sc");
     logic.try_eva_cash_stolen(id);
-    assert!(logic.saboteur.eva_cash_stolen >= 1);
+    assert!(logic.unit_abilities.saboteur.eva_cash_stolen >= 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::CashStolen),
@@ -242,7 +242,7 @@ fn try_infiltration_event_queues_victim_radar() {
         .expect("pp");
     logic.try_infiltration_event(id);
     assert!(
-        logic.saboteur.infiltration_events >= 1,
+        logic.unit_abilities.saboteur.infiltration_events >= 1,
         "infiltration event counter"
     );
     assert!(
@@ -274,7 +274,7 @@ fn try_infiltration_event_ignores_ai_vs_ai() {
         .expect("pp");
     logic.try_infiltration_event(id);
     assert_eq!(
-        logic.saboteur.infiltration_events, 0,
+        logic.unit_abilities.saboteur.infiltration_events, 0,
         "AI-vs-AI must not warn the local player"
     );
     assert!(logic.last_radar_message_text().is_none());
@@ -316,7 +316,7 @@ fn fake_building_sabotage_uses_unresistable_detonated() {
     }
     let max_hp = logic.objects[&fid].health.maximum;
     let destroyed = {
-        let (objects, health_events) = (&mut logic.objects, &mut logic.health_events);
+        let (objects, health_events) = (&mut logic.objects, &mut logic.feedback.health_events);
         let t = objects.get_mut(&fid).unwrap();
         t.take_damage_from_typed_death(
             max_hp,
@@ -354,15 +354,15 @@ fn superweapon_sabotage_recharges_special_power() {
     {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
-        o.special_power_cooldown = 60.0;
-        o.special_power_cooldown_remaining = 0.0;
+        o.powers.special_power_cooldown = 60.0;
+        o.powers.special_power_cooldown_remaining = 0.0;
     }
     assert!(logic.apply_superweapon_sabotage_recharge(id));
     let o = &logic.objects[&id];
-    assert!(!o.special_power_ready);
-    assert!((o.special_power_cooldown_remaining - 60.0).abs() < 0.01);
-    logic.saboteur.record_superweapon_power_reset();
-    assert!(logic.saboteur.superweapon_power_resets >= 1);
+    assert!(!o.powers.special_power_ready);
+    assert!((o.powers.special_power_cooldown_remaining - 60.0).abs() < 0.01);
+    logic.unit_abilities.saboteur.record_superweapon_power_reset();
+    assert!(logic.unit_abilities.saboteur.superweapon_power_resets >= 1);
 }
 
 #[test]
@@ -441,12 +441,12 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
     {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
-        o.special_power_cooldown_remaining = 0.0;
+        o.powers.special_power_cooldown_remaining = 0.0;
         o.special_powers.cooldowns.clear();
     }
     assert!(logic.apply_superweapon_sabotage_recharge(id));
     let o = &logic.objects[&id];
-    assert!(!o.special_power_ready);
+    assert!(!o.powers.special_power_ready);
     // C++ SpecialPowerModule::startPowerRecharge per module: each authored module
     // timer (keyed by its source index) restarts at its own ReloadTime.
     let timer = |index: u32| {
@@ -509,7 +509,7 @@ fn superweapon_sabotage_resets_shared_n_sync_player_timer() {
     {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
-        o.special_power_cooldown_remaining = 0.0;
+        o.powers.special_power_cooldown_remaining = 0.0;
         o.special_powers.cooldowns.clear();
     }
     // The shared timer is the owning Player's, keyed by the SpecialPower template.
@@ -586,7 +586,7 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
                 bd.garrisoned_units.push(hid);
             }
         } else {
-            c.max_transport = 8;
+            c.passengers.max_transport = 8;
             if !c.occupants.contains(&hid) {
                 c.occupants.push(hid);
             }
@@ -611,10 +611,10 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
     assert!(logic.objects[&c1].status.disabled_hacked);
     assert!(logic.objects[&hid].status.disabled_hacked);
     logic
-        .saboteur
+        .unit_abilities.saboteur
         .record_internet_spy_vision_disable(centers, hackers);
-    assert!(logic.saboteur.internet_spy_vision_disables >= 1);
-    assert!(logic.saboteur.internet_hackers_disabled >= 1);
+    assert!(logic.unit_abilities.saboteur.internet_spy_vision_disables >= 1);
+    assert!(logic.unit_abilities.saboteur.internet_hackers_disabled >= 1);
 }
 
 #[test]
@@ -678,7 +678,7 @@ fn sabotage_relationship_allows_same_faction_ffa_and_rejects_different_faction_a
     // Execution recheck must also reject an allied target if queued.
     logic.players.get_mut(&0).unwrap().resources.supplies = 0;
     logic.players.get_mut(&2).unwrap().resources.supplies = 2000;
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         sab_id,
         PendingSpecialAbility::Sabotage {
             target_id: allied_usa_sc,
@@ -700,7 +700,7 @@ fn sabotage_relationship_allows_same_faction_ffa_and_rejects_different_faction_a
 
     // Execution against enemy same-faction GLA supply stash succeeds.
     logic.players.get_mut(&1).unwrap().resources.supplies = 2000;
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         sab_id,
         PendingSpecialAbility::Sabotage {
             target_id: enemy_gla_sc,
@@ -788,7 +788,7 @@ End";
 
     let arm_sabotage = |world: &mut GameLogic, sab: ObjectId, target: ObjectId| {
         world
-            .pending_special_abilities
+            .tactical_powers.pending_special_abilities
             .insert(sab, PendingSpecialAbility::Sabotage { target_id: target });
         if let Some(sab_obj) = world.objects.get_mut(&sab) {
             sab_obj.set_ai_state(

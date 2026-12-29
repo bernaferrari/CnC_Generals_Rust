@@ -6,7 +6,7 @@ fn cpp_camera_scalar_is_installed_before_the_next_authored_action() {
     let mut owner = GameLogic::new();
     let peer = GameLogic::new();
     owner.scripts_loaded = true;
-    owner.mission_scripts.push_camera_zoom(CameraZoomRequest {
+    owner.scripting.mission_scripts.push_camera_zoom(CameraZoomRequest {
         zoom: 0.5,
         duration_seconds: 4.,
         ease_in_seconds: 0.2,

@@ -186,7 +186,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
     );
     let end = unit.movement.path.last().copied().expect("rally path");
     assert!(end.distance(rally) < 0.1, "the way ends at the rally point itself, end={end:?}");
-    assert_eq!(unit.ignored_obstacle_id, Some(pad));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(pad));
     let ending = 1u128 << crate::game_logic::host_enum_table_residual::docking_ending_model_bit();
     let dock = logic.host_object(pad).expect("repair pad");
     assert_eq!(dock.docking.active_docker, None);
@@ -235,7 +235,7 @@ fn repair_action_after_filling_without_a_rally_goes_idle() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.health.current = unit.health.maximum - 1.0;
-        unit.ignored_obstacle_id = Some(pad);
+        unit.blocking.ignored_obstacle_id = Some(pad);
         unit.movement.set_path_coords(vec![Vec3::new(10.0, 0.0, 0.0)]);
     }
     // An authored one-frame RepairDock heals once regardless of display dt.
@@ -255,7 +255,7 @@ fn repair_action_after_filling_without_a_rally_goes_idle() {
     let unit = logic.host_object(tank).expect("tank");
     assert!(unit.health.current >= unit.health.maximum - 0.01);
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
 }
 
@@ -284,14 +284,14 @@ fn aborted_capture_clears_the_building_ignore() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
         unit.movement.set_path_coords(vec![Vec3::new(20.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.target.is_none());
 }
@@ -321,14 +321,14 @@ fn dropped_special_ability_clears_the_building_ignore() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
         unit.movement.set_path_coords(vec![Vec3::new(15.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[hacker], 1.0 / 30.0);
     let unit = logic.host_object(hacker).expect("hacker");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
 }
 
@@ -349,7 +349,7 @@ fn finished_hacker_channel_clears_the_building_ignore() {
     let hacker = logic
         .create_object_for_player("HackerFinish", 0, Vec3::ZERO)
         .expect("hacker");
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         hacker,
         PendingSpecialAbility::HackerDisableBuilding {
             target_id: building,
@@ -363,16 +363,16 @@ fn finished_hacker_channel_clears_the_building_ignore() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
         unit.movement.set_path_coords(vec![Vec3::new(12.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[hacker], 1.0 / 30.0);
     let unit = logic.host_object(hacker).expect("hacker");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
-    assert!(!logic.pending_special_abilities.contains_key(&hacker));
+    assert!(!logic.tactical_powers.pending_special_abilities.contains_key(&hacker));
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn queued_hacker_path_stays_special_ability() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.assign_unit_path_ignoring(
@@ -412,7 +412,7 @@ fn queued_hacker_path_stays_special_ability() {
     {
         let unit = logic.host_object(hacker).expect("hacker");
         assert_eq!(unit.ai_state(), AIState::SpecialAbility);
-        assert!(unit.waiting_for_path);
+        assert!(unit.navigation.waiting_for_path);
     }
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(hacker).expect("hacker");
@@ -421,8 +421,8 @@ fn queued_hacker_path_stays_special_ability() {
         AIState::SpecialAbility,
         "installing the hacker path must not look like a new move order"
     );
-    assert!(!unit.movement.path.is_empty() || unit.waiting_for_path);
-    assert_eq!(unit.ignored_obstacle_id, Some(building));
+    assert!(!unit.movement.path.is_empty() || unit.navigation.waiting_for_path);
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
 }
 
 #[test]
@@ -458,7 +458,7 @@ fn reissued_hacker_move_keeps_special_ability_and_the_building() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.pending_move = Some(Vec3::new(90.0, 0.0, 0.0));
+        unit.navigation.pending_move = Some(Vec3::new(90.0, 0.0, 0.0));
     }
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
@@ -482,8 +482,8 @@ fn reissued_hacker_move_keeps_special_ability_and_the_building() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(hacker).expect("hacker");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
-    assert_eq!(unit.ignored_obstacle_id, Some(building));
-    assert!(unit.pending_move.is_none());
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
+    assert!(unit.navigation.pending_move.is_none());
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -535,7 +535,7 @@ fn reissued_attack_crosses_the_target_building() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.pending_move = Some(Vec3::new(90.0, 0.0, 0.0));
+        unit.navigation.pending_move = Some(Vec3::new(90.0, 0.0, 0.0));
     }
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
@@ -559,7 +559,7 @@ fn reissued_attack_crosses_the_target_building() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(attacker).expect("attacker");
     assert_eq!(unit.ai_state(), AIState::Attacking);
-    assert_eq!(unit.ignored_obstacle_id, Some(building));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -597,11 +597,11 @@ fn reissued_gather_paths_to_the_approach() {
     logic
         .host_object_mut(truck)
         .expect("truck")
-        .cur_locomotor_name = Some("SupplyTruckLocomotor".into());
+        .locomotor.cur_locomotor_name = Some("SupplyTruckLocomotor".into());
     logic
         .host_object_mut(truck)
         .expect("truck")
-        .locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        .locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     let approach = Vec3::new(70.0, 0.0, 0.0);
     {
         let ai_entry_frame = logic.frame;
@@ -612,30 +612,30 @@ fn reissued_gather_paths_to_the_approach() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.supply.preferred_dock_id = Some(warehouse);
-        unit.pending_move = Some(approach);
+        unit.navigation.pending_move = Some(approach);
         // Xfer restores this request kind alongside the queued destination.
-        unit.requested_destination = Some(approach);
-        unit.is_final_goal = true;
-        unit.is_approach_path = true;
+        unit.navigation.requested_destination = Some(approach);
+        unit.navigation.is_final_goal = true;
+        unit.navigation.is_approach_path = true;
     }
     logic.force_map_loaded_for_path_test(true);
     let _ = logic.reissue_pending_moves();
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(truck).expect("truck");
     assert_eq!(unit.ai_state(), AIState::Gathering);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(
-        unit.is_approach_path,
+        unit.navigation.is_approach_path,
         "reissued dock request keeps its saved mode"
     );
-    assert_eq!(unit.requested_destination, Some(approach));
+    assert_eq!(unit.navigation.requested_destination, Some(approach));
     let end = unit.movement.path.last().copied().expect("approach path");
     assert!(
         logic.pathfinding_system.grid.valid_movement_position(
             logic.pathfinding_system.grid.world_to_grid(end),
             generals_sim::pathfinding::PathfindLayerEnum::Ground,
-            unit.locomotor_surfaces,
-            unit.crusher_level > 0,
+            unit.locomotor.locomotor_surfaces,
+            unit.collision.crusher_level > 0,
             0,
         ) && end.distance(approach) < Vec3::ZERO.distance(approach),
         "replay must reach a legal path point closer to the saved dock approach, end={end:?}"
@@ -664,11 +664,11 @@ fn gather_click_paths_to_the_warehouse_approach() {
     logic
         .host_object_mut(truck)
         .expect("truck")
-        .cur_locomotor_name = Some("SupplyTruckLocomotor".into());
+        .locomotor.cur_locomotor_name = Some("SupplyTruckLocomotor".into());
     logic
         .host_object_mut(truck)
         .expect("truck")
-        .locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        .locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     logic
         .host_object_mut(warehouse)
         .expect("warehouse")
@@ -709,12 +709,12 @@ fn stunned_gather_click_holds_the_approach() {
         .shock.stun_frames = 100;
     assert!(logic.unit_command_dock_at_supply_warehouse(truck, warehouse));
     let unit = logic.host_object(truck).expect("truck");
-    let held = unit.pending_move.expect("held approach");
+    let held = unit.navigation.pending_move.expect("held approach");
     assert!(
         held.distance(Vec3::new(70.0, 0.0, 0.0)) < 1.0,
         "a stunned gather must hold the approach, not the center, held={held:?}"
     );
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert_eq!(unit.ai_state(), AIState::Gathering);
 }
 
@@ -742,11 +742,11 @@ fn return_click_paths_to_the_supply_center_approach() {
     logic
         .host_object_mut(truck)
         .expect("truck")
-        .cur_locomotor_name = Some("SupplyTruckLocomotor".into());
+        .locomotor.cur_locomotor_name = Some("SupplyTruckLocomotor".into());
     logic
         .host_object_mut(truck)
         .expect("truck")
-        .locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        .locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     {
         let pad = logic.host_object_mut(center).expect("center");
         pad.selection_radius = 40.0;
@@ -803,12 +803,12 @@ fn stunned_return_click_holds_the_approach() {
         .shock.stun_frames = 100;
     assert!(logic.unit_command_return_supplies(truck, center));
     let unit = logic.host_object(truck).expect("truck");
-    let held = unit.pending_move.expect("held approach");
+    let held = unit.navigation.pending_move.expect("held approach");
     assert!(
         held.distance(Vec3::new(70.0, 0.0, 0.0)) < 1.0,
         "a stunned return must hold the approach, not the center, held={held:?}"
     );
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert_eq!(unit.ai_state(), AIState::ReturningResources);
 }
 
@@ -844,7 +844,7 @@ fn guard_object_adjusts_off_an_impassable_post() {
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
@@ -879,7 +879,7 @@ fn guard_object_adjusts_off_an_impassable_post() {
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
@@ -937,7 +937,7 @@ fn attack_exit_clears_the_victim_building_ignore() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
     }
     logic
         .host_object_mut(building)
@@ -946,7 +946,7 @@ fn attack_exit_clears_the_victim_building_ignore() {
         .destroyed = true;
     logic.attack_state_exit(attacker);
     let unit = logic.host_object(attacker).expect("attacker");
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert_eq!(unit.target, Some(building));
 }
 
@@ -983,13 +983,13 @@ fn live_attack_move_keeps_the_building_ignore() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
-        unit.requested_destination = Some(Vec3::new(80.0, 0.0, 0.0));
+        unit.blocking.ignored_obstacle_id = Some(building);
+        unit.navigation.requested_destination = Some(Vec3::new(80.0, 0.0, 0.0));
         unit.movement.set_path_coords(vec![Vec3::new(80.0, 0.0, 0.0)]);
     }
     logic.attack_state_exit(attacker);
     let unit = logic.host_object(attacker).expect("attacker");
-    assert_eq!(unit.ignored_obstacle_id, Some(building));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
     assert_eq!(unit.movement.path.coords(), vec![Vec3::new(80.0, 0.0, 0.0)]);
 }
 
@@ -1018,14 +1018,14 @@ fn player_stop_clears_a_building_ignore() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
         unit.movement.set_path_coords(vec![Vec3::new(40.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
     assert_eq!(logic.unit_command_stop(unit_id).expect("result"), true);
     let unit = logic.host_object(unit_id).expect("unit");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
 }
 
@@ -1052,13 +1052,13 @@ fn aircraft_stop_clears_a_building_ignore() {
     {
         let unit = logic.host_object_mut(jet).expect("jet");
         unit.status.airborne_target = true;
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
         unit.movement.set_path_coords(vec![Vec3::new(40.0, 30.0, 0.0)]);
         unit.set_status_moving(true);
     }
     assert_eq!(logic.unit_command_stop(jet).expect("result"), true);
     let unit = logic.host_object(jet).expect("jet");
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
 }
 
@@ -1087,12 +1087,12 @@ fn player_move_clears_a_building_ignore() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
     }
     assert!(logic.unit_command_move_to(unit_id, Vec3::new(30.0, 0.0, 10.0)));
     let unit = logic.host_object(unit_id).expect("unit");
     assert_eq!(unit.ai_state(), AIState::Moving);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
 }
 
 #[test]
@@ -1145,7 +1145,7 @@ fn carrier_idle_replaces_the_jet_building_ignore_with_the_carrier() {
         let ai_entry_frame = logic.frame;
         let unit = logic.host_object_mut(jet).expect("jet");
         unit.status.airborne_target = true;
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
         unit.set_ai_state(
             AIState::Attacking,
             ai_entry_frame,
@@ -1165,7 +1165,7 @@ fn carrier_idle_replaces_the_jet_building_ignore_with_the_carrier() {
     assert!(logic.flight_deck_ai_do_command(carrier, HostFlightDeckCommand::Idle, None, None));
     let unit = logic.host_object(jet).expect("jet");
     assert_eq!(unit.ai_state(), AIState::Entering);
-    assert_eq!(unit.ignored_obstacle_id, Some(carrier));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(carrier));
 }
 
 #[test]
@@ -1193,7 +1193,7 @@ fn leaving_enter_clears_the_carrier_ignore() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(deck);
+        unit.blocking.ignored_obstacle_id = Some(deck);
         unit.set_ai_state(
             AIState::Docked,
             ai_entry_frame,
@@ -1202,7 +1202,7 @@ fn leaving_enter_clears_the_carrier_ignore() {
     }
     let unit = logic.host_object(jet).expect("jet");
     assert_eq!(unit.ai_state(), AIState::Docked);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
 }
 
 #[test]
@@ -1230,7 +1230,7 @@ fn queued_enter_path_keeps_the_carrier_ignore() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(deck);
+        unit.blocking.ignored_obstacle_id = Some(deck);
         unit.set_order_target(
             Some(deck),
             attack_events,
@@ -1242,8 +1242,8 @@ fn queued_enter_path_keeps_the_carrier_ignore() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(jet).expect("jet");
     assert_eq!(unit.ai_state(), AIState::Entering);
-    assert_eq!(unit.ignored_obstacle_id, Some(deck));
-    assert!(!unit.movement.path.is_empty() || unit.waiting_for_path);
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(deck));
+    assert!(!unit.movement.path.is_empty() || unit.navigation.waiting_for_path);
 }
 
 #[test]
@@ -1272,13 +1272,13 @@ fn reissued_enter_crosses_the_carrier() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(deck);
+        unit.blocking.ignored_obstacle_id = Some(deck);
         unit.set_order_target(
             Some(deck),
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.pending_move = Some(Vec3::new(90.0, 0.0, 0.0));
+        unit.navigation.pending_move = Some(Vec3::new(90.0, 0.0, 0.0));
     }
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
@@ -1302,7 +1302,7 @@ fn reissued_enter_crosses_the_carrier() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(jet).expect("jet");
     assert_eq!(unit.ai_state(), AIState::Entering);
-    assert_eq!(unit.ignored_obstacle_id, Some(deck));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(deck));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -1351,7 +1351,7 @@ fn cliff_cell_picks_the_cliff_member_when_the_set_changes() {
     assert!(logic.apply_unit_locomotor_set(id, "normal"));
     let bike = logic.host_object(id).expect("bike");
     assert_eq!(
-        bike.cur_locomotor_name.as_deref(),
+        bike.locomotor.cur_locomotor_name.as_deref(),
         Some("CombatBikeCliffLocomotor"),
         "a cliff cell must bind the cliff member before the next movement frame"
     );
@@ -1413,7 +1413,7 @@ fn garrison_enter_ignores_the_bunker() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Entering);
-    assert_eq!(unit.ignored_obstacle_id, Some(bunker));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(bunker));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -1486,7 +1486,7 @@ fn hijack_paths_through_the_vehicle() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
-    assert_eq!(unit.ignored_obstacle_id, Some(vehicle));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(vehicle));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -1525,7 +1525,7 @@ fn non_hijacker_at_the_vehicle_is_released() {
     let infantry = logic
         .create_object_for_player("PlainInfantry", 0, Vec3::ZERO)
         .expect("infantry");
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         infantry,
         PendingSpecialAbility::Hijack { target_id: vehicle },
     );
@@ -1544,16 +1544,16 @@ fn non_hijacker_at_the_vehicle_is_released() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(vehicle);
+        unit.blocking.ignored_obstacle_id = Some(vehicle);
         unit.movement.set_path_coords(vec![Vec3::ZERO]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
-    assert!(!logic.pending_special_abilities.contains_key(&infantry));
+    assert!(!logic.tactical_powers.pending_special_abilities.contains_key(&infantry));
     assert!(!logic.host_object(vehicle).expect("vehicle").status.hijacked);
 }
 
@@ -1580,7 +1580,7 @@ fn rejected_car_bomb_releases_the_infantry() {
         .create_object_for_player("BombInfantry", 0, Vec3::ZERO)
         .expect("infantry");
     logic
-        .pending_special_abilities
+        .tactical_powers.pending_special_abilities
         .insert(infantry, PendingSpecialAbility::CarBomb { target_id: boat });
     {
         let ai_entry_frame = logic.frame;
@@ -1597,16 +1597,16 @@ fn rejected_car_bomb_releases_the_infantry() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(boat);
+        unit.blocking.ignored_obstacle_id = Some(boat);
         unit.movement.set_path_coords(vec![Vec3::ZERO]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
-    assert!(!logic.pending_special_abilities.contains_key(&infantry));
+    assert!(!logic.tactical_powers.pending_special_abilities.contains_key(&infantry));
 }
 
 #[test]
@@ -1631,7 +1631,7 @@ fn rejected_disguise_releases_the_infantry() {
     let infantry = logic
         .create_object_for_player("DisguiseInfantry", 0, Vec3::ZERO)
         .expect("infantry");
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         infantry,
         PendingSpecialAbility::DisguiseAsVehicle { target_id: jet },
     );
@@ -1650,16 +1650,16 @@ fn rejected_disguise_releases_the_infantry() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(jet);
+        unit.blocking.ignored_obstacle_id = Some(jet);
         unit.movement.set_path_coords(vec![Vec3::ZERO]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
-    assert!(!logic.pending_special_abilities.contains_key(&infantry));
+    assert!(!logic.tactical_powers.pending_special_abilities.contains_key(&infantry));
 }
 
 #[test]
@@ -1683,7 +1683,7 @@ fn sabotage_of_a_vehicle_releases_the_infantry() {
     let infantry = logic
         .create_object_for_player("SaboteurInf", 0, Vec3::ZERO)
         .expect("infantry");
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         infantry,
         PendingSpecialAbility::Sabotage { target_id: vehicle },
     );
@@ -1702,16 +1702,16 @@ fn sabotage_of_a_vehicle_releases_the_infantry() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(vehicle);
+        unit.blocking.ignored_obstacle_id = Some(vehicle);
         unit.movement.set_path_coords(vec![Vec3::ZERO]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
-    assert!(!logic.pending_special_abilities.contains_key(&infantry));
+    assert!(!logic.tactical_powers.pending_special_abilities.contains_key(&infantry));
 }
 
 #[test]
@@ -1728,7 +1728,7 @@ fn hijack_followup_tick_still_crosses_the_vehicle() {
     let infantry = logic
         .create_object_for_player("HijackFollow", 0, Vec3::ZERO)
         .expect("infantry");
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         infantry,
         PendingSpecialAbility::Hijack { target_id: vehicle },
     );
@@ -1770,7 +1770,7 @@ fn hijack_followup_tick_still_crosses_the_vehicle() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
-    assert_eq!(unit.ignored_obstacle_id, Some(vehicle));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(vehicle));
     let xs: Vec<i32> = unit
         .movement
         .path

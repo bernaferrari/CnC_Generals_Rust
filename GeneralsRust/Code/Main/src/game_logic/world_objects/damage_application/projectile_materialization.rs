@@ -91,7 +91,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let rule = accepted_rule.or_else(|| {
-            self.weapon_definitions
+            self.combat_rules.weapon_definitions
                 .as_ref()?
                 .get(&shot.weapon_key().to_ascii_lowercase())
                 .map(AsRef::as_ref)
@@ -110,7 +110,7 @@ impl GameLogic {
         {
             to.y += 10.0;
         }
-        self.weapon_lasers.push(
+        self.weapon_fire.weapon_lasers.push(
             crate::game_logic::host_weapon_laser::WeaponLaserBeam::with_bone(
                 name.clone(),
                 bone,
@@ -160,7 +160,7 @@ impl GameLogic {
         if name.is_empty() || name.eq_ignore_ascii_case("none") {
             return ReceivingProjectileResolution::Projectileless;
         }
-        match self.projectile_definitions.template_resolution(name) {
+        match self.combat_rules.projectile_definitions.template_resolution(name) {
             ProjectileTemplateResolution::Absent => ReceivingProjectileResolution::Projectileless,
             ProjectileTemplateResolution::NoProjectileUpdateInterface => {
                 ReceivingProjectileResolution::PlaceAtDestination
@@ -229,7 +229,7 @@ impl GameLogic {
         inherited_velocity_per_frame: Option<Vec3>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        let Some(profile) = self.projectile_definitions.get(payload_template) else {
+        let Some(profile) = self.combat_rules.projectile_definitions.get(payload_template) else {
             return Ok(None);
         };
         if !matches!(
@@ -261,7 +261,7 @@ impl GameLogic {
         use crate::game_logic::weapon_bootstrap::HostProjectileFlight;
 
         let projectile_name = pending.projectile_object_name.clone();
-        let profile = self.projectile_definitions.get(&projectile_name);
+        let profile = self.combat_rules.projectile_definitions.get(&projectile_name);
         let resolution = self.receiving_projectile_resolution(&projectile_name, profile.is_some());
         if let ReceivingProjectileResolution::Unsupported(family) = resolution {
             return Err(generals_sim::GameLogicError::Configuration(format!(
@@ -355,8 +355,8 @@ impl GameLogic {
             Some(&mut self.countermeasures),
             self.frame,
             pending,
-            self.projectile_definitions.get(&projectile_name),
-            self.projectile_definitions.geometry(&projectile_name),
+            self.combat_rules.projectile_definitions.get(&projectile_name),
+            self.combat_rules.projectile_definitions.geometry(&projectile_name),
             Some(&self.partition_manager),
             &mut self.object_ids,
             placement,
@@ -428,7 +428,7 @@ impl GameLogic {
             }
             let motion = if missile && valid {
                 match (
-                    self.projectile_definitions.get(&projectile_name),
+                    self.combat_rules.projectile_definitions.get(&projectile_name),
                     transform,
                     self.combat_system.get_projectiles().get(&id),
                     self.objects.get_mut(&id),

@@ -16,8 +16,8 @@ fn vehicle_mask() -> u128 {
 }
 fn world(admit: bool) -> (GameLogic, ObjectId) {
     let mut owner = GameLogic::new();
-    owner.world_min = Vec3::ZERO;
-    owner.world_max = Vec3::splat(1000.0);
+    owner.bounds.world_min = Vec3::ZERO;
+    owner.bounds.world_max = Vec3::splat(1000.0);
     owner.add_player(Player::new(1, Team::USA, "FirstFactionPeer", true));
     owner.add_player(Player::new(2, Team::USA, "ActualController", false));
     if admit {
@@ -83,7 +83,7 @@ impl ScriptExecutionDriver for NextActionProbe<'_> {
             self.inner.interpreter.is_some(),
             "callback keeps the actual held interpreter"
         );
-        assert!(self.inner.world.session_scripts.is_none());
+        assert!(self.inner.world.scripting.session_scripts.is_none());
         assert!(
             self.inner
                 .world
@@ -222,8 +222,8 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
         "immediate_replacement_uses_existing_exact_team_while_interpreter_is_held",
         || {
             let mut owner = GameLogic::new();
-            owner.world_min = Vec3::ZERO;
-            owner.world_max = Vec3::splat(1000.0);
+            owner.bounds.world_min = Vec3::ZERO;
+            owner.bounds.world_max = Vec3::splat(1000.0);
             owner.add_player(Player::new(2, Team::USA, "ActualController", true));
             for name in ["FakeGLANamedLoan", "GLANamedLoan"] {
                 let mut template = ThingTemplate::new(name);
@@ -275,7 +275,7 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
                             &mut driver,
                         )
                         .unwrap();
-                    assert!(driver.world.session_scripts.is_none());
+                    assert!(driver.world.scripting.session_scripts.is_none());
                     let replacement = driver
                         .world
                         .host_objects()

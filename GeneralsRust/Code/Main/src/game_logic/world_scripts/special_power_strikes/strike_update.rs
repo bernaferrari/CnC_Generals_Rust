@@ -56,7 +56,7 @@ impl GameLogic {
                 "a freshly planned strike delivery must remain uncommitted"
             );
             let (damage_type, death_type) =
-                plan.kind.blast_damage_types(self.weapon_definitions.as_ref());
+                plan.kind.blast_damage_types(self.combat_rules.weapon_definitions.as_ref());
             if plan.owns_payload {
                 self.prepare_radial_impact(
                     plan.target_position, plan.kind.damage_radius(), damage_type,

@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 /// Validate construction-critical turret data without publishing an object.
 pub(super) fn validate_turret_source(world: &GameLogic, name: &str) -> SaveLoadResult<()> {
-    let Some(content) = &world.receiving_module_content else {
+    let Some(content) = &world.object_content.receiving_module_content else {
         return Ok(());
     };
     let plan = content.admitted_template(name).ok_or_else(|| {
@@ -26,7 +26,7 @@ pub(super) fn resolve<'a>(
     world: &'a GameLogic,
     name: &str,
 ) -> SaveLoadResult<Option<Cow<'a, ThingTemplate>>> {
-    let Some(content) = &world.receiving_module_content else {
+    let Some(content) = &world.object_content.receiving_module_content else {
         return Ok(world.templates.get(name).map(Cow::Borrowed));
     };
     let missing = || {
@@ -36,7 +36,7 @@ pub(super) fn resolve<'a>(
     };
     let plan = content.admitted_template(name).ok_or_else(missing)?;
     let definition = world
-        .receiving_object_definitions
+        .object_content.receiving_object_definitions
         .as_ref()
         .and_then(|definitions| definitions.get(name))
         .ok_or_else(missing)?;
@@ -53,7 +53,7 @@ pub(super) fn resolve<'a>(
         definition,
         definition.get_primary_texture(),
         Some(content),
-        world.locomotor_definitions.receiving(),
+        world.combat_rules.locomotor_definitions.receiving(),
     )
     .map_err(SaveLoadError::Corrupted)?;
     template.receiving_object_definition = Some(std::sync::Arc::clone(definition));

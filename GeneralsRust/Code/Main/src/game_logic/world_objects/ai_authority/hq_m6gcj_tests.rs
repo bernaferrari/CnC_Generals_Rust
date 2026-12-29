@@ -219,7 +219,7 @@ fn attack_moving_jet_out_of_special_reload_ammo_returns_to_base() {
         logic.frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    jet.is_attack_path = true;
+    jet.navigation.is_attack_path = true;
     logic.objects.insert(jet.id, jet);
     let command = logic.process_ai_behavior(
         ObjectId(7),
@@ -242,8 +242,8 @@ fn attack_moving_jet_out_of_special_reload_ammo_returns_to_base() {
         "empty-clip jet must leave attack-move; got {command:?}"
     );
     let jet = logic.objects.get(&ObjectId(7)).expect("jet");
-    assert!(jet.return_to_base_requested);
-    assert!(!jet.is_attack_path);
+    assert!(jet.flights.return_to_base_requested);
+    assert!(!jet.navigation.is_attack_path);
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn idle_auto_acquire_requires_yes_bit() {
     use crate::game_logic::AbleToAttackType;
     let mut logic = GameLogic::new();
     let mut idle = Object::new(ThingTemplate::new("IdleScout"), ObjectId(1), Team::USA);
-    idle.auto_acquire_idle_bits = 0;
+    idle.orders.auto_acquire_idle_bits = 0;
     idle.set_auto_acquire_when_idle(false);
     idle.set_ai_state(
         AIState::Idle,
@@ -273,7 +273,7 @@ fn idle_auto_acquire_requires_yes_bit() {
             .is_none()
     );
     if let Some(o) = logic.objects.get_mut(&ObjectId(1)) {
-        o.auto_acquire_idle_bits =
+        o.orders.auto_acquire_idle_bits =
             game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
         o.set_auto_acquire_when_idle(true);
     }
@@ -309,17 +309,17 @@ fn attack_move_stop_attack_keeps_parent_and_dest() {
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.is_attack_path = true;
-    unit.requested_destination = Some(dest);
+    unit.navigation.is_attack_path = true;
+    unit.navigation.requested_destination = Some(dest);
     unit.movement.target_position = Some(dest);
     unit.target = Some(ObjectId(2));
     unit.status.attacking = true;
     unit.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     assert_eq!(unit.ai_state(), AIState::AttackMoving);
     assert!(unit.target.is_none());
-    assert_eq!(unit.requested_destination, Some(dest));
+    assert_eq!(unit.navigation.requested_destination, Some(dest));
     assert_eq!(unit.movement.target_position, Some(dest));
-    assert!(unit.is_attack_path);
+    assert!(unit.navigation.is_attack_path);
 }
 
 #[test]
@@ -337,8 +337,8 @@ fn attack_move_engagement_does_not_peel_parent() {
         logic.frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    tank.is_attack_path = true;
-    tank.requested_destination = Some(dest);
+    tank.navigation.is_attack_path = true;
+    tank.navigation.requested_destination = Some(dest);
     tank.movement.target_position = Some(dest);
     tank.movement.velocity = Vec3::new(10.0, 0.0, 0.0);
     let mut enemy = Object::new(ThingTemplate::new("Enemy"), ObjectId(2), Team::GLA);
@@ -351,7 +351,7 @@ fn attack_move_engagement_does_not_peel_parent() {
         assert_eq!(tank.ai_state(), AIState::AttackMoving);
         assert_eq!(tank.target, Some(ObjectId(2)));
         assert_eq!(tank.movement.target_position, Some(dest));
-        assert_eq!(tank.requested_destination, Some(dest));
+        assert_eq!(tank.navigation.requested_destination, Some(dest));
         assert_eq!(tank.movement.velocity, Vec3::ZERO);
         assert!(!tank.status.moving);
     } else {
@@ -395,13 +395,13 @@ fn attack_move_unit(id: u32, dest: Vec3) -> Object {
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.is_attack_path = true;
-    unit.requested_destination = Some(dest);
-    unit.attack_move_retry_count = 5;
-    unit.attack_move_sleep_until = 0;
-    unit.ai_attitude = 0;
-    unit.vision_range = 200.0;
-    unit.next_mood_check_time = 0;
+    unit.navigation.is_attack_path = true;
+    unit.navigation.requested_destination = Some(dest);
+    unit.navigation.attack_move_retry_count = 5;
+    unit.navigation.attack_move_sleep_until = 0;
+    unit.orders.ai_attitude = 0;
+    unit.vision.vision_range = 200.0;
+    unit.orders.next_mood_check_time = 0;
     crate::fixture_content::arm_with_stats(&mut unit, Weapon {
         range: 50.0,
         damage: 10.0,
@@ -476,11 +476,11 @@ fn attack_move_blocked_path_sleeps_three_seconds() {
         "sleep start is CONTINUE; got {command:?}"
     );
     let unit = logic.objects.get(&ObjectId(1)).expect("unit");
-    assert_eq!(unit.attack_move_retry_count, 4);
-    assert_eq!(unit.attack_move_sleep_until, 111);
+    assert_eq!(unit.navigation.attack_move_retry_count, 4);
+    assert_eq!(unit.navigation.attack_move_sleep_until, 111);
     assert_eq!(unit.ai_state(), AIState::AttackMoving);
     assert!(unit.movement.target_position.is_none());
-    assert_eq!(unit.requested_destination, Some(dest));
+    assert_eq!(unit.navigation.requested_destination, Some(dest));
 }
 
 /// After ATTACK_RETRY_COUNT sleeps, still-far dest gives up.
@@ -488,7 +488,7 @@ fn attack_move_blocked_path_sleeps_three_seconds() {
 fn attack_move_blocked_path_gives_up_after_five_retries() {
     let mut logic = attack_move_world();
     let mut unit = attack_move_unit(1, Vec3::new(200.0, 0.0, 0.0));
-    unit.attack_move_retry_count = 0;
+    unit.navigation.attack_move_retry_count = 0;
     logic.objects.insert(ObjectId(1), unit);
     let command = logic.process_ai_behavior(
         ObjectId(1),
@@ -519,17 +519,17 @@ fn attack_move_infantry_retries_short_leg_and_accepts_early_path() {
     let id = ObjectId(1);
     let goal = Vec3::X * 50.;
     let mut unit = attack_move_unit(id.0, goal);
-    unit.path_goal_position = Some(Vec3::ZERO);
+    unit.navigation.path_goal_position = Some(Vec3::ZERO);
     logic.objects.insert(id, unit);
     assert!(logic.tick_attack_move_blocked_progress(id, 21).is_none());
-    assert_eq!(logic.objects[&id].attack_move_sleep_until, 28);
+    assert_eq!(logic.objects[&id].navigation.attack_move_sleep_until, 28);
     let unit = logic.objects.get_mut(&id).unwrap();
     unit.movement.target_position = Some(goal);
     unit.movement.velocity = Vec3::X * 12.;
     assert!(logic.tick_attack_move_blocked_progress(id, 22).is_none());
-    assert_eq!(logic.objects[&id].attack_move_sleep_until, 0);
+    assert_eq!(logic.objects[&id].navigation.attack_move_sleep_until, 0);
     assert_eq!(logic.objects[&id].movement.velocity.x, 12.);
-    assert_eq!(logic.objects[&id].attack_move_retry_count, 4);
+    assert_eq!(logic.objects[&id].navigation.attack_move_retry_count, 4);
 }
 
 /// Within 8 pathfind cells, accept the move result.
@@ -567,8 +567,8 @@ fn attack_move_close_enough_does_not_retry() {
 fn attack_move_sleep_still_mood_attacks() {
     let mut logic = attack_move_world();
     let mut unit = attack_move_unit(1, Vec3::new(400.0, 0.0, 0.0));
-    unit.attack_move_sleep_until = 200;
-    unit.attack_move_retry_count = 3;
+    unit.navigation.attack_move_sleep_until = 200;
+    unit.navigation.attack_move_retry_count = 3;
     logic.objects.insert(ObjectId(1), unit);
     logic
         .objects
@@ -594,8 +594,8 @@ fn attack_move_sleep_still_mood_attacks() {
         "sleep must not block mood engage; got {command:?}"
     );
     let unit = logic.objects.get(&ObjectId(1)).expect("unit");
-    assert_eq!(unit.attack_move_retry_count, 3);
-    assert_eq!(unit.attack_move_sleep_until, 200);
+    assert_eq!(unit.navigation.attack_move_retry_count, 3);
+    assert_eq!(unit.navigation.attack_move_sleep_until, 200);
 }
 
 #[test]
@@ -622,7 +622,7 @@ fn hunt_scan_prefers_higher_priority_over_team_victim() {
 
     let mut hunter = Object::new(ThingTemplate::new("Hunter"), ObjectId(1), Team::USA);
     hunter.owner_player_id = Some(1);
-    hunter.attack_priority_set = Some("HuntPrio".into());
+    hunter.orders.attack_priority_set = Some("HuntPrio".into());
     crate::fixture_content::arm_with_stats(&mut hunter, Weapon {
         range: 150.0,
         damage: 10.0,

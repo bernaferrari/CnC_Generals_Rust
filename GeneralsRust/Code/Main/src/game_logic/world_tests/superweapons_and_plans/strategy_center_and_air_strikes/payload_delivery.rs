@@ -85,7 +85,7 @@ fn cluster_mines_flight_places_field() {
             || (p.z - max.z).abs() < 1.0;
         assert!(on_edge, "cluster cargo must spawn at map edge, pos={p:?}");
         assert!(
-            o.radius_decal_update
+            o.appearance.radius_decal_update
                 .as_ref()
                 .is_some_and(|rd| !rd.delivery_decal.is_empty()),
             "inbound cluster DeliveryDecal ring missing"
@@ -158,7 +158,7 @@ fn anthrax_bomb_flight_drops_payload() {
             || (p.z - max.z).abs() < 1.0;
         assert!(on_edge, "anthrax cargo must spawn at map edge, pos={p:?}");
         assert!(
-            o.radius_decal_update
+            o.appearance.radius_decal_update
                 .as_ref()
                 .is_some_and(|rd| !rd.delivery_decal.is_empty()),
             "inbound anthrax DeliveryDecal ring missing"

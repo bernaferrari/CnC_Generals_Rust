@@ -390,7 +390,7 @@ fn owned_impact_ocl_cannot_use_a_replacement_with_the_same_id() {
     let impact = world.combat_system.prepare_projectile_step(
         id,
         ProjectileCallback::Update(1.0 / 30.0),
-        ImpactWorld::fixture(&mut world.objects, world.frame, &mut world.ownership_events),
+        ImpactWorld::fixture(&mut world.objects, world.frame, &mut world.events.ownership_events),
         None,
         &mut (),
     );
@@ -614,7 +614,7 @@ fn detonation_fx_uses_projectile_pose_and_only_gates_the_visual_effect() {
         ).unwrap(), 1);
         world.admit_fx_catalog(catalog);
         reveal_ranked_impact(&world);
-        world.objects.get_mut(&id).unwrap().has_drawable = has_drawable;
+        world.objects.get_mut(&id).unwrap().visuals.has_drawable = has_drawable;
         if empty_fx {
             world.objects.get_mut(&id).unwrap().experience.level = VeterancyLevel::Elite;
         }
@@ -1111,7 +1111,7 @@ fn swept_shell(
     ));
     shot.flight = Some(
         world
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .get("SweptFlatShell")
             .unwrap()
             .flight
@@ -1272,7 +1272,7 @@ fn registered_flights_cross_walls_and_aircraft_only_at_matching_times_and_height
             owner.host_object(proj_id).unwrap().visual_object_generation,
             owner.visual_world_epoch,
         );
-        let profile = owner.projectile_definitions.get(shell_name).unwrap().clone();
+        let profile = owner.combat_rules.projectile_definitions.get(shell_name).unwrap().clone();
         let mut proj = Projectile::fired(
             proj_id,
             launch,
@@ -1349,7 +1349,7 @@ fn vapor_screen_interrupts_guidance_without_losing_the_missile_or_victim() {
     missile.is_homing = true;
     missile.flight = Some(HostProjectileFlight::Missile(HostMissileFlight::default()));
     owner.combat_system.projectiles.insert_fixture(id, missile);
-    owner.atmosphere.emit(Parcel {
+    owner.environment.atmosphere.emit(Parcel {
         smoke: 0.,
         center: Vec3::new(500., 2., 0.), radius: 18., heat: 1., vapor: 1.,
         velocity: Vec3::ZERO, ceiling: None,

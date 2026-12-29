@@ -144,14 +144,14 @@ End
     for id in [inner, outer, outside, ally] {
         let victim = world.objects.get_mut(&id).unwrap();
         victim.selection_radius = 0.0;
-        victim.physics_mass = 1.0;
+        victim.physics.physics_mass = 1.0;
         victim.shock.resistance = 0.0;
         assert_eq!(victim.health.current, 200.0);
         assert_eq!(victim.movement.velocity, Vec3::ZERO);
     }
     world.frame = 100;
     world.objects.get_mut(&source).unwrap().set_target(
-        Some(inner), world.frame, &mut world.attack_events,
+        Some(inner), world.frame, &mut world.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     let _ = world.update_combat(&[source], 1.0 / 30.0);
@@ -162,10 +162,10 @@ End
     assert!(outer_victim.is_shock_stunned());
     // 100 * (1 - (45 / 100) * (1 - 0.5)), mass 1.
     let expected = Vec3::new(77.5, 77.5, 0.0) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
-    assert!((outer_victim.pending_velocity_change - expected).length() < 0.001);
+    assert!((outer_victim.physics.pending_velocity_change - expected).length() < 0.001);
     for id in [outside, ally] {
         assert_eq!(world.objects[&id].health.current, 200.0);
-        assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
+        assert_eq!(world.objects[&id].physics.pending_velocity_change, Vec3::ZERO);
         assert!(!world.objects[&id].is_shock_stunned());
     }
 }

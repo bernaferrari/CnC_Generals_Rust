@@ -20,23 +20,23 @@ fn hulk_override_script_targets_one_owner_and_truncates_cpp_seconds() {
     let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     let mut owner = GameLogic::new();
     let mut peer = GameLogic::new();
-    assert_eq!(owner.native_hulk_max_lifetime_override, -1);
-    assert_eq!(peer.native_hulk_max_lifetime_override, -1);
+    assert_eq!(owner.draw_effects.native_hulk_max_lifetime_override, -1);
+    assert_eq!(peer.draw_effects.native_hulk_max_lifetime_override, -1);
     apply(&mut owner, &engine, 1.019);
-    assert_eq!(owner.native_hulk_max_lifetime_override, 30);
-    assert_eq!(peer.native_hulk_max_lifetime_override, -1);
+    assert_eq!(owner.draw_effects.native_hulk_max_lifetime_override, 30);
+    assert_eq!(peer.draw_effects.native_hulk_max_lifetime_override, -1);
     apply(&mut peer, &engine, 2.0);
-    assert_eq!(peer.native_hulk_max_lifetime_override, 60);
-    assert_eq!(owner.native_hulk_max_lifetime_override, 30);
+    assert_eq!(peer.draw_effects.native_hulk_max_lifetime_override, 60);
+    assert_eq!(owner.draw_effects.native_hulk_max_lifetime_override, 30);
     apply(&mut owner, &engine, 0.0);
-    assert_eq!(owner.native_hulk_max_lifetime_override, 0);
+    assert_eq!(owner.draw_effects.native_hulk_max_lifetime_override, 0);
     apply(&mut owner, &engine, -0.001);
-    assert_eq!(owner.native_hulk_max_lifetime_override, -1);
-    assert_eq!(peer.native_hulk_max_lifetime_override, 60);
+    assert_eq!(owner.draw_effects.native_hulk_max_lifetime_override, -1);
+    assert_eq!(peer.draw_effects.native_hulk_max_lifetime_override, 60);
     drop(peer);
-    assert_eq!(owner.native_hulk_max_lifetime_override, -1);
+    assert_eq!(owner.draw_effects.native_hulk_max_lifetime_override, -1);
     let fresh = GameLogic::new();
-    assert_eq!(fresh.native_hulk_max_lifetime_override, -1);
+    assert_eq!(fresh.draw_effects.native_hulk_max_lifetime_override, -1);
 }
 
 #[test]
@@ -46,6 +46,6 @@ fn invalid_hulk_script_values_do_not_mutate_receiving_override() {
     apply(&mut owner, &engine, 2.0);
     for seconds in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
         apply(&mut owner, &engine, seconds);
-        assert_eq!(owner.native_hulk_max_lifetime_override, 60);
+        assert_eq!(owner.draw_effects.native_hulk_max_lifetime_override, 60);
     }
 }

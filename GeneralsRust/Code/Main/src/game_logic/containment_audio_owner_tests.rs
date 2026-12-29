@@ -164,8 +164,8 @@ fn native_containment_audio_is_immediate_ordered_and_instance_owned() {
             ("BFalling", bp),
         ],
     );
-    assert_eq!(a.host_object(ac).unwrap().last_load_sound_frame, 7);
-    assert_eq!(a.host_object(ac).unwrap().last_unload_sound_frame, 7);
+    assert_eq!(a.host_object(ac).unwrap().sounds.last_load_sound_frame, 7);
+    assert_eq!(a.host_object(ac).unwrap().sounds.last_unload_sound_frame, 7);
     // A never borrows/changes B's real recipient, even with identical Object IDs.
     a.reset();
     audio::assert_events(
@@ -236,8 +236,8 @@ End
             ..Default::default()
 },
     );
-    assert_eq!(silent.host_object(c).unwrap().last_load_sound_frame, 12);
-    assert_eq!(silent.host_object(c).unwrap().last_unload_sound_frame, 12);
+    assert_eq!(silent.host_object(c).unwrap().sounds.last_load_sound_frame, 12);
+    assert_eq!(silent.host_object(c).unwrap().sounds.last_unload_sound_frame, 12);
     audio::assert_events(&output, &[]);
 }
 

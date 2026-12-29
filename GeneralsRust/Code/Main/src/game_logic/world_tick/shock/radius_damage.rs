@@ -154,7 +154,7 @@ impl GameLogic {
                 && rule.shock_wave_amount > 0.
                 && rule.shock_wave_radius > 0.
             {
-                self.atmosphere.release_pressure(
+                self.environment.atmosphere.release_pressure(
                     impact,
                     attacker_id.0,
                     rule.shock_wave_radius,
@@ -215,10 +215,10 @@ impl GameLogic {
         // order, never HostObjectStore registration order. Distances freeze at
         // iterator creation; admission and pose are live at each victim's turn.
         let tunnel_held: std::collections::HashSet<u32> = if filter_enclosing_hidden {
-            self.tunnel_network
+            self.infrastructure.tunnel_network
                 .occupant_player_ids()
                 .into_iter()
-                .flat_map(|pid| self.tunnel_network.contained_for_player(pid))
+                .flat_map(|pid| self.infrastructure.tunnel_network.contained_for_player(pid))
                 .map(|id| id.0)
                 .collect()
         } else {

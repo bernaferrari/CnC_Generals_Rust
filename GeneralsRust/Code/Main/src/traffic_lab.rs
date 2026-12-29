@@ -178,8 +178,8 @@ fn field(definitions: &RetailWorldDefinitions) -> Result<GameLogic, String> {
             return Err(format!("{MAP} did not load"));
         }
         world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
-        let defaults = world.fieldcraft.experiment;
-        world.fieldcraft.experiment = crate::game_logic::fieldcraft::TrafficExperiment {
+        let defaults = world.field_operations.fieldcraft.experiment;
+        world.field_operations.fieldcraft.experiment = crate::game_logic::fieldcraft::TrafficExperiment {
             lane_strength: road_weight("ROAD_LAB", defaults.lane_strength)?,
             congestion_price: road_weight("ROAD_PRICE", defaults.congestion_price)?,
             rank_by_destination: match std::env::var("RIPPLE_LAB").as_deref() {
@@ -370,7 +370,7 @@ fn issue_order(
         for actor in actors.iter_mut().filter(|a| squads.contains(&a.squad)) {
             actor.goal = world
                 .host_object(actor.id)
-                .and_then(|o| o.requested_destination)
+                .and_then(|o| o.navigation.requested_destination)
                 .map(|p| p.xz());
         }
         diagnostics.order(world, &group);
@@ -399,7 +399,7 @@ impl Samples {
             let Some(unit) = world.host_object(actor.id) else {
                 continue;
             };
-            if unit.waiting_for_path {
+            if unit.navigation.waiting_for_path {
                 self.waiting_ticks += 1;
                 self.last_wait = tick;
             }

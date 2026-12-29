@@ -29,7 +29,7 @@ impl AIPlayer {
     /// already on the march keeps chasing the empty landing site for minutes.
     pub(super) fn recall_finished_party(&mut self, world: &mut GameLogic, army: &mut [Fighter]) {
         let Some(lands) = self.general.party.settled else { return };
-        if world.air_drops.live.as_ref().is_some_and(|d| d.lands == lands) { return; }
+        if world.field_operations.air_drops.live.as_ref().is_some_and(|d| d.lands == lands) { return; }
         let mut returning = Vec::new();
         for f in army.iter_mut().filter(|f| self.general.party.has(f.id)) {
             if f.can_depart() && !f.fighting {
@@ -47,7 +47,7 @@ impl AIPlayer {
 
     /// Takes the men for the crate out of the army, so nobody else commands them.
     pub(super) fn contest_drop(&mut self, world: &mut GameLogic, army: &mut Vec<Fighter>, skill: &Skill) {
-        let live = world.air_drops.live.as_ref().map(|d| (d.site, d.lands, matches!(d.stage, Stage::Landed { .. })));
+        let live = world.field_operations.air_drops.live.as_ref().map(|d| (d.site, d.lands, matches!(d.stage, Stage::Landed { .. })));
         let now = world.frame;
         let Some((site, lands, landed)) = live else { return };
         if self.general.party.settled != Some(lands) {

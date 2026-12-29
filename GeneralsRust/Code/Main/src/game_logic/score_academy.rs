@@ -103,7 +103,7 @@ impl GameLogic {
 
     #[cfg(feature = "game_client")]
     pub(crate) fn score_screen_session_difficulty(&self) -> Option<i32> {
-        self.session_difficulty.map(|difficulty| match difficulty {
+        self.scripting.session_difficulty.map(|difficulty| match difficulty {
             crate::ai::AIDifficulty::Easy => 0,
             crate::ai::AIDifficulty::Medium => 1,
             crate::ai::AIDifficulty::Hard => 2,
@@ -125,7 +125,7 @@ impl GameLogic {
         // numbers. Player rows cannot reproduce empty-slot, observer or
         // unadmitted-slot semantics, so omit the honor decision if this match
         // has no receiving slot admission.
-        let admission = self.initial_skirmish_admission.as_ref()?;
+        let admission = self.player_setup.initial_skirmish_admission.as_ref()?;
         let local_slot = admission.local_slot? as usize;
         let local_input = admission
             .config
@@ -142,7 +142,7 @@ impl GameLogic {
         let local = local_id.and_then(|id| self.players.get(&id));
         let (allied_victory, allied_defeat) =
             crate::game_logic::victory_conditions::host_local_alliance_result(
-                &self.victory_conditions,
+                &self.victory.victory_conditions,
                 &self.players,
                 local_id,
             );
@@ -305,7 +305,7 @@ mod receiving_roster_relationship_tests {
             config.slots[0].team = 4;
             config.slots[1].team = opponent_team;
             config.slots[1].is_active = opponent_occupied;
-            world.initial_skirmish_admission = Some(Box::new(
+            world.player_setup.initial_skirmish_admission = Some(Box::new(
                 crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
                     config,
                     source: None,
@@ -339,7 +339,7 @@ mod receiving_roster_relationship_tests {
         assert!(world.select_local_player(Some(4)));
 
         let config = crate::skirmish_config::golden_skirmish_config("SelectedPlayerOutcome");
-        world.initial_skirmish_admission = Some(Box::new(
+        world.player_setup.initial_skirmish_admission = Some(Box::new(
             crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
                 config,
                 source: None,

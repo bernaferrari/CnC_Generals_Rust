@@ -75,15 +75,15 @@ fn world_fx(far: bool, catalog: Option<&game_client::fx_list::FXListStore>) -> G
     infantry.set_health(100.);
     let mut object = Object::new(infantry, VICTIM, Team::USA);
     object.owner_player_id = Some(1);
-    object.crushable_level = 0;
-    object.has_squish_collide = false;
-    object.last_damage_source = Some(CRUSHER);
-    object.fx_list_die = Some(Box::new(HostFxListDieData::with_fx("FX_PhysicsReceivingDie")));
+    object.collision.crushable_level = 0;
+    object.collision.has_squish_collide = false;
+    object.damage.last_damage_source = Some(CRUSHER);
+    object.demise.fx_list_die = Some(Box::new(HostFxListDieData::with_fx("FX_PhysicsReceivingDie")));
     let mut transition = HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.fx_lists_for_state[BodyDamageType::Rubble.ordinal() as usize] =
         vec!["FX_PhysicsReceivingTransition".into()];
-    object.transition_damage_fx = Some(Box::new(transition));
+    object.damage.transition_damage_fx = Some(Box::new(transition));
     // Templates always author Geometry; PhysicsUpdate.cpp:1490/1672 aims the
     // crush at majorRadius/2 and is past it within 1.5 offsets.
     let mut geometry = *object.geometry_info();
@@ -95,7 +95,7 @@ fn world_fx(far: bool, catalog: Option<&game_client::fx_list::FXListStore>) -> G
     tank.add_kind_of(KindOf::Vehicle);
     let mut crusher = Object::new(tank, CRUSHER, Team::China);
     crusher.owner_player_id = Some(2);
-    crusher.crusher_level = 1;
+    crusher.collision.crusher_level = 1;
     crusher.set_orientation(0.);
     crusher.movement.velocity = Vec3::new(5., 0., 0.);
     crusher.set_position(Vec3::new(-20., 0., 0.));
@@ -128,10 +128,10 @@ fn prepare_fall(world: &mut GameLogic, shipping: bool, lethal: bool) {
         fixture_partition_object,
     );
     object.physics_motion.was_airborne_last_frame = true;
-    object.immune_to_falling_damage = false;
+    object.collision.immune_to_falling_damage = false;
     object.set_velocity_per_tick(Vec3::new(0., -4., 0.));
-    object.physics_mass = if lethal { 100. } else { 1. };
-    object.fall_height_damage_factor = 1.;
+    object.physics.physics_mass = if lethal { 100. } else { 1. };
+    object.collision.fall_height_damage_factor = 1.;
     object.physics_motion.stick_to_ground = false;
     object.physics_motion.allow_to_fall = true;
 }
@@ -330,16 +330,16 @@ fn rest_kill_fx_uses_null_request_source_after_retained_self_fall_source() {
             prepare_fall(&mut owner, false, false);
             owner.stamp_airborne_targets_from_locomotor(&[VICTIM]);
             assert!(owner.objects[&VICTIM].health.current > 70.);
-            assert_eq!(owner.objects[&VICTIM].last_damage_source, Some(VICTIM));
+            assert_eq!(owner.objects[&VICTIM].damage.last_damage_source, Some(VICTIM));
             assert!(events.try_recv().is_err());
             owner.frame += 1;
             let object = owner.objects.get_mut(&VICTIM).unwrap();
-            object.kill_when_resting_on_ground = true;
+            object.collision.kill_when_resting_on_ground = true;
             object.movement.velocity = Vec3::ZERO;
             owner.stamp_airborne_targets_from_locomotor(&[VICTIM]);
             assert!(owner.objects[&VICTIM].status.destroyed);
             assert_eq!(
-                owner.objects[&VICTIM].last_damage_source,
+                owner.objects[&VICTIM].damage.last_damage_source,
                 Some(VICTIM),
                 "retained bookkeeping is separate from this request's NULL dealer"
             );
@@ -378,7 +378,7 @@ fn shipping_motion_and_shock_destruction_route_actual_receiving_view_effects() {
             object.shock.stun_frames = 20;
             object.shock.allow_bounce = true;
             object.shock.grounded_once = false;
-            object.immune_to_falling_damage = true;
+            object.collision.immune_to_falling_damage = true;
             stunned.tick_shock_stun_all();
             assert!(stunned.objects[&VICTIM].status.destroyed);
             // The inverted kill occurs during bounce; retain its actual current

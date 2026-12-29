@@ -71,7 +71,7 @@ fn authored_random_restart_consumes_one_receiving_draw_and_expiry_consumes_none(
     assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
     let actor = game.host_object(shooter).unwrap();
     let deadline = actor.weapon.as_ref().unwrap().next_fire_frame;
-    assert_eq!(actor.continuous_fire_coast_until_frame, deadline + 7);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, deadline + 7);
     let expected = game_engine::common::random_value::SessionRandom::from_state(game.logic_random.snapshot());
     let expected_delay = (expected.next_int(30, 90) as f32 / 1.5).floor() as u32;
     game.objects.get_mut(&shooter).unwrap().on_owned_weapon_bonus_change(
@@ -100,7 +100,7 @@ fn authored_shared_reload_copies_source_deadline_not_sibling_interval() {
     let actor = game.host_object(shooter).unwrap();
     assert_eq!(actor.weapon.as_ref().unwrap().next_fire_frame, 75);
     assert_eq!(actor.secondary_weapon.as_ref().unwrap().next_fire_frame, 75);
-    assert_eq!(actor.continuous_fire_coast_until_frame, 82);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 82);
     assert_eq!(actor.weapon.as_ref().unwrap().ammo, Some(1));
     let before = game.logic_random.seed_words();
     game.objects.get_mut(&shooter).unwrap().on_owned_weapon_bonus_change(
@@ -220,14 +220,14 @@ fn world(name: &str) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         .unwrap();
     let actor = world.host_object_mut(source).unwrap();
     assert!(actor.weapon.is_some(), "authored WeaponSet instantiates PRIMARY");
-    actor.consecutive_shots_at_target = 4;
-    actor.consecutive_shot_target = Some(first);
-    actor.continuous_fire_level = 1;
-    actor.continuous_fire_one_shots = 2;
-    actor.continuous_fire_two_shots = 6;
-    actor.continuous_fire_coast_frames = 30;
-    actor.continuous_fire_coast_until_frame = 100;
-    actor.pre_attack_ready_at = 5.0;
+    actor.firing.consecutive_shots_at_target = 4;
+    actor.firing.consecutive_shot_target = Some(first);
+    actor.discharge.continuous_fire_level = 1;
+    actor.discharge.continuous_fire_one_shots = 2;
+    actor.discharge.continuous_fire_two_shots = 6;
+    actor.discharge.continuous_fire_coast_frames = 30;
+    actor.discharge.continuous_fire_coast_until_frame = 100;
+    actor.firing.pre_attack_ready_at = 5.0;
     (world, source, first, second)
 }
 
@@ -235,9 +235,9 @@ fn commit(world: &mut GameLogic, source: ObjectId, target: ObjectId, frame: u32)
     world.frame = frame;
     let shooter = world.host_object_mut(source).unwrap();
     shooter.target = Some(target);
-    let wind_up = std::mem::take(&mut shooter.pre_attack_ready_at);
+    let wind_up = std::mem::take(&mut shooter.firing.pre_attack_ready_at);
     assert!(world.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
-    world.host_object_mut(source).unwrap().pre_attack_ready_at = wind_up;
+    world.host_object_mut(source).unwrap().firing.pre_attack_ready_at = wind_up;
 }
 
 #[test]
@@ -248,32 +248,32 @@ fn actual_accepted_shots_use_receiving_clock_and_strict_pre_shot_coast_once() {
         for (frame, retained) in [(99, true), (100, false)] {
             let (mut game, shooter, target) = authored_clock_world(30, 30, 0, false);
             let actor = game.objects.get_mut(&shooter).unwrap();
-            actor.continuous_fire_level = level;
-            actor.consecutive_shots_at_target = count;
-            actor.consecutive_shot_target = None;
-            actor.continuous_fire_coast_until_frame = 100;
+            actor.discharge.continuous_fire_level = level;
+            actor.firing.consecutive_shots_at_target = count;
+            actor.firing.consecutive_shot_target = None;
+            actor.discharge.continuous_fire_coast_until_frame = 100;
             game.frame = frame;
             assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
             let actor = &game.objects[&shooter];
-            assert_eq!(actor.consecutive_shots_at_target, if retained { count + 1 } else { 0 });
-            assert_eq!(actor.consecutive_shot_target, if retained { Some(target) } else { None });
-            assert_eq!(actor.continuous_fire_level, if retained { level } else { 0 });
+            assert_eq!(actor.firing.consecutive_shots_at_target, if retained { count + 1 } else { 0 });
+            assert_eq!(actor.firing.consecutive_shot_target, if retained { Some(target) } else { None });
+            assert_eq!(actor.discharge.continuous_fire_level, if retained { level } else { 0 });
             game.objects.get_mut(&shooter).unwrap().status.weapons_jammed = true;
-            let before = game.objects[&shooter].consecutive_shots_at_target;
+            let before = game.objects[&shooter].firing.consecutive_shots_at_target;
             assert!(!game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
-            assert_eq!(game.objects[&shooter].consecutive_shots_at_target, before);
+            assert_eq!(game.objects[&shooter].firing.consecutive_shots_at_target, before);
         }
     }
     // A same-target shot exactly at One remains Mean: the comparison is <One.
     let (mut game, shooter, target) = authored_clock_world(30, 30, 0, false);
     let actor = game.objects.get_mut(&shooter).unwrap();
-    actor.continuous_fire_level = 1;
-    actor.consecutive_shots_at_target = 1;
-    actor.consecutive_shot_target = Some(target);
+    actor.discharge.continuous_fire_level = 1;
+    actor.firing.consecutive_shots_at_target = 1;
+    actor.firing.consecutive_shot_target = Some(target);
     game.frame = 100;
     assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
-    assert_eq!(game.objects[&shooter].consecutive_shots_at_target, 2);
-    assert_eq!(game.objects[&shooter].continuous_fire_level, 1);
+    assert_eq!(game.objects[&shooter].firing.consecutive_shots_at_target, 2);
+    assert_eq!(game.objects[&shooter].discharge.continuous_fire_level, 1);
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn normal_world_codec_retains_specialized_next_shot_and_omits_idle_reload_timer(
     original
         .host_object_mut(source)
         .unwrap()
-        .frame_to_force_reload = 101;
+        .discharge.frame_to_force_reload = 101;
     original
         .host_object_mut(source)
         .unwrap()
@@ -305,23 +305,23 @@ fn normal_world_codec_retains_specialized_next_shot_and_omits_idle_reload_timer(
         loaded
             .host_object(source)
             .unwrap()
-            .consecutive_shots_at_target,
+            .firing.consecutive_shots_at_target,
         5
     );
     assert_eq!(
-        loaded.host_object(source).unwrap().consecutive_shot_target,
+        loaded.host_object(source).unwrap().firing.consecutive_shot_target,
         Some(target)
     );
-    assert_eq!(loaded.host_object(source).unwrap().continuous_fire_level, 1);
+    assert_eq!(loaded.host_object(source).unwrap().discharge.continuous_fire_level, 1);
     assert_eq!(
         loaded
             .host_object(source)
             .unwrap()
-            .continuous_fire_coast_until_frame,
+            .discharge.continuous_fire_coast_until_frame,
         original
             .host_object(source)
             .unwrap()
-            .continuous_fire_coast_until_frame
+            .discharge.continuous_fire_coast_until_frame
     );
     // CPP constructor zero plus xfer omission prevents idle reloading after
     // load. Exercise its actual update on a separate normally restored owner.
@@ -353,14 +353,14 @@ fn normal_world_codec_retains_specialized_next_shot_and_omits_idle_reload_timer(
             owner
                 .host_object(source)
                 .unwrap()
-                .consecutive_shots_at_target,
+                .firing.consecutive_shots_at_target,
             6
         );
         assert_eq!(
-            owner.host_object(source).unwrap().consecutive_shot_target,
+            owner.host_object(source).unwrap().firing.consecutive_shot_target,
             Some(target)
         );
-        assert_eq!(owner.host_object(source).unwrap().continuous_fire_level, 1);
+        assert_eq!(owner.host_object(source).unwrap().discharge.continuous_fire_level, 1);
     }
 }
 
@@ -372,30 +372,30 @@ fn generic_tracker_arms_base_and_preserves_two_stage_strict_cooldown() {
         for level in [0, 1, 2] {
             let (mut game, shooter, target) = authored_clock_world(delay, delay, 0, false);
             let actor = game.objects.get_mut(&shooter).unwrap();
-            actor.continuous_fire_level = level;
-            actor.consecutive_shots_at_target = match level { 0 => 0, 1 => 3, _ => 5 };
-            actor.consecutive_shot_target = Some(target);
+            actor.discharge.continuous_fire_level = level;
+            actor.firing.consecutive_shots_at_target = match level { 0 => 0, 1 => 3, _ => 5 };
+            actor.firing.consecutive_shot_target = Some(target);
             game.frame = 100;
             assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
             let deadline = 100 + delay as u32 + 7;
-            assert_eq!(game.objects[&shooter].continuous_fire_coast_until_frame, deadline);
+            assert_eq!(game.objects[&shooter].discharge.continuous_fire_coast_until_frame, deadline);
             game.frame = deadline;
             game.tick_owned_firing_tracker_coast(shooter);
-            assert_eq!(game.objects[&shooter].continuous_fire_level, level);
+            assert_eq!(game.objects[&shooter].discharge.continuous_fire_level, level);
             game.frame += 1;
             game.tick_owned_firing_tracker_coast(shooter);
-            assert_eq!(game.objects[&shooter].continuous_fire_level, 0);
-            assert_eq!(game.objects[&shooter].consecutive_shots_at_target, 0);
-            assert_eq!(game.objects[&shooter].consecutive_shot_target, None);
+            assert_eq!(game.objects[&shooter].discharge.continuous_fire_level, 0);
+            assert_eq!(game.objects[&shooter].firing.consecutive_shots_at_target, 0);
+            assert_eq!(game.objects[&shooter].firing.consecutive_shot_target, None);
             if level != 0 {
-                assert_eq!(game.objects[&shooter].continuous_fire_coast_until_frame, deadline + 31);
+                assert_eq!(game.objects[&shooter].discharge.continuous_fire_coast_until_frame, deadline + 31);
                 game.frame = deadline + 31;
                 game.tick_owned_firing_tracker_coast(shooter);
-                assert_eq!(game.objects[&shooter].continuous_fire_coast_until_frame, deadline + 31);
+                assert_eq!(game.objects[&shooter].discharge.continuous_fire_coast_until_frame, deadline + 31);
                 game.frame += 1;
                 game.tick_owned_firing_tracker_coast(shooter);
             }
-            assert_eq!(game.objects[&shooter].continuous_fire_coast_until_frame, 0);
+            assert_eq!(game.objects[&shooter].discharge.continuous_fire_coast_until_frame, 0);
         }
     }
 }
@@ -429,7 +429,7 @@ fn battle_plan_condition_edges_restart_busy_weapon_even_without_rof_change() {
 #[test]
 fn solo_normal_toggle_restarts_busy_weapon_without_health_or_rof_change() {
     let (mut world, shooter, target) = authored_clock_world(30, 90, 0, false);
-    world.game_mode = GameMode::SinglePlayer;
+    world.match_rules.game_mode = GameMode::SinglePlayer;
     world.admit_session_difficulty(1);
     world.set_owned_object_difficulty_bonus(false);
     world.frame = 15;
@@ -462,7 +462,7 @@ fn authored_fast_transition_emits_fast_then_mean_clear_and_coast_observes_pre_tr
         assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
         game.frame = game.objects[&shooter].weapon.as_ref().unwrap().next_fire_frame;
     }
-    assert_eq!(game.objects[&shooter].continuous_fire_level, 1);
+    assert_eq!(game.objects[&shooter].discharge.continuous_fire_level, 1);
     let expected = game_engine::common::random_value::SessionRandom::from_state(game.logic_random.snapshot());
     let shot_delay = (expected.next_int(30, 90) as f32 / 1.5).floor() as u32;
     // Setting FAST while MEAN remains produces additive 250%, then 200%.
@@ -470,9 +470,9 @@ fn authored_fast_transition_emits_fast_then_mean_clear_and_coast_observes_pre_tr
     let fast_delay = (expected.next_int(30, 90) as f32 / 2.0).floor() as u32;
     assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
     let actor = &game.objects[&shooter];
-    assert_eq!(actor.continuous_fire_level, 2);
+    assert_eq!(actor.discharge.continuous_fire_level, 2);
     assert_eq!(actor.weapon.as_ref().unwrap().next_fire_frame, game.frame + fast_delay);
-    assert_eq!(actor.continuous_fire_coast_until_frame, game.frame + shot_delay + 7);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, game.frame + shot_delay + 7);
     assert_eq!(game.logic_random.seed_words(), expected.seed_words());
 }
 
@@ -492,7 +492,7 @@ fn authored_target_faerie_is_a_post_shot_condition_and_coast_uses_its_restart() 
     let actor = &game.objects[&shooter];
     assert!(actor.bonuses.target_faerie_fire);
     assert_eq!(actor.weapon.as_ref().unwrap().next_fire_frame, 15 + bonused_delay);
-    assert_eq!(actor.continuous_fire_coast_until_frame, 22 + bonused_delay);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 22 + bonused_delay);
     assert_eq!(game.logic_random.seed_words(), expected.seed_words());
     game.frame = 15 + bonused_delay;
     game.objects.get_mut(&target).unwrap().clear_faerie_fire();

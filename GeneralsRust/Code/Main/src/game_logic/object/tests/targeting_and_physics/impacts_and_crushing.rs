@@ -10,7 +10,7 @@ fn shock_wave_impulse_knocks_ground_units() {
     let mut o = Object::new(tmpl, ObjectId(1), Team::USA);
     o.movement.velocity = glam::Vec3::ZERO;
     assert!(o.apply_shock_wave_impulse(glam::Vec3::new(20.0, 10.0, 0.0)));
-    assert!(o.pending_velocity_change.length() > 0.0);
+    assert!(o.physics.pending_velocity_change.length() > 0.0);
     assert_eq!(o.movement.velocity, glam::Vec3::ZERO);
     assert!(o.is_shock_stunned());
     assert!(host_model_condition_has(
@@ -41,19 +41,19 @@ fn shock_force_mass_resistance_and_euler_witness() {
     let mut tmpl = ThingTemplate::new("ShockMassWitness");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(934110), Team::USA);
-    o.physics_mass = 4.0;
-    o.contained_items_mass = 1.0;
+    o.physics.physics_mass = 4.0;
+    o.physics.contained_items_mass = 1.0;
     o.shock.resistance = 0.25;
     o.status.airborne_target = false;
     o.set_position(Vec3::new(0.0, 10.0, 0.0));
-    o.ground_height = 0.0;
+    o.surface.ground_height = 0.0;
     o.movement.velocity = Vec3::new(30.0, 0.0, 0.0);
 
     assert!(o.apply_shock_wave_impulse(Vec3::new(100.0, 50.0, 0.0)));
     // PhysicsUpdate.cpp:344-348 resistance first, then 304-319 F/m into
     // pending acceleration. Velocity is not replaced or mutated at admission.
     let expected_accel = Vec3::new(75.0, 37.5, 0.0) * (30.0 / 5.0);
-    assert!(o.pending_velocity_change.abs_diff_eq(expected_accel, 1.0e-5));
+    assert!(o.physics.pending_velocity_change.abs_diff_eq(expected_accel, 1.0e-5));
     assert_eq!(o.movement.velocity, Vec3::new(30.0, 0.0, 0.0));
 
     o.integrate_physics_force_phase(0);
@@ -68,16 +68,16 @@ fn shock_force_motive_lateral_filter_witness() {
     let mut tmpl = ThingTemplate::new("ShockMotiveWitness");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(934111), Team::USA);
-    o.physics_mass = 2.0;
+    o.physics.physics_mass = 2.0;
     o.shock.resistance = 0.0;
     o.status.airborne_target = false;
-    o.motive_force_expires = 10;
+    o.physics.motive_force_expires = 10;
 
     assert!(o.apply_shock_wave_impulse(Vec3::new(40.0, 20.0, 30.0)));
     // At orientation zero the host facing is +X. PhysicsUpdate.cpp:307-314
     // keeps only the lateral XZ component while motive; vertical force is unchanged.
     assert!(o
-        .pending_velocity_change
+        .physics.pending_velocity_change
         .abs_diff_eq(Vec3::new(0.0, 300.0, 450.0), 1.0e-5));
 }
 
@@ -87,12 +87,12 @@ fn physics_force_euler_trajectory_matches_retail_witness() {
     let mut tmpl = ThingTemplate::new("PhysicsTrajectoryWitness");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(934112), Team::USA);
-    o.physics_mass = 2.0;
+    o.physics.physics_mass = 2.0;
     o.set_position(Vec3::new(0.0, 1.0, 0.0));
-    o.ground_height = 0.0;
+    o.surface.ground_height = 0.0;
     o.movement.velocity = Vec3::ZERO;
     o.physics_motion.allow_to_fall = true;
-    o.immune_to_falling_damage = true;
+    o.collision.immune_to_falling_damage = true;
 
     // Pending slow-death-style force: F/m = (2, 4, 0). Retail gravity is
     // GameData -64 dist/sec^2 converted to -64/900 per logic frame^2.
@@ -115,7 +115,7 @@ fn physics_force_euler_trajectory_matches_retail_witness() {
             "frame {frame}: position {} != {position}",
             o.get_position()
         );
-        assert_eq!(o.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(o.physics.pending_velocity_change, Vec3::ZERO);
     }
 }
 
@@ -178,8 +178,8 @@ fn ignore_collisions_and_overlap_helpers() {
     a.advance_physics_overlap_frame();
     assert!(!a.is_currently_overlapped(b_id));
     assert!(a.was_previously_overlapped(b_id));
-    a.collision_interaction.last_collidee = Some(b_id);
-    assert_eq!(a.collision_interaction.last_collidee, Some(b_id));
+    a.collision.collision_interaction.last_collidee = Some(b_id);
+    assert_eq!(a.collision.collision_interaction.last_collidee, Some(b_id));
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn crush_selects_front_or_back_by_approach() {
     let mut vt = ThingTemplate::new("FrontCrushTank");
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(201), Team::USA);
-    tank.crusher_level = 1;
+    tank.collision.crusher_level = 1;
     tank.set_orientation(0.0);
     tank.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
     // Front of inf at x≈5 (offset 5, facing +X): tank just past front.
@@ -214,7 +214,7 @@ fn crush_selects_front_or_back_by_approach() {
     let mut it = ThingTemplate::new("FrontCrushInf");
     it.add_kind_of(KindOf::Infantry);
     let mut inf = Object::new(it, ObjectId(202), Team::GLA);
-    inf.crushable_level = 0;
+    inf.collision.crushable_level = 0;
     inf.selection_radius = 10.0;
     inf.set_orientation(0.0);
     inf.set_position(glam::Vec3::new(0.0, 0.0, 0.0));
@@ -242,15 +242,15 @@ fn crush_overlap_collision_kills_infantry() {
     let mut vt = ThingTemplate::new("CrusherTank");
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(91), Team::USA);
-    tank.crusher_level = 1;
+    tank.collision.crusher_level = 1;
     tank.set_orientation(0.0); // faces +X
     tank.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0); // moving +X
 
     let mut it = ThingTemplate::new("CrushableInf");
     it.add_kind_of(KindOf::Infantry);
     let mut inf = Object::new(it, ObjectId(92), Team::GLA);
-    inf.crushable_level = 0;
-    inf.has_squish_collide = true;
+    inf.collision.crushable_level = 0;
+    inf.collision.has_squish_collide = true;
     inf.selection_radius = 10.0;
     // Tank past infantry center along +X.
     inf.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
@@ -272,10 +272,10 @@ fn crush_overlap_collision_kills_infantry() {
         ObjectId(93),
         Team::USA,
     );
-    a.crushable_level = 0;
+    a.collision.crushable_level = 0;
     a.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
-    tank.collision_interaction.current_overlap = None;
-    tank.collision_interaction.previous_overlap = None;
+    tank.collision.collision_interaction.current_overlap = None;
+    tank.collision.collision_interaction.previous_overlap = None;
     assert!(!tank.can_crush_only(&a, true));
     assert!(!tank.check_for_overlap_collision(0, &mut a, true, &mut health_events));
 }
@@ -288,7 +288,7 @@ fn own_tank_is_blocked_by_own_infantry() {
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(501), Team::USA);
     bind_blocking_fixture_locomotor(&mut tank, "CrusaderLocomotor");
-    tank.crusher_level = 1;
+    tank.collision.crusher_level = 1;
     tank.owner_player_id = Some(0);
     tank.set_orientation(0.0);
     tank.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
@@ -299,7 +299,7 @@ fn own_tank_is_blocked_by_own_infantry() {
     it.add_kind_of(KindOf::Infantry);
     let mut inf = Object::new(it, ObjectId(502), Team::USA);
     bind_blocking_fixture_locomotor(&mut inf, "BasicHumanLocomotor");
-    inf.crushable_level = 0;
+    inf.collision.crushable_level = 0;
     inf.owner_player_id = Some(0);
     inf.set_position(glam::Vec3::new(4.0, 0.0, 0.0));
     inf.set_orientation(0.0);
@@ -334,7 +334,7 @@ fn crushable_car_uses_front_back_not_instant_squish() {
     let mut vt = ThingTemplate::new("CarCrushTank");
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(511), Team::USA);
-    tank.crusher_level = 2;
+    tank.collision.crusher_level = 2;
     tank.set_orientation(0.0);
     tank.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
     tank.set_position(glam::Vec3::new(0.0, 0.0, 0.0));
@@ -343,8 +343,8 @@ fn crushable_car_uses_front_back_not_instant_squish() {
     let mut ct = ThingTemplate::new("CivilianCar");
     ct.add_kind_of(KindOf::Vehicle);
     let mut car = Object::new(ct, ObjectId(512), Team::Neutral);
-    car.crushable_level = 1;
-    car.crusher_level = 0;
+    car.collision.crushable_level = 1;
+    car.collision.crusher_level = 0;
     car.selection_radius = 10.0;
     car.set_orientation(0.0);
     car.set_position(glam::Vec3::new(10.0, 0.0, 0.0));
@@ -372,7 +372,7 @@ fn squish_module_crushes_default_crushable_level() {
     vt.add_kind_of(KindOf::Vehicle);
     vt.set_health(100.0);
     let mut tank = Object::new(vt, ObjectId(521), Team::USA);
-    tank.crusher_level = 1;
+    tank.collision.crusher_level = 1;
     tank.set_orientation(0.0);
     tank.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
     // C++ SquishCollide.cpp:93-99 squishes only when to·vel > 0, i.e. the
@@ -384,8 +384,8 @@ fn squish_module_crushes_default_crushable_level() {
     it.add_kind_of(KindOf::Infantry);
     it.set_health(100.0);
     let mut inf = Object::new(it, ObjectId(522), Team::GLA);
-    inf.crushable_level = 255;
-    inf.has_squish_collide = true;
+    inf.collision.crushable_level = 255;
+    inf.collision.has_squish_collide = true;
     inf.selection_radius = 8.0;
     inf.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
 
@@ -422,7 +422,7 @@ fn crush_points_use_authored_major_radius() {
     let mut vt = ThingTemplate::new("MajorTank");
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(531), Team::USA);
-    tank.crusher_level = 2;
+    tank.collision.crusher_level = 2;
     tank.set_orientation(0.0);
     tank.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
     tank.set_position(glam::Vec3::new(15.0, 0.0, 0.0));
@@ -438,8 +438,8 @@ fn crush_points_use_authored_major_radius() {
         authored: true,
     };
     let mut car = Object::new(ct, ObjectId(532), Team::Neutral);
-    car.crushable_level = 1;
-    car.crusher_level = 0;
+    car.collision.crushable_level = 1;
+    car.collision.crusher_level = 0;
     car.selection_radius = 20.0;
     // Crosswise crushee: front/back points sit ±offset off the crusher's ray
     // (perp 3 each) so the on-axis center wins as TOTAL_CRUSH target
@@ -466,7 +466,7 @@ fn overlap_crush_aims_with_facing_not_velocity() {
     let mut vt = ThingTemplate::new("FacingCrushTank");
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(541), Team::USA);
-    tank.crusher_level = 2;
+    tank.collision.crusher_level = 2;
     tank.set_orientation(0.0);
     tank.movement.velocity = glam::Vec3::new(-5.0, 0.0, 0.0);
     tank.set_position(glam::Vec3::new(15.0, 0.0, 0.2));
@@ -482,8 +482,8 @@ fn overlap_crush_aims_with_facing_not_velocity() {
         authored: true,
     };
     let mut car = Object::new(ct, ObjectId(542), Team::Neutral);
-    car.crushable_level = 1;
-    car.crusher_level = 0;
+    car.collision.crushable_level = 1;
+    car.collision.crusher_level = 0;
     car.selection_radius = 10.0;
     car.set_orientation(0.0);
     car.set_position(glam::Vec3::new(10.0, 0.0, 0.0));
@@ -507,7 +507,7 @@ fn first_crush_of_car_is_not_always_total() {
     let mut vt = ThingTemplate::new("HalfWreckTank");
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(551), Team::USA);
-    tank.crusher_level = 2;
+    tank.collision.crusher_level = 2;
     tank.set_orientation(0.0);
     tank.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
     tank.set_position(glam::Vec3::new(15.0, 0.0, 0.2));
@@ -523,8 +523,8 @@ fn first_crush_of_car_is_not_always_total() {
         authored: true,
     };
     let mut car = Object::new(ct, ObjectId(552), Team::Neutral);
-    car.crushable_level = 1;
-    car.crusher_level = 0;
+    car.collision.crushable_level = 1;
+    car.collision.crusher_level = 0;
     car.selection_radius = 10.0;
     car.set_orientation(0.0);
     car.set_position(glam::Vec3::new(10.0, 0.0, 0.0));

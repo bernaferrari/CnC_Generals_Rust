@@ -7,7 +7,7 @@ fn mine_world() -> (GameLogic, ObjectId) {
         .place_land_mine_named("ChinaStandardMine", Team::China, Vec3::ZERO, None)
         .unwrap();
     assert!(
-        world.objects[&id].default_auto_heal.is_none(),
+        world.objects[&id].healing.default_auto_heal.is_none(),
         "retail mines are not trainable and do not inherit the separate unit-veterancy healer"
     );
     (world, id)
@@ -34,7 +34,7 @@ fn virtual_detonation_runs_guarded_body_callbacks_once_in_receiving_world() {
         77 + crate::game_logic::host_mines::MINE_AUTO_HEAL_START_DELAY_FRAMES
     );
     assert_eq!(data.last_synced_health, Some(mine.health.current));
-    assert_eq!(mine.last_damage_source, Some(id));
+    assert_eq!(mine.damage.last_damage_source, Some(id));
     assert_eq!(mine.last_damage_timestamp, Some(77));
     assert_eq!(world.observations.support.mine_proximity_detonations, 1);
     assert_eq!(
@@ -129,7 +129,7 @@ fn regenerating_disarm_preserves_real_damage_callback_delay_without_blast() {
         data.auto_heal_wake_frame,
         170 + crate::game_logic::host_mines::MINE_AUTO_HEAL_START_DELAY_FRAMES
     );
-    assert_eq!(mine.last_damage_source, Some(id));
+    assert_eq!(mine.damage.last_damage_source, Some(id));
     assert_eq!(mine.last_damage_timestamp, Some(170));
     assert!(mine.status.masked);
     assert_eq!(world.observations.support.mine_clears, 1);
@@ -313,7 +313,7 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
             1.0,
             crate::game_logic::host_usa_pilot::HostDeathType::Poisoned,
         );
-        mine.poisoned_behavior = Some(poison);
+        mine.damage.poisoned_behavior = Some(poison);
     }
     world.frame = 500;
     let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
@@ -321,12 +321,12 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
     assert_eq!(mine.health.current, 52.0);
     assert_eq!(mine.last_healing_timestamp, Some(500));
     assert_eq!(mine.last_damage_timestamp, Some(500));
-    assert_eq!(mine.last_damage_source, Some(id));
+    assert_eq!(mine.damage.last_damage_source, Some(id));
     assert_eq!(
         mine.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Healing)
     );
-    assert!(!mine.poisoned_behavior.as_ref().unwrap().is_active());
+    assert!(!mine.damage.poisoned_behavior.as_ref().unwrap().is_active());
     assert_eq!(
         mine.mine_data.as_ref().unwrap().virtual_mines_remaining,
         4,
@@ -369,7 +369,7 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
     let mine = &world.objects[&id];
     assert!((mine.health.current - expected).abs() < 0.0001);
     assert_eq!(mine.last_damage_timestamp, Some(300));
-    assert_eq!(mine.last_damage_source, Some(id));
+    assert_eq!(mine.damage.last_damage_source, Some(id));
     assert_eq!(
         mine.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Unresistable)
@@ -411,8 +411,8 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
             restored.objects[&id].last_damage_timestamp,
             Some(recorded_frame)
         );
-        assert_eq!(world.objects[&id].last_damage_source, Some(id));
-        assert_eq!(restored.objects[&id].last_damage_source, Some(id));
+        assert_eq!(world.objects[&id].damage.last_damage_source, Some(id));
+        assert_eq!(restored.objects[&id].damage.last_damage_source, Some(id));
         assert_eq!(world.observations.support.mine_proximity_detonations, 0);
         assert_eq!(peer.objects[&id].health.current, 100.0);
         assert!(!peer.objects[&id].mine_data.as_ref().unwrap().draining);
@@ -439,7 +439,7 @@ fn normal_fixed_step_advances_only_the_authored_mine_healer_once() {
         "mine phase then generic auto-heal phase cannot duplicate the authored pulse"
     );
     assert_eq!(mine.last_healing_timestamp, Some(500));
-    assert!(mine.default_auto_heal.is_none());
+    assert!(mine.healing.default_auto_heal.is_none());
     assert_eq!(mine.mine_data.as_ref().unwrap().auto_heal_wake_frame, 650);
     assert_eq!(world.observations.support.mine_proximity_detonations, 0);
 }

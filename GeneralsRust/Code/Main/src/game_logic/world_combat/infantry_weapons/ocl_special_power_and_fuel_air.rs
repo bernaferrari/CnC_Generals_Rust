@@ -38,7 +38,7 @@ impl GameLogic {
         let plan = self.plan_ocl_special_power(power_template, caster_id, target_pos)?;
         // C++ createOwner=false (USE_OWNER_OBJECT / doSpecialPower): reuse firer.
         if !plan.create_owner {
-            self.ocl_special_power_reg.record_transport_spawn();
+            self.warheads.ocl_special_power_reg.record_transport_spawn();
             return Some(caster_id);
         }
         let (team, source_owner_player_id) = {
@@ -80,7 +80,7 @@ impl GameLogic {
                             o.bind_special_power_completion_creator(caster_id.0);
                         }
 
-                        self.ocl_special_power_reg.record_create_object_spawn();
+                        self.warheads.ocl_special_power_reg.record_create_object_spawn();
                         last = Some(id);
                     }
                 }
@@ -122,7 +122,7 @@ impl GameLogic {
             }
         }
 
-        self.ocl_special_power_reg.record_transport_spawn();
+        self.warheads.ocl_special_power_reg.record_transport_spawn();
 
         if mode == OclExecuteMode::TransportOnly {
             return Some(transport_id);
@@ -159,7 +159,7 @@ impl GameLogic {
             }
         };
         let mission_id = self
-            .host_deliver_payloads
+            .income.host_deliver_payloads
             .queue_superweapon_ocl_bomb_for_owner(
                 caster_id,
                 team,
@@ -170,11 +170,11 @@ impl GameLogic {
                 impact_delay,
             );
         // Bind live transport object to cargo flight residual for approach motion.
-        if let Some(m) = self.host_deliver_payloads.get_mut(mission_id) {
+        if let Some(m) = self.income.host_deliver_payloads.get_mut(mission_id) {
             m.transport_object_id = Some(transport_id);
             m.transport_template = deliver.transport.clone();
         }
-        if let Some(flight) = self.host_deliver_payloads.cargo_flight_mut(mission_id) {
+        if let Some(flight) = self.income.host_deliver_payloads.cargo_flight_mut(mission_id) {
             flight.transport_template = deliver.transport.clone();
             // Seat CreateAtEdge on leftover/live map rim, not residual 0..500.
             let mut edge = plan.creation_coord;
@@ -218,10 +218,10 @@ impl GameLogic {
             }
         }
         (
-            self.world_min.x,
-            self.world_min.z,
-            self.world_max.x,
-            self.world_max.z,
+            self.bounds.world_min.x,
+            self.bounds.world_min.z,
+            self.bounds.world_max.x,
+            self.bounds.world_max.z,
         )
     }
 
@@ -273,7 +273,7 @@ impl GameLogic {
             )
         }?;
 
-        self.ocl_special_power_reg.record_plan(&plan, used_upgrade);
+        self.warheads.ocl_special_power_reg.record_plan(&plan, used_upgrade);
         Some(plan)
     }
 
@@ -282,7 +282,7 @@ impl GameLogic {
             return false;
         };
         if obj.set_smart_bomb_target(target) {
-            self.smart_bomb_target_homing_reg.record_target();
+            self.warheads.smart_bomb_target_homing_reg.record_target();
             true
         } else {
             false
@@ -307,7 +307,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.fuel_air_gas_slow_death.is_some() && o.is_alive())
+            .filter(|(_, o)| o.demise.fuel_air_gas_slow_death.is_some() && o.is_alive())
             .map(|(id, _)| *id)
             .collect();
 
@@ -328,7 +328,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get_mut(&id) else {
                     continue;
                 };
-                let Some(data) = o.fuel_air_gas_slow_death.as_mut() else {
+                let Some(data) = o.demise.fuel_air_gas_slow_death.as_mut() else {
                     continue;
                 };
                 data.tick(self.frame)
@@ -349,7 +349,7 @@ impl GameLogic {
                     radius,
                     weapon: _,
                 } => {
-                    self.fuel_air_gas_reg.record_midpoint();
+                    self.warheads.fuel_air_gas_reg.record_midpoint();
                     let _ = self.apply_fuel_air_radius_damage_with_effects(
                         id,
                         producer,
@@ -367,7 +367,7 @@ impl GameLogic {
                     weapon: _,
                     fx: _,
                 } => {
-                    self.fuel_air_gas_reg.record_final();
+                    self.warheads.fuel_air_gas_reg.record_final();
                     let _ = self.apply_fuel_air_radius_damage_with_effects(
                         id,
                         producer,
@@ -390,7 +390,7 @@ impl GameLogic {
             }
         }
         for id in destroy {
-            self.fuel_air_gas_reg.record_destroy();
+            self.warheads.fuel_air_gas_reg.record_destroy();
             // SlowDeathBehavior.cpp448-449: FINAL completes with direct
             // destruction, never a second authored Object::onDie admission.
             let _ = self.destroy_object_with_effects(id, presentation_effects);
@@ -526,7 +526,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.smart_bomb_target_homing.is_some())
+            .filter(|(_, o)| o.is_alive() && o.flights.smart_bomb_target_homing.is_some())
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -541,7 +541,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(h) = obj.smart_bomb_target_homing.as_ref() else {
+            let Some(h) = obj.flights.smart_bomb_target_homing.as_ref() else {
                 continue;
             };
             if let Some(np) = h.tick(pos, hat.max(0.0)) {
@@ -551,7 +551,7 @@ impl GameLogic {
                     if !self.set_owned_object_position_with_effects(id, np, self.frame, presentation_effects) {
                         continue;
                     }
-                    self.smart_bomb_target_homing_reg.record_steer();
+                    self.warheads.smart_bomb_target_homing_reg.record_steer();
                 }
             }
         }

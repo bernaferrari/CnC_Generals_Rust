@@ -31,7 +31,7 @@ fn replay_start_camera_uses_recorded_human_not_synthetic_observer() {
     config.slots[0].start_position = 2;
     config.slots[1].is_human = true;
     config.slots[1].start_position = 5;
-    world.initial_skirmish_admission = Some(Box::new(
+    world.player_setup.initial_skirmish_admission = Some(Box::new(
         crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
             config,
             source: None,
@@ -62,7 +62,7 @@ fn challenge_random_slot_feeds_receiving_player_and_presentation() {
                 entry.set_color(day);
                 entry.set_night_color(night);
             }
-            world.multiplayer_definitions = Some(std::sync::Arc::new(settings));
+            world.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(settings));
             world.add_player(crate::game_logic::Player::new(
                 0,
                 crate::game_logic::Team::USA,

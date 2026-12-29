@@ -43,11 +43,11 @@ fn world(maximum: f32, initial: f32) -> (GameLogic, ObjectId) {
         (initial, maximum)
     );
     assert!(
-        object.default_auto_heal.is_some(),
+        object.healing.default_auto_heal.is_some(),
         "creation installs trainable default"
     );
     // Bounded pulse admission, independent of the separate damage-delay path.
-    object.default_auto_heal = Some(activated_auto_heal());
+    object.healing.default_auto_heal = Some(activated_auto_heal());
     (owner, id)
 }
 
@@ -59,10 +59,10 @@ fn receiving_default_autoheal_commits_history_with_self_source_and_isolates_peer
     let foreign = peer.host_object(id).unwrap();
     let peer_history = (
         foreign.last_damage_info_type,
-        foreign.last_damage_source,
+        foreign.damage.last_damage_source,
         foreign.last_damage_timestamp,
         foreign.last_healing_timestamp,
-        foreign.default_auto_heal.as_ref().unwrap().wake_frame,
+        foreign.healing.default_auto_heal.as_ref().unwrap().wake_frame,
     );
     owner
         .host_object_mut(id)
@@ -76,11 +76,11 @@ fn receiving_default_autoheal_commits_history_with_self_source_and_isolates_peer
         (20.0, 30.0)
     );
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_damage_source, Some(id));
+    assert_eq!(object.damage.last_damage_source, Some(id));
     assert_eq!(object.last_healing_timestamp, Some(17));
     assert_eq!(object.last_damage_timestamp, Some(17));
     assert_eq!(
-        object.default_auto_heal.as_ref().unwrap().wake_frame,
+        object.healing.default_auto_heal.as_ref().unwrap().wake_frame,
         17 + DEFAULT_AUTO_HEAL_DELAY_FRAMES
     );
     let foreign = peer.host_object(id).unwrap();
@@ -91,10 +91,10 @@ fn receiving_default_autoheal_commits_history_with_self_source_and_isolates_peer
     assert_eq!(
         (
             foreign.last_damage_info_type,
-            foreign.last_damage_source,
+            foreign.damage.last_damage_source,
             foreign.last_damage_timestamp,
             foreign.last_healing_timestamp,
-            foreign.default_auto_heal.as_ref().unwrap().wake_frame,
+            foreign.healing.default_auto_heal.as_ref().unwrap().wake_frame,
         ),
         peer_history
     );
@@ -117,7 +117,7 @@ fn held_default_autoheal_keeps_processing_the_receiving_body() {
         (20.0, 30.0)
     );
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_damage_source, Some(id));
+    assert_eq!(object.damage.last_damage_source, Some(id));
     assert_eq!(object.last_healing_timestamp, Some(23));
 }
 
@@ -132,7 +132,7 @@ fn default_autoheal_admission_uses_native_effectively_dead_flag_not_hp_predicate
     let object = owner.host_object(id).unwrap();
     assert_eq!((object.previous_health, object.health.current), (0.0, 10.0));
     assert!(!object.status.effectively_dead);
-    assert_eq!(object.last_damage_source, Some(id));
+    assert_eq!(object.damage.last_damage_source, Some(id));
     assert_eq!(object.last_healing_timestamp, Some(29));
 
     let (mut dead_owner, dead_id) = world(100.0, 100.0);
@@ -142,9 +142,9 @@ fn default_autoheal_admission_uses_native_effectively_dead_flag_not_hp_predicate
     object.status.effectively_dead = true;
     let before = (
         object.previous_health,
-        object.last_damage_source,
+        object.damage.last_damage_source,
         object.last_healing_timestamp,
-        object.default_auto_heal.as_ref().unwrap().wake_frame,
+        object.healing.default_auto_heal.as_ref().unwrap().wake_frame,
     );
     dead_owner.frame = 29;
     dead_owner.update_default_auto_heal().unwrap();
@@ -154,9 +154,9 @@ fn default_autoheal_admission_uses_native_effectively_dead_flag_not_hp_predicate
     assert_eq!(
         (
             object.previous_health,
-            object.last_damage_source,
+            object.damage.last_damage_source,
             object.last_healing_timestamp,
-            object.default_auto_heal.as_ref().unwrap().wake_frame,
+            object.healing.default_auto_heal.as_ref().unwrap().wake_frame,
         ),
         before
     );
@@ -178,7 +178,7 @@ fn default_autoheal_bypasses_indestructible_and_delivers_healing_filtered_state_
         delay_max: 0.0,
         name: "ReceivingAutoHealPristine".into(),
     });
-    object.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
+    object.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
     owner.frame = 19;
     owner.update_default_auto_heal().unwrap();
     let object = owner.host_object(id).unwrap();
@@ -188,18 +188,18 @@ fn default_autoheal_bypasses_indestructible_and_delivers_healing_filtered_state_
     );
     assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_damage_source, Some(id));
-    assert_eq!(object.bone_fx_damage.as_ref().unwrap().transitions, 1);
+    assert_eq!(object.damage.last_damage_source, Some(id));
+    assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 1);
     // C++ changeBodyDamageState only re-times the state; the effect itself
     // fires from the BoneFXUpdate::update that follows (zero delay: same frame).
     owner
         .host_object_mut(id)
         .unwrap()
-        .bone_fx_damage
+        .damage.bone_fx_damage
         .as_mut()
         .unwrap()
         .tick(19);
-    let effects = owner.host_object(id).unwrap().bone_fx_damage.as_ref().unwrap();
+    let effects = owner.host_object(id).unwrap().damage.bone_fx_damage.as_ref().unwrap();
     assert_eq!(effects.pending.len(), 1);
     assert_eq!(
         effects.pending[0].fx_list.as_deref(),
@@ -216,7 +216,7 @@ fn default_autoheal_respects_native_zero_maximum_without_inventing_a_floor() {
     assert_eq!((object.health.current, object.health.maximum), (0.25, 0.0));
     assert_eq!(object.previous_health, 0.25);
     assert_eq!(object.last_healing_timestamp, None);
-    assert_eq!(object.default_auto_heal.as_ref().unwrap().wake_frame, 0);
+    assert_eq!(object.healing.default_auto_heal.as_ref().unwrap().wake_frame, 0);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn default_autoheal_uses_strict_body_comparison_below_small_native_maximum() {
         (below, 0.5)
     );
     assert_eq!(object.last_healing_timestamp, Some(41));
-    assert_eq!(object.last_damage_source, Some(id));
+    assert_eq!(object.damage.last_damage_source, Some(id));
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn default_autoheal_owner_and_pulse_deadline_survive_real_world_snapshot() {
                     30.0
                 }
             );
-            assert_eq!(object.last_damage_source, Some(id));
+            assert_eq!(object.damage.last_damage_source, Some(id));
             assert_eq!(
                 object.last_healing_timestamp,
                 Some(if frame == 51 + DEFAULT_AUTO_HEAL_DELAY_FRAMES {
@@ -308,7 +308,7 @@ fn default_autoheal_pulse_clocks_commit_after_released_body_callback_phase() {
     let amount = owner
         .host_object_mut(id)
         .unwrap()
-        .default_auto_heal
+        .healing.default_auto_heal
         .as_mut()
         .unwrap()
         .prepare_heal_amount(17, 20.0, 100.0);
@@ -319,7 +319,7 @@ fn default_autoheal_pulse_clocks_commit_after_released_body_callback_phase() {
     let helper = owner
         .host_object(id)
         .unwrap()
-        .default_auto_heal
+        .healing.default_auto_heal
         .as_ref()
         .unwrap();
     assert_eq!((helper.soonest_heal_frame, helper.wake_frame), (0, 0));
@@ -329,15 +329,15 @@ fn default_autoheal_pulse_clocks_commit_after_released_body_callback_phase() {
     let object = owner.host_object(id).unwrap();
     assert_eq!(object.health.current, 30.0);
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_damage_source, Some(id));
-    let helper = object.default_auto_heal.as_ref().unwrap();
+    assert_eq!(object.damage.last_damage_source, Some(id));
+    let helper = object.healing.default_auto_heal.as_ref().unwrap();
     assert_eq!((helper.soonest_heal_frame, helper.wake_frame), (0, 0));
     // A bounded callback witness, not an assertion that healing emits damage:
     // original callbacks can change module wake state before pulse completion.
     let helper = owner
         .host_object_mut(id)
         .unwrap()
-        .default_auto_heal
+        .healing.default_auto_heal
         .as_mut()
         .unwrap();
     helper.on_damage(17);

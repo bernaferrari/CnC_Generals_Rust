@@ -152,7 +152,7 @@ impl Default for DrawableXferPersist {
 // Fields requiring identity remapping or validation against the receiving
 // roster (crews, commands) stay explicit at their respective boundaries.
 macro_rules! world_dynamics {
-    ($($name:ident: $ty:ty),+ $(,)?) => {
+    ($($owner:ident.$name:ident: $ty:ty),+ $(,)?) => {
         #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
         struct WorldDynamics {
             $($name: $ty,)+
@@ -160,22 +160,22 @@ macro_rules! world_dynamics {
 
         impl WorldDynamics {
             fn capture(world: &GameLogic) -> Self {
-                Self { $($name: world.$name.clone(),)+ }
+                Self { $($name: world.$owner.$name.clone(),)+ }
             }
 
             fn restore(&self, world: &mut GameLogic) {
-                $(world.$name.clone_from(&self.$name);)+
+                $(world.$owner.$name.clone_from(&self.$name);)+
             }
         }
     };
 }
 
 world_dynamics! {
-    landscape: generals_sim::environment::landscape::Landscape,
-    atmosphere: generals_sim::environment::atmosphere::Atmosphere,
-    fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
-    air_drops: crate::game_logic::air_drops::AirDrops,
-    last_bases: crate::game_logic::last_bases::LastBases,
+    environment.landscape: generals_sim::environment::landscape::Landscape,
+    environment.atmosphere: generals_sim::environment::atmosphere::Atmosphere,
+    field_operations.fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
+    field_operations.air_drops: crate::game_logic::air_drops::AirDrops,
+    field_operations.last_bases: crate::game_logic::last_bases::LastBases,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -476,7 +476,7 @@ fn capture_world_runtime_impl(
                 },
             )
             .collect();
-        let mut tail = interpreter.capture_continuation(game_logic.named_script_cache.wire());
+        let mut tail = interpreter.capture_continuation(game_logic.scripting.named_script_cache.wire());
         tail.game_difficulty = match game_logic.get_difficulty() {
             crate::ai::AIDifficulty::Easy => 0,
             crate::ai::AIDifficulty::Medium => 1,
@@ -526,34 +526,34 @@ fn capture_world_runtime_impl(
             continue;
         };
         let tint_envelope = game_logic
-            .drawable_tint_envelopes
+            .draw_effects.drawable_tint_envelopes
             .capture(id.0)
             .unwrap_or_default();
-        let mut explicit_opacity = object.drawable_explicit_opacity;
-        let mut stealth_opacity = object.camo_friendly_opacity;
-        let mut effective_stealth_opacity = object.camo_friendly_opacity;
-        let instance_scale = object.drawable_instance_scale;
+        let mut explicit_opacity = object.appearance.drawable_explicit_opacity;
+        let mut stealth_opacity = object.appearance.camo_friendly_opacity;
+        let mut effective_stealth_opacity = object.appearance.camo_friendly_opacity;
+        let instance_scale = object.appearance.drawable_instance_scale;
         let mut heat_vision_opacity = object.pending_second_material_pass().unwrap_or(0.0);
-        let mut tint_status = object.drawable_tint_status;
-        let mut prev_tint_status = object.saved_drawable.prev_tint_status;
-        let mut hidden = object.drawable_hidden;
-        let mut hidden_by_stealth = object.camo_stealth_look == 5;
-        let mut expiration_date = object.saved_drawable.expiration_date;
-        let mut has_loco_info = object.saved_drawable.loco_pitch != 0.0
-            || object.saved_drawable.loco_roll != 0.0
-            || object.saved_drawable.loco_yaw != 0.0
-            || object.saved_drawable.loco_pitch_rate != 0.0
-            || object.saved_drawable.loco_roll_rate != 0.0;
-        let mut loco_pitch = object.saved_drawable.loco_pitch;
-        let mut loco_pitch_rate = object.saved_drawable.loco_pitch_rate;
-        let mut loco_roll = object.saved_drawable.loco_roll;
-        let mut loco_roll_rate = object.saved_drawable.loco_roll_rate;
-        let mut loco_yaw = object.saved_drawable.loco_yaw;
-        let mut loco_accel_pitch = object.saved_drawable.loco_accel_pitch;
-        let mut loco_accel_pitch_rate = object.saved_drawable.loco_accel_pitch_rate;
-        let mut loco_accel_roll = object.saved_drawable.loco_accel_roll;
-        let mut loco_accel_roll_rate = object.saved_drawable.loco_accel_roll_rate;
-        let mut overlay_icons = object.saved_drawable.overlay_icons.clone();
+        let mut tint_status = object.appearance.drawable_tint_status;
+        let mut prev_tint_status = object.appearance.saved_drawable.prev_tint_status;
+        let mut hidden = object.appearance.drawable_hidden;
+        let mut hidden_by_stealth = object.appearance.camo_stealth_look == 5;
+        let mut expiration_date = object.appearance.saved_drawable.expiration_date;
+        let mut has_loco_info = object.appearance.saved_drawable.loco_pitch != 0.0
+            || object.appearance.saved_drawable.loco_roll != 0.0
+            || object.appearance.saved_drawable.loco_yaw != 0.0
+            || object.appearance.saved_drawable.loco_pitch_rate != 0.0
+            || object.appearance.saved_drawable.loco_roll_rate != 0.0;
+        let mut loco_pitch = object.appearance.saved_drawable.loco_pitch;
+        let mut loco_pitch_rate = object.appearance.saved_drawable.loco_pitch_rate;
+        let mut loco_roll = object.appearance.saved_drawable.loco_roll;
+        let mut loco_roll_rate = object.appearance.saved_drawable.loco_roll_rate;
+        let mut loco_yaw = object.appearance.saved_drawable.loco_yaw;
+        let mut loco_accel_pitch = object.appearance.saved_drawable.loco_accel_pitch;
+        let mut loco_accel_pitch_rate = object.appearance.saved_drawable.loco_accel_pitch_rate;
+        let mut loco_accel_roll = object.appearance.saved_drawable.loco_accel_roll;
+        let mut loco_accel_roll_rate = object.appearance.saved_drawable.loco_accel_roll_rate;
+        let mut overlay_icons = object.appearance.saved_drawable.overlay_icons.clone();
         #[cfg(feature = "game_client")]
         if let Some(left) = client.and_then(|client| client.capture_drawable_xfer_visuals(id.0)) {
             explicit_opacity = left.explicit_opacity;
@@ -598,15 +598,15 @@ fn capture_world_runtime_impl(
             heat_vision_opacity = pending;
         }
 
-        let has_visuals = object.selection_flash.remaining != 0
-            || object.terrain_decal.fade_rate != 0.0
-            || object.terrain_decal.opacity != 0.0
-            || object.terrain_decal.fade_target != 0.0
-            || object.terrain_decal.decal_type != 8
-            || !object.sub_object_visibility.is_empty()
+        let has_visuals = object.appearance.selection_flash.remaining != 0
+            || object.appearance.terrain_decal.fade_rate != 0.0
+            || object.appearance.terrain_decal.opacity != 0.0
+            || object.appearance.terrain_decal.fade_target != 0.0
+            || object.appearance.terrain_decal.decal_type != 8
+            || !object.appearance.sub_object_visibility.is_empty()
             || hidden
             || hidden_by_stealth
-            || object.drawable_fade_mode != 0
+            || object.appearance.drawable_fade_mode != 0
             || (explicit_opacity - 1.0).abs() > f32::EPSILON
             || (instance_scale - 1.0).abs() > f32::EPSILON
             || tint_status != 0
@@ -624,22 +624,22 @@ fn capture_world_runtime_impl(
         }
         persist.drawable_xfer.push(DrawableXferPersist {
             object_id: id.0,
-            selection_flash_remaining: object.selection_flash.remaining,
-            selection_flash_color: object.selection_flash.color,
-            decal_opacity_fade_target: object.terrain_decal.fade_target,
-            decal_opacity_fade_rate: object.terrain_decal.fade_rate,
-            decal_opacity: object.terrain_decal.opacity,
-            terrain_decal: object.terrain_decal.decal_type,
-            sub_object_visibility: object.sub_object_visibility.clone(),
+            selection_flash_remaining: object.appearance.selection_flash.remaining,
+            selection_flash_color: object.appearance.selection_flash.color,
+            decal_opacity_fade_target: object.appearance.terrain_decal.fade_target,
+            decal_opacity_fade_rate: object.appearance.terrain_decal.fade_rate,
+            decal_opacity: object.appearance.terrain_decal.opacity,
+            terrain_decal: object.appearance.terrain_decal.decal_type,
+            sub_object_visibility: object.appearance.sub_object_visibility.clone(),
             explicit_opacity,
             drawable_status: u32::from(hidden),
             tint_status,
             prev_tint_status,
-            fade_mode: object.drawable_fade_mode,
+            fade_mode: object.appearance.drawable_fade_mode,
             time_elapsed_fade: object
-                .drawable_fade_start_frame
-                .min(object.drawable_fade_frames),
-            time_to_fade: object.drawable_fade_frames,
+                .appearance.drawable_fade_start_frame
+                .min(object.appearance.drawable_fade_frames),
+            time_to_fade: object.appearance.drawable_fade_frames,
             has_loco_info,
             loco_pitch,
             loco_pitch_rate,
@@ -794,11 +794,11 @@ pub(super) fn apply_world_runtime(
     }
 
     if let Some(cache) = restored_named_cache {
-        game_logic.named_script_cache = cache;
+        game_logic.scripting.named_script_cache = cache;
     } else {
         // An absent historical continuation has no named rows. Never retain
         // the previous running world's pointers or inferred name history.
-        game_logic.named_script_cache.clear();
+        game_logic.scripting.named_script_cache.clear();
     }
 
     game_logic.restore_script_actives(
@@ -867,21 +867,21 @@ pub(super) fn apply_world_runtime(
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
         };
-        object.selection_flash.remaining = entry.selection_flash_remaining;
-        object.selection_flash.color = entry.selection_flash_color;
-        object.terrain_decal.fade_target = entry.decal_opacity_fade_target;
-        object.terrain_decal.fade_rate = entry.decal_opacity_fade_rate;
-        object.terrain_decal.opacity = entry.decal_opacity;
-        object.terrain_decal.decal_type = entry.terrain_decal;
-        object.sub_object_visibility = entry.sub_object_visibility.clone();
-        object.drawable_hidden = entry.hidden || entry.drawable_status != 0;
-        object.drawable_fade_mode = entry.fade_mode;
-        object.drawable_fade_frames = entry.time_to_fade;
-        object.drawable_fade_start_frame = entry.time_elapsed_fade;
-        object.drawable_explicit_opacity = entry.explicit_opacity;
-        object.drawable_instance_scale = entry.instance_scale;
-        object.drawable_tint_status = entry.tint_status;
-        object.saved_drawable = crate::game_logic::object::SavedDrawableState {
+        object.appearance.selection_flash.remaining = entry.selection_flash_remaining;
+        object.appearance.selection_flash.color = entry.selection_flash_color;
+        object.appearance.terrain_decal.fade_target = entry.decal_opacity_fade_target;
+        object.appearance.terrain_decal.fade_rate = entry.decal_opacity_fade_rate;
+        object.appearance.terrain_decal.opacity = entry.decal_opacity;
+        object.appearance.terrain_decal.decal_type = entry.terrain_decal;
+        object.appearance.sub_object_visibility = entry.sub_object_visibility.clone();
+        object.appearance.drawable_hidden = entry.hidden || entry.drawable_status != 0;
+        object.appearance.drawable_fade_mode = entry.fade_mode;
+        object.appearance.drawable_fade_frames = entry.time_to_fade;
+        object.appearance.drawable_fade_start_frame = entry.time_elapsed_fade;
+        object.appearance.drawable_explicit_opacity = entry.explicit_opacity;
+        object.appearance.drawable_instance_scale = entry.instance_scale;
+        object.appearance.drawable_tint_status = entry.tint_status;
+        object.appearance.saved_drawable = crate::game_logic::object::SavedDrawableState {
             prev_tint_status: entry.prev_tint_status,
             expiration_date: entry.expiration_date,
             loco_pitch: entry.loco_pitch,
@@ -896,14 +896,14 @@ pub(super) fn apply_world_runtime(
             overlay_icons: entry.overlay_icons.clone(),
         }
         .into();
-        object.camo_friendly_opacity = entry.stealth_opacity;
+        object.appearance.camo_friendly_opacity = entry.stealth_opacity;
         object.queue_second_material_pass(entry.heat_vision_opacity);
         if entry.hidden_by_stealth {
-            object.camo_stealth_look = 5;
+            object.appearance.camo_stealth_look = 5;
         }
         if entry.tint_envelope.seen {
             game_logic
-                .drawable_tint_envelopes
+                .draw_effects.drawable_tint_envelopes
                 .restore(entry.object_id, entry.tint_envelope);
         }
     }
@@ -927,7 +927,7 @@ pub fn apply_drawable_xfer_to_client(
             explicit_opacity: entry.explicit_opacity,
             stealth_opacity: entry.stealth_opacity,
             effective_stealth_opacity: entry.effective_stealth_opacity,
-            instance_scale: object.drawable_instance_scale,
+            instance_scale: object.appearance.drawable_instance_scale,
             heat_vision_opacity: entry.heat_vision_opacity,
             tint_status: entry.tint_status,
             prev_tint_status: entry.prev_tint_status,
@@ -1031,7 +1031,7 @@ mod tests {
         restore_world_runtime(&decoded, &mut candidate).unwrap();
         let restored = candidate.host_object(id).unwrap();
         assert!(restored.is_selection_flashing());
-        assert_eq!(restored.selection_flash.color, Some(color));
+        assert_eq!(restored.appearance.selection_flash.color, Some(color));
         let after = capture_world_runtime(&playing);
         assert_eq!(
             before.drawable_xfer[0].tint_envelope, after.drawable_xfer[0].tint_envelope,

@@ -99,7 +99,7 @@ fn force_select_checks_the_lowest_matching_drawable_before_side_effects() {
         [previous],
         "force selection compares the authored template name exactly"
     );
-    owner.host_object_mut(first).unwrap().has_drawable = false;
+    owner.host_object_mut(first).unwrap().visuals.has_drawable = false;
     execute(&mut owner, "OwnedNamedInfantry", true, "MissingDrawable");
     assert_eq!(owner.get_player(1).unwrap().selected_objects, [previous]);
     assert!(!owner.host_object(later).unwrap().status.selected);
@@ -182,10 +182,10 @@ fn team_attitude_moves_members_into_a_new_group_before_writing_mood() {
     let current = owner.ai_group_id_of(first).unwrap();
     assert_ne!(current, group, "Team attitude admits its members to a new AIGroup");
     assert_eq!(owner.ai_group_members(current), [first]);
-    assert_eq!(owner.host_object(first).unwrap().ai_attitude, 3);
+    assert_eq!(owner.host_object(first).unwrap().orders.ai_attitude, 3);
     assert_eq!(first, peer_first);
     assert!(peer.ai_group_id_of(peer_first).is_none());
-    assert_eq!(peer.host_object(peer_first).unwrap().ai_attitude, 0);
+    assert_eq!(peer.host_object(peer_first).unwrap().orders.ai_attitude, 0);
 }
 
 #[test]
@@ -208,8 +208,8 @@ fn team_stopping_distance_stops_in_roster_order() {
     let team = owner.host_object(first).unwrap().team_instance_name.clone();
     let (_, members) = owner.resolve_owned_script_team(&team, None, None).unwrap().unwrap();
     assert_eq!(members, [newest.0, blocker.0, first.0]);
-    owner.host_object_mut(first).unwrap().close_enough_dist = Some(6.0);
-    owner.host_object_mut(newest).unwrap().close_enough_dist = Some(8.0);
+    owner.host_object_mut(first).unwrap().navigation.close_enough_dist = Some(6.0);
+    owner.host_object_mut(newest).unwrap().navigation.close_enough_dist = Some(8.0);
 
     let mut action = ScriptAction::new(ScriptActionType::SetStoppingDistance);
     action.add_parameter(Parameter::with_string(ParameterType::Team, team)).unwrap();
@@ -217,11 +217,11 @@ fn team_stopping_distance_stops_in_roster_order() {
     owner.execute_owned_script_action_for_test(&action);
 
     assert_eq!(
-        owner.host_object(newest).unwrap().close_enough_dist,
+        owner.host_object(newest).unwrap().navigation.close_enough_dist,
         Some(25.0),
         "the newest member precedes the structure in the Team roster"
     );
-    assert_eq!(owner.host_object(first).unwrap().close_enough_dist, Some(6.0));
+    assert_eq!(owner.host_object(first).unwrap().navigation.close_enough_dist, Some(6.0));
 }
 
 #[test]
@@ -241,13 +241,13 @@ fn team_flash_zero_clears_a_prior_named_flash() {
         action.add_parameter(Parameter::with_int(ParameterType::Int, seconds)).unwrap();
         owner.execute_owned_script_action_for_test(&action);
         if opcode == ScriptActionType::NamedFlash {
-            assert_eq!(owner.host_object(id).unwrap().script_flash.count, 4);
+            assert_eq!(owner.host_object(id).unwrap().appearance.script_flash.count, 4);
         }
     }
     let object = owner.host_object(id).unwrap();
-    assert_eq!(object.script_flash.count, 0, "zero duration Team flash clears the count");
-    assert_eq!(object.script_flash.color, 0x00FF_FFFF);
-    assert_eq!(peer.host_object(peer_id).unwrap().script_flash.count, 0);
+    assert_eq!(object.appearance.script_flash.count, 0, "zero duration Team flash clears the count");
+    assert_eq!(object.appearance.script_flash.color, 0x00FF_FFFF);
+    assert_eq!(peer.host_object(peer_id).unwrap().appearance.script_flash.count, 0);
 }
 
 #[test]
@@ -280,8 +280,8 @@ fn team_emoticon_moves_eligible_members_into_a_new_group() {
     let new_group = owner.ai_group_id_of(id).expect("admitted into the Team emoticon group");
     assert_ne!(new_group, old_group, "Team emoticon uses a new AIGroup");
     assert_eq!(owner.ai_group_members(new_group), [id]);
-    assert_eq!(owner.host_object(id).unwrap().emoticon.frames_left, 45);
-    assert!(owner.host_object(ineligible).unwrap().emoticon.name.is_empty());
+    assert_eq!(owner.host_object(id).unwrap().appearance.emoticon.frames_left, 45);
+    assert!(owner.host_object(ineligible).unwrap().appearance.emoticon.name.is_empty());
 }
 
 #[test]
@@ -489,15 +489,15 @@ fn sequential_start_keeps_same_name_chains_distinct_and_stops_only_selected_cont
         AIState::Moving
     );
     assert_eq!(
-        world.host_object(first).unwrap().last_command_source,
+        world.host_object(first).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(world.host_object(first).unwrap().formation_id, 19);
+    assert_eq!(world.host_object(first).unwrap().navigation.formation_id, 19);
     assert_eq!(
         world
             .host_object(first)
             .unwrap()
-            .cur_locomotor_name
+            .locomotor.cur_locomotor_name
             .as_deref(),
         Some("RedguardLocomotor")
     );
@@ -728,7 +728,7 @@ fn sequence_idle_contains_cycle_is_bounded_and_still_visits_each_live_member() {
         let unit = world.host_object(member).unwrap();
         assert_eq!(unit.ai_state(), AIState::Idle);
         assert_eq!(
-            unit.last_command_source,
+            unit.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
     }
@@ -766,28 +766,28 @@ fn team_attitude_same_ids_in_two_worlds_select_only_exact_older_context() {
     let engine = ScriptEngine::new_in_published_world().unwrap();
     attitude(&engine, &mut first_world, Some(older), THIS_TEAM, -2);
     assert_eq!(
-        first_world.host_object(older_member).unwrap().ai_attitude,
+        first_world.host_object(older_member).unwrap().orders.ai_attitude,
         -2
     );
     assert_eq!(
-        first_world.host_object(newer_member).unwrap().ai_attitude,
+        first_world.host_object(newer_member).unwrap().orders.ai_attitude,
         0
     );
-    assert_eq!(foreign.host_object(foreign_member).unwrap().ai_attitude, 0);
+    assert_eq!(foreign.host_object(foreign_member).unwrap().orders.ai_attitude, 0);
     // Literal equality selects the same exact contextual instance, not head.
     attitude(&engine, &mut first_world, Some(older), "SiblingRoster", 2);
     assert_eq!(
-        first_world.host_object(older_member).unwrap().ai_attitude,
+        first_world.host_object(older_member).unwrap().orders.ai_attitude,
         2
     );
     assert_eq!(
-        first_world.host_object(newer_member).unwrap().ai_attitude,
+        first_world.host_object(newer_member).unwrap().orders.ai_attitude,
         0
     );
     attitude(&engine, &mut foreign, Some(foreign_id), THIS_TEAM, -1);
-    assert_eq!(foreign.host_object(foreign_member).unwrap().ai_attitude, -1);
+    assert_eq!(foreign.host_object(foreign_member).unwrap().orders.ai_attitude, -1);
     assert_eq!(
-        first_world.host_object(older_member).unwrap().ai_attitude,
+        first_world.host_object(older_member).unwrap().orders.ai_attitude,
         2
     );
 }
@@ -823,10 +823,10 @@ fn team_attitude_modifies_dead_immobile_ai_but_skips_non_ai_and_missing_context(
         .set_authored_ai_update_interface(Some(false));
     let engine = ScriptEngine::new_in_published_world().unwrap();
     attitude(&engine, &mut world, Some(id), THIS_TEAM, 3);
-    assert_eq!(world.host_object(first).unwrap().ai_attitude, 3);
-    assert_eq!(world.host_object(second).unwrap().ai_attitude, 0);
+    assert_eq!(world.host_object(first).unwrap().orders.ai_attitude, 3);
+    assert_eq!(world.host_object(second).unwrap().orders.ai_attitude, 0);
     attitude(&engine, &mut world, Some(u32::MAX), THIS_TEAM, -2);
-    assert_eq!(world.host_object(first).unwrap().ai_attitude, 3);
+    assert_eq!(world.host_object(first).unwrap().orders.ai_attitude, 3);
 }
 
 #[test]
@@ -846,14 +846,14 @@ fn sequence_script_idle_admits_immobile_ai_without_locomotor_preparation() {
     let unit = world.host_object(first).unwrap();
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert_eq!(
-        unit.last_command_source,
+        unit.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        unit.cur_locomotor_name.as_deref(),
+        unit.locomotor.cur_locomotor_name.as_deref(),
         Some("RedguardLocomotor")
     );
-    assert_eq!(unit.formation_id, 19);
+    assert_eq!(unit.navigation.formation_id, 19);
 }
 
 #[test]
@@ -864,7 +864,7 @@ fn sequence_script_idle_rejects_dead_sleep_surrender_and_projectile_members() {
             world.get_player_mut(1).unwrap().is_human = false;
             world.host_object_mut(id).unwrap().set_ai_attitude_i8(-2);
         },
-        |world, id| world.host_object_mut(id).unwrap().is_surrendered = true,
+        |world, id| world.host_object_mut(id).unwrap().orders.is_surrendered = true,
         |world, id| {
             world
                 .host_object_mut(id)
@@ -895,7 +895,7 @@ fn sequence_script_idle_rejects_dead_sleep_surrender_and_projectile_members() {
             );
         }
         reject(&mut world, rejected);
-        let before = world.host_object(rejected).unwrap().last_command_source;
+        let before = world.host_object(rejected).unwrap().orders.last_command_source;
         let engine = sequence_engine();
         start(&engine, &mut world, team_id);
         assert_eq!(
@@ -903,7 +903,7 @@ fn sequence_script_idle_rejects_dead_sleep_surrender_and_projectile_members() {
             AIState::Moving
         );
         assert_eq!(
-            world.host_object(rejected).unwrap().last_command_source,
+            world.host_object(rejected).unwrap().orders.last_command_source,
             before
         );
         assert_eq!(
@@ -911,7 +911,7 @@ fn sequence_script_idle_rejects_dead_sleep_surrender_and_projectile_members() {
             AIState::Idle
         );
         assert_eq!(
-            world.host_object(accepted).unwrap().last_command_source,
+            world.host_object(accepted).unwrap().orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
     }

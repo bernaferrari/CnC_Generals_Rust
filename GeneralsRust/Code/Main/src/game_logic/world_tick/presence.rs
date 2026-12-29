@@ -7,7 +7,7 @@ impl GameLogic {
         parsed_settings: Option<&super::super::script_loader::MapMetadata>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if self.game_mode == GameMode::Shell {
+        if self.match_rules.game_mode == GameMode::Shell {
             return;
         }
         // Retail maps must supply start objects. Vertical-slice/incomplete catalogs may set
@@ -184,7 +184,7 @@ impl GameLogic {
             log::info!(
                 "Seeded {} fallback player start structures for non-shell map '{}'",
                 spawned_count,
-                self.map_name
+                self.map_load.map_name
             );
         }
     }
@@ -200,7 +200,7 @@ impl GameLogic {
         // KINDOF_STRUCTURE that counts for victory defeats that player
         // even if units remain. Campaign maps keep scripted / INI rules.
         let rules = if matches!(
-            self.game_mode,
+            self.match_rules.game_mode,
             GameMode::Skirmish
                 | GameMode::Multiplayer
                 | GameMode::Replay
@@ -211,7 +211,7 @@ impl GameLogic {
         } else {
             victory_rules_for_map(map_name, Some(campaign_context))
         };
-        self.victory_conditions.set_victory_conditions(rules);
+        self.victory.victory_conditions.set_victory_conditions(rules);
         log::info!(
             "Configured victory rules for map '{}': require units = {}, require buildings = {}",
             map_name,
@@ -243,7 +243,7 @@ impl GameLogic {
 
     /// Read the first elimination on this timeline without re-running the census.
     pub fn player_elimination(&self, player_id: u32) -> Option<&crate::game_logic::PlayerElimination> {
-        self.player_eliminations.iter().find(|event| event.player_id == player_id)
+        self.victory.player_eliminations.iter().find(|event| event.player_id == player_id)
     }
 
     pub(crate) fn kill_player_with_interpreter_with_effects(
@@ -299,7 +299,7 @@ impl GameLogic {
             .map(|(id, _)| *id)
             .collect();
         if self.player_elimination(player_id).is_none() {
-            self.player_eliminations.push(event);
+            self.victory.player_eliminations.push(event);
         }
         for container_id in container_ids {
             self.evacuate_container_now_with_effects(container_id, false, effects)?;
@@ -340,7 +340,7 @@ impl GameLogic {
                     obj.set_team_and_owner_with_partition_owner(
                         Team::Neutral,
                         neutral_owner,
-                        &mut self.ownership_events,
+                        &mut self.events.ownership_events,
                         &mut self.partition_manager,
                     );
                 }
@@ -420,7 +420,7 @@ mod tests {
         local: bool,
     ) -> (GameLogic, crate::game_logic::ObjectId) {
         let mut logic = GameLogic::new();
-        logic.game_mode = GameMode::SinglePlayer;
+        logic.match_rules.game_mode = GameMode::SinglePlayer;
         let mut player = Player::new(id, Team::GLA, "GLA", human);
         player.resources.supplies = 4_000;
         logic.add_player(player);
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(human.get_player(1).unwrap().resources.supplies, 0);
         drop(human);
         assert!(computer.should_resurrect_sp_computer_player(1));
-        computer.game_mode = GameMode::Skirmish;
+        computer.match_rules.game_mode = GameMode::Skirmish;
         assert!(!computer.should_resurrect_sp_computer_player(1));
         let _ = computer.kill_player_for_victory(1);
         assert!(!computer.get_player(1).unwrap().is_alive);
@@ -489,7 +489,7 @@ mod tests {
     fn encoded_player_controller_preserves_victory_continuation() {
         use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
         let mut source = GameLogic::new();
-        source.game_mode = GameMode::SinglePlayer;
+        source.match_rules.game_mode = GameMode::SinglePlayer;
         for (id, human) in [(1, false), (2, true)] {
             let mut player = Player::new(id, Team::GLA, "Shared display", human);
             player.resources.supplies = 4_000;
@@ -502,7 +502,7 @@ mod tests {
         let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         let mut receiver = GameLogic::new();
         // Match mode is supplied by the receiving load session, not this DTO.
-        receiver.game_mode = GameMode::SinglePlayer;
+        receiver.match_rules.game_mode = GameMode::SinglePlayer;
         // Admit the receiving roster before validating saved Team prototypes.
         // Opposite controllers prove restoration, rather than constructor defaults.
         receiver.add_player(Player::new(1, Team::GLA, "Receiver display", true));
@@ -556,7 +556,7 @@ mod tests {
                     .playback_file_owned(filename, false)
                     .unwrap()
             );
-            logic.game_mode = GameMode::Replay;
+            logic.match_rules.game_mode = GameMode::Replay;
             assert!(logic.replay_pending.recorder_owned().is_playback());
             assert_eq!(
                 logic.replay_pending.recorder_owned().get_game_mode(),

@@ -69,10 +69,10 @@ fn selected_authored_ai_provider_enters_default_idle_during_creation() {
     assert!(actor.unit_ai_runtime.machine().idle_initialized);
     assert_eq!(actor.unit_ai_runtime.current_leaf_state(), AIState::Idle);
     assert_eq!(
-        actor.next_mood_check_time,
-        world.ai_definitions.data().force_idle_frames_count
+        actor.orders.next_mood_check_time,
+        world.map_definitions.ai_definitions.data().force_idle_frames_count
     );
-    assert!(actor.randomly_offset_mood_check);
+    assert!(actor.orders.randomly_offset_mood_check);
 }
 
 #[test]
@@ -93,9 +93,9 @@ fn airborne_jet_idle_exits_guard_before_return_and_does_not_clear_same_id_peer()
             .expect("receiving Idle succeeds")
     );
     let actor = world.host_object(id).unwrap();
-    assert!(actor.return_to_base_requested);
+    assert!(actor.flights.return_to_base_requested);
     assert_eq!(
-        actor.last_command_source,
+        actor.orders.last_command_source,
         crate::game_logic::HUNT_CMD_FROM_AI
     );
     assert!(actor.active_guard_position().is_none());
@@ -123,15 +123,15 @@ fn grounded_and_helipad_jet_idle_use_base_idle_entry() {
         );
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.ai_state(), AIState::Idle);
-        assert!(!actor.return_to_base_requested);
+        assert!(!actor.flights.return_to_base_requested);
         assert!(actor.active_guard_position().is_none());
         assert_eq!(
-            actor.next_mood_check_time,
-            73u32.wrapping_add(world.ai_definitions.data().force_idle_frames_count)
+            actor.orders.next_mood_check_time,
+            73u32.wrapping_add(world.map_definitions.ai_definitions.data().force_idle_frames_count)
         );
-        assert!(actor.randomly_offset_mood_check);
+        assert!(actor.orders.randomly_offset_mood_check);
         assert!(
-            !actor.idle_mood_reset_pending,
+            !actor.orders.idle_mood_reset_pending,
             "onEnter resets mood immediately, not in a later object batch"
         );
     }
@@ -148,7 +148,7 @@ fn jet_takeoff_idle_records_pending_command_without_exiting_current_guard() {
         false,
     );
     let before = control(&world, id);
-    let old_source = world.host_object(id).unwrap().last_command_source;
+    let old_source = world.host_object(id).unwrap().orders.last_command_source;
     assert!(
         world
             .unit_command_ai_idle_owned(id)
@@ -160,7 +160,7 @@ fn jet_takeoff_idle_records_pending_command_without_exiting_current_guard() {
         actor.jet_ai.pending_resume,
         crate::game_logic::object::HostJetPendingResume::AiIdle
     );
-    assert_eq!(actor.last_command_source, old_source);
+    assert_eq!(actor.orders.last_command_source, old_source);
     assert_eq!(control(&world, id), before);
 }
 #[test]
@@ -250,7 +250,7 @@ fn actual_landing_idle_records_pending_without_exiting_landing_body() {
     assert!(world.host_object(id).unwrap().jet_ai.landing_in_progress);
     let before = control(&world, id);
     let phase = world.host_object(id).unwrap().jet_ai.rtb_landing_phase;
-    let source = world.host_object(id).unwrap().last_command_source;
+    let source = world.host_object(id).unwrap().orders.last_command_source;
     assert!(
         world
             .unit_command_ai_idle_owned(id)
@@ -263,7 +263,7 @@ fn actual_landing_idle_records_pending_without_exiting_landing_body() {
         crate::game_logic::object::HostJetPendingResume::AiIdle
     );
     assert_eq!(actor.jet_ai.rtb_landing_phase, phase);
-    assert_eq!(actor.last_command_source, source);
+    assert_eq!(actor.orders.last_command_source, source);
     assert_eq!(control(&world, id), before);
 }
 #[test]
@@ -312,7 +312,7 @@ fn no_airfield_idle_enters_dead_return_move_in_the_command_call() {
     assert_eq!(actor.capture_base_ai_continuation().goals.position, goal);
     assert!(actor.status.moving);
     assert!(
-        actor.waiting_for_path || actor.movement.target_position.is_some(),
+        actor.navigation.waiting_for_path || actor.movement.target_position.is_some(),
         "entry installs actual path continuation before command returns"
     );
     assert_eq!(actor.producer_id, None);
@@ -359,10 +359,10 @@ fn attack_move_clear_resets_nested_idle_mood_before_parent_move_exit() {
     assert_eq!(actor.retained_ai_root_state(), AIState::Uninitialized);
     assert!(!actor.status.moving);
     assert_eq!(
-        actor.next_mood_check_time,
-        91u32.wrapping_add(world.ai_definitions.data().force_idle_frames_count)
+        actor.orders.next_mood_check_time,
+        91u32.wrapping_add(world.map_definitions.ai_definitions.data().force_idle_frames_count)
     );
-    assert!(actor.randomly_offset_mood_check);
+    assert!(actor.orders.randomly_offset_mood_check);
 }
 
 #[test]
@@ -398,12 +398,12 @@ fn actual_attack_move_enters_child_idle_with_parent_goal_and_owned_deadline() {
     let parent_goals = unit.unit_ai_runtime.machine().parent_goals().unwrap();
     assert_eq!(parent_goals.position, destination);
     assert!(unit.unit_ai_runtime.machine().idle_initialized);
-    assert!(!unit.idle_mood_reset_pending);
+    assert!(!unit.orders.idle_mood_reset_pending);
     assert_eq!(
-        unit.next_mood_check_time,
-        41u32.wrapping_add(world.ai_definitions.data().force_idle_frames_count)
+        unit.orders.next_mood_check_time,
+        41u32.wrapping_add(world.map_definitions.ai_definitions.data().force_idle_frames_count)
     );
-    assert!(unit.randomly_offset_mood_check);
+    assert!(unit.orders.randomly_offset_mood_check);
 }
 
 #[test]
@@ -437,10 +437,10 @@ fn checked_decision_aware_idle_exits_attack_move_root_immediately() {
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert_eq!(unit.unit_ai_runtime.parent_state(), None);
     assert!(unit.unit_ai_runtime.machine().idle_initialized);
-    assert!(!unit.idle_mood_reset_pending);
+    assert!(!unit.orders.idle_mood_reset_pending);
     assert_eq!(
-        unit.next_mood_check_time,
-        52u32.wrapping_add(world.ai_definitions.data().force_idle_frames_count)
+        unit.orders.next_mood_check_time,
+        52u32.wrapping_add(world.map_definitions.ai_definitions.data().force_idle_frames_count)
     );
 }
 
@@ -470,9 +470,9 @@ fn player_stop_routes_attack_move_through_owned_idle_before_stamping_source() {
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert_eq!(unit.unit_ai_runtime.parent_state(), None);
     assert!(unit.unit_ai_runtime.machine().idle_initialized);
-    assert!(!unit.idle_mood_reset_pending);
+    assert!(!unit.orders.idle_mood_reset_pending);
     assert_eq!(
-        unit.last_command_source,
+        unit.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
     );
 }
@@ -498,7 +498,7 @@ fn containment_exit_drop_uses_owned_idle_entry_for_the_receiving_actor() {
     assert_eq!(unit.get_position(), Vec3::new(35., 0., 20.));
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert!(unit.unit_ai_runtime.machine().idle_initialized);
-    assert!(!unit.idle_mood_reset_pending);
+    assert!(!unit.orders.idle_mood_reset_pending);
 }
 
 #[test]
@@ -526,7 +526,7 @@ fn subdual_passenger_idle_uses_receiving_world_entry() {
 
     let passenger = world.host_object(passenger_id).unwrap();
     assert_eq!(passenger.ai_state(), AIState::Idle);
-    assert!(!passenger.idle_mood_reset_pending);
+    assert!(!passenger.orders.idle_mood_reset_pending);
     assert!(!passenger.status.attacking);
 }
 
@@ -545,19 +545,19 @@ fn real_attack_move_child_attack_returns_to_idle_without_losing_parent_goal() {
         can_target_ground: true,
         ..Weapon::default()
     });
-    attacker.requested_destination = Some(goal);
+    attacker.navigation.requested_destination = Some(goal);
     // C++ AIAttackMoveToState::onEnter captures m_commandSrc from
     // getLastCommandSource() (AIStates.cpp:3557); the AI-acquired child
     // attack then overwrites the last source, and child return restores
     // m_commandSrc (AIStates.cpp:3598).
-    attacker.last_command_source = 13;
+    attacker.orders.last_command_source = 13;
     attacker.set_ai_state(
         AIState::AttackMoving,
         world.frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert_eq!(attacker.attack_move_command_src, Some(13));
-    attacker.last_command_source = crate::game_logic::HUNT_CMD_FROM_AI;
+    assert_eq!(attacker.orders.attack_move_command_src, Some(13));
+    attacker.orders.last_command_source = crate::game_logic::HUNT_CMD_FROM_AI;
     let mut victim = Object::new(ThingTemplate::new("AttackMoveVictim"), victim_id, Team::GLA);
     victim.set_position(Vec3::new(30., 0., 0.));
     world.objects.insert(id, attacker);
@@ -600,8 +600,8 @@ fn real_attack_move_child_attack_returns_to_idle_without_losing_parent_goal() {
         parent_goals,
         "child completion restores the containing AttackMove goals"
     );
-    assert_eq!(actor.requested_destination, Some(goal));
-    assert_eq!(actor.last_command_source, 13);
+    assert_eq!(actor.navigation.requested_destination, Some(goal));
+    assert_eq!(actor.orders.last_command_source, 13);
     assert!(actor.target.is_none());
     assert!(actor.unit_ai_runtime.machine().idle_initialized);
 }

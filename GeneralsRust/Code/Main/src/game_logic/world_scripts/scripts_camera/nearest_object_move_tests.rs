@@ -118,13 +118,13 @@ fn nearest_actual_script_tracks_selected_identity_and_preserves_missing_goal() {
     let destination = world.host_object(target).unwrap().get_position();
     let mover = world.host_object(unit).unwrap();
     assert_eq!(mover.movement_goal_object(), Some(target));
-    assert_eq!(mover.requested_destination, Some(destination));
+    assert_eq!(mover.navigation.requested_destination, Some(destination));
     assert_eq!(
-        mover.last_command_source,
+        mover.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        mover.cur_locomotor_name.as_deref(),
+        mover.locomotor.cur_locomotor_name.as_deref(),
         Some("BasicHumanLocomotor")
     );
     // C++ AIIdleState::doInitIdleState (AIStates.cpp:1346-1350) snaps an idle
@@ -144,14 +144,14 @@ fn nearest_actual_script_tracks_selected_identity_and_preserves_missing_goal() {
     // mover tracks the goal object's current position each update.
     let live_goal = world.host_object(target).unwrap().get_position();
     assert_eq!(
-        world.host_object(unit).unwrap().requested_destination,
+        world.host_object(unit).unwrap().navigation.requested_destination,
         Some(live_goal),
         "goal placed at {moved:?}"
     );
     world.objects.remove(&target);
     world.refresh_movement_goal_objects(None);
     assert_eq!(
-        world.host_object(unit).unwrap().requested_destination,
+        world.host_object(unit).unwrap().navigation.requested_destination,
         Some(live_goal)
     );
     assert_eq!(
@@ -199,12 +199,12 @@ fn nearest_script_team_uses_owned_roster_and_foreign_world_cannot_move_goal() {
         Some(target)
     );
     assert_eq!(
-        world.host_object(unit).unwrap().requested_destination,
+        world.host_object(unit).unwrap().navigation.requested_destination,
         Some(world.host_object(target).unwrap().get_position())
     );
     world.refresh_movement_goal_objects(Some(&[unit]));
     assert_ne!(
-        world.host_object(unit).unwrap().requested_destination,
+        world.host_object(unit).unwrap().navigation.requested_destination,
         Some(foreign.host_object(foreign_target).unwrap().get_position())
     );
     assert!(world.unit_command_move_to(unit, Vec3::new(100.0, 0.0, 100.0)));
@@ -235,11 +235,11 @@ fn nearest_actual_script_snapshot_preserves_moving_goal_continuation() {
         restored
             .host_object(unit)
             .unwrap()
-            .selected_locomotor_definition,
+            .locomotor.selected_locomotor_definition,
         source
             .host_object(unit)
             .unwrap()
-            .selected_locomotor_definition,
+            .locomotor.selected_locomotor_definition,
         "restored mover must retain the exact admitted locomotor definition"
     );
     let future = Vec3::new(160.0, 0.0, 140.0);
@@ -256,8 +256,8 @@ fn nearest_actual_script_snapshot_preserves_moving_goal_continuation() {
             loaded.movement_goal_object(),
             original.movement_goal_object()
         );
-        assert_eq!(loaded.requested_destination, original.requested_destination);
-        assert_eq!(loaded.path_goal_position, original.path_goal_position);
+        assert_eq!(loaded.navigation.requested_destination, original.navigation.requested_destination);
+        assert_eq!(loaded.navigation.path_goal_position, original.navigation.path_goal_position);
         assert_eq!(loaded.movement.path, original.movement.path);
         assert_eq!(
             loaded.movement.path.cursor_ordinal(&loaded.movement.path_cursor),
@@ -274,7 +274,7 @@ fn nearest_actual_script_snapshot_preserves_moving_goal_continuation() {
     // the armed enemy target may itself move after being placed at `future`.
     let live_goal = source.host_object(target).unwrap().get_position();
     assert_eq!(
-        source.host_object(unit).unwrap().requested_destination,
+        source.host_object(unit).unwrap().navigation.requested_destination,
         Some(live_goal),
         "goal placed at {future:?}"
     );
@@ -303,7 +303,7 @@ fn nearest_cpp_coordinate_query_can_select_receiver_itself() {
         Some(unit)
     );
     assert_eq!(
-        world.host_object(unit).unwrap().requested_destination,
+        world.host_object(unit).unwrap().navigation.requested_destination,
         Some(own_position)
     );
 }

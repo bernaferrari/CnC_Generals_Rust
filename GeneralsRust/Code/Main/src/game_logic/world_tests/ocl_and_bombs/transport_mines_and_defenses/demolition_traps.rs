@@ -633,7 +633,7 @@ fn authored_demo_trap_named_placement_keeps_admitted_scan() {
         assert_eq!(md.producer_id, Some(trap));
         assert_eq!(placed_obj.producer_id, Some(trap));
         assert!(
-            !placed_obj.innate_stealth && !placed_obj.status.stealthed,
+            !placed_obj.concealment.innate_stealth && !placed_obj.status.stealthed,
             "authored placement adds no innate stealth"
         );
     }

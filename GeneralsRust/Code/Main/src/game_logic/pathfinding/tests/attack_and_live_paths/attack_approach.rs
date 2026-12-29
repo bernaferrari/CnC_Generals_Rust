@@ -76,7 +76,7 @@ fn attack_los_airborne_and_kindof_gates() {
     air_t.add_kind_of(KindOf::Aircraft);
     let mut air = Object::new(air_t, ObjectId(7), Team::GLA);
     air.set_position(Vec3::new(150.0, 20.0, 50.0));
-    air.ground_height = 0.0;
+    air.surface.ground_height = 0.0;
     assert!(
         air.is_significantly_above_terrain(),
         "control: victim is airborne"
@@ -181,7 +181,7 @@ fn attack_path_checks_the_live_attackers_full_destination_footprint() {
     let mut attacker = Object::new(template, ObjectId(1), Team::USA);
     let start = Vec3::new(20.0, 0.0, 50.0);
     attacker.set_position(start);
-    attacker.locomotor_surfaces = SURFACE_GROUND;
+    attacker.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(attacker.id, attacker);
     // The first quick-step center is clear, but its footprint includes this
     // obstacle (AIPathfind.cpp:10567-10595).
@@ -228,7 +228,7 @@ fn find_attack_path_circles_ridge_to_clear_shot() {
     atk.set_position(Vec3::new(20.0, 0.0, 50.0));
     atk.owner_player_id = Some(0);
     atk.selection_radius = 5.0;
-    atk.locomotor_surfaces = SURFACE_GROUND;
+    atk.locomotor.locomotor_surfaces = SURFACE_GROUND;
     atk.weapon = Some(Weapon {
         damage: 10.0,
         range: 90.0,
@@ -289,7 +289,7 @@ fn attack_step_occupancy_matches_leftover() {
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     ));
     enemy.owner_player_id = Some(2);
-    enemy.crushable_level = 0;
+    enemy.collision.crushable_level = 0;
     stamp_fixed(&mut g, &enemy, (-1, -1));
     objects.admit(enemy.id, enemy);
 
@@ -379,7 +379,7 @@ fn attack_vehicle_strip_back_retreats_off_busy_ally() {
     tank.set_position(Vec3::new(20.0, 0.0, 50.0));
     tank.owner_player_id = Some(0);
     tank.selection_radius = 8.0;
-    tank.locomotor_surfaces = SURFACE_GROUND;
+    tank.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(tank.id, tank);
 
     let mut ally_t = ThingTemplate::new("Humvee");
@@ -435,7 +435,7 @@ fn find_attack_path_binds_leftover_seeker() {
     inf.set_position(Vec3::new(20.0, 0.0, 20.0));
     inf.owner_player_id = Some(0);
     inf.selection_radius = 1.0;
-    inf.locomotor_surfaces = SURFACE_GROUND;
+    inf.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(inf.id, inf);
 
     // Stale infantry seeker from a prior pathfind.
@@ -454,7 +454,7 @@ fn find_attack_path_binds_leftover_seeker() {
     tank.set_position(Vec3::new(20.0, 0.0, 50.0));
     tank.owner_player_id = Some(2);
     tank.selection_radius = 8.0;
-    tank.locomotor_surfaces = SURFACE_GROUND | SURFACE_WATER;
+    tank.locomotor.locomotor_surfaces = SURFACE_GROUND | SURFACE_WATER;
     objects.admit(tank.id, tank);
 
     let path = sys.find_attack_firing_position(
@@ -513,7 +513,7 @@ fn find_attack_path_range_tests_adjust_coord_to_cell() {
     inf.set_position(Vec3::new(20.0, 0.0, 50.0));
     inf.owner_player_id = Some(0);
     inf.selection_radius = 1.0;
-    inf.locomotor_surfaces = SURFACE_GROUND;
+    inf.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(inf.id, inf);
 
     let path = sys
@@ -583,7 +583,7 @@ fn attack_path_backs_out_of_minimum_range_instead_of_turning_back() {
     template.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(template, ObjectId(1), Team::USA);
     unit.set_position(start);
-    unit.locomotor_surfaces = SURFACE_GROUND;
+    unit.locomotor.locomotor_surfaces = SURFACE_GROUND;
     unit.weapon = Some(Weapon {
         range: 175.0,
         min_range: 70.0,
@@ -624,7 +624,7 @@ fn attack_firing_position_charges_budget_and_repeats_identically() {
     template.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(template, ObjectId(1), Team::USA);
     unit.set_position(start);
-    unit.locomotor_surfaces = SURFACE_GROUND;
+    unit.locomotor.locomotor_surfaces = SURFACE_GROUND;
     unit.weapon = Some(Weapon {
         range: 175.0,
         min_range: 70.0,

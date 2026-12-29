@@ -61,46 +61,46 @@ fn ini_crusher_crushable_levels_stamp_live_objects() {
     let ov = Object::new(ov_t, ObjectId(3), Team::China);
     let prop = Object::new(prop_t, ObjectId(4), Team::Neutral);
 
-    assert_eq!(car.crushable_level, 1);
-    assert_eq!(car.crusher_level, 0);
-    assert_eq!(tank.crusher_level, 2);
-    assert_eq!(ov.crusher_level, 3);
-    assert_eq!(prop.crushable_level, 1);
-    assert!(ov.crusher_level > tank.crusher_level);
+    assert_eq!(car.collision.crushable_level, 1);
+    assert_eq!(car.collision.crusher_level, 0);
+    assert_eq!(tank.collision.crusher_level, 2);
+    assert_eq!(ov.collision.crusher_level, 3);
+    assert_eq!(prop.collision.crushable_level, 1);
+    assert!(ov.collision.crusher_level > tank.collision.crusher_level);
 
     use crate::game_logic::host_partition_collision_physics_residual::can_crush_only_residual;
     assert!(
-        can_crush_only_residual(tank.crusher_level, car.crushable_level, false, false),
+        can_crush_only_residual(tank.collision.crusher_level, car.collision.crushable_level, false, false),
         "tank CrusherLevel 2 must crush car CrushableLevel 1"
     );
     assert!(
-        can_crush_only_residual(tank.crusher_level, prop.crushable_level, false, false),
+        can_crush_only_residual(tank.collision.crusher_level, prop.collision.crushable_level, false, false),
         "tank must crush props"
     );
     assert!(
-        can_crush_only_residual(ov.crusher_level, tank.crushable_level, false, false),
+        can_crush_only_residual(ov.collision.crusher_level, tank.collision.crushable_level, false, false),
         "Overlord 3 must crush tank 2"
     );
     assert!(!can_crush_only_residual(
-        tank.crusher_level,
-        ov.crushable_level,
+        tank.collision.crusher_level,
+        ov.collision.crushable_level,
         false,
         false
     ));
     assert!(!crate::game_logic::host_topple::crusher_can_topple(1));
     assert!(crate::game_logic::host_topple::crusher_can_topple(
-        tank.crusher_level
+        tank.collision.crusher_level
     ));
     assert!(crate::game_logic::host_topple::crusher_can_topple(
-        ov.crusher_level
+        ov.collision.crusher_level
     ));
 
     // KindOf Vehicle must not invent CrusherLevel=1 (pre-fix physics_motion.rs:113).
     let mut bare = ThingTemplate::new("BareCar");
     bare.add_kind_of(KindOf::Vehicle);
     let bare_obj = Object::new(bare, ObjectId(5), Team::Neutral);
-    assert_eq!(bare_obj.crusher_level, 0);
-    assert_eq!(bare_obj.crushable_level, 255);
+    assert_eq!(bare_obj.collision.crusher_level, 0);
+    assert_eq!(bare_obj.collision.crushable_level, 255);
 }
 
 #[test]
@@ -299,6 +299,6 @@ End
             .contain_module
             .passengers_in_turret
     );
-    assert!(turret_world.receiving_module_content.is_some());
-    assert!(chassis_world.receiving_module_content.is_some());
+    assert!(turret_world.object_content.receiving_module_content.is_some());
+    assert!(chassis_world.object_content.receiving_module_content.is_some());
 }

@@ -16,15 +16,15 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        if let Some(state) = object.slaved_update.as_mut() {
+        if let Some(state) = object.squad.slaved_update.as_mut() {
             state.master = None;
             state.guard_offset = Vec3::ZERO;
             object.set_status_unselectable(false);
             self.set_owned_passenger_held(id, false, effects);
             return;
         }
-        if object.angry_mob_member {
-            object.angry_mob_nexus_id = None;
+        if object.squad.angry_mob_member {
+            object.squad.angry_mob_nexus_id = None;
             object.set_status_unselectable(false);
             self.set_owned_passenger_held(id, false, effects);
         }
@@ -56,9 +56,9 @@ impl GameLogic {
                 .zip(self.objects.get(&child_id))
                 .is_some_and(|(parent, child)| {
                     parent.spawn_behavior_child_birth_matches(child_id, &birth, child)
-                        && child.slaved_update.is_some()
+                        && child.squad.slaved_update.is_some()
                         && child.has_ai_update_interface()
-                        && child.prone_update.is_some()
+                        && child.collapse.prone_update.is_some()
                 });
             if eligible {
                 self.record_prone_go_if_needed(child_id, actual_damage);
@@ -93,7 +93,7 @@ impl GameLogic {
         };
         // C++ startSlavedEffects changes only binding and guard offset.
         // Retain the existing repair/countdown continuation on re-enslavement.
-        let state = object.slaved_update.get_or_insert_with(State::default);
+        let state = object.squad.slaved_update.get_or_insert_with(State::default);
         state.master = Some(master);
         state.guard_offset = Vec3::new(
             data.guard_max_range * angle.p_cos(),
@@ -101,7 +101,7 @@ impl GameLogic {
             data.guard_max_range * angle.p_sin(),
         );
         object.status.unselectable = true;
-        if master_stealthed && object.innate_stealth {
+        if master_stealthed && object.concealment.innate_stealth {
             self.receive_stealth_grant(drone, true, 0);
         }
         true
@@ -137,7 +137,7 @@ impl GameLogic {
                 object,
                 crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
                 0,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             );
         }
     }
@@ -175,7 +175,7 @@ impl GameLogic {
                 .and_then(|o| {
                     Some((
                         o.thing().template.slaved_update_metadata.clone()?,
-                        o.slaved_update.clone()?,
+                        o.squad.slaved_update.clone()?,
                     ))
                 })
         else {
@@ -200,7 +200,7 @@ impl GameLogic {
         if !self
             .objects
             .get(&id)
-            .is_some_and(|o| o.selected_locomotor_definition.is_some())
+            .is_some_and(|o| o.locomotor.selected_locomotor_definition.is_some())
         {
             self.store_slave_state(id, state);
             return Ok(());
@@ -327,7 +327,7 @@ impl GameLogic {
 
     fn store_slave_state(&mut self, id: ObjectId, state: State) {
         if let Some(object) = self.objects.get_mut(&id) {
-            object.slaved_update = Some(state);
+            object.squad.slaved_update = Some(state);
         }
     }
     fn slave_clamped_goal(&self, master: Vec3, target: Vec3, distance: f32, range: f32) -> Vec3 {
@@ -527,7 +527,7 @@ impl GameLogic {
                         object,
                         crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                         0,
-                        self.locomotor_definitions.receiving(),
+                        self.combat_rules.locomotor_definitions.receiving(),
                     );
                     object.set_precise_z_and_ultra_accurate(true);
                 }

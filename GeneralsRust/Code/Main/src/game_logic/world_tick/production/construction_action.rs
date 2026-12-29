@@ -55,14 +55,14 @@ impl GameLogic {
         // CPP510-536: percent, raw health, then producer and builder, one logic frame.
         target.construction.percent = (target.construction.percent + 1. / frames).min(1.);
         target.internal_change_health(target.health.maximum / frames);
-        self.health_events
+        self.feedback.health_events
             .record_applied_heal(site, target.health.current);
         target.producer_id = Some(builder);
         target.construction.builder_id = Some(builder);
         if target.construction.percent < 1. {
             return Ok(false);
         }
-        self.construction_events
+        self.feedback.construction_events
             .record(site, target.template_name.clone());
         self.notify_structure_construction_complete_from_builder_with_effects(
             site, builder, effects,

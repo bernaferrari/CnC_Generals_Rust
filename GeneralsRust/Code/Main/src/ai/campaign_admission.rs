@@ -8,7 +8,7 @@ impl GameLogic {
     pub(crate) fn admit_direct_map_ai_controllers(&mut self, difficulty: Option<AIDifficulty>) {
         let difficulty = difficulty.unwrap_or(AIDifficulty::Medium);
         self.ai_manager.ai_players.clear();
-        let settings = self.ai_definitions.data();
+        let settings = self.map_definitions.ai_definitions.data();
         let team_seconds = settings.team_seconds as i32;
         let force_skirmish = settings.force_skirmish_ai;
         let mut computer_players: Vec<_> = self

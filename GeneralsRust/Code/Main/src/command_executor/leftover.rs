@@ -434,7 +434,7 @@ impl<'a> CommandExecutor<'a> {
             if !is_mine_clearer(
                 unit.is_kind_of(crate::game_logic::KindOf::Worker),
                 &unit.template_name,
-            ) && !unit.is_dozer
+            ) && !unit.orders.is_dozer
                 && !unit.template_name.to_ascii_lowercase().contains("dozer")
                 && !unit.template_name.to_ascii_lowercase().contains("worker")
             {
@@ -572,7 +572,7 @@ impl<'a> CommandExecutor<'a> {
         let team = player.team;
         let local_id = self.game_logic.local_player_id();
         let template_name = host_beacon_template_name(self.game_logic, player_id, team);
-        let max_beacons = self.game_logic.max_beacons_per_player;
+        let max_beacons = self.game_logic.combat_rules.max_beacons_per_player;
         let existing = host_count_player_beacons(self.game_logic, player_id, template_name);
         if template_name.is_empty() || existing >= max_beacons {
             if local_id == Some(player_id) {
@@ -608,7 +608,7 @@ impl<'a> CommandExecutor<'a> {
             live_beacon_set_caption(self.game_logic, beacon_id, text);
         }
         self.game_logic
-            .beacon_client
+            .beacons.beacon_client
             .created(beacon_id, self.game_logic.frame);
 
         let allied_or_observer = match local_id {
@@ -681,7 +681,7 @@ impl<'a> CommandExecutor<'a> {
                 }
                 let _ = self.game_logic
                     .destroy_object_with_effects(id, &mut self.ui);
-                self.game_logic.beacon_client.remove(id);
+                self.game_logic.beacons.beacon_client.remove(id);
                 any = true;
             } else if local_id == Some(player_id) {
                 live_beacon_hide(self.game_logic, id, &mut self.ui);
@@ -785,7 +785,7 @@ fn clamp_beacon_to_world(logic: &GameLogic, location: Vec3) -> Vec3 {
 fn host_beacon_template_name(logic: &GameLogic, player_id: u32, team: Team) -> &str {
     if let Some(identity) = logic.player_template_identity(player_id) {
         return logic
-            .player_template_definitions
+            .player_setup.player_template_definitions
             .as_ref()
             .and_then(|definitions| identity.resolve_in(definitions))
             .map(|template| template.get_beacon_template())
@@ -800,7 +800,7 @@ fn host_beacon_template_name(logic: &GameLogic, player_id: u32, team: Team) -> &
 }
 
 pub(super) fn host_max_beacons_per_player(logic: &GameLogic) -> i32 {
-    logic.max_beacons_per_player
+    logic.combat_rules.max_beacons_per_player
 }
 
 pub fn host_object_is_beacon(logic: &GameLogic, id: ObjectId) -> bool {
@@ -912,7 +912,7 @@ fn host_kill_player(
         .collect();
     logic.kill_player_for_victory_with_effects(player_id, effects)?;
     for id in ids {
-        logic.beacon_client.remove(id);
+        logic.beacons.beacon_client.remove(id);
     }
     Ok(())
 }
@@ -931,21 +931,21 @@ fn live_beacon_hide(
     if let Some(pos) = pos {
         logic.remove_replay_beacon_at(pos);
     }
-    let smoke_id = logic.beacon_client.hide(id);
+    let smoke_id = logic.beacons.beacon_client.hide(id);
     if let Some(smoke_id) = smoke_id {
         logic.combat_particles_mut().deactivate(smoke_id, effects);
     }
 }
 
 fn live_beacon_set_caption(logic: &mut GameLogic, id: ObjectId, text: &str) {
-    logic.beacon_client.set_caption(id, Some(text.to_owned()));
+    logic.beacons.beacon_client.set_caption(id, Some(text.to_owned()));
     if let Some(obj) = logic.host_object_mut(id) {
         obj.name = text.to_string();
     }
 }
 
 fn live_beacon_clear_caption(logic: &mut GameLogic, id: ObjectId) {
-    logic.beacon_client.set_caption(id, None);
+    logic.beacons.beacon_client.set_caption(id, None);
     if let Some(obj) = logic.host_object_mut(id) {
         obj.name = obj.template_name.clone();
     }
@@ -953,7 +953,7 @@ fn live_beacon_clear_caption(logic: &mut GameLogic, id: ObjectId) {
 
 /// C++ `BeaconClientUpdate::hideBeacon` state for this receiving match.
 pub fn host_beacon_is_hidden(logic: &GameLogic, id: ObjectId) -> bool {
-    logic.beacon_client.is_hidden(id)
+    logic.beacons.beacon_client.is_hidden(id)
 }
 
 /// C++ hidden drawable has no world or minimap presence.
@@ -961,7 +961,7 @@ pub fn host_beacon_is_hidden(logic: &GameLogic, id: ObjectId) -> bool {
 pub fn host_beacon_position_is_hidden(logic: &GameLogic, pos: Vec3) -> bool {
     logic.host_objects().registered_values().any(|obj| {
         host_object_is_beacon(logic, obj.id)
-            && (host_beacon_is_hidden(logic, obj.id) || obj.drawable_hidden)
+            && (host_beacon_is_hidden(logic, obj.id) || obj.appearance.drawable_hidden)
             && beacon_positions_match(obj.get_position(), pos)
     })
 }
@@ -1000,7 +1000,7 @@ pub(crate) fn freeze_host_beacon_positions(logic: &GameLogic) -> (Vec<Vec3>, Vec
             continue;
         }
         has_living_beacons |= alive;
-        if host_beacon_is_hidden(logic, object.id) || object.drawable_hidden {
+        if host_beacon_is_hidden(logic, object.id) || object.appearance.drawable_hidden {
             if needs_hidden_positions {
                 hidden.push(object.get_position());
             }
@@ -1020,7 +1020,7 @@ pub(crate) fn freeze_host_beacon_positions(logic: &GameLogic) -> (Vec<Vec3>, Vec
 
 /// C++ Drawable::getCaptionText residual for live beacons.
 pub fn host_beacon_caption(logic: &GameLogic, id: ObjectId) -> Option<String> {
-    logic.beacon_client.caption(id).map(str::to_owned)
+    logic.beacons.beacon_client.caption(id).map(str::to_owned)
 }
 
 /// C++ ControlBar.cpp update — count < MaxBeaconsPerPlayer.
@@ -1086,12 +1086,12 @@ pub fn tick_live_beacon_client_updates_with_effects(
             {
                 return None;
             }
-            let hidden = obj.drawable_hidden || host_beacon_is_hidden(logic, *id);
+            let hidden = obj.appearance.drawable_hidden || host_beacon_is_hidden(logic, *id);
             Some((*id, obj.get_position(), hidden, owner))
         })
         .collect();
     for (id, pos, hidden, owner) in beacons {
-        let smoke_missing = logic.beacon_client.smoke(id).is_none();
+        let smoke_missing = logic.beacons.beacon_client.smoke(id).is_none();
         if smoke_missing {
             let rgb = logic
                 .get_player(owner)
@@ -1139,7 +1139,7 @@ pub fn tick_live_beacon_client_updates_with_effects(
                         }
                     }
                 }
-                logic.beacon_client.set_smoke(id, smoke_id);
+                logic.beacons.beacon_client.set_smoke(id, smoke_id);
                 if hidden {
                     logic.combat_particles_mut().deactivate(smoke_id, effects);
                 }
@@ -1150,7 +1150,7 @@ pub fn tick_live_beacon_client_updates_with_effects(
         }
         let should_pulse =
             logic
-                .beacon_client
+                .beacons.beacon_client
                 .pulse_due(id, frame, pulse_data.frames_between_radar_pulses);
         if should_pulse {
             logic.host_create_radar_event_for(

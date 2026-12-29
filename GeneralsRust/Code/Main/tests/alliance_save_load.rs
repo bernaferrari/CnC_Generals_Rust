@@ -89,7 +89,7 @@ fn checkpoint(world: &GameLogic, attacker: ObjectId, target: ObjectId) -> Value 
         "target_position":t.get_position().to_array(), "health":[a.health.current,t.health.current],
         "templates":[a.get_template().name,t.get_template().name], "weapon_name":a.weapon_name_for_slot(0),
         "weapon":[weapon.damage,weapon.range,weapon.reload_time,weapon.projectile_speed,weapon.splash_radius,weapon.last_fire_time],
-        "target_has_weapon":t.weapon.is_some(),"intents":a.fire_intent_count,"sequence":a.weapon_discharge_marker().sequence})
+        "target_has_weapon":t.weapon.is_some(),"intents":a.firing.fire_intent_count,"sequence":a.weapon_discharge_marker().sequence})
 }
 
 fn continuation(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) -> Vec<Value> {
@@ -109,7 +109,7 @@ fn continuation(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) -> 
         let t = world.host_object(target).unwrap();
         let marker = a.weapon_discharge_marker();
         trace.push(json!({"processed_frame":processed_frame,"frame":world.get_frame(),"sequence":marker.sequence,
-            "marker_frame":marker.logic_frame,"slot":marker.weapon_slot,"intents":a.fire_intent_count,
+            "marker_frame":marker.logic_frame,"slot":marker.weapon_slot,"intents":a.firing.fire_intent_count,
             "target":format!("{:?}",a.target),"ai":format!("{:?}",a.ai_state()),"health":t.health.current,
             "damage_type":format!("{:?}",t.last_damage_info_type)}));
     }

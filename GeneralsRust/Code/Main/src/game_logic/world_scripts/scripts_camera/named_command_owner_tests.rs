@@ -9,8 +9,8 @@ use gamelogic::scripting::engine::ScriptEngine;
 
 fn world() -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     // C++ WeaponSets are ThingTemplate content naming TheWeaponStore
     // templates; a restored Object rebuilds its WeaponSet from that template.
     crate::fixture_content::admit_fixture_content(
@@ -55,8 +55,8 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
     world.host_object_mut(target).unwrap().name = "NamedTarget".into();
     let object = world.host_object_mut(unit).unwrap();
     object.set_formation(19, glam::Vec2::new(4.0, 6.0));
-    object.max_shots_to_fire = 3;
-    object.is_panicking = true;
+    object.firing.max_shots_to_fire = 3;
+    object.orders.is_panicking = true;
     world.initialize_receiving_named_cache_for_fixture();
     (world, unit, target)
 }
@@ -127,7 +127,7 @@ fn named_attack_preserves_formation_and_sets_script_unlimited_force_order() {
     let (mut first, id, target) = world();
     let (mut second, second_id, _) = world();
     assert_eq!(id, second_id);
-    first.host_object_mut(id).unwrap().pending_move = Some(Vec3::new(250.0, 0.0, 250.0));
+    first.host_object_mut(id).unwrap().navigation.pending_move = Some(Vec3::new(250.0, 0.0, 250.0));
     assert_eq!(
         execute(
             &mut first,
@@ -141,21 +141,21 @@ fn named_attack_preserves_formation_and_sets_script_unlimited_force_order() {
     );
     let _ = first.reissue_pending_moves();
     let object = first.host_object(id).unwrap();
-    assert_eq!(object.pending_move, None);
+    assert_eq!(object.navigation.pending_move, None);
     assert_eq!(
-        object.formation_id, 19,
+        object.navigation.formation_id, 19,
         "leaving a group must preserve the independent formation"
     );
-    assert!(!object.is_panicking);
+    assert!(!object.orders.is_panicking);
     assert_eq!(object.target, Some(target));
     assert_eq!(object.ai_state(), AIState::Attacking);
     assert!(object.force_attack);
-    assert_eq!(object.max_shots_to_fire, -1);
+    assert_eq!(object.firing.max_shots_to_fire, -1);
     assert_eq!(
-        object.last_command_source,
+        object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(second.host_object(id).unwrap().formation_id, 19);
+    assert_eq!(second.host_object(id).unwrap().navigation.formation_id, 19);
     assert_eq!(second.host_object(id).unwrap().target, None);
     second.reset();
     assert_eq!(first.host_object(id).unwrap().target, Some(target));
@@ -179,8 +179,8 @@ fn named_face_retains_object_goal_and_clears_route_without_idling_passengers() {
     };
     world.host_object_mut(id).unwrap().occupants.push(passenger);
     assert!(world.append_unit_waypoint(id, Vec3::new(200.0, 0.0, 200.0)));
-    world.host_object_mut(id).unwrap().num_frames_blocked = 7;
-    world.host_object_mut(id).unwrap().pending_move = Some(Vec3::new(300.0, 0.0, 300.0));
+    world.host_object_mut(id).unwrap().blocking.num_frames_blocked = 7;
+    world.host_object_mut(id).unwrap().navigation.pending_move = Some(Vec3::new(300.0, 0.0, 300.0));
     assert_eq!(
         execute(
             &mut world,
@@ -190,7 +190,7 @@ fn named_face_retains_object_goal_and_clears_route_without_idling_passengers() {
     );
     let _ = world.reissue_pending_moves();
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.pending_move, None);
+    assert_eq!(object.navigation.pending_move, None);
     assert_eq!(
         object.ai_state(),
         AIState::FacingObject,
@@ -198,14 +198,14 @@ fn named_face_retains_object_goal_and_clears_route_without_idling_passengers() {
     );
     assert_eq!(object.target, Some(target));
     assert_eq!(object.face_goal_pos(), None);
-    assert_eq!(object.formation_id, 19);
-    assert!(!object.is_panicking);
+    assert_eq!(object.navigation.formation_id, 19);
+    assert!(!object.orders.is_panicking);
     assert!(object.movement.path.is_empty());
-    assert_eq!(object.requested_destination, None);
-    assert!(!object.waiting_for_path);
-    assert_eq!(object.num_frames_blocked, 0);
+    assert_eq!(object.navigation.requested_destination, None);
+    assert!(!object.navigation.waiting_for_path);
+    assert_eq!(object.blocking.num_frames_blocked, 0);
     assert_eq!(
-        object.last_command_source,
+        object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
@@ -249,8 +249,8 @@ fn named_commands_missing_exact_names_and_no_ai_are_inert() {
             (ScriptActionType::NamedFaceNamed, "NamedUnit", ""),
         ],
     );
-    assert_eq!(world.host_object(unnamed).unwrap().formation_id, 43);
-    assert_eq!(world.host_object(id).unwrap().formation_id, 19);
+    assert_eq!(world.host_object(unnamed).unwrap().navigation.formation_id, 43);
+    assert_eq!(world.host_object(id).unwrap().navigation.formation_id, 19);
     assert_eq!(world.host_object(id).unwrap().target, None);
     let crate_id = world
         .create_object("OwnedNamedCrate", Team::USA, Vec3::ZERO)
@@ -271,7 +271,7 @@ fn named_commands_missing_exact_names_and_no_ai_are_inert() {
         &mut world,
         &[(ScriptActionType::NamedFaceNamed, "Crate", "NamedTarget")],
     );
-    assert_eq!(world.host_object(crate_id).unwrap().formation_id, 33);
+    assert_eq!(world.host_object(crate_id).unwrap().navigation.formation_id, 33);
     assert_eq!(world.host_object(target).unwrap().target, None);
 }
 
@@ -309,7 +309,7 @@ fn named_attack_then_face_preserves_action_order_and_snapshot_continuation() {
     assert_eq!(loaded.face_goal_pos(), None);
     assert!(loaded.face_active());
     assert_eq!(
-        loaded.last_command_source,
+        loaded.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     // Continue the actual action walk on both the running and restored owner.
@@ -327,7 +327,7 @@ fn named_attack_then_face_preserves_action_order_and_snapshot_continuation() {
             world.host_object(id).unwrap().ai_state(),
             AIState::Attacking
         );
-        assert_eq!(world.host_object(id).unwrap().max_shots_to_fire, -1);
+        assert_eq!(world.host_object(id).unwrap().firing.max_shots_to_fire, -1);
     }
 }
 
@@ -353,7 +353,7 @@ fn named_commands_ignore_foreign_core_member() {
                     "NamedTarget",
                 )],
             );
-            assert_eq!(world.host_object(id).unwrap().formation_id, 19);
+            assert_eq!(world.host_object(id).unwrap().navigation.formation_id, 19);
             execute(
                 &mut world,
                 &[(ScriptActionType::NamedFaceNamed, "NamedUnit", "NamedTarget")],
@@ -376,7 +376,7 @@ fn named_commands_ignore_foreign_core_member() {
                 AIState::GuardingArea
             );
             assert_eq!(
-                world.host_object(id).unwrap().last_command_source,
+                world.host_object(id).unwrap().orders.last_command_source,
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
             );
             assert_eq!(foreign.read().unwrap().get_group_id(), Some(91));
@@ -397,7 +397,7 @@ fn active_face_snapshot_calibration() {
     let face = source.host_object(id).unwrap();
     assert!(face.face_active(), "angled target requires an active turn");
     assert!(face.face_can_turn_in_place());
-    assert_eq!(face.locomotor_goal_type, LocoGoalType::Angle);
+    assert_eq!(face.locomotor.locomotor_goal_type, LocoGoalType::Angle);
 }
 
 fn face_projection(
@@ -422,8 +422,8 @@ fn face_projection(
         o.face_can_turn_in_place(),
         o.face_goal_pos(),
         o.face_loco_frame(),
-        o.locomotor_goal_type,
-        o.locomotor_goal_angle,
+        o.locomotor.locomotor_goal_type,
+        o.locomotor.locomotor_goal_angle,
         o.get_orientation(),
     )
 }
@@ -577,7 +577,7 @@ fn named_this_object_is_an_owned_id_and_self_face_is_borrow_safe() {
         AIState::FacingObject
     );
     assert_eq!(world.host_object(target).unwrap().target, None);
-    let old_formation = world.host_object(id).unwrap().formation_id;
+    let old_formation = world.host_object(id).unwrap().navigation.formation_id;
     HostScriptExecutionDriver::new(&mut world)
         .named_command(
             ScriptNamedCommand::FaceObject {
@@ -588,6 +588,6 @@ fn named_this_object_is_an_owned_id_and_self_face_is_borrow_safe() {
         )
         .unwrap()
         .unwrap();
-    assert_eq!(world.host_object(id).unwrap().formation_id, old_formation);
+    assert_eq!(world.host_object(id).unwrap().navigation.formation_id, old_formation);
     assert_eq!(world.host_object(id).unwrap().target, Some(id));
 }

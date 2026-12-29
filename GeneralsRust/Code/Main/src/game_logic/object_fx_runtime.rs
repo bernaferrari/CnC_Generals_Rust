@@ -96,7 +96,7 @@ impl crate::game_logic::GameLogic {
             .collect::<HashMap<_, _>>();
         localities.insert(-1, self.receiving_audio_locality_for_player(-1));
         let things = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .map(|content| content.shared_compatibility_templates());
         ObjectFxEnvironment {
@@ -125,7 +125,7 @@ impl crate::game_logic::GameLogic {
     /// immutable during a game, so this is built once and shared until the
     /// template set changes (same invalidation as the facility census).
     pub(crate) fn fx_template_drawings(&self) -> crate::game_logic::FxTemplateDrawings {
-        if let Some(cached) = self.fx_template_drawings_cache.borrow().as_ref() {
+        if let Some(cached) = self.template_cache.fx_template_drawings_cache.borrow().as_ref() {
             return Arc::clone(cached);
         }
         let drawings: crate::game_logic::FxTemplateDrawings = Arc::new(
@@ -138,7 +138,7 @@ impl crate::game_logic::GameLogic {
                 })
                 .collect(),
         );
-        *self.fx_template_drawings_cache.borrow_mut() = Some(Arc::clone(&drawings));
+        *self.template_cache.fx_template_drawings_cache.borrow_mut() = Some(Arc::clone(&drawings));
         drawings
     }
 }
@@ -177,7 +177,7 @@ impl ObjectFxEnvironment {
             hide,
             occupancy,
         );
-        if !object.drawable_instance_scale.is_finite() {
+        if !object.appearance.drawable_instance_scale.is_finite() {
             return Err("nonfinite receiving FX Drawable scale".into());
         }
         let geometry = object.geometry_info();
@@ -193,9 +193,9 @@ impl ObjectFxEnvironment {
             template_name: name.to_owned(),
             receiving_draw_models: drawings,
             condition_bits: facts.condition_bits,
-            mesh_scale: object.drawable_instance_scale,
-            float_yaw: object.float_update.as_ref().map_or(0., |state| state.yaw),
-            float_pitch: object.float_update.as_ref().map_or(0., |state| state.pitch),
+            mesh_scale: object.appearance.drawable_instance_scale,
+            float_yaw: object.collapse.float_update.as_ref().map_or(0., |state| state.yaw),
+            float_pitch: object.collapse.float_update.as_ref().map_or(0., |state| state.pitch),
             under_construction: facts.under_construction,
             construction_percent: facts.construction_percent,
             max_height_above_position: if geometry.authored {

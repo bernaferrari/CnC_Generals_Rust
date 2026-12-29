@@ -2,11 +2,11 @@
 use super::*;
 impl GameLogic {
     pub(crate) fn admit_camera_reset_motion(&mut self, last: CameraResetRequest) {
-        self.pending_camera_rotate = None;
-        self.pending_camera_zoom_reset = true;
-        self.pending_camera_zoom_reset_duration = last.duration_seconds.max(0.0);
-        self.pending_camera_zoom_reset_ease_in = last.ease_in_seconds.max(0.0);
-        self.pending_camera_zoom_reset_ease_out = last.ease_out_seconds.max(0.0);
+        self.script_view.pending_camera_rotate = None;
+        self.script_view.pending_camera_zoom_reset = true;
+        self.script_view.pending_camera_zoom_reset_duration = last.duration_seconds.max(0.0);
+        self.script_view.pending_camera_zoom_reset_ease_in = last.ease_in_seconds.max(0.0);
+        self.script_view.pending_camera_zoom_reset_ease_out = last.ease_out_seconds.max(0.0);
         self.start_camera_move_to_oriented(
             CameraMoveToRequest {
                 position: last.position,

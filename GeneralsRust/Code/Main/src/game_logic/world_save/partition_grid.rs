@@ -82,10 +82,10 @@ impl GameLogic {
             // the boundary, so every consumer of world bounds (camera clamping,
             // off-map checks, flight edges) follows the new active rectangle.
             if let Some(extent) = target_extent {
-                self.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
-                self.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
-                self.world_width = (extent.hi.x - extent.lo.x).max(1.0);
-                self.world_height = (extent.hi.y - extent.lo.y).max(1.0);
+                self.bounds.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
+                self.bounds.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
+                self.bounds.world_width = (extent.hi.x - extent.lo.x).max(1.0);
+                self.bounds.world_height = (extent.hi.y - extent.lo.y).max(1.0);
             }
             self.partition_manager.release_ghost_partition_links();
             let ids = self.objects.ordered_ids().to_vec();
@@ -176,7 +176,7 @@ impl GameLogic {
             .map_err(|_| "receiving terrain owner is poisoned")?;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            self.map_loaded,
+            self.map_load.map_loaded,
             self.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
@@ -239,10 +239,10 @@ impl GameLogic {
         };
         // TerrainLogic::xfer re-selects the saved boundary through
         // setActiveBoundary, so world bounds follow the restored rectangle.
-        self.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
-        self.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
-        self.world_width = (extent.hi.x - extent.lo.x).max(1.0);
-        self.world_height = (extent.hi.y - extent.lo.y).max(1.0);
+        self.bounds.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
+        self.bounds.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
+        self.bounds.world_width = (extent.hi.x - extent.lo.x).max(1.0);
+        self.bounds.world_height = (extent.hi.y - extent.lo.y).max(1.0);
         self.initialize_receiving_partition_grid()
     }
     /// The active terrain boundary is distinct from the full map or path grid.
@@ -252,7 +252,7 @@ impl GameLogic {
             let terrain = crate::read_or_recover(terrain);
             terrain.has_height_map().then(|| terrain.get_extent())
         };
-        extent.map_or((self.world_min, self.world_max), |extent| {
+        extent.map_or((self.bounds.world_min, self.bounds.world_max), |extent| {
             (
                 Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y),
                 Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y),
@@ -339,7 +339,7 @@ impl GameLogic {
         // These receipts describe counters in the retired grid, not object
         // state. Reusing them would suppress the first look on the new grid
         // for stationary objects with unchanged owner, position and range.
-        self.sightings.clear();
+        self.vision.sightings.clear();
         if refresh_objects {
             self.refresh_receiving_object_map_status();
         } else {
@@ -349,7 +349,7 @@ impl GameLogic {
     }
 
     pub(crate) fn snapshot_object_sightings(&self) -> generals_sim::shroud::ObjectSightingsSnapshot {
-        self.sightings.snapshot()
+        self.vision.sightings.snapshot()
     }
 
     pub(crate) fn restore_receiving_partition_grid(
@@ -369,7 +369,7 @@ impl GameLogic {
         self.ensure_sight_terrain(&mut shroud);
         // The saved grid already includes these writes. Install their receipts
         // without applying them again, so later movement can undo them exactly.
-        self.sightings = object_sightings.restore();
+        self.vision.sightings = object_sightings.restore();
         self.partition_manager.configure_grid_from_shroud(&shroud);
         // C++ PartitionManager::xfer version 2 restores the SightingInfo
         // queue with the cells (PartitionManager.cpp:4629-4645): the

@@ -65,7 +65,7 @@ fn slot_range_world(
         )
         .unwrap();
     let object = logic.objects.get_mut(&source).unwrap();
-    object.weapon_bonus_player_upgrade = true;
+    object.upgrades.weapon_bonus_player_upgrade = true;
     object.set_active_weapon_slot(active_slot);
     assert_eq!(object.weapon_name_for_slot(0), Some("AuthoredSlotRangeA"));
     assert_eq!(object.weapon_name_for_slot(1), Some("AuthoredSlotRangeB"));
@@ -78,7 +78,7 @@ fn slot_range_world(
         "generic FSBaseDefense actually fires primary0"
     );
     assert!(!object.turret_ai.turret_enabled);
-    assert_eq!(object.active_weapon_slot, active_slot);
+    assert_eq!(object.firing.active_weapon_slot, active_slot);
     assert_eq!(
         logic
             .receiving_weapon_bonus_fields_for_slot(&logic.objects[&source], active_slot)
@@ -114,7 +114,7 @@ fn custom_authored_primary_range_uses_its_parsed_bonus_at_exact_boundary() {
         logic.objects[&victim].health.current, 87.0,
         "actual primary0 damage at native A range47.5"
     );
-    assert_eq!(logic.objects[&source].active_weapon_slot, 0);
+    assert_eq!(logic.objects[&source].firing.active_weapon_slot, 0);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn custom_authored_primary_acquisition_does_not_use_selected_secondary_bonus() {
         "60 is beyond A47.5 even though selected B permits297.5"
     );
     assert_eq!(
-        logic.objects[&source].active_weapon_slot, 1,
+        logic.objects[&source].firing.active_weapon_slot, 1,
         "query must not retask the selected slot"
     );
     assert_eq!(
@@ -164,7 +164,7 @@ fn unnamed_secondary_has_no_slot_and_no_primary_extra() {
         .create_object("AuthoredUnnamedSecondaryRange", Team::USA, Vec3::ZERO)
         .unwrap();
     let object = logic.objects.get_mut(&id).unwrap();
-    object.weapon_bonus_player_upgrade = true;
+    object.upgrades.weapon_bonus_player_upgrade = true;
     assert!(object.weapon_slot(0).is_some());
     assert!(object.weapon_slot(1).is_none(), "no SECONDARY in the WeaponSet");
     assert_eq!(object.authored_weapon_name_for_slot(1), None);

@@ -130,7 +130,7 @@ fn a_same_faction_enemy_is_scouted_without_reading_its_hidden_base() {
     assert_eq!(ai.compute_superweapon_target(&world, ENEMY, 50., true), None);
     ai.attack_move_units(&mut world, &[scout], 1.);
     let unit = world.host_object(scout).unwrap();
-    assert_eq!(unit.requested_destination, Some(start));
+    assert_eq!(unit.navigation.requested_destination, Some(start));
     assert_eq!(unit.target, None, "an unseen building is not a live target");
 
     shroud.lock().unwrap().do_shroud_reveal(&cell, 60., 1 << AI);
@@ -387,7 +387,7 @@ fn a_base_raid_reserves_the_nearest_defenders_until_the_threat_passes() {
         for &id in &men[..2] {
             let unit = world.host_object(id).unwrap();
             assert_eq!(unit.ai_state(), AIState::AttackMoving);
-            assert!(unit.requested_destination.is_some_and(|p| p.distance(raid) < 40.));
+            assert!(unit.navigation.requested_destination.is_some_and(|p| p.distance(raid) < 40.));
         }
         assert!(men[2..].iter().all(|&id| world.host_object(id).unwrap().ai_state() == AIState::Idle));
     }
@@ -437,7 +437,7 @@ fn an_aggressive_mood_never_turns_a_builder_into_a_raider() {
         .create_object_for_player("ChestRifle", AI, Vec3::new(90.0, 0.0, 60.0))
         .unwrap();
     for id in [dozer, rifle] {
-        world.host_object_mut(id).unwrap().ai_attitude = 2;
+        world.host_object_mut(id).unwrap().orders.ai_attitude = 2;
     }
     assert_eq!(world.mood_adjusted_move_state(dozer, AIState::Moving), AIState::Moving);
     assert_eq!(world.mood_adjusted_move_state(rifle, AIState::Moving), AIState::AttackMoving);
@@ -510,7 +510,7 @@ fn crate_nearby(difficulty: AIDifficulty) -> (GameLogic, AIPlayer) {
         world.create_object_for_player("ChestRifle", AI, Vec3::new(60.0 + 15.0 * i as f32, 0.0, 60.0)).unwrap();
     }
     world.frame = 9_000;
-    world.air_drops.live = Some(Drop::at(Vec3::new(200.0, 0.0, 200.0), Prize::Money(3_000), 9_030));
+    world.field_operations.air_drops.live = Some(Drop::at(Vec3::new(200.0, 0.0, 200.0), Prize::Money(3_000), 9_030));
     let mut ai = opponent(&world);
     ai.difficulty = difficulty;
     (world, ai)
@@ -527,7 +527,7 @@ fn some_of_the_men_at_home_go_for_a_crate_and_are_free_again_after_it() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
     let party = sent(&mut world, &mut ai);
     assert!((2..6).contains(&party), "not all of them leave: {party}");
-    world.air_drops.live = None;
+    world.field_operations.air_drops.live = None;
     assert_eq!(sent(&mut world, &mut ai), 0);
 }
 
@@ -544,7 +544,7 @@ fn the_drop_party_gets_one_order_and_keeps_its_assignment() {
     for &id in &party {
         let o = world.host_object(id).unwrap();
         assert_eq!(o.ai_state(), AIState::AttackMoving);
-        assert!(o.waiting_for_path || !o.movement.path.is_empty());
+        assert!(o.navigation.waiting_for_path || !o.movement.path.is_empty());
         assert!(!ai.general.scouts(id));
     }
     world.host_object_mut(party[0]).unwrap().status.destroyed = true;
@@ -562,7 +562,7 @@ fn the_drop_party_needs_ground_units_that_can_take_orders() {
     // The nearest three look like the fastest choice, but cannot walk there.
     world.host_object_mut(fighters[5]).unwrap().status.disabled_emp = true;
     world.host_object_mut(fighters[4]).unwrap().status.parachuting = true;
-    world.host_object_mut(fighters[3]).unwrap().forbid_player_commands = true;
+    world.host_object_mut(fighters[3]).unwrap().orders.forbid_player_commands = true;
     assert_eq!(sent(&mut world, &mut ai), 2);
     assert!(ai.general.party.has(fighters[2]) && ai.general.party.has(fighters[1]));
     assert!(fighters[3..].iter().all(|&id| !ai.general.party.has(id) && !ai.general.scouts(id)));
@@ -601,7 +601,7 @@ fn a_restored_drop_party_reacquires_its_opponent_and_leaves_the_empty_site() {
     let snapshot = generals_save::named::decode_exact(&bytes).unwrap();
     let (mut loaded, _) = world(0);
     builder.restore_from_snapshot(&snapshot, &mut loaded).unwrap();
-    assert_eq!(loaded.air_drops, source.air_drops);
+    assert_eq!(loaded.field_operations.air_drops, source.field_operations.air_drops);
     let mut resumed = loaded.ai_manager.ai_players.remove(&AI).unwrap();
     assert_eq!(resumed.enemy_player_id, None);
     assert!(party.iter().all(|&id| resumed.general.party.has(id)));
@@ -615,10 +615,10 @@ fn a_restored_drop_party_reacquires_its_opponent_and_leaves_the_empty_site() {
 
     // The surviving escorts should get one group order back to the rally area.
     let before = resumed.activity_count;
-    loaded.air_drops.live = None;
+    loaded.field_operations.air_drops.live = None;
     assert_eq!(sent(&mut loaded, &mut resumed), 0);
     assert_eq!(resumed.activity_count, before + 1);
-    assert!(source.air_drops.live.is_some());
+    assert!(source.field_operations.air_drops.live.is_some());
     assert!(source.ai_manager.ai_players[&AI].general.party.has(party[0]));
 }
 
@@ -766,7 +766,7 @@ fn a_ready_team_keeps_its_escort_out_of_the_drop_party_until_released() {
     assert!(escort.iter().all(|&id| !ai.general.party.has(id)
         && world.host_object(id).unwrap().ai_state() == AIState::Idle));
     ai.team_ready_queue.clear();
-    world.air_drops.live.as_mut().unwrap().lands += 30;
+    world.field_operations.air_drops.live.as_mut().unwrap().lands += 30;
     assert!(sent(&mut world, &mut ai) >= 2);
     assert!(escort.iter().any(|&id| ai.general.party.has(id)));
 }
@@ -775,28 +775,28 @@ fn a_ready_team_keeps_its_escort_out_of_the_drop_party_until_released() {
 fn a_ready_reinforcement_releases_its_scout_claim_and_is_not_sent_to_the_drop() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
     world.world_services.shroud().lock().unwrap().init_shroud_grid(640., 640.);
-    let drop = world.air_drops.live.take();
+    let drop = world.field_operations.air_drops.live.take();
     assert_eq!(sent(&mut world, &mut ai), 0);
     let scout = world.host_objects().registered_values().find(|o| ai.general.scouts(o.id)).unwrap().id;
     let mut node = AITeamQueue::new("Reinforcement".into(), vec![], false, 0);
     node.reinforcement = true;
     node.reinforcement_id = Some(scout);
     ai.team_ready_queue.push_back(node);
-    world.air_drops.live = drop;
-    let before = world.host_object(scout).unwrap().requested_destination;
+    world.field_operations.air_drops.live = drop;
+    let before = world.host_object(scout).unwrap().navigation.requested_destination;
     assert!(sent(&mut world, &mut ai) >= 2);
     assert!(!ai.general.scouts(scout) && !ai.general.party.has(scout));
-    assert_eq!(world.host_object(scout).unwrap().requested_destination, before);
+    assert_eq!(world.host_object(scout).unwrap().navigation.requested_destination, before);
     assert!(ai.general.valid_continuation());
 }
 
 #[test]
 fn a_drop_party_leaves_earlier_when_the_walk_goes_around_a_wall() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
-    world.air_drops.live.as_mut().unwrap().lands = 9_487;
+    world.field_operations.air_drops.live.as_mut().unwrap().lands = 9_487;
     assert_eq!(sent(&mut world, &mut ai), 0, "a direct walk can wait");
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
-    world.air_drops.live.as_mut().unwrap().lands = 9_487;
+    world.field_operations.air_drops.live.as_mut().unwrap().lands = 9_487;
     let grid = &mut world.pathfinding_system.grid;
     let wall = grid.world_to_grid(Vec3::new(150., 0., 0.)).x;
     for y in 6..grid.height() {

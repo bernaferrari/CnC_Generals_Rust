@@ -49,8 +49,8 @@ fn admitted_world(start_barrel: u8) -> GameLogic {
         },
     );
     assert!(source.set_weapon_barrel_count_for_slot(0, 3));
-    source.weapon_instances[0].current_barrel = start_barrel;
-    source.weapon_instances[0].shots_left_on_barrel = 1;
+    source.firing.weapon_instances[0].current_barrel = start_barrel;
+    source.firing.weapon_instances[0].shots_left_on_barrel = 1;
     logic.frame = 30;
     logic
 }
@@ -158,10 +158,10 @@ fn accepted_discharge_publication_fifo_duplicates_and_same_id_worlds() {
     accept_shot(&mut first, 2.0);
     assert_eq!(first.weapon_discharge_next_sequence_for_snapshot(), 3);
     assert_eq!(second.weapon_discharge_next_sequence_for_snapshot(), 2);
-    assert_eq!(first.weapon_discharge_log.len(), 2);
-    assert_eq!(second.weapon_discharge_log.len(), 1);
+    assert_eq!(first.gunnery.weapon_discharge_log.len(), 2);
+    assert_eq!(second.gunnery.weapon_discharge_log.len(), 1);
     assert_eq!(cues(&publish(&mut second, false)), vec![(SOURCE, 1, 0, 1, 30)]);
-    assert_eq!(first.weapon_discharge_log.len(), 2);
+    assert_eq!(first.gunnery.weapon_discharge_log.len(), 2);
     assert_eq!(
         cues(&publish(&mut first, true)),
         vec![(SOURCE, 1, 0, 2, 30), (SOURCE, 2, 0, 0, 30)]
@@ -196,7 +196,7 @@ fn accepted_discharge_borrowed_queries_leave_pending_cues_for_publication() {
             "a frozen query must not publish accepted cues"
         );
     }
-    assert_eq!(logic.weapon_discharge_log.len(), 1);
+    assert_eq!(logic.gunnery.weapon_discharge_log.len(), 1);
     assert_eq!(
         logic.host_object(SOURCE).unwrap().weapon_discharge_marker(),
         marker
@@ -216,7 +216,7 @@ fn assert_cues_with_destroyed_registered_sources(with_victory: bool, with_terrai
         assert!(object.status.destroyed && object.health.current <= 0.0);
     }
     // Capture the boundary before physically retiring the destroyed objects.
-    assert_eq!(logic.weapon_discharge_log.len(), 2);
+    assert_eq!(logic.gunnery.weapon_discharge_log.len(), 2);
     let frame = publish_with_terrain(&mut logic, with_victory, with_terrain);
     assert_eq!(
         frame
@@ -231,7 +231,7 @@ fn assert_cues_with_destroyed_registered_sources(with_victory: bool, with_terrai
         vec![(SOURCE, 1, 0, 2, 30), (SOURCE, 2, 0, 0, 30)],
         "each accepted cue is frozen in its original order"
     );
-    assert_eq!(logic.weapon_discharge_log.len(), 0);
+    assert_eq!(logic.gunnery.weapon_discharge_log.len(), 0);
     assert!(
         cues(&publish_with_terrain(
             &mut logic,
@@ -296,7 +296,7 @@ fn accepted_discharge_restore_and_reset_clear_only_the_driving_queue() {
         cues(&publish(&mut first)).is_empty(),
         "transient pre-load shot must not replay"
     );
-    assert_eq!(second.weapon_discharge_log.len(), 1);
+    assert_eq!(second.gunnery.weapon_discharge_log.len(), 1);
     accept_shot(&mut first, 2.0);
     assert_eq!(cues(&publish(&mut first)), vec![(SOURCE, 41, 0, 0, 30)]);
     accept_shot(&mut first, 3.0);
@@ -323,7 +323,7 @@ fn accepted_discharge_snapshot_builder_restores_baseline_without_replaying_cues(
         .weapon_discharge_marker();
     assert_eq!(saved_marker.sequence, 1);
     assert_eq!(saved_marker.fired_barrel, 2);
-    assert_eq!(source.weapon_discharge_log.len(), 1);
+    assert_eq!(source.gunnery.weapon_discharge_log.len(), 1);
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder
@@ -333,7 +333,7 @@ fn accepted_discharge_snapshot_builder_restores_baseline_without_replaying_cues(
     assert_eq!(snapshot.objects[&SOURCE].last_weapon_discharge_sequence, 1);
     assert_eq!(snapshot.objects[&SOURCE].last_weapon_discharge_barrel, 2);
     assert_eq!(
-        source.weapon_discharge_log.len(),
+        source.gunnery.weapon_discharge_log.len(),
         1,
         "capture is not publication"
     );
@@ -341,7 +341,7 @@ fn accepted_discharge_snapshot_builder_restores_baseline_without_replaying_cues(
     let mut restored = admitted_world(1);
     accept_shot(&mut restored, 1.0);
     assert_eq!(
-        restored.weapon_discharge_log.len(),
+        restored.gunnery.weapon_discharge_log.len(),
         1,
         "real pre-load pending shot"
     );
@@ -372,7 +372,7 @@ fn accepted_discharge_snapshot_builder_restores_baseline_without_replaying_cues(
         "neither saved nor displaced pre-load cue replays"
     );
     assert_eq!(
-        source.weapon_discharge_log.len(),
+        source.gunnery.weapon_discharge_log.len(),
         1,
         "restoring another owner cannot drain the source"
     );
@@ -406,7 +406,7 @@ fn accepted_discharge_snapshot_builder_restores_baseline_without_replaying_cues(
 fn accepted_discharge_victory_freezes_post_defeat_cash() {
     for with_terrain in [false, true] {
         let mut logic = admitted_world(2);
-        logic.game_mode = GameMode::Skirmish;
+        logic.match_rules.game_mode = GameMode::Skirmish;
         logic.get_player_mut(0).unwrap().resources.supplies = 1_234;
         accept_shot(&mut logic, 1.0);
         for id in [SOURCE, VICTIM] {
@@ -433,6 +433,6 @@ fn accepted_discharge_victory_freezes_post_defeat_cash() {
             vec![(SOURCE, 1, 0, 2, 30)],
             "retain the one accepted batch"
         );
-        assert_eq!(logic.weapon_discharge_log.len(), 0);
+        assert_eq!(logic.gunnery.weapon_discharge_log.len(), 0);
     }
 }

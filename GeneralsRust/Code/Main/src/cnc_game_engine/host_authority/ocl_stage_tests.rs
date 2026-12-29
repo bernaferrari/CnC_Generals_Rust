@@ -274,8 +274,8 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             receiving_owner.map_side.role = source_owner.map_side.role;
             peer.add_player(receiving_owner);
             peer.templates = source.templates.clone();
-            peer.receiving_module_content = source.receiving_module_content.clone();
-            peer.receiving_object_definitions = source.receiving_object_definitions.clone();
+            peer.object_content.receiving_module_content = source.object_content.receiving_module_content.clone();
+            peer.object_content.receiving_object_definitions = source.object_content.receiving_object_definitions.clone();
             peer.add_object(source.host_object(actor_id).unwrap().clone());
             assert_eq!(execute(&mut source, actor_id), "SavedSolo");
             assert_eq!(execute(&mut peer, actor_id), "Peer");

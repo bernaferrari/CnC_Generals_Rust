@@ -340,7 +340,7 @@ impl GameLogic {
             h.set_team_and_owner_with_partition_owner(
                 team,
                 owner_player_id,
-                &mut self.ownership_events,
+                &mut self.events.ownership_events,
                 &mut self.partition_manager,
             );
             h.set_orientation_with_partition_owner(orient, &mut self.partition_manager);

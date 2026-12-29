@@ -73,7 +73,7 @@ fn money_crate_collide_unit_pickup() {
         )
         .expect("crate");
     game_logic
-        .host_money_crates
+        .income.host_money_crates
         .register_supply_drop_crate(crate_id);
 
     let ranger_id = game_logic
@@ -145,7 +145,7 @@ fn money_crate_collide_unit_pickup() {
         )
         .expect("crate2");
     game_logic
-        .host_money_crates
+        .income.host_money_crates
         .register_supply_drop_crate(crate2);
     let _r2 = game_logic
         .create_object("TestRanger", Team::USA, Vec3::new(51.0, 0.0, 50.0))
@@ -217,7 +217,7 @@ fn money_crate_above_terrain_and_forbidden_kindof() {
         )
         .expect("airborne crate");
     game_logic
-        .host_money_crates
+        .income.host_money_crates
         .register_supply_drop_crate(crate_id);
     if let Some(obj) = game_logic.objects.get_mut(&crate_id) {
         obj.apply_crate_parachuting();
@@ -296,7 +296,7 @@ fn money_crate_above_terrain_and_forbidden_kindof() {
         )
         .expect("crate2");
     game_logic
-        .host_money_crates
+        .income.host_money_crates
         .register_supply_drop_crate(crate2);
     let _proj = game_logic
         .create_object("TestProjectile", Team::USA, Vec3::new(81.0, 0.0, 80.0))
@@ -353,10 +353,10 @@ fn money_crate_required_kindof_rejects_infantry() {
         )
         .expect("crate");
     game_logic
-        .host_money_crates
+        .income.host_money_crates
         .register_supply_drop_crate(crate_id);
     game_logic
-        .host_money_crates
+        .income.host_money_crates
         .set_kindof_gates(crate_id, KindOfMask::VEHICLE.bits(), 0);
 
     let _ranger = game_logic
@@ -375,7 +375,7 @@ fn money_crate_required_kindof_rejects_infantry() {
         cash_inf, cash_before,
         "RequiredKindOf VEHICLE must reject infantry"
     );
-    assert!(game_logic.host_money_crates.contains(crate_id));
+    assert!(game_logic.income.host_money_crates.contains(crate_id));
 
     let _tank = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(11.0, 0.0, 10.0))
@@ -420,7 +420,7 @@ fn money_crate_mine_without_ai_does_not_pickup() {
         )
         .expect("crate");
     game_logic
-        .host_money_crates
+        .income.host_money_crates
         .register_supply_drop_crate(crate_id);
     let _mine = game_logic
         .create_object("TestLandMine", Team::USA, Vec3::new(11.0, 0.0, 10.0))
@@ -438,5 +438,5 @@ fn money_crate_mine_without_ai_does_not_pickup() {
         cash_after, cash_before,
         "mine has no AIUpdateInterface and must not absorb crate"
     );
-    assert!(game_logic.host_money_crates.contains(crate_id));
+    assert!(game_logic.income.host_money_crates.contains(crate_id));
 }

@@ -114,7 +114,7 @@ End"
         assert_eq!(object.producer_id, Some(source));
         assert_eq!(object.owner_player_id, Some(1));
         assert_eq!(object.get_position(), origin + Vec3::new(1.0, 3.0, 2.0));
-        assert_eq!(object.collision_interaction.ignore_collisions_with, Some(source));
+        assert_eq!(object.collision.collision_interaction.ignore_collisions_with, Some(source));
     }
     for id in [attached, overflow, chute] {
         if id != chute {
@@ -122,7 +122,7 @@ End"
         }
         let (force, _) = nugget.draw_flight(|min, max| random.next_real(min, max));
         let object = &owner.objects[id];
-        let actual = object.pending_velocity_change * object.physics_get_mass()
+        let actual = object.physics.pending_velocity_change * object.physics_get_mass()
             / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         assert!(actual.abs_diff_eq(Vec3::new(force.x, force.z, force.y), 1.0e-5));
     }
@@ -766,13 +766,13 @@ End
     assert_eq!(created.len(), 1);
     let debris = logic.objects.get(&created[0]).expect("faded debris");
     assert_eq!(
-        debris.drawable_fade_mode,
+        debris.appearance.drawable_fade_mode,
         crate::game_logic::DRAWABLE_FADE_IN
     );
-    assert_eq!(debris.drawable_fade_start_frame, 40);
-    assert!(debris.drawable_fade_frames > 0);
+    assert_eq!(debris.appearance.drawable_fade_start_frame, 40);
+    assert!(debris.appearance.drawable_fade_frames > 0);
     assert!((debris.drawable_fade_opacity(40) - 0.0).abs() < 1e-5);
-    assert!(debris.drawable_fade_opacity(40 + debris.drawable_fade_frames) > 0.99);
+    assert!(debris.drawable_fade_opacity(40 + debris.appearance.drawable_fade_frames) > 0.99);
 }
 
 /// C++ ObjectCreationUpgrade -> OCL CreateObject
@@ -812,7 +812,7 @@ fn overlord_contain_gattling_ocl_case(host_name: &str) {
         &format!("Upgrade {UPGRADE_OVERLORD_GATTLING}\nType = OBJECT\nEnd\n"),
         |ini| {
             ini.read_line()?;
-            logic.upgrade_definitions.parse_upgrade_definition(ini)
+            logic.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         },
     )
     .expect("object upgrade definition should admit");
@@ -843,7 +843,7 @@ fn overlord_contain_gattling_ocl_case(host_name: &str) {
         logic
             .host_object(overlord)
             .unwrap()
-            .overlord_portable_occupant,
+            .passengers.overlord_portable_occupant,
         Some(payload)
     );
 }
@@ -873,9 +873,9 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
     let carrier = world.create_object_for_player("CustomAirCarrier", 1, Vec3::ZERO).unwrap();
     let decoy = world.create_object_for_player("ChinaVehicleHelix", 1, Vec3::ZERO).unwrap();
     let host = world.host_object(carrier).unwrap();
-    assert!(host.is_helix_transport);
+    assert!(host.passengers.is_helix_transport);
     assert_eq!(host.authored_weapon_name_for_slot(0), Some("HelixMinigunWeapon"));
-    let payload = host.overlord_portable_occupant.expect("authored initial rider");
+    let payload = host.passengers.overlord_portable_occupant.expect("authored initial rider");
     assert_eq!(world.host_object(payload).unwrap().contained_by, Some(carrier));
     assert!(!world.host_object(carrier).unwrap().occupants.contains(&payload));
     assert!(!world.host_object(payload).unwrap().is_held_disabled());
@@ -885,8 +885,8 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
     assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(carrier));
     assert!(world.host_object(passenger).unwrap().is_held_disabled());
     let named = world.host_object(decoy).unwrap();
-    assert!(!named.is_helix_transport);
-    assert!(named.overlord_portable_occupant.is_none());
+    assert!(!named.passengers.is_helix_transport);
+    assert!(named.passengers.overlord_portable_occupant.is_none());
     assert_eq!(named.authored_weapon_name_for_slot(0), None);
     let expected_passengers = host.contained_units();
     let mut receiver = session();
@@ -929,7 +929,7 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
 
     let restored = receiver.host_object(carrier).unwrap();
     assert_eq!(restored.contained_units(), expected_passengers);
-    assert_eq!(restored.overlord_portable_occupant, Some(payload));
+    assert_eq!(restored.passengers.overlord_portable_occupant, Some(payload));
     assert_eq!(receiver.host_object(payload).unwrap().contained_by, Some(carrier));
     assert!(!receiver.host_object(payload).unwrap().is_held_disabled());
     for traveler in expected_passengers {
@@ -937,10 +937,10 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
     }
     assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(carrier));
     let saved = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
-    world.host_object_mut(carrier).unwrap().overlord_portable_occupant = None;
+    world.host_object_mut(carrier).unwrap().passengers.overlord_portable_occupant = None;
     world.host_object_mut(payload).unwrap().contained_by = None;
     apply_world_lifecycle(&saved, &mut world).unwrap();
-    assert_eq!(world.host_object(carrier).unwrap().overlord_portable_occupant, Some(payload));
+    assert_eq!(world.host_object(carrier).unwrap().passengers.overlord_portable_occupant, Some(payload));
     assert_eq!(world.host_object(payload).unwrap().contained_by, Some(carrier));
 }
 
@@ -962,7 +962,7 @@ fn authored_overlord_initial_payload_redirects_after_bunker_is_installed() {
     world.add_player(crate::game_logic::Player::new(1, Team::China, "Owner", true));
     let host = world.create_object_for_player("CustomGroundCarrier", 1, Vec3::ZERO).unwrap();
     let named = world.create_object_for_player("ChinaTankOverlord", 1, Vec3::ZERO).unwrap();
-    let bunker = world.host_object(host).unwrap().overlord_portable_occupant.unwrap();
+    let bunker = world.host_object(host).unwrap().passengers.overlord_portable_occupant.unwrap();
     let passenger = world.host_object(bunker).unwrap().contained_units()[0];
     assert_eq!(world.host_object(host).unwrap().contained_units(), vec![bunker]);
     assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(bunker));
@@ -1152,7 +1152,7 @@ Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHeal
     let vel = Vec3::new(8.0, 2.0, -4.0);
     let actor = world.objects.get_mut(&source).unwrap();
     actor.movement.velocity = vel;
-    actor.horizontal_stepped_frame = Some(0);
+    actor.locomotor.horizontal_stepped_frame = Some(0);
 
     let outcome = world.execute_receiving_object_ocl_with_births(
         "OCL_InheritVel",
@@ -1168,13 +1168,13 @@ Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHeal
         let obj = world.objects.get_mut(&child).unwrap();
         assert_eq!(obj.physics_get_mass(), mass);
         assert_eq!(obj.movement.velocity, Vec3::ZERO);
-        assert_eq!(obj.pending_velocity_change, vel);
+        assert_eq!(obj.physics.pending_velocity_change, vel);
         // Both children inherit the same speed, but the lighter one gets
         // a larger boost from the same separately authored impulse.
         obj.apply_physics_force(Vec3::Y * 20., 0);
         obj.apply_pending_velocity_change();
         assert_eq!(obj.movement.velocity, vel + Vec3::Y * (20. / mass));
-        assert_eq!(obj.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(obj.physics.pending_velocity_change, Vec3::ZERO);
     }
 }
 
@@ -1273,10 +1273,10 @@ Object FloatPhysChild\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth =
         panic!("expected one spawned child");
     };
     let obj = &world.objects[child];
-    assert_eq!(obj.pending_velocity_change.y, 0.0);
-    assert!(obj.pending_velocity_change.x != 0.0 || obj.pending_velocity_change.z != 0.0);
+    assert_eq!(obj.physics.pending_velocity_change.y, 0.0);
+    assert!(obj.physics.pending_velocity_change.x != 0.0 || obj.physics.pending_velocity_change.z != 0.0);
     assert!(obj.shock.yaw_rate.abs() <= 2.0 && obj.shock.yaw_rate != 0.0);
-    assert!(obj.float_update.as_ref().is_some_and(|f| f.enabled));
+    assert!(obj.collapse.float_update.as_ref().is_some_and(|f| f.enabled));
 
     // Mark a cell impassable and spawn with DiesOnBadLand = Yes.
     let bad_pos = Vec3::new(80.0, 0.0, 80.0);
@@ -1334,7 +1334,7 @@ Object GenericDebris\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHealth
         panic!("default ON_GROUND_ALIGNED CreateDebris must not be dropped");
     };
     let draw = world.objects[ground_debris]
-        .debris_draw
+        .appearance.debris_draw
         .as_ref()
         .expect("DebrisDrawState installed");
     assert_eq!(draw.model_name, "ChunkGround");
@@ -1354,8 +1354,8 @@ Object GenericDebris\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHealth
         panic!("SEND_IT_OUT WHIRLING CreateDebris must spawn");
     };
     let obj = &world.objects[whirl_debris];
-    assert_eq!(obj.physics_mass, 3.0);
-    assert!(obj.pending_velocity_change.x != 0.0 || obj.pending_velocity_change.z != 0.0);
+    assert_eq!(obj.physics.physics_mass, 3.0);
+    assert!(obj.physics.pending_velocity_change.x != 0.0 || obj.physics.pending_velocity_change.z != 0.0);
     assert!(obj.shock.yaw_rate != 0.0);
 }
 
@@ -1393,7 +1393,7 @@ Object ParaTrooper\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 1
     );
     assert!(attack_outcome.error.is_none());
     let decal = world.objects[&caster]
-        .radius_decal_update
+        .appearance.radius_decal_update
         .as_ref()
         .expect("Attack nugget stamped RadiusDecalUpdate");
     assert!(!decal.delivery_decal.is_empty());
@@ -1415,11 +1415,11 @@ Object ParaTrooper\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 1
     let wingman = deliver_outcome.created[1].0;
     assert_eq!(world.objects[&lead].template_name, "DeliveryPlane");
     assert_eq!(world.objects[&wingman].template_name, "DeliveryPlane");
-    assert!(world.objects[&lead].artillery_barrage_transport.is_some());
-    assert!(world.objects[&wingman].artillery_barrage_transport.is_some());
+    assert!(world.objects[&lead].flights.artillery_barrage_transport.is_some());
+    assert!(world.objects[&wingman].flights.artillery_barrage_transport.is_some());
     // Only formation 0 gets the delivery decal.
-    assert!(world.objects[&lead].radius_decal_update.is_some());
-    assert!(world.objects[&wingman].radius_decal_update.is_none());
+    assert!(world.objects[&lead].appearance.radius_decal_update.is_some());
+    assert!(world.objects[&wingman].appearance.radius_decal_update.is_none());
     // Each transport holds 2 DropCanopy containers, each containing 1 ParaTrooper.
     for plane in [lead, wingman] {
         let chutes = world.objects[&plane].contained_units();

@@ -52,7 +52,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&id) {
                 let max = o.health.maximum;
                 if o.health.current < max {
-                    Self::write_object_health_authority_aware(o, max, &mut self.health_events);
+                    Self::write_object_health_authority_aware(o, max, &mut self.feedback.health_events);
                     n += 1;
                 }
             }
@@ -101,7 +101,7 @@ impl GameLogic {
         if unit_type.is_empty() {
             return None;
         }
-        let template_exists = if self.receiving_module_content.is_some() {
+        let template_exists = if self.object_content.receiving_module_content.is_some() {
             self.ensure_host_spawn_template(unit_type)
         } else if self.templates.contains_key(unit_type)
             || self
@@ -250,7 +250,7 @@ impl GameLogic {
                 .collect()
         };
         let mut n = 0usize;
-        let health_bonus = self.veterancy_health_bonus;
+        let health_bonus = self.combat_rules.veterancy_health_bonus;
         for tid in targets {
             let gained = self
                 .with_object_veterancy_feedback_and_locomotors(
@@ -291,7 +291,7 @@ impl GameLogic {
             return ("none", 0);
         };
         // Armor salvager path (no percent).
-        if picker.is_kind_of(KindOf::ArmorSalvager) && picker.armor_crate_upgrade < 2 {
+        if picker.is_kind_of(KindOf::ArmorSalvager) && picker.upgrades.armor_crate_upgrade < 2 {
             picker.apply_salvage_armor_upgrade();
             return ("armor", 0);
         }
@@ -320,7 +320,7 @@ impl GameLogic {
                 self.logic_random.next_real(0.0, 1.0) < SALVAGE_LEVEL_CHANCE
             };
             if passed {
-                let health_bonus = self.veterancy_health_bonus;
+                let health_bonus = self.combat_rules.veterancy_health_bonus;
                 self.with_object_veterancy_feedback_and_locomotors(
                     picker_id,
                     |picker, audio, feedback, locomotors| {
@@ -483,26 +483,26 @@ impl GameLogic {
             }
 
             if req.is_shroud_crate {
-                self.host_money_crates.register_shroud_crate(crate_id);
+                self.income.host_money_crates.register_shroud_crate(crate_id);
             } else if req.is_heal_crate {
-                self.host_money_crates.register_heal_crate(crate_id);
+                self.income.host_money_crates.register_heal_crate(crate_id);
             } else if req.is_unit_crate {
-                self.host_money_crates.register_unit_crate(
+                self.income.host_money_crates.register_unit_crate(
                     crate_id,
                     &req.unit_crate_type,
                     req.unit_crate_count,
                 );
             } else if req.is_veterancy {
-                self.host_money_crates.register_level_up_crate(
+                self.income.host_money_crates.register_level_up_crate(
                     crate_id,
                     req.veterancy_effect_range,
                     req.veterancy_levels,
                 );
             } else if req.object_name.eq_ignore_ascii_case("SalvageCrate") {
-                self.host_money_crates
+                self.income.host_money_crates
                     .register_salvage_crate(crate_id, req.money_provided);
             } else {
-                self.host_money_crates.register(
+                self.income.host_money_crates.register(
                     crate_id,
                     req.money_provided,
                     req.building_pickup,
@@ -511,7 +511,7 @@ impl GameLogic {
             }
             let gates =
                 crate::game_logic::host_money_crate::crate_collision_gates(&req.object_name);
-            self.host_money_crates.apply_crate_collide_gates(crate_id, gates);
+            self.income.host_money_crates.apply_crate_collide_gates(crate_id, gates);
             if let Some(kid) = killer_id {
                 let _ = self.notify_computer_killer_of_crate(kid, crate_id);
             }

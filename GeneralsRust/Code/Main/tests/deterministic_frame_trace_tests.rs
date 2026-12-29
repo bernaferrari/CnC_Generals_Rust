@@ -190,7 +190,7 @@ End
     let admitted_weapon = source.weapon.as_ref().expect("authored weapon is admitted");
     assert_eq!(admitted_weapon.damage, 25.0);
     assert_eq!(admitted_weapon.range, 100.0);
-    assert_eq!(source.fire_intent_count, 0);
+    assert_eq!(source.firing.fire_intent_count, 0);
     assert_eq!(source.weapon_discharge_marker().sequence, 0);
     assert_eq!(source.health.current, 360.0);
     assert_eq!(target.health.current, 240.0);
@@ -225,7 +225,7 @@ fn assert_trace_discharge(
         .get_object(source)
         .expect("shooter remains admitted");
     let marker = source.weapon_discharge_marker();
-    assert!(source.fire_intent_count > 0, "attack must produce a shot");
+    assert!(source.firing.fire_intent_count > 0, "attack must produce a shot");
     assert!(marker.sequence > 0, "shot must be an accepted discharge");
     assert_eq!(marker.weapon_slot, 0);
     assert!((first_processed_frame..game_logic.get_frame()).contains(&marker.logic_frame));
@@ -239,7 +239,7 @@ fn assert_trace_discharge(
         "trace combat: processed={} capture={} shots={} marker={marker:?} target_health={}",
         marker.logic_frame,
         marker.logic_frame + 1,
-        source.fire_intent_count,
+        source.firing.fire_intent_count,
         game_logic.get_object(target).unwrap().health.current,
     );
 }

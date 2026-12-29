@@ -306,8 +306,8 @@ End
             generals_sim::weapon::WeaponDefinitionLoadType::Normal,
         )])
         .expect("carpet bomb weapon catalog");
-        world.weapon_definition_base = Some(catalog.clone());
-        world.weapon_definitions = Some(catalog);
+        world.combat_rules.weapon_definition_base = Some(catalog.clone());
+        world.combat_rules.weapon_definitions = Some(catalog);
     }
 
     fn step_carpet_world(world: &mut GameLogic, frame: u64) {

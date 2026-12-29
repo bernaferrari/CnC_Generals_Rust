@@ -12,7 +12,7 @@ pub(super) fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationPr
         .into_iter()
         .map(|(shooter_id, stream_name, points, target_id)| {
             let authored = logic
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .and_then(|content| content.admitted_template(&stream_name))
                 .and_then(|template| {
@@ -118,7 +118,7 @@ pub(super) fn freeze_events(
         });
     }
     // Drain: freeze this frame's completions into the snapshot (sole consumer).
-    for ev in logic.construction_events.drain() {
+    for ev in logic.feedback.construction_events.drain() {
         events.push(PresentationEvent::ConstructionComplete {
             id: ev.id,
             template: ev.template_name,
@@ -133,7 +133,7 @@ pub(super) fn freeze_events(
         });
     }
     // Consume this match’s completed production receipts exactly once.
-    for ev in logic.production_events.take_completed() {
+    for ev in logic.events.production_events.take_completed() {
         let crate::game_logic::host_production_log::HostProductionEvent::Complete {
             producer,
             template_name,
@@ -145,13 +145,13 @@ pub(super) fn freeze_events(
             spawned,
         });
     }
-    for ev in logic.ownership_events.take_completed() {
+    for ev in logic.events.ownership_events.take_completed() {
         events.push(PresentationEvent::OwnerChanged {
             id: ev.object,
             team: ev.team,
         });
     }
-    for ev in logic.attack_events.take_completed() {
+    for ev in logic.events.attack_events.take_completed() {
         events.push(PresentationEvent::AttackTargeted {
             attacker: ev.attacker,
             target: Some(ev.target),
@@ -185,7 +185,7 @@ pub(super) fn freeze_events(
             });
         }
     }
-    for ev in logic.movement_events.take_completed() {
+    for ev in logic.feedback.movement_events.take_completed() {
         if let Some(destination) = ev.destination {
             events.push(PresentationEvent::MoveOrdered {
                 unit: ev.unit,
@@ -196,7 +196,7 @@ pub(super) fn freeze_events(
             });
         }
     }
-    for ev in logic.health_events.take_last_damage() {
+    for ev in logic.feedback.health_events.take_last_damage() {
         events.push(PresentationEvent::DamageApplied {
             target: ev.target,
             amount: ev.amount,
@@ -207,20 +207,20 @@ pub(super) fn freeze_events(
         // SupplyCenter / crates). Do not invent CombatDamage -N floaters.
     }
 
-    for ev in logic.health_events.take_last_heal() {
+    for ev in logic.feedback.health_events.take_last_heal() {
         events.push(PresentationEvent::HealApplied {
             target: ev.target,
             health: ev.health,
         });
     }
-    for ev in logic.economy_events.take_completed() {
+    for ev in logic.events.economy_events.take_completed() {
         events.push(PresentationEvent::EconomyChanged {
             player_id: ev.player_id,
             supplies: ev.supplies,
             power_available: ev.power_available,
         });
     }
-    let eva_delivery = logic.eva_announcements.take_delivery();
+    let eva_delivery = logic.feedback.eva_announcements.take_delivery();
     // SetEnabled clears waiting speech latches even for repeated true.
     // HUD diagnostics expose only requests remaining after the last control.
     if eva_delivery.enabled {

@@ -361,7 +361,7 @@ fn authored_die_uses_incoming_null_or_self_not_retained_damage_history() {
                 let (mut owner, victim, source) =
                     world("Behavior = KeepObjectDie KeepTag\nEnd", &catalog);
                 hit(&mut owner, victim, Some(source), 1.);
-                assert_eq!(owner.objects[&victim].last_damage_source, Some(source));
+                assert_eq!(owner.objects[&victim].damage.last_damage_source, Some(source));
                 hit(&mut owner, victim, self_source.then_some(victim), 1000.);
                 let expected = self_source.then_some(victim.0);
                 assert_eq!(
@@ -454,7 +454,7 @@ fn authored_jet_on_elevated_ground_uses_receiving_ground_effect_before_delete() 
                 &mut Default::default(),
                 fixture_partition_object,
             );
-            object.ground_height = 100.;
+            object.surface.ground_height = 100.;
             assert!(!object.is_significantly_above_terrain());
             hit(&mut owner, victim, Some(source), 1000.);
             assert_eq!(
@@ -466,7 +466,7 @@ fn authored_jet_on_elevated_ground_uses_receiving_ground_effect_before_delete() 
                 ],
                 "Jet ground override bypasses the Slow mux and name heuristics"
             );
-            assert!(owner.objects[&victim].jet_slow_death.is_none());
+            assert!(owner.objects[&victim].demise.jet_slow_death.is_none());
             assert!(owner.objects[&victim].slow_death.is_none());
             assert!(owner.objects[&victim].status.destroyed);
             assert!(owner.objects.contains_key(&victim));

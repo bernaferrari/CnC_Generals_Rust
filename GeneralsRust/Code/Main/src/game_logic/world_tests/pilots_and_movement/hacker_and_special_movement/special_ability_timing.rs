@@ -138,7 +138,7 @@ fn ability_diplomacy_aborts_approach_when_target_becomes_an_ally() {
         let caster = world.host_object(actor).unwrap();
         assert_eq!(caster.ai_state(), AIState::Idle, "{pending:?}");
         assert_eq!(caster.target, None);
-        assert_eq!(caster.ignored_obstacle_id, None);
+        assert_eq!(caster.blocking.ignored_obstacle_id, None);
         assert_eq!(caster.movement.target_position, None);
     }
     assert!(!world.host_object(tank).unwrap().is_unmanned());

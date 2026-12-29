@@ -118,10 +118,10 @@ impl GameLogic {
         if self.has_unregistered_host_objects() {
             return Err("map admission cannot replace an unfinished Object constructor".into());
         }
-        if self.receiving_module_content.is_some() && self.receiving_template_baseline.is_none() {
+        if self.object_content.receiving_module_content.is_some() && self.object_content.receiving_template_baseline.is_none() {
             return Err("Receiving map admission has no accepted host template baseline".into());
         }
-        if self.session_scripts.is_none() {
+        if self.scripting.session_scripts.is_none() {
             return Err("Map admission requires the receiving ScriptEngine to be returned".into());
         }
         if let Some(error) = self.object_retirement_error() {
@@ -291,7 +291,7 @@ mod loading_gate_failure_tests {
             ObjectId(7),
             Team::USA,
         ));
-        let engine = owner.session_scripts.take();
+        let engine = owner.scripting.session_scripts.take();
         let mut native = FailedCleanup {
             calls: 0,
             effects_calls: 0,
@@ -313,6 +313,6 @@ mod loading_gate_failure_tests {
         assert_eq!((native.effects_calls, native.calls), (0, 0));
         assert!(!owner.has_pending_object_removals());
         assert!(!owner.is_loading_map());
-        owner.session_scripts = engine;
+        owner.scripting.session_scripts = engine;
     }
 }

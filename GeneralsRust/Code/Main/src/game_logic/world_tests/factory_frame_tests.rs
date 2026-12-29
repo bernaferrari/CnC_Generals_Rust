@@ -48,7 +48,7 @@ fn production_queue_advances_once_per_update_and_publishes_progress() {
     }
     let initial = PresentationFrame::try_build_from_logic(&mut logic, owner).unwrap();
     let producer = initial.objects.iter().find(|row| row.id == oid).unwrap();
-    assert_eq!(producer.production_queue[0].progress, 0.0);
+    assert_eq!(producer.production.queue[0].progress, 0.0);
     const TICKS: u32 = 5;
     const STEP: f32 = 1.0 / 30.0;
     for tick in 1..=TICKS {
@@ -58,11 +58,11 @@ fn production_queue_advances_once_per_update_and_publishes_progress() {
         assert_eq!(queue[0].construction_frames, tick);
         let frame = PresentationFrame::try_build_from_logic(&mut logic, owner).unwrap();
         let producer = frame.objects.iter().find(|row| row.id == oid).unwrap();
-        let head = &producer.production_queue[0];
+        let head = &producer.production.queue[0];
         assert_eq!(head.template_name, "Ranger");
         assert!((head.progress_ratio - tick as f32 * STEP).abs() < 1e-6);
     }
-    assert_eq!(producer.production_queue[0].progress, 0.0);
+    assert_eq!(producer.production.queue[0].progress, 0.0);
 }
 
 #[test]
@@ -82,15 +82,15 @@ fn production_door_advances_opening_to_waiting_open() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.production_doors.phases[0] = 1;
-        o.production_doors.phase_end_frames[0] = 10;
+        o.production.production_doors.phases[0] = 1;
+        o.production.production_doors.phase_end_frames[0] = 10;
     }
     // C++ ProductionUpdate::updateDoors advances after the deadline.
     let producer = logic.host_object_mut(oid).unwrap();
     assert!(!producer.tick_production_door(10));
-    assert_eq!(producer.production_doors.phases[0], 1);
+    assert_eq!(producer.production.production_doors.phases[0], 1);
     assert!(!producer.tick_production_door(11));
-    assert_eq!(producer.production_doors.phases[0], 2);
+    assert_eq!(producer.production.production_doors.phases[0], 2);
 }
 
 #[test]
@@ -126,8 +126,8 @@ fn publishing_a_construction_site_does_not_advance_it() {
             .iter()
             .find(|row| row.id == oid)
             .unwrap();
-        assert!((site.construction_percent - 0.99).abs() < 1e-5);
-        assert!(site.under_construction);
+        assert!((site.construction.construction_percent - 0.99).abs() < 1e-5);
+        assert!(site.construction.under_construction);
     }
     let site = logic.host_object(oid).unwrap();
     assert!((site.construction.percent - 0.99).abs() < 1e-5);
@@ -172,7 +172,7 @@ fn evacuation_clears_the_published_roster_before_bunker_retirement() {
         .iter()
         .find(|row| row.id == bunker)
         .unwrap();
-    assert_eq!(container.garrisoned_units, [inf]);
+    assert_eq!(container.occupants.garrisoned_units, [inf]);
     assert_eq!(logic.host_object(inf).unwrap().contained_by, Some(bunker));
 
     let frame = logic.get_frame();
@@ -188,8 +188,8 @@ fn evacuation_clears_the_published_roster_before_bunker_retirement() {
         .iter()
         .find(|row| row.id == bunker)
         .unwrap();
-    assert!(empty.garrisoned_units.is_empty());
-    assert_eq!(container.garrisoned_units, [inf]);
+    assert!(empty.occupants.garrisoned_units.is_empty());
+    assert_eq!(container.occupants.garrisoned_units, [inf]);
     assert_eq!(logic.get_frame(), frame);
 
     logic.destroy_object(bunker).unwrap();
@@ -261,14 +261,14 @@ End",
         first.building_type,
         Some(PresentationBuildingType::Barracks)
     );
-    assert_eq!(first.rally_point, Some(first_rally));
-    assert_eq!(first.garrisoned_units, [rider]);
-    assert_eq!(first.occupant_count, 1);
-    assert_eq!(first.max_garrison, 5);
-    assert_eq!(first.production_queue.len(), 1);
-    assert_eq!(first.production_queue[0].template_name, "VisibleOccupant");
-    assert_eq!(first.production_queue[0].cost_supplies, 225);
-    assert_eq!(first.production_queue[0].progress, 0.35);
+    assert_eq!(first.production.rally_point, Some(first_rally));
+    assert_eq!(first.occupants.garrisoned_units, [rider]);
+    assert_eq!(first.occupants.occupant_count, 1);
+    assert_eq!(first.occupants.max_garrison, 5);
+    assert_eq!(first.production.queue.len(), 1);
+    assert_eq!(first.production.queue[0].template_name, "VisibleOccupant");
+    assert_eq!(first.production.queue[0].cost_supplies, 225);
+    assert_eq!(first.production.queue[0].progress, 0.35);
 
     let next_rally = Vec3::new(9.0, 0.0, 8.0);
     let actor = logic.host_object_mut(factory).unwrap();
@@ -276,10 +276,10 @@ End",
     actor.building_data.as_mut().unwrap().production_queue[0].progress = 0.75;
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let next = after.objects.iter().find(|row| row.id == factory).unwrap();
-    assert_eq!(next.rally_point, Some(next_rally));
-    assert_eq!(next.production_queue[0].progress, 0.75);
-    assert_eq!(first.rally_point, Some(first_rally));
-    assert_eq!(first.production_queue[0].progress, 0.35);
+    assert_eq!(next.production.rally_point, Some(next_rally));
+    assert_eq!(next.production.queue[0].progress, 0.75);
+    assert_eq!(first.production.rally_point, Some(first_rally));
+    assert_eq!(first.production.queue[0].progress, 0.35);
 }
 
 #[test]
@@ -308,8 +308,8 @@ fn construction_frames_use_their_own_actor_state_with_equal_ids() {
     assert_eq!(id, peer_id);
     let zero = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
     let initial = zero.objects.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(initial.construction_percent, 0.0);
-    assert!(initial.under_construction);
+    assert_eq!(initial.construction.construction_percent, 0.0);
+    assert!(initial.construction.under_construction);
 
     owner.host_object_mut(id).unwrap().construction.percent = 0.25;
     let foreign_actor = peer.host_object_mut(peer_id).unwrap();
@@ -320,20 +320,20 @@ fn construction_frames_use_their_own_actor_state_with_equal_ids() {
     foreign_actor.status.stealthed = true;
     let foreign = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
     let other = foreign.objects.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(other.construction_percent, 0.9);
-    assert!(other.sold && other.unselectable);
+    assert_eq!(other.construction.construction_percent, 0.9);
+    assert!(other.construction.sold && other.selection.unselectable);
 
     for _ in 0..2 {
         let frame = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
         let own = frame.objects.iter().find(|row| row.id == id).unwrap();
-        assert_eq!(own.construction_percent, 0.25);
-        assert!(own.under_construction);
-        assert!(!own.sold && !own.unselectable);
+        assert_eq!(own.construction.construction_percent, 0.25);
+        assert!(own.construction.under_construction);
+        assert!(!own.construction.sold && !own.selection.unselectable);
         let actor = owner.host_object(id).unwrap();
         assert!(!actor.status.reconstructing);
         assert!(!actor.status.stealthed && !actor.status.selected);
     }
-    assert_eq!(initial.construction_percent, 0.0);
+    assert_eq!(initial.construction.construction_percent, 0.0);
     assert_eq!(owner.get_frame(), 0);
     assert_eq!(peer.get_frame(), 0);
 }
@@ -373,23 +373,23 @@ fn construction_completion_and_body_heal_publish_separate_changes() {
     let unfinished = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let prior = unfinished.objects.iter().find(|row| row.id == oid).unwrap();
     assert_eq!(prior.health_current, 50.0);
-    assert_eq!(prior.construction_percent, 0.99);
-    assert!(prior.under_construction);
+    assert_eq!(prior.construction.construction_percent, 0.99);
+    assert!(prior.construction.under_construction);
 
     // The Dozer construction tick supplies body health separately from completion.
     logic.notify_structure_construction_complete(oid).unwrap();
     let complete = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let built = complete.objects.iter().find(|row| row.id == oid).unwrap();
-    assert_eq!(built.construction_percent, 1.0);
-    assert!(!built.under_construction);
+    assert_eq!(built.construction.construction_percent, 1.0);
+    assert!(!built.construction.under_construction);
     assert_eq!(built.health_current, 50.0);
 
-    logic.health_events.clear_heal();
+    logic.feedback.health_events.clear_heal();
     let frame = logic.get_frame();
     let (body, events) = logic.host_object_and_health_events_mut(oid).unwrap();
     body.heal(450.0, events, frame);
     assert_eq!(body.health.current, 500.0);
-    let heals = logic.health_events.drain_heal();
+    let heals = logic.feedback.health_events.drain_heal();
     assert_eq!(heals.len(), 1);
     assert_eq!(heals[0].target, oid);
     assert_eq!(heals[0].health, 500.0);
@@ -403,7 +403,7 @@ fn construction_completion_and_body_heal_publish_separate_changes() {
             .health_current,
         500.0
     );
-    assert_eq!(prior.construction_percent, 0.99);
+    assert_eq!(prior.construction.construction_percent, 0.99);
     assert_eq!(built.health_current, 50.0);
 }
 
@@ -448,13 +448,13 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let rebuild = frame.objects.iter().find(|row| row.id == hole).unwrap();
-    assert!(rebuild.is_rebuild_hole);
-    assert_eq!(rebuild.rebuild_template_name, "BldA");
-    assert_eq!(rebuild.rebuild_ready_frame, 100);
-    assert_eq!(rebuild.rebuild_spawner_id, Some(bld));
-    assert_eq!(rebuild.rebuild_worker_id, Some(worker));
-    assert_eq!(rebuild.rebuild_reconstructing_id, Some(bld));
-    assert_eq!(rebuild.producer_id, Some(hole));
+    assert!(rebuild.construction.is_rebuild_hole);
+    assert_eq!(rebuild.construction.rebuild_template_name, "BldA");
+    assert_eq!(rebuild.construction.rebuild_ready_frame, 100);
+    assert_eq!(rebuild.construction.rebuild_spawner_id, Some(bld));
+    assert_eq!(rebuild.construction.rebuild_worker_id, Some(worker));
+    assert_eq!(rebuild.construction.rebuild_reconstructing_id, Some(bld));
+    assert_eq!(rebuild.production.producer_id, Some(hole));
     assert_eq!(
         logic
             .host_object(hole)
@@ -467,8 +467,8 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
     actor.rebuild_hole.ready_frame = 101;
     let refreshed = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let next = refreshed.objects.iter().find(|row| row.id == hole).unwrap();
-    assert_eq!(next.rebuild_ready_frame, 101);
-    assert_eq!(rebuild.rebuild_ready_frame, 100);
+    assert_eq!(next.construction.rebuild_ready_frame, 101);
+    assert_eq!(rebuild.construction.rebuild_ready_frame, 100);
 }
 
 #[test]

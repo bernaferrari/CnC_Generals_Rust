@@ -34,7 +34,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
     let unit = world
         .create_object_for_player("AmericaInfantryRanger", 1, Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
-    world.host_object_mut(unit).unwrap().is_recruitable = true;
+    world.host_object_mut(unit).unwrap().orders.is_recruitable = true;
     let mut pile = ThingTemplate::new("SupplyWarehouse");
     pile.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Harvestable)
@@ -252,7 +252,7 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
     assert!(
         peer.host_object(peer_unit)
             .unwrap()
-            .requested_destination
+            .navigation.requested_destination
             .is_none()
     );
     let before = owner.ai_manager.ai_players[&1].team_queue.len();
@@ -839,7 +839,7 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
     let engine = ScriptEngine::new_in_published_world().unwrap();
     run(&engine, &mut owner, &action);
     assert_eq!(owner.ai_group_members_of(unit), Some(vec![unit]));
-    assert_eq!(owner.host_object(unit).unwrap().requested_destination, None);
+    assert_eq!(owner.host_object(unit).unwrap().navigation.requested_destination, None);
     let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.frame);
     engine
         .friend_execute_action_with_driver_checked(
@@ -850,15 +850,15 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
         )
         .unwrap();
     assert_eq!(
-        owner.host_object(unit).unwrap().requested_destination,
+        owner.host_object(unit).unwrap().navigation.requested_destination,
         Some(Vec3::new(200.0, 0.0, 60.0))
     );
     assert_eq!(
-        owner.host_object(unit).unwrap().last_command_source,
+        owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().requested_destination,
+        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
         None
     );
 }
@@ -873,8 +873,8 @@ fn front_defense_script_admits_actual_layout_row_in_supplied_ai() {
         .add_kind_of(KindOf::FSBaseDefense)
         .set_health(1000.0);
     owner.templates.insert(defense.name.clone(), defense);
-    owner.world_min = Vec3::splat(-1000.0);
-    owner.world_max = Vec3::splat(1000.0);
+    owner.bounds.world_min = Vec3::splat(-1000.0);
+    owner.bounds.world_max = Vec3::splat(1000.0);
     owner.ai_manager.ai_players.get_mut(&1).unwrap().base_center = Vec3::ZERO;
     let before = owner.ai_manager.ai_players[&1].building_queue.len();
     let peer_before = peer.ai_manager.ai_players[&1].building_queue.len();
@@ -1104,12 +1104,12 @@ fn partial_authored_button_executes_actual_power_for_first_valid_owned_team_memb
             None,
         )
         .unwrap();
-    assert_eq!(owner.cia_intelligence.activations(), 1);
+    assert_eq!(owner.recon.cia_intelligence.activations(), 1);
     assert_eq!(
-        owner.cia_intelligence.active_scans()[0].caster_id,
+        owner.recon.cia_intelligence.active_scans()[0].caster_id,
         Some(first)
     );
-    assert_eq!(peer.cia_intelligence.activations(), 0);
+    assert_eq!(peer.recon.cia_intelligence.activations(), 0);
     assert!(owner.host_object(first).unwrap().special_power_countdown_seconds(&SpecialPowerType::CiaIntelligence) > 0.0);
     assert_eq!(owner.host_object(second).unwrap().special_power_countdown_seconds(&SpecialPowerType::CiaIntelligence), 0.0);
 }

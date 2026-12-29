@@ -534,8 +534,8 @@ mod tests {
                 frame,
                 Vec3::ZERO,
                 &mut owner.combat_system.fire_sound_loop_events,
-                &mut owner.attack_events,
-                Some(&owner.projectile_definitions),
+                &mut owner.events.attack_events,
+                Some(&owner.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::queue(&mut owner.queued_audio_events),
             )
             .expect("actual native factory weapon admission");
@@ -634,7 +634,7 @@ mod tests {
             .unwrap();
         let object = owner.host_object(source).unwrap();
         let before = object.weapon.as_ref().unwrap().clone();
-        let marker = object.last_fire_frame;
+        let marker = object.firing.last_fire_frame;
         assert_eq!(before.ammo, Some(2));
         // Weapon.cpp:397-405 resolves a nonempty but absent ProjectileObject
         // to NULL (after its content-error assert), and Weapon.cpp:998-1075
@@ -645,7 +645,7 @@ mod tests {
         let after = object.weapon.as_ref().unwrap();
         assert_eq!(after.ammo, before.ammo.map(|ammo| ammo - 1));
         assert_ne!(after.last_fire_time, before.last_fire_time);
-        assert_ne!(object.last_fire_frame, marker);
+        assert_ne!(object.firing.last_fire_frame, marker);
         assert!(owner.combat_system.projectiles_snapshot().is_empty());
     }
 
@@ -683,7 +683,7 @@ mod tests {
         );
         assert_eq!(
             owner
-                .weapon_definition_base
+                .combat_rules.weapon_definition_base
                 .as_ref()
                 .unwrap()
                 .get("localprofileweapon")
@@ -756,8 +756,8 @@ mod tests {
         // The saved launch retains its original profile. A later launch uses
         // the receiving definitions, without rewriting the flight already saved.
         assert_eq!(
-            loaded.last_fire_frame,
-            source_world.host_object(source).unwrap().last_fire_frame
+            loaded.firing.last_fire_frame,
+            source_world.host_object(source).unwrap().firing.last_fire_frame
         );
         let saved_projectiles = receiving.combat_system.projectiles_snapshot();
         assert_eq!(saved_projectiles.len(), 1);
@@ -781,7 +781,7 @@ mod tests {
         };
         assert_eq!(flight.ignition_delay_frames, 30);
         let HostProjectileFlight::Missile(profile) = &receiving
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .get("SameMissile")
             .unwrap()
             .flight
@@ -812,7 +812,7 @@ mod tests {
         assert_eq!(own.ignition_delay_frames, 0);
         assert_eq!(other.ignition_delay_frames, 30);
         owner.reset();
-        let profile = owner.projectile_definitions.get("SameMissile").unwrap();
+        let profile = owner.combat_rules.projectile_definitions.get("SameMissile").unwrap();
         let HostProjectileFlight::Missile(flight) = &profile.flight else {
             panic!("retained immutable Missile profile")
         };
@@ -844,7 +844,7 @@ mod tests {
             .objects
             .get_mut(&target)
             .unwrap()
-            .applied_upgrades
+            .upgrades.applied_upgrades
             .insert("Upgrade_AmericaCountermeasures".into());
         assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         let state = owner
@@ -864,11 +864,11 @@ mod tests {
                 let victim = owner.objects.get_mut(&target).unwrap();
                 if has_upgrade {
                     victim
-                        .applied_upgrades
+                        .upgrades.applied_upgrades
                         .insert("Upgrade_AmericaCountermeasures".into());
                 }
                 if supersonic {
-                    victim.cur_locomotor_set = Some("SET_SUPERSONIC".into());
+                    victim.locomotor.cur_locomotor_set = Some("SET_SUPERSONIC".into());
                 }
             }
             assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));

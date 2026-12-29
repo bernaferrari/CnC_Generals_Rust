@@ -356,7 +356,7 @@ fn overlord_bunker_without_bunker_rejects_enter() {
         overlord.is_overlord_style_container(),
         "TestOverlord must mark overlord-style residual"
     );
-    assert!(overlord.overlord_portable_occupant.is_none());
+    assert!(overlord.passengers.overlord_portable_occupant.is_none());
     assert!(
         overlord.can_contain(),
         "unupgraded Overlord retains its literal portable payload interface"
@@ -400,7 +400,7 @@ fn overlord_bunker_enter_sets_docked_state_and_capacity() {
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .overlord_portable_occupant
+        .passengers.overlord_portable_occupant
         .unwrap();
     let infantry_id = game_logic
         .create_object("TestInfantry", Team::China, Vec3::new(2.0, 0.0, 0.0))
@@ -486,7 +486,7 @@ fn overlord_bunker_payload_sink_does_not_transfer_ordinary_infantry_experience()
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .overlord_portable_occupant
+        .passengers.overlord_portable_occupant
         .unwrap();
     let infantry_id = game_logic
         .create_object("TestInfantry", Team::China, Vec3::new(2.0, 0.0, 0.0))
@@ -564,7 +564,7 @@ fn overlord_bunker_load_two_unload_both_free() {
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .overlord_portable_occupant
+        .passengers.overlord_portable_occupant
         .unwrap();
 
     let unit_a = game_logic
@@ -699,7 +699,7 @@ fn overlord_bunker_capacity_full_rejects_enter() {
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .overlord_portable_occupant
+        .passengers.overlord_portable_occupant
         .unwrap();
 
     let first_id = game_logic
@@ -767,7 +767,7 @@ fn overlord_bunker_rejects_vehicle_enter() {
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .overlord_portable_occupant
+        .passengers.overlord_portable_occupant
         .unwrap();
     let tank_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(2.0, 0.0, 0.0))

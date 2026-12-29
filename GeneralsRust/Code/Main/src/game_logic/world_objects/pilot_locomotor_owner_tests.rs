@@ -27,7 +27,7 @@ fn world_with_training(
         .unwrap();
     let vehicle_object = owner.host_object_mut(vehicle).unwrap();
     assert!(
-        vehicle_object.selected_locomotor_definition.is_some(),
+        vehicle_object.locomotor.selected_locomotor_definition.is_some(),
         "real factory must bind selected definition"
     );
     vehicle_object.status.disabled_unmanned = true;
@@ -185,8 +185,8 @@ fn no_ai_or_no_selected_locomotor_is_not_air_even_with_aircraft_kind() {
     actor
         .template_mut()
         .set_authored_ai_update_interface(Some(true));
-    actor.cur_locomotor_name = None;
-    actor.selected_locomotor_definition = None;
+    actor.locomotor.cur_locomotor_name = None;
+    actor.locomotor.selected_locomotor_definition = None;
     assert!(!actor.selected_locomotor_is_airborne());
 }
 
@@ -232,8 +232,8 @@ fn pilot_enter_promotes_a_manned_vehicle_without_recapturing_it() {
         .iter()
         .find(|object| object.id == vehicle)
         .unwrap();
-    assert_eq!(pilot_view.pilot_promotion_source_owner, Some(1));
-    assert_eq!(vehicle_view.pilot_promotion_target_owner, Some(1));
+    assert_eq!(pilot_view.experience.pilot_promotion_source_owner, Some(1));
+    assert_eq!(vehicle_view.experience.pilot_promotion_target_owner, Some(1));
     let team = world.host_object(vehicle).unwrap().team_instance_id;
     assert!(!world.host_object(vehicle).unwrap().is_unmanned());
     assert_eq!(

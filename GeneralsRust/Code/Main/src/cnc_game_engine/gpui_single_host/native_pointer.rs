@@ -78,10 +78,10 @@ impl GeneralsGpuiHostView {
         }
         let id = self.pointer_target.get()?;
         let target = frame.objects.iter().find(|o| o.id == id)?;
-        let builders = target.under_construction
-            && frame.objects.iter().any(|o| !o.destroyed && o.is_dozer_task_pending && o.dozer_build_target == Some(id));
+        let builders = target.construction.under_construction
+            && frame.objects.iter().any(|o| !o.destroyed && o.construction.is_dozer_task_pending && o.construction.dozer_build_target == Some(id));
         let health = (target.health_current / target.health_max.max(1.)).clamp(0., 1.);
-        let Deed { words, glyph, tone, share } = deed(cursor, target.construction_percent, health, builders)?;
+        let Deed { words, glyph, tone, share } = deed(cursor, target.construction.construction_percent, health, builders)?;
         let name = engine.hud_template_label(&target.template_name);
         let at = engine.mouse_position;
         let area = window.viewport_size();

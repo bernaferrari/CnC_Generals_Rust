@@ -284,7 +284,7 @@ fn supply_dock_command_paths_to_the_chosen_warehouse() {
     assert_eq!(truck.supply.preferred_dock_id, Some(source));
     assert_eq!(truck.ai_state(), AIState::Gathering);
     assert!(
-        truck.waiting_for_path || !truck.movement.path.is_empty(),
+        truck.navigation.waiting_for_path || !truck.movement.path.is_empty(),
         "gather must request a path, path={:?}",
         truck.movement.path
     );
@@ -489,13 +489,13 @@ fn full_truck_returns_to_its_supply_center() {
 
     if let Some(truck) = logic.host_object_mut(id) {
         truck.movement.clear_path();
-        truck.waiting_for_path = false;
+        truck.navigation.waiting_for_path = false;
     }
     let _ = logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
     {
         let truck = logic.host_object(id).expect("repath");
         assert!(
-            truck.waiting_for_path || !truck.movement.path.is_empty(),
+            truck.navigation.waiting_for_path || !truck.movement.path.is_empty(),
             "a lost return route must be requested again"
         );
     }
@@ -545,7 +545,7 @@ fn warehouse_set_value_updates_live_host_stock() {
     }
     logic.initialize_receiving_named_cache_for_fixture();
     logic
-        .mission_scripts
+        .scripting.mission_scripts
         .queue_warehouse_set_value("MapWarehouse", 1000);
     logic.update_supply_warehouse_crippling().unwrap();
     let obj = logic.host_object(id).expect("after set");

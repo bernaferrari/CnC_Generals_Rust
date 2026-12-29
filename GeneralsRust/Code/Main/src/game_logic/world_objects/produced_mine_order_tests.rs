@@ -23,16 +23,16 @@ fn world() -> (GameLogic, ObjectId, [ObjectId; 3]) {
             .unwrap();
         world.objects.get_mut(slot).unwrap().producer_id = Some(producer);
     }
-    world.ownership_events.clear();
+    world.events.ownership_events.clear();
     (world, producer, mines)
 }
 
 fn capture_order(world: &mut GameLogic, producer: ObjectId) -> Vec<ObjectId> {
     let destination = world.host_default_team_id(1).unwrap();
     assert!(world.defect_host_object(producer, destination, 0));
-    world.ownership_events.complete_boundary();
+    world.events.ownership_events.complete_boundary();
     world
-        .ownership_events
+        .events.ownership_events
         .take_completed()
         .into_iter()
         .map(|event| event.object)
@@ -102,7 +102,7 @@ fn recreated_mine_is_list_head_and_unrelated_or_removed_mines_do_not_transfer() 
     // The return value reports a removed structure, not removal success.
     assert!(!world.finish_direct_object_removal(third));
     assert!(!world.objects.contains_key(&third));
-    world.ownership_events.clear();
+    world.events.ownership_events.clear();
     assert_eq!(capture_order(&mut world, producer), [producer, first]);
     assert_eq!(world.objects[&second].owner_player_id, Some(0));
     assert!(!world.objects.contains_key(&third));

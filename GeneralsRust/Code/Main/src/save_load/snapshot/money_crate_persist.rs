@@ -12,7 +12,7 @@ pub(super) fn capture_pickup_history(
     game_logic: &GameLogic,
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<Option<MoneyCratePickupHistorySnapshot>> {
-    let registry = &game_logic.host_money_crates;
+    let registry = &game_logic.income.host_money_crates;
     if registry.crate_count()
         != objects
             .values()
@@ -43,7 +43,7 @@ pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) {
             registry.restore_crate(object.id, state.clone());
         }
     }
-    game_logic.host_money_crates = registry;
+    game_logic.income.host_money_crates = registry;
 }
 
 pub(super) fn validate_crate(object: &ObjectSnapshot) -> SaveLoadResult<()> {

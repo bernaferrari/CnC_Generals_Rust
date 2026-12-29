@@ -89,7 +89,7 @@ fn authored_camera_path_owns_receiving_chain_and_yaw_through_peer_reset_and_enco
             let b_before = b.capture_camera_continuation().unwrap();
             authored(
                 &mut a,
-                &b.mission_scripts,
+                &b.scripting.mission_scripts,
                 vec![
                     path_action("SameCameraPath"),
                     Box::new(ScriptAction::new(ScriptActionType::CameraModFreezeAngle)),
@@ -101,7 +101,7 @@ fn authored_camera_path_owns_receiving_chain_and_yaw_through_peer_reset_and_enco
             let a_before = a.capture_camera_continuation().unwrap();
             authored(
                 &mut b,
-                &a.mission_scripts,
+                &a.scripting.mission_scripts,
                 vec![
                     path_action("SameCameraPath"),
                     Box::new(ScriptAction::new(ScriptActionType::CameraModFreezeAngle)),
@@ -136,8 +136,8 @@ fn authored_camera_path_owns_receiving_chain_and_yaw_through_peer_reset_and_enco
                 );
                 assert_eq!(a.session_view.target, restored.session_view.target);
             }
-            assert_camera_queues_empty(&a.mission_scripts);
-            assert_camera_queues_empty(&b.mission_scripts);
+            assert_camera_queues_empty(&a.scripting.mission_scripts);
+            assert_camera_queues_empty(&b.scripting.mission_scripts);
         },
     );
 }
@@ -168,7 +168,7 @@ fn authored_missing_camera_path_preserves_existing_move_path_or_rotate_like_no_o
                 };
                 authored(
                     &mut owner,
-                    &peer.mission_scripts,
+                    &peer.scripting.mission_scripts,
                     vec![
                         initial,
                         reals(ScriptActionType::ZoomCamera, &[0.8, 6., 0.1, 0.2]),
@@ -189,12 +189,12 @@ fn authored_missing_camera_path_preserves_existing_move_path_or_rotate_like_no_o
                 // shutter, look orientation and freeze instead of clearing them.
                 authored(
                     &mut owner,
-                    &peer.mission_scripts,
+                    &peer.scripting.mission_scripts,
                     vec![path_action("MissingCameraPath")],
                 );
                 authored(
                     &mut control,
-                    &peer.mission_scripts,
+                    &peer.scripting.mission_scripts,
                     vec![Box::new(ScriptAction::new(ScriptActionType::NoOp))],
                 );
                 assert_eq!(
@@ -204,7 +204,7 @@ fn authored_missing_camera_path_preserves_existing_move_path_or_rotate_like_no_o
                 );
                 assert_eq!(owner.session_view.camera.camera_yaw_radians, 0.35);
                 assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-                assert_camera_queues_empty(&peer.mission_scripts);
+                assert_camera_queues_empty(&peer.scripting.mission_scripts);
             }
         },
     );
@@ -225,7 +225,7 @@ fn authored_missing_camera_path_keeps_idle_completion_and_armed_modifiers() {
             *owner.world_services.terrain().write().unwrap() = TerrainLogic::new();
             owner.session_view.scripted.script_camera_freeze_time = true;
             owner.apply_script_camera_mod_freeze_angle();
-            owner.visual_speed_multiplier = 2.;
+            owner.script_view.visual_speed_multiplier = 2.;
             let baseline = owner.capture_camera_continuation().unwrap();
             control
                 .admit_camera_continuation(
@@ -234,21 +234,21 @@ fn authored_missing_camera_path_keeps_idle_completion_and_armed_modifiers() {
                 .unwrap();
             authored(
                 &mut owner,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 vec![path_action("MissingCameraPath")],
             );
             authored(
                 &mut control,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 vec![Box::new(ScriptAction::new(ScriptActionType::NoOp))],
             );
             assert!(owner.camera_movement_finished());
-            assert!(owner.mission_scripts.is_camera_movement_finished());
+            assert!(owner.scripting.mission_scripts.is_camera_movement_finished());
             assert_eq!(
                 owner.capture_camera_continuation().unwrap(),
                 control.capture_camera_continuation().unwrap()
             );
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }
@@ -267,12 +267,12 @@ fn authored_rotate_cancels_receiving_path_preserves_axes_and_continues_after_res
             *peer.world_services.terrain().write().unwrap() = terrain_chain("CameraPath", 411.);
             authored(
                 &mut owner,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 vec![path_action("CameraPath")],
             );
             authored(
                 &mut peer,
-                &owner.mission_scripts,
+                &owner.scripting.mission_scripts,
                 vec![path_action("CameraPath")],
             );
             assert!(owner.session_view.scripted.motion.active);
@@ -282,7 +282,7 @@ fn authored_rotate_cancels_receiving_path_preserves_axes_and_continues_after_res
             let peer_before = peer.capture_camera_continuation().unwrap();
             authored(
                 &mut owner,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 vec![
                     reals(ScriptActionType::ZoomCamera, &[0.8, 6., 0.1, 0.2]),
                     reals(ScriptActionType::PitchCamera, &[0.7, 5., 0.1, 0.2]),
@@ -324,7 +324,7 @@ fn authored_rotate_cancels_receiving_path_preserves_axes_and_continues_after_res
             assert!(!owner.session_view.camera.rotation_registers.active());
             assert!(!owner.session_view.scripted.motion.active);
             assert!(!owner.session_view.scripted.script_camera_freeze_time);
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }

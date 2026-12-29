@@ -11,7 +11,7 @@ fn a_slow_crossing_opens_in_stages_without_overriding_reservations() {
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     let id = ObjectId(1);
     let mut actor = Object::new(template, id, Team::USA);
-    actor.loco_appearance = LocomotorAppearance::Treads;
+    actor.locomotor.loco_appearance = LocomotorAppearance::Treads;
     let start = Vec3::new(120., 0., 120.);
     actor.set_position(start);
     actor.movement.target_position = Some(start + 100. * Vec3::X);
@@ -20,11 +20,11 @@ fn a_slow_crossing_opens_in_stages_without_overriding_reservations() {
     world.objects.insert(id, actor);
     let mut crowd = Crowd::survey(&world);
     let boxed = |world: &mut GameLogic, crowd: &Crowd, waited: u16| {
-        world.objects.get_mut(&id).unwrap().standstill.1 = waited;
+        world.objects.get_mut(&id).unwrap().blocking.standstill.1 = waited;
         let o = &world.objects[&id];
         let sight = Sight {
             objects: &world.objects,
-            room: &world.fieldcraft.room,
+            room: &world.field_operations.fieldcraft.room,
             grid: &world.pathfinding_system.grid,
             frame: world.frame,
             rams: None,

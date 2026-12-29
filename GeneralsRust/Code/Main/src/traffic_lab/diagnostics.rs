@@ -26,17 +26,17 @@ impl Diagnostics {
             if unit.ai_state() != AIState::Moving
                 || unit.movement.path.is_empty()
                 || unit
-                    .requested_destination
+                    .navigation.requested_destination
                     .is_some_and(|p| p.distance(unit.get_position()) < 20.)
             {
                 eprintln!(
                     "did not leave: {id:?} {:?} goal {:?} path {} waiting {} queue {} stuck {}",
                     unit.ai_state(),
-                    unit.requested_destination,
+                    unit.navigation.requested_destination,
                     unit.movement.path.len(),
-                    unit.waiting_for_path,
-                    unit.queue_for_path_frame,
-                    unit.is_blocked_and_stuck
+                    unit.navigation.waiting_for_path,
+                    unit.navigation.queue_for_path_frame,
+                    unit.blocking.is_blocked_and_stuck
                 );
             }
         }
@@ -66,7 +66,7 @@ impl Diagnostics {
                 let hits = grid.ground_contact(unit, from, to).map(|(p, _)| p.xz());
                 eprintln!(
                     "lane {tick} held {} layer {} ground {:?} contact {hits:?} route {route:?}",
-                    unit.standstill.1,
+                    unit.blocking.standstill.1,
                     unit.pathfind_layer,
                     grid.cell_type(grid.world_to_grid(from))
                 );
@@ -76,15 +76,15 @@ impl Diagnostics {
                 unit.get_position().xz(),
                 unit.get_orientation().to_degrees(),
                 unit.physical_velocity().xz().length(),
-                unit.requested_destination.map(|p| p.xz().round()),
+                unit.navigation.requested_destination.map(|p| p.xz().round()),
                 unit.movement.target_position.map(|p| p.xz().round()),
                 unit.movement.path.len(),
                 unit.movement_yield.is_moving_away(),
                 unit.ai_state(),
-                unit.is_blocked_and_stuck,
-                unit.num_frames_blocked,
-                unit.waiting_for_path,
-                unit.is_attack_path
+                unit.blocking.is_blocked_and_stuck,
+                unit.blocking.num_frames_blocked,
+                unit.navigation.waiting_for_path,
+                unit.navigation.is_attack_path
             );
         }
         if self.tail
@@ -98,12 +98,12 @@ impl Diagnostics {
                 actor.id,
                 unit.ai_state(),
                 unit.get_position().xz(),
-                unit.requested_destination.map(|p| p.xz()),
+                unit.navigation.requested_destination.map(|p| p.xz()),
                 unit.movement.path.len(),
                 unit.movement_yield.is_moving_away(),
-                unit.waiting_for_path,
-                unit.queue_for_path_frame,
-                unit.last_command_source
+                unit.navigation.waiting_for_path,
+                unit.navigation.queue_for_path_frame,
+                unit.orders.last_command_source
             );
         }
     }
@@ -178,7 +178,7 @@ fn print_tail(world: &GameLogic, scene: &Scene, actors: &[Actor], goals: &Format
             actor.id,
             actor.squad,
             unit.ai_state(),
-            unit.requested_destination,
+            unit.navigation.requested_destination,
             unit.movement_yield.is_moving_away()
         );
     }

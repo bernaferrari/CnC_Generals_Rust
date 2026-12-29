@@ -34,7 +34,7 @@ impl GameLogic {
     /// Map overrides and fallback definitions come from the driving instance.
     /// Copy only the two pathfinding values; no guard escapes into callbacks.
     pub(in super::super) fn pathfind_ai_rules(&self) -> PathfindAiRules {
-        let data = self.ai_definitions.data();
+        let data = self.map_definitions.ai_definitions.data();
         PathfindAiRules {
             repulsed_distance: data.repulsed_distance,
             wall_height: data.wall_height,

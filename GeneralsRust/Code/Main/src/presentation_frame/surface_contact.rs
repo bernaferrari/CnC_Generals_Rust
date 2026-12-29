@@ -103,14 +103,14 @@ pub(crate) const WRECK_COOLING_FRAMES: u32 = 900;
 /// cools linearly over [`WRECK_COOLING_FRAMES`].
 fn wreck_warmth(obj: &crate::game_logic::Object, now: u32) -> f32 {
     use crate::game_logic::host_structure_collapse::HostStructureCollapseState as S;
-    if let Some(skid) = &obj.crash_skid {
+    if let Some(skid) = &obj.physics.crash_skid {
         // Sliding contact leaves a shorter thermal trace than a building fire.
         // Use the saved impact, never the time at which it came into view.
         let elapsed = now.saturating_sub(skid.impact_frame) as f32 * LOGIC_FRAME_TIMESTEP;
         let heat = (skid.impact_speed / 120.).clamp(0., 1.);
         return heat * (1. - elapsed / 6.).max(0.).powi(2);
     }
-    let Some(data) = obj.structure_collapse_data.as_ref() else { return 0. };
+    let Some(data) = obj.collapse.structure_collapse_data.as_ref() else { return 0. };
     if !matches!(data.state, S::Collapsing | S::Done) {
         return 0.;
     }
@@ -156,7 +156,7 @@ impl TravelHistory {
             };
             for (_, obj) in world.host_objects().awake() {
                 if obj.status.destroyed
-                    || obj.drawable_hidden
+                    || obj.appearance.drawable_hidden
                     || obj.contained_by.is_some()
                     || obj.is_effectively_stealthed()
                 {
@@ -471,13 +471,13 @@ mod tests {
         let mut obj = Object::new(ThingTemplate::new("Barracks"), ObjectId(9), Team::USA);
         assert_eq!(super::wreck_warmth(&obj, 100), 0.);
         let mut data = HostStructureCollapseData { collapse_start_frame: 100, ..Default::default() };
-        obj.structure_collapse_data = Some(Box::new(data.clone()));
+        obj.collapse.structure_collapse_data = Some(Box::new(data.clone()));
         assert_eq!(super::wreck_warmth(&obj, 100), 0., "a standing building is cold");
         data.state = S::Collapsing;
-        obj.structure_collapse_data = Some(Box::new(data.clone()));
+        obj.collapse.structure_collapse_data = Some(Box::new(data.clone()));
         assert_eq!(super::wreck_warmth(&obj, 100), 1.);
         data.state = S::Done;
-        obj.structure_collapse_data = Some(Box::new(data));
+        obj.collapse.structure_collapse_data = Some(Box::new(data));
         let half = super::wreck_warmth(&obj, 100 + super::WRECK_COOLING_FRAMES / 2);
         assert!((half - 0.5).abs() < 1e-4);
         assert_eq!(super::wreck_warmth(&obj, 100 + super::WRECK_COOLING_FRAMES), 0.);

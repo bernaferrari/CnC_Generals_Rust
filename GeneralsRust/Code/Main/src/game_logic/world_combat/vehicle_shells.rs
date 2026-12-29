@@ -23,9 +23,9 @@ impl GameLogic {
             obj.authored_primary_weapon_names(),
             Some(true),
         );
-        obj.applied_upgrades
+        obj.upgrades.applied_upgrades
             .insert(UPGRADE_AMERICA_LASER_MISSILES.to_string());
-        let laser = has_laser_missiles_upgrade(&obj.applied_upgrades);
+        let laser = has_laser_missiles_upgrade(&obj.upgrades.applied_upgrades);
         let mut w = raptor_weapon(king, laser);
         // Preserve fire clock if already mid-combat.
         if let Some(prev) = obj.weapon.as_ref() {

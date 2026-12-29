@@ -262,7 +262,7 @@ impl crate::game_logic::GameLogic {
                         return;
                     };
                     let Some(ids) = object
-                        .transition_damage_fx
+                        .damage.transition_damage_fx
                         .as_mut()
                         .and_then(|config| config.attached_ids.get_mut(old as usize))
                     else {
@@ -399,7 +399,7 @@ impl crate::game_logic::GameLogic {
                                 return;
                             };
                             let Some(ids) =
-                                object.transition_damage_fx.as_mut().and_then(|config| {
+                                object.damage.transition_damage_fx.as_mut().and_then(|config| {
                                     config.attached_ids.get_mut(event.new_state as usize)
                                 })
                             else {

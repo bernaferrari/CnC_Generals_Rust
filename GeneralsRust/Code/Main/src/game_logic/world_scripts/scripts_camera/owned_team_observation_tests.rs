@@ -14,7 +14,7 @@ fn receiving_team_observation_keeps_live_idle_counts_without_unrequested_sightin
             .get_player_mut(1)
             .unwrap()
             .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
-        world.host_object_mut(viewer).unwrap().vision_range = 100.0;
+        world.host_object_mut(viewer).unwrap().vision.vision_range = 100.0;
         assert_eq!(
             world.script_sighting_relationship(
                 world.host_object(viewer).unwrap(),

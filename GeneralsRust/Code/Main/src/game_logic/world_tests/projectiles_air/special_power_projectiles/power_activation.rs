@@ -157,9 +157,9 @@ fn defector_special_power_defects_enemy() {
     let v = logic.objects.get(&victim).unwrap();
     assert_eq!(v.team, Team::USA);
     assert!(v.is_undetected_defector());
-    assert_eq!(logic.defector_special.activations, 1);
-    assert_eq!(logic.defector_special.victims_defected, 1);
-    assert_eq!(logic.defector_special.last_victim_id, victim.0);
+    assert_eq!(logic.tactical_powers.defector_special.activations, 1);
+    assert_eq!(logic.tactical_powers.defector_special.victims_defected, 1);
+    assert_eq!(logic.tactical_powers.defector_special.last_victim_id, victim.0);
 }
 
 #[test]

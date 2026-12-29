@@ -75,24 +75,24 @@ impl Sites {
 
     pub(super) fn hear(&mut self, frame: &PresentationFrame, tick: f64, ground: &dyn Fn(Vec3) -> Option<f32>) {
         if tick + 30. < self.shown { self.sites.clear(); }
-        let secret = |o: &crate::presentation_frame::RenderableObject| !frame.fow_shell_bypass && o.under_construction && o.construction_percent <= 0. && !frame.is_owned_by_local(o);
+        let secret = |o: &crate::presentation_frame::RenderableObject| !frame.fow_shell_bypass && o.construction.under_construction && o.construction.construction_percent <= 0. && !frame.is_owned_by_local(o);
         for o in &frame.objects {
-            if !(o.under_construction || o.sold) || !o.is_structure || o.destroyed || !o.stride_from_speed || self.sites.contains_key(&o.id) { continue; }
-            let half = o.pick_box_half_extents.map_or(Vec2::splat(o.selection_radius * 0.8), Into::into);
-            let plot = Plot { at: o.position, yaw: o.orientation, half, height: o.max_height_above_position };
-            let facts = Facts { under_construction: o.under_construction, sold: o.sold, killed: false, gone: false, secret: secret(o), percent: o.construction_percent.clamp(0., 1.) };
+            if !(o.construction.under_construction || o.construction.sold) || !o.is_structure || o.destroyed || !o.motion.stride_from_speed || self.sites.contains_key(&o.id) { continue; }
+            let half = o.bounds.pick_box_half_extents.map_or(Vec2::splat(o.bounds.selection_radius * 0.8), Into::into);
+            let plot = Plot { at: o.position, yaw: o.orientation, half, height: o.bounds.max_height_above_position };
+            let facts = Facts { under_construction: o.construction.under_construction, sold: o.construction.sold, killed: false, gone: false, secret: secret(o), percent: o.construction.construction_percent.clamp(0., 1.) };
             self.sites.insert(o.id, Standing {
                 site: Site::new(plot, Style::of(&o.template_name), o.id.0.wrapping_mul(0x9E37_79B9), facts),
-                model: None, shell: Vec::new(), at: o.position, height: o.max_height_above_position, wide: half.length(),
+                model: None, shell: Vec::new(), at: o.position, height: o.bounds.max_height_above_position, wide: half.length(),
             });
         }
         if self.sites.is_empty() { self.shown = tick; self.killed.clear(); return; }
         self.around.clear();
         self.around.extend(frame.objects.iter().filter(|o| (o.is_structure || o.is_mobile) && !o.destroyed).map(|o| {
-            let half = o.pick_box_half_extents.map_or(Vec2::splat(o.selection_radius * 0.8), Into::into);
+            let half = o.bounds.pick_box_half_extents.map_or(Vec2::splat(o.bounds.selection_radius * 0.8), Into::into);
             let name = &o.template_name;
             (o.id, Neighbour {
-                plot: Plot { at: o.position, yaw: o.orientation, half, height: o.max_height_above_position },
+                plot: Plot { at: o.position, yaw: o.orientation, half, height: o.bounds.max_height_above_position },
                 building: o.is_structure, builder: !o.is_structure && (name.contains("Dozer") || name.contains("dozer")),
             })
         }));
@@ -100,7 +100,7 @@ impl Sites {
             let row = frame.objects.by_id(*id);
             let killed = self.killed.contains(id) || row.is_some_and(|o| o.destroyed && o.health_current <= 0.01);
             let facts = row.map_or(Facts { gone: true, killed, ..Facts::default() }, |o| Facts {
-                under_construction: o.under_construction, sold: o.sold, killed, gone: o.destroyed, secret: secret(o), percent: o.construction_percent.clamp(0., 1.),
+                under_construction: o.construction.under_construction, sold: o.construction.sold, killed, gone: o.destroyed, secret: secret(o), percent: o.construction.construction_percent.clamp(0., 1.),
             });
             let (at, wide) = (s.at, s.wide + 260.);
             s.site.hear(facts, self.around.iter().filter(|n| n.0 != *id && n.1.plot.at.distance_squared(at) < wide * wide).map(|n| n.1));
@@ -108,7 +108,7 @@ impl Sites {
         self.killed.clear();
         self.pass(tick, ground);
         // Whatever is done and tidied up is an ordinary building again.
-        let sold = |id| frame.objects.by_id(id).is_some_and(|o| o.sold);
+        let sold = |id| frame.objects.by_id(id).is_some_and(|o| o.construction.sold);
         self.sites.retain(|id, s| !(s.site.over() || s.site.life.stage == Stage::Quiet && sold(*id)));
     }
 

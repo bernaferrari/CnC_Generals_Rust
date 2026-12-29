@@ -22,14 +22,14 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&attacker_id) else {
             return;
         };
-        let prev_level = GattlingFireLevel::from_u8(obj.continuous_fire_level);
-        let prev_consec = obj.consecutive_shots_at_target;
-        let prev_victim = obj.consecutive_shot_target.map(|id| id.0);
+        let prev_level = GattlingFireLevel::from_u8(obj.discharge.continuous_fire_level);
+        let prev_consec = obj.firing.consecutive_shots_at_target;
+        let prev_victim = obj.firing.consecutive_shot_target.map(|id| id.0);
         let new_victim = target_id.map(|id| id.0);
-        let coast_until = obj.continuous_fire_coast_until_frame;
+        let coast_until = obj.discharge.continuous_fire_coast_until_frame;
         let in_horde = obj.bonuses.horde;
         let nationalism = obj.bonuses.nationalism;
-        let chain = has_chain_guns_upgrade(&obj.applied_upgrades);
+        let chain = has_chain_guns_upgrade(&obj.upgrades.applied_upgrades);
 
         let (new_level, consecutive, entered_fast) = minigunner_on_shot_fired(
             prev_level,
@@ -40,16 +40,16 @@ impl GameLogic {
             coast_until,
         );
 
-        obj.continuous_fire_level = new_level.as_u8();
-        obj.consecutive_shots_at_target = consecutive;
+        obj.discharge.continuous_fire_level = new_level.as_u8();
+        obj.firing.consecutive_shots_at_target = consecutive;
         // C++ coolDown resets the victim together with the count
         // (FiringTracker.cpp:319-321); consecutive == 0 marks that reset.
-        obj.consecutive_shot_target = if consecutive == 0 { None } else { target_id };
+        obj.firing.consecutive_shot_target = if consecutive == 0 { None } else { target_id };
         // C++ m_frameToStartCooldown = getPossibleNextShotFrame() + coast
         // (FiringTracker.cpp:106-110): the next-shot frame was stamped with
         // the FIRED shot's (pre-promotion) delay (Weapon.cpp:2645-2647;
         // speedUp runs after firing), so the deadline uses prev_level.
-        obj.continuous_fire_coast_until_frame =
+        obj.discharge.continuous_fire_coast_until_frame =
             minigunner_coast_until_after_shot(frame, prev_level, in_horde, nationalism);
 
         // Morale bonuses are applied by the receiving weapon bonus set.
@@ -104,7 +104,7 @@ impl GameLogic {
         {
             return;
         }
-        let ap = has_ap_rockets_upgrade(&obj.applied_upgrades);
+        let ap = has_ap_rockets_upgrade(&obj.upgrades.applied_upgrades);
         let last_fire = obj.weapon.as_ref().map(|w| w.last_fire_time).unwrap_or(0.0);
         let mut w = rpg_trooper_weapon(ap);
         w.last_fire_time = last_fire;
@@ -127,7 +127,7 @@ impl GameLogic {
         {
             return false;
         }
-        obj.applied_upgrades
+        obj.upgrades.applied_upgrades
             .insert(UPGRADE_GLA_AP_ROCKETS.to_string());
         self.refresh_rpg_trooper_weapon(object_id);
         true

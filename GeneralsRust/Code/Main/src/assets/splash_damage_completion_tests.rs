@@ -32,7 +32,7 @@ impl Splash {
     fn apply(self, world: &mut GameLogic, source: ObjectId, team: Team, skip: ObjectId) -> u32 {
         // The match's partition phase admits factory births before combat queries.
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
-        let rule = world.weapon_definitions.as_ref().unwrap()
+        let rule = world.combat_rules.weapon_definitions.as_ref().unwrap()
             .get_shared_by_name(self.weapon()).unwrap().clone();
         match self {
             Self::Hit => world.apply_instant_hit_splash_at(
@@ -411,11 +411,11 @@ End
             store.find_damage_fx("SplashCompletionRows").is_some(),
             "Common DamageFX rows must exist before world copy"
         );
-        world.damage_fx_definitions = (*store).clone();
-        world.damage_fx_base = (*store).clone();
+        world.combat_rules.damage_fx_definitions = (*store).clone();
+        world.combat_rules.damage_fx_base = (*store).clone();
         assert!(
             world
-                .damage_fx_definitions
+                .combat_rules.damage_fx_definitions
                 .find_damage_fx("SplashCompletionRows")
                 .is_some(),
             "world.damage_fx_definitions must retain SplashCompletionRows"
@@ -555,7 +555,7 @@ fn nested(kind: Splash) {
     // real InstantDeathBehavior weapon's 20+1 radius. No injected callback.
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
     assert!(!world.objects[&secondary].is_alive());
-    assert_eq!(world.objects[&secondary].last_damage_source, Some(outer));
+    assert_eq!(world.objects[&secondary].damage.last_damage_source, Some(outer));
     assert_eq!(world.objects[&source].experience.current, 10.0);
     assert_eq!(world.objects[&outer].experience.current, 10.0);
     assert_eq!(
@@ -700,7 +700,7 @@ fn missing_source(kind: Splash) {
     assert_eq!(kind.apply(&mut world, missing, Team::USA, ObjectId(0)), 1);
     assert_fx(&mut world, &fx, target, None, "SplashCompletionRows", "REGULAR");
     assert_eq!(world.objects[&target].next_damage_fx_time, 103);
-    assert_eq!(world.objects[&target].last_damage_source, Some(missing));
+    assert_eq!(world.objects[&target].damage.last_damage_source, Some(missing));
     world.process_destroy_list();
     assert!(!world.objects.contains_key(&target));
     assert_eq!(

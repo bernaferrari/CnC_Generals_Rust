@@ -175,8 +175,8 @@ fn late_built_unit_runs_its_authored_suicide_command_set_upgrade() {
         .create_object_for_player("Demo_GLAInfantryRebel", 0, Vec3::X)
         .unwrap();
     assert_eq!(
-        logic.host_object(late).unwrap().command_set_override.as_deref(),
+        logic.host_object(late).unwrap().orders.command_set_override.as_deref(),
         Some("PlainBomberCommandSetUpgrade")
     );
-    assert_eq!(logic.host_object(named).unwrap().command_set_override, None);
+    assert_eq!(logic.host_object(named).unwrap().orders.command_set_override, None);
 }

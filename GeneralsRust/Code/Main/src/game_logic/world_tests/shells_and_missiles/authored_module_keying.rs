@@ -163,7 +163,7 @@ fn emperor_addon_conflicts_key_on_authored_innate_tower() {
             .unwrap();
         world.apply_upgrade_to_object(id, "Upgrade_TestPortableGun");
         let o = world.host_object(id).unwrap();
-        (o.authors_innate_propaganda_tower(), o.overlord_portable_occupant.is_some())
+        (o.authors_innate_propaganda_tower(), o.passengers.overlord_portable_occupant.is_some())
     };
     assert_eq!(
         run("TestHullWithTower", true),
@@ -291,7 +291,7 @@ fn lotus_innate_stealth_comes_from_authored_stealth_update() {
         }
         logic.templates.insert(name.into(), template);
         let id = logic.create_object(name, Team::China, Vec3::ZERO).expect("infantry");
-        logic.host_object(id).unwrap().innate_stealth
+        logic.host_object(id).unwrap().concealment.innate_stealth
     };
     assert!(run("TestHeroCaptureInfantry", true));
     assert!(!run("ChinaInfantryBlackLotus", false), "capture power and name do not grant innate stealth");
@@ -334,7 +334,7 @@ fn pathfinder_weapon_and_innate_stealth_follow_authored_data() {
         let object = logic.host_object(id).unwrap();
         assert_eq!(object.authored_weapon_name_for_slot(0), weapon, "{name}");
         assert_eq!(object.weapon.is_some(), weapon.is_some(), "{name}");
-        assert_eq!(object.innate_stealth, stealth, "{name}");
+        assert_eq!(object.concealment.innate_stealth, stealth, "{name}");
         if name == "CustomSniper" {
             let primary = object.weapon.as_ref().unwrap();
             assert_eq!(primary.damage, 100.0);
@@ -393,13 +393,13 @@ fn pathfinder_reveal_response_comes_from_authored_stealth_update() {
         logic.templates.insert("TestChinaGrunt".into(), enemy);
         let victim = logic.create_object(name, Team::USA, Vec3::ZERO).expect("victim");
         let enemy = logic.create_object("TestChinaGrunt", Team::China, Vec3::new(20.0, 0.0, 0.0)).expect("enemy");
-        logic.host_object_mut(enemy).unwrap().vision_range = 300.0;
-        logic.host_object_mut(enemy).unwrap().next_mood_check_time = 999;
+        logic.host_object_mut(enemy).unwrap().vision.vision_range = 300.0;
+        logic.host_object_mut(enemy).unwrap().orders.next_mood_check_time = 999;
         logic.order_idle_enemies_to_attack_on_reveal(victim);
         // C++ wakeUpAndAttemptToTarget only wakes the mood check; normal
         // auto-acquire decides engagement. No direct force-targeting.
         let after = logic.host_object(enemy).unwrap();
-        after.next_mood_check_time != 999 && after.randomly_offset_mood_check && after.target.is_none()
+        after.orders.next_mood_check_time != 999 && after.orders.randomly_offset_mood_check && after.target.is_none()
     };
     assert!(run("TestSniperInfantry", true));
     assert!(!run("AmericaInfantryPathfinder", false), "sniper weapon and name do not enable reveal response");
@@ -625,11 +625,11 @@ fn stealth_fighter_innate_stealth_keys_on_authored_stealth_update() {
 
     let n = game_logic.host_object(named_id).expect("named");
     assert!(
-        !n.innate_stealth,
+        !n.concealment.innate_stealth,
         "name-only Stealth Fighter template without StealthUpdate must not get innate stealth"
     );
     let a = game_logic.host_object(authored_id).expect("authored");
-    assert!(a.innate_stealth, "authored InnateStealth must apply");
+    assert!(a.concealment.innate_stealth, "authored InnateStealth must apply");
     assert_eq!(
         a.stealth_update_data().map(|d| d.stealth_delay_frames),
         Some(60),

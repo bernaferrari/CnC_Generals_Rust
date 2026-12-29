@@ -150,7 +150,7 @@ impl GameLogic {
         let Some((victim_score_ready, victim_birth)) =
             self.objects.lookup(&victim_id).map(|victim| {
                 (
-                    victim.kill_score_phase == KillScorePhase::Ready,
+                    victim.demise.kill_score_phase == KillScorePhase::Ready,
                     std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
                 )
             })
@@ -161,7 +161,7 @@ impl GameLogic {
             return Ok(());
         }
         if let Some(victim) = self.objects.get_mut(&victim_id) {
-            victim.kill_score_phase = KillScorePhase::Running;
+            victim.demise.kill_score_phase = KillScorePhase::Running;
         }
         self.record_owned_score_the_kill(killer_id, victim_id);
         // Preserve the independently persisted historical XP receipt. It must
@@ -199,7 +199,7 @@ impl GameLogic {
                 &victim.visual_draw_identity_token,
             ))
         }) {
-            victim.kill_score_phase = KillScorePhase::Complete;
+            victim.demise.kill_score_phase = KillScorePhase::Complete;
         }
         Ok(())
     }

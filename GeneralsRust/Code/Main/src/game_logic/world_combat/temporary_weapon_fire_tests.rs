@@ -81,7 +81,7 @@ fn damaged_object(id: u32, weapon: TemporaryWeaponRuntimeState) -> Object {
         ..FireWeaponWhenDamagedRuntimeState::default()
     };
     assert!(runtime.replace_weapon_state(weapon));
-    object.temporary_weapon_runtime.damaged = vec![runtime];
+    object.powers.temporary_weapon_runtime.damaged = vec![runtime];
     object
 }
 
@@ -106,7 +106,7 @@ fn damaged_reaction_fires_when_ready_and_threshold_met() {
     logic.objects.insert(source, damaged_object(11, weapon));
     logic.execute_temporary_weapon_on_damage_with_effects(source, 10.0, 0, &mut Default::default()).unwrap();
     let object = logic.host_object(source).expect("source");
-    let state = object.temporary_weapon_runtime.damaged[0]
+    let state = object.powers.temporary_weapon_runtime.damaged[0]
         .weapon(TemporaryWeaponRuntimeKey {
             module_source_index: 0,
             role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
@@ -129,7 +129,7 @@ fn damaged_reaction_does_not_fire_below_damage_amount() {
     logic.objects.insert(source, damaged_object(12, weapon));
     assert_eq!(logic.execute_temporary_weapon_on_damage_with_effects(source, 1.0, 0, &mut Default::default()).unwrap(), 0);
     let object = logic.host_object(source).expect("source");
-    let state = object.temporary_weapon_runtime.damaged[0]
+    let state = object.powers.temporary_weapon_runtime.damaged[0]
         .weapon(TemporaryWeaponRuntimeKey {
             module_source_index: 0,
             role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
@@ -171,7 +171,7 @@ fn dead_behavior_fires_once_and_skips_under_construction() {
         required_status: Default::default(),
     }];
     let mut object = Object::new(template, ObjectId(14), Team::USA);
-    object.temporary_weapon_runtime.dead = vec![FireWeaponWhenDeadRuntimeState {
+    object.powers.temporary_weapon_runtime.dead = vec![FireWeaponWhenDeadRuntimeState {
         module_source_index: 0,
         upgrade_executed: true,
     }];
@@ -360,7 +360,7 @@ fn dead_behavior_store_miss_does_not_stamp_fired() {
         required_status: Default::default(),
     }];
     let mut object = Object::new(template, ObjectId(17), Team::GLA);
-    object.temporary_weapon_runtime.dead = vec![FireWeaponWhenDeadRuntimeState {
+    object.powers.temporary_weapon_runtime.dead = vec![FireWeaponWhenDeadRuntimeState {
         module_source_index: 0,
         upgrade_executed: true,
     }];
@@ -386,7 +386,7 @@ fn retail_named_authored_die_health(modules: Vec<FireWeaponWhenDeadMetadata>) ->
     weapon.primary_damage = 25.0;
     weapon.primary_damage_radius = 10.0;
     weapon.damage_dealt_at_self_position = true;
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("testauthoreddeathweapon".into(), std::sync::Arc::new(weapon)),
     ]).unwrap());
     let mut template = ThingTemplate::new("GLAVehicleBombTruck");
@@ -510,7 +510,7 @@ fn authored_death_callbacks_fire_each_applicable_module_before_removal() {
         weapon.damage_dealt_at_self_position = true;
         weapons.insert(name.to_ascii_lowercase(), std::sync::Arc::new(weapon));
     }
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions(weapons).unwrap());
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions(weapons).unwrap());
     let mut template = ThingTemplate::new("CustomAuthoredDemolitionUnit");
     let module = |source_index, weapon: &str, starts_active, upgrade_mux| {
         FireWeaponWhenDeadMetadata {
@@ -574,8 +574,8 @@ fn authored_death_callbacks_fire_each_applicable_module_before_removal() {
     let source_after = logic.objects.get(&source).expect("death callback source remains installed");
     assert!(source_after.native_die_runtime.completed.contains(&1));
     assert!(source_after.native_die_runtime.completed.contains(&2));
-    assert!(source_after.temporary_weapon_runtime.dead[1].upgrade_executed);
-    assert!(source_after.temporary_weapon_runtime.dead[2].upgrade_executed);
+    assert!(source_after.powers.temporary_weapon_runtime.dead[1].upgrade_executed);
+    assert!(source_after.powers.temporary_weapon_runtime.dead[2].upgrade_executed);
     // 60 in full, then 20 partly sheltered by the first blast's crater.
     let after = logic.objects[&victim].health.current;
     assert!((920.0..925.0).contains(&after), "60 and 20 point blasts, got {after}");
@@ -617,7 +617,7 @@ fn retail_he_bio_death_fires_one_blast_and_one_poison_field() {
     core.damage_type = generals_sim::damage::DamageType::HazardCleanup;
     core.clip_size = 1;
     core.clip_reload_time = 3000;
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("bombtruckhighexplosionbombdamage".into(), Arc::new(blast)),
         ("bombtruckhighexplosivebiobombeffect".into(), Arc::new(weapon)),
         ("mediumpoisonfieldweapon".into(), Arc::new(poison)),
@@ -725,7 +725,7 @@ fn retail_he_bio_death_fires_one_blast_and_one_poison_field() {
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut loaded = GameLogic::new();
-    loaded.weapon_definitions = logic.weapon_definitions.clone();
+    loaded.combat_rules.weapon_definitions = logic.combat_rules.weapon_definitions.clone();
     loaded.templates = logic.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut loaded).unwrap();
     loaded.frame = 15;
@@ -751,7 +751,7 @@ fn authored_fire_weapon_update_suppresses_for_real_weapon_exclusive_delay() {
     pulse.primary_damage_radius = 20.0;
     pulse.min_delay_between_shots = 15;
     pulse.max_delay_between_shots = 15;
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("exclusivefieldpulse".into(), std::sync::Arc::new(pulse))
     ]).unwrap());
     let mut field = ThingTemplate::new("ExclusiveAuthoredField");
@@ -793,7 +793,7 @@ fn fire_weapon_update_initial_delay_and_shot_interval_are_frame_exact() {
     pulse.projectile_name = "NONE".into();
     pulse.min_delay_between_shots = 3;
     pulse.max_delay_between_shots = 3;
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("exactpulseweapon".into(), std::sync::Arc::new(pulse)),
     ]).unwrap());
     let mut field = ThingTemplate::new("ExactPulseField");
@@ -837,7 +837,7 @@ fn fire_weapon_update_disabled_status_retries_without_consuming_fire() {
     pulse.primary_damage = 11.0;
     pulse.primary_damage_radius = 5.0;
     pulse.projectile_name = "NONE".into();
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("disabledpulseweapon".into(), std::sync::Arc::new(pulse)),
     ]).unwrap());
     let mut field = ThingTemplate::new("DisabledPulseField");
@@ -882,7 +882,7 @@ fn fire_weapon_update_scatter_table_offsets_self_position_until_entries_are_used
     pulse.max_delay_between_shots = 1;
     pulse.scatter_target_scalar = 1.0;
     pulse.scatter_targets = vec![generals_sim::weapon::Coord2D { x: 0.0, y: 50.0 }];
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("scattertablepulseweapon".into(), std::sync::Arc::new(pulse)),
     ]).unwrap());
     let mut field = ThingTemplate::new("ScatterTablePulseField");
@@ -945,7 +945,7 @@ fn fire_weapon_update_barrel_cursor_resets_against_primary_topology() {
     pulse.shots_per_barrel = 1;
     pulse.min_delay_between_shots = 1;
     pulse.max_delay_between_shots = 1;
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("barrelpulseweapon".into(), std::sync::Arc::new(pulse)),
     ]).unwrap());
     let mut field = ThingTemplate::new("BarrelPulseField");
@@ -964,7 +964,7 @@ fn fire_weapon_update_barrel_cursor_resets_against_primary_topology() {
     logic.tick_native_lifecycle(source).unwrap();
     logic.frame = 16;
     logic.tick_native_lifecycle(source).unwrap();
-    assert_eq!(logic.objects[&source].last_weapon_discharge_barrel, 0);
+    assert_eq!(logic.objects[&source].discharge.last_weapon_discharge_barrel, 0);
 }
 
 #[test]
@@ -979,7 +979,7 @@ fn fire_weapon_update_share_reload_pushes_private_cooldown_to_real_slots() {
     pulse.clip_size = 2;
     pulse.min_delay_between_shots = 5;
     pulse.max_delay_between_shots = 5;
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         ("sharedpulseweapon".into(), std::sync::Arc::new(pulse)),
     ]).unwrap());
     let mut field = ThingTemplate::new("SharedPulseField");
@@ -1103,7 +1103,7 @@ fn damaged_reaction_fires_every_ready_module() {
     };
     assert!(runtime0.replace_weapon_state(first));
     assert!(runtime1.replace_weapon_state(second));
-    object.temporary_weapon_runtime.damaged = vec![runtime0, runtime1];
+    object.powers.temporary_weapon_runtime.damaged = vec![runtime0, runtime1];
     let source = ObjectId(21);
     // Use real world admission: raw insertion leaves generation0, which
     // first discharge would stamp and correctly invalidate a captured lease.
@@ -1125,13 +1125,13 @@ fn damaged_reaction_fires_every_ready_module() {
         "neither module changes the Body role"
     );
     assert_eq!(logic.live_draw_playback_identity(object), identity);
-    let state0 = object.temporary_weapon_runtime.damaged[0]
+    let state0 = object.powers.temporary_weapon_runtime.damaged[0]
         .weapon(TemporaryWeaponRuntimeKey {
             module_source_index: 0,
             role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
         })
         .expect("role0");
-    let state1 = object.temporary_weapon_runtime.damaged[1]
+    let state1 = object.powers.temporary_weapon_runtime.damaged[1]
         .weapon(TemporaryWeaponRuntimeKey {
             module_source_index: 1,
             role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
@@ -1161,7 +1161,7 @@ fn damaged_continuous_fires_every_ready_module() {
     assert_eq!(logic.objects[&victim].health.current, 66.0);
     let object = logic.host_object(source).unwrap();
     assert_ne!(object.visual_object_generation, 0);
-    for runtime in &object.temporary_weapon_runtime.damaged {
+    for runtime in &object.powers.temporary_weapon_runtime.damaged {
         let weapon = runtime.weapon(TemporaryWeaponRuntimeKey {
             module_source_index: runtime.module_source_index,
             role: FireWeaponWhenDamagedWeaponRole::ContinuousPristine,
@@ -1339,7 +1339,7 @@ fn authored_temporary_shot_freezes_its_own_visual_parameters() {
 
         for (world, recoil, radius) in [(&mut owner, 4.0_f32, 10.0), (&mut peer, 9.0, 18.0)] {
             world.frame = 10;
-            world.objects.get_mut(&source).unwrap().has_drawable = true;
+            world.objects.get_mut(&source).unwrap().visuals.has_drawable = true;
             authored_temporary_hit(world, source);
             let events = world.take_weapon_discharges_for_presentation();
             assert_eq!(events.len(), 1);
@@ -1385,7 +1385,7 @@ fn authored_reaction_delivers_receiving_fire_ocl_and_private_clock_in_two_worlds
     assert_eq!(temporary_children(&world), 1);
     assert_eq!(peer.objects[&peer_victim].health.current, 100.0);
     assert_eq!(temporary_children(&peer), 0);
-    let runtime = &world.objects[&source].temporary_weapon_runtime.damaged[0];
+    let runtime = &world.objects[&source].powers.temporary_weapon_runtime.damaged[0];
     let state = runtime.weapon(TemporaryWeaponRuntimeKey {
         module_source_index: runtime.module_source_index,
         role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
@@ -1441,7 +1441,7 @@ fn authored_continuous_callbacks_reselect_role_after_previous_self_damage() {
     world.execute_temporary_weapon_continuous_with_effects(source, &mut Default::default()).unwrap();
     assert_eq!(world.objects[&source].health.current, 30.0);
     assert_eq!(world.objects[&victim].health.current, 83.0);
-    let second = &world.objects[&source].temporary_weapon_runtime.damaged[1];
+    let second = &world.objects[&source].powers.temporary_weapon_runtime.damaged[1];
     for (role, ammo) in [
         (FireWeaponWhenDamagedWeaponRole::ContinuousPristine, 2),
         (FireWeaponWhenDamagedWeaponRole::ContinuousReallyDamaged, 1),
@@ -1504,7 +1504,7 @@ fn authored_reaction_reentry_uses_current_body_and_private_module_deadline() {
         (0, FireWeaponWhenDamagedWeaponRole::ReactionPristine),
         (1, FireWeaponWhenDamagedWeaponRole::ReactionReallyDamaged),
     ] {
-        let runtime = &world.objects[&source].temporary_weapon_runtime.damaged[index];
+        let runtime = &world.objects[&source].powers.temporary_weapon_runtime.damaged[index];
         let weapon = runtime.weapon(TemporaryWeaponRuntimeKey {
             module_source_index: runtime.module_source_index, role,
         }).unwrap();
@@ -1588,7 +1588,7 @@ fn damaged_leech_range_weapon_latches_during_private_fire() {
     rule.primary_damage = 1.0;
     rule.projectile_name = "NONE".into();
     rule.leech_range_weapon = true;
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         (weapon_name.to_ascii_lowercase(), std::sync::Arc::new(rule)),
     ]).unwrap());
     let weapon = ready_weapon(weapon_name, FireWeaponWhenDamagedWeaponRole::ReactionPristine);
@@ -1596,7 +1596,7 @@ fn damaged_leech_range_weapon_latches_during_private_fire() {
     logic.objects.insert(source, damaged_object(98611, weapon));
     logic.execute_temporary_weapon_on_damage_with_effects(source, 10.0, 0, &mut Default::default()).unwrap();
     let object = logic.host_object(source).expect("source");
-    let state = object.temporary_weapon_runtime.damaged[0]
+    let state = object.powers.temporary_weapon_runtime.damaged[0]
         .weapon(TemporaryWeaponRuntimeKey {
             module_source_index: 0,
             role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
@@ -1618,7 +1618,7 @@ fn fire_weapon_update_leech_range_weapon_latches_during_private_fire() {
     rule.primary_damage = 1.0;
     rule.projectile_name = "NONE".into();
     rule.leech_range_weapon = true;
-    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+    logic.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
         (weapon_name.to_ascii_lowercase(), std::sync::Arc::new(rule)),
     ]).unwrap());
     let mut field = ThingTemplate::new("LeechFireWeaponUpdateHost");
@@ -1673,7 +1673,7 @@ fn death_weapon_pressure_reaches_neutral_trees_without_changing_enemy_damage() {
             }, None,
         ).unwrap();
         assert_eq!(logic.objects[&victim].health.current, 1000.);
-        let falling = logic.objects[&pine].topple_data.as_ref()
+        let falling = logic.objects[&pine].collapse.topple_data.as_ref()
             .is_some_and(|t| t.state == HostToppleState::Falling && t.dir_y > 0.99);
         assert_eq!(falling, rules.enhanced());
     }

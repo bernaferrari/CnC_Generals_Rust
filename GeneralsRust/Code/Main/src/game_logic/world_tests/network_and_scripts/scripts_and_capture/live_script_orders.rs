@@ -20,7 +20,7 @@ fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
         o.name = "MapNamedScout".into();
-        o.completed_waypoint_labels = vec!["HeroPath".into()];
+        o.navigation.completed_waypoint_labels = vec!["HeroPath".into()];
     }
     {
         let shroud_manager = get_shroud_manager();
@@ -102,7 +102,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
             .unwrap();
         assert!(logic.set_host_object_name(id, "ParticleCannon"));
         if completed {
-            logic.host_object_mut(id).unwrap().completed_waypoint_labels =
+            logic.host_object_mut(id).unwrap().navigation.completed_waypoint_labels =
                 vec!["HeroPath".into(), String::new(), "OtherPath".into()];
         }
         logic.install_owned_script_engine(ScriptEngine::new_in_published_world().unwrap());
@@ -250,7 +250,7 @@ fn live_named_set_attitude_updates_the_receiving_ai() {
             .add_parameter(Parameter::with_int(ParameterType::AiMood, mood))
             .unwrap();
         logic.execute_owned_script_action_for_test(&action);
-        assert_eq!(i32::from(logic.host_object(id).unwrap().ai_attitude), mood);
+        assert_eq!(i32::from(logic.host_object(id).unwrap().orders.ai_attitude), mood);
     }
 }
 
@@ -282,11 +282,11 @@ fn live_set_stopping_distance_arrives_at_scripted_band() {
     assert!(logic.set_host_object_name(id, "Scout"));
     assert!(logic.add_receiving_named_script_object(id));
     let object = logic.host_object_mut(id).unwrap();
-    assert!(object.selected_locomotor_definition.is_some());
+    assert!(object.locomotor.selected_locomotor_definition.is_some());
     object.request_path(Vec3::new(10.0, 0.0, 0.0), None);
 
     execute_script_stopping_distance(&mut logic, "Scout", 25.0);
-    assert_eq!(logic.host_object(id).unwrap().close_enough_dist, Some(25.0));
+    assert_eq!(logic.host_object(id).unwrap().navigation.close_enough_dist, Some(25.0));
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
     assert!(
         logic.host_object(id).unwrap().movement.target_position.is_none(),
@@ -296,7 +296,7 @@ fn live_set_stopping_distance_arrives_at_scripted_band() {
     for distance in [0.25, f32::NAN] {
         execute_script_stopping_distance(&mut logic, "Scout", distance);
         assert_eq!(
-            logic.host_object(id).unwrap().close_enough_dist,
+            logic.host_object(id).unwrap().navigation.close_enough_dist,
             Some(25.0),
             "C++ only writes stoppingDistance >= 0.5"
         );
@@ -317,12 +317,12 @@ fn live_set_stopping_distance_requires_a_current_locomotor() {
     assert!(logic.add_receiving_named_script_object(id));
     let object = logic.host_object_mut(id).unwrap();
     assert!(object.has_ai_update_interface());
-    assert!(object.selected_locomotor_definition.is_none());
-    object.close_enough_dist = Some(6.0);
+    assert!(object.locomotor.selected_locomotor_definition.is_none());
+    object.navigation.close_enough_dist = Some(6.0);
 
     execute_script_stopping_distance(&mut logic, "ScoutWithoutLocomotor", 25.0);
 
-    assert_eq!(logic.host_object(id).unwrap().close_enough_dist, Some(6.0));
+    assert_eq!(logic.host_object(id).unwrap().navigation.close_enough_dist, Some(6.0));
 }
 
 #[test]
@@ -365,7 +365,7 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         logic.host_object_mut(infantry).unwrap().name = "NamedRanger".into();
         let unit = logic.host_object_mut(transport).unwrap();
         unit.name = "NamedHumvee".into();
-        unit.max_transport = 8;
+        unit.passengers.max_transport = 8;
         (logic, infantry, transport)
     }
     fn execute(logic: &mut GameLogic, kind: ScriptActionType, names: &[&str]) {
@@ -438,10 +438,10 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         "NAMED_ENTER_NAMED must issue the owning aiEnter"
     );
     assert_eq!(infantry_after.ai_state(), AIState::Entering);
-    assert_eq!(infantry_after.formation_id, 37);
-    assert_eq!(infantry_after.formation_offset, glam::Vec2::new(3.0, 7.0));
+    assert_eq!(infantry_after.navigation.formation_id, 37);
+    assert_eq!(infantry_after.navigation.formation_offset, glam::Vec2::new(3.0, 7.0));
     assert_eq!(
-        infantry_after.last_command_source,
+        infantry_after.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(foreign.host_object(foreign_infantry).unwrap().target, None);

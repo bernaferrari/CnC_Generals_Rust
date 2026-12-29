@@ -53,7 +53,7 @@ fn viewer_relative_stealth_matches_cxx_allies_and_inactive_local_rules() {
         .iter()
         .find(|object| object.id == enemy_id)
         .expect("enemy frozen object");
-    assert!(active_allied.effectively_stealthed && active_enemy.effectively_stealthed);
+    assert!(active_allied.stealth.effectively_stealthed && active_enemy.stealth.effectively_stealthed);
     assert!(
         !active.local_viewer_hides_stealthed(active_allied)
             && active.local_viewer_hides_stealthed(active_enemy),
@@ -71,7 +71,7 @@ fn viewer_relative_stealth_matches_cxx_allies_and_inactive_local_rules() {
         .expect("allied translucent input");
     let expected_allied = logic
         .host_object(allied_id)
-        .map(|o| o.camo_friendly_opacity)
+        .map(|o| o.appearance.camo_friendly_opacity)
         .unwrap_or(1.0);
     assert!(
         (allied_input.fow_visibility.visibility_alpha - 1.0).abs() < f32::EPSILON
@@ -92,7 +92,7 @@ fn viewer_relative_stealth_matches_cxx_allies_and_inactive_local_rules() {
         .expect("detected friendly stealth remains renderable");
     let expected_detected = logic
         .host_object(allied_id)
-        .map(|o| o.camo_friendly_opacity)
+        .map(|o| o.appearance.camo_friendly_opacity)
         .unwrap_or(1.0);
     assert!(
         (detected_input.fow_visibility.visibility_alpha - 1.0).abs() < f32::EPSILON
@@ -174,7 +174,7 @@ fn friendly_stealth_opacity_pulses_across_logic_frames() {
     // presentation alone must never synthesize another pulse from frame time.
     logic.frame = 0;
     logic.update_stealth_and_detection().unwrap();
-    let opacity_a = logic.host_object(id).unwrap().camo_friendly_opacity;
+    let opacity_a = logic.host_object(id).unwrap().appearance.camo_friendly_opacity;
     let phase_a = logic.host_object(id).unwrap().stealth_update.pulse_phase;
     let a = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
         .unit_render_inputs()
@@ -196,7 +196,7 @@ fn friendly_stealth_opacity_pulses_across_logic_frames() {
         logic.frame = frame;
         logic.update_stealth_and_detection().unwrap();
     }
-    let opacity_b = logic.host_object(id).unwrap().camo_friendly_opacity;
+    let opacity_b = logic.host_object(id).unwrap().appearance.camo_friendly_opacity;
     assert!(logic.host_object(id).unwrap().stealth_update.pulse_phase > phase_a);
     let b = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
         .unit_render_inputs()
@@ -285,8 +285,8 @@ fn bomb_truck_prehalfpoint_disguise_stays_visible_and_opaque() {
         .find(|object| object.id == id)
         .expect("receiving Bomb Truck");
     assert_eq!(object.template_name, "PoisonedRuntimeName");
-    assert!(object.effectively_stealthed);
-    assert!(object.can_disguise_as_team);
+    assert!(object.stealth.effectively_stealthed);
+    assert!(object.stealth.can_disguise_as_team);
     assert!(
         !frame.local_viewer_hides_stealthed(object),
         "C++ canDisguise returns StealthLook::None before the visual disguise halfpoint"

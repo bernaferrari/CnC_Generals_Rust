@@ -148,7 +148,7 @@ fn native_material_admission_acknowledges_receiver_only_and_preserves_logic_writ
     assert_eq!(first.id, peer.id);
     for world in [&mut first, &mut peer] {
         let object = world.logic.host_object_mut(world.id).unwrap();
-        object.camo_stealth_look = 3;
+        object.appearance.camo_stealth_look = 3;
         object.queue_changed_stealth_material(3, false);
     }
     let peer_frame = peer.frame();
@@ -178,7 +178,7 @@ fn native_material_admission_acknowledges_receiver_only_and_preserves_logic_writ
     let object = first.logic.host_object_mut(first.id).unwrap();
     object.queue_second_material_pass(1.);
     object.queue_changed_stealth_material(0, false);
-    object.camo_stealth_look = 0;
+    object.appearance.camo_stealth_look = 0;
     let frame = first.frame();
     let facts = first.admit(&frame).unwrap();
     assert_eq!(facts[0].pending_opacity, Some(0.));
@@ -210,10 +210,10 @@ fn native_material_observations_use_frozen_death_exact_frenzy_mine_and_disguise_
     let object = world.logic.host_object_mut(world.id).unwrap();
     object.health.current = 0.;
     object.status.effectively_dead = false;
-    object.drawable_tint_status = 0x20;
+    object.appearance.drawable_tint_status = 0x20;
     object.bonuses.enthusiastic = true;
     object.template_mut().kind_of.insert(KindOf::DemoTrap);
-    object.camo_friendly_opacity = 0.375;
+    object.appearance.camo_friendly_opacity = 0.375;
     object.disguise.pending_template = Some("PendingMask".into());
     let frame = world.frame();
     let facts = world.admit(&frame).unwrap();
@@ -234,7 +234,7 @@ fn native_material_observations_use_frozen_death_exact_frenzy_mine_and_disguise_
     let object = world.logic.host_object_mut(world.id).unwrap();
     object.health.current = 100.;
     object.status.effectively_dead = true;
-    object.drawable_tint_status = 0x10;
+    object.appearance.drawable_tint_status = 0x10;
     object.template_mut().kind_of.insert(KindOf::Mine);
     object.disguise.pending_template = None;
     object.disguise.shown_template = Some("CommittedMask".into());

@@ -26,8 +26,8 @@ fn definitions(world: &GameLogic) {
 fn fixture() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     definitions(&world);
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     world.add_player(
         Player::new(1, Team::USA, "OverrideOwner", true).with_script_identity("OverrideOwner"),
     );

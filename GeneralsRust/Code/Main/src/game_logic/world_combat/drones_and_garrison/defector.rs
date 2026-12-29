@@ -62,7 +62,7 @@ impl GameLogic {
         )? {
             return Ok(false);
         }
-        self.defector_special
+        self.tactical_powers.defector_special
             .record(victim_id.0, detection_frames);
         Ok(true)
     }

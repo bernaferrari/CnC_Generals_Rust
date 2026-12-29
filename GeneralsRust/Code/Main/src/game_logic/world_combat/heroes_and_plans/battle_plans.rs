@@ -62,20 +62,20 @@ impl GameLogic {
         if !is_projectile {
             if bonus.armor_scalar != 1.0 {
                 let object = self.objects.get_mut(&id).expect("validated object");
-                object.body_damage_scalar *= bonus.armor_scalar;
+                object.upgrades.body_damage_scalar *= bonus.armor_scalar;
             }
             if bonus.sight_range_scalar != 1.0 {
                 let object = self.objects.get_mut(&id).expect("validated object");
-                object.vision_range *= bonus.sight_range_scalar;
-                let shroud = object.shroud_clearing_range * bonus.sight_range_scalar;
+                object.vision.vision_range *= bonus.sight_range_scalar;
+                let shroud = object.vision.shroud_clearing_range * bonus.sight_range_scalar;
                 object.set_shroud_clearing_range_with_partition_owner(
                     shroud,
                     &mut self.partition_manager,
                 );
                 let object = self.objects.get_mut(&id).expect("validated object");
-                object.battle_plan_sight_scalar_applied *= bonus.sight_range_scalar;
-                if (object.battle_plan_sight_scalar_applied - 1.0).abs() < 0.0001 {
-                    object.battle_plan_sight_scalar_applied = 1.0;
+                object.upgrades.battle_plan_sight_scalar_applied *= bonus.sight_range_scalar;
+                if (object.upgrades.battle_plan_sight_scalar_applied - 1.0).abs() < 0.0001 {
+                    object.upgrades.battle_plan_sight_scalar_applied = 1.0;
                 }
             }
         }
@@ -128,14 +128,14 @@ impl GameLogic {
             return false;
         };
         if self
-            .battle_plans
+            .tactical_powers.battle_plans
             .num_battle_plans_active_for_player(player_id)
             <= 0
         {
             return false;
         }
         let Some(bonus) = self
-            .battle_plans
+            .tactical_powers.battle_plans
             .current_battle_plan_bonuses_for_player(player_id)
         else {
             return false;
@@ -157,14 +157,14 @@ impl GameLogic {
             return false;
         };
         if self
-            .battle_plans
+            .tactical_powers.battle_plans
             .num_battle_plans_active_for_player(player_id)
             <= 0
         {
             return false;
         }
         let Some(bonus) = self
-            .battle_plans
+            .tactical_powers.battle_plans
             .current_battle_plan_bonuses_for_player(player_id)
             .map(|bonus| bonus.inverted_for_team_departure())
         else {
@@ -185,14 +185,14 @@ impl GameLogic {
             HostBattlePlanTransition,
         };
         let Some((player_id, plan)) = self
-            .battle_plans
+            .tactical_powers.battle_plans
             .door_state_for_center(center_id)
             .and_then(|state| {
                 (state.status == HostBattlePlanTransition::Active)
                     .then_some((state.player_id, state.door_plan?))
             })
         else {
-            self.battle_plans.clear_door_for_center(center_id);
+            self.tactical_powers.battle_plans.clear_door_for_center(center_id);
             return;
         };
         let team = self
@@ -205,16 +205,16 @@ impl GameLogic {
         // gone the legacy no-center fallback must not make the count look
         // unchanged and suppress the retail 1→0 inversion.
         let count_before_delete = self
-            .battle_plans
+            .tactical_powers.battle_plans
             .active_center_battle_plan_count_for_player(player_id, plan);
-        self.battle_plans.clear_door_for_center(center_id);
+        self.tactical_powers.battle_plans.clear_door_for_center(center_id);
         if count_before_delete == 1 {
             let inverted = plan.bonuses().inverted_for_removal();
             self.apply_battle_plan_delta_to_player_objects(player_id, team, inverted);
         }
-        if self.battle_plans.active_plan_for_player(player_id) == Some(plan) {
+        if self.tactical_powers.battle_plans.active_plan_for_player(player_id) == Some(plan) {
             let replacement = self
-                .battle_plans
+                .tactical_powers.battle_plans
                 .door_states()
                 .iter()
                 .filter(|state| {
@@ -223,9 +223,9 @@ impl GameLogic {
                 })
                 .find_map(|state| state.door_plan);
             if let Some(replacement) = replacement {
-                self.battle_plans.set_active_plan(player_id, replacement);
+                self.tactical_powers.battle_plans.set_active_plan(player_id, replacement);
             } else {
-                self.battle_plans.clear_active_plan(player_id);
+                self.tactical_powers.battle_plans.clear_active_plan(player_id);
             }
         }
     }
@@ -278,7 +278,7 @@ impl GameLogic {
         let frame = self.frame;
         // Bombardment ACTIVE centers (door residual WaitingToClose / Active).
         let centers: Vec<ObjectId> = self
-            .battle_plans
+            .tactical_powers.battle_plans
             .door_states()
             .iter()
             .filter(|s| {
@@ -427,22 +427,22 @@ impl GameLogic {
             }
         }
         for _ in 0..scan_started {
-            self.battle_plans.record_turret_idle_scan_start();
+            self.tactical_powers.battle_plans.record_turret_idle_scan_start();
         }
         for _ in 0..scan_completed {
-            self.battle_plans.record_turret_idle_scan_complete();
+            self.tactical_powers.battle_plans.record_turret_idle_scan_complete();
         }
         for _ in 0..hold_started {
-            self.battle_plans.record_turret_hold_start();
+            self.tactical_powers.battle_plans.record_turret_hold_start();
         }
         for _ in 0..hold_completed {
-            self.battle_plans.record_turret_hold_complete();
+            self.tactical_powers.battle_plans.record_turret_hold_complete();
         }
         for _ in 0..idle_recenter_started {
-            self.battle_plans.record_turret_idle_recenter_start();
+            self.tactical_powers.battle_plans.record_turret_idle_recenter_start();
         }
         for _ in 0..idle_recenter_completed {
-            self.battle_plans.record_turret_idle_recenter_complete();
+            self.tactical_powers.battle_plans.record_turret_idle_recenter_complete();
         }
     }
 
@@ -527,7 +527,7 @@ impl GameLogic {
 
         // Step Bombardment turret angles toward natural while recenter residual runs.
         let centering: Vec<ObjectId> = self
-            .battle_plans
+            .tactical_powers.battle_plans
             .door_states()
             .iter()
             .filter(|s| s.centering_turret)
@@ -557,7 +557,7 @@ impl GameLogic {
         // the newly activated plan has had one ACTIVE update boundary, not by
         // restarting or replacing the opening door animation.
         let switch_requests: Vec<(ObjectId, u32, crate::game_logic::host_strategy_center::HostBattlePlan)> = self
-            .battle_plans
+            .tactical_powers.battle_plans
             .door_states()
             .iter()
             .filter_map(|state| {
@@ -571,7 +571,7 @@ impl GameLogic {
         let mut events = Vec::new();
         for (center_id, player_id, desired) in switch_requests {
             let (turret_natural, recenter_frames) = self.battle_plan_turret_pack_facts(center_id);
-            events.extend(self.battle_plans.begin_door(
+            events.extend(self.tactical_powers.battle_plans.begin_door(
                 center_id,
                 player_id,
                 desired,
@@ -580,7 +580,7 @@ impl GameLogic {
                 recenter_frames,
             ));
         }
-        events.extend(self.battle_plans.tick_door(frame));
+        events.extend(self.tactical_powers.battle_plans.tick_door(frame));
         for event in events {
             match event {
                 HostBattlePlanDoorEvent::BeganUnpacking {
@@ -613,7 +613,7 @@ impl GameLogic {
                         Some(center_id),
                         false, // paralyze only on NONE
                     );
-                    self.battle_plans.record_delayed_active_apply();
+                    self.tactical_powers.battle_plans.record_delayed_active_apply();
                     if plan
                         == crate::game_logic::host_strategy_center::HostBattlePlan::SearchAndDestroy
                     {
@@ -626,14 +626,14 @@ impl GameLogic {
                 } => {
                     // C++ setStatus(PACKING) → setBattlePlan(NONE) + paralyzeTroop.
                     let stop_idle = self
-                        .battle_plans
+                        .tactical_powers.battle_plans
                         .door_state_for_center(center_id)
                         .and_then(|s| s.door_plan)
                         == Some(
                             crate::game_logic::host_strategy_center::HostBattlePlan::SearchAndDestroy,
                         );
                     self.apply_battle_plan_set_battle_plan(player_id, None, Some(center_id), true);
-                    self.battle_plans.record_pack_clear();
+                    self.tactical_powers.battle_plans.record_pack_clear();
                     if stop_idle {
                         self.queue_search_and_destroy_idle_audio(center_id, true);
                     }
@@ -656,7 +656,7 @@ impl GameLogic {
         };
         use crate::game_logic::host_strategy_center::HostBattlePlanDoor;
         let stamps: Vec<(ObjectId, HostBattlePlanDoor)> = self
-            .battle_plans
+            .tactical_powers.battle_plans
             .door_states()
             .iter()
             .map(|s| (s.center_id, s.door))
@@ -737,12 +737,12 @@ impl GameLogic {
         // retail BattlePlanUpdate object. Preserve its historical exclusive-plan
         // behavior, but route removal through the same inverted scalar mechanics.
         let Some(center_id) = strategy_center_id else {
-            if let Some(prev) = self.battle_plans.active_plan_for_player(player_id) {
+            if let Some(prev) = self.tactical_powers.battle_plans.active_plan_for_player(player_id) {
                 let inverted = prev.bonuses().inverted_for_removal();
                 self.apply_battle_plan_delta_to_player_objects(player_id, team, inverted);
             }
             if plan.is_none() {
-                self.battle_plans.clear_active_plan(player_id);
+                self.tactical_powers.battle_plans.clear_active_plan(player_id);
                 if paralyze_on_none {
                     let candidates: Vec<ObjectId> = self
                         .objects
@@ -764,7 +764,7 @@ impl GameLogic {
                         }
                     }
                     if paralyzed > 0 {
-                        self.battle_plans
+                        self.tactical_powers.battle_plans
                             .record_effect_application(0, false, paralyzed);
                     }
                 }
@@ -773,8 +773,8 @@ impl GameLogic {
             let Some(new_plan) = plan else { return };
             let bonus = new_plan.bonuses();
             let buffs = self.apply_battle_plan_delta_to_player_objects(player_id, team, bonus);
-            self.battle_plans.set_active_plan(player_id, new_plan);
-            self.battle_plans
+            self.tactical_powers.battle_plans.set_active_plan(player_id, new_plan);
+            self.tactical_powers.battle_plans
                 .record_effect_application(buffs, false, 0);
             return;
         };
@@ -784,7 +784,7 @@ impl GameLogic {
         // That is exactly the host projection of m_planAffectingArmy becoming
         // NONE before the door closes.
         let previous_plan = if plan.is_none() {
-            self.battle_plans
+            self.tactical_powers.battle_plans
                 .door_state_for_center(center_id)
                 .and_then(|state| state.door_plan)
         } else {
@@ -812,7 +812,7 @@ impl GameLogic {
                             Self::write_object_health_authority_aware(
                                 center,
                                 new_hp,
-                                &mut self.health_events,
+                                &mut self.feedback.health_events,
                             );
                         }
                     }
@@ -827,10 +827,10 @@ impl GameLogic {
                         disabled_stealth_detector = true;
                         // C++ BattlePlanUpdate.cpp:745-749 divide vision/shroud by scalar.
                         let (vision, shroud) = remove_strategy_center_search_and_destroy_sight(
-                            center.vision_range,
-                            center.shroud_clearing_range,
+                            center.vision.vision_range,
+                            center.vision.shroud_clearing_range,
                         );
-                        center.vision_range = vision;
+                        center.vision.vision_range = vision;
                         center.set_shroud_clearing_range_with_partition_owner(
                             shroud,
                             &mut self.partition_manager,
@@ -853,7 +853,7 @@ impl GameLogic {
                 }
             }
             if self
-                .battle_plans
+                .tactical_powers.battle_plans
                 .active_center_battle_plan_count_for_player(player_id, prev)
                 == 0
             {
@@ -864,9 +864,9 @@ impl GameLogic {
             // active_by_player is legacy single-plan presentation/bookkeeping.
             // Replace it with any still-active center plan rather than treating
             // it as the authority for independent plan membership.
-            if self.battle_plans.active_plan_for_player(player_id) == Some(prev) {
+            if self.tactical_powers.battle_plans.active_plan_for_player(player_id) == Some(prev) {
                 let replacement = self
-                    .battle_plans
+                    .tactical_powers.battle_plans
                     .door_states()
                     .iter()
                     .filter(|state| {
@@ -875,14 +875,14 @@ impl GameLogic {
                     })
                     .find_map(|state| state.door_plan);
                 if let Some(replacement) = replacement {
-                    self.battle_plans.set_active_plan(player_id, replacement);
+                    self.tactical_powers.battle_plans.set_active_plan(player_id, replacement);
                 } else {
-                    self.battle_plans.clear_active_plan(player_id);
+                    self.tactical_powers.battle_plans.clear_active_plan(player_id);
                 }
             }
         }
         if disabled_stealth_detector {
-            self.battle_plans.record_stealth_detector_disable();
+            self.tactical_powers.battle_plans.record_stealth_detector_disable();
         }
 
         // PLANSTATUS_NONE: paralyze troops residual (C++ setBattlePlan NONE).
@@ -908,7 +908,7 @@ impl GameLogic {
                     }
                 }
                 if paralyzed > 0 {
-                    self.battle_plans
+                    self.tactical_powers.battle_plans
                         .record_effect_application(0, false, paralyzed);
                 }
             }
@@ -944,7 +944,7 @@ impl GameLogic {
                             Self::write_object_health_authority_aware(
                                 center,
                                 new_hp,
-                                &mut self.health_events,
+                                &mut self.feedback.health_events,
                             );
                         }
                         building_bonus = true;
@@ -964,10 +964,10 @@ impl GameLogic {
                             }
                             // C++ BattlePlanUpdate.cpp:804-810 multiply vision/shroud by 2.0.
                             let (vision, shroud) = apply_strategy_center_search_and_destroy_sight(
-                                center.vision_range,
-                                center.shroud_clearing_range,
+                                center.vision.vision_range,
+                                center.vision.shroud_clearing_range,
                             );
-                            center.vision_range = vision;
+                            center.vision.vision_range = vision;
                             center.set_shroud_clearing_range_with_partition_owner(
                                 shroud,
                                 &mut self.partition_manager,
@@ -1024,7 +1024,7 @@ impl GameLogic {
                 }
             }
         if enabled_stealth_detector {
-            self.battle_plans.record_stealth_detector_enable();
+            self.tactical_powers.battle_plans.record_stealth_detector_enable();
         }
 
         // Apply the army delta only when this center caused the exact retail
@@ -1032,7 +1032,7 @@ impl GameLogic {
         // count to 2 without re-multiplying persistent scalar state.
         let mut buffs = 0;
         if self
-            .battle_plans
+            .tactical_powers.battle_plans
             .active_center_battle_plan_count_for_player(player_id, plan)
             == 1
         {
@@ -1040,8 +1040,8 @@ impl GameLogic {
             buffs = self.apply_battle_plan_delta_to_player_objects(player_id, team, bonus);
         }
 
-        self.battle_plans.set_active_plan(player_id, plan);
-        self.battle_plans
+        self.tactical_powers.battle_plans.set_active_plan(player_id, plan);
+        self.tactical_powers.battle_plans
             .record_effect_application(buffs, building_bonus, 0);
         let _ = frame;
     }
@@ -1085,8 +1085,8 @@ impl GameLogic {
         // No Strategy Center object: fail-closed immediate apply (no door residual).
         let Some(center_id) = strategy_center_id else {
             self.apply_battle_plan_set_battle_plan(player_id, Some(plan), None, false);
-            let selection_id = self.battle_plans.alloc_id();
-            self.battle_plans.record_selection(
+            let selection_id = self.tactical_powers.battle_plans.alloc_id();
+            self.tactical_powers.battle_plans.record_selection(
                 HostBattlePlanSelection {
                     id: selection_id,
                     player_id,
@@ -1111,8 +1111,8 @@ impl GameLogic {
         let (turret_natural, recenter_frames) = self.battle_plan_turret_pack_facts(center_id);
 
         // Record selection intent (buffs deferred until BecameActive).
-        let selection_id = self.battle_plans.alloc_id();
-        self.battle_plans.record_selection(
+        let selection_id = self.tactical_powers.battle_plans.alloc_id();
+        self.tactical_powers.battle_plans.record_selection(
             HostBattlePlanSelection {
                 id: selection_id,
                 player_id,
@@ -1127,7 +1127,7 @@ impl GameLogic {
         );
 
         // Start door (UNPACKING or PACKING / recenter).
-        let door_events = self.battle_plans.begin_door(
+        let door_events = self.tactical_powers.battle_plans.begin_door(
             center_id,
             player_id,
             plan,
@@ -1165,14 +1165,14 @@ impl GameLogic {
                 } => {
                     // Immediate pack clear + paralyze (setBattlePlan NONE).
                     let stop_idle = self
-                        .battle_plans
+                        .tactical_powers.battle_plans
                         .door_state_for_center(cid)
                         .and_then(|s| s.door_plan)
                         == Some(
                             crate::game_logic::host_strategy_center::HostBattlePlan::SearchAndDestroy,
                         );
                     self.apply_battle_plan_set_battle_plan(pid, None, Some(cid), true);
-                    self.battle_plans.record_pack_clear();
+                    self.tactical_powers.battle_plans.record_pack_clear();
                     if stop_idle {
                         self.queue_search_and_destroy_idle_audio(cid, true);
                     }

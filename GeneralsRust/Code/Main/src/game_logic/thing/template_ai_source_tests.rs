@@ -110,12 +110,12 @@ fn same_name_actual_factory_uses_last_authored_ai_policy_and_keeps_peer() {
         .create_object_for_player("SharedAIActor", 0, glam::Vec3::ZERO)
         .unwrap();
     assert_eq!(a, b);
-    assert!(owner.host_object(a).unwrap().worker_ai_update);
-    assert!(!peer.host_object(b).unwrap().worker_ai_update);
+    assert!(owner.host_object(a).unwrap().orders.worker_ai_update);
+    assert!(!peer.host_object(b).unwrap().orders.worker_ai_update);
     assert!(owner.host_object(a).unwrap().auto_acquire_when_idle());
     assert!(!peer.host_object(b).unwrap().auto_acquire_when_idle());
-    assert!(owner.host_object(a).unwrap().forbid_player_commands);
-    assert!(!peer.host_object(b).unwrap().forbid_player_commands);
+    assert!(owner.host_object(a).unwrap().orders.forbid_player_commands);
+    assert!(!peer.host_object(b).unwrap().orders.forbid_player_commands);
     assert_eq!(
         owner.host_object(a).unwrap().retained_ai_root_state(),
         crate::game_logic::AIState::Idle

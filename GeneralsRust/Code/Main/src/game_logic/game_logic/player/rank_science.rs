@@ -71,7 +71,7 @@ impl GameLogic {
 
             for science_name in acquired_sciences {
                 self.on_special_power_science_creation(id, &science_name);
-                let science_id = self.receiving_module_content.as_ref().and_then(|content| {
+                let science_id = self.object_content.receiving_module_content.as_ref().and_then(|content| {
                     content.science_facts_ref().science(&science_name)
                 });
                 if let (Some(science), Some(interpreter)) = (science_id, self.script_interpreter()) {
@@ -152,7 +152,7 @@ impl GameLogic {
         }
         if action == Action::GrantAllSciences {
             let facts = self
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .ok_or_else(|| {
                     "rank/science input requires the receiving science catalog".to_owned()
@@ -216,7 +216,7 @@ impl GameLogic {
             return Ok(());
         }
         let receiving_facts = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .map(|content| content.science_facts());
         let empty_facts;
@@ -338,7 +338,7 @@ impl GameLogic {
 
     /// Purchase through this session's science definitions and live player.
     pub(crate) fn attempt_player_science_purchase(&mut self, id: u32, name: &str) -> bool {
-        let Some(content) = self.receiving_module_content.as_ref() else {
+        let Some(content) = self.object_content.receiving_module_content.as_ref() else {
             let canonical = normalize_science_name(name);
             return self.purchase_fallback_player_science(id, &canonical);
         };
@@ -374,7 +374,7 @@ impl GameLogic {
             return false;
         };
         let science = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| {
                 let facts = content.science_facts_ref();
@@ -412,7 +412,7 @@ impl GameLogic {
     /// Grant only a science marked grantable by this session's definitions.
     pub(crate) fn grant_player_science(&mut self, id: u32, name: &str) -> bool {
         let Some(content) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .filter(|content| !content.science_facts_ref().definitions().is_empty())
         else {

@@ -96,9 +96,9 @@ fn ordinary_updates_stamp_locomotor_maintain_deadlines_from_each_world_frame() {
 
     for (logic, id) in [(&mut owner, owner_id), (&mut peer, peer_id)] {
         let unit = logic.host_object_mut(id).unwrap();
-        assert_eq!(unit.cur_locomotor_name.as_deref(), Some("SharedOwnerLoco"));
-        unit.donut_timer = 0;
-        unit.is_braking = true;
+        assert_eq!(unit.locomotor.cur_locomotor_name.as_deref(), Some("SharedOwnerLoco"));
+        unit.locomotor.donut_timer = 0;
+        unit.locomotor.is_braking = true;
         let position = unit.get_position();
         // Public Object operation admits the coincident explicit position
         // goal; the next Main update reaches maintainCurrentPosition through
@@ -118,8 +118,8 @@ fn ordinary_updates_stamp_locomotor_maintain_deadlines_from_each_world_frame() {
     ] {
         let unit = logic.host_object(id).unwrap();
         assert_eq!(logic.get_frame(), frame.wrapping_add(1));
-        assert_eq!(unit.donut_timer, frame.wrapping_add(75));
-        assert!(!unit.is_braking);
+        assert_eq!(unit.locomotor.donut_timer, frame.wrapping_add(75));
+        assert!(!unit.locomotor.is_braking);
     }
 }
 
@@ -164,11 +164,11 @@ fn accepted_path_and_ai_state_entry_stamp_the_receiving_frame() {
         assert!(logic.assign_unit_path_exact(id, goal, &[goal]));
     }
     assert_eq!(
-        owner.host_object(owner_id).unwrap().donut_timer,
+        owner.host_object(owner_id).unwrap().locomotor.donut_timer,
         owner_frame.wrapping_add(75)
     );
     assert_eq!(
-        peer.host_object(peer_id).unwrap().donut_timer,
+        peer.host_object(peer_id).unwrap().locomotor.donut_timer,
         peer_frame.wrapping_add(75)
     );
 }
@@ -201,14 +201,14 @@ fn no_selected_locomotor_keeps_source_physics_options_and_blocked_order() {
     for (object_id, angle_goal) in [(id, false), (angle_id, true)] {
         let actor = logic.host_object_mut(object_id).unwrap();
         assert!(actor.has_ai_update_interface());
-        assert!(actor.cur_locomotor_name.is_none());
+        assert!(actor.locomotor.cur_locomotor_name.is_none());
         actor.physics_motion.extra_friction = 3.5;
         actor.physics_motion.apply_friction_2d_when_airborne = true;
-        actor.is_blocked = true;
-        actor.num_frames_blocked = 2;
+        actor.blocking.is_blocked = true;
+        actor.blocking.num_frames_blocked = 2;
         if angle_goal {
-            actor.locomotor_goal_type = LocoGoalType::Angle;
-            actor.locomotor_goal_angle = 1.0;
+            actor.locomotor.locomotor_goal_type = LocoGoalType::Angle;
+            actor.locomotor.locomotor_goal_angle = 1.0;
         }
     }
     let poses = [
@@ -219,20 +219,20 @@ fn no_selected_locomotor_keeps_source_physics_options_and_blocked_order() {
     assert_eq!(logic.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     // Movement registrations first wake at source frame 1; the first update
     // only advances frame 0. The second drives doLocomotor itself.
-    assert_eq!(logic.host_object(id).unwrap().num_frames_blocked, 2);
-    assert_eq!(logic.host_object(angle_id).unwrap().num_frames_blocked, 2);
+    assert_eq!(logic.host_object(id).unwrap().blocking.num_frames_blocked, 2);
+    assert_eq!(logic.host_object(angle_id).unwrap().blocking.num_frames_blocked, 2);
     // The preceding physics phase clears the transient collision flag. Model
     // a fresh collision immediately before the registered movement callback.
     for object_id in [id, angle_id] {
-        logic.host_object_mut(object_id).unwrap().is_blocked = true;
+        logic.host_object_mut(object_id).unwrap().blocking.is_blocked = true;
     }
     assert_eq!(logic.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     for (object_id, position) in [(id, poses[0]), (angle_id, poses[1])] {
         let actor = logic.host_object(object_id).unwrap();
         assert_eq!(actor.physics_motion.extra_friction, 3.5);
         assert!(actor.physics_motion.apply_friction_2d_when_airborne);
-        assert_eq!(actor.num_frames_blocked, 3);
-        assert!(!actor.is_blocked);
+        assert_eq!(actor.blocking.num_frames_blocked, 3);
+        assert!(!actor.blocking.is_blocked);
         // Physics may reconcile terrain height independently of doLocomotor.
         assert_eq!(actor.get_position().x, position.x);
         assert_eq!(actor.get_position().z, position.z);
@@ -375,7 +375,7 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     );
     assert!((peer.host_object(peer_id).unwrap().movement.max_speed - 75.0).abs() < 0.001);
     assert_eq!(
-        first.host_object(first_id).unwrap().wander_width_factor,
+        first.host_object(first_id).unwrap().locomotor.wander_width_factor,
         2.0
     );
     let first_switcher = first
@@ -397,14 +397,14 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     for (world, id, expected) in [(&first, first_switcher, 30.0), (&peer, peer_switcher, 70.0)] {
         let object = world.host_object(id).unwrap();
         assert_eq!(
-            object.cur_locomotor_name.as_deref(),
+            object.locomotor.cur_locomotor_name.as_deref(),
             Some("GroundOwnerLoco"),
             "frame {}: position {:?}, goal {:?}, path {:?}, waiting {}, moving {}",
             world.get_frame(),
             object.get_position(),
             object.movement.target_position,
             object.movement.path,
-            object.waiting_for_path,
+            object.navigation.waiting_for_path,
             object.status.moving
         );
         assert!((object.movement.max_speed - expected).abs() < 0.001);
@@ -413,7 +413,7 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     assert!(peer.apply_unit_locomotor_set(peer_switcher, "panic"));
     for (world, id, expected) in [(&first, first_switcher, 25.0), (&peer, peer_switcher, 65.0)] {
         let object = world.host_object(id).unwrap();
-        assert_eq!(object.cur_locomotor_name.as_deref(), Some("PanicOwnerLoco"));
+        assert_eq!(object.locomotor.cur_locomotor_name.as_deref(), Some("PanicOwnerLoco"));
         assert!((object.movement.max_speed - expected).abs() < 0.001);
     }
     first
@@ -429,9 +429,9 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     for (world, id, expected) in [(&first, first_switcher, 30.0), (&peer, peer_switcher, 70.0)] {
         let object = world.host_object(id).unwrap();
-        assert!(!object.is_panicking);
+        assert!(!object.orders.is_panicking);
         assert_eq!(
-            object.cur_locomotor_name.as_deref(),
+            object.locomotor.cur_locomotor_name.as_deref(),
             Some("GroundOwnerLoco")
         );
         assert!((object.movement.max_speed - expected).abs() < 0.001);
@@ -462,21 +462,21 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     queue_worker_shoes(&mut first);
     assert_eq!(first.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     let upgraded = first.host_object(first_upgrade).unwrap();
-    assert!(upgraded.locomotor_upgrade);
+    assert!(upgraded.upgrades.locomotor_upgrade);
     assert_eq!(
-        upgraded.cur_locomotor_name.as_deref(),
+        upgraded.locomotor.cur_locomotor_name.as_deref(),
         Some("UpgradedOwnerLoco")
     );
     assert!((upgraded.movement.max_speed - 50.0).abs() < 0.001);
-    assert!(!first.host_object(no_module).unwrap().locomotor_upgrade);
-    assert!(!peer.host_object(peer_upgrade).unwrap().locomotor_upgrade);
+    assert!(!first.host_object(no_module).unwrap().upgrades.locomotor_upgrade);
+    assert!(!peer.host_object(peer_upgrade).unwrap().upgrades.locomotor_upgrade);
     assert!((first.host_object(first_worker).unwrap().movement.max_speed - 50.0).abs() < 0.001);
     queue_worker_shoes(&mut peer);
     assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     let upgraded = peer.host_object(peer_upgrade).unwrap();
-    assert!(upgraded.locomotor_upgrade);
+    assert!(upgraded.upgrades.locomotor_upgrade);
     assert_eq!(
-        upgraded.cur_locomotor_name.as_deref(),
+        upgraded.locomotor.cur_locomotor_name.as_deref(),
         Some("UpgradedOwnerLoco")
     );
     assert!((upgraded.movement.max_speed - 90.0).abs() < 0.001);
@@ -486,9 +486,9 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
             .create_object_for_player("GLAInfantryWorker", 42, glam::Vec3::new(190., 0., 120.))
             .unwrap();
         let worker = world.host_object(worker).unwrap();
-        assert!(worker.locomotor_upgrade);
+        assert!(worker.upgrades.locomotor_upgrade);
         assert_eq!(
-            worker.cur_locomotor_name.as_deref(),
+            worker.locomotor.cur_locomotor_name.as_deref(),
             Some("UpgradedOwnerLoco")
         );
         assert!((worker.movement.max_speed - expected).abs() < 0.001);
@@ -503,13 +503,13 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     assert!(first.host_object(first_veteran).unwrap().is_trainable());
     first.award_experience(first_veteran, 60.0);
     let veteran = first.host_object(first_veteran).unwrap();
-    assert!(veteran.locomotor_upgrade);
+    assert!(veteran.upgrades.locomotor_upgrade);
     assert_eq!(
-        veteran.cur_locomotor_name.as_deref(),
+        veteran.locomotor.cur_locomotor_name.as_deref(),
         Some("UpgradedOwnerLoco")
     );
     assert!((veteran.movement.max_speed - 50.0).abs() < 0.001);
-    assert!(!peer.host_object(peer_veteran).unwrap().locomotor_upgrade);
+    assert!(!peer.host_object(peer_veteran).unwrap().upgrades.locomotor_upgrade);
     peer.award_experience(peer_veteran, 60.0);
     assert!((peer.host_object(peer_veteran).unwrap().movement.max_speed - 90.0).abs() < 0.001);
     let first_born = first
@@ -521,9 +521,9 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     assert_eq!(first_born, peer_born);
     for (world, id, expected) in [(&first, first_born, 50.0), (&peer, peer_born, 90.0)] {
         let object = world.host_object(id).unwrap();
-        assert!(object.locomotor_upgrade);
+        assert!(object.upgrades.locomotor_upgrade);
         assert_eq!(
-            object.cur_locomotor_name.as_deref(),
+            object.locomotor.cur_locomotor_name.as_deref(),
             Some("UpgradedOwnerLoco")
         );
         assert!((object.movement.max_speed - expected).abs() < 0.001);
@@ -558,7 +558,7 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     for (world, id) in [(&mut first, first_probe), (&mut peer, peer_probe)] {
         let unit = world.host_object_mut(id).unwrap();
         assert!(unit.get_position().y > 10.0);
-        unit.ground_height = 0.0;
+        unit.surface.ground_height = 0.0;
         unit.stamp_airborne_target_from_locomotor();
         assert!(!unit.status.airborne_target);
     }
@@ -568,7 +568,7 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     for (world, id, expected) in [(&first, first_jet, 24.0), (&peer, peer_jet, 64.0)] {
         let jet = world.host_object(id).unwrap();
-        assert_eq!(jet.cur_locomotor_name.as_deref(), Some("TaxiOwnerLoco"));
+        assert_eq!(jet.locomotor.cur_locomotor_name.as_deref(), Some("TaxiOwnerLoco"));
         assert!((jet.movement.max_speed - expected).abs() < 0.001);
     }
     let aircraft_snapshot = builder.create_world_snapshot(&first).unwrap();
@@ -578,7 +578,7 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
         .unwrap();
     let restored_jet = aircraft_restored.host_object(first_jet).unwrap();
     assert_eq!(
-        restored_jet.cur_locomotor_name.as_deref(),
+        restored_jet.locomotor.cur_locomotor_name.as_deref(),
         Some("TaxiOwnerLoco")
     );
     assert!((restored_jet.movement.max_speed - 24.0).abs() < 0.001);
@@ -630,7 +630,7 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
         assert_eq!(world.host_object(rider).unwrap().contained_by, Some(bike));
         let bike = world.host_object(bike).unwrap();
         assert_eq!(
-            bike.cur_locomotor_name.as_deref(),
+            bike.locomotor.cur_locomotor_name.as_deref(),
             Some("UpgradedOwnerLoco")
         );
         assert!((bike.movement.max_speed - expected_speed).abs() < 0.001);
@@ -642,22 +642,22 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
         .unwrap();
     let restored_switcher = restored.host_object(first_switcher).unwrap();
     assert_eq!(
-        restored_switcher.cur_locomotor_name.as_deref(),
+        restored_switcher.locomotor.cur_locomotor_name.as_deref(),
         Some("GroundOwnerLoco")
     );
     assert!((restored_switcher.movement.max_speed - 30.0).abs() < 0.001);
     for id in [first_upgrade, first_worker, first_veteran, first_born] {
         let object = restored.host_object(id).unwrap();
-        assert!(object.locomotor_upgrade);
+        assert!(object.upgrades.locomotor_upgrade);
         assert_eq!(
-            object.cur_locomotor_name.as_deref(),
+            object.locomotor.cur_locomotor_name.as_deref(),
             Some("UpgradedOwnerLoco")
         );
         assert!((object.movement.max_speed - 50.0).abs() < 0.001);
     }
     let restored = restored.host_object(first_id).unwrap();
     assert_eq!(restored.movement.max_speed, 40.0);
-    assert_eq!(restored.wander_width_factor, 2.0);
+    assert_eq!(restored.locomotor.wander_width_factor, 2.0);
     assert!(restored.physics_motion.stick_to_ground);
     let mut missing = world_with_catalog(&first_map, LocomotorStore::new_owned());
     assert!(
@@ -708,15 +708,15 @@ fn public_move_object_to_stamps_each_receiving_world_frame() {
     assert_ne!(owner_frame, peer_frame);
 
     for (logic, id, offset) in [(&mut owner, owner_id, 0.0), (&mut peer, peer_id, 12.0)] {
-        logic.host_object_mut(id).unwrap().donut_timer = 0;
+        logic.host_object_mut(id).unwrap().locomotor.donut_timer = 0;
         assert!(logic.move_object_to(id, glam::Vec3::new(120.0 + offset, 0.0, 80.0),));
     }
     assert_eq!(
-        owner.host_object(owner_id).unwrap().donut_timer,
+        owner.host_object(owner_id).unwrap().locomotor.donut_timer,
         owner_frame.wrapping_add(75)
     );
     assert_eq!(
-        peer.host_object(peer_id).unwrap().donut_timer,
+        peer.host_object(peer_id).unwrap().locomotor.donut_timer,
         peer_frame.wrapping_add(75)
     );
 }

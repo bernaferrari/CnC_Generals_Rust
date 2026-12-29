@@ -25,7 +25,7 @@ pub(super) fn draw_physics(
     use crate::game_logic::PhysicsTurningType;
     let acceleration = obj.previous_velocity_change();
     let treads = logic.motion_rules.enhanced()
-        && obj.loco_appearance == crate::game_logic::LocomotorAppearance::Treads;
+        && obj.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Treads;
     game_client::core::game_client::PresentationDrawPhysics {
         speed: speed_squared.sqrt(),
         vel_x: velocity.x,
@@ -34,7 +34,7 @@ pub(super) fn draw_physics(
         accel_y: acceleration.z,
         is_motive: obj.is_motive(logic.frame),
         airborne: obj.is_above_terrain(),
-        turning: match obj.physics_turning {
+        turning: match obj.physics.physics_turning {
             PhysicsTurningType::TurnNegative => -1.,
             PhysicsTurningType::TurnNone => 0.,
             PhysicsTurningType::TurnPositive => 1.,
@@ -59,11 +59,11 @@ pub(super) fn object_pose(
             super::FrozenObjectPose::Tumble(pose)
         });
     }
-    if obj.structure_topple_data.is_some() {
+    if obj.collapse.structure_topple_data.is_some() {
         return Some(super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
     } else if enhanced
         && obj.is_kind_of(KindOf::Shrubbery)
-        && let Some(td) = &obj.topple_data
+        && let Some(td) = &obj.collapse.topple_data
         && td.lean_radians > 0.
     {
         // The trunk sweeps in world space regardless of planting yaw.
@@ -113,7 +113,7 @@ pub(super) fn actor_attitude(
         infantry_combat_lean(logic, obj)
     } else if enhanced && is_infantry && !is_alive {
         // The falling body only wants to know where the last blow came from.
-        obj.last_damage_source.and_then(|id| logic.host_object(id)).map_or([0.; 2], |source| {
+        obj.damage.last_damage_source.and_then(|id| logic.host_object(id)).map_or([0.; 2], |source| {
             impact_axes(source.get_position() - obj.get_position(), obj.get_orientation(), 0.1)
         })
     } else {
@@ -160,15 +160,15 @@ fn infantry_combat_lean(logic: &GameLogic, obj: &Object) -> [f32; 2] {
     {
         let lean = impact_lean(logic.frame.wrapping_sub(hit), obj.last_damage_info_type);
         if lean > 0. {
-            let source = obj.last_damage_source.and_then(|id| logic.host_object(id));
+            let source = obj.damage.last_damage_source.and_then(|id| logic.host_object(id));
             return source.map_or([lean, 0.], |source| {
                 impact_axes(source.get_position() - obj.get_position(), obj.gait_facing(), lean)
             });
         }
     }
-    if obj.fire_intent_count > 0 {
-        let age = logic.frame.wrapping_sub(obj.last_fire_frame);
-        return [shot_recoil(age, obj.last_fire_damage), 0.];
+    if obj.firing.fire_intent_count > 0 {
+        let age = logic.frame.wrapping_sub(obj.firing.last_fire_frame);
+        return [shot_recoil(age, obj.firing.last_fire_damage), 0.];
     }
     [0.; 2]
 }
@@ -321,19 +321,19 @@ fn freeze_direct_object_shroud_facts_from_status(
             .as_ref()
             .is_some_and(|slow_death| slow_death.is_active())
         || obj
-            .jet_slow_death
+            .demise.jet_slow_death
             .as_ref()
             .is_some_and(|slow_death| slow_death.is_active())
         || obj
-            .helicopter_slow_death
+            .demise.helicopter_slow_death
             .as_ref()
             .is_some_and(|slow_death| slow_death.is_active())
         || obj
-            .structure_topple_data
+            .collapse.structure_topple_data
             .as_ref()
             .is_some_and(|topple| topple.is_active())
         || obj
-            .structure_collapse_data
+            .collapse.structure_collapse_data
             .as_ref()
             .is_some_and(|collapse| collapse.is_active());
 
@@ -371,7 +371,7 @@ pub(super) fn object_is_mine_kind(obj: &crate::game_logic::Object) -> bool {
 /// template FriendlyOpacityMin for the friendly pulse.
 pub(super) fn freeze_friendly_stealth_opacity(obj: &crate::game_logic::Object) -> f32 {
     if object_is_mine_kind(obj) {
-        obj.camo_friendly_opacity
+        obj.appearance.camo_friendly_opacity
     } else {
         obj.stealth_friendly_opacity_min()
     }
@@ -456,7 +456,7 @@ pub(super) fn direct_host_visual_mesh_scale(
     obj: &crate::game_logic::Object,
     _visual_template_name: &str,
 ) -> f32 {
-    obj.drawable_instance_scale
+    obj.appearance.drawable_instance_scale
 }
 
 /// Controls query membership here, so truncating to the number of
@@ -601,7 +601,7 @@ fn freeze_superweapon_timers(
                     public_timer_row_name(&display, false, rel, p.color_rgb)
                 };
                 let icon = logic
-                    .receiving_module_content
+                    .object_content.receiving_module_content
                     .as_ref()
                     .and_then(|content| content.admitted_template(&obj.template_name))
                     .map(|template| template.button_image_name().to_owned())
@@ -815,16 +815,16 @@ impl PresentationFrame {
 
         // ControlBarCommand.cpp iterates the transport's actual occupants.
         // Drawable-hidden passengers retain their registered Object and portrait.
-        let occupant_upper_bound: usize = objects.iter().map(|o| o.garrisoned_units.len()).sum();
+        let occupant_upper_bound: usize = objects.iter().map(|o| o.occupants.garrisoned_units.len()).sum();
         if occupant_upper_bound == 0 {
             return std::collections::HashMap::new();
         }
         let mut portraits = std::collections::HashMap::with_capacity(occupant_upper_bound);
         let registered = logic.host_objects();
-        let content = logic.receiving_module_content.as_ref();
+        let content = logic.object_content.receiving_module_content.as_ref();
         let mut button_image_cache: game_engine::common::fast_hash::FxHashMap<&str, String> =
             game_engine::common::fast_hash::FxHashMap::default();
-        for id in objects.iter().flat_map(|object| &object.garrisoned_units) {
+        for id in objects.iter().flat_map(|object| &object.occupants.garrisoned_units) {
             let Entry::Vacant(entry) = portraits.entry(id.0) else {
                 continue;
             };
@@ -909,12 +909,12 @@ impl PresentationFrame {
                 logic.lighting_rules_baseline(),
                 border_alpha_override,
             );
-            logic.projected_shroud_cache.snapshot(&fow_grid, metadata)
+            logic.snapshot_cache.projected_shroud_cache.snapshot(&fow_grid, metadata)
         };
         #[cfg(feature = "game_client")]
         let host_physics_visuals = {
             let capture = super::physics_visual_host::HostPhysicsVisualState::capture(logic);
-            logic.host_physics_visuals.freeze(capture)
+            logic.draw_effects.host_physics_visuals.freeze(capture)
         };
         let local = logic.get_player(local_player_id);
         #[cfg(gpui_menu_native)]
@@ -1044,8 +1044,8 @@ impl PresentationFrame {
             let pos = obj.get_position();
             floating_texts.push(PresentationFloatingText::from_parts(
                 PresentationFloatingTextKind::Emoticon,
-                obj.emoticon.name.clone(),
-                obj.emoticon.name.clone(),
+                obj.appearance.emoticon.name.clone(),
+                obj.appearance.emoticon.name.clone(),
                 glam::Vec3::new(pos.x, pos.y + 12.0, pos.z),
                 (255, 255, 200, 255),
                 0,
@@ -1125,7 +1125,7 @@ impl PresentationFrame {
             high_contrast: false,
             render_memo: Default::default(),
             frame: LogicFrame(logic.get_frame()),
-            money_audio_receipts: logic.economy_events.take_money_audio(),
+            money_audio_receipts: logic.events.economy_events.take_money_audio(),
             // C++ TheAudio->getMiscAudio() of the engine that owns this match.
             money_audio_event_names: {
                 let assets = logic.world_services.common().ini.asset_defs.read();
@@ -1141,7 +1141,7 @@ impl PresentationFrame {
                 let assets = logic.world_services.common().ini.asset_defs.read();
                 let misc = &assets.misc_audio;
                 logic
-                    .health_events
+                    .feedback.health_events
                     .take_disable_audio()
                     .into_iter()
                     .map(|cue| cue.resolve(&misc))
@@ -1404,8 +1404,12 @@ impl PresentationFrame {
             hud_templates: templates.hud,
             #[cfg(gpui_menu_native)]
             hud_definitions: super::HudDefinitions {
-                upgrades: logic.upgrade_definitions.clone(),
-                sciences: logic.receiving_module_content.as_ref().map(|content| content.science_facts()),
+                upgrades: logic.map_definitions.upgrade_definitions.clone(),
+                sciences: logic
+                    .object_content
+                    .receiving_module_content
+                    .as_ref()
+                    .map(|content| content.science_facts()),
             },
             #[cfg(feature = "game_client")]
             airborne: super::environment::visible_air(logic, &fow_grid),
@@ -1428,7 +1432,7 @@ impl PresentationFrame {
             gameworld_primary_objects: false,
         };
         #[cfg(feature = "game_client")]
-        if let Some(content) = &logic.receiving_module_content {
+        if let Some(content) = &logic.object_content.receiving_module_content {
             frame.selected_portraits = frame.freeze_selected_portraits(content);
             frame.selected_production_images = frame.freeze_selected_production_images(content);
         }
@@ -1484,13 +1488,13 @@ impl PresentationFrame {
             o.fow_visibility.visibility_alpha.to_bits().hash(&mut h);
             o.fow_visibility.is_explored.to_bits().hash(&mut h);
             o.drawable_shroud.hash(&mut h);
-            o.can_disguise_as_team.hash(&mut h);
-            o.friendly_stealth_opacity.to_bits().hash(&mut h);
-            o.friendly_stealth_opacity_max.to_bits().hash(&mut h);
-            o.drawable_fade_mode.hash(&mut h);
-            o.drawable_fade_start_frame.hash(&mut h);
-            o.drawable_fade_frames.hash(&mut h);
-            o.gaining_subdual.hash(&mut h);
+            o.stealth.can_disguise_as_team.hash(&mut h);
+            o.stealth.friendly_stealth_opacity.to_bits().hash(&mut h);
+            o.stealth.friendly_stealth_opacity_max.to_bits().hash(&mut h);
+            o.opacity.fade_mode.hash(&mut h);
+            o.opacity.fade_start_frame.hash(&mut h);
+            o.opacity.fade_frames.hash(&mut h);
+            o.damage.gaining_subdual.hash(&mut h);
         }
         // This transient source can diverge from the GameWorld-primary object
         // roster during deferred death, so include the direct visual identity
@@ -1508,15 +1512,15 @@ impl PresentationFrame {
             drawable.object.orientation.to_bits().hash(&mut h);
             drawable.object.destroyed.hash(&mut h);
             drawable.object.drawable_shroud.hash(&mut h);
-            drawable.object.can_disguise_as_team.hash(&mut h);
+            drawable.object.stealth.can_disguise_as_team.hash(&mut h);
             drawable
                 .object
-                .friendly_stealth_opacity
+                .stealth.friendly_stealth_opacity
                 .to_bits()
                 .hash(&mut h);
             drawable
                 .object
-                .friendly_stealth_opacity_max
+                .stealth.friendly_stealth_opacity_max
                 .to_bits()
                 .hash(&mut h);
         }
@@ -1628,34 +1632,34 @@ pub(crate) fn live_terrain_decal_specs(
     };
     let mut specs = Vec::new();
     for obj in objects {
-        if obj.terrain_decal_type == TERRAIN_DECAL_NONE || obj.terrain_decal_opacity <= 0.0 {
+        if obj.decal.kind == TERRAIN_DECAL_NONE || obj.decal.opacity <= 0.0 {
             continue;
         }
-        if obj.terrain_decal_type == TERRAIN_DECAL_SHADOW_TEXTURE
+        if obj.decal.kind == TERRAIN_DECAL_SHADOW_TEXTURE
             && obj.team != local_team
             && obj.team != crate::game_logic::Team::Neutral
         {
             continue;
         }
-        let texture = terrain_decal_texture_name(obj.terrain_decal_type);
+        let texture = terrain_decal_texture_name(obj.decal.kind);
         if texture.is_empty() {
             continue;
         }
-        let size = if obj.terrain_decal_size > 0.0 {
-            obj.terrain_decal_size
+        let size = if obj.decal.size > 0.0 {
+            obj.decal.size
         } else {
             // C++ W3DProjectedShadow::addDecal: bbox Extent*2 when ShadowSize 0.
             infantry_horde_decal_size_or_bbox(
                 0.0,
                 0.0,
-                obj.selection_radius,
-                obj.selection_radius,
+                obj.bounds.selection_radius,
+                obj.bounds.selection_radius,
             )
         };
         if size <= 0.0 {
             continue;
         }
-        let color = match obj.terrain_decal_type {
+        let color = match obj.decal.kind {
             5 => [255, 210, 64],
             7 => [64, 220, 96],
             TERRAIN_DECAL_SHADOW_TEXTURE => [16, 16, 16],
@@ -1667,7 +1671,7 @@ pub(crate) fn live_terrain_decal_specs(
             radius: size * 0.5,
             position: [obj.position.x, obj.position.y, obj.position.z],
             color,
-            opacity: obj.terrain_decal_opacity,
+            opacity: obj.decal.opacity,
         });
     }
     specs

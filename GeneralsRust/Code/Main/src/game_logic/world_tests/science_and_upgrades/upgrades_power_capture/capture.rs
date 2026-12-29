@@ -156,9 +156,9 @@ fn infantry_collision_reclaims_unmanned_vehicle() {
         )
         .expect("humvee");
     if let Some(v) = logic.objects.get_mut(&vid) {
-        let ownership_events = &mut logic.ownership_events;
+        let ownership_events = &mut logic.events.ownership_events;
         v.apply_kill_pilot_unmanned(
-            &mut logic.health_events,
+            &mut logic.feedback.health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         v.set_team_with_partition_owner(
@@ -231,9 +231,9 @@ fn unmanned_recrew_transfers_script_name_and_captured_bit() {
         .create_object("AmericaVehicleHumvee", Team::GLA, glam::Vec3::ZERO)
         .expect("humvee");
     if let Some(v) = logic.objects.get_mut(&vid) {
-        let ownership_events = &mut logic.ownership_events;
+        let ownership_events = &mut logic.events.ownership_events;
         v.apply_kill_pilot_unmanned(
-            &mut logic.health_events,
+            &mut logic.feedback.health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         v.set_team_with_partition_owner(
@@ -352,9 +352,9 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    logic.tunnel_network.on_tunnel_created(gla_key, tnl);
-    assert!(logic.tunnel_network.record_enter(gla_key, uid, tnl));
-    assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
+    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
+    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
+    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 1);
 
     // Flip ownership then onCapture.
     if let Some((o, ownership_events, fixture_partition_o)) =
@@ -373,7 +373,7 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
 
     assert!(logic.observations.construction.capture_tunnel_transfers > 0);
     assert!(logic.observations.construction.capture_tunnel_last_ejects > 0);
-    assert_eq!(logic.tunnel_network.contain_count(gla_key), 0);
+    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 0);
     // C++ last-tunnel capture → TunnelTracker::destroyObject (cave-in).
     let unit = logic.host_object(uid).expect("rebel queued for destroy");
     assert!(unit.status.destroyed || unit.health.current <= 0.0);
@@ -381,7 +381,7 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
         logic.unique_player_id_for_team(Team::USA),
         Team::USA,
     );
-    assert_eq!(logic.tunnel_network.tunnel_count(usa_key), 1);
+    assert_eq!(logic.infrastructure.tunnel_network.tunnel_count(usa_key), 1);
 }
 
 #[test]
@@ -423,13 +423,13 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
         .host_object(t1)
         .map(|o| o.tunnel_system_key())
         .expect("t1 key");
-    logic.tunnel_network.on_tunnel_created(gla_key, t1);
-    logic.tunnel_network.on_tunnel_created(gla_key, t2);
-    assert!(logic.tunnel_network.record_enter(gla_key, uid, t1));
+    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, t1);
+    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, t2);
+    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, t1));
     if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(uid) {
         u.set_contained_by_with_partition_owner(Some(t1), true, fixture_partition_u);
     }
-    logic.tunnel_network.stamp_contained_by_frame(uid, 0);
+    logic.infrastructure.tunnel_network.stamp_contained_by_frame(uid, 0);
     logic.frame = 25;
 
     if let Some((o, ownership_events, fixture_partition_o)) =
@@ -449,13 +449,13 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
     assert!(logic.observations.construction.capture_tunnel_transfers > 0);
     assert_eq!(logic.observations.construction.capture_tunnel_last_ejects, 0);
     // Pool stays with GLA (second entrance remains).
-    assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
+    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 1);
     assert_eq!(
         logic.host_object(uid).and_then(|u| u.contained_by),
         Some(t2)
     );
     assert_eq!(
-        logic.tunnel_network.contained_by_frame(uid),
+        logic.infrastructure.tunnel_network.contained_by_frame(uid),
         Some(25),
         "capture remap must restart TimeForFullHeal"
     );
@@ -549,12 +549,12 @@ fn create_stamps_threat_value_not_build_cost_and_capture_restamps_mask() {
         .expect("barracks");
     {
         let obj = logic.host_object(id).expect("obj");
-        assert_eq!(obj.partition_cash_value, 2000);
+        assert_eq!(obj.vision.partition_cash_value, 2000);
         assert_eq!(
-            obj.partition_threat_value, 3,
+            obj.vision.partition_threat_value, 3,
             "addThreat uses getThreatValue, not BuildCost"
         );
-        let stamp = obj.partition_last_affect.expect("stamped on create");
+        let stamp = obj.vision.partition_last_affect.expect("stamped on create");
         assert_eq!(stamp.threat, 3);
         assert_eq!(stamp.value, 2000);
         assert_eq!(stamp.mask, 1u32 << 0);
@@ -575,7 +575,7 @@ fn create_stamps_threat_value_not_build_cost_and_capture_restamps_mask() {
         .expect("valid capture test fixture");
     let stamp = logic
         .host_object(id)
-        .and_then(|o| o.partition_last_affect)
+        .and_then(|o| o.vision.partition_last_affect)
         .expect("restamped after capture");
     assert_eq!(stamp.threat, 3);
     assert_eq!(
@@ -663,11 +663,11 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    assert!(logic.tunnel_network.record_enter(gla_key, uid, tnl));
+    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
     let before = logic.observations.construction.capture_kick_outs;
     logic.on_capture_kick_passengers(tnl, Team::GLA, Team::USA);
     assert_eq!(logic.observations.construction.capture_kick_outs, before);
-    assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
+    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 1);
 }
 
 #[test]
@@ -717,7 +717,7 @@ fn capture_team_flips_overlord_helix_portable_addon() {
     assert_eq!(
         logic
             .host_object(overlord)
-            .and_then(|o| o.overlord_portable_occupant),
+            .and_then(|o| o.passengers.overlord_portable_occupant),
         Some(addon)
     );
     assert!(
@@ -768,9 +768,9 @@ fn helix_named_host_without_authored_contain_does_not_create_payload() {
     let host = logic
         .create_object("TestHelix", Team::China, glam::Vec3::ZERO)
         .expect("host");
-    assert!(!logic.host_object(host).unwrap().is_helix_transport);
+    assert!(!logic.host_object(host).unwrap().passengers.is_helix_transport);
     logic.apply_upgrade_to_object(host, "Upgrade_ChinaHelixGattlingCannon");
-    assert!(logic.host_object(host).unwrap().overlord_portable_occupant.is_none());
+    assert!(logic.host_object(host).unwrap().passengers.overlord_portable_occupant.is_none());
 }
 
 #[test]
@@ -789,6 +789,6 @@ fn helix_containment_is_authored_not_inferred_from_name_or_weapon() {
     }
     let authored = logic.create_object("CustomFlyingCarrier", Team::China, Vec3::ZERO).unwrap();
     let named = logic.create_object("ChinaVehicleHelix", Team::China, Vec3::ZERO).unwrap();
-    assert!(logic.host_object(authored).unwrap().is_helix_transport);
-    assert!(!logic.host_object(named).unwrap().is_helix_transport);
+    assert!(logic.host_object(authored).unwrap().passengers.is_helix_transport);
+    assert!(!logic.host_object(named).unwrap().passengers.is_helix_transport);
 }

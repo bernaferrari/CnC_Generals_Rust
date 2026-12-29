@@ -84,7 +84,7 @@ fn switch_weapons_locks_button_slot_not_cycle() {
                 ..Weapon::default()
             },
         );
-        obj.active_weapon_slot = 0;
+        obj.firing.active_weapon_slot = 0;
     }
 
     let result = {
@@ -98,9 +98,9 @@ fn switch_weapons_locks_button_slot_not_cycle() {
     };
     assert!(result == CommandResult::Success);
     let obj = logic.host_object(id).expect("obj");
-    assert_eq!(obj.weapon_lock_slot, 1, "must lock the button slot");
-    assert_eq!(obj.active_weapon_slot, 1);
-    assert_ne!(obj.weapon_lock_slot, 2, "must not cycle to the next slot");
+    assert_eq!(obj.firing.weapon_lock_slot, 1, "must lock the button slot");
+    assert_eq!(obj.firing.active_weapon_slot, 1);
+    assert_ne!(obj.firing.weapon_lock_slot, 2, "must not cycle to the next slot");
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn dozer_place_and_cancel_use_calc_cost_to_build_handicap() {
     assert_eq!(building.construction.builder_id, Some(dozer));
 
     // Keep this actual cancel's output separate from the paid scaffold birth.
-    logic.economy_events.clear();
+    logic.events.economy_events.clear();
     let cancel = {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         exec.execute_cancel_construction(building_id, 0).unwrap()
@@ -593,10 +593,10 @@ fn dozer_place_and_cancel_use_calc_cost_to_build_handicap() {
         1_000,
         "hq-iherw: cancel refunds calcCostToBuild, not raw INI BuildCost"
     );
-    logic.economy_events.complete_boundary();
+    logic.events.economy_events.complete_boundary();
     assert_eq!(
         logic
-            .economy_events
+            .events.economy_events
             .take_completed()
             .last()
             .unwrap()
@@ -604,7 +604,7 @@ fn dozer_place_and_cancel_use_calc_cost_to_build_handicap() {
         1_000
     );
     assert_eq!(
-        logic.economy_events.take_money_audio(),
+        logic.events.economy_events.take_money_audio(),
         vec![crate::game_logic::host_economy_log::HostMoneyAudioEvent {
             player_id: 0,
             kind: crate::game_logic::host_economy_log::HostMoneyAudio::Deposit
@@ -1157,7 +1157,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
             let o = logic.host_object_mut(sat_id).unwrap();
             o.special_powers.cooldowns
                 .insert(SpecialPowerType::SpySatellite, 0.0);
-            o.special_power_ready = true;
+            o.powers.special_power_ready = true;
         }
         logic.queued_audio_events.clear();
         {
@@ -1563,8 +1563,8 @@ fn attack_move_includes_immobile_attacker() {
     }
     let u = logic.host_object(tur).unwrap();
     assert_ne!(u.ai_state(), AIState::AttackMoving);
-    assert!(!u.is_attack_path);
-    assert_ne!(u.max_shots_to_fire, 4);
+    assert!(!u.navigation.is_attack_path);
+    assert_ne!(u.firing.max_shots_to_fire, 4);
 }
 
 #[test]
@@ -1577,7 +1577,7 @@ fn group_path_thresholds_read_aidata_store() {
 
     {
         let mut logic = GameLogic::new();
-        let mut data = logic.ai_definitions.data().clone();
+        let mut data = logic.map_definitions.ai_definitions.data().clone();
         data.min_distance_for_group = 10000.0;
         data.distance_requires_group = 50000.0;
         logic.set_ai_definition_base(data);
@@ -1689,7 +1689,7 @@ fn free_move_dissolves_mixed_formation_stamps() {
         assert!(
             exec.execute_create_formation(&stamped) == CommandResult::Success);
     }
-    assert_ne!(logic.host_object(stamped[0]).unwrap().formation_id, 0);
+    assert_ne!(logic.host_object(stamped[0]).unwrap().navigation.formation_id, 0);
     // AIGroup.cpp:320-373 takes the first counted member's formation ID.
     // An unstamped leading member selects the free-move branch.
     let mut all = extra;
@@ -1700,7 +1700,7 @@ fn free_move_dissolves_mixed_formation_stamps() {
         assert!(exec.execute_move(&all, Vec3::new(80.0, 0.0, 0.0)).unwrap() == CommandResult::Success);
     }
     for id in stamped {
-        assert_eq!(logic.host_object(id).unwrap().formation_id,
+        assert_eq!(logic.host_object(id).unwrap().navigation.formation_id,
             0,
             "free-move must dissolve stale formation stamps"
         );

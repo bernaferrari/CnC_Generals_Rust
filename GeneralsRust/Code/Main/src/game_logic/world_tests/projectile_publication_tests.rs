@@ -157,14 +157,14 @@ fn accepted_shot_materializes_in_its_receiving_world() {
         9.5,
         world.frame,
         &mut world.combat_system,
-        &mut world.attack_events,
+        &mut world.events.attack_events,
         &mut ObjectAudio::record(&mut Vec::new()),
     ));
-    assert_eq!(shooter.last_fire_slot, 1);
-    assert_eq!(shooter.last_fire_damage, 12.0);
-    assert_eq!(shooter.last_fire_sim_time, 9.5);
-    assert_eq!(shooter.last_fire_frame, 77);
-    assert_eq!(shooter.fire_intent_count, 1);
+    assert_eq!(shooter.firing.last_fire_slot, 1);
+    assert_eq!(shooter.firing.last_fire_damage, 12.0);
+    assert_eq!(shooter.firing.last_fire_sim_time, 9.5);
+    assert_eq!(shooter.firing.last_fire_frame, 77);
+    assert_eq!(shooter.firing.fire_intent_count, 1);
     assert_eq!(shooter.weapon_slot(1).unwrap().last_fire_time, 9.5);
     assert_eq!(
         pending_projectile_queue_len_for_test(&world.combat_system),
@@ -175,7 +175,7 @@ fn accepted_shot_materializes_in_its_receiving_world() {
 
     peer.drain_pending_projectiles_into_combat();
     assert!(peer.combat_system.get_projectiles().is_empty());
-    assert_eq!(peer.host_object(peer_source).unwrap().fire_intent_count, 0);
+    assert_eq!(peer.host_object(peer_source).unwrap().firing.fire_intent_count, 0);
     assert_eq!(
         pending_projectile_queue_len_for_test(&world.combat_system),
         1
@@ -202,5 +202,5 @@ fn accepted_shot_materializes_in_its_receiving_world() {
     world.drain_pending_projectiles_into_combat();
     let repeated = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert_eq!(repeated.projectiles, view.projectiles);
-    assert_eq!(world.host_object(source).unwrap().fire_intent_count, 1);
+    assert_eq!(world.host_object(source).unwrap().firing.fire_intent_count, 1);
 }

@@ -14,7 +14,7 @@ impl GameLogic {
         self.out_of_weapon_range_object_with_optional_solo_set(
             unit_id,
             victim_id,
-            Some(&self.solo_weapon_bonus_set),
+            Some(&self.combat_rules.solo_weapon_bonus_set),
         )
     }
 
@@ -88,7 +88,7 @@ impl GameLogic {
     fn computer_can_squish(&self, obj: &Object, victim: &Object) -> bool {
         use game_engine::common::game_common::Relationship;
         if self.out_to_ram(obj, victim.id) { return true; }
-        self.ai_definitions.data().ai_crushes_infantry
+        self.map_definitions.ai_definitions.data().ai_crushes_infantry
             && obj
                 .owner_player_id
                 .and_then(|pid| self.players.get(&pid))
@@ -156,7 +156,7 @@ impl GameLogic {
             return false;
         };
         if unit.guard_retaliate_victim().is_none()
-            && unit.last_command_source == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
+            && unit.orders.last_command_source == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
             && unit.owner_player_id.and_then(|id| self.players.get(&id)).is_some_and(|p| p.is_human)
         {
             return false;
@@ -194,8 +194,8 @@ impl GameLogic {
         }
         let target = victim.get_position();
         let check = pursuit_path_check(
-            unit.is_blocked_and_stuck,
-            unit.waiting_for_path,
+            unit.blocking.is_blocked_and_stuck,
+            unit.navigation.waiting_for_path,
             unit.movement.path.is_empty(),
             frame,
             unit.approach_timestamp(),
@@ -221,8 +221,8 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&unit_id) {
             unit.set_prev_victim_pos(Some(target));
             unit.set_adjust_destinations(true);
-            unit.is_final_goal = false;
-            unit.is_attack_path = false;
+            unit.navigation.is_final_goal = false;
+            unit.navigation.is_attack_path = false;
         }
         self.request_object_path(unit_id, target);
         true

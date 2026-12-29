@@ -24,7 +24,7 @@ impl GameLogic {
             .receiving_client_template
             .as_ref()?
             .open_contain_exit?;
-        let cursor = parent.exit_path_cursor;
+        let cursor = parent.passengers.exit_path_cursor;
         let Some(path) = cursor.select(authored.path_count) else {
             return Some(SpawnContainExit {
                 path: None,
@@ -94,7 +94,7 @@ impl GameLogic {
         };
         let yaw = parent.get_orientation();
         let layer = parent.pathfind_layer;
-        let rally = parent.open_contain_rally_point;
+        let rally = parent.passengers.open_contain_rally_point;
         let parent_birth = parent.visual_object_generation;
         let epoch = self.visual_world_epoch;
         let Some(child) = self.objects.get(&child_id) else {
@@ -110,7 +110,7 @@ impl GameLogic {
             return Ok(false);
         };
         parent.arm_containment_door(exit.door_open_time);
-        parent.exit_path_cursor = exit.next;
+        parent.passengers.exit_path_cursor = exit.next;
         let Some((start, mut end)) = exit.path else {
             self.update_owned_pathfinder_position(child_id);
             return Ok(true);
@@ -149,26 +149,26 @@ impl GameLogic {
                 self.pathfinding_system.grid.clear_path_position_square(
                     parent_id.0,
                     radius,
-                    parent.pathfind_cur_cell,
+                    parent.navigation.pathfind_cur_cell,
                     parent.pathfind_layer,
                 );
-                parent.pathfind_cur_cell = (-1, -1);
+                parent.navigation.pathfind_cur_cell = (-1, -1);
             }
             self.pathfinding_system.grid.clear_path_goal_square(
                 parent_id.0,
                 radius,
-                parent.pathfind_goal_cell,
-                parent.pathfind_goal_layer,
+                parent.navigation.pathfind_goal_cell,
+                parent.navigation.pathfind_goal_layer,
             );
-            parent.pathfind_goal_cell = (-1, -1);
+            parent.navigation.pathfind_goal_cell = (-1, -1);
             let position = parent.get_position();
             self.update_owned_pathfinder_position(parent_id);
             self.register_path_goal(parent_id, position);
         }
         if let Some(child) = self.objects.get_mut(&child_id) {
-            child.ignored_obstacle_id = None;
-            child.collision_interaction.ignore_collisions_with = None;
-            child.ignore_collisions_until_frame = self.frame.saturating_add(30);
+            child.blocking.ignored_obstacle_id = None;
+            child.collision.collision_interaction.ignore_collisions_with = None;
+            child.collision.ignore_collisions_until_frame = self.frame.saturating_add(30);
         }
         let _ = self.adjust_to_possible_destination(child_id, &mut end);
         if let Some(child) = self.objects.get_mut(&child_id) {
@@ -176,7 +176,7 @@ impl GameLogic {
             child.physics_motion.allow_to_fall = false;
             child.set_destination_with_operation(
                 end,
-                &mut self.movement_events.writer(self.frame),
+                &mut self.feedback.movement_events.writer(self.frame),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut effects
@@ -195,7 +195,7 @@ impl GameLogic {
                 self.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
-            child.last_command_source =
+            child.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             child.status.moving = true;
         }

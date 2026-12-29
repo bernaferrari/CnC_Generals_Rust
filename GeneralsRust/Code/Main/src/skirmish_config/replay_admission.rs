@@ -297,7 +297,7 @@ fn recording_preserves_random_lobby_draws_through_genrep() {
             }
             lobby.source_game_info = Some((source, 0));
             apply_skirmish_config_with_multiplayer_settings(&mut live, &lobby, &settings).unwrap();
-            let saved = live.initial_skirmish_admission.as_ref().unwrap();
+            let saved = live.player_setup.initial_skirmish_admission.as_ref().unwrap();
             let (info, local) = recording_info_for_start(saved, Some(&lobby)).unwrap();
             let dir = tempfile::tempdir().unwrap();
             let inputs = RecorderOwnerInputs {
@@ -324,17 +324,17 @@ fn recording_preserves_random_lobby_draws_through_genrep() {
             assert_eq!(header.slots[0].color, 0);
             assert_eq!(header.slots[0].start_pos, -1);
             let mut playback = lobby_definition_tests::slot_world();
-            let definitions = playback.player_template_definitions.as_ref().unwrap();
+            let definitions = playback.player_setup.player_template_definitions.as_ref().unwrap();
             let replay = config_from_recorded_info(header, Some(definitions), Some(&settings))
                 .unwrap().unwrap();
             assert_eq!(replay.slots[1].player_name, "GUI:MediumAI");
-            playback.multiplayer_definitions = Some(std::sync::Arc::new(settings));
+            playback.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(settings));
             apply_skirmish_config_for_mode(&mut playback, &replay, GameMode::Replay).unwrap();
             playback.replay_pending.reset_recorder_owned(inputs);
             assert!(playback.replay_pending.playback_file_owned(filename, false).unwrap());
             assert!(playback.skirmish_or_ai_replay());
             assert_eq!(live.logic_random.seed_words(), playback.logic_random.seed_words());
-            let loaded = playback.initial_skirmish_admission.as_ref().unwrap();
+            let loaded = playback.player_setup.initial_skirmish_admission.as_ref().unwrap();
             for (expected, actual) in saved.config.slots.iter().zip(&loaded.config.slots) {
                 assert_eq!(expected.player_template, actual.player_template);
                 assert_eq!(expected.start_position, actual.start_position);

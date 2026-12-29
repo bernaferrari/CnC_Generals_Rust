@@ -842,8 +842,8 @@ impl PresentationFrame {
         let mut apply_to = |object: &mut RenderableObject| {
             if high_contrast
                 && object.team != crate::game_logic::Team::Neutral
-                && !object.disguised
-                && object.stealth_garrison_occupant_count == 0
+                && !object.stealth.disguised
+                && object.occupants.stealth_garrison_occupant_count == 0
                 && let Some(owner_player_id) = object.owner_player_id
             {
                 let tint = if owner_player_id == local_player_id {
@@ -878,9 +878,9 @@ impl PresentationFrame {
                     object.team_color = color;
                 }
             }
-            if reduce_motion && (object.selection_flash_remaining != 0 || object.selection_flash_color.is_some()) {
-                object.selection_flash_remaining = 0;
-                object.selection_flash_color = None;
+            if reduce_motion && (object.selection.flash_remaining != 0 || object.selection.flash_color.is_some()) {
+                object.selection.flash_remaining = 0;
+                object.selection.flash_color = None;
             }
         };
         for object in &mut self.objects {

@@ -162,7 +162,7 @@ mod tests {
         let mut world = world();
         let actor = ObjectId(7);
         let target = ObjectId(9);
-        world.host_object_mut(actor).unwrap().waiting_for_path = true;
+        world.host_object_mut(actor).unwrap().navigation.waiting_for_path = true;
         let route = CommandType::MoveTo {
             destination: Vec3::X * 180.,
             waypoints: vec![Vec3::X * 75.],
@@ -190,7 +190,7 @@ mod tests {
             [Vec3::X * 180., Vec3::Z * 150.]
         );
         assert!(restored.ready(&world).is_empty());
-        world.host_object_mut(actor).unwrap().waiting_for_path = false;
+        world.host_object_mut(actor).unwrap().navigation.waiting_for_path = false;
         let first = restored.ready(&world);
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].selected_units, [ObjectId(8), actor]);
@@ -341,7 +341,7 @@ End
             AIState::SpecialAbility
         );
         for waiting in [true, false, false] {
-            world.host_object_mut(actor).unwrap().waiting_for_path = waiting;
+            world.host_object_mut(actor).unwrap().navigation.waiting_for_path = waiting;
             assert!(plans.ready(&world).is_empty());
         }
         world.host_object_mut(actor).unwrap().set_ai_state(

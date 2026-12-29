@@ -80,7 +80,7 @@ impl Object {
 
     /// Current model name for presentation, including a per-debris override.
     pub fn current_visual_model_name(&self) -> String {
-        self.debris_draw
+        self.appearance.debris_draw
             .as_ref()
             .map(|draw| draw.model_name.clone())
             .or_else(|| self.thing.template.model_name.clone())
@@ -92,15 +92,15 @@ impl Object {
         ObjectVisualInfo {
             position: self.get_position(),
             orientation: self.get_orientation(),
-            team_color: self.team_color,
+            team_color: self.appearance.team_color,
             selection_radius: self.selection_radius,
-            ground_height: self.ground_height,
-            ground_height_from_terrain: self.ground_height_from_terrain,
+            ground_height: self.surface.ground_height,
+            ground_height_from_terrain: self.surface.ground_height_from_terrain,
             is_selected: self.status.selected,
-            show_health_bar: self.show_health_bar && self.is_alive(),
+            show_health_bar: self.appearance.show_health_bar && self.is_alive(),
             health_percentage: self.get_health_percentage(),
             model_name: self
-                .debris_draw
+                .appearance.debris_draw
                 .as_ref()
                 .map(|draw| draw.model_name.clone())
                 .or_else(|| self.thing.template.model_name.clone()),
@@ -130,7 +130,7 @@ impl Object {
             return;
         };
         let prio_str = proto.get_attack_priority_name().as_str();
-        let prio_name = if self.attack_priority_set.is_none() && !prio_str.is_empty() {
+        let prio_name = if self.orders.attack_priority_set.is_none() && !prio_str.is_empty() {
             Some(prio_str.to_owned())
         } else {
             None
@@ -145,9 +145,9 @@ impl Object {
         };
         drop(factory);
         if let Some(prio_name) = prio_name {
-            self.attack_priority_set = Some(prio_name);
+            self.orders.attack_priority_set = Some(prio_name);
         }
-        if force_attitude || (self.ai_attitude == 0 && initial_att_i8 != 0) {
+        if force_attitude || (self.orders.ai_attitude == 0 && initial_att_i8 != 0) {
             self.set_ai_attitude_i8(initial_att_i8.clamp(-2, 2));
         }
     }
@@ -193,14 +193,14 @@ impl Object {
         let changed = self.team != team;
         if changed {
             self.team = team;
-            self.team_color = team.get_color();
+            self.appearance.team_color = team.get_color();
             // A team-only transfer has no controlling-player provenance. Do
             // not leave the prior player's identity attached to a captured or
             // neutralized object.
             self.owner_player_id = None;
         } else {
             self.team = team;
-            self.team_color = team.get_color();
+            self.appearance.team_color = team.get_color();
         }
 
         self.apply_fake_building_terrain_decal();
@@ -268,7 +268,7 @@ impl Object {
         self.require_partition_owner(partition.as_deref());
         let changed = self.team != team || self.owner_player_id != owner_player_id;
         self.team = team;
-        self.team_color = team.get_color();
+        self.appearance.team_color = team.get_color();
         self.owner_player_id = owner_player_id;
         if changed {
             ownership_events.record(self.id, team, owner_player_id);

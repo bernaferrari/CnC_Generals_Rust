@@ -99,11 +99,11 @@ pub(crate) use world_tick::{
 
 impl GameLogic {
     pub(crate) fn is_scoring_enabled(&self) -> bool {
-        self.is_scoring_enabled
+        self.match_rules.is_scoring_enabled
     }
 
     pub(crate) fn set_scoring_enabled(&mut self, enabled: bool) {
-        self.is_scoring_enabled = enabled;
+        self.match_rules.is_scoring_enabled = enabled;
     }
 
     /// Unique W3D names for objects already spawned on this world.
@@ -136,17 +136,17 @@ impl GameLogic {
         // kills them, and a killed player stays dead. `is_alive` therefore
         // holds that latch already; there is nothing to recompute here.
         let outcome = super::victory_conditions::evaluate_host_victory_with_factory(
-            &mut self.victory_conditions,
+            &mut self.victory.victory_conditions,
             &self.players,
             self.objects.read(),
             self.frame,
-            self.game_mode,
-            &self.player_template_bindings,
-            self.player_template_definitions.as_ref(),
+            self.match_rules.game_mode,
+            &self.player_setup.player_template_bindings,
+            self.player_setup.player_template_definitions.as_ref(),
             Some(&self.team_factory),
         );
         // C++ VictoryConditions.cpp:196 p->killPlayer() on first defeat frame.
-        let pending = self.victory_conditions.take_pending_kills();
+        let pending = self.victory.victory_conditions.take_pending_kills();
         for player_id in pending {
             // C++ VictoryConditions.cpp:172-196 reveals the defeated player's
             // map before killPlayer callbacks. This is gameplay state owned by
@@ -161,12 +161,12 @@ impl GameLogic {
         }
         // Publish only after defeat callbacks complete. C++ GameLogic.cpp:3769
         // owns the update; observers must not rerun its player census or kills.
-        self.completed_victory_observation = Some((
-            self.game_mode,
+        self.victory.completed_victory_observation = Some((
+            self.match_rules.game_mode,
             VictoryObservation {
                 match_over: super::victory_conditions::is_multiplayer_or_skirmish_victory(
-                    self.game_mode,
-                ) && self.victory_conditions.end_frame().is_some(),
+                    self.match_rules.game_mode,
+                ) && self.victory.victory_conditions.end_frame().is_some(),
                 outcome,
             },
         ));
@@ -182,16 +182,16 @@ impl GameLogic {
 
     /// Match completion and the current outcome are distinct in C++.
     pub(crate) fn current_victory_observation(&self) -> VictoryObservation {
-        self.completed_victory_observation
-            .filter(|(mode, _)| *mode == self.game_mode)
+        self.victory.completed_victory_observation
+            .filter(|(mode, _)| *mode == self.match_rules.game_mode)
             .map(|(_, result)| result)
             .unwrap_or_default()
     }
 
     /// Reset/load must not display a result from the previously observed world.
     pub(crate) fn clear_victory_observation(&mut self) {
-        self.completed_victory_observation = None;
-        self.player_eliminations.clear();
+        self.victory.completed_victory_observation = None;
+        self.victory.player_eliminations.clear();
     }
 
     /// Prepare the runtime-only VictoryConditions subsystem for a replacement
@@ -200,29 +200,29 @@ impl GameLogic {
     /// Preserve the already-admitted rule flags here because this snapshot
     /// format likewise does not own that setup value.
     pub(crate) fn reset_victory_runtime_for_load(&mut self) {
-        let victory_type = self.victory_conditions.victory_type();
-        self.victory_conditions.reset();
-        self.victory_conditions.set_victory_conditions(victory_type);
+        let victory_type = self.victory.victory_conditions.victory_type();
+        self.victory.victory_conditions.reset();
+        self.victory.victory_conditions.set_victory_conditions(victory_type);
     }
 
     pub fn victory_type(&self) -> VictoryType {
-        self.victory_conditions.victory_type()
+        self.victory.victory_conditions.victory_type()
     }
 
     pub fn peek_defeat_events(&self) -> &[u32] {
-        self.victory_conditions.peek_defeat_events()
+        self.victory.victory_conditions.peek_defeat_events()
     }
 
     pub fn take_defeat_events(&mut self) -> Vec<u32> {
-        self.victory_conditions.take_defeat_events()
+        self.victory.victory_conditions.take_defeat_events()
     }
 
     pub fn peek_alliance_events(&self) -> &[AllianceNotification] {
-        self.victory_conditions.peek_alliance_events()
+        self.victory.victory_conditions.peek_alliance_events()
     }
 
     pub fn take_alliance_events(&mut self) -> Vec<AllianceNotification> {
-        self.victory_conditions.take_alliance_events()
+        self.victory.victory_conditions.take_alliance_events()
     }
 }
 

@@ -799,7 +799,7 @@ mod player_owner_tests {
             world
                 .host_object(object)
                 .unwrap()
-                .radius_decal_update
+                .appearance.radius_decal_update
                 .as_ref()
                 .unwrap()
                 .delivery_decal
@@ -1080,7 +1080,7 @@ mod player_owner_tests {
         let data = source
             .host_object(ship)
             .unwrap()
-            .spectre_gunship_update
+            .powers.spectre_gunship_update
             .as_ref()
             .unwrap();
         assert!(!data.attack_area_decal.is_empty());
@@ -1105,7 +1105,7 @@ mod player_owner_tests {
             let enemy = peer
                 .host_object(peer_ship)
                 .unwrap()
-                .spectre_gunship_update
+                .powers.spectre_gunship_update
                 .as_ref()
                 .unwrap();
             assert!(!enemy.attack_area_decal.is_empty());
@@ -1126,7 +1126,7 @@ mod player_owner_tests {
             !restored
                 .host_object(ship)
                 .unwrap()
-                .spectre_gunship_update
+                .powers.spectre_gunship_update
                 .as_ref()
                 .unwrap()
                 .attack_area_decal
@@ -1150,7 +1150,7 @@ mod player_owner_tests {
             restored
                 .host_object(ship)
                 .unwrap()
-                .spectre_gunship_update
+                .powers.spectre_gunship_update
                 .as_ref()
                 .unwrap()
                 .attack_area_decal
@@ -1161,7 +1161,7 @@ mod player_owner_tests {
         restored
             .host_object_mut(ship)
             .unwrap()
-            .spectre_gunship_update
+            .powers.spectre_gunship_update
             .as_mut()
             .unwrap()
             .clean_up_decals();
@@ -1178,7 +1178,7 @@ mod player_owner_tests {
         let data = restored
             .host_object(ship)
             .unwrap()
-            .spectre_gunship_update
+            .powers.spectre_gunship_update
             .as_ref()
             .unwrap();
         assert!(data.attack_area_decal.is_empty());

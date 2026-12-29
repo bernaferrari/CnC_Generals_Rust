@@ -24,7 +24,7 @@ fn ordinary_search_checks_occupants_on_the_current_bridge_layer() {
         let start = Vec3::new(15.0, 0.0, 55.0);
         let goal = Vec3::new(155.0, 0.0, 55.0);
         let mover = world.create_object_for_player("Mover", 0, start).unwrap();
-        world.host_object_mut(mover).unwrap().downhill_only = true;
+        world.host_object_mut(mover).unwrap().locomotor.downhill_only = true;
         let position = Vec3::new(85.0, 0.0, 55.0);
         let enemy = world
             .create_object_for_player("Mover", 1, position)

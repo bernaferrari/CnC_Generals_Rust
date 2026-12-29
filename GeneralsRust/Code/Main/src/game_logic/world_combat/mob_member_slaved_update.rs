@@ -35,9 +35,9 @@ fn model_bit(bit: u32) -> u128 {
 
 fn goal_position(object: &Object) -> Vec3 {
     object
-        .path_goal_position
+        .navigation.path_goal_position
         .or_else(|| object.movement.path.last().copied())
-        .or(object.requested_destination)
+        .or(object.navigation.requested_destination)
         .or(object.movement.target_position)
         .unwrap_or(Vec3::ZERO)
 }
@@ -48,7 +48,7 @@ fn locomotor_distance_to_goal(object: &Object) -> f32 {
         .path
         .last()
         .copied()
-        .or(object.path_goal_position)
+        .or(object.navigation.path_goal_position)
         .or(object.movement.target_position)
     else {
         return 0.0;
@@ -68,7 +68,7 @@ impl GameLogic {
         let Some((generation, facts)) = self
             .objects
             .get(&id)
-            .filter(|object| object.angry_mob_member)
+            .filter(|object| object.squad.angry_mob_member)
             .and_then(|object| mob_member_module_facts(object).map(|facts| {
                 (object.visual_object_generation, facts)
             }))
@@ -77,7 +77,7 @@ impl GameLogic {
         };
         let epoch = self.visual_world_epoch;
         if self
-            .mob_member_slaved_updates
+            .unit_abilities.mob_member_slaved_updates
             .get_valid(id, generation, epoch)
             .is_some()
         {
@@ -89,7 +89,7 @@ impl GameLogic {
             self.logic_random.next_real(0.2, 0.4),
             self.logic_random.next_real(0.2, 0.4),
         ];
-        self.mob_member_slaved_updates.insert(
+        self.unit_abilities.mob_member_slaved_updates.insert(
             id,
             MobMemberSlavedUpdateRuntime::new(
                 generation,
@@ -110,7 +110,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if let Some(object) = self.objects.get_mut(&id) {
-            object.angry_mob_nexus_id = None;
+            object.squad.angry_mob_nexus_id = None;
             object.set_status_unselectable(false);
         }
         self.set_owned_passenger_held(id, false, effects);
@@ -138,7 +138,7 @@ impl GameLogic {
         goal: Vec3,
     ) {
         if let Some(object) = self.objects.get_mut(&id) {
-            object.last_command_source =
+            object.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
         }
         let _ = self.move_object_with_pathfinding(id, goal, Some(AIState::Moving));
@@ -154,7 +154,7 @@ impl GameLogic {
         // AIUpdate.cpp:3411 writes the command source after entering the
         // attack state, regardless of whether that entry continues.
         if let Some(object) = self.objects.get_mut(&id) {
-            object.last_command_source =
+            object.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
         }
         let _ = result?;
@@ -172,7 +172,7 @@ impl GameLogic {
             return Ok(());
         };
         if self
-            .mob_member_slaved_updates
+            .unit_abilities.mob_member_slaved_updates
             .get_valid(id, generation, epoch)
             .is_none()
         {
@@ -181,11 +181,11 @@ impl GameLogic {
             self.construct_mob_member_slaved_update_state(id);
         }
 
-        let slaver = self.objects.get(&id).and_then(|object| object.angry_mob_nexus_id);
+        let slaver = self.objects.get(&id).and_then(|object| object.squad.angry_mob_nexus_id);
         let master_present = slaver.is_some_and(|master| self.objects.get(&master).is_some());
         if !master_present {
             self.stop_owned_mob_member_slaved_effects(id, effects);
-            self.mob_member_slaved_updates.remove(id);
+            self.unit_abilities.mob_member_slaved_updates.remove(id);
             self.kill_mob_member_like_object_kill(id, effects)?;
             return Ok(());
         }
@@ -193,10 +193,10 @@ impl GameLogic {
 
         let interfaces_ready = self.objects.get(&id).is_some_and(|object| {
             object.has_ai_update_interface()
-                && object.selected_locomotor_definition.is_some()
-                && object.has_drawable
+                && object.locomotor.selected_locomotor_definition.is_some()
+                && object.visuals.has_drawable
         }) && self.objects.get(&master_id).is_some_and(|master| {
-            master.has_ai_update_interface() && master.has_drawable
+            master.has_ai_update_interface() && master.visuals.has_drawable
         });
         if !interfaces_ready {
             return Ok(());
@@ -218,7 +218,7 @@ impl GameLogic {
             }
         }
 
-        let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch)
+        let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch)
         else {
             return Ok(());
         };
@@ -244,7 +244,7 @@ impl GameLogic {
                 object.host_ai_is_moving(),
                 goal_position(object),
                 locomotor_distance_to_goal(object),
-                object.last_command_source,
+                object.orders.last_command_source,
             )
         };
         let (
@@ -268,19 +268,19 @@ impl GameLogic {
                 master.status.attacking || master.ai_state() == AIState::Attacking,
                 goal_position(master),
                 locomotor_distance_to_goal(master),
-                master.last_command_source,
+                master.orders.last_command_source,
                 master.spawn_behavior.schedule.spawn_count,
                 master.spawn_behavior.schedule.self_tasking_spawn_count,
             )
         };
 
         if let Some(victim) = master_victim {
-            if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+            if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                 runtime.state.primary_victim = Some(victim);
             }
         }
         let primary_victim = self
-            .mob_member_slaved_updates
+            .unit_abilities.mob_member_slaved_updates
             .get_valid(id, generation, epoch)
             .and_then(|runtime| runtime.state.primary_victim)
             .filter(|victim| self.objects.get(victim).is_some());
@@ -318,7 +318,7 @@ impl GameLogic {
             if catch_up_radius_squared > (facts.must_catch_up_radius * 3.0).powi(2) {
                 let mut kill = false;
                 let mut beeline = false;
-                if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                     runtime.state.catch_up_crisis_timer += 1;
                     kill = runtime.state.catch_up_crisis_timer > facts.catch_up_crisis_bail_time;
                     beeline = !kill && runtime.state.catch_up_crisis_timer > facts.catch_up_crisis_bail_time / 3;
@@ -335,7 +335,7 @@ impl GameLogic {
         }
 
         if member_moving {
-            if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+            if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                 runtime.state.catch_up_crisis_timer = 0;
             }
             match self.logic_random.next_int(0, 10) {
@@ -359,7 +359,7 @@ impl GameLogic {
             return Ok(());
         }
 
-        if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+        if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
             runtime.state.catch_up_crisis_timer = 0;
         }
         if !GameLogic::supports_spawn_behavior_child_roster(
@@ -370,10 +370,10 @@ impl GameLogic {
         if master_idle {
             let _ = self.unit_command_ai_idle_owned_with_effects(id, effects)?;
             if let Some(object) = self.objects.get_mut(&id) {
-                object.last_command_source =
+                object.orders.last_command_source =
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             }
-            if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+            if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                 runtime.state.primary_victim = None;
             }
             return Ok(());
@@ -391,11 +391,11 @@ impl GameLogic {
                 if victim != Some(new_target) {
                     victim = Some(new_target);
                     self.mob_member_ai_attack_object(id, new_target, effects)?;
-                    if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                    if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                         runtime.state.mob_state = MobMemberMobState::None;
                     }
                     if let Some(object) = self.objects.get_mut(&id) {
-                        object.mob_member_self_tasking = true;
+                        object.squad.mob_member_self_tasking = true;
                     }
                 }
             }
@@ -408,7 +408,7 @@ impl GameLogic {
                 // C++ leaves the commented-out auto-acquire idle call commented out.
             }
             if let Some(object) = self.objects.get_mut(&id) {
-                object.mob_member_self_tasking = false;
+                object.squad.mob_member_self_tasking = false;
             }
         }
         Ok(())
@@ -423,7 +423,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, object)| {
-                (object.angry_mob_member && !object.status.destroyed && object.is_alive())
+                (object.squad.angry_mob_member && !object.status.destroyed && object.is_alive())
                     .then_some((*id, object.visual_object_generation))
             })
             .collect();

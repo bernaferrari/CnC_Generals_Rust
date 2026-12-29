@@ -22,7 +22,7 @@ impl GameLogic {
         let flights: Vec<_> = self
             .objects
             .registered()
-            .filter(|(_, object)| object.a10_strike_transport.is_some() && object.is_alive())
+            .filter(|(_, object)| object.flights.a10_strike_transport.is_some() && object.is_alive())
             .map(|(id, object)| (*id, object.visual_draw_identity_token.clone()))
             .collect();
         for (id, identity) in flights {
@@ -47,7 +47,7 @@ impl GameLogic {
             else {
                 continue;
             };
-            let Some(data) = &object.a10_strike_transport else { continue };
+            let Some(data) = &object.flights.a10_strike_transport else { continue };
             if data.delay_until.is_some_and(|deadline| {
                 self.frame.wrapping_sub(deadline) >= (1_u32 << 31)
             }) {
@@ -60,7 +60,7 @@ impl GameLogic {
             let Some(attempts) = self.objects.get_mut(&id).and_then(|object| {
                 let position = object.get_position();
                 object
-                    .a10_strike_transport
+                    .flights.a10_strike_transport
                     .as_mut()
                     .map(|data| data.begin_visible_payload_interval(self.frame, position))
             }) else {
@@ -73,7 +73,7 @@ impl GameLogic {
                         .filter(|o| same_actor(o))
                         .and_then(|object| {
                             object
-                                .a10_strike_transport
+                                .flights.a10_strike_transport
                                 .as_ref()
                                 .filter(|data| data.missiles_remaining() != 0)
                                 .map(|_| object.owner_player_id)
@@ -101,7 +101,7 @@ impl GameLogic {
                     // newObject may synchronously change the producer. Read
                     // its current transform and target AFTER that callback.
                     let facts = self.objects.get(&id).filter(|o| same_actor(o))
-                        .and_then(|object| object.a10_strike_transport.as_ref().map(|data| {
+                        .and_then(|object| object.flights.a10_strike_transport.as_ref().map(|data| {
                             let slot = data.next_payload_bone();
                             let drop = crate::game_logic::host_a10_strike_drop_log::a10_weapon_a_world_pos(
                                 object.get_position(), object.get_orientation(), slot);
@@ -149,7 +149,7 @@ impl GameLogic {
                     .objects
                     .get_mut(&id)
                     .filter(|o| same_actor(o))
-                    .and_then(|object| object.a10_strike_transport.as_mut())
+                    .and_then(|object| object.flights.a10_strike_transport.as_mut())
                 else {
                     break;
                 };
@@ -178,7 +178,7 @@ impl GameLogic {
                         .and_then(|template| template.per_unit_sound_event(START_DIVE_SOUND))
                         .filter(|name| !name.is_empty())
                         .map(str::to_owned);
-                    let data = object.a10_strike_transport.as_mut()?;
+                    let data = object.flights.a10_strike_transport.as_mut()?;
                     let dive = data.advance_dive(self.frame, position, velocity);
                     let cue = cue.filter(|_| dive.start_dive).map(|cue| (cue, position));
                     Some((dive, cue))
@@ -225,7 +225,7 @@ impl GameLogic {
                 .and_then(|object| {
                     let position = object.get_position();
                     let current_velocity = object.velocity_per_tick();
-                    let data = object.a10_strike_transport.as_mut()?;
+                    let data = object.flights.a10_strike_transport.as_mut()?;
                     Some(data.advance_after_dive(dive, position, current_velocity))
                 });
             let Some((next, velocity, at_exit)) = transport_step else {
@@ -361,7 +361,7 @@ impl GameLogic {
                         &object.visual_draw_identity_token,
                     ) && object.is_alive()
                         && object
-                            .a10_strike_transport
+                            .flights.a10_strike_transport
                             .as_ref()
                             .is_some_and(|data| data.missiles_remaining() != 0)
                 });

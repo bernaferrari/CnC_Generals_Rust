@@ -68,7 +68,7 @@ fn percent_health(unit: &RenderableObject) -> u8 {
 
 fn owned(frame: &PresentationFrame, id: ObjectId) -> Option<&RenderableObject> {
     let unit = &frame.objects[frame.objects.binary_search_by_key(&id.0, |u| u.id.0).ok()?];
-    (!unit.destroyed && !unit.sold && unit.health_current > 0. && frame.is_owned_by_local(unit))
+    (!unit.destroyed && !unit.construction.sold && unit.health_current > 0. && frame.is_owned_by_local(unit))
         .then_some(unit)
 }
 

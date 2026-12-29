@@ -67,7 +67,7 @@ fn command_set(world: &GameLogic, id: ObjectId) -> Option<&str> {
     world
         .host_object(id)
         .unwrap()
-        .command_set_override
+        .orders.command_set_override
         .as_deref()
 }
 

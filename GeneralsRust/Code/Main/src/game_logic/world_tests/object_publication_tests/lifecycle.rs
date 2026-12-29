@@ -330,7 +330,7 @@ fn repeated_step_borrows_share_the_receiving_pose_and_target() {
             actor(&latest, source).position.to_array(),
             final_owner_position
         );
-        assert_eq!(actor(&latest, source).attack_target, Some(target));
+        assert_eq!(actor(&latest, source).orders.attack_target, Some(target));
         assert_eq!(actor(&initial, source).position, Vec3::new(1.0, 0.0, 2.0));
     }
 }
@@ -413,7 +413,7 @@ fn published_destroyed_body_carries_its_death_type() {
     let row = actor(&frame, oid);
 
     assert!(row.destroyed);
-    assert_eq!(row.death_type_name, "BURNED");
+    assert_eq!(row.damage.death_type_name, "BURNED");
     assert_eq!(
         logic.host_object(oid).unwrap().status.death_type,
         HostDeathType::Burned

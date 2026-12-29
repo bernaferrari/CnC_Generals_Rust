@@ -17,14 +17,14 @@ impl PathfindingSystem {
     ) -> Option<PathRoute> {
         let unit = objects.lookup(&mover).filter(|unit| unit.is_alive())?;
         let from = unit.get_position();
-        let surfaces = if unit.locomotor_surfaces != 0 {
-            unit.locomotor_surfaces
+        let surfaces = if unit.locomotor.locomotor_surfaces != 0 {
+            unit.locomotor.locomotor_surfaces
         } else {
             SURFACE_GROUND
         };
-        let is_crusher = unit.crusher_level > 0;
+        let is_crusher = unit.collision.crusher_level > 0;
         let seeker_player = unit.owner_player_id.or(Some(unit.team as u32));
-        let crusher_level = unit.crusher_level;
+        let crusher_level = unit.collision.crusher_level;
         let (radius, center_in_cell) = PathfindingGrid::radius_and_center(
             unit.geometry_info().bounding_circle_radius(),
             self.grid.grid_size(),

@@ -48,9 +48,9 @@ impl RestoreBaseline<'_> {
                 .iter()
                 .map(|(name, template)| (name.clone(), template.clone())),
         );
-        candidate.weapon_definition_base = self.source.weapon_definition_base.clone();
-        candidate.weapon_definitions = self.source.weapon_definition_base.clone();
-        candidate.projectile_definitions = self.source.projectile_definitions.clone();
+        candidate.combat_rules.weapon_definition_base = self.source.combat_rules.weapon_definition_base.clone();
+        candidate.combat_rules.weapon_definitions = self.source.combat_rules.weapon_definition_base.clone();
+        candidate.combat_rules.projectile_definitions = self.source.combat_rules.projectile_definitions.clone();
     }
 
     fn admit_gameplay_rules(
@@ -58,7 +58,7 @@ impl RestoreBaseline<'_> {
         candidate: &mut crate::game_logic::GameLogic,
     ) -> Result<(), String> {
         candidate.seed_ocl_application_definitions(Arc::clone(&self.ocl));
-        candidate.set_ai_definition_base(self.source.ai_definitions.baseline().clone());
+        candidate.set_ai_definition_base(self.source.map_definitions.ai_definitions.baseline().clone());
         candidate.admit_production_energy_base(self.source.production_energy_baseline());
         candidate.admit_power_bar_base(self.source.power_bar_baseline());
         candidate
@@ -67,7 +67,7 @@ impl RestoreBaseline<'_> {
         candidate.admit_sell_percentage(self.session_sell_percentage);
         candidate.admit_max_beacons_per_player(self.max_beacons_per_player);
         candidate.admit_combat_bonus_baseline(self.source.combat_bonus_baseline().clone());
-        candidate.admit_tunnel_capacity_baseline(self.source.tunnel_capacity_base);
+        candidate.admit_tunnel_capacity_baseline(self.source.combat_rules.tunnel_capacity_base);
         candidate.admit_physics_rules_base(self.source.physics_rules_baseline())?;
         candidate.admit_body_damage_baseline(self.source.body_damage_baseline());
         Ok(())
@@ -98,7 +98,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             self.game_client.admit_base_snow_definition();
-            for definition in &self.game_logic.weather_definition_updates {
+            for definition in &self.game_logic.map_load.weather_definition_updates {
                 self.game_client.admit_snow_definition(
                     &game_client::snow::WeatherSetting::from_common(definition),
                 );
@@ -416,7 +416,7 @@ impl CnCGameEngine {
         // Campaign maps reserve slot zero for neutral. The admitted map
         // has selected its human by now, just as on a fresh campaign start.
         let saved_local = logic
-            .initial_skirmish_admission
+            .player_setup.initial_skirmish_admission
             .as_ref()
             .and_then(|initial| initial.local_slot)
             .or_else(|| logic.local_player_id());
@@ -453,7 +453,7 @@ impl CnCGameEngine {
         // Movement receipts belong to runtime output, not the save wire. Map
         // admission must not replay movement
         // cues when the newly installed world first publishes presentation.
-        self.game_logic.movement_events.clear();
+        self.game_logic.feedback.movement_events.clear();
         drop(old_logic);
         self.reset_receiving_recorder_at_engine_boundary();
         // C++ RandomValue is process-static and no load path reseeds it
@@ -1090,9 +1090,9 @@ impl CnCGameEngine {
             &candidate.world_services,
         );
         let preparation = (|| -> Result<_, String> {
-            candidate.receiving_module_content = live.receiving_module_content.clone();
-            candidate.receiving_object_definitions = live.receiving_object_definitions.clone();
-            candidate.receiving_template_baseline = live.receiving_template_baseline_snapshot();
+            candidate.object_content.receiving_module_content = live.object_content.receiving_module_content.clone();
+            candidate.object_content.receiving_object_definitions = live.object_content.receiving_object_definitions.clone();
+            candidate.object_content.receiving_template_baseline = live.receiving_template_baseline_snapshot();
             candidate.start_new_game_for_restore_in_campaign_session(
                 live.game_mode(),
                 decoded
@@ -1108,14 +1108,14 @@ impl CnCGameEngine {
             // The receiving loaded catalog owns name/mask allocation order; the
             // snapshot carries purchased/pending state, not UpgradeTemplate INI.
             // Clone the value-owned catalog before admitting that runtime state.
-            candidate.upgrade_definitions = live.upgrade_definitions.clone();
-            candidate.upgrade_definition_base = live.upgrade_definition_base.clone();
-            if let Some(definitions) = &live.player_template_definitions {
+            candidate.map_definitions.upgrade_definitions = live.map_definitions.upgrade_definitions.clone();
+            candidate.map_definitions.upgrade_definition_base = live.map_definitions.upgrade_definition_base.clone();
+            if let Some(definitions) = &live.player_setup.player_template_definitions {
                 candidate.admit_player_template_definitions(definitions.clone())?;
             }
-            candidate.multiplayer_definitions = live.multiplayer_definitions.clone();
-            candidate.locomotor_definition_base = live.locomotor_definition_base.clone();
-            candidate.locomotor_definitions = live.locomotor_definitions.clone();
+            candidate.player_setup.multiplayer_definitions = live.player_setup.multiplayer_definitions.clone();
+            candidate.combat_rules.locomotor_definition_base = live.combat_rules.locomotor_definition_base.clone();
+            candidate.combat_rules.locomotor_definitions = live.combat_rules.locomotor_definitions.clone();
             let baseline = RestoreBaseline::from_world(live);
             baseline.admit_object_catalog(&mut candidate);
             baseline.admit_gameplay_rules(&mut candidate)?;
@@ -1271,15 +1271,15 @@ impl CnCGameEngine {
         let initial_skirmish =
             crate::save_load::snapshot::initial_skirmish::read_for_restore_with_settings(
                 snapshot,
-                source.player_template_definitions.as_ref(),
-                source.multiplayer_definitions.as_deref(),
+                source.player_setup.player_template_definitions.as_ref(),
+                source.player_setup.multiplayer_definitions.as_deref(),
             )
             .map_err(|error| error.to_string())?;
         if mode == crate::game_logic::GameMode::Skirmish {
             let initial = initial_skirmish.as_ref().ok_or("Missing saved initial SkirmishGameInfo and native resolved admission; cannot reconstruct participant definitions")?;
             initial.validate_definitions_with_settings(
-                source.player_template_definitions.as_ref(),
-                source.multiplayer_definitions.as_deref(),
+                source.player_setup.player_template_definitions.as_ref(),
+                source.player_setup.multiplayer_definitions.as_deref(),
             )?;
         } else if initial_skirmish.is_some() {
             return Err("initial Skirmish admission supplied for another game mode".into());
@@ -1345,26 +1345,26 @@ impl CnCGameEngine {
         // Match the receiving application's pristine Upgrade.ini catalog before
         // GameLogic startup/reset and saved-map INI parsing. Current is reset to
         // this base, then map-owned definitions are reapplied in original order.
-        staged.upgrade_definition_base = baseline.upgrade_definition_base.clone();
-        staged.upgrade_definitions = staged.upgrade_definition_base.clone();
-        if let Some(definitions) = &source.locomotor_definition_base {
+        staged.map_definitions.upgrade_definition_base = baseline.upgrade_definition_base.clone();
+        staged.map_definitions.upgrade_definitions = staged.map_definitions.upgrade_definition_base.clone();
+        if let Some(definitions) = &source.combat_rules.locomotor_definition_base {
             staged.admit_locomotor_definitions(definitions.clone())?;
         }
-        if let Some(definitions) = &source.player_template_definitions {
+        if let Some(definitions) = &source.player_setup.player_template_definitions {
             staged.admit_player_template_definitions(definitions.clone())?;
         }
-        staged.multiplayer_definitions = source.multiplayer_definitions.clone();
+        staged.player_setup.multiplayer_definitions = source.player_setup.multiplayer_definitions.clone();
         baseline.admit_gameplay_rules(&mut staged)?;
-        staged.damage_fx_base = source.damage_fx_base.clone();
-        staged.damage_fx_definitions = staged.damage_fx_base.clone();
+        staged.combat_rules.damage_fx_base = source.combat_rules.damage_fx_base.clone();
+        staged.combat_rules.damage_fx_definitions = staged.combat_rules.damage_fx_base.clone();
         #[cfg(feature = "game_client")]
         if let Some(catalog) = source.fx_baseline() {
             staged.admit_fx_baseline(catalog.clone());
         }
         baseline.admit_terrain_and_lighting(&mut staged)?;
-        staged.receiving_module_content = source.receiving_module_content.clone();
-        staged.receiving_object_definitions = source.receiving_object_definitions.clone();
-        staged.receiving_template_baseline = source.receiving_template_baseline_map().map(|baseline| {
+        staged.object_content.receiving_module_content = source.object_content.receiving_module_content.clone();
+        staged.object_content.receiving_object_definitions = source.object_content.receiving_object_definitions.clone();
+        staged.object_content.receiving_template_baseline = source.receiving_template_baseline_map().map(|baseline| {
             crate::game_logic::game_logic::ReceivingTemplateBaseline::Snapshot(
                 std::sync::Arc::new(baseline.clone()),
             )

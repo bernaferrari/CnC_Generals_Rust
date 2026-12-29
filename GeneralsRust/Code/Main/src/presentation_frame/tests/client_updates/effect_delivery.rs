@@ -112,8 +112,8 @@ fn presentation_feeds_control_bar_radar_and_queues() {
     }
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
-        o.special_power_ready = true;
-        o.special_power_cooldown_remaining = 0.0;
+        o.powers.special_power_ready = true;
+        o.powers.special_power_cooldown_remaining = 0.0;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.local_radar_count, 3);
@@ -230,10 +230,10 @@ fn presentation_feeds_control_bar_upgrade_cameos() {
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
-        o.applied_upgrades.insert("UpgradeAdvancedTraining".into());
-        o.applied_upgrades.insert("UpgradeCaptureBuilding".into());
-        o.special_power_ready = true;
-        o.special_power_cooldown_remaining = 0.0;
+        o.upgrades.applied_upgrades.insert("UpgradeAdvancedTraining".into());
+        o.upgrades.applied_upgrades.insert("UpgradeCaptureBuilding".into());
+        o.powers.special_power_ready = true;
+        o.powers.special_power_cooldown_remaining = 0.0;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -316,7 +316,7 @@ fn presentation_feeds_control_bar_garrison_inventory() {
         bd.garrisoned_units.push(ranger);
         o.building_data = Some(Box::new(bd));
     }
-    logic.host_object_mut(ranger).unwrap().drawable_hidden = true;
+    logic.host_object_mut(ranger).unwrap().appearance.drawable_hidden = true;
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![bunker];
     }
@@ -337,9 +337,9 @@ fn presentation_feeds_control_bar_garrison_inventory() {
                 // As the engine does each frame (control_bar_viewport.rs): the bar
                 // resolves CommandButtons from the driving world's admitted catalog.
                 bar.set_receiving_upgrade_definitions(
-                    &logic.upgrade_definitions,
+                    &logic.map_definitions.upgrade_definitions,
                     logic
-                        .receiving_module_content
+                        .object_content.receiving_module_content
                         .as_ref()
                         .map(|content| content.action_definitions_shared()),
                 );

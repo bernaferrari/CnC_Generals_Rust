@@ -1601,7 +1601,7 @@ impl RenderPipeline {
                 u.position,
                 u.velocity,
                 u.orientation,
-                obj.attack_target,
+                obj.orders.attack_target,
                 animation_binding
                     .as_ref()
                     .map(|binding| binding.state_key()),

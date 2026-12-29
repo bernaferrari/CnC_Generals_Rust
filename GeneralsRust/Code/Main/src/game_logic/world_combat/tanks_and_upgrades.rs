@@ -112,8 +112,8 @@ impl GameLogic {
             return;
         }
 
-        let chain = has_chain_guns_upgrade(&obj.applied_upgrades);
-        let level = GattlingFireLevel::from_u8(obj.continuous_fire_level);
+        let chain = has_chain_guns_upgrade(&obj.upgrades.applied_upgrades);
+        let level = GattlingFireLevel::from_u8(obj.discharge.continuous_fire_level);
         if obj.selected_native_weapon_rule(0).is_none() {
             refresh_weapon(
                 &mut obj.weapon,
@@ -138,7 +138,7 @@ impl GameLogic {
         if !obj.authors_minigunner_gun() {
             return false;
         }
-        obj.applied_upgrades
+        obj.upgrades.applied_upgrades
             .insert(UPGRADE_CHINA_CHAIN_GUNS.to_string());
         self.refresh_minigunner_weapon(object_id);
         true

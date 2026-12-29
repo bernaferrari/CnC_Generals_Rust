@@ -63,7 +63,7 @@ impl GameLogic {
     /// route. On the way round his own factory they do, or he would cut
     /// straight through it.
     pub(super) fn walls_to_ignore(&self, unit: &Object) -> Option<u32> {
-        let id = unit.ignored_obstacle_id?;
+        let id = unit.blocking.ignored_obstacle_id?;
         let round = self.motion_rules.enhanced() && unit.movement.path.len() > 2
             && self.objects.get(&id).zip(unit.movement.path.last()).is_some_and(|(factory, end)| {
                 factory.get_template().production_exit_metadata.is_some() && !stands_on(factory, *end)
@@ -75,10 +75,10 @@ impl GameLogic {
     /// other building, however often his route is planned anew.
     pub(super) fn leave_factories_behind(&mut self, ids: &[ObjectId]) {
         for id in ids {
-            let Some(unit) = self.objects.get(id).filter(|u| u.ignored_obstacle_id.is_some()) else { continue };
+            let Some(unit) = self.objects.get(id).filter(|u| u.blocking.ignored_obstacle_id.is_some()) else { continue };
             let grid = &self.pathfinding_system.grid;
             if self.walls_to_ignore(unit).is_some() || grid.is_static_blocked(grid.world_to_grid(unit.get_position())) { continue; }
-            if let Some(unit) = self.objects.get_mut(id) { unit.ignored_obstacle_id = None; }
+            if let Some(unit) = self.objects.get_mut(id) { unit.blocking.ignored_obstacle_id = None; }
         }
     }
 
@@ -109,14 +109,14 @@ impl GameLogic {
         let Some(into) = self.shelter_at(factory, point) else { return false };
         let fits = self.can_unit_enter_target_once_open(who, into);
         if !fits { return false; }
-        self.fieldcraft.inbound.push(Bound { who, into, door, waits: false });
+        self.field_operations.fieldcraft.inbound.push(Bound { who, into, door, waits: false });
         true
     }
 
     /// A normal arrival and an explicit Stop can both leave the unit idle
     /// without a destination. Only the accepted command cancels its rally.
     pub(super) fn cancel_shelter_rally(&mut self, who: ObjectId) {
-        self.fieldcraft.inbound.retain(|bound| bound.who != who);
+        self.field_operations.fieldcraft.inbound.retain(|bound| bound.who != who);
     }
 
     /// Whether he could enter, never mind how full or how finished it is.
@@ -128,14 +128,14 @@ impl GameLogic {
 
     /// Those who stand in front of the door go on to their shelter.
     pub(super) fn tick_shelters(&mut self) -> generals_sim::GameLogicResult<()> {
-        if self.fieldcraft.inbound.is_empty() { return Ok(()); }
-        for bound in std::mem::take(&mut self.fieldcraft.inbound) {
+        if self.field_operations.fieldcraft.inbound.is_empty() { return Ok(()); }
+        for bound in std::mem::take(&mut self.field_operations.fieldcraft.inbound) {
             let Some(unit) = self.objects.get(&bound.who) else { continue };
             if !unit.is_alive() || unit.is_contained() { continue; }
-            let still = unit.requested_destination.is_none_or(|to| to.xz().distance(bound.door.xz()) < 12.);
+            let still = unit.navigation.requested_destination.is_none_or(|to| to.xz().distance(bound.door.xz()) < 12.);
             let near = unit.get_position().xz().distance(bound.door.xz()) < if bound.waits { 40. } else { 6. };
             if matches!(unit.ai_state(), AIState::Moving) && still && !near {
-                self.fieldcraft.inbound.push(bound);
+                self.field_operations.fieldcraft.inbound.push(bound);
                 continue;
             }
             // Somebody has already given him something else to do.
@@ -145,13 +145,13 @@ impl GameLogic {
                 self.unit_command_stop_moving_order_target(bound.who, Some(bound.into))?;
                 self.path_approach_with_state_ignoring(bound.who, goal, AIState::Entering, Some(bound.into));
             } else if bound.waits {
-                self.fieldcraft.inbound.push(bound);
+                self.field_operations.fieldcraft.inbound.push(bound);
             } else {
                 // Full or unfinished, so wait beside it.
                 let door = self.adjust_factory_exit_destination(bound.who, goal).unwrap_or(goal);
                 self.path_approach_with_state_ignoring(bound.who, door, AIState::Moving, None);
-                if let Some(unit) = self.objects.get_mut(&bound.who) { unit.requested_destination = Some(door); }
-                self.fieldcraft.inbound.push(Bound { door, waits: true, ..bound });
+                if let Some(unit) = self.objects.get_mut(&bound.who) { unit.navigation.requested_destination = Some(door); }
+                self.field_operations.fieldcraft.inbound.push(Bound { door, waits: true, ..bound });
             }
         }
         Ok(())

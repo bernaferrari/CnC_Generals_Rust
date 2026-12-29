@@ -200,10 +200,10 @@ fn change_world_membership(
             ai_groups.remove_if_birth(id, &Arc::downgrade(&actor.visual_draw_identity_token));
             partition.unregister_object(id.0);
         }
-        let was_hidden = actor.drawable_hidden;
+        let was_hidden = actor.appearance.drawable_hidden;
         actor.set_drawable_hidden(!add);
         // Drawable::setDrawableHidden dispatches its effective flag on a raw state change.
-        if was_hidden != actor.drawable_hidden && actor.drawable_is_effectively_hidden() {
+        if was_hidden != actor.appearance.drawable_hidden && actor.drawable_is_effectively_hidden() {
             on_effective_hide(actor);
         }
         // OpenContain removes the rider from the pathfinder after hiding it.
@@ -222,18 +222,18 @@ fn change_world_membership(
                 pathfinding.grid.clear_path_position_square(
                     id.0,
                     radius,
-                    actor.pathfind_cur_cell,
+                    actor.navigation.pathfind_cur_cell,
                     actor.pathfind_layer,
                 );
-                actor.pathfind_cur_cell = (-1, -1);
+                actor.navigation.pathfind_cur_cell = (-1, -1);
             }
             pathfinding.grid.clear_path_goal_square(
                 id.0,
                 radius,
-                actor.pathfind_goal_cell,
-                actor.pathfind_goal_layer,
+                actor.navigation.pathfind_goal_cell,
+                actor.navigation.pathfind_goal_layer,
             );
-            actor.pathfind_goal_cell = (-1, -1);
+            actor.navigation.pathfind_goal_cell = (-1, -1);
         }
     }
     if !recurse {

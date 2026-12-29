@@ -542,7 +542,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
             format!("admitted optimized map tree template '{template_name}' is missing")
         })?;
         let plan = world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
             .ok_or_else(|| format!("optimized map tree '{template_name}' lacks receiving modules"))?;
@@ -563,7 +563,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
             "optimized map tree requires a prepared receiving native terrain",
         )?;
         let content = world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_mut()
             .expect("optimized map tree plan came from receiving content");
         self.view.place_optimized_map_tree(

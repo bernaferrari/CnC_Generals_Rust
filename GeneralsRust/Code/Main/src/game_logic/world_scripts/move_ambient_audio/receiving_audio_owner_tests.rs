@@ -22,7 +22,7 @@ fn world(audio: &str) -> GameLogic {
 fn spawn(world: &mut GameLogic) -> ObjectId {
     let id = world.create_object(NAME, Team::USA, Vec3::ZERO).unwrap();
     assert!(
-        world.host_object(id).unwrap().ambient_audio.is_none(),
+        world.host_object(id).unwrap().sounds.ambient_audio.is_none(),
         "headless birth must not duplicate native Drawable constructor audio"
     );
     assert!(world.enable_owned_object_sound(id, true));
@@ -73,7 +73,7 @@ fn receiving_silence_and_same_id_peer_never_acquire_foreign_move_or_ambient() {
             );
             let a = spawn(&mut silent);
             assert_eq!(
-                silent.host_object(a).unwrap().ambient_audio,
+                silent.host_object(a).unwrap().sounds.ambient_audio,
                 None,
                 "receiving NoSound must not fall through to foreign template"
             );
@@ -99,7 +99,7 @@ fn receiving_silence_and_same_id_peer_never_acquire_foreign_move_or_ambient() {
             }
             drop(held);
             peer.reset();
-            assert_eq!(silent.host_object(a).unwrap().ambient_audio, None);
+            assert_eq!(silent.host_object(a).unwrap().sounds.ambient_audio, None);
             let c = spawn(&mut peer);
             assert_eq!(c, b);
             assert_cues(&mut peer, c, &[("PeerAmbient", true)]);
@@ -128,7 +128,7 @@ fn receiving_damage_fallbacks_use_effective_owner_not_foreign_slots() {
             ));
             assert_cues(&mut world, id, &[("OwnLoop", true)]);
             assert_eq!(
-                world.host_object(id).unwrap().move_loop_audio.as_deref(),
+                world.host_object(id).unwrap().sounds.move_loop_audio.as_deref(),
                 Some("OwnLoop")
             );
             let held = game_engine::common::thing::get_thing_factory().unwrap();
@@ -145,7 +145,7 @@ fn receiving_damage_fallbacks_use_effective_owner_not_foreign_slots() {
             world.start_ambient_sound(id);
             assert_cues(&mut world, id, &[]);
             assert_eq!(
-                world.host_object(id).unwrap().ambient_audio,
+                world.host_object(id).unwrap().sounds.ambient_audio,
                 None,
                 "C++ rubble never falls back to pristine ambient"
             );
@@ -175,7 +175,7 @@ fn receiving_retry_borrows_exact_audio_manager_for_same_id_and_event_name() {
     assert_eq!(a, b);
     // Actual receiving cue admission, without publishing an audio manager or
     // parsing any global audio definitions. Birth remains ambient-inactive.
-    assert!(first.host_object(a).unwrap().ambient_audio.is_none());
+    assert!(first.host_object(a).unwrap().sounds.ambient_audio.is_none());
     first.start_ambient_sound(a);
     peer.start_ambient_sound(b);
     assert_cues(&mut first, a, &[("BorrowedSameName", true)]);

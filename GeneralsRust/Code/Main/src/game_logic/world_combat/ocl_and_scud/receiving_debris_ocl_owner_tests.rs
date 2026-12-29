@@ -106,7 +106,7 @@ End
         world.admit_object_ini_sources([("portable-energy.ini".into(), source)]).unwrap();
         world.add_player(Player::new(1, Team::China, "Portable owner", true));
         let hull = world.create_object_for_player("PortableEnergyHull", 1, Vec3::ZERO).unwrap();
-        let addon = world.host_object(hull).unwrap().overlord_portable_occupant.unwrap();
+        let addon = world.host_object(hull).unwrap().passengers.overlord_portable_occupant.unwrap();
         (world, hull, addon)
     };
     let (overlord, hull, addon) = fixture("OverlordContain");
@@ -155,7 +155,7 @@ End
 "#.into())]).unwrap();
         world.add_player(Player::new(1, Team::China, "Portable owner", true));
         let hull = world.create_object_for_player("PortableReleaseHull", 1, Vec3::ZERO).unwrap();
-        let addon = world.host_object(hull).unwrap().overlord_portable_occupant.unwrap();
+        let addon = world.host_object(hull).unwrap().passengers.overlord_portable_occupant.unwrap();
         assert_eq!(world.redirected_containment_owner(hull), addon);
         assert!(world.objects[&addon].is_held_disabled());
         assert_eq!(world.players[&1].power_produced, 0);
@@ -214,7 +214,7 @@ fn retail_helix_contain_inside_source_ocl_attaches_in_each_receiving_world() {
     ] {
         let host = world.host_object(source).unwrap();
         let payload = world.host_object(child).unwrap();
-        assert_eq!(host.overlord_portable_occupant, Some(child));
+        assert_eq!(host.passengers.overlord_portable_occupant, Some(child));
         assert_eq!(payload.contained_by, Some(source));
         assert!(!payload.status.disabled_held, "Helix portable slot bypasses onContaining");
         assert!(!host.occupants.contains(&child));
@@ -311,7 +311,7 @@ fn helix_portable_rider_fires_its_own_weapon_without_passenger_upgrade() {
         .expect("transport passenger fire");
     let weapon = world.host_object(rider).unwrap().weapon_slot(0).unwrap();
     assert_eq!(weapon.last_fire_frame, 30);
-    assert!(!world.host_object(helix).unwrap().passengers_allowed_to_fire);
+    assert!(!world.host_object(helix).unwrap().passengers.passengers_allowed_to_fire);
     assert_eq!(world.host_object(target).unwrap().health.current, before);
 
     // Projectileless damage travels 21 units in 3.15 logic frames at the
@@ -331,7 +331,7 @@ fn retail_helix_contain_inside_rejects_an_occupied_portable_slot() {
         .objects
         .get_mut(&source)
         .unwrap()
-        .overlord_portable_occupant = Some(ObjectId(999));
+        .passengers.overlord_portable_occupant = Some(ObjectId(999));
 
     let created = world.execute_parsed_weapon_ocl_at(
         "OCL_HelixGattlingCannon",
@@ -353,7 +353,7 @@ fn retail_helix_contain_inside_rejects_an_occupied_portable_slot() {
         world
             .host_object(source)
             .unwrap()
-            .overlord_portable_occupant,
+            .passengers.overlord_portable_occupant,
         Some(ObjectId(999))
     );
     assert!(
@@ -369,10 +369,10 @@ fn retail_helix_contain_inside_rejects_an_occupied_portable_slot() {
 fn other_contain_inside_source_routes_remain_guarded_before_creation() {
     let (mut world, source) = helix_portable_world(Vec3::ZERO);
     let host = world.objects.get_mut(&source).unwrap();
-    host.is_helix_transport = false;
+    host.passengers.is_helix_transport = false;
     host.template_mut().contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
     host.template_mut().contain_module.slots = Some(1);
-    host.max_transport = 1;
+    host.passengers.max_transport = 1;
 
     let created = world.execute_parsed_weapon_ocl_at(
         "OCL_HelixGattlingCannon",
@@ -413,7 +413,7 @@ fn portable_containment_rejects_replaced_source_or_child_birth() {
             world
                 .host_object(source)
                 .unwrap()
-                .overlord_portable_occupant,
+                .passengers.overlord_portable_occupant,
             None
         );
         assert_eq!(world.host_object(child).unwrap().contained_by, None);
@@ -502,7 +502,7 @@ fn portable_admission_uses_authored_kindof_not_template_spelling() {
         world
             .host_object(misleading_source)
             .unwrap()
-            .overlord_portable_occupant,
+            .passengers.overlord_portable_occupant,
         None
     );
 }
@@ -597,11 +597,11 @@ fn parsed_bridge_debris_is_owned_per_world_and_uses_receiving_lod_mask() {
     assert_eq!(left_chunk.template_name, "GenericDebris");
     assert_eq!(right_chunk.template_name, "GenericDebris");
     assert_eq!(
-        left_chunk.debris_draw.as_ref().unwrap().model_name,
+        left_chunk.appearance.debris_draw.as_ref().unwrap().model_name,
         "LeftChunk"
     );
     assert_eq!(
-        right_chunk.debris_draw.as_ref().unwrap().model_name,
+        right_chunk.appearance.debris_draw.as_ref().unwrap().model_name,
         "RightChunk"
     );
     assert_eq!(
@@ -612,8 +612,8 @@ fn parsed_bridge_debris_is_owned_per_world_and_uses_receiving_lod_mask() {
         right_chunk.get_visual_info().model_name.as_deref(),
         Some("RightChunk")
     );
-    assert_eq!(left_chunk.physics_mass, 5.0);
-    assert_eq!(right_chunk.physics_mass, 5.0);
+    assert_eq!(left_chunk.physics.physics_mass, 5.0);
+    assert_eq!(right_chunk.physics.physics_mass, 5.0);
     // ObjectCreationList.cpp rotates the local offset by the source matrix.
     // W3D (1, 2, 3) maps to host (1, 3, 2) before the source's quarter turn.
     let expected_offset =
@@ -710,7 +710,7 @@ fn debris_model_override_does_not_invent_missing_receiving_draw_geometry() {
     assert_eq!(ids.len(), 1);
     assert_eq!(
         world.objects[&ids[0]]
-            .debris_draw
+            .appearance.debris_draw
             .as_ref()
             .unwrap()
             .model_name,
@@ -769,13 +769,13 @@ fn authored_debris_model_choices_mass_and_lifetime_ranges_stay_with_each_owner()
         assert_eq!(left_debris.template_name, "GenericDebris");
         assert_eq!(right_debris.template_name, "GenericDebris");
         let left_model = left_debris
-            .debris_draw
+            .appearance.debris_draw
             .as_ref()
             .unwrap()
             .model_name
             .as_str();
         let right_model = right_debris
-            .debris_draw
+            .appearance.debris_draw
             .as_ref()
             .unwrap()
             .model_name
@@ -787,8 +787,8 @@ fn authored_debris_model_choices_mass_and_lifetime_ranges_stay_with_each_owner()
         // is equal despite distinct model namespaces and lifetime ranges.
         left_choices.push(left_model.ends_with('B'));
         right_choices.push(right_model.ends_with('B'));
-        assert_eq!(left_debris.physics_mass, 5.0);
-        assert_eq!(right_debris.physics_mass, 9.0);
+        assert_eq!(left_debris.physics.physics_mass, 5.0);
+        assert_eq!(right_debris.physics.physics_mass, 9.0);
         let left_deadline = left_debris
             .native_lifecycle
             .as_ref()

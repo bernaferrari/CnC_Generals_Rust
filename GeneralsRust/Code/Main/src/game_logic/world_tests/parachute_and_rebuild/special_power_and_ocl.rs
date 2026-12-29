@@ -198,7 +198,7 @@ fn missile_defender_laser_endpoints_follow_moving_target() {
 
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
     let first = logic
-        .weapon_lasers
+        .weapon_fire.weapon_lasers
         .iter()
         .find(|l| l.from_id == shooter && l.to_id == Some(target))
         .map(|l| l.to_pos())
@@ -214,7 +214,7 @@ fn missile_defender_laser_endpoints_follow_moving_target() {
     }
     logic.update_laser_guided_channels(0.1);
     let second = logic
-        .weapon_lasers
+        .weapon_fire.weapon_lasers
         .iter()
         .find(|l| l.from_id == shooter && l.to_id == Some(target))
         .map(|l| l.to_pos())
@@ -296,9 +296,9 @@ fn missile_defender_laser_trigger_sets_temporary_secondary_weapon_lock() {
     // Exhaust the 1000ms preparation window to reach the trigger tick.
     logic.update_laser_guided_channels(2.0);
     let o = logic.host_object(shooter).unwrap();
-    assert_eq!(o.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(o.weapon_lock_slot, 1);
-    assert_eq!(o.active_weapon_slot, 1);
+    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.firing.weapon_lock_slot, 1);
+    assert_eq!(o.firing.active_weapon_slot, 1);
     assert_eq!(o.target, Some(target));
     assert_eq!(o.ai_state(), AIState::Attacking);
     assert_eq!(peer.host_object(peer_shooter).unwrap().target, None);
@@ -333,9 +333,9 @@ fn missile_defender_laser_never_overrides_permanent_user_weapon_lock() {
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
     logic.update_laser_guided_channels(2.0);
     let o = logic.host_object(shooter).unwrap();
-    assert_eq!(o.weapon_lock_type, WeaponLockType::LockedPermanently);
-    assert_eq!(o.weapon_lock_slot, 0);
-    assert_eq!(o.active_weapon_slot, 0, "user-locked slot must keep firing");
+    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
+    assert_eq!(o.firing.weapon_lock_slot, 0);
+    assert_eq!(o.firing.active_weapon_slot, 0, "user-locked slot must keep firing");
     assert_eq!(o.target, Some(target), "attack order still issued");
 }
 
@@ -366,7 +366,7 @@ fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
     let (from, to) = logic
         .special_ability_laser_endpoints(caster, target)
         .expect("endpoints");
-    logic.weapon_lasers.push(WeaponLaserBeam {
+    logic.weapon_fire.weapon_lasers.push(WeaponLaserBeam {
         laser_name: LOTUS_DISABLE_SPECIAL_OBJECT.to_string(),
         laser_bone_name: String::new(),
         from_id: caster,
@@ -380,7 +380,7 @@ fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
         expires_frame: logic.frame.saturating_add(180),
         scroll_offset: 0.0,
     });
-    let first = logic.weapon_lasers[0].to_pos();
+    let first = logic.weapon_fire.weapon_lasers[0].to_pos();
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(target) {
         o.set_position_with_partition_owner(
             Vec3::new(90.0, 0.0, 25.0),
@@ -390,7 +390,7 @@ fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
         );
     }
     assert!(logic.reinit_special_ability_laser(caster, target, None));
-    let second = logic.weapon_lasers[0].to_pos();
+    let second = logic.weapon_fire.weapon_lasers[0].to_pos();
     assert!(
         (second.0 - first.0).abs() > 1.0 || (second.2 - first.2).abs() > 1.0,
         "Lotus BinaryDataStream end must follow the vehicle, got {first:?} then {second:?}"
@@ -436,7 +436,7 @@ fn missile_defender_laser_guided_special_locks_secondary() {
         .update_ai(&[src, tgt], 1.1)
         .expect("receiving AI operation succeeds");
     let o = logic.host_object(src).unwrap();
-    assert_eq!(o.active_weapon_slot, 1);
+    assert_eq!(o.firing.active_weapon_slot, 1);
     assert_eq!(o.target, Some(tgt));
     assert!(logic.observations.combat.missile_defender_laser_specials >= 1);
     let _ = SpecialPowerType::MissileDefenderLaserGuided;
@@ -482,7 +482,7 @@ fn missile_defender_laser_oor_click_approaches() {
         "OOR laser click must start approach"
     );
     let ch = logic
-        .hero_abilities
+        .unit_abilities.hero_abilities
         .ability_channel(src)
         .copied()
         .expect("approach channel");
@@ -495,7 +495,7 @@ fn missile_defender_laser_oor_click_approaches() {
     let md = logic.host_object(src).unwrap();
     assert_eq!(md.ai_state(), AIState::SpecialAbility);
     assert!(
-        md.movement.target_position.is_some() || md.requested_destination.is_some(),
+        md.movement.target_position.is_some() || md.navigation.requested_destination.is_some(),
         "must walk toward the laser target"
     );
 }
@@ -541,7 +541,7 @@ fn missile_defender_laser_persist_survives_attacking() {
         .expect("receiving AI operation succeeds");
     assert!(logic.observations.combat.missile_defender_laser_specials >= 1);
     let ch = logic
-        .hero_abilities
+        .unit_abilities.hero_abilities
         .ability_channel(src)
         .copied()
         .expect("persist channel");
@@ -551,7 +551,7 @@ fn missile_defender_laser_persist_survives_attacking() {
         .update_ai(&[src, tgt], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     assert!(
-        logic.hero_abilities.ability_channel(src).is_some(),
+        logic.unit_abilities.hero_abilities.ability_channel(src).is_some(),
         "CMD_FROM_AI Attacking must not abort PersistentPrepTime"
     );
 }
@@ -923,9 +923,9 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host() {
             )
             .is_some()
     );
-    assert_eq!(logic.ocl_special_power_reg.last_ocl, NAPALM_STRIKE_OCL);
+    assert_eq!(logic.warheads.ocl_special_power_reg.last_ocl, NAPALM_STRIKE_OCL);
     assert_ne!(
-        logic.ocl_special_power_reg.last_ocl,
+        logic.warheads.ocl_special_power_reg.last_ocl,
         "SUPERWEAPON_DaisyCutter"
     );
     let spawned_daisy_b52 = logic.objects.registered_values().any(|o| {
@@ -1495,7 +1495,7 @@ fn a10_science_tier_spawns_ocl_jets_from_map_edge() {
     let jets: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.a10_strike_transport.is_some())
+        .filter(|o| o.flights.a10_strike_transport.is_some())
         .collect();
     assert_eq!(jets.len(), 3, "science 3 must spawn FormationSize 3 jets");
     assert!(jets.iter().all(|o| o.template_name == A10_TRANSPORT));
@@ -1552,7 +1552,7 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
             glam::Vec3::new(80.0, 0.0, 0.0),
         )
         .expect("tank drop");
-    let tank = logic.host_paradrops.get(tank_id).expect("tank mission");
+    let tank = logic.deployments.host_paradrops.get(tank_id).expect("tank mission");
     assert_eq!(tank.kind, HostParadropKind::TankParadrop);
     assert_eq!(tank.unit_template, TANK_PARADROP_TEMPLATE);
     assert_eq!(tank.unit_count, 2);
@@ -1564,7 +1564,7 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
             glam::Vec3::new(120.0, 0.0, 0.0),
         )
         .expect("infa drop");
-    let inf = logic.host_paradrops.get(inf_id).expect("infa mission");
+    let inf = logic.deployments.host_paradrops.get(inf_id).expect("infa mission");
     assert_eq!(inf.kind, HostParadropKind::InfantryParadrop);
     assert_eq!(inf.unit_template, INFA_PARADROP_TEMPLATE);
     assert_eq!(inf.unit_count, 20);
@@ -1902,14 +1902,14 @@ fn ocl_science_tiers_use_controlling_player_not_faction_union() {
     let jets = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.a10_strike_transport.is_some())
+        .filter(|o| o.flights.a10_strike_transport.is_some())
         .count();
     assert_eq!(jets, 1, "ally A10-3 must not upgrade this player's strike");
     assert!(
         logic
             .host_objects()
             .registered_values()
-            .filter(|o| o.a10_strike_transport.is_some())
+            .filter(|o| o.flights.a10_strike_transport.is_some())
             .all(|o| o.template_name == A10_TRANSPORT)
     );
 

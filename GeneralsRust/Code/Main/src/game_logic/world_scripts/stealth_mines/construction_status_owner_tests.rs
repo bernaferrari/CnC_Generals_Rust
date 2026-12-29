@@ -58,7 +58,7 @@ End
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&format!("Upgrade {UPGRADE}\nType = OBJECT\nEnd\n"), |ini| {
         ini.read_line()?;
-        owner.upgrade_definitions.parse_upgrade_definition(ini)
+        owner.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
     })
     .expect("pulse upgrade definition admits");
     for (id, team, name) in [
@@ -132,7 +132,7 @@ fn assert_killed(owner: &GameLogic, id: ObjectId) {
         object.status.death_type,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal
     );
-    assert_eq!(object.last_damage_source, None);
+    assert_eq!(object.damage.last_damage_source, None);
     assert_eq!(object.last_damage_timestamp, Some(53));
     assert_eq!(pending_count(owner, id), 1);
 }
@@ -358,11 +358,11 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
         .apply_upgrade_to_object_with_effects_checked(site, UPGRADE, &mut Default::default())
         .unwrap();
     assert_killed(&owner, id);
-    assert_eq!(owner.status_bits_upgrade_reg.applies, 1);
+    assert_eq!(owner.behavior_modules.status_bits_upgrade_reg.applies, 1);
     assert_eq!(
         (
-            owner.status_bits_upgrade_reg.bits_set,
-            owner.status_bits_upgrade_reg.bits_cleared
+            owner.behavior_modules.status_bits_upgrade_reg.bits_set,
+            owner.behavior_modules.status_bits_upgrade_reg.bits_cleared
         ),
         (1, 1),
         "the authored set and clear operations both execute"
@@ -386,13 +386,13 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
         .unwrap();
     assert_live(&owner, [later_mine]);
     assert_eq!(
-        owner.status_bits_upgrade_reg.applies, 1,
+        owner.behavior_modules.status_bits_upgrade_reg.applies, 1,
         "an already-given upgrade does not replay its pulse"
     );
     assert_eq!(
         (
-            owner.status_bits_upgrade_reg.bits_set,
-            owner.status_bits_upgrade_reg.bits_cleared
+            owner.behavior_modules.status_bits_upgrade_reg.bits_set,
+            owner.behavior_modules.status_bits_upgrade_reg.bits_cleared
         ),
         (1, 1)
     );

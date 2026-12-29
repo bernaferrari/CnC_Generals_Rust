@@ -112,23 +112,23 @@ fn main_public_binding_converts_effective_frame2_to_sec2_and_applies_it() {
         let binding = resolve_host_locomotor_binding_from_store(&catalog, t.name.as_str()).unwrap();
         let mut host = object();
         apply_host_locomotor_binding(&mut host, &binding);
-        assert_eq!(host.braking.to_bits(), binding.braking.to_bits());
-        assert_eq!(host.clone().braking.to_bits(), binding.braking.to_bits());
-        host.braking
+        assert_eq!(host.locomotor.braking.to_bits(), binding.braking.to_bits());
+        assert_eq!(host.clone().locomotor.braking.to_bits(), binding.braking.to_bits());
+        host.locomotor.braking
     });
 }
 
 #[test]
 fn main_constructor_defaults_are_original_bignum_in_sec2() {
     let expected = bits(rows("load")[0][5]);
-    assert_eq!(object().braking.to_bits(), expected);
+    assert_eq!(object().locomotor.braking.to_bits(), expected);
     assert_eq!(
         Object::new_under_construction(
             ThingTemplate::new("BrakingScaffold"),
             ObjectId(802),
             Team::Neutral,
         )
-            .braking
+            .locomotor.braking
             .to_bits(),
         expected
     );
@@ -139,7 +139,7 @@ fn main_serde_missing_braking_uses_sec2_default() {
     let mut json = serde_json::to_value(object()).unwrap();
     json.as_object_mut().unwrap().remove("braking");
     let restored: Object = serde_json::from_value(json).unwrap();
-    assert_eq!(restored.braking.to_bits(), bits(rows("load")[0][5]));
+    assert_eq!(restored.locomotor.braking.to_bits(), bits(rows("load")[0][5]));
 }
 
 #[test]
@@ -150,10 +150,10 @@ fn main_serde_preserves_explicit_saved_scalars_without_migration() {
         let mut json = serde_json::to_value(object()).unwrap();
         json["braking"] = serde_json::to_value(scalar).unwrap();
         let source: Object = serde_json::from_value(json).unwrap();
-        assert_eq!(source.braking.to_bits(), scalar.to_bits());
-        assert_eq!(source.clone().braking.to_bits(), scalar.to_bits());
+        assert_eq!(source.locomotor.braking.to_bits(), scalar.to_bits());
+        assert_eq!(source.clone().locomotor.braking.to_bits(), scalar.to_bits());
         let serialized = serde_json::to_string(&source).unwrap();
         let restored: Object = serde_json::from_str(&serialized).unwrap();
-        assert_eq!(restored.braking.to_bits(), scalar.to_bits());
+        assert_eq!(restored.locomotor.braking.to_bits(), scalar.to_bits());
     }
 }

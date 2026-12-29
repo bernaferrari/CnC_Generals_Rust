@@ -7,9 +7,9 @@ fn weather_visibility_script_requests_apply_last_value() {
 
     assert!(game_logic.weather_state().visible);
 
-    game_logic.mission_scripts.push_weather_visible(false);
-    game_logic.mission_scripts.push_weather_visible(true);
-    game_logic.mission_scripts.push_weather_visible(false);
+    game_logic.scripting.mission_scripts.push_weather_visible(false);
+    game_logic.scripting.mission_scripts.push_weather_visible(true);
+    game_logic.scripting.mission_scripts.push_weather_visible(false);
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(
@@ -17,7 +17,7 @@ fn weather_visibility_script_requests_apply_last_value() {
         "weather visibility should follow the final script request"
     );
 
-    game_logic.mission_scripts.push_weather_visible(true);
+    game_logic.scripting.mission_scripts.push_weather_visible(true);
     game_logic.evaluate_and_execute_scripts(0.0);
     assert!(game_logic.weather_state().visible);
 }
@@ -28,7 +28,7 @@ fn popup_and_script_ui_requests_are_forwarded_into_runtime_state() {
     game_logic.scripts_loaded = true;
 
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_popup_message(ScriptPopupMessageRequest {
             message: "Script popup".to_string(),
             x_percent: 45,
@@ -39,48 +39,48 @@ fn popup_and_script_ui_requests_are_forwarded_into_runtime_state() {
             popup_generation: 0,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_view_guardband(ViewGuardbandRequest {
             x_bias: 1.4,
             y_bias: 0.6,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_bw_mode(CameraBwModeRequest {
             enabled: true,
             frames: 30,
         });
-    game_logic.mission_scripts.push_skybox_enabled(false);
+    game_logic.scripting.mission_scripts.push_skybox_enabled(false);
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_motion_blur(CameraMotionBlurRequest::Basic {
             zoom_in: true,
             saturate: false,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_motion_blur(CameraMotionBlurRequest::Jump {
             position: Vec3::new(120.0, 20.0, 260.0),
             saturate: true,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_named_timer_mutation(NamedTimerMutation::Add {
             name: "LaunchClock".to_string(),
             text: "Launch in".to_string(),
             countdown: true,
         });
-    game_logic.mission_scripts.push_named_timer_display(false);
+    game_logic.scripting.mission_scripts.push_named_timer_display(false);
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_superweapon_display_enabled(false);
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_superweapon_object_display_mutation(SuperweaponObjectDisplayMutation::Hide {
             object_id: 88,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_cameo_flash(CameoFlashRequest {
             command_button_name: "CommandButtonA".to_string(),
             flash_count: 6,
@@ -123,31 +123,31 @@ fn popup_and_script_ui_requests_are_forwarded_into_runtime_state() {
     assert_eq!(bw.frames, 30);
 
     assert!(
-        !game_logic.script_skybox_enabled,
+        !game_logic.script_hud.script_skybox_enabled,
         "skybox flag should reflect latest script update"
     );
     assert_eq!(
         game_logic
-            .script_cameo_flash_count
+            .script_hud.script_cameo_flash_count
             .get("CommandButtonA")
             .copied(),
         Some(6)
     );
     assert_eq!(
-        game_logic.script_named_timers.get("LaunchClock"),
+        game_logic.script_hud.script_named_timers.get("LaunchClock"),
         Some(&("Launch in".to_string(), true))
     );
     assert!(
-        !game_logic.script_named_timer_display_shown,
+        !game_logic.script_hud.script_named_timer_display_shown,
         "named timer display should be disabled by script"
     );
     assert!(
-        !game_logic.script_superweapon_display_enabled,
+        !game_logic.script_hud.script_superweapon_display_enabled,
         "superweapon display should be disabled by script"
     );
     assert!(
         game_logic
-            .script_superweapon_hidden_objects
+            .script_hud.script_superweapon_hidden_objects
             .contains(&ObjectId(88)),
         "hidden object list should include scripted object id"
     );
@@ -183,7 +183,7 @@ fn popup_runtime_keeps_only_the_latest_cxx_active_dialog() {
     // pause popup immediately followed by a non-pause popup must not leave a
     // stale presentation record that re-pauses the authoritative world.
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_popup_message(ScriptPopupMessageRequest {
             message: "old pause".to_string(),
             x_percent: 50,
@@ -194,7 +194,7 @@ fn popup_runtime_keeps_only_the_latest_cxx_active_dialog() {
             popup_generation: 0,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_popup_message(ScriptPopupMessageRequest {
             message: "latest nonpause".to_string(),
             x_percent: 50,
@@ -215,7 +215,7 @@ fn popup_runtime_keeps_only_the_latest_cxx_active_dialog() {
     // The converse retains exactly the newer pause record so Main may claim
     // and release only that popup's pause ownership.
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_popup_message(ScriptPopupMessageRequest {
             message: "old nonpause".to_string(),
             x_percent: 50,
@@ -226,7 +226,7 @@ fn popup_runtime_keeps_only_the_latest_cxx_active_dialog() {
             popup_generation: 0,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_popup_message(ScriptPopupMessageRequest {
             message: "latest pause".to_string(),
             x_percent: 50,
@@ -251,31 +251,31 @@ fn script_named_timer_and_superweapon_mutations_respect_order() {
     game_logic.scripts_loaded = true;
 
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_named_timer_mutation(NamedTimerMutation::Add {
             name: "TimerA".to_string(),
             text: "Phase 1".to_string(),
             countdown: true,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_named_timer_mutation(NamedTimerMutation::Remove {
             name: "TimerA".to_string(),
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_named_timer_mutation(NamedTimerMutation::Add {
             name: "TimerA".to_string(),
             text: "Phase 2".to_string(),
             countdown: false,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_superweapon_object_display_mutation(SuperweaponObjectDisplayMutation::Hide {
             object_id: 123,
         });
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_superweapon_object_display_mutation(SuperweaponObjectDisplayMutation::Show {
             object_id: 123,
         });
@@ -283,13 +283,13 @@ fn script_named_timer_and_superweapon_mutations_respect_order() {
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert_eq!(
-        game_logic.script_named_timers.get("TimerA"),
+        game_logic.script_hud.script_named_timers.get("TimerA"),
         Some(&("Phase 2".to_string(), false)),
         "later timer mutation should win"
     );
     assert!(
         !game_logic
-            .script_superweapon_hidden_objects
+            .script_hud.script_superweapon_hidden_objects
             .contains(&ObjectId(123)),
         "show mutation should undo prior hide mutation for the same object"
     );

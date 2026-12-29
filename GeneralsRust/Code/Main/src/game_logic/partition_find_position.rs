@@ -57,7 +57,7 @@ impl GameLogic {
         let owner = self.world_services.terrain();
         let terrain = read_or_recover(owner);
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            terrain.geometry(), self.map_loaded, self.terrain.as_ref(), &self.pathfinding_system.grid,
+            terrain.geometry(), self.map_load.map_loaded, self.terrain.as_ref(), &self.pathfinding_system.grid,
         );
         self.pathfinding_system.client_safe_quick_does_path_exist(
             from, to, surfaces, &ground,
@@ -130,7 +130,7 @@ impl GameLogic {
         let terrain = read_or_recover(owner);
         let grid = &self.pathfinding_system.grid;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            terrain.geometry(), self.map_loaded, self.terrain.as_ref(), grid,
+            terrain.geometry(), self.map_load.map_loaded, self.terrain.as_ref(), grid,
         );
         grid.adjust_destination_where(
             mover,
@@ -173,16 +173,16 @@ impl GameLogic {
         center: Vec3,
         max_radius: f32,
     ) -> generals_sim::GameLogicResult<Option<Vec3>> {
-        if center.x < self.world_min.x
-            || center.x > self.world_max.x
-            || center.z < self.world_min.z
-            || center.z > self.world_max.z
+        if center.x < self.bounds.world_min.x
+            || center.x > self.bounds.world_max.x
+            || center.z < self.bounds.world_min.z
+            || center.z > self.bounds.world_max.z
         {
             return Ok(Some(center));
         }
         {
             let terrain = read_or_recover(self.world_services.terrain());
-            if self.map_loaded
+            if self.map_load.map_loaded
                 && !terrain.has_height_map()
                 && self.terrain.is_none()
             {
@@ -206,10 +206,10 @@ impl GameLogic {
         min_radius: f32,
         max_radius: f32,
     ) -> Vec3 {
-        if center.x < self.world_min.x
-            || center.x > self.world_max.x
-            || center.z < self.world_min.z
-            || center.z > self.world_max.z
+        if center.x < self.bounds.world_min.x
+            || center.x > self.bounds.world_max.x
+            || center.z < self.bounds.world_min.z
+            || center.z > self.bounds.world_max.z
         {
             return center;
         }
@@ -294,13 +294,13 @@ impl GameLogic {
             let extent = if terrain.has_height_map() {
                 terrain.get_maximum_pathfind_extent()
             } else {
-                if self.map_loaded && self.terrain.is_none() {
+                if self.map_load.map_loaded && self.terrain.is_none() {
                     return Err(generals_sim::GameLogicError::Configuration(
                         "Crate placement requires the receiving terrain".into(),
                     ));
                 }
-                let lo = glam::Vec3::new(self.world_min.x, self.world_min.z, self.world_min.y);
-                let hi = glam::Vec3::new(self.world_max.x, self.world_max.z, self.world_max.y);
+                let lo = glam::Vec3::new(self.bounds.world_min.x, self.bounds.world_min.z, self.bounds.world_min.y);
+                let hi = glam::Vec3::new(self.bounds.world_max.x, self.bounds.world_max.z, self.bounds.world_max.y);
                 generals_game_domain::primitives::Region3D::new(lo, hi)
             };
             // Region3D::isInRegionNoZ excludes the boundary itself.
@@ -391,14 +391,14 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Vec3> {
         let source = self.objects.get(&source_id)
             .ok_or(generals_sim::GameLogicError::InvalidObject(source_id.0))?;
-        if center.x < self.world_min.x || center.x > self.world_max.x
-            || center.z < self.world_min.z || center.z > self.world_max.z {
+        if center.x < self.bounds.world_min.x || center.x > self.bounds.world_max.x
+            || center.z < self.bounds.world_min.z || center.z > self.bounds.world_max.z {
             return Ok(center);
         }
         {
             let terrain_owner = self.world_services.terrain();
             let terrain = read_or_recover(terrain_owner);
-            if self.map_loaded && !terrain.has_height_map() && self.terrain.is_none() {
+            if self.map_load.map_loaded && !terrain.has_height_map() && self.terrain.is_none() {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "Partition dock query lacks receiving terrain".into(),
                 ));
@@ -407,10 +407,10 @@ impl GameLogic {
         let ignore = source.selected_locomotor_is_airborne().then_some(dock_id);
         let start_pos = source.get_position();
         let ai = source.has_ai_update_interface();
-        let surfaces = if source.locomotor_surfaces == 0 {
+        let surfaces = if source.locomotor.locomotor_surfaces == 0 {
             generals_sim::pathfinding::SURFACE_GROUND
         } else {
-            source.locomotor_surfaces
+            source.locomotor.locomotor_surfaces
         };
         let start = std::f32::consts::TAU * (self.logic_random.next_u32() as f32 / u32::MAX as f32);
         Ok(find_position_around(center, 0., 100., start, |candidate, angle| {
@@ -432,10 +432,10 @@ impl GameLogic {
             return Err(generals_sim::GameLogicError::InvalidObject(source_id.0));
         };
         let start_pos = source.get_position();
-        let surfaces = if source.locomotor_surfaces == 0 {
+        let surfaces = if source.locomotor.locomotor_surfaces == 0 {
             generals_sim::pathfinding::SURFACE_GROUND
         } else {
-            source.locomotor_surfaces
+            source.locomotor.locomotor_surfaces
         };
         let path_exists = |destination| {
             self.quick_path_exists_in_world(start_pos, destination, surfaces)
@@ -443,17 +443,17 @@ impl GameLogic {
         if path_exists(center) {
             return Ok(center);
         }
-        if center.x < self.world_min.x
-            || center.x > self.world_max.x
-            || center.z < self.world_min.z
-            || center.z > self.world_max.z
+        if center.x < self.bounds.world_min.x
+            || center.x > self.bounds.world_max.x
+            || center.z < self.bounds.world_min.z
+            || center.z > self.bounds.world_max.z
         {
             return Ok(center);
         }
         {
             let terrain_owner = self.world_services.terrain();
             let terrain = read_or_recover(terrain_owner);
-            if self.map_loaded
+            if self.map_load.map_loaded
                 && !terrain.has_height_map()
                 && self.terrain.is_none()
             {
@@ -494,8 +494,8 @@ mod tests {
     fn actual_receiving_partition_rejects_occupied_center_after_same_id_peer_drop() {
         fn fixture(blocker: Vec3) -> (GameLogic, ObjectId) {
             let mut world = GameLogic::new();
-            world.world_min = Vec3::ZERO;
-            world.world_max = Vec3::splat(640.);
+            world.bounds.world_min = Vec3::ZERO;
+            world.bounds.world_max = Vec3::splat(640.);
             world.pathfinding_system.grid = PathfindingGrid::new(640., 640., 10.);
             let mut template = ThingTemplate::new("LandingObstacle");
             template.add_kind_of(KindOf::Vehicle);
@@ -537,8 +537,8 @@ mod tests {
     #[test]
     fn dock_search_ignores_source_but_avoids_other_receiving_objects() {
         let mut world = GameLogic::new();
-        world.world_min = Vec3::ZERO;
-        world.world_max = Vec3::splat(640.);
+        world.bounds.world_min = Vec3::ZERO;
+        world.bounds.world_max = Vec3::splat(640.);
         world.pathfinding_system.grid = PathfindingGrid::new(640., 640., 10.);
         let mut template = ThingTemplate::new("DockSearchObject");
         template.add_kind_of(KindOf::Vehicle);
@@ -566,7 +566,7 @@ mod tests {
     #[test]
     fn scripted_offmap_target_preserves_original_height() {
         let world = GameLogic::new();
-        let outside = Vec3::new(world.world_max.x + 10., 81., world.world_max.z + 10.);
+        let outside = Vec3::new(world.bounds.world_max.x + 10., 81., world.bounds.world_max.z + 10.);
         assert_eq!(
             world
                 .find_owned_parachute_landing_position(outside)

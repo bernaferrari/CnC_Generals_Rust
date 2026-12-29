@@ -25,7 +25,7 @@ impl<'a> CommandExecutor<'a> {
         use generals_sim::pathfinding::group::{
             DEFAULT_GROUP_PATH_REQUIRED_DISTANCE, DEFAULT_MIN_GROUP_PATH_DISTANCE,
         };
-        let data = self.game_logic.ai_definitions.data();
+        let data = self.game_logic.map_definitions.ai_definitions.data();
         let (min_d, req) = (data.min_distance_for_group, data.distance_requires_group);
         // C++ ctor default for DistanceRequiresGroup is 0.0; retail INI is 500.
         // Treat non-positive as unset so short-span groups still use closest-to-dest.
@@ -167,7 +167,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             };
             let set_name = object
-                .command_set_override
+                .orders.command_set_override
                 .as_deref()
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
@@ -256,7 +256,7 @@ impl<'a> CommandExecutor<'a> {
                     .host_object_mut(id)
                     .filter(|o| !o.refuses_ai_orders())
                 {
-                    o.group_speed_factor =
+                    o.locomotor.group_speed_factor =
                         generals_sim::object::group_movement::evaluate_group_speed_factor(
                             false, 0.0, 0.0,
                         );
@@ -271,7 +271,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_object_mut(id)
                 .filter(|o| !o.refuses_ai_orders())
             {
-                o.group_speed_factor =
+                o.locomotor.group_speed_factor =
                     generals_sim::object::group_movement::evaluate_group_speed_factor(
                         true,
                         gs,
@@ -413,13 +413,13 @@ impl<'a> CommandExecutor<'a> {
         let fid0 = units
             .first()
             .and_then(|id| self.game_logic.host_object(*id))
-            .map(|o| o.formation_id)
+            .map(|o| o.navigation.formation_id)
             .unwrap_or(0);
         if fid0 != 0
             && units.iter().all(|&id| {
                 self.game_logic
                     .host_object(id)
-                    .map(|o| o.formation_id == fid0)
+                    .map(|o| o.navigation.formation_id == fid0)
                     .unwrap_or(false)
             })
         {
@@ -460,8 +460,8 @@ impl<'a> CommandExecutor<'a> {
                 if !o.is_alive() || o.contained_by.is_some() || !Self::member_has_ai_update(o) {
                     continue;
                 }
-                let surfaces = if o.locomotor_surfaces != 0 {
-                    o.locomotor_surfaces
+                let surfaces = if o.locomotor.locomotor_surfaces != 0 {
+                    o.locomotor.locomotor_surfaces
                 } else {
                     crate::game_logic::object::Object::default_locomotor_surfaces_for_template(
                         &o.thing().template,
@@ -665,7 +665,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             };
             total_count += 1;
-            last_formation_id = unit.formation_id;
+            last_formation_id = unit.navigation.formation_id;
             if !unit.has_ai_update_interface() {
                 continue;
             }
@@ -675,7 +675,7 @@ impl<'a> CommandExecutor<'a> {
                 continue; // riders don't count toward the center or the id test
             }
             if counted == 0 {
-                first_counted_formation_id = unit.formation_id;
+                first_counted_formation_id = unit.navigation.formation_id;
             }
             center += pos;
             counted += 1;

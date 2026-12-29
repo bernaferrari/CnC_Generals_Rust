@@ -18,16 +18,16 @@ fn world(frame: u32) -> (GameLogic, ObjectId) {
     let object = world.host_object_mut(id).unwrap();
     object.internal_change_health(500.0 - object.health.current);
     let regen = object
-        .base_regenerate
+        .healing.base_regenerate
         .as_mut()
         .expect("actual CommandCenter BaseRegenerate");
     regen.wake_frame = frame;
     regen.pending_damage = false;
     // Install the real poison module's already-active continuation. Healing's
     // callback must clear it; numeric-only HP writes do not.
-    object.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
+    object.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
     object
-        .poisoned_behavior
+        .damage.poisoned_behavior
         .as_mut()
         .unwrap()
         .start_poisoned_effects(
@@ -54,9 +54,9 @@ fn actual_regen_healing_is_immediate_self_sourced_and_peer_local() {
         body.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Healing)
     );
-    assert_eq!(body.last_damage_source, Some(id));
+    assert_eq!(body.damage.last_damage_source, Some(id));
     assert!(!body.is_poison_tinted());
-    assert_eq!(owner.base_regenerate_reg.heal_ticks, 1);
+    assert_eq!(owner.behavior_modules.base_regenerate_reg.heal_ticks, 1);
     let peer_body = peer.host_object(peer_id).unwrap();
     assert_eq!(peer_body.health.current, 500.0);
     assert_eq!(peer_body.last_healing_timestamp, None);
@@ -85,7 +85,7 @@ fn healing_keeps_three_frame_timer_and_sold_construction_gates() {
         .unwrap()
         .set_status_under_construction(false);
     owner.update_base_regenerate().unwrap();
-    assert_eq!(owner.base_regenerate_reg.heal_ticks, 2);
+    assert_eq!(owner.behavior_modules.base_regenerate_reg.heal_ticks, 2);
     assert_eq!(
         owner.host_object(id).unwrap().last_healing_timestamp,
         Some(103)
@@ -99,7 +99,7 @@ fn healing_keeps_three_frame_timer_and_sold_construction_gates() {
         owner
             .host_object(id)
             .unwrap()
-            .base_regenerate
+            .healing.base_regenerate
             .as_ref()
             .unwrap()
             .done_sold
@@ -130,10 +130,10 @@ fn normal_saved_regen_continues_same_body_and_callback_future() {
             actual.last_healing_timestamp,
             expected.last_healing_timestamp
         );
-        assert_eq!(actual.last_damage_source, expected.last_damage_source);
+        assert_eq!(actual.damage.last_damage_source, expected.damage.last_damage_source);
         assert_eq!(
-            actual.base_regenerate.as_ref().unwrap().wake_frame,
-            expected.base_regenerate.as_ref().unwrap().wake_frame
+            actual.healing.base_regenerate.as_ref().unwrap().wake_frame,
+            expected.healing.base_regenerate.as_ref().unwrap().wake_frame
         );
     }
 }

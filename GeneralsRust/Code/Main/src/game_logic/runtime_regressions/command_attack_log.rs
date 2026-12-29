@@ -53,7 +53,7 @@ fn attack_command_publishes_the_receiving_worlds_target_id() {
         .iter()
         .find(|row| row.id == attacker)
         .unwrap();
-    assert_eq!(uncommitted.attack_target, None);
+    assert_eq!(uncommitted.orders.attack_target, None);
 
     logic.process_commands();
 
@@ -64,7 +64,7 @@ fn attack_command_publishes_the_receiving_worlds_target_id() {
         .iter()
         .find(|row| row.id == attacker)
         .unwrap();
-    assert_eq!(row.attack_target, Some(target));
-    assert_eq!(uncommitted.attack_target, None);
+    assert_eq!(row.orders.attack_target, Some(target));
+    assert_eq!(uncommitted.orders.attack_target, None);
     assert!(presentation.objects.iter().any(|row| row.id == target));
 }

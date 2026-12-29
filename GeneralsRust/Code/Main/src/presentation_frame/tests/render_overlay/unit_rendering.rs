@@ -86,7 +86,7 @@ End
             .iter()
             .find(|row| row.id == actor)
             .unwrap()
-            .rider_change_allowed_templates
+            .transport.rider_change_allowed_templates
     }
 
     let mut world = receive();
@@ -406,12 +406,12 @@ fn frozen_draw_keeps_the_selected_weapon_and_environment_across_later_edits() {
     };
 
     let mut row = renderable_fixture();
-    row.attacking = true;
-    row.is_firing_weapon = true;
-    row.active_weapon_slot = 2;
+    row.weapon.attacking = true;
+    row.weapon.is_firing_weapon = true;
+    row.weapon.active_weapon_slot = 2;
     let first = UnitRenderInput::from_renderable_with_environment(None, &row, true, false, 7);
 
-    row.active_weapon_slot = 0;
+    row.weapon.active_weapon_slot = 0;
     let second = UnitRenderInput::from_renderable_with_environment(None, &row, false, true, 8);
     let snow = 1u128 << snow_model_bit();
     let night = 1u128 << night_model_bit();

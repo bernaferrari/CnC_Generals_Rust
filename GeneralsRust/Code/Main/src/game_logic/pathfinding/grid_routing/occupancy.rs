@@ -173,7 +173,7 @@ impl PathfindingGrid {
                     object.id.0,
                     radius,
                     (-1, -1),
-                    object.pathfind_goal_layer,
+                    object.navigation.pathfind_goal_layer,
                     goal,
                     true,
                 );
@@ -259,14 +259,14 @@ impl PathfindingGrid {
     /// C++ `AIUpdateInterface::isAircraftThatAdjustsDestination` (HOVER/WINGS).
     pub fn is_aircraft_that_adjusts_destination(obj: &Object) -> bool {
         let has_cur = obj
-            .cur_locomotor_name
+            .locomotor.cur_locomotor_name
             .as_ref()
             .is_some_and(|name| !name.is_empty());
         if !has_cur {
             return false;
         }
         matches!(
-            obj.loco_appearance,
+            obj.locomotor.loco_appearance,
             LocomotorAppearance::Hover | LocomotorAppearance::Wings
         )
     }
@@ -286,18 +286,18 @@ impl PathfindingGrid {
         {
             return true;
         }
-        if obj.locomotor_surfaces == LOCO_SURFACE_AIR {
+        if obj.locomotor.locomotor_surfaces == LOCO_SURFACE_AIR {
             return false;
         }
         let has_cur = obj
-            .cur_locomotor_name
+            .locomotor.cur_locomotor_name
             .as_ref()
             .is_some_and(|name| !name.is_empty());
         // C++ m_curLocomotor == NULL returns false even with no set.
         if !has_cur {
             return false;
         }
-        if (obj.locomotor_surfaces & LOCO_SURFACE_AIR) != 0 {
+        if (obj.locomotor.locomotor_surfaces & LOCO_SURFACE_AIR) != 0 {
             return false;
         }
         if obj.status.disabled_held {
@@ -486,7 +486,7 @@ impl PathfindingGrid {
         {
             return None;
         }
-        let (x, y) = obj.pathfind_goal_cell;
+        let (x, y) = obj.navigation.pathfind_goal_cell;
         if x == -1 && y == -1 {
             return None;
         }
@@ -553,7 +553,7 @@ impl PathfindingGrid {
                 && object.contained_by.is_none()
                 && object.is_alive()
             {
-                let (x, y) = object.pathfind_cur_cell;
+                let (x, y) = object.navigation.pathfind_cur_cell;
                 let cell = GridPos::new(x, y);
                 // Object::xfer may already have claimed this cell before
                 // restoring the saved layer. Replaying that pose on the
@@ -564,7 +564,7 @@ impl PathfindingGrid {
                 }
             }
             let position = if moving {
-                let (x, y) = object.pathfind_goal_cell;
+                let (x, y) = object.navigation.pathfind_goal_cell;
                 if (x, y) == (-1, -1) {
                     continue;
                 }
@@ -581,7 +581,7 @@ impl PathfindingGrid {
                 let (_, center) = Self::radius_and_center(radius, self.grid_size);
                 let target_cell = self.cell_for_unit_position(position, center);
                 let unchanged = (target_cell.x, target_cell.y) == (-1, -1)
-                    && object.pathfind_goal_layer == layer;
+                    && object.navigation.pathfind_goal_layer == layer;
                 let on_ground = target_layer == PathfindLayerEnum::Ground
                     || self.object_interacts_with_bridge_end(
                         object.get_position(),
@@ -592,7 +592,7 @@ impl PathfindingGrid {
                     unit_id: object.id.0,
                     radius,
                     old_cell: (-1, -1),
-                    old_layer: object.pathfind_goal_layer,
+                    old_layer: object.navigation.pathfind_goal_layer,
                     new_layer: layer,
                     new_on_ground: on_ground,
                     goal: position,
@@ -604,7 +604,7 @@ impl PathfindingGrid {
                     object.id.0,
                     radius,
                     (-1, -1),
-                    object.pathfind_goal_layer,
+                    object.navigation.pathfind_goal_layer,
                     position,
                     Self::is_aircraft_that_adjusts_destination(object),
                 );

@@ -41,7 +41,7 @@ fn attack_order_chases_target_when_out_of_range() {
         weapon.last_fire_time = 0.0;
         assert!(
             attacker
-                .cur_locomotor_name
+                .locomotor.cur_locomotor_name
                 .as_ref()
                 .is_some_and(|name| !name.is_empty()),
             "authored current locomotor"
@@ -54,7 +54,7 @@ fn attack_order_chases_target_when_out_of_range() {
     let attacker = game_logic
         .host_object(attacker_id)
         .expect("attacker should exist");
-    assert!(attacker.waiting_for_path || !attacker.movement.path.is_empty(), "it asks for a route into range");
+    assert!(attacker.navigation.waiting_for_path || !attacker.movement.path.is_empty(), "it asks for a route into range");
     // C++ AIAttackState chases via findAttackPath to an in-range cell of the
     // current target; the chase destination is the pathfinder's cell, not the
     // target pose. The chase is observable through the attack state machine.

@@ -8,11 +8,11 @@ impl GameLogic {
     /// bound / produced gunship and treat missing or `!is_alive` as shot down.
     fn spectre_orbit_source_gunship_is_dead(&self, source: ObjectId) -> bool {
         if let Some(obj) = self.objects.get(&source) {
-            if obj.spectre_gunship_update.is_some() {
+            if obj.powers.spectre_gunship_update.is_some() {
                 return !obj.is_alive();
             }
             if let Some(gid) = obj
-                .spectre_gunship_deployment
+                .powers.spectre_gunship_deployment
                 .as_ref()
                 .and_then(|d| d.gunship_id)
             {
@@ -21,7 +21,7 @@ impl GameLogic {
         }
         let mut saw_gunship = false;
         for obj in self.objects.registered_values() {
-            if obj.producer_id == Some(source) && obj.spectre_gunship_update.is_some() {
+            if obj.producer_id == Some(source) && obj.powers.spectre_gunship_update.is_some() {
                 saw_gunship = true;
                 if obj.is_alive() {
                     return false;
@@ -34,11 +34,11 @@ impl GameLogic {
     /// Live gunship world position for leftover `is_fair_distance_from_ship`.
     fn spectre_orbit_gunship_position(&self, source: ObjectId) -> Option<Vec3> {
         if let Some(obj) = self.objects.get(&source) {
-            if obj.spectre_gunship_update.is_some() {
+            if obj.powers.spectre_gunship_update.is_some() {
                 return Some(obj.get_position());
             }
             if let Some(gid) = obj
-                .spectre_gunship_deployment
+                .powers.spectre_gunship_deployment
                 .as_ref()
                 .and_then(|d| d.gunship_id)
             {
@@ -51,7 +51,7 @@ impl GameLogic {
         }
         self.objects.registered_values().find_map(|obj| {
             (obj.producer_id == Some(source)
-                && obj.spectre_gunship_update.is_some()
+                && obj.powers.spectre_gunship_update.is_some()
                 && obj.is_alive())
             .then(|| obj.get_position())
         })
@@ -62,11 +62,11 @@ impl GameLogic {
     /// C++ plays HowitzerFire / FireFX on the firing ship's object id.
     fn spectre_orbit_bound_gunship_id(&self, source: ObjectId) -> Option<ObjectId> {
         if let Some(obj) = self.objects.get(&source) {
-            if obj.spectre_gunship_update.is_some() {
+            if obj.powers.spectre_gunship_update.is_some() {
                 return Some(source);
             }
             if let Some(gid) = obj
-                .spectre_gunship_deployment
+                .powers.spectre_gunship_deployment
                 .as_ref()
                 .and_then(|d| d.gunship_id)
             {
@@ -80,7 +80,7 @@ impl GameLogic {
             .registered_values()
             .find(|obj| {
                 obj.producer_id == Some(source)
-                    && obj.spectre_gunship_update.is_some()
+                    && obj.powers.spectre_gunship_update.is_some()
                     && obj.is_alive()
             })
             .map(|obj| obj.id)
@@ -185,7 +185,7 @@ impl GameLogic {
     /// C++ `PartitionFilterFreeOfFog`: `getShroudedStatus == OBJECTSHROUD_CLEAR`.
     /// No FOW / no grid / no PartitionData → CLEAR (Object.cpp:1786-1788).
     fn spectre_orbit_fog_clear(&self, viewer_player_id: Option<u32>, target_id: ObjectId) -> bool {
-        if !self.skirmish_rules.fog_of_war {
+        if !self.match_rules.skirmish_rules.fog_of_war {
             return true;
         }
         let Some(pid) = viewer_player_id else {
@@ -664,7 +664,7 @@ impl GameLogic {
                 let side = self.objects.get(&gunship_id).and_then(|o| o.owner_player_id);
                 self.rain_rounds(side, gunship_pos - Vec3::Y * 5., pos, 4.6);
                 let ticks = (gunship_pos.distance(pos) * 0.03).ceil() as u32;
-                self.falling.push((frame + ticks, source, pos));
+                self.gunnery.falling.push((frame + ticks, source, pos));
                 continue;
             }
             if let Some(oid) = self.create_object_with_script_effects(
@@ -682,7 +682,7 @@ impl GameLogic {
                     Self::write_object_health_authority_aware(
                         o,
                         SPECTRE_HOWITZER_SHELL_MAX_HEALTH,
-                        &mut self.health_events,
+                        &mut self.feedback.health_events,
                     );
                     // Fall residual toward ground.
                     o.set_velocity_per_tick(Vec3::new(0.0, -14.0, 0.0));
@@ -703,7 +703,7 @@ impl GameLogic {
         };
         let now = self.frame;
         let mut landed = Vec::new();
-        self.falling.retain(|&(tick, source, at)| { if tick <= now { landed.push((source, at)); } tick > now });
+        self.gunnery.falling.retain(|&(tick, source, at)| { if tick <= now { landed.push((source, at)); } tick > now });
         for (source, at) in landed {
             let _ = self.dispatch_fx_list_at_host_position_with_effects(SPECTRE_HOWITZER_DETONATION_FX, at, effects);
             let team = self.objects.get(&source).map(|o| o.team);

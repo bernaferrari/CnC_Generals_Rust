@@ -172,8 +172,8 @@ impl GameLogic {
             None,
         );
         if is_helix_napalm_bomb {
-            self.helix_napalm.blast_hits = self
-                .helix_napalm
+            self.bombs.helix_napalm.blast_hits = self
+                .bombs.helix_napalm
                 .blast_hits
                 .saturating_add(destroy_ids.len() as u32);
             let _ = black_napalm_bomb;
@@ -491,7 +491,7 @@ impl GameLogic {
         if let Some(obj) = self.objects.get_mut(&id) {
             obj.status.on_die_started = true;
             if let Some(credit) = killer {
-                obj.deferred_destruction_credit = Some(credit);
+                obj.demise.deferred_destruction_credit = Some(credit);
             }
         }
         self.note_fall(id);
@@ -520,7 +520,7 @@ impl GameLogic {
             None => self
                 .objects
                 .get(&id)
-                .and_then(|object| object.last_damage_source),
+                .and_then(|object| object.damage.last_damage_source),
         };
         self.fire_owned_fx_list_die_from_source_with_effects(id, fx_source, presentation_effects);
         if let Some(object) = self.objects.get_mut(&id) {
@@ -538,7 +538,7 @@ impl GameLogic {
             // C++ retires partition value/threat in the later onDie partition
             // maintenance phase, not inside Die-module postlude.
             // C++ BoneFXUpdate dtor / onDelete: killRunningParticleSystems.
-            if let Some(bfx) = obj.bone_fx_damage.as_mut() {
+            if let Some(bfx) = obj.damage.bone_fx_damage.as_mut() {
                 bfx.stop_all_bone_fx_with_owner(presentation_effects);
             }
         }
@@ -569,7 +569,7 @@ impl GameLogic {
         let redirected = self.redirected_containment_owner(id);
         if redirected != id {
             if let Some(outer) = self.objects.get_mut(&id) {
-                outer.overlord_redirection_active = false;
+                outer.passengers.overlord_redirection_active = false;
             }
             self.apply_owned_kill_with_effects(
                 redirected,
@@ -641,7 +641,7 @@ impl GameLogic {
             None => self
                 .objects
                 .get(&id)
-                .and_then(|object| object.last_damage_source),
+                .and_then(|object| object.damage.last_damage_source),
         };
         let crusher_xz = source.and_then(|src| {
             let crusher = self.objects.get(&src)?;
@@ -688,7 +688,7 @@ impl GameLogic {
                 None => self
                     .objects
                     .get(&id)
-                    .and_then(|object| object.last_damage_source),
+                    .and_then(|object| object.damage.last_damage_source),
             };
             if self.try_begin_structure_topple_with_override_with_effects(
                 id,
@@ -780,7 +780,7 @@ impl GameLogic {
         // StructureCollapse/Topple already ran their presentation; after Done
         // allow normal destroy instead of KeepObjectDie forever-defer (civilian barns).
         let collapse_done = obj
-            .structure_collapse_data
+            .collapse.structure_collapse_data
             .as_ref()
             .map(|d| {
                 matches!(
@@ -790,7 +790,7 @@ impl GameLogic {
             })
             .unwrap_or(false);
         let topple_done = obj
-            .structure_topple_data
+            .collapse.structure_topple_data
             .as_ref()
             .map(|d| {
                 matches!(
@@ -837,17 +837,17 @@ impl GameLogic {
             (obj.producer_id, ud.upgrade_to_remove.clone())
         };
         let Some(pid) = producer else {
-            self.upgrade_die_reg.record_missing_producer();
+            self.behavior_modules.upgrade_die_reg.record_missing_producer();
             return;
         };
         if !self.objects.contains_key(&pid) {
-            self.upgrade_die_reg.record_missing_producer();
+            self.behavior_modules.upgrade_die_reg.record_missing_producer();
             return;
         }
         if self.remove_object_upgrade_with_receiving_rules(pid, &upgrade) {
-            self.upgrade_die_reg.record_removal();
+            self.behavior_modules.upgrade_die_reg.record_removal();
         } else {
-            self.upgrade_die_reg.record_missing_upgrade();
+            self.behavior_modules.upgrade_die_reg.record_missing_upgrade();
         }
     }
 
@@ -866,13 +866,13 @@ impl GameLogic {
             ud.fired = true;
         }
         let Some(pid) = obj.producer_id.filter(|pid| self.objects.contains_key(pid)) else {
-            self.upgrade_die_reg.record_missing_producer();
+            self.behavior_modules.upgrade_die_reg.record_missing_producer();
             return;
         };
         if self.remove_object_upgrade_with_receiving_rules(pid, upgrade) {
-            self.upgrade_die_reg.record_removal();
+            self.behavior_modules.upgrade_die_reg.record_removal();
         } else {
-            self.upgrade_die_reg.record_missing_upgrade();
+            self.behavior_modules.upgrade_die_reg.record_missing_upgrade();
         }
     }
 
@@ -900,12 +900,12 @@ impl GameLogic {
             // C++ DamDie.cpp:71-84 enables only KINDOF_WAVEGUIDE objects.
             if obj.is_kind_of(crate::game_logic::KindOf::WaveGuide) {
                 obj.status.disabled_default = false;
-                if obj.wave_guide_data.is_none() {
+                if obj.collapse.wave_guide_data.is_none() {
                     let mut wg = crate::game_logic::host_wave_guide::HostWaveGuideData::default();
                     wg.facing = obj.get_orientation();
                     wg.ensure_active(frame.max(1));
-                    obj.wave_guide_data = Some(Box::new(wg));
-                } else if let Some(wg) = obj.wave_guide_data.as_mut() {
+                    obj.collapse.wave_guide_data = Some(Box::new(wg));
+                } else if let Some(wg) = obj.collapse.wave_guide_data.as_mut() {
                     wg.ensure_active(frame.max(1));
                 }
             }
@@ -922,17 +922,17 @@ impl GameLogic {
         // Jet crash residual. Ground/deck explode must not fall through to heli/slow.
         let is_jet = self.objects.get(&id).is_some_and(|obj| {
             obj.plays(crate::game_logic::Role::JetSlowDeath)
-                || obj.jet_slow_death.is_some()
+                || obj.demise.jet_slow_death.is_some()
         });
         if is_jet {
             let Some(obj) = self.objects.get(&id) else {
                 return Ok(false);
             };
-            if obj.jet_slow_death.as_ref().map(|j| j.done).unwrap_or(false) {
+            if obj.demise.jet_slow_death.as_ref().map(|j| j.done).unwrap_or(false) {
                 return Ok(false);
             }
             if obj
-                .jet_slow_death
+                .demise.jet_slow_death
                 .as_ref()
                 .map(|j| j.is_active())
                 .unwrap_or(false)
@@ -956,7 +956,7 @@ impl GameLogic {
             return Ok(false);
         };
         if obj
-            .helicopter_slow_death
+            .demise.helicopter_slow_death
             .as_ref()
             .map(|h| h.done)
             .unwrap_or(false)
@@ -964,7 +964,7 @@ impl GameLogic {
             return Ok(false);
         }
         if obj
-            .helicopter_slow_death
+            .demise.helicopter_slow_death
             .as_ref()
             .map(|h| h.is_active())
             .unwrap_or(false)
@@ -1076,7 +1076,7 @@ impl GameLogic {
         let Some(source) = self.objects.get(&building_id) else {
             return Ok(None);
         };
-        let Some(data) = source.structure_topple_data.as_ref() else {
+        let Some(data) = source.collapse.structure_topple_data.as_ref() else {
             return Ok(None);
         };
         let name = data.crushing_weapon_name.trim();
@@ -1085,7 +1085,7 @@ impl GameLogic {
         }
         // CPP TheWeaponStore->findWeaponTemplate reads this engine's store:
         // the admitted receiving catalog, which the splash route also uses.
-        let template = match self.weapon_definitions.as_ref() {
+        let template = match self.combat_rules.weapon_definitions.as_ref() {
             Some(definitions) => definitions.get(&name.to_ascii_lowercase())
                 .map(|rule| (rule.clone(), false)),
             None => crate::game_logic::weapon_bootstrap::with_host_weapon_store(|store| {
@@ -1219,7 +1219,7 @@ impl GameLogic {
             let (damage_bonus, _, _, _, radius_bonus) =
                 self.receiving_weapon_bonus_fields(source, Some(weapon));
             let crushing_fx = source
-                .structure_topple_data
+                .collapse.structure_topple_data
                 .as_ref()
                 .map(|data| data.crushing_fx.clone())
                 .unwrap_or_default();
@@ -1449,8 +1449,8 @@ impl GameLogic {
             }
             if let Some(n) = self.objects.get_mut(&new_id) {
                 n.ensure_fuel_air_gas_slow_death(self.frame);
-                if n.fuel_air_gas_slow_death.is_some() {
-                    self.fuel_air_gas_reg.record_install();
+                if n.demise.fuel_air_gas_slow_death.is_some() {
+                    self.warheads.fuel_air_gas_reg.record_install();
                 }
             }
             if transfer {
@@ -1492,7 +1492,7 @@ impl GameLogic {
         let source = self
             .objects
             .get(&id)
-            .and_then(|object| object.last_damage_source);
+            .and_then(|object| object.damage.last_damage_source);
         self.try_begin_structure_topple_with_override_with_effects(
             id,
             source,
@@ -1571,7 +1571,7 @@ impl GameLogic {
                 &self.host_trigger_world,
                 &self.team_factory,
             );
-            if let Some(bfx) = object.bone_fx_damage.as_mut() {
+            if let Some(bfx) = object.damage.bone_fx_damage.as_mut() {
                 bfx.stop_all_bone_fx_with_owner(effects);
             }
             let orientation = object.get_orientation();
@@ -1623,7 +1623,7 @@ impl GameLogic {
         }
         // Already finished collapse or topple → allow normal destroy.
         let collapse_done = obj
-            .structure_collapse_data
+            .collapse.structure_collapse_data
             .as_ref()
             .map(|d| {
                 matches!(
@@ -1633,7 +1633,7 @@ impl GameLogic {
             })
             .unwrap_or(false);
         let topple_done = obj
-            .structure_topple_data
+            .collapse.structure_topple_data
             .as_ref()
             .map(|d| {
                 matches!(
@@ -1650,11 +1650,11 @@ impl GameLogic {
             return false;
         }
         let collapse_active = obj
-            .structure_collapse_data
+            .collapse.structure_collapse_data
             .as_ref()
             .is_some_and(|data| data.is_active());
         let topple_active = obj
-            .structure_topple_data
+            .collapse.structure_topple_data
             .as_ref()
             .is_some_and(|data| data.is_active());
         if match collapse_only {
@@ -1700,7 +1700,7 @@ impl GameLogic {
                     );
                 });
                 collapse_phase_ocls = obj
-                    .structure_collapse_data
+                    .collapse.structure_collapse_data
                     .as_mut()
                     .map(|data| data.take_pending_phase_ocl())
                     .unwrap_or_default();
@@ -1791,7 +1791,7 @@ impl GameLogic {
                 direction,
                 delay,
                 Some(burst),
-                self.weapon_definitions.as_ref(),
+                self.combat_rules.weapon_definitions.as_ref(),
                 &mut self.session_view.client_random,
             )
         });
@@ -1801,7 +1801,7 @@ impl GameLogic {
             if let Some(data) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.structure_topple_data.as_mut())
+                .and_then(|object| object.collapse.structure_topple_data.as_mut())
             {
                 data.finish_start_fx_dispatch(frame, &mut self.session_view.client_random);
             }

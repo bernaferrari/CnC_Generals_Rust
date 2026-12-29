@@ -50,9 +50,9 @@ fn disable_deadlines_expire_independently_on_the_receiving_object() {
         (500, 600, 700)
     );
     let disabled = publish(&mut logic);
-    assert!(actor(&disabled, oid).disabled_emp);
-    assert!(actor(&disabled, oid).disabled_hacked);
-    assert!(actor(&disabled, oid).disabled_paralyzed);
+    assert!(actor(&disabled, oid).disables.emp);
+    assert!(actor(&disabled, oid).disables.hacked);
+    assert!(actor(&disabled, oid).disables.paralyzed);
 
     let (o, receipts) = logic.host_object_and_health_events_mut(oid).unwrap();
     o.tick_disabled_emp(499, receipts);
@@ -62,9 +62,9 @@ fn disable_deadlines_expire_independently_on_the_receiving_object() {
     assert_eq!(o.status.disabled_hacked_until_frame, 600);
     assert_eq!(o.status.disabled_paralyzed_until_frame, 700);
     let current = publish(&mut logic);
-    assert!(!actor(&current, oid).disabled_emp);
-    assert!(actor(&current, oid).disabled_hacked && actor(&current, oid).disabled_paralyzed);
-    assert!(actor(&disabled, oid).disabled_emp);
+    assert!(!actor(&current, oid).disables.emp);
+    assert!(actor(&current, oid).disables.hacked && actor(&current, oid).disables.paralyzed);
+    assert!(actor(&disabled, oid).disables.emp);
 }
 
 #[test]
@@ -104,8 +104,8 @@ fn attack_and_stop_preserve_target_receipt_contract() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    logic.attack_events.complete_boundary();
-    let events = logic.attack_events.take_completed();
+    logic.events.attack_events.complete_boundary();
+    let events = logic.events.attack_events.take_completed();
     assert!(
         events.iter().any(|e| e.attacker == a && e.target == b),
         "attack_target must log host_attack event: {events:?}"
@@ -114,8 +114,8 @@ fn attack_and_stop_preserve_target_receipt_contract() {
         let o = logic.host_object_mut(a).unwrap();
         o.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     }
-    logic.attack_events.complete_boundary();
-    let clears = logic.attack_events.take_completed();
+    logic.events.attack_events.complete_boundary();
+    let clears = logic.events.attack_events.take_completed();
     assert!(
         clears.is_empty()
             && logic.host_object(a).unwrap().target.is_none()
@@ -145,28 +145,28 @@ fn cooldown_values_are_frozen_before_owner_readiness_changes() {
 
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.special_power_cooldown = 45.0;
-        o.special_power_cooldown_remaining = 18.0;
-        o.special_power_ready = false;
+        o.powers.special_power_cooldown = 45.0;
+        o.powers.special_power_cooldown_remaining = 18.0;
+        o.powers.special_power_ready = false;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert!(!row.special_power_ready);
+    assert!(!row.special_power.ready);
     assert_eq!(
         (
-            row.special_power_cooldown_remaining,
-            row.special_power_cooldown
+            row.special_power.cooldown_remaining,
+            row.special_power.cooldown
         ),
         (18.0, 45.0)
     );
     let object = logic.host_object_mut(oid).unwrap();
-    object.special_power_cooldown_remaining = 0.0;
+    object.powers.special_power_cooldown_remaining = 0.0;
     object.set_special_power_ready(true);
     let current = publish(&mut logic);
-    assert!(actor(&current, oid).special_power_ready);
-    assert_eq!(actor(&current, oid).special_power_cooldown_remaining, 0.0);
-    assert_eq!(actor(&frame, oid).special_power_cooldown_remaining, 18.0);
+    assert!(actor(&current, oid).special_power.ready);
+    assert_eq!(actor(&current, oid).special_power.cooldown_remaining, 0.0);
+    assert_eq!(actor(&frame, oid).special_power.cooldown_remaining, 18.0);
 }
 
 #[test]
@@ -187,8 +187,8 @@ fn timer_update_publishes_the_remaining_special_power_cooldown() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.special_power_cooldown = 10.0;
-        o.special_power_cooldown_remaining = 5.0;
+        o.powers.special_power_cooldown = 10.0;
+        o.powers.special_power_cooldown_remaining = 5.0;
         o.set_special_power_ready(false);
         let became = o.tick_timers(
             1.0,
@@ -197,11 +197,11 @@ fn timer_update_publishes_the_remaining_special_power_cooldown() {
         let _ = became;
     }
     let owner = logic.host_object(oid).unwrap();
-    assert!((owner.special_power_cooldown_remaining - 4.0).abs() < 1e-3);
-    assert!(!owner.special_power_ready);
+    assert!((owner.powers.special_power_cooldown_remaining - 4.0).abs() < 1e-3);
+    assert!(!owner.powers.special_power_ready);
     let frame = publish(&mut logic);
-    assert_eq!(actor(&frame, oid).special_power_cooldown_remaining, 4.0);
-    assert!(!actor(&frame, oid).special_power_ready);
+    assert_eq!(actor(&frame, oid).special_power.cooldown_remaining, 4.0);
+    assert!(!actor(&frame, oid).special_power.ready);
 }
 
 #[test]
@@ -222,19 +222,19 @@ fn ongoing_special_power_cooldown_keeps_earlier_frames_immutable() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.special_power_cooldown = 10.0;
-        o.special_power_cooldown_remaining = 2.0;
+        o.powers.special_power_cooldown = 10.0;
+        o.powers.special_power_cooldown_remaining = 2.0;
         o.set_special_power_ready(false);
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert_eq!(row.special_power_cooldown_remaining, 2.0);
+    assert_eq!(row.special_power.cooldown_remaining, 2.0);
     assert_eq!(
         logic
             .host_object(oid)
             .unwrap()
-            .special_power_cooldown_remaining,
+            .powers.special_power_cooldown_remaining,
         2.0
     );
     logic.host_object_mut(oid).unwrap().tick_timers(
@@ -242,10 +242,10 @@ fn ongoing_special_power_cooldown_keeps_earlier_frames_immutable() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert_eq!(
-        actor(&publish(&mut logic), oid).special_power_cooldown_remaining,
+        actor(&publish(&mut logic), oid).special_power.cooldown_remaining,
         1.0
     );
-    assert_eq!(actor(&frame, oid).special_power_cooldown_remaining, 2.0);
+    assert_eq!(actor(&frame, oid).special_power.cooldown_remaining, 2.0);
 }
 
 #[test]
@@ -290,11 +290,11 @@ fn owned_damage_carries_its_source_and_publishes_its_health() {
         )
         .unwrap();
     assert_eq!(
-        logic.host_object(victim).unwrap().last_damage_source,
+        logic.host_object(victim).unwrap().damage.last_damage_source,
         Some(attacker)
     );
     // The actual receiving nonlethal owner write retains its source.
-    let events = logic.health_events.drain_damage();
+    let events = logic.feedback.health_events.drain_damage();
     assert!(
         events
             .iter()
@@ -331,11 +331,11 @@ fn overcharge_status_publishes_the_receiving_toggle() {
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert!(row.overcharge_enabled);
-    assert!(logic.host_object(oid).unwrap().overcharge_enabled);
-    logic.host_object_mut(oid).unwrap().overcharge_enabled = false;
-    assert!(!actor(&publish(&mut logic), oid).overcharge_enabled);
-    assert!(actor(&frame, oid).overcharge_enabled);
+    assert!(row.power.overcharge_enabled);
+    assert!(logic.host_object(oid).unwrap().production.overcharge_enabled);
+    logic.host_object_mut(oid).unwrap().production.overcharge_enabled = false;
+    assert!(!actor(&publish(&mut logic), oid).power.overcharge_enabled);
+    assert!(actor(&frame, oid).power.overcharge_enabled);
 }
 
 #[test]
@@ -363,17 +363,17 @@ fn detector_publication_uses_owned_range_and_scan_interval() {
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert!(row.is_detector);
+    assert!(row.stealth.is_detector);
     assert_eq!(
-        (row.detection_range, row.detection_rate_frames),
+        (row.stealth.detection_range, row.stealth.detection_rate_frames),
         (175.0, 12)
     );
     logic
         .host_object_mut(oid)
         .unwrap()
         .set_detector_state(false, 0.0, 0);
-    assert!(!actor(&publish(&mut logic), oid).is_detector);
-    assert_eq!(actor(&frame, oid).detection_range, 175.0);
+    assert!(!actor(&publish(&mut logic), oid).stealth.is_detector);
+    assert_eq!(actor(&frame, oid).stealth.detection_range, 175.0);
 }
 
 #[test]
@@ -404,12 +404,12 @@ fn turret_pose_keeps_the_angles_published_before_later_writes() {
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert_eq!((row.turret_angle_deg, row.turret_pitch_deg), (33.0, 12.0));
-    assert!(row.turret_holding && !row.turret_idle_scanning);
+    assert_eq!((row.turret.angle_deg, row.turret.pitch_deg), (33.0, 12.0));
+    assert!(row.turret.holding && !row.turret.idle_scanning);
     let turret = &mut logic.host_object_mut(oid).unwrap().turret_ai;
     turret.turret_angle_deg = 18.0;
-    assert_eq!(actor(&publish(&mut logic), oid).turret_angle_deg, 18.0);
-    assert_eq!(actor(&frame, oid).turret_angle_deg, 33.0);
+    assert_eq!(actor(&publish(&mut logic), oid).turret.angle_deg, 18.0);
+    assert_eq!(actor(&frame, oid).turret.angle_deg, 33.0);
 }
 
 #[test]
@@ -441,12 +441,12 @@ fn repulsor_activity_publishes_while_the_object_owns_its_deadline() {
     let row = actor(&frame, oid);
 
     assert!(row.repulsor);
-    assert_eq!(logic.host_object(oid).unwrap().repulsor_until_frame, 60);
+    assert_eq!(logic.host_object(oid).unwrap().blocking.repulsor_until_frame, 60);
     logic
         .host_object_mut(oid)
         .unwrap()
         .arm_repulsor_countdown(12);
-    assert_eq!(logic.host_object(oid).unwrap().repulsor_until_frame, 12);
+    assert_eq!(logic.host_object(oid).unwrap().blocking.repulsor_until_frame, 12);
     logic
         .host_object_mut(oid)
         .unwrap()
@@ -481,11 +481,11 @@ fn healing_icon_uses_the_receiving_heal_time_independently_of_the_benefactor() {
         .expect("dozer");
     {
         let o = logic.host_object_mut(tgt).expect("o");
-        o.sole_healing_benefactor = Some(dozer);
-        o.sole_healing_benefactor_expiration_frame = 900;
+        o.healing.sole_healing_benefactor = Some(dozer);
+        o.healing.sole_healing_benefactor_expiration_frame = 900;
     }
     logic.frame = 120;
-    assert!(!actor(&publish(&mut logic), tgt).show_healing);
+    assert!(!actor(&publish(&mut logic), tgt).indicators.show_healing);
     {
         let o = logic.host_object_mut(tgt).expect("o");
         o.health.current = 50.0;
@@ -494,19 +494,19 @@ fn healing_icon_uses_the_receiving_heal_time_independently_of_the_benefactor() {
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, tgt);
-    assert!(row.show_healing);
+    assert!(row.indicators.show_healing);
     let o = logic.host_object(tgt).unwrap();
 
-    assert_eq!(o.sole_healing_benefactor, Some(dozer));
-    assert_eq!(o.sole_healing_benefactor_expiration_frame, 900);
+    assert_eq!(o.healing.sole_healing_benefactor, Some(dozer));
+    assert_eq!(o.healing.sole_healing_benefactor_expiration_frame, 900);
     logic
         .host_object_mut(tgt)
         .unwrap()
-        .sole_healing_benefactor_expiration_frame = 0;
-    assert!(actor(&publish(&mut logic), tgt).show_healing);
+        .healing.sole_healing_benefactor_expiration_frame = 0;
+    assert!(actor(&publish(&mut logic), tgt).indicators.show_healing);
     logic.frame = 191;
-    assert!(!actor(&publish(&mut logic), tgt).show_healing);
-    assert!(actor(&frame, tgt).show_healing);
+    assert!(!actor(&publish(&mut logic), tgt).indicators.show_healing);
+    assert!(actor(&frame, tgt).indicators.show_healing);
 }
 
 #[test]
@@ -554,7 +554,7 @@ fn turret_publication_keeps_target_and_slew_state_on_the_owner() {
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!((row.turret_angle_deg, row.turret_pitch_deg), (45.0, 10.0));
+    assert_eq!((row.turret.angle_deg, row.turret.pitch_deg), (45.0, 10.0));
     let o = logic.host_object(oid).unwrap();
 
     let turret = &o.turret_ai;
@@ -625,39 +625,39 @@ fn publication_preserves_attack_preparation_shot_limits_and_aim_state() {
     let temporary_deadline = logic.get_frame().wrapping_add(6);
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.pre_attack_target = Some(tgt);
-        o.pre_attack_ready_at = 12.5;
-        o.consecutive_shots_at_target = 3;
-        o.max_shots_to_fire = 5;
+        o.firing.pre_attack_target = Some(tgt);
+        o.firing.pre_attack_ready_at = 12.5;
+        o.firing.consecutive_shots_at_target = 3;
+        o.firing.max_shots_to_fire = 5;
         o.set_attack_substate(AttackSubState::FireWeapon);
         o.set_approach_timestamp(90);
-        o.consecutive_shot_target = Some(ObjectId(tgt.0));
-        o.maintain_pos_valid = true;
-        o.maintain_pos = Some(glam::Vec3::new(1.0, 2.0, 3.0));
+        o.firing.consecutive_shot_target = Some(ObjectId(tgt.0));
+        o.locomotor.maintain_pos_valid = true;
+        o.locomotor.maintain_pos = Some(glam::Vec3::new(1.0, 2.0, 3.0));
         o.unit_ai_runtime
             .begin_temporary_move(crate::game_logic::object::TemporaryAiMove {
                 deadline: temporary_deadline,
                 goal: o.get_position(),
-                saved_destination: o.requested_destination,
-                saved_path_goal: o.path_goal_position,
+                saved_destination: o.navigation.requested_destination,
+                saved_path_goal: o.navigation.path_goal_position,
             });
-        o.group_speed_factor = 0.85;
+        o.locomotor.group_speed_factor = 0.85;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.continuous_fire_consecutive, 3);
+    assert_eq!(row.bonuses.continuous_fire_consecutive, 3);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.pre_attack_target, Some(tgt));
-    assert_eq!(o.pre_attack_ready_at, 12.5);
-    assert_eq!(o.consecutive_shots_at_target, 3);
-    assert_eq!(o.max_shots_to_fire, 5);
+    assert_eq!(o.firing.pre_attack_target, Some(tgt));
+    assert_eq!(o.firing.pre_attack_ready_at, 12.5);
+    assert_eq!(o.firing.consecutive_shots_at_target, 3);
+    assert_eq!(o.firing.max_shots_to_fire, 5);
     assert_eq!(o.attack_substate(), AttackSubState::FireWeapon);
     assert_eq!(o.approach_timestamp(), 90);
-    assert_eq!(o.consecutive_shot_target, Some(tgt));
-    assert_eq!(o.maintain_pos, Some(Vec3::new(1.0, 2.0, 3.0)));
+    assert_eq!(o.firing.consecutive_shot_target, Some(tgt));
+    assert_eq!(o.locomotor.maintain_pos, Some(Vec3::new(1.0, 2.0, 3.0)));
     assert_eq!(o.temporary_ai_move_remaining(logic.get_frame()), 7);
-    assert_eq!(o.group_speed_factor, 0.85);
+    assert_eq!(o.locomotor.group_speed_factor, 0.85);
 }
 
 #[test]
@@ -678,11 +678,11 @@ fn publication_preserves_per_slot_leech_range_state() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.leech_range_active_primary = true;
-        o.leech_range_active_secondary = true;
+        o.firing.leech_range_active_primary = true;
+        o.firing.leech_range_active_secondary = true;
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert!(o.leech_range_active_primary && o.leech_range_active_secondary);
+    assert!(o.firing.leech_range_active_primary && o.firing.leech_range_active_secondary);
 }

@@ -201,9 +201,9 @@ fn aircraft_goals_and_landing_dest_unstack() {
     tmpl_a.add_kind_of(KindOf::Vehicle);
     let mut a = Object::new(tmpl_a, ObjectId(11), Team::USA);
     a.object_type = ObjectType::Aircraft;
-    a.loco_appearance = LocomotorAppearance::Hover;
-    a.cur_locomotor_name = Some("TestHoverLocomotor".into());
-    a.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    a.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    a.locomotor.cur_locomotor_name = Some("TestHoverLocomotor".into());
+    a.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     a.status.airborne_target = true;
     a.set_position(Vec3::new(20.0, 40.0, 20.0));
     a.movement.target_position = Some(dest);
@@ -224,9 +224,9 @@ fn aircraft_goals_and_landing_dest_unstack() {
     tmpl_b.add_kind_of(KindOf::Vehicle);
     let mut b = Object::new(tmpl_b, ObjectId(12), Team::USA);
     b.object_type = ObjectType::Aircraft;
-    b.loco_appearance = LocomotorAppearance::Hover;
-    b.cur_locomotor_name = Some("TestHoverLocomotor".into());
-    b.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    b.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    b.locomotor.cur_locomotor_name = Some("TestHoverLocomotor".into());
+    b.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     b.status.airborne_target = true;
     b.set_position(Vec3::new(30.0, 40.0, 20.0));
     b.movement.target_position = Some(dest);
@@ -282,9 +282,9 @@ fn aircraft_attack_dests_spiral_off_occupied_hover_cell() {
     tmpl_a.add_kind_of(KindOf::Vehicle);
     let mut a = Object::new(tmpl_a, ObjectId(21), Team::USA);
     a.object_type = ObjectType::Aircraft;
-    a.loco_appearance = LocomotorAppearance::Hover;
-    a.cur_locomotor_name = Some("TestHoverLocomotor".into());
-    a.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    a.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    a.locomotor.cur_locomotor_name = Some("TestHoverLocomotor".into());
+    a.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     a.status.airborne_target = true;
     a.set_position(Vec3::new(20.0, 40.0, 200.0));
     a.movement.target_position = Some(dest);
@@ -296,9 +296,9 @@ fn aircraft_attack_dests_spiral_off_occupied_hover_cell() {
     tmpl_b.add_kind_of(KindOf::Vehicle);
     let mut b = Object::new(tmpl_b, ObjectId(22), Team::USA);
     b.object_type = ObjectType::Aircraft;
-    b.loco_appearance = LocomotorAppearance::Hover;
-    b.cur_locomotor_name = Some("TestHoverLocomotor".into());
-    b.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    b.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    b.locomotor.cur_locomotor_name = Some("TestHoverLocomotor".into());
+    b.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     b.status.airborne_target = true;
     b.set_position(Vec3::new(30.0, 40.0, 190.0));
     b.selection_radius = 8.0;
@@ -349,8 +349,8 @@ fn crusher_plans_through_idle_crushable_cars() {
         tmpl.add_kind_of(KindOf::Vehicle);
         let mut car = Object::new(tmpl, ObjectId(100 + i as u32), Team::GLA);
         car.set_position(Vec3::new(80.0, 0.0, z as f32));
-        car.crushable_level = 1;
-        car.crusher_level = 0;
+        car.collision.crushable_level = 1;
+        car.collision.crusher_level = 0;
         car.owner_player_id = Some(1);
         car.selection_radius = 4.0;
         objects.admit(car.id, car);
@@ -364,8 +364,8 @@ fn crusher_plans_through_idle_crushable_cars() {
     tank_t.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(tank_t, ObjectId(1), Team::USA);
     tank.set_position(Vec3::new(10.0, 0.0, 50.0));
-    tank.crusher_level = 2;
-    tank.crushable_level = 2;
+    tank.collision.crusher_level = 2;
+    tank.collision.crushable_level = 2;
     tank.owner_player_id = Some(0);
     objects.admit(tank.id, tank);
 
@@ -411,7 +411,7 @@ fn crusher_plans_through_idle_crushable_cars() {
     inf_t.add_kind_of(KindOf::Infantry);
     let mut inf = Object::new(inf_t, ObjectId(2), Team::USA);
     inf.set_position(start);
-    inf.crusher_level = 0;
+    inf.collision.crusher_level = 0;
     inf.owner_player_id = Some(0);
     objects.admit(inf.id, inf);
     objects.remove(&ObjectId(1));
@@ -465,8 +465,8 @@ fn occupancy_allies_are_not_crush_through() {
         tmpl.add_kind_of(KindOf::Vehicle);
         let mut car = Object::new(tmpl, ObjectId(100 + i as u32), Team::China);
         car.set_position(Vec3::new(80.0, 0.0, z as f32));
-        car.crushable_level = 1;
-        car.crusher_level = 0;
+        car.collision.crushable_level = 1;
+        car.collision.crusher_level = 0;
         car.owner_player_id = Some(1);
         car.selection_radius = 4.0;
         objects.admit(car.id, car);
@@ -479,8 +479,8 @@ fn occupancy_allies_are_not_crush_through() {
     tank_t.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(tank_t, ObjectId(1), Team::USA);
     tank.set_position(Vec3::new(10.0, 0.0, 50.0));
-    tank.crusher_level = 2;
-    tank.crushable_level = 2;
+    tank.collision.crusher_level = 2;
+    tank.collision.crushable_level = 2;
     tank.owner_player_id = Some(0);
     objects.admit(tank.id, tank);
 

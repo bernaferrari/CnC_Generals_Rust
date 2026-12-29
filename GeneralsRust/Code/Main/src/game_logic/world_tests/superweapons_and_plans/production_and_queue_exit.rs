@@ -61,8 +61,8 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
     if let Some(obj) = logic.host_object_mut(attacker) {
         // Object.cpp:addValue excludes zero shroud range. Keep positive
         // eligibility with a one-unit influence contained inside this cell.
-        obj.shroud_clearing_range = 1.0;
-        obj.vision_range = 1.0;
+        obj.vision.shroud_clearing_range = 1.0;
+        obj.vision.vision_range = 1.0;
     }
 
     // Same-faction USA enemy pair in cell (5, 0). Each costs 30; aggregate 60 > 50.
@@ -77,8 +77,8 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
         if let Some(obj) = logic.host_object_mut(id) {
             // Object.cpp:addValue excludes zero shroud range. Keep positive
             // eligibility with a one-unit influence contained inside this cell.
-            obj.shroud_clearing_range = 1.0;
-            obj.vision_range = 1.0;
+            obj.vision.shroud_clearing_range = 1.0;
+            obj.vision.vision_range = 1.0;
         }
     }
 
@@ -95,8 +95,8 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
     if let Some(obj) = logic.host_object_mut(n) {
         // Object.cpp:addValue excludes zero shroud range. Keep positive
         // eligibility with a one-unit influence contained inside this cell.
-        obj.shroud_clearing_range = 1.0;
-        obj.vision_range = 1.0;
+        obj.vision.shroud_clearing_range = 1.0;
+        obj.vision.vision_range = 1.0;
     }
     logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     super::superweapons_and_scripts::execute_owned_fixture_action(
@@ -110,7 +110,7 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
     );
 
     let after = logic.host_object(attacker).expect("attacker");
-    let dest = after.requested_destination.expect("attack-move dest");
+    let dest = after.navigation.requested_destination.expect("attack-move dest");
     let cell = PARTITION_CELL_SIZE_RESIDUAL;
     assert!(
         (dest.x - 5.0 * cell).abs() < 0.1 && (dest.z - 0.0).abs() < 0.1,
@@ -160,7 +160,7 @@ fn script_named_set_topple_direction_used_by_live_topple() {
     assert!(started, "named structure must begin topple");
     let st = logic
         .host_object(id)
-        .and_then(|o| o.structure_topple_data.clone())
+        .and_then(|o| o.collapse.structure_topple_data.clone())
         .expect("topple data");
     assert!(
         (st.dir_x - 0.0).abs() < 0.05 && (st.dir_y - 1.0).abs() < 0.05,
@@ -594,7 +594,7 @@ fn scud_storm_door_open_queues_idle_loop() {
     {
         let o = game_logic.objects.get_mut(&id).expect("scud after tick");
         let data = o
-            .missile_launcher_building
+            .powers.missile_launcher_building
             .as_mut()
             .expect("missile launcher door SM");
         data.pending_idle_audio = Some("ScudStormIdleLoop".to_string());

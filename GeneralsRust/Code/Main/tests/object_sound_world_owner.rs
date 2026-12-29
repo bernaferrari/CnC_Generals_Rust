@@ -133,40 +133,40 @@ fn map_authored_object_sound_actions_are_synchronous_and_world_owned() {
     owner
         .host_object_mut(owner_id)
         .unwrap()
-        .ambient_sound_enabled_from_script = false;
+        .sounds.ambient_sound_enabled_from_script = false;
     peer.host_object_mut(peer_id)
         .unwrap()
-        .ambient_sound_enabled_from_script = false;
+        .sounds.ambient_sound_enabled_from_script = false;
     disabling
         .host_object_mut(disabling_id)
         .unwrap()
-        .ambient_sound_enabled_from_script = true;
+        .sounds.ambient_sound_enabled_from_script = true;
 
     owner.update();
     assert!(
         owner
             .host_object(owner_id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
     assert!(
         !peer
             .host_object(peer_id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
 
     peer.update();
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
     assert!(
         owner
             .host_object(owner_id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
 
     disabling.update();
@@ -174,13 +174,13 @@ fn map_authored_object_sound_actions_are_synchronous_and_world_owned() {
         !disabling
             .host_object(disabling_id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
     assert!(
         owner
             .host_object(owner_id)
             .unwrap()
-            .ambient_sound_enabled_from_script
+            .sounds.ambient_sound_enabled_from_script
     );
 
     // SOUND_PLAY_NAMED traverses the same receiving object-effect callback;

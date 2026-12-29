@@ -61,28 +61,28 @@ fn fired_slot_drives_threshold_and_coast_in_each_receiving_world() {
         shot(&mut ground, g, frame);
         shot(&mut air, a, frame);
     }
-    assert_eq!(ground.host_object(g).unwrap().consecutive_shots_at_target, 3);
-    assert_eq!(ground.host_object(g).unwrap().continuous_fire_level, 1);
-    assert_eq!(ground.host_object(g).unwrap().continuous_fire_coast_until_frame, 132);
-    assert_eq!(air.host_object(a).unwrap().consecutive_shots_at_target, 3);
-    assert_eq!(air.host_object(a).unwrap().continuous_fire_level, 0);
-    assert_eq!(air.host_object(a).unwrap().continuous_fire_coast_until_frame, 162);
+    assert_eq!(ground.host_object(g).unwrap().firing.consecutive_shots_at_target, 3);
+    assert_eq!(ground.host_object(g).unwrap().discharge.continuous_fire_level, 1);
+    assert_eq!(ground.host_object(g).unwrap().discharge.continuous_fire_coast_until_frame, 132);
+    assert_eq!(air.host_object(a).unwrap().firing.consecutive_shots_at_target, 3);
+    assert_eq!(air.host_object(a).unwrap().discharge.continuous_fire_level, 0);
+    assert_eq!(air.host_object(a).unwrap().discharge.continuous_fire_coast_until_frame, 162);
     for (world, id, level, coast_until) in [(&mut ground, g, 1, 132), (&mut air, a, 0, 162)] {
         let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(world, 0)
             .unwrap();
         let row = frame.objects.iter().find(|row| row.id == id).unwrap();
-        assert_eq!(row.continuous_fire_level, level);
-        assert_eq!(row.continuous_fire_consecutive, 3);
-        assert_eq!(row.continuous_fire_coast_until_frame, coast_until);
+        assert_eq!(row.bonuses.continuous_fire_level, level);
+        assert_eq!(row.bonuses.continuous_fire_consecutive, 3);
+        assert_eq!(row.bonuses.continuous_fire_coast_until_frame, coast_until);
     }
     shot(&mut air, a, 103);
-    assert_eq!(air.host_object(a).unwrap().continuous_fire_level, 1);
+    assert_eq!(air.host_object(a).unwrap().discharge.continuous_fire_level, 1);
 
     // Identical rule names in two worlds must not share their authored thresholds.
     let (mut peer, p, _, _) = world("8", "8", 0, 1000);
     for frame in 100..104 { shot(&mut peer, p, frame); }
-    assert_eq!(peer.host_object(p).unwrap().continuous_fire_level, 0);
-    assert_eq!(ground.host_object(g).unwrap().continuous_fire_level, 1);
+    assert_eq!(peer.host_object(p).unwrap().discharge.continuous_fire_level, 0);
+    assert_eq!(ground.host_object(g).unwrap().discharge.continuous_fire_level, 1);
 }
 
 #[test]
@@ -99,17 +99,17 @@ fn switching_slot_and_victim_uses_old_deadline_then_fired_slot_coast() {
     }
     shot(&mut game, shooter, 102);
     let actor = game.host_object(shooter).unwrap();
-    assert_eq!(actor.consecutive_shots_at_target, 3);
-    assert_eq!(actor.consecutive_shot_target, Some(other));
-    assert_eq!(actor.continuous_fire_level, 0);
-    assert_eq!(actor.continuous_fire_coast_until_frame, 162);
+    assert_eq!(actor.firing.consecutive_shots_at_target, 3);
+    assert_eq!(actor.firing.consecutive_shot_target, Some(other));
+    assert_eq!(actor.discharge.continuous_fire_level, 0);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 162);
     // At equality the prior coast no longer permits a target switch.
     game.host_object_mut(shooter).unwrap().target = Some(first);
     shot(&mut game, shooter, 162);
     let actor = game.host_object(shooter).unwrap();
-    assert_eq!(actor.consecutive_shots_at_target, 1);
-    assert_eq!(actor.consecutive_shot_target, Some(first));
-    assert_eq!(actor.continuous_fire_coast_until_frame, 222);
+    assert_eq!(actor.firing.consecutive_shots_at_target, 1);
+    assert_eq!(actor.firing.consecutive_shot_target, Some(first));
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 222);
 }
 
 #[test]
@@ -121,10 +121,10 @@ fn ground_position_shots_use_the_same_authored_tracker_and_zero_threshold() {
     actor.restore_ai_state(AIState::AttackingGround);
     shot(&mut game, shooter, 100);
     let actor = game.host_object(shooter).unwrap();
-    assert_eq!(actor.consecutive_shots_at_target, 1);
-    assert_eq!(actor.consecutive_shot_target, None);
-    assert_eq!(actor.continuous_fire_level, 1);
-    assert_eq!(actor.continuous_fire_coast_until_frame, 130);
+    assert_eq!(actor.firing.consecutive_shots_at_target, 1);
+    assert_eq!(actor.firing.consecutive_shot_target, None);
+    assert_eq!(actor.discharge.continuous_fire_level, 1);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 130);
 }
 
 #[test]
@@ -132,9 +132,9 @@ fn default_threshold_and_zero_coast_do_not_invent_spin_up_or_a_deadline() {
     let (mut game, shooter, _, _) = world("2147483647", "3", 0, 0);
     for frame in 100..104 { shot(&mut game, shooter, frame); }
     let actor = game.host_object(shooter).unwrap();
-    assert_eq!(actor.consecutive_shots_at_target, 4);
-    assert_eq!(actor.continuous_fire_level, 0);
-    assert_eq!(actor.continuous_fire_coast_until_frame, 0);
+    assert_eq!(actor.firing.consecutive_shots_at_target, 4);
+    assert_eq!(actor.discharge.continuous_fire_level, 0);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 0);
 }
 
 #[test]
@@ -150,8 +150,8 @@ fn saved_tracker_continues_with_the_receiving_fired_slot() {
     assert_eq!(shooter, restored_shooter);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
     let actor = restored.host_object(shooter).unwrap();
-    assert_eq!(actor.consecutive_shots_at_target, 2);
-    assert_eq!(actor.continuous_fire_coast_until_frame, 131);
+    assert_eq!(actor.firing.consecutive_shots_at_target, 2);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 131);
     let actor = restored.host_object_mut(shooter).unwrap();
     actor.restore_ai_state(AIState::Attacking);
     actor.target = Some(victim);
@@ -160,11 +160,11 @@ fn saved_tracker_continues_with_the_receiving_fired_slot() {
     ));
     shot(&mut restored, shooter, 102);
     let actor = restored.host_object(shooter).unwrap();
-    assert_eq!(actor.consecutive_shots_at_target, 3);
-    assert_eq!(actor.continuous_fire_level, 0);
-    assert_eq!(actor.continuous_fire_coast_until_frame, 162);
+    assert_eq!(actor.firing.consecutive_shots_at_target, 3);
+    assert_eq!(actor.discharge.continuous_fire_level, 0);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 162);
     shot(&mut restored, shooter, 103);
-    assert_eq!(restored.host_object(shooter).unwrap().continuous_fire_level, 1);
+    assert_eq!(restored.host_object(shooter).unwrap().discharge.continuous_fire_level, 1);
 }
 
 #[test]
@@ -179,9 +179,9 @@ fn weapon_set_switch_keeps_one_tracker_but_uses_the_new_primary_rule() {
     game.host_object_mut(shooter).unwrap().set_weapon_condition_at_frame(3, true, 102);
     shot(&mut game, shooter, 102);
     let actor = game.host_object(shooter).unwrap();
-    assert_eq!(actor.consecutive_shots_at_target, 3);
-    assert_eq!(actor.continuous_fire_level, 0);
-    assert_eq!(actor.continuous_fire_coast_until_frame, 162);
+    assert_eq!(actor.firing.consecutive_shots_at_target, 3);
+    assert_eq!(actor.discharge.continuous_fire_level, 0);
+    assert_eq!(actor.discharge.continuous_fire_coast_until_frame, 162);
     shot(&mut game, shooter, 103);
-    assert_eq!(game.host_object(shooter).unwrap().continuous_fire_level, 1);
+    assert_eq!(game.host_object(shooter).unwrap().discharge.continuous_fire_level, 1);
 }

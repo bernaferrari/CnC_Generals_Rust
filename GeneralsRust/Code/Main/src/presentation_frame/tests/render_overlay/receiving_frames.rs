@@ -37,7 +37,7 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
         obj.status.selected = true;
         obj.status.stealthed = true;
         obj.status.detected = false;
-        obj.command_set_override = Some("Command_FrameOrder".into());
+        obj.orders.command_set_override = Some("Command_FrameOrder".into());
         obj.detector.enabled = true;
         crate::fixture_content::arm_slot_with_stats(
             obj,
@@ -67,7 +67,7 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
             },
         );
         obj.force_attack = true;
-        obj.show_health_bar = false;
+        obj.appearance.show_health_bar = false;
         obj.movement.path = PathRoute::from_coords(path.to_vec());
         let mut building = BuildingData::new(BuildingType::Bunker);
         building
@@ -93,21 +93,21 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert_eq!(ro.position, glam::Vec3::new(2.0, 0.0, 2.0));
     assert!(ro.selected);
-    assert!(ro.stealthed && !ro.detected && ro.effectively_stealthed);
-    assert_eq!(ro.command_set_override, "Command_FrameOrder");
-    assert!(ro.is_detector && ro.force_attack);
-    assert!(!ro.show_health_bar);
-    assert!((ro.weapon_range - 120.0).abs() < 0.01);
+    assert!(ro.stealth.stealthed && !ro.stealth.detected && ro.stealth.effectively_stealthed);
+    assert_eq!(ro.commands.command_set_override, "Command_FrameOrder");
+    assert!(ro.stealth.is_detector && ro.orders.force_attack);
+    assert!(!ro.indicators.show_health_bar);
+    assert!((ro.weapon.range - 120.0).abs() < 0.01);
     assert_eq!(
         *ro.kind_of,
         [KindOf::Structure, KindOf::Selectable, KindOf::Attackable, KindOf::Harvester]
     );
     assert_eq!(ro.path_waypoints.as_ref(), &path[..]);
-    assert_eq!(ro.garrisoned_units, [second_rider, first_rider]);
-    assert_eq!(ro.production_queue.len(), 1);
-    assert_eq!(ro.production_queue[0].template_name, "Upgrade_FrameOrder");
-    assert_eq!(ro.production_queue[0].progress_ratio, 0.25);
-    assert!(ro.production_queue[0].is_upgrade);
+    assert_eq!(ro.occupants.garrisoned_units, [second_rider, first_rider]);
+    assert_eq!(ro.production.queue.len(), 1);
+    assert_eq!(ro.production.queue[0].template_name, "Upgrade_FrameOrder");
+    assert_eq!(ro.production.queue[0].progress_ratio, 0.25);
+    assert!(ro.production.queue[0].is_upgrade);
 
     let next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.objects, next.objects);
@@ -126,7 +126,7 @@ fn receiving_roster_preserves_real_actor_ids_model_and_command_order() {
     logic
         .host_object_mut(first_id)
         .unwrap()
-        .command_set_override = Some("Command_Publication".into());
+        .orders.command_set_override = Some("Command_Publication".into());
     let first = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
 
     let mut template = ThingTemplate::new("PublicationSecond");
@@ -148,7 +148,7 @@ fn receiving_roster_preserves_real_actor_ids_model_and_command_order() {
     assert_eq!(second.health_current, 20.0);
     let source = &next.objects[1];
     assert_eq!(source.model_key.as_deref(), Some("publication_model"));
-    assert_eq!(source.command_set_override, "Command_Publication");
+    assert_eq!(source.commands.command_set_override, "Command_Publication");
     assert_eq!(
         next.direct_host_drawables
             .iter()
@@ -351,7 +351,7 @@ fn native_frames_read_body_and_pose_from_receiving_objects() {
         assert_eq!(row.orientation, 1.25);
         assert_eq!((row.health_current, row.health_max), (37.0, 150.0));
         assert_eq!(
-            row.body_damage_state,
+            row.damage.body_damage_state,
             BodyDamageType::ReallyDamaged.ordinal()
         );
         assert!(!row.destroyed);
@@ -499,7 +499,7 @@ fn unit_display_info_carries_command_set_override() {
         obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         obj.construction.percent = 1.0;
         obj.status.under_construction = false;
-        obj.command_set_override = Some("CommandSetAmericaBarracks".into());
+        obj.orders.command_set_override = Some("CommandSetAmericaBarracks".into());
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let infos = frame.selected_unit_display_infos();

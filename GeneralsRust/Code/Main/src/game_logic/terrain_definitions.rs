@@ -97,20 +97,20 @@ impl super::GameLogic {
         if !self.objects.registered_is_empty() {
             return Err("Road definition admission requires an empty receiving world".into());
         }
-        self.terrain_road_definitions = TerrainRoadDefinitions::new(definitions);
+        self.map_definitions.terrain_road_definitions = TerrainRoadDefinitions::new(definitions);
         Ok(())
     }
 
     pub(crate) fn terrain_road_baseline(&self) -> &TerrainRoadCollection {
-        &self.terrain_road_definitions.base.definitions
+        &self.map_definitions.terrain_road_definitions.base.definitions
     }
 
     pub(crate) fn effective_terrain_roads(&self) -> &TerrainRoadCollection {
-        self.terrain_road_definitions.effective()
+        self.map_definitions.terrain_road_definitions.effective()
     }
 
     pub(crate) fn terrain_road_presentation(&self) -> Arc<TerrainRoadPresentation> {
-        Arc::clone(&self.terrain_road_definitions.effective.presentation)
+        Arc::clone(&self.map_definitions.terrain_road_definitions.effective.presentation)
     }
 
     pub(crate) fn admit_terrain_definitions(
@@ -120,11 +120,11 @@ impl super::GameLogic {
         if !self.objects.registered_is_empty() {
             return Err("Terrain definition admission requires an empty receiving world".into());
         }
-        self.terrain_definitions = catalog;
+        self.map_definitions.terrain_definitions = catalog;
         Ok(())
     }
     pub(crate) fn effective_terrain_definitions(&self) -> &Arc<TerrainTypes> {
-        &self.terrain_definitions
+        &self.map_definitions.terrain_definitions
     }
 }
 

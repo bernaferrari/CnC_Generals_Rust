@@ -386,7 +386,7 @@ impl GameLogic {
                         Self::write_object_health_authority_aware(
                             o,
                             PARTICLE_CONNECTOR_LASER_MAX_HEALTH,
-                            &mut self.health_events,
+                            &mut self.feedback.health_events,
                         );
                     }
                     ids.push(oid);
@@ -501,7 +501,7 @@ impl GameLogic {
                     Self::write_object_health_authority_aware(
                         o,
                         PARTICLE_ORBITAL_LASER_MAX_HEALTH,
-                        &mut self.health_events,
+                        &mut self.feedback.health_events,
                     );
                 }
                 let _ = self.special_power_strikes.bind_beam_object(bid, oid);
@@ -605,7 +605,7 @@ impl GameLogic {
                     Self::write_object_health_authority_aware(
                         o,
                         PARTICLE_REMNANT_MAX_HEALTH,
-                        &mut self.health_events,
+                        &mut self.feedback.health_events,
                     );
                 }
                 let _ = self.special_power_strikes.bind_remnant_object(rid, oid);
@@ -670,7 +670,7 @@ impl GameLogic {
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
             let (damage_type, death_type) =
                 crate::game_logic::special_power_strikes::particle_remnant_authored_types(
-                    self.weapon_definitions.as_ref(),
+                    self.combat_rules.weapon_definitions.as_ref(),
                 );
 
             for hit in &plan.hits {

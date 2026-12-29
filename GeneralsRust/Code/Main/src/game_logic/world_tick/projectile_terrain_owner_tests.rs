@@ -72,7 +72,7 @@ fn world(deck: f32) -> (GameLogic, ObjectId, Receiver<glam::Vec3>) {
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            world.map_loaded,
+            world.map_load.map_loaded,
             world.terrain.as_ref(),
             &world.pathfinding_system.grid,
         );

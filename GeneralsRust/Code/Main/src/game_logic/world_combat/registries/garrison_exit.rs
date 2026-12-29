@@ -132,14 +132,14 @@ impl GameLogic {
             p.movement.path.clear();
             p.movement.path.push(end);
             p.movement.path_cursor = p.movement.path.cursor_start();
-            p.is_attack_path = false;
-            p.can_path_through_units = false;
-            p.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+            p.navigation.is_attack_path = false;
+            p.collision.can_path_through_units = false;
+            p.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             p.refresh_follow_path_extra_distance();
-            p.set_adjust_destinations(!p.ultra_accurate);
+            p.set_adjust_destinations(!p.locomotor.ultra_accurate);
             p.set_destination_with_operation(
                 end,
-                &mut self.movement_events.writer(self.frame),
+                &mut self.feedback.movement_events.writer(self.frame),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -163,7 +163,7 @@ impl GameLogic {
                 let loan = crate::read_or_recover(owner);
                 let ground = PathfindingGround::for_terrain(
                     loan.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -213,14 +213,14 @@ impl GameLogic {
             p.movement.path.clear();
             p.movement.path.push(end);
             p.movement.path_cursor = p.movement.path.cursor_start();
-            p.is_attack_path = false;
-            p.can_path_through_units = false;
-            p.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+            p.navigation.is_attack_path = false;
+            p.collision.can_path_through_units = false;
+            p.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             p.refresh_follow_path_extra_distance();
-            p.set_adjust_destinations(!p.ultra_accurate);
+            p.set_adjust_destinations(!p.locomotor.ultra_accurate);
             p.set_destination_with_operation(
                 end,
-                &mut self.movement_events.writer(self.frame),
+                &mut self.feedback.movement_events.writer(self.frame),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),

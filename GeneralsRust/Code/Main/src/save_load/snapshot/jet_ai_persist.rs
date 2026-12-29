@@ -39,7 +39,7 @@ pub(super) fn apply(
         for id in object_ids {
             if let Some(object) = game_logic.host_object_mut(id) {
                 object.jet_ai = Default::default();
-                object.cur_locomotor_set = None;
+                object.locomotor.cur_locomotor_set = None;
             }
         }
         return Ok(());
@@ -110,7 +110,7 @@ fn capture(game_logic: &GameLogic) -> JetAiRecordSnapshot {
             continue;
         };
         let mut jet_ai = (*object.jet_ai).clone();
-        jet_ai.saved_locomotor_set = object.cur_locomotor_set.clone();
+        jet_ai.saved_locomotor_set = object.locomotor.cur_locomotor_set.clone();
         #[cfg(feature = "game_client")]
         {
             jet_ai.lockon_runtime = None;
@@ -138,7 +138,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &JetAiRecordSnapshot) {
             jet_ai.lockon_runtime = None;
         }
         jet_ai.circling_airfield_search = Default::default();
-        object.cur_locomotor_set = jet_ai.saved_locomotor_set.take();
+        object.locomotor.cur_locomotor_set = jet_ai.saved_locomotor_set.take();
         object.jet_ai = jet_ai.into();
     }
 }

@@ -485,13 +485,13 @@ impl crate::game_logic::GameLogic {
         template: &crate::game_logic::ThingTemplate,
         frame: u32,
     ) -> TemporaryWeaponRuntimeBundle {
-        if self.receiving_module_content.is_some() || self.weapon_definitions.is_some() {
+        if self.object_content.receiving_module_content.is_some() || self.combat_rules.weapon_definitions.is_some() {
             TemporaryWeaponRuntimeBundle::from_metadata(
                 &template.fire_weapon_when_damaged_behaviors,
                 &template.fire_weapon_when_dead_behaviors,
                 frame,
                 |name| {
-                    self.weapon_definitions
+                    self.combat_rules.weapon_definitions
                         .as_ref()
                         .and_then(|catalog| catalog.get(&name.trim().to_ascii_lowercase()))
                         .map(|definition| {

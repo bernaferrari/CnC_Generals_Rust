@@ -52,7 +52,7 @@ fn capture_reads_ammo_and_stealth_before_mutation() {
     object.weapon.as_mut().expect("weapon").ammo = Some(3);
     assert!(object.capture_pending_weapon_visual_dispatch(0, 10, Some(ObjectId(42)), None));
     let capture = object
-        .pending_weapon_visual_capture
+        .visuals.pending_weapon_visual_capture
         .as_ref()
         .expect("pending capture");
     assert_eq!(capture.ammo_at_capture, Some(3));
@@ -66,7 +66,7 @@ fn capture_reads_ammo_and_stealth_before_mutation() {
     );
     object.break_stealth();
     let capture = object
-        .pending_weapon_visual_capture
+        .visuals.pending_weapon_visual_capture
         .as_ref()
         .expect("pending capture survives mutation");
     assert_eq!(capture.ammo_at_capture, Some(3));
@@ -88,7 +88,7 @@ fn accepted_tertiary_visual_capture_preserves_the_game_data_slot() {
 
     let slot = WeaponSlotType::Tertiary as u8;
     assert!(object.capture_pending_weapon_visual_dispatch(slot, 10, None, None));
-    let capture = object.pending_weapon_visual_capture.as_ref().unwrap();
+    let capture = object.visuals.pending_weapon_visual_capture.as_ref().unwrap();
     assert_eq!(capture.weapon_slot, WeaponSlotType::Tertiary);
     assert_eq!(capture.ammo_at_capture, Some(2));
 
@@ -101,7 +101,7 @@ fn accepted_tertiary_visual_capture_preserves_the_game_data_slot() {
         )
         .unwrap();
     assert_eq!(event.weapon_slot, 2);
-    assert!(logic.objects[&source].pending_weapon_visual_capture.is_none());
+    assert!(logic.objects[&source].visuals.pending_weapon_visual_capture.is_none());
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn stealth_gate_uses_local_controller_not_team() {
     remote.status.stealthed = true;
     assert!(remote.capture_pending_weapon_visual_dispatch(0, 8, None, None));
     let capture = remote
-        .pending_weapon_visual_capture
+        .visuals.pending_weapon_visual_capture
         .as_ref()
         .expect("capture");
     assert_eq!(
@@ -142,7 +142,7 @@ fn suspend_fx_nulls_fx_but_still_broadcasts_recoil() {
         .set_suspend_fx_frame(20);
     assert!(object.capture_pending_weapon_visual_dispatch(0, 10, None, None));
     let capture = object
-        .pending_weapon_visual_capture
+        .visuals.pending_weapon_visual_capture
         .as_ref()
         .expect("capture");
     assert_eq!(
@@ -182,12 +182,12 @@ fn barrel_read_at_capture_does_not_advance_cursor() {
     let source = ObjectId(80);
     let mut object = test_object(80);
     assert!(object.set_weapon_barrel_count_for_slot(0, 3));
-    object.weapon_instances[0].current_barrel = 1;
-    object.weapon_instances[0].shots_left_on_barrel = 2;
+    object.firing.weapon_instances[0].current_barrel = 1;
+    object.firing.weapon_instances[0].shots_left_on_barrel = 2;
     assert!(object.capture_pending_weapon_visual_dispatch(0, 12, None, None));
     assert_eq!(
         object
-            .pending_weapon_visual_capture
+            .visuals.pending_weapon_visual_capture
             .as_ref()
             .expect("capture")
             .fired_barrel,
@@ -238,7 +238,7 @@ fn projectile_detonation_selects_detonate_fx_not_fire_fx() {
     let mut object = test_object(90);
     assert!(object.capture_pending_weapon_visual_dispatch_ex(0, 3, None, None, true));
     let capture = object
-        .pending_weapon_visual_capture
+        .visuals.pending_weapon_visual_capture
         .as_ref()
         .expect("capture");
     assert!(capture.is_projectile_detonation);
@@ -291,7 +291,7 @@ fn accepted_secondary_keeps_its_fx_parameters_when_the_live_slot_changes() {
     let mut logic = GameLogic::new();
     let mut object = test_object(86);
     let id = object.id;
-    object.has_drawable = true;
+    object.visuals.has_drawable = true;
     let secondary = Weapon {
         projectile_speed: 450.0,
         splash_radius: 25.0,
@@ -326,9 +326,9 @@ fn accepted_weapon_discharge_does_not_advance_a_replaced_slot() {
     world.frame = 10;
     let source = ObjectId(88);
     let mut object = test_object(88);
-    object.has_drawable = true;
+    object.visuals.has_drawable = true;
     assert!(object.set_weapon_barrel_count_for_slot(0, 2));
-    object.weapon_instances[0].current_barrel = 1;
+    object.firing.weapon_instances[0].current_barrel = 1;
     assert!(object.capture_pending_weapon_visual_dispatch(0, 10, None, None));
     world.add_object(object);
     let accepted = world.begin_accepted_weapon_discharge_with_effects(
@@ -362,7 +362,7 @@ fn unbound_weapon_name_cannot_import_ambient_fx_or_barrel_cadence() {
         object.template_mut().set_primary_weapon_name("CollisionOnNamedSlot");
         object.weapon = Some(Weapon::default());
         assert!(object.capture_pending_weapon_visual_dispatch(0, 1, None, None));
-        let capture = object.pending_weapon_visual_capture.as_ref().unwrap();
+        let capture = object.visuals.pending_weapon_visual_capture.as_ref().unwrap();
         assert!(!capture.selected_fx_is_present);
         assert_eq!(capture.recoil_amount, 0.0);
         assert_eq!(object.weapon_barrel_state_for_slot(0).unwrap().shots_per_barrel, 1);

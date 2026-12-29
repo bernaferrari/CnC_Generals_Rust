@@ -179,7 +179,7 @@ End
         after.contained_by.is_none(),
         "HealContain.cpp:97-101 auto-exits when done healing"
     );
-    assert!(logic.tunnel_network.heal_auto_exits > 0);
+    assert!(logic.infrastructure.tunnel_network.heal_auto_exits > 0);
 
     let tunnel_id = logic
         .create_object_for_player("ProbeTunnelContain", 1, Vec3::new(40.0, 0.0, 0.0))
@@ -197,13 +197,13 @@ End
     }
     let object = logic.host_object_mut(rider).expect("tunnel rider");
     object.internal_change_health(30.0 - object.health.current);
-    assert!(logic.tunnel_network.record_enter(
+    assert!(logic.infrastructure.tunnel_network.record_enter(
         crate::game_logic::host_tunnel_network::tunnel_system_key(Some(1), Team::USA),
         rider,
         tunnel_id,
     ));
     logic
-        .tunnel_network
+        .infrastructure.tunnel_network
         .stamp_contained_by_frame(rider, logic.frame);
     let before_tunnel = logic
         .host_object(rider)
@@ -219,7 +219,7 @@ End
         after_tunnel > before_tunnel,
         "TunnelTracker::healObjects must sliver-heal, {before_tunnel} -> {after_tunnel}"
     );
-    assert!(logic.tunnel_network.heal_ticks > 0);
+    assert!(logic.infrastructure.tunnel_network.heal_ticks > 0);
 }
 
 #[test]
@@ -697,7 +697,7 @@ End
     }
     logic.set_fixture_object_contained_by(unit, Some(pad));
     logic
-        .tunnel_network
+        .infrastructure.tunnel_network
         .stamp_contained_by_frame(unit, logic.frame);
     logic.frame = logic.frame.saturating_add(1);
     let _ = logic.update_support_states(&[unit], 1.0 / 30.0);

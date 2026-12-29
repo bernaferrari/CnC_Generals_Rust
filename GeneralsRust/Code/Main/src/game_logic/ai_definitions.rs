@@ -83,19 +83,19 @@ impl AiDefinitions {
 
 impl super::GameLogic {
     pub(crate) fn set_ai_definition_base(&mut self, data: AIData) {
-        self.ai_definitions = AiDefinitions::from_base(data);
+        self.map_definitions.ai_definitions = AiDefinitions::from_base(data);
         self.apply_aidata_enable_repulsors();
         self.refresh_pathfinding_ai_definitions();
     }
     pub(crate) fn refresh_pathfinding_ai_definitions(&mut self) {
         self.pathfinding_system
-            .set_ai_definitions(self.ai_definitions.snapshot());
+            .set_ai_definitions(self.map_definitions.ai_definitions.snapshot());
     }
     pub(crate) fn admit_ai_map_overrides(
         &mut self,
         draft: AIDataStore,
     ) -> Result<(), String> {
-        self.ai_definitions.admit_map_overrides(draft)?;
+        self.map_definitions.ai_definitions.admit_map_overrides(draft)?;
         self.apply_aidata_enable_repulsors();
         self.refresh_pathfinding_ai_definitions();
         Ok(())

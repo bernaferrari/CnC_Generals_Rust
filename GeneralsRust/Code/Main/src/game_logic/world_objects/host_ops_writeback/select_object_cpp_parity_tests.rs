@@ -95,7 +95,7 @@ fn hidden_drawable_deselects_like_cpp_update_hidden_status() {
     if let Some(obj) = logic.host_object_mut(unit) {
         obj.set_drawable_hidden(false);
         obj.select();
-        obj.camo_stealth_look = 5;
+        obj.appearance.camo_stealth_look = 5;
         obj.update_drawable_hidden_status();
     }
     logic.drain_hidden_drawable_selection();
@@ -437,14 +437,14 @@ fn select_overlord_flashes_portable_addon() {
         logic
             .host_object(overlord)
             .expect("hull")
-            .selection_flash.remaining,
+            .appearance.selection_flash.remaining,
         SABOTEUR_FLASH_DECAY_FRAMES
     );
     assert_eq!(
         logic
             .host_object(addon)
             .expect("addon")
-            .selection_flash.remaining,
+            .appearance.selection_flash.remaining,
         SABOTEUR_FLASH_DECAY_FRAMES,
         "portable addon must flash with the hull"
     );
@@ -497,14 +497,14 @@ fn select_helix_flashes_portable_addon_not_infantry() {
         logic
             .host_object(helix)
             .expect("hull")
-            .selection_flash.remaining,
+            .appearance.selection_flash.remaining,
         SABOTEUR_FLASH_DECAY_FRAMES
     );
     assert_eq!(
         logic
             .host_object(addon)
             .expect("addon")
-            .selection_flash.remaining,
+            .appearance.selection_flash.remaining,
         SABOTEUR_FLASH_DECAY_FRAMES,
         "Helix portable addon must flash with the hull"
     );
@@ -512,7 +512,7 @@ fn select_helix_flashes_portable_addon_not_infantry() {
         logic
             .host_object(infantry)
             .expect("infantry")
-            .selection_flash.remaining,
+            .appearance.selection_flash.remaining,
         0,
         "Helix infantry occupants must not flash"
     );

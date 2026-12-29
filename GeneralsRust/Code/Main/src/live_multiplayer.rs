@@ -925,8 +925,8 @@ mod tests {
         .expect("authored locomotor");
         for id in [u0, u1] {
             let obj = world.get_object_mut(id).unwrap();
-            obj.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
-            obj.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+            obj.locomotor.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
+            obj.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
             crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(obj, &binding);
             obj.movement.max_speed = 60.0;
         }

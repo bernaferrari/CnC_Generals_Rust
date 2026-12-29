@@ -46,11 +46,11 @@ fn observer(world: &mut GameLogic, foreign: &Arc<MissionScriptHooks>) -> bool {
     waiting.condition = Some(Box::new(condition));
     let mut list = ScriptList::new();
     list.append_script(waiting);
-    let before = world.new_script_messages.len();
+    let before = world.scripting.new_script_messages.len();
     world.frame += 1;
     let receiving_engine = run(world, engine(Arc::clone(foreign), list));
     world.install_owned_script_engine(receiving_engine);
-    world.new_script_messages[before..]
+    world.scripting.new_script_messages[before..]
         .iter()
         .any(|message| message == "owned axes finished")
 }
@@ -94,7 +94,7 @@ fn assert_axes(world: &GameLogic, zoom: u32, pitch: u32) {
     );
     assert!(!world.session_view.scripted.motion.active);
     assert!(!world.session_view.camera.rotation_registers.active());
-    assert!(world.pending_camera_rotate.is_none());
+    assert!(world.script_view.pending_camera_rotate.is_none());
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn actual_look_at_preserves_independent_zoom_pitch_and_unfinished_condition() {
                 "ownership witness uses equal numeric object IDs"
             );
             let peer_before = peer.capture_camera_continuation().unwrap();
-            independent_axes(&mut owner, &peer.mission_scripts);
+            independent_axes(&mut owner, &peer.scripting.mission_scripts);
             if let Err(error) = owner.request_player_camera_look_at_with_effects(
                 Vec3::new(400.0, 0.0, 500.0),
                 &mut Default::default(),
@@ -119,28 +119,28 @@ fn actual_look_at_preserves_independent_zoom_pitch_and_unfinished_condition() {
                 log::error!("camera LookAt admission: {error}");
             }
             assert_axes(&owner, 90, 121);
-            assert!(owner.pending_camera_zoom.is_some());
-            assert!(owner.pending_camera_pitch.is_some());
+            assert!(owner.script_view.pending_camera_zoom.is_some());
+            assert!(owner.script_view.pending_camera_pitch.is_some());
             assert!(
                 owner.session_view.scripted.script_camera_freeze_time,
                 "LookAt must preserve the stored freeze flag"
             );
             assert!(owner.is_script_camera_time_frozen());
-            assert!(!observer(&mut owner, &peer.mission_scripts));
+            assert!(!observer(&mut owner, &peer.scripting.mission_scripts));
             offer_frames(&mut owner, 90);
             assert_axes(&owner, 0, 31);
             assert!(
                 owner.is_script_camera_time_frozen(),
                 "pitch still blocks after zoom finishes"
             );
-            assert!(!observer(&mut owner, &peer.mission_scripts));
+            assert!(!observer(&mut owner, &peer.scripting.mission_scripts));
             offer_frames(&mut owner, 31);
             assert_axes(&owner, 0, 0);
             assert!(!owner.is_script_camera_time_frozen());
-            assert!(observer(&mut owner, &peer.mission_scripts));
+            assert!(observer(&mut owner, &peer.scripting.mission_scripts));
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-            assert!(peer.new_script_messages.is_empty());
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert!(peer.scripting.new_script_messages.is_empty());
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }
@@ -158,7 +158,7 @@ fn actual_motion_blur_completion_exception_does_not_erase_independent_axes() {
             let (peer, peer_id, _) = world(210.0);
             assert_eq!(id, peer_id);
             let peer_before = peer.capture_camera_continuation().unwrap();
-            independent_axes(&mut owner, &peer.mission_scripts);
+            independent_axes(&mut owner, &peer.scripting.mission_scripts);
             if let Err(error) = owner.request_player_camera_look_at_with_effects(
                 Vec3::new(400.0, 0.0, 500.0),
                 &mut Default::default(),
@@ -204,11 +204,11 @@ fn actual_motion_blur_completion_exception_does_not_erase_independent_axes() {
                 ),
             ];
             for (mode, blur) in modes {
-                authored(&mut owner, &peer.mission_scripts, vec![blur]);
+                authored(&mut owner, &peer.scripting.mission_scripts, vec![blur]);
                 assert_eq!(owner.session_view.filter.mode(), mode);
                 assert_eq!(owner.session_view.filter.filter(), FilterType::MotionBlur);
                 assert!(
-                    observer(&mut owner, &peer.mission_scripts),
+                    observer(&mut owner, &peer.scripting.mission_scripts),
                     "original six-mode query exception: {mode:?}"
                 );
                 assert_axes(&owner, 90, 121);
@@ -222,7 +222,7 @@ fn actual_motion_blur_completion_exception_does_not_erase_independent_axes() {
                 );
                 authored(
                     &mut owner,
-                    &peer.mission_scripts,
+                    &peer.scripting.mission_scripts,
                     vec![ints(ScriptActionType::CameraBwModeBegin, &[1])],
                 );
                 assert_eq!(
@@ -230,7 +230,7 @@ fn actual_motion_blur_completion_exception_does_not_erase_independent_axes() {
                     FilterType::BlackAndWhite
                 );
                 assert!(
-                    !observer(&mut owner, &peer.mission_scripts),
+                    !observer(&mut owner, &peer.scripting.mission_scripts),
                     "BW must reveal the same unfinished axes after {mode:?}"
                 );
                 assert_axes(&owner, 90, 121);
@@ -239,30 +239,30 @@ fn actual_motion_blur_completion_exception_does_not_erase_independent_axes() {
                 // end command and one real filter fade tick instead of inventing one.
                 authored(
                     &mut owner,
-                    &peer.mission_scripts,
+                    &peer.scripting.mission_scripts,
                     vec![ints(ScriptActionType::CameraBwModeEnd, &[1])],
                 );
                 owner.session_view.filter.tick_fade();
                 assert_eq!(owner.session_view.filter.filter(), FilterType::Null);
-                assert!(!observer(&mut owner, &peer.mission_scripts));
+                assert!(!observer(&mut owner, &peer.scripting.mission_scripts));
                 assert_axes(&owner, 90, 121);
                 assert!(owner.is_script_camera_time_frozen());
             }
             authored(
                 &mut owner,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 vec![ints(ScriptActionType::CameraMotionBlurFollow, &[23])],
             );
             assert_eq!(owner.session_view.filter.mode(), FilterMode::MBPanAlpha);
             assert!(
-                !observer(&mut owner, &peer.mission_scripts),
+                !observer(&mut owner, &peer.scripting.mission_scripts),
                 "pan is outside the original six exceptions"
             );
             assert!(owner.is_script_camera_time_frozen());
             assert_axes(&owner, 90, 121);
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-            assert!(peer.new_script_messages.is_empty());
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert!(peer.scripting.new_script_messages.is_empty());
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }
@@ -278,7 +278,7 @@ fn actual_look_at_encoded_camera_continuation_retains_axes_freeze_and_future_con
             let (mut restored, _, _) = world(110.0);
             let (peer, _, _) = world(210.0);
             let peer_before = peer.capture_camera_continuation().unwrap();
-            independent_axes(&mut owner, &peer.mission_scripts);
+            independent_axes(&mut owner, &peer.scripting.mission_scripts);
             if let Err(error) = owner.request_player_camera_look_at_with_effects(
                 Vec3::new(400., 0., 500.),
                 &mut Default::default(),
@@ -299,8 +299,8 @@ fn actual_look_at_encoded_camera_continuation_retains_axes_freeze_and_future_con
                 offer_frames(&mut restored, frames);
                 assert_axes(&owner, zoom, pitch);
                 assert_axes(&restored, zoom, pitch);
-                assert_eq!(observer(&mut owner, &peer.mission_scripts), finished);
-                assert_eq!(observer(&mut restored, &peer.mission_scripts), finished);
+                assert_eq!(observer(&mut owner, &peer.scripting.mission_scripts), finished);
+                assert_eq!(observer(&mut restored, &peer.scripting.mission_scripts), finished);
                 assert_eq!(owner.is_script_camera_time_frozen(), !finished);
                 assert_eq!(restored.is_script_camera_time_frozen(), !finished);
                 assert_eq!(
@@ -309,7 +309,7 @@ fn actual_look_at_encoded_camera_continuation_retains_axes_freeze_and_future_con
                 );
             }
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }
@@ -364,7 +364,7 @@ fn actual_authored_blur_jump_uses_receiving_waypoint_height_and_missing_does_not
                 )
             };
             let peer_before = peer.capture_camera_continuation().unwrap();
-            authored(&mut owner, &peer.mission_scripts, vec![jump()]);
+            authored(&mut owner, &peer.scripting.mission_scripts, vec![jump()]);
             let composite = owner.session_view.filter.composite(Vector2::zero());
             assert_eq!(composite.filter, FilterType::MotionBlur);
             assert_eq!(composite.mode, FilterMode::MBInAndOutSaturate);
@@ -373,32 +373,32 @@ fn actual_authored_blur_jump_uses_receiving_waypoint_height_and_missing_does_not
                 Some(Point3::new(111., 222., 37.5)),
                 "Jump must use the receiving map-admitted waypoint height (60 * 0.625), not another world's terrain"
             );
-            assert!(matches!(owner.pending_camera_motion_blur.last(),
+            assert!(matches!(owner.script_view.pending_camera_motion_blur.last(),
             Some(CameraMotionBlurRequest::Jump { position, saturate: true })
             if *position == Vec3::new(111., 37.5, 222.)));
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
             let owner_before = owner.capture_camera_continuation().unwrap();
-            authored(&mut peer, &owner.mission_scripts, vec![jump()]);
+            authored(&mut peer, &owner.scripting.mission_scripts, vec![jump()]);
             assert_eq!(
                 peer.session_view.filter.composite(Vector2::zero()).zoom_to,
                 Some(Point3::new(511., 622., 87.5))
             );
             assert_eq!(owner.capture_camera_continuation().unwrap(), owner_before);
             let peer_admitted = peer.capture_camera_continuation().unwrap();
-            authored(&mut missing, &peer.mission_scripts, vec![jump()]);
+            authored(&mut missing, &peer.scripting.mission_scripts, vec![jump()]);
             assert_eq!(
                 missing.session_view.filter.filter(),
                 FilterType::Null,
                 "authoritative missing waypoint must not fall back to another session or Core terrain"
             );
-            assert!(missing.pending_camera_motion_blur.is_empty());
+            assert!(missing.script_view.pending_camera_motion_blur.is_empty());
             assert_eq!(owner.capture_camera_continuation().unwrap(), owner_before);
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_admitted);
             // These are retained action-handler hooks, deliberately foreign to
             // each authored walk. The receiving driver must consume the action.
-            assert_camera_queues_empty(&owner.mission_scripts);
-            assert_camera_queues_empty(&peer.mission_scripts);
-            assert_camera_queues_empty(&missing.mission_scripts);
+            assert_camera_queues_empty(&owner.scripting.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
+            assert_camera_queues_empty(&missing.scripting.mission_scripts);
         },
     );
 }
@@ -417,7 +417,7 @@ fn actual_independent_axis_completion_retains_freeze_for_next_authored_motion_an
             let peer_before = peer.capture_camera_continuation().unwrap();
             authored(
                 &mut owner,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 vec![
                     reals(ScriptActionType::ZoomCamera, &[0.8, 3., 0.3, 0.5]),
                     reals(ScriptActionType::PitchCamera, &[0.7, 4., 0.3, 0.5]),
@@ -428,7 +428,7 @@ fn actual_independent_axis_completion_retains_freeze_for_next_authored_motion_an
             offer_frames(&mut owner, 121);
             assert_eq!(remaining_frames(&owner, true), 0);
             assert_eq!(remaining_frames(&owner, false), 0);
-            assert!(observer(&mut owner, &peer.mission_scripts));
+            assert!(observer(&mut owner, &peer.scripting.mission_scripts));
             assert!(
                 !owner.is_script_camera_time_frozen(),
                 "finished independent axes release effective freeze"
@@ -446,7 +446,7 @@ fn actual_independent_axis_completion_retains_freeze_for_next_authored_motion_an
             for world in [&mut owner, &mut restored] {
                 authored(
                     world,
-                    &peer.mission_scripts,
+                    &peer.scripting.mission_scripts,
                     vec![reals(ScriptActionType::ZoomCamera, &[0.6, 2., 0., 0.])],
                 );
                 assert_eq!(remaining_frames(world, true), 60);
@@ -455,14 +455,14 @@ fn actual_independent_axis_completion_retains_freeze_for_next_authored_motion_an
                     world.is_script_camera_time_frozen(),
                     "new zoom reuses stored freeze without another freeze opcode"
                 );
-                assert!(!observer(world, &peer.mission_scripts));
+                assert!(!observer(world, &peer.scripting.mission_scripts));
             }
             assert_eq!(
                 owner.capture_camera_continuation().unwrap(),
                 restored.capture_camera_continuation().unwrap()
             );
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }
@@ -479,7 +479,7 @@ fn actual_rotate_completion_clears_stored_freeze_while_independent_axes_remain_u
             let peer_before = peer.capture_camera_continuation().unwrap();
             authored(
                 &mut owner,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 vec![
                     reals(ScriptActionType::RotateCamera, &[0.75, 1., 0., 0.]),
                     reals(ScriptActionType::ZoomCamera, &[0.8, 3., 0., 0.]),
@@ -501,11 +501,11 @@ fn actual_rotate_completion_clears_stored_freeze_while_independent_axes_remain_u
             );
             assert!(!owner.is_script_camera_time_frozen());
             assert!(
-                !observer(&mut owner, &peer.mission_scripts),
+                !observer(&mut owner, &peer.scripting.mission_scripts),
                 "completion query must still see unfinished independent axes after freeze clears"
             );
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }
@@ -522,7 +522,7 @@ fn actual_simple_move_completion_clears_stored_freeze_while_independent_axes_rem
             let peer_before = peer.capture_camera_continuation().unwrap();
             authored(
                 &mut owner,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 vec![
                     action(
                         ScriptActionType::MoveCameraTo,
@@ -556,9 +556,9 @@ fn actual_simple_move_completion_clears_stored_freeze_while_independent_axes_rem
                 "CPP path terminal branch clears stored freeze independently of zoom/pitch"
             );
             assert!(!owner.is_script_camera_time_frozen());
-            assert!(!observer(&mut owner, &peer.mission_scripts));
+            assert!(!observer(&mut owner, &peer.scripting.mission_scripts));
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }

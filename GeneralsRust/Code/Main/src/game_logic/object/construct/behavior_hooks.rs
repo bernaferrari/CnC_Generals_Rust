@@ -4,14 +4,14 @@ impl Object {
     /// C++ `Object::setSafeOcclusionFrame(frame + getOcclusionDelay())`.
     /// GarrisonContain/TunnelContain `onRemoving` and Object create.
     pub fn stamp_safe_occlusion_frame(&mut self, current_frame: u32) {
-        self.safe_occlusion_frame =
+        self.appearance.safe_occlusion_frame =
             current_frame.saturating_add(template_occlusion_delay_frames(&self.thing().template));
     }
 
     /// C++ `GarrisonContain::update` dead-occupant stamp:
     /// `HUGE_FRAME_IN_FUTURE = LOGICFRAMES_PER_SECOND * 1000`.
     pub fn stamp_safe_occlusion_frame_huge(&mut self, current_frame: u32) {
-        self.safe_occlusion_frame = current_frame.saturating_add(30_000);
+        self.appearance.safe_occlusion_frame = current_frame.saturating_add(30_000);
     }
 
     #[inline]
@@ -56,15 +56,15 @@ impl Object {
             .receiving_object_definition
             .as_deref()
             .and_then(timing_from_object_definition);
-        if self.poisoned_behavior.is_none() {
+        if self.damage.poisoned_behavior.is_none() {
             // C++ Object::onDamage only reaches modules actually instantiated
             // from the template. DAMAGE_POISON alone does not create one.
             if authored_timing.is_none() {
                 return;
             }
-            self.poisoned_behavior = Some(HostPoisonedBehaviorData::default());
+            self.damage.poisoned_behavior = Some(HostPoisonedBehaviorData::default());
         }
-        if let Some(p) = self.poisoned_behavior.as_mut() {
+        if let Some(p) = self.damage.poisoned_behavior.as_mut() {
             p.start_poisoned_effects_with_timing(
                 current_frame,
                 damage_dealt,
@@ -76,7 +76,7 @@ impl Object {
 
     /// C++ PoisonedBehavior::onHealing.
     pub fn clear_poisoned_on_healing(&mut self) {
-        if let Some(p) = self.poisoned_behavior.as_mut() {
+        if let Some(p) = self.damage.poisoned_behavior.as_mut() {
             p.stop_poisoned_effects();
         }
     }
@@ -90,7 +90,7 @@ impl Object {
             && !self.status.effectively_dead
             && !self.status.keep_as_rubble
             && self.health.is_alive();
-        let Some(p) = self.poisoned_behavior.as_mut() else {
+        let Some(p) = self.damage.poisoned_behavior.as_mut() else {
             return None;
         };
         let timing = self
@@ -109,7 +109,7 @@ impl Object {
 
     /// Presentation: poisoned tint residual.
     pub fn is_poison_tinted(&self) -> bool {
-        self.poisoned_behavior
+        self.damage.poisoned_behavior
             .as_ref()
             .map(|p| p.tint_poisoned)
             .unwrap_or(false)
@@ -117,11 +117,11 @@ impl Object {
 
     /// C++ Object::defect / friend_setUndetectedDefector + DefectionHelper timer.
     pub fn begin_undetected_defection(&mut self, now: u32, protection_frames: u32, with_fx: bool) {
-        if self.defection_helper.is_none() {
-            self.defection_helper =
+        if self.interactions.defection_helper.is_none() {
+            self.interactions.defection_helper =
                 Some(crate::game_logic::host_defection_helper::HostDefectionHelperData::default());
         }
-        if let Some(d) = self.defection_helper.as_mut() {
+        if let Some(d) = self.interactions.defection_helper.as_mut() {
             crate::game_logic::host_defection_helper::defect_team(
                 d,
                 now,
@@ -132,14 +132,14 @@ impl Object {
     }
 
     pub fn is_undetected_defector(&self) -> bool {
-        self.defection_helper
+        self.interactions.defection_helper
             .as_ref()
             .map(|d| d.is_undetected_defector())
             .unwrap_or(false)
     }
 
     pub fn blow_defector_cover(&mut self) {
-        if let Some(d) = self.defection_helper.as_mut() {
+        if let Some(d) = self.interactions.defection_helper.as_mut() {
             d.blow_cover();
         }
     }
@@ -153,7 +153,7 @@ impl Object {
         let firing = self.status.is_firing_weapon;
         let dead =
             self.status.destroyed || self.status.effectively_dead || self.health.current <= 0.0;
-        self.defection_helper
+        self.interactions.defection_helper
             .as_mut()
             .and_then(|helper| helper.tick(now, firing, dead, has_drawable))
     }
@@ -165,7 +165,7 @@ impl Object {
         }
         let shots =
             crate::game_logic::host_fire_weapon_power::max_shots_for_template(&self.template_name);
-        self.fire_weapon_power = Some(match target {
+        self.powers.fire_weapon_power = Some(match target {
             Some((x, z)) => {
                 crate::game_logic::host_fire_weapon_power::HostFireWeaponPowerRequest::at_location(
                     shots, x, z,
@@ -191,7 +191,7 @@ impl Object {
         }
         let shots =
             crate::game_logic::host_fire_weapon_power::max_shots_for_template(&self.template_name);
-        self.fire_weapon_power = Some(
+        self.powers.fire_weapon_power = Some(
             crate::game_logic::host_fire_weapon_power::HostFireWeaponPowerRequest::at_object(
                 shots, target_id,
             ),

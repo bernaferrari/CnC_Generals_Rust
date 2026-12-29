@@ -51,7 +51,7 @@ fn out_of_weapon_range_leech_bypasses() {
                 ..Default::default()
             },
         );
-        o.leech_range_active_primary = true;
+        o.firing.leech_range_active_primary = true;
         o
     });
     let mut vt = ThingTemplate::new("LeeV");
@@ -74,7 +74,7 @@ fn want_to_squish_vehicle_vs_infantry() {
     let aid = ObjectId(1905);
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::USA);
-        o.crusher_level = 1;
+        o.collision.crusher_level = 1;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -89,7 +89,7 @@ fn want_to_squish_vehicle_vs_infantry() {
     let vid = ObjectId(1906);
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::GLA);
-        o.crushable_level = 0;
+        o.collision.crushable_level = 0;
         o
     });
     // can_crush_only residual may depend on levels — assert function is callable.
@@ -129,9 +129,9 @@ fn want_to_squish_honors_ally_computer_and_dont_auto_crush() {
         let mut o = Object::new(t, ObjectId(id), team);
         o.owner_player_id = Some(owner);
         if infantry {
-            o.crushable_level = 0;
+            o.collision.crushable_level = 0;
         } else {
-            o.crusher_level = 1;
+            o.collision.crusher_level = 1;
             o.turret_ai.turret_enabled = true;
             crate::fixture_content::arm_with_stats(
                 &mut o,
@@ -170,7 +170,7 @@ fn want_to_squish_honors_ally_computer_and_dont_auto_crush() {
     for name in ["AmericaVehicleDozer", "CustomLauncher"] {
         let id = logic.create_object_for_player(name, 1, glam::Vec3::ZERO).unwrap();
         let vehicle = logic.objects.get_mut(&id).unwrap();
-        vehicle.crusher_level = 1;
+        vehicle.collision.crusher_level = 1;
         vehicle.turret_ai.turret_enabled = true;
         assert!(vehicle.is_weapon_slot_on_turret(vehicle.selected_weapon_slot().unwrap()));
         assert!(!logic.want_to_squish_target(id, ObjectId(3002)));
@@ -187,7 +187,7 @@ fn want_to_squish_honors_ally_computer_and_dont_auto_crush() {
     // The pursuit exception is distinct from wantToSquishTarget (AIStates.cpp:2350).
     assert!(logic.should_chase_attack_target(ObjectId(3001), ObjectId(3002)));
     assert!(!logic.should_chase_attack_target(ObjectId(3005), ObjectId(3006)));
-    let mut data = logic.ai_definitions.data().clone();
+    let mut data = logic.map_definitions.ai_definitions.data().clone();
     data.ai_crushes_infantry = false;
     logic.set_ai_definition_base(data);
     assert!(!logic.want_to_squish_target(ObjectId(3001), ObjectId(3002)));
@@ -303,9 +303,9 @@ fn attack_state_machine_oor_approaches_stationary_victim() {
 
     // AIStates.cpp:2414-2428 checks for a moved target every ten frames.
     // Keep an existing route so the empty-path override cannot mask a stale timer.
-    logic.map_loaded = true;
+    logic.map_load.map_loaded = true;
     let unit = logic.objects.get_mut(&aid).unwrap();
-    unit.waiting_for_path = false;
+    unit.navigation.waiting_for_path = false;
     unit.set_approach_timestamp(100);
     unit.set_prev_victim_pos(Some(Vec3::new(200.0, 0.0, 0.0)));
     unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::new(170.0, 0.0, 0.0)]);
@@ -352,7 +352,7 @@ fn attack_chase_drops_when_victim_stops_fleeing() {
         o.movement.velocity = Vec3::ZERO; // stopped
         o
     });
-    logic.map_loaded = true;
+    logic.map_load.map_loaded = true;
     logic.frame = 1;
     let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
@@ -361,8 +361,8 @@ fn attack_chase_drops_when_victim_stops_fleeing() {
         AttackSubState::ApproachTarget
     );
     let unit = &logic.objects[&aid];
-    assert!(unit.is_attack_path);
-    assert_eq!(unit.requested_victim_id, Some(vid));
+    assert!(unit.navigation.is_attack_path);
+    assert_eq!(unit.navigation.requested_victim_id, Some(vid));
     assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
 }
 
@@ -378,7 +378,7 @@ fn moving_pursuit_fixture() -> (GameLogic, crate::game_logic::ObjectId, crate::g
     template.add_kind_of(KindOf::AttackNeedsLineOfSight);
     let mut attacker = Object::new(template, aid, Team::USA);
     attacker.set_position(Vec3::ZERO);
-    attacker.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+    attacker.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
     attacker.movement.max_speed = 20.0;
     attacker.movement.velocity = Vec3::X * 18.0;
     attacker.turret_ai.turret_enabled = true;
@@ -435,7 +435,7 @@ fn attack_chase_recomputes_only_on_due_movement_or_missing_route() {
     assert_eq!(logic.objects[&aid].approach_timestamp(), 100);
     let unit = logic.objects.get_mut(&aid).unwrap();
     unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::X * 200.0]);
-    unit.path_timestamp = 100;
+    unit.navigation.path_timestamp = 100;
     logic.set_fixture_object_position(vid, Vec3::X * 210.0);
     for frame in 101..110 {
         tick(&mut logic, frame);
@@ -445,7 +445,7 @@ fn attack_chase_recomputes_only_on_due_movement_or_missing_route() {
     tick(&mut logic, 110);
     assert_eq!(logic.objects[&aid].approach_timestamp(), 110);
     assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(Vec3::X * 200.0));
-    assert_eq!(logic.objects[&aid].path_timestamp, 100);
+    assert_eq!(logic.objects[&aid].navigation.path_timestamp, 100);
     logic.set_fixture_object_position(vid, Vec3::X * 280.0);
     tick(&mut logic, 119);
     assert_eq!(logic.objects[&aid].approach_timestamp(), 110);
@@ -455,15 +455,15 @@ fn attack_chase_recomputes_only_on_due_movement_or_missing_route() {
 
     let unit = logic.objects.get_mut(&aid).unwrap();
     unit.movement.path.clear();
-    unit.waiting_for_path = true;
+    unit.navigation.waiting_for_path = true;
     tick(&mut logic, 121);
     assert_eq!(logic.objects[&aid].approach_timestamp(), 120);
-    logic.objects.get_mut(&aid).unwrap().waiting_for_path = false;
+    logic.objects.get_mut(&aid).unwrap().navigation.waiting_for_path = false;
     tick(&mut logic, 122);
     assert_eq!(logic.objects[&aid].approach_timestamp(), 122);
     let unit = logic.objects.get_mut(&aid).unwrap();
-    unit.waiting_for_path = true;
-    unit.is_blocked_and_stuck = true;
+    unit.navigation.waiting_for_path = true;
+    unit.blocking.is_blocked_and_stuck = true;
     tick(&mut logic, 123);
     assert_eq!(logic.objects[&aid].attack_substate(), AttackSubState::ApproachTarget);
 }
@@ -486,7 +486,7 @@ fn attack_chase_retarget_and_stealth_bypass_recompute_delay() {
     assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(Vec3::X * 200.0));
     assert_eq!(logic.objects[&aid].approach_timestamp(), 11);
 
-    logic.objects.get_mut(&aid).unwrap().waiting_for_path = true;
+    logic.objects.get_mut(&aid).unwrap().navigation.waiting_for_path = true;
     logic.objects.get_mut(&vid).unwrap().status.stealthed = true;
     logic.frame = 12;
     let result = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
@@ -530,7 +530,7 @@ fn attack_chase_tracks_moving_target_through_range_and_cover() {
     logic.set_pathfinding_static_block(wall.x, wall.y, true);
     assert!(logic.attack_view_blocked(aid, Some(vid), Vec3::X * 80.0));
     logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
-    assert_eq!(logic.objects[&aid].desired_speed, 999_999.0);
+    assert_eq!(logic.objects[&aid].locomotor.desired_speed, 999_999.0);
     assert_eq!(logic.objects[&aid].attack_substate(), AttackSubState::ChaseTarget);
     logic.set_pathfinding_static_block(wall.x, wall.y, false);
 
@@ -548,7 +548,7 @@ fn attack_chase_tracks_moving_target_through_range_and_cover() {
         assert_eq!(unit.attack_substate(), AttackSubState::ChaseTarget);
         assert!(unit.status.moving);
         assert_eq!(unit.turret_ai.turret_target_id, Some(vid));
-        assert_eq!(unit.desired_speed, speed);
+        assert_eq!(unit.locomotor.desired_speed, speed);
         assert_eq!(unit.movement.velocity, Vec3::X * 18.0);
     }
 }
@@ -571,8 +571,8 @@ fn attack_chase_crush_floors_to_fast_as_possible() {
         o.movement.velocity = Vec3::new(18.0, 0.0, 0.0);
         // canPursue requires the current weapon to be on a turret.
         o.turret_ai.turret_enabled = true;
-        o.crusher_level = 1;
-        o.group_speed_factor = 0.5;
+        o.collision.crusher_level = 1;
+        o.locomotor.group_speed_factor = 0.5;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -595,8 +595,8 @@ fn attack_chase_crush_floors_to_fast_as_possible() {
         let mut o = Object::new(vt, vid, Team::GLA);
         o.set_position(Vec3::new(20.0, 0.0, 0.0));
         o.set_orientation(0.0);
-        o.crushable_level = 0;
-        o.has_squish_collide = true;
+        o.collision.crushable_level = 0;
+        o.collision.has_squish_collide = true;
         o.movement.velocity = Vec3::new(10.0, 0.0, 0.0);
         o
     });
@@ -606,9 +606,9 @@ fn attack_chase_crush_floors_to_fast_as_possible() {
     let tank = &logic.objects[&aid];
     assert_eq!(tank.attack_substate(), AttackSubState::ChaseTarget);
     assert!(
-        (tank.group_speed_factor - 1.0).abs() < 1e-5,
+        (tank.locomotor.group_speed_factor - 1.0).abs() < 1e-5,
         "canCrushOrSquish must floor to FAST_AS_POSSIBLE, factor={}",
-        tank.group_speed_factor
+        tank.locomotor.group_speed_factor
     );
     let spd = (tank.movement.velocity.x * tank.movement.velocity.x
         + tank.movement.velocity.z * tank.movement.velocity.z)
@@ -661,7 +661,7 @@ fn choose_best_weapon_prefers_ready_slot() {
     });
     assert!(logic.choose_best_weapon_for_target(aid, Some(vid), 10.0));
     // Prefer secondary vs structure when damage higher (select_combat residual).
-    assert_eq!(logic.objects[&aid].active_weapon_slot, 1);
+    assert_eq!(logic.objects[&aid].firing.active_weapon_slot, 1);
 }
 
 #[test]
@@ -747,7 +747,7 @@ fn update_combat_temp_lock_waits_instead_of_firing_primary() {
         secondary_last
     );
     assert_eq!(
-        logic.objects[&atk].weapon_lock_type,
+        logic.objects[&atk].firing.weapon_lock_type,
         WeaponLockType::LockedTemporarily
     );
 }
@@ -787,7 +787,7 @@ fn choose_best_and_attack_ground_reset_primary_unless_locked() {
     });
     assert!(logic.choose_best_weapon_for_target(aid, None, 10.0));
     assert_eq!(
-        logic.objects[&aid].active_weapon_slot, 0,
+        logic.objects[&aid].firing.active_weapon_slot, 0,
         "unlocked chooseBest no-victim leftover-resets PRIMARY"
     );
 
@@ -798,7 +798,7 @@ fn choose_best_and_attack_ground_reset_primary_unless_locked() {
         .set_active_weapon_slot(1);
     assert!(logic.unit_command_attack_ground(aid, glam::Vec3::new(20.0, 0.0, 0.0)));
     assert_eq!(
-        logic.objects[&aid].active_weapon_slot, 0,
+        logic.objects[&aid].firing.active_weapon_slot, 0,
         "unlocked attack-ground leftover-resets PRIMARY"
     );
     assert_eq!(logic.objects[&aid].ai_state(), AIState::AttackingGround);
@@ -812,8 +812,8 @@ fn choose_best_and_attack_ground_reset_primary_unless_locked() {
     );
     assert!(logic.unit_command_attack_ground(aid, glam::Vec3::new(25.0, 0.0, 0.0)));
     assert_eq!(
-        logic.objects[&aid].active_weapon_slot, 1,
+        logic.objects[&aid].firing.active_weapon_slot, 1,
         "locked attack-ground keeps the locked slot"
     );
-    assert_eq!(logic.objects[&aid].weapon_lock_slot, 1);
+    assert_eq!(logic.objects[&aid].firing.weapon_lock_slot, 1);
 }

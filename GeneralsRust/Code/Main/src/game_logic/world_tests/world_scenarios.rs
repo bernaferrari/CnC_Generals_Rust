@@ -184,11 +184,11 @@ fn fingerprint(world: &GameLogic) -> String {
             o.is_alive(),
             o.status.destroyed,
             o.movement.velocity,
-            o.topple_data,
-            o.structure_collapse_data,
+            o.collapse.topple_data,
+            o.collapse.structure_collapse_data,
             // FlammableUpdate::xfer omits the burning loop's audio handle,
             // so the playback receipt is deliberately not saved.
-            o.fire_spread.as_ref().map(|f| {
+            o.damage.fire_spread.as_ref().map(|f| {
                 let mut f = f.clone();
                 f.burning_sound_active = false;
                 f
@@ -253,12 +253,12 @@ fn collapse_saved_mid_sink() -> (GameLogic, GameLogic, ObjectId) {
     let mut live = world();
     let hall = spawn(&mut live, "ScenarioHall", Vec3::ZERO);
     let attacker = spawn(&mut live, "ScenarioTank", Vec3::new(-60., 0., 0.));
-    live.host_object_mut(hall).unwrap().last_damage_source = Some(attacker);
+    live.host_object_mut(hall).unwrap().damage.last_damage_source = Some(attacker);
     live.update();
     assert!(live.try_begin_structure_topple_instead_of_destroy(hall));
     let sinking = |w: &GameLogic| {
         w.host_object(hall)
-            .and_then(|o| o.structure_collapse_data.as_ref())
+            .and_then(|o| o.collapse.structure_collapse_data.as_ref())
             .is_some_and(|c| c.state == HostStructureCollapseState::Collapsing && c.current_height < -1.)
     };
     for _ in 0..300 {
@@ -268,7 +268,7 @@ fn collapse_saved_mid_sink() -> (GameLogic, GameLogic, ObjectId) {
         live.update();
     }
     assert!(sinking(&live), "the hall is part way down when saved:\n{}", fingerprint(&live));
-    let data = live.host_object(hall).unwrap().structure_collapse_data.clone().unwrap();
+    let data = live.host_object(hall).unwrap().collapse.structure_collapse_data.clone().unwrap();
     assert!(data.nav_released, "Enhanced opened the footprint as it began to fall");
     assert_eq!(data.fall_dir.map(|[x, _]| x > 0.9), Some(true), "it slumps away from the blow");
     let restored = save_and_reload(&live);
@@ -286,7 +286,7 @@ fn world_scenarios_collapse_saved_mid_sink_finishes_identically() {
     assert_eq!(closed_cells(&live), 0, "nothing of the falling hall is in the way");
     continue_together(&mut live, &mut restored, 240);
     for w in [&live, &restored] {
-        let done = w.host_object(hall).and_then(|o| o.structure_collapse_data.as_ref()).map(|c| c.state);
+        let done = w.host_object(hall).and_then(|o| o.collapse.structure_collapse_data.as_ref()).map(|c| c.state);
         assert!(
             done.is_none_or(|s| s == HostStructureCollapseState::Done),
             "the collapse completes: {done:?}"
@@ -312,14 +312,14 @@ fn world_scenarios_tree_saved_mid_fall_lies_where_it_fell() {
     let tank = spawn(&mut live, "ScenarioTank", Vec3::new(-4., 0., 0.));
     {
         let tank = live.host_object_mut(tank).unwrap();
-        tank.crusher_level = 2;
+        tank.collision.crusher_level = 2;
         tank.movement.velocity = Vec3::X * 20.;
     }
     live.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     live.try_topple_on_collide_with_effects(tank, tree, &mut Default::default()).unwrap();
     let falling = |w: &GameLogic| {
         w.host_object(tree)
-            .and_then(|o| o.topple_data.as_ref())
+            .and_then(|o| o.collapse.topple_data.as_ref())
             .map(|t| (t.state, t.lean_radians))
     };
     let mut leaning = false;
@@ -356,7 +356,7 @@ fn world_scenarios_fire_saved_while_burning_spreads_identically() {
     let burning = |w: &GameLogic| {
         pines
             .iter()
-            .filter(|id| w.host_object(**id).and_then(|o| o.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
+            .filter(|id| w.host_object(**id).and_then(|o| o.damage.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
             .count()
     };
     // Save once the fire has taken hold but before the stand has burned out.
@@ -376,7 +376,7 @@ fn world_scenarios_fire_saved_while_burning_spreads_identically() {
         .iter()
         .filter(|id| {
             live.host_object(**id)
-                .and_then(|o| o.fire_spread.as_ref())
+                .and_then(|o| o.damage.fire_spread.as_ref())
                 .is_some_and(|f| !matches!(f.state, generals_sim::fire_spread::HostFlammableState::Normal))
         })
         .count();
@@ -463,12 +463,12 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     w.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     // Loading bare geometry bypasses the map loader. Match the path grid
     // and movement bounds to the same positive quadrant as the terrain.
-    w.world_min = Vec3::ZERO;
-    w.world_max = Vec3::new(EXTENT, 0., EXTENT);
-    w.world_width = EXTENT;
-    w.world_height = EXTENT;
+    w.bounds.world_min = Vec3::ZERO;
+    w.bounds.world_max = Vec3::new(EXTENT, 0., EXTENT);
+    w.bounds.world_width = EXTENT;
+    w.bounds.world_height = EXTENT;
     w.pathfinding_system = crate::game_logic::pathfinding::PathfindingSystem::new_with_origin(
-        w.world_min,
+        w.bounds.world_min,
         EXTENT,
         EXTENT,
     );
@@ -557,15 +557,15 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         progressed += usize::from(gain >= 5. || distance <= 5.);
         near_goal += usize::from(distance <= 5.);
         let target = o.movement.target_position;
-        let held = target.is_some() && o.standstill.1 >= 90;
+        let held = target.is_some() && o.blocking.standstill.1 >= 90;
         stalled += usize::from(held);
         if trace && ((gain < 5. && distance > 5.) || held) {
-            println!("  route {id:?}: from {from:?} to {goal:?}, now {at:?}, target {target:?} ({:?}), {} ticks within 6 units", o.ai_state(), o.standstill.1);
+            println!("  route {id:?}: from {from:?} to {goal:?}, now {at:?}, target {target:?} ({:?}), {} ticks within 6 units", o.ai_state(), o.blocking.standstill.1);
         }
     }
     let burning = fires
         .iter()
-        .filter(|id| w.host_object(**id).and_then(|o| o.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
+        .filter(|id| w.host_object(**id).and_then(|o| o.damage.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
         .count();
     let field = env.ground();
     let (cols, rows) = field.dimensions();
@@ -665,22 +665,22 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
     assert!(live.try_begin_structure_topple_instead_of_destroy(hall));
     for _ in 0..120 {
         live.update();
-        if !live.atmosphere.fronts().is_empty() {
+        if !live.environment.atmosphere.fronts().is_empty() {
             break;
         }
     }
-    assert_eq!(live.atmosphere.fronts().len(), 1);
-    assert_eq!(live.atmosphere.fronts()[0].owner, hall.0);
-    assert_eq!(live.landscape.transport.patches().len(), 6);
+    assert_eq!(live.environment.atmosphere.fronts().len(), 1);
+    assert_eq!(live.environment.atmosphere.fronts()[0].owner, hall.0);
+    assert_eq!(live.environment.landscape.transport.patches().len(), 6);
     assert!(
-        live.landscape
+        live.environment.landscape
             .transport
             .patches()
             .iter()
             .all(|p| matches!(p.load, Load::Falling(_, _)))
     );
     let highest = live
-        .landscape
+        .environment.landscape
         .transport
         .patches()
         .iter()
@@ -689,7 +689,7 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
     for _ in 0..6 {
         live.update();
     }
-    let pieces = live.landscape.transport.patches();
+    let pieces = live.environment.landscape.transport.patches();
     for piece in pieces {
         assert!(piece.at.y < highest);
         assert!(
@@ -699,8 +699,8 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
     }
     let mut restored = save_and_reload(&live);
     for _ in 0..120 {
-        assert_eq!(live.landscape, restored.landscape);
-        assert_eq!(live.atmosphere, restored.atmosphere);
+        assert_eq!(live.environment.landscape, restored.environment.landscape);
+        assert_eq!(live.environment.atmosphere, restored.environment.atmosphere);
         assert_eq!(
             nav_cells(&restored, CENTER, 35.),
             nav_cells(&live, CENTER, 35.)
@@ -708,7 +708,7 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
         live.update();
         restored.update();
     }
-    assert!(live.landscape.transport.patches().is_empty());
-    assert!(live.atmosphere.fronts().is_empty());
+    assert!(live.environment.landscape.transport.patches().is_empty());
+    assert!(live.environment.atmosphere.fronts().is_empty());
     assert_eq!(closed_cells(&live), 0);
 }

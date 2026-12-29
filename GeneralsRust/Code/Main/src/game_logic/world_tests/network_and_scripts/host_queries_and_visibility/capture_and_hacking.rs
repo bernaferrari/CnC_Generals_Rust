@@ -177,7 +177,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
         .host_object(captor_id)
         .expect("captor after unpack start");
     assert_eq!(
-        captor.capture_channel.map(|channel| channel.phase),
+        captor.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Unpacking)
     );
     assert!(
@@ -198,7 +198,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
         .expect("receiving AI operation succeeds");
     let captor = game_logic.host_object(captor_id).expect("captor preparing");
     assert_eq!(
-        captor.capture_channel.map(|channel| channel.phase),
+        captor.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Preparing)
     );
     assert!(captor.status.using_ability);
@@ -238,7 +238,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
         .expect("captor should exist");
     assert_eq!(captor.ai_state(), AIState::Capturing);
     assert_eq!(
-        captor.capture_channel.map(|channel| channel.phase),
+        captor.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Packing),
         "C++ keeps the unit busy through PackTime after the ownership transfer"
     );
@@ -421,7 +421,7 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
         .expect("receiving AI operation succeeds");
     let lotus = game_logic.host_object(lotus_id).expect("Lotus preparing");
     assert_eq!(
-        lotus.capture_channel.map(|channel| channel.phase),
+        lotus.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Preparing)
     );
     assert!(lotus.status.using_ability);
@@ -444,7 +444,7 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
     );
     let lotus = game_logic.host_object(lotus_id).expect("Lotus packing");
     assert_eq!(
-        lotus.capture_channel.map(|channel| channel.phase),
+        lotus.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Packing)
     );
     assert!(
@@ -600,7 +600,7 @@ fn infantry_capture_start_range_requires_approach_los() {
     assert_eq!(
         blocked
             .host_object(captor_id)
-            .and_then(|o| o.capture_channel)
+            .and_then(|o| o.interactions.capture_channel)
             .map(|c| c.phase),
         None,
         "blocked terrain LOS must not start infantry capture unpack"
@@ -634,7 +634,7 @@ fn infantry_capture_start_range_requires_approach_los() {
     assert_eq!(
         clear
             .host_object(captor_id)
-            .and_then(|o| o.capture_channel)
+            .and_then(|o| o.interactions.capture_channel)
             .map(|c| c.phase),
         Some(CaptureChannelPhase::Unpacking),
         "clear LOS in start range must begin infantry capture unpack"
@@ -822,7 +822,7 @@ fn hacker_disable_prep_stamps_firing_a() {
     game_logic
         .host_object_mut(hacker_id)
         .expect("hacker")
-        .locomotor_set_names = vec!["FixtureHackerLocomotor".to_string()];
+        .locomotor.locomotor_set_names = vec!["FixtureHackerLocomotor".to_string()];
     // C++ SpecialAbilityUpdate orders NeedToFace ahead of Unpack/startPreparation:
     // the hacker spawns facing +x and the target sits behind it (180 deg), and
     // the facing slice consumes a variable number of turn-rate ticks before
@@ -836,7 +836,7 @@ fn hacker_disable_prep_stamps_firing_a() {
         game_logic.update_movement_for_test(&[hacker_id], 1.0 / 30.0);
         phase = game_logic
             .host_object(hacker_id)
-            .and_then(|o| o.hacker_disable_channel)
+            .and_then(|o| o.interactions.hacker_disable_channel)
             .map(|ch| ch.phase);
         if phase == Some(HackerDisableChannelPhase::Preparing) {
             break;
@@ -913,8 +913,8 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
                 is_alive: !target.destroyed && target.health_current > 0.0,
                 is_structure: PresentationFrame::object_has_kind(target, KindOf::Structure),
                 is_resource: false,
-                under_construction: target.under_construction,
-                sold: target.sold,
+                under_construction: target.construction.under_construction,
+                sold: target.construction.sold,
                 team: target.team,
                 is_enemy_of_local: frame.is_enemy_of_local(target),
                 is_neutral: target.team == Team::Neutral,
@@ -934,13 +934,13 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
                 provides_aircraft_repair: false,
                 provides_heal: false,
                 can_provide_service: true,
-                dock_kind: target.dock_kind,
+                dock_kind: target.supply.dock_kind,
                 dock_controller_is_local: frame.is_owned_by_local(target),
-                stored_supplies: target.stored_supplies,
-                has_authored_supply: target.authored_warehouse_boxes != 0,
-                capturable: target.capturable,
-                immune_to_capture: target.immune_to_capture,
-                capture_garrisonable: target.capture_garrisonable,
+                stored_supplies: target.supply.stored_supplies,
+                has_authored_supply: target.supply.authored_warehouse_boxes != 0,
+                capturable: target.capture.capturable,
+                immune_to_capture: target.capture.immune_to_capture,
+                capture_garrisonable: target.capture.capture_garrisonable,
                 capture_nonstealthed_garrison_count: 0,
                 capture_friendly_garrison_count: 0,
                 capture_target_effectively_stealthed: false,
@@ -976,9 +976,9 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
                 is_aircraft: false,
                 is_above_terrain: false,
                 is_infantry: false,
-                transport_slot_count: collector.transport_slot_count,
-                stored_supplies: collector.stored_supplies,
-                has_authored_supply: collector.authored_carried_boxes.is_some_and(|boxes| boxes != 0),
+                transport_slot_count: collector.transport.transport_slot_count,
+                stored_supplies: collector.supply.stored_supplies,
+                has_authored_supply: collector.supply.authored_carried_boxes.is_some_and(|boxes| boxes != 0),
                 is_controlled_by_local: frame.is_owned_by_local(collector),
                 capture_power: crate::game_logic::CapturePowerKind::None,
                 authors_hijacked_vehicle_crate_collide: false,

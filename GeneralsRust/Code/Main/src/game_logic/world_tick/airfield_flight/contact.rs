@@ -31,7 +31,7 @@ impl GameLogic {
             jet.movement.target_position = None;
             // Produced-at-helipad aircraft skip ParkOrient's positioning
             // (C++ :1149), then enter ReloadAmmo without changing their pose.
-            jet.return_to_base_requested = false;
+            jet.flights.return_to_base_requested = false;
             jet.begin_parked_airfield_rearm(self.frame);
             let _ = jet.tick_parked_airfield_rearm(self.frame);
         }

@@ -82,8 +82,8 @@ fn attack_move_gives_each_tank_its_own_ground_by_the_click() {
             Ok(CommandResult::Success)
         ));
     }
-    let ga = logic.host_object(a).unwrap().requested_destination;
-    let gb = logic.host_object(b).unwrap().requested_destination;
+    let ga = logic.host_object(a).unwrap().navigation.requested_destination;
+    let gb = logic.host_object(b).unwrap().navigation.requested_destination;
     let (ga, gb) = (ga.unwrap(), gb.unwrap());
     assert!(ga.distance(gb) > 10., "{ga} {gb}");
     assert!(ga.distance(dest) < 80. && gb.distance(dest) < 80., "{ga} {gb}");
@@ -123,7 +123,7 @@ fn scatter_uses_bounding_circle_not_selection_radius() {
     }
     let unit = logic.host_object(a).unwrap();
     let dest = unit
-        .requested_destination
+        .navigation.requested_destination
         .expect("scatter command destination");
     assert!(
         !unit.movement.path.is_empty(),
@@ -218,7 +218,7 @@ fn group_move_clamps_waypoint_to_map_extent() {
     }
     let unit = logic.host_object(id).unwrap();
     let dest = unit
-        .requested_destination
+        .navigation.requested_destination
         .expect("clamped command destination");
     let path_goal = unit.movement.path.last().copied().expect("clamped path");
     // AIPathfind::adjustCoordToCell quantizes the route, not the command.
@@ -345,11 +345,11 @@ fn script_formation_move_keeps_shared_obstacle_spine_and_group_speed() {
             !unit.movement.path.is_empty(),
             "{id:?} must receive the shared route"
         );
-        assert_eq!(unit.formation_id, 91,
+        assert_eq!(unit.navigation.formation_id, 91,
             "script movement keeps formation membership"
         );
         assert_eq!(
-            unit.last_command_source,
+            unit.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
     }
@@ -363,12 +363,12 @@ fn script_formation_move_keeps_shared_obstacle_spine_and_group_speed() {
     let first_goal = logic
         .host_object(members[0])
         .unwrap()
-        .requested_destination
+        .navigation.requested_destination
         .unwrap();
     let second_goal = logic
         .host_object(members[1])
         .unwrap()
-        .requested_destination
+        .navigation.requested_destination
         .unwrap();
     assert!(
         ((first_goal.x + 40.0) - second_goal.x).abs() < 20.0
@@ -376,8 +376,8 @@ fn script_formation_move_keeps_shared_obstacle_spine_and_group_speed() {
         "final FollowPath goals preserve member offsets: {first_goal:?} {second_goal:?}"
     );
     assert!(
-        (logic.host_object(members[0]).unwrap().group_speed_factor - 1.0).abs() < 1e-5
-            && (logic.host_object(members[1]).unwrap().group_speed_factor - 0.5).abs() < 1e-5,
+        (logic.host_object(members[0]).unwrap().locomotor.group_speed_factor - 1.0).abs() < 1e-5
+            && (logic.host_object(members[1]).unwrap().locomotor.group_speed_factor - 0.5).abs() < 1e-5,
         "formed march uses the slowest member's shared speed"
     );
 }
@@ -412,8 +412,8 @@ fn stamped_formation_move_does_not_tighten() {
     }
     let fa = logic.host_object(a).unwrap();
     let fb = logic.host_object(b).unwrap();
-    assert_ne!(fa.formation_id, 0, "tighten must not dissolve formation");
-    assert_eq!(fa.formation_id, fb.formation_id);
+    assert_ne!(fa.navigation.formation_id, 0, "tighten must not dissolve formation");
+    assert_eq!(fa.navigation.formation_id, fb.navigation.formation_id);
     let ga = fa
         .movement
         .path
@@ -561,7 +561,7 @@ fn group_special_power_fires_every_capable_caster() {
         let o = logic.host_object_mut(id).unwrap();
         o.special_powers.cooldowns
             .insert(SpecialPowerType::SpySatellite, 0.0);
-        o.special_power_ready = true;
+        o.powers.special_power_ready = true;
     }
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -608,8 +608,8 @@ fn combat_drop_sets_pending_evacuate() {
         .unwrap();
     {
         let t = logic.host_object_mut(transport).unwrap();
-        t.is_combat_chinook_transport = true;
-        t.max_transport = 8;
+        t.passengers.is_combat_chinook_transport = true;
+        t.passengers.max_transport = 8;
         let _ = t.add_occupant(pax);
     }
     let frame = logic.frame;
@@ -737,8 +737,8 @@ End
         assert_eq!(unit.health.current, 200.0);
         assert_eq!(unit.transport_capacity(), 8);
         unit.status.airborne_target = true;
-        unit.ground_height = raw;
-        unit.ground_height_from_terrain = true;
+        unit.surface.ground_height = raw;
+        unit.surface.ground_height_from_terrain = true;
         assert!(unit.add_occupant(passenger));
     }
     assert_eq!(world.host_object(passenger).unwrap().health.current, 100.0);
@@ -764,7 +764,7 @@ fn assert_airborne_evacuation(
         "CPP layer-height evacuation command"
     );
     assert_eq!(
-        unit.requested_destination,
+        unit.navigation.requested_destination,
         Some(glam::Vec3::new(10.0, expected_height, 10.0))
     );
     assert!(
@@ -795,7 +795,7 @@ fn airborne_evacuation_uses_driving_highest_layer_and_valid_zero_ground() {
             let (mut first, id, passenger) = evacuation_world(3.0, Some(21.0));
             let (mut other, other_id, other_passenger) = evacuation_world(7.0, Some(55.0));
             let (mut zero, zero_id, zero_passenger) = evacuation_world(0.0, None);
-            zero.host_object_mut(zero_id).unwrap().ground_height = 99.0;
+            zero.host_object_mut(zero_id).unwrap().surface.ground_height = 99.0;
             assert_eq!(id, other_id);
             let foreign = gamelogic::system::engine_stores::new_for_world();
             let held = foreign.ai().write().unwrap();
@@ -829,20 +829,20 @@ fn flying_quick_path_retargets_and_reuses_requested_destination() {
             ] {
                 assert!(world.assign_unit_path(transport, destination, &[]));
                 let aircraft = world.host_object(transport).unwrap();
-                assert_eq!(aircraft.requested_destination, Some(destination));
-                assert_eq!(aircraft.path_goal_position, Some(destination));
+                assert_eq!(aircraft.navigation.requested_destination, Some(destination));
+                assert_eq!(aircraft.navigation.path_goal_position, Some(destination));
                 assert!(!aircraft.movement.path.is_empty());
             }
             // Non-aircraft AIR objects also take the final quick-path arm.
             let (mut world, _, passenger) = evacuation_world(15.0, None);
             world.set_fixture_object_contained_by(passenger, None);
-            world.host_object_mut(passenger).unwrap().locomotor_surfaces =
+            world.host_object_mut(passenger).unwrap().locomotor.locomotor_surfaces =
                 crate::game_logic::object::LOCO_SURFACE_AIR;
             let destination = glam::Vec3::new(20.0, 40.0, 25.0);
             assert!(world.assign_unit_path(passenger, destination, &[]));
             let unit = world.host_object(passenger).unwrap();
-            assert_eq!(unit.requested_destination, Some(destination));
-            assert_eq!(unit.path_goal_position, Some(destination));
+            assert_eq!(unit.navigation.requested_destination, Some(destination));
+            assert_eq!(unit.navigation.path_goal_position, Some(destination));
             assert_eq!(unit.movement.path.last(), Some(&destination));
         },
     );
@@ -879,9 +879,9 @@ fn object_attack_orders_passenger_fire() {
         .unwrap();
     {
         let h = logic.host_object_mut(humvee).unwrap();
-        h.passengers_allowed_to_fire = true;
-        h.is_humvee_transport = true;
-        h.max_transport = 5;
+        h.passengers.passengers_allowed_to_fire = true;
+        h.passengers.is_humvee_transport = true;
+        h.passengers.max_transport = 5;
         let _ = h.add_occupant(rider);
         crate::fixture_content::arm_slot_with_stats(
             h,
@@ -955,12 +955,12 @@ fn object_attack_orders_passenger_fire() {
     let rider = logic.host_object(rider_id).unwrap();
     assert_eq!(rider.target, Some(enemy));
     assert_eq!(
-        rider.max_shots_to_fire, 2,
+        rider.firing.max_shots_to_fire, 2,
         "forwarded passenger order must carry the finite DoWeapon shot count"
     );
     let owner = logic.host_object(humvee).unwrap();
-    assert_eq!(owner.max_shots_to_fire, 2);
-    assert_eq!(owner.active_weapon_slot, 1);
+    assert_eq!(owner.firing.max_shots_to_fire, 2);
+    assert_eq!(owner.firing.active_weapon_slot, 1);
 }
 
 #[test]
@@ -1115,9 +1115,9 @@ fn stop_idles_ai_transport_occupants() {
     let rider = logic.create_object("ST_RI", Team::USA, Vec3::ZERO).unwrap();
     {
         let t = logic.host_object_mut(truck).unwrap();
-        t.is_humvee_transport = true;
-        t.max_transport = 5;
-        t.passengers_allowed_to_fire = true;
+        t.passengers.is_humvee_transport = true;
+        t.passengers.max_transport = 5;
+        t.passengers.passengers_allowed_to_fire = true;
         assert!(t.add_occupant(rider), "load rider");
     }
     let frame = logic.frame;
@@ -1170,7 +1170,7 @@ fn stealth_mood_delay_skips_while_stealthed_auto_acquire() {
     let id = logic.create_object("ST_P", Team::USA, Vec3::ZERO).unwrap();
     {
         let u = logic.host_object_mut(id).unwrap();
-        u.innate_stealth = true;
+        u.concealment.innate_stealth = true;
         u.set_auto_acquire_when_idle(true);
         u.status.stealthed = false;
         u.status.detected = false;
@@ -1183,13 +1183,13 @@ fn stealth_mood_delay_skips_while_stealthed_auto_acquire() {
                 ..crate::game_logic::Weapon::default()
             },
         );
-        u.next_mood_check_time = 0;
+        u.orders.next_mood_check_time = 0;
     }
     assert!(
         !logic.unit_command_apply_stealth_mood_delay(id, 100),
         "units that auto-acquire while stealthed must not get a stop mood delay"
     );
-    assert_eq!(logic.host_object(id).unwrap().next_mood_check_time, 0);
+    assert_eq!(logic.host_object(id).unwrap().orders.next_mood_check_time, 0);
 }
 
 #[test]
@@ -1214,17 +1214,17 @@ fn stealth_mood_delay_uses_authored_grant_and_live_acquire_mask() {
     let granted_id = logic.create_object("ST_GRANTED", Team::USA, Vec3::ZERO).unwrap();
     for id in [ordinary_id, granted_id] {
         let unit = logic.host_object_mut(id).unwrap();
-        unit.innate_stealth = true;
-        unit.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE_NO;
-        unit.next_mood_check_time = 0;
+        unit.concealment.innate_stealth = true;
+        unit.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE_NO;
+        unit.orders.next_mood_check_time = 0;
     }
     // C++ AIGroup.cpp:1711-1714: one shared logic-stream draw
     // GameLogicRandomValue(0, 30) per eligible unit — script it to 5.
     logic.logic_random.script_int(0, 30, 5);
     assert!(logic.unit_command_apply_stealth_mood_delay(ordinary_id, 100));
-    assert_eq!(logic.host_object(ordinary_id).unwrap().next_mood_check_time, 135);
+    assert_eq!(logic.host_object(ordinary_id).unwrap().orders.next_mood_check_time, 135);
     assert!(!logic.unit_command_apply_stealth_mood_delay(granted_id, 100));
-    assert_eq!(logic.host_object(granted_id).unwrap().next_mood_check_time, 0);
+    assert_eq!(logic.host_object(granted_id).unwrap().orders.next_mood_check_time, 0);
     // The ineligible granted unit must not consume a stream draw.
     assert_eq!(logic.logic_random.script_remaining(), 0);
 }

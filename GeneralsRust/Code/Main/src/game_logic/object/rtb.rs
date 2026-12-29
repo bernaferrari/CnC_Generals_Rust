@@ -357,7 +357,7 @@ impl Object {
         for (slot, did_change) in changed.into_iter().enumerate() {
             if did_change {
                 if let Some(rule) = self.borrow_selected_native_weapon_rule(slot as u8).cloned() {
-                    self.weapon_instances[slot].rebuild_scatter_targets(&rule);
+                    self.firing.weapon_instances[slot].rebuild_scatter_targets(&rule);
                 }
             }
         }
@@ -427,7 +427,7 @@ impl Object {
         if !self.is_out_of_special_reload_ammo(frame) {
             return false;
         }
-        if self.return_to_base_requested {
+        if self.flights.return_to_base_requested {
             return true;
         }
         if self.jet_ai.allow_interrupt_for_reload || self.jet_ai.has_pending_command {
@@ -721,18 +721,18 @@ impl Object {
     /// C++ Weapon::hasLeechRange residual for one concrete slot.
     pub fn leech_range_active_for_slot(&self, slot: u8) -> bool {
         match slot {
-            0 => self.leech_range_active_primary,
-            1 => self.leech_range_active_secondary,
-            2 => self.leech_range_active_tertiary,
+            0 => self.firing.leech_range_active_primary,
+            1 => self.firing.leech_range_active_secondary,
+            2 => self.firing.leech_range_active_tertiary,
             _ => false,
         }
     }
 
     /// C++ Weapon::hasLeechRange residual for any occupied weapon slot.
     pub fn leech_range_active(&self) -> bool {
-        self.leech_range_active_primary
-            || self.leech_range_active_secondary
-            || self.leech_range_active_tertiary
+        self.firing.leech_range_active_primary
+            || self.firing.leech_range_active_secondary
+            || self.firing.leech_range_active_tertiary
     }
 
     /// Range and motion portion of canPursue, after the world's turret and computer checks.
@@ -770,26 +770,26 @@ impl Object {
 
     /// C++ `AIUpdateInterface::setLocomotorGoalOrientation`.
     pub fn set_locomotor_goal_orientation(&mut self, angle: f32) {
-        self.locomotor_goal_type = LocoGoalType::Angle;
-        self.locomotor_goal_angle = angle;
+        self.locomotor.locomotor_goal_type = LocoGoalType::Angle;
+        self.locomotor.locomotor_goal_angle = angle;
     }
 
     /// C++ `AIUpdateInterface::setLocomotorGoalPositionExplicit`.
     pub fn set_locomotor_goal_position_explicit(&mut self, pos: glam::Vec3) {
-        self.locomotor_goal_type = LocoGoalType::PositionExplicit;
+        self.locomotor.locomotor_goal_type = LocoGoalType::PositionExplicit;
         self.movement.target_position = Some(pos);
     }
 
     /// C++ `AIUpdateInterface::setLocomotorGoalNone`.
     pub fn set_locomotor_goal_none(&mut self) {
-        self.locomotor_goal_type = LocoGoalType::None;
+        self.locomotor.locomotor_goal_type = LocoGoalType::None;
     }
 
     /// C++ `AIUpdateInterface::setLocomotorGoalPositionOnPath`.
     /// Type only. The path nodes stay on `movement.path`.
     pub fn set_locomotor_goal_position_on_path(&mut self) {
-        self.locomotor_goal_type = LocoGoalType::PositionOnPath;
-        self.locomotor_goal_angle = 0.0;
+        self.locomotor.locomotor_goal_type = LocoGoalType::PositionOnPath;
+        self.locomotor.locomotor_goal_angle = 0.0;
     }
 
     /// C++ `AIFaceState::update` goal select — ANGLE vs POSITION_EXPLICIT.
@@ -1068,7 +1068,7 @@ mod tests {
         let mut object = Object::new(t, ObjectId(1), Team::USA);
         // C++ facing needs a current Locomotor (Locomotor.cpp locoUpdate_moveTowardsAngle).
         crate::fixture_content::locomote(&mut object, &["Surfaces = GROUND", "Speed = 30", "Acceleration = 100", "TurnRate = 180"]);
-        object.min_speed = 0.0;
+        object.locomotor.min_speed = 0.0;
         object.movement.turn_rate = 0.3;
         let mut world = crate::game_logic::GameLogic::new();
         world.objects.insert(ObjectId(1), object);
@@ -1081,7 +1081,7 @@ mod tests {
         );
         world.update_movement_for_test(&[ObjectId(1)], 1.0 / 30.0);
         let object = world.objects.get(&ObjectId(1)).unwrap();
-        assert_eq!(object.locomotor_goal_type, LocoGoalType::Angle);
+        assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::Angle);
         assert!(object.get_orientation().abs() > 1e-4);
         assert!(object.relative_angle_2d_to(goal).abs() > FACE_REL_THRESH_RAD);
     }
@@ -1090,13 +1090,13 @@ mod tests {
         let mut t = ThingTemplate::new("FaceJet");
         t.add_kind_of(KindOf::Aircraft);
         let mut object = Object::new(t, ObjectId(2), Team::USA);
-        object.min_speed = 20.0;
+        object.locomotor.min_speed = 20.0;
         let mut world = crate::game_logic::GameLogic::new();
         world.objects.insert(ObjectId(2), object);
         let goal = Vec3::new(0.0, 0.0, 40.0);
         assert!(world.private_face_position(ObjectId(2), goal));
         let object = world.objects.get(&ObjectId(2)).unwrap();
-        assert_eq!(object.locomotor_goal_type, LocoGoalType::PositionExplicit);
+        assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
         assert_eq!(object.movement.target_position, Some(goal));
         assert_eq!(object.get_orientation(), 0.0);
     }
@@ -1107,7 +1107,7 @@ mod tests {
         let mut object = Object::new(t, ObjectId(3), Team::USA);
         // C++ facing needs a current Locomotor (Locomotor.cpp locoUpdate_moveTowardsAngle).
         crate::fixture_content::locomote(&mut object, &["Surfaces = GROUND", "Speed = 30", "Acceleration = 100", "TurnRate = 180"]);
-        object.min_speed = 0.0;
+        object.locomotor.min_speed = 0.0;
         object.set_face_can_turn_in_place(true);
         object.set_face_active(true);
         object.movement.turn_rate = 0.4;

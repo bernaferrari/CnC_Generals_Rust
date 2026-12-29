@@ -29,11 +29,11 @@ mod object_creation_upgrade_state_tests {
         source
             .host_object_mut(id)
             .unwrap()
-            .applied_modules.object_creation_upgrade_executed = vec![true, false];
+            .upgrades.applied_modules.object_creation_upgrade_executed = vec![true, false];
         source
             .host_object_mut(id)
             .unwrap()
-            .applied_modules.status_bits_upgrade_executed = vec![true];
+            .upgrades.applied_modules.status_bits_upgrade_executed = vec![true];
 
         let builder = super::super::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
@@ -49,14 +49,14 @@ mod object_creation_upgrade_state_tests {
             restored
                 .host_object(id)
                 .unwrap()
-                .applied_modules.object_creation_upgrade_executed,
+                .upgrades.applied_modules.object_creation_upgrade_executed,
             [true, false]
         );
         assert_eq!(
             restored
                 .host_object(id)
                 .unwrap()
-                .applied_modules.status_bits_upgrade_executed,
+                .upgrades.applied_modules.status_bits_upgrade_executed,
             [true]
         );
     }
@@ -64,11 +64,11 @@ mod object_creation_upgrade_state_tests {
     #[test]
     fn invalid_module_slots_leave_the_receiving_object_unchanged() {
         let (mut source, id) = world_with_creation_modules();
-        source.host_object_mut(id).unwrap().armor_set_second_life = true;
+        source.host_object_mut(id).unwrap().upgrades.armor_set_second_life = true;
         source
             .host_object_mut(id)
             .unwrap()
-            .applied_modules.object_creation_upgrade_executed = vec![true];
+            .upgrades.applied_modules.object_creation_upgrade_executed = vec![true];
         let (mut receiver, receiver_id) = world_with_creation_modules();
         assert_eq!(id, receiver_id);
         let builder = super::super::SnapshotBuilder::new();
@@ -83,7 +83,7 @@ mod object_creation_upgrade_state_tests {
                 .contains("ObjectCreationUpgrade executed-state count"),
             "{error}"
         );
-        assert!(!receiver.host_object(id).unwrap().armor_set_second_life);
+        assert!(!receiver.host_object(id).unwrap().upgrades.armor_set_second_life);
     }
 }
 
@@ -120,12 +120,12 @@ mod tests {
         assert_eq!(id, peer_id);
         {
             let object = source.host_object_mut(id).unwrap();
-            object.physics_mass = 1.;
-            object.aerodynamic_friction = 0.;
+            object.physics.physics_mass = 1.;
+            object.physics.aerodynamic_friction = 0.;
             object.physics_motion.allow_to_fall = true;
-            object.is_braking = true;
+            object.locomotor.is_braking = true;
             object.apply_tick_motive_force(Vec3::new(2., 1., 0.), 0);
-            object.motive_force_expires = 2;
+            object.physics.motive_force_expires = 2;
         }
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -160,7 +160,7 @@ mod tests {
         let untouched = peer.host_object(peer_id).unwrap();
         assert_eq!(untouched.get_position(), Vec3::new(10., 100., 20.));
         assert_eq!(untouched.movement.velocity, Vec3::ZERO);
-        assert_eq!(untouched.motive_force_expires, 0);
+        assert_eq!(untouched.physics.motive_force_expires, 0);
     }
 
     #[test]
@@ -212,7 +212,7 @@ mod tests {
             world.update_with_dt(1. / 30.);
             for id in [held, building] {
                 let object = world.host_object(id).unwrap();
-                assert_eq!(object.motive_force_expires, 10);
+                assert_eq!(object.physics.motive_force_expires, 10);
                 assert!(!object.is_motive(10));
             }
             world.host_object_mut(held).unwrap().status.disabled_held = false;
@@ -220,13 +220,13 @@ mod tests {
                 .host_object_mut(held)
                 .unwrap()
                 .apply_physics_force(Vec3::X, 10);
-            assert!(world.host_object(held).unwrap().pending_velocity_change.x > 0.);
+            assert!(world.host_object(held).unwrap().physics.pending_velocity_change.x > 0.);
         }
-        assert_eq!(peer.host_object(peer_held).unwrap().motive_force_expires, 0);
+        assert_eq!(peer.host_object(peer_held).unwrap().physics.motive_force_expires, 0);
         assert_eq!(
             peer.host_object(peer_building)
                 .unwrap()
-                .motive_force_expires,
+                .physics.motive_force_expires,
             0
         );
     }
@@ -260,7 +260,7 @@ mod tests {
             world.host_object(id).unwrap(),
             restored.host_object(id).unwrap(),
         ] {
-            assert_eq!(object.motive_force_expires, 8);
+            assert_eq!(object.physics.motive_force_expires, 8);
             assert!(!object.is_motive(u32::MAX - 1));
             assert!(object.is_motive(0));
             assert!(!object.is_motive(8));
@@ -297,7 +297,7 @@ mod tests {
             .unwrap()
             .visual_draw_identity_token
             .clone();
-        let pending_before = receiver.host_object(id).unwrap().pending_velocity_change;
+        let pending_before = receiver.host_object(id).unwrap().physics.pending_velocity_change;
         assert!(pending_before.x > 0.);
         let builder = super::super::SnapshotBuilder::new();
         let valid = builder.create_world_snapshot(&source).unwrap();
@@ -321,10 +321,10 @@ mod tests {
                 &receiver.host_object(id).unwrap().visual_draw_identity_token,
             ));
             assert_eq!(
-                receiver.host_object(id).unwrap().pending_velocity_change,
+                receiver.host_object(id).unwrap().physics.pending_velocity_change,
                 pending_before
             );
-            assert_eq!(peer.host_object(peer_id).unwrap().pending_velocity_change, Vec3::ZERO);
+            assert_eq!(peer.host_object(peer_id).unwrap().physics.pending_velocity_change, Vec3::ZERO);
         }
 
         assert!(std::sync::Arc::ptr_eq(
@@ -339,10 +339,10 @@ mod tests {
             &receiver.host_object(id).unwrap().visual_draw_identity_token
         ));
         assert_eq!(
-            receiver.host_object(id).unwrap().pending_velocity_change,
-            source.host_object(id).unwrap().pending_velocity_change
+            receiver.host_object(id).unwrap().physics.pending_velocity_change,
+            source.host_object(id).unwrap().physics.pending_velocity_change
         );
-        assert_eq!(peer.host_object(peer_id).unwrap().pending_velocity_change, Vec3::ZERO);
+        assert_eq!(peer.host_object(peer_id).unwrap().physics.pending_velocity_change, Vec3::ZERO);
     }
 
     #[test]
@@ -364,9 +364,9 @@ mod tests {
         {
             let object = source.host_object_mut(id).unwrap();
             object.set_velocity_per_tick(Vec3::new(2.0, -3.0, 1.0));
-            object.pending_velocity_change = Vec3::new(9., 6., -3.);
-            object.last_velocity_change = Vec3::new(12., 15., 18.);
-            object.physics_mass = 4.0;
+            object.physics.pending_velocity_change = Vec3::new(9., 6., -3.);
+            object.physics.last_velocity_change = Vec3::new(12., 15., 18.);
+            object.physics.physics_mass = 4.0;
             object.physics_motion.extra_bounciness = 0.6;
             object.physics_motion.extra_friction = 0.1;
             object.shock.stun_frames = 24;
@@ -374,10 +374,10 @@ mod tests {
             object.shock.allow_bounce = true;
             object.physics_motion.allow_to_fall = true;
             object.physics_motion.was_airborne_last_frame = true;
-            object.immune_to_falling_damage = true;
-            object.collision_interaction.current_overlap = Some(ObjectId(8));
-            object.collision_interaction.previous_overlap = Some(ObjectId(9));
-            object.motive_force_expires = 3;
+            object.collision.immune_to_falling_damage = true;
+            object.collision.collision_interaction.current_overlap = Some(ObjectId(8));
+            object.collision.collision_interaction.previous_overlap = Some(ObjectId(9));
+            object.physics.motive_force_expires = 3;
         }
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -395,13 +395,13 @@ mod tests {
             (
                 object.get_position(),
                 object.movement.velocity,
-                object.pending_velocity_change,
-                object.last_velocity_change,
+                object.physics.pending_velocity_change,
+                object.physics.last_velocity_change,
                 object.shock.allow_bounce,
                 object.physics_motion.was_airborne_last_frame,
-                object.collision_interaction.current_overlap,
-                object.collision_interaction.previous_overlap,
-                object.motive_force_expires,
+                object.collision.collision_interaction.current_overlap,
+                object.collision.collision_interaction.previous_overlap,
+                object.physics.motive_force_expires,
             )
         };
         let expected = step(&mut source);
@@ -512,10 +512,10 @@ mod tests {
         }
         {
             let object = source.host_object_mut(bus).expect("bus");
-            object.armor_set_second_life = true;
+            object.upgrades.armor_set_second_life = true;
             let mut body = HostBattleBusBodyData::new();
             body.begin_first_life_undeath(12);
-            object.battle_bus_body = Some(body);
+            object.damage.battle_bus_body = Some(body);
             apply_second_life_bits(object);
         }
         {
@@ -568,8 +568,8 @@ mod tests {
         );
 
         let loaded_bus = loaded.host_object(bus).expect("bus");
-        assert!(loaded_bus.armor_set_second_life);
-        let body = loaded_bus.battle_bus_body.as_ref().expect("body");
+        assert!(loaded_bus.upgrades.armor_set_second_life);
+        let body = loaded_bus.damage.battle_bus_body.as_ref().expect("body");
         assert!(body.is_second_life);
         assert!(body.is_in_first_death);
         assert_eq!(body.ground_check_frame, 22);
@@ -585,9 +585,9 @@ mod tests {
         assert!((death.sink_offset + 2.0).abs() < 1e-5);
 
         let loaded_dish = loaded.host_object(dish).expect("dish");
-        assert!(loaded_dish.radar_extension.is_active());
-        assert!(!loaded_dish.radar_extension.is_complete());
-        assert_eq!(loaded_dish.radar_extension.deadline(), 90);
+        assert!(loaded_dish.vision.radar_extension.is_active());
+        assert!(!loaded_dish.vision.radar_extension.is_complete());
+        assert_eq!(loaded_dish.vision.radar_extension.deadline(), 90);
         assert_ne!(
             loaded_dish.model_condition_bits & (1u128 << radar_extending_model_bit()),
             0
@@ -606,8 +606,8 @@ mod tests {
             .unwrap();
 
         let loaded_dish = loaded.host_object_mut(dish).unwrap();
-        assert!(loaded_dish.radar_extension.is_complete());
-        assert_eq!(loaded_dish.radar_extension.deadline(), 180);
+        assert!(loaded_dish.vision.radar_extension.is_complete());
+        assert_eq!(loaded_dish.vision.radar_extension.deadline(), 180);
         assert_ne!(
             loaded_dish.model_condition_bits & (1u128 << radar_extending_model_bit()),
             0

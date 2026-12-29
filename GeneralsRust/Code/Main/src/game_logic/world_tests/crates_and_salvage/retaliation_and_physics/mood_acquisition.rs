@@ -34,10 +34,10 @@ fn get_next_mood_target_finds_nearby_enemy() {
         // C++ AIUpdate.cpp:4484-4490 — calledDuringIdle acquisition requires
         // AIUpdateModuleData::m_autoAcquireEnemiesWhenIdle & AAS_Idle; the C++
         // module default is 0 (AIUpdate.cpp:64), so the fixture opts in.
-        o.auto_acquire_idle_bits =
+        o.orders.auto_acquire_idle_bits =
             game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
-        o.ai_attitude = 0; // Normal
-        o.vision_range = 200.0;
+        o.orders.ai_attitude = 0; // Normal
+        o.vision.vision_range = 200.0;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -96,9 +96,9 @@ fn get_next_mood_target_sleep_returns_none() {
         o.owner_player_id = Some(1);
         o.set_position(Vec3::ZERO);
         o.set_ai_attitude_i8(-2);
-        o.auto_acquire_idle_bits =
+        o.orders.auto_acquire_idle_bits =
             game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
-        o.vision_range = 200.0;
+        o.vision.vision_range = 200.0;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -155,13 +155,13 @@ fn get_next_mood_target_passive_uses_last_damage_source() {
         let mut o = Object::new(at, aid, Team::China);
         o.owner_player_id = Some(1);
         o.set_position(Vec3::ZERO);
-        o.ai_attitude = -1; // Passive
-        o.last_damage_source = Some(enemy);
-        o.vision_range = 200.0;
+        o.orders.ai_attitude = -1; // Passive
+        o.damage.last_damage_source = Some(enemy);
+        o.vision.vision_range = 200.0;
         // C++ AIUpdate.cpp:4484-4490 — calledDuringIdle requires AAS_Idle
         // (module default 0, AIUpdate.cpp:64); passive mood still passes
         // through this gate before the last-damage-source branch.
-        o.auto_acquire_idle_bits =
+        o.orders.auto_acquire_idle_bits =
             game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
         crate::fixture_content::arm_with_stats(
             &mut o,
@@ -223,12 +223,12 @@ fn try_mood_auto_acquire_enters_attack() {
             10,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.ai_attitude = 2; // Aggressive
-        o.vision_range = 200.0;
-        o.next_mood_check_time = 0;
+        o.orders.ai_attitude = 2; // Aggressive
+        o.vision.vision_range = 200.0;
+        o.orders.next_mood_check_time = 0;
         // C++ AIIdleState::update → getNextMoodTarget(TRUE, TRUE) is gated on
         // AAS_Idle (AIUpdate.cpp:4484-4490; module default 0, AIUpdate.cpp:64).
-        o.auto_acquire_idle_bits =
+        o.orders.auto_acquire_idle_bits =
             game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
         crate::fixture_content::arm_with_stats(
             &mut o,
@@ -313,7 +313,7 @@ fn mood_matrix_sleep_blocks_attack() {
     logic.objects.insert(id, {
         let mut o = Object::new(t, id, Team::USA);
         o.owner_player_id = Some(1);
-        o.ai_attitude = -2; // Sleep
+        o.orders.ai_attitude = -2; // Sleep
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -346,7 +346,7 @@ fn mood_matrix_aggressive_move_to_attack_move() {
     logic.objects.insert(id, {
         let mut o = Object::new(t, id, Team::GLA);
         o.owner_player_id = Some(1);
-        o.ai_attitude = 2; // Aggressive
+        o.orders.ai_attitude = 2; // Aggressive
         o
     });
     let adj = logic.get_mood_matrix_action_adjustment(id, MoodMatrixAction::Move);

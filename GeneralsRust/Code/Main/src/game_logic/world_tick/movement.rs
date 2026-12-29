@@ -25,7 +25,7 @@ impl GameLogic {
                 .values()
                 .any(|shot| shot.projectile_actor_birth.is_some());
         let mut filtered_storage = if has_projectile_actors {
-            let mut buf = std::mem::take(&mut self.movement_filtered_ids_scratch);
+            let mut buf = std::mem::take(&mut self.frame_scratch.movement_filtered_ids_scratch);
             buf.clear();
             for &id in object_ids {
                 let owned_proj = projectiles.get(&id).is_some_and(|shot| {
@@ -45,10 +45,10 @@ impl GameLogic {
         // delivery state has run, in the dedicated flight update.
         for &id in active_ids {
             if self.objects.lookup(&id).is_some_and(|unit| {
-                unit.pending_quick_path_goal
-                    && !unit.waiting_for_path
+                unit.navigation.pending_quick_path_goal
+                    && !unit.navigation.waiting_for_path
                     && !unit
-                        .artillery_barrage_transport
+                        .flights.artillery_barrage_transport
                         .as_ref()
                         .is_some_and(|flight| flight.uses_wing_physics())
                     && !unit.is_disabled()
@@ -66,7 +66,7 @@ impl GameLogic {
             .and_then(|()| self.run_over(dt, effects));
         if let Some(mut buf) = filtered_storage.take() {
             buf.clear();
-            self.movement_filtered_ids_scratch = buf;
+            self.frame_scratch.movement_filtered_ids_scratch = buf;
         }
         result
     }

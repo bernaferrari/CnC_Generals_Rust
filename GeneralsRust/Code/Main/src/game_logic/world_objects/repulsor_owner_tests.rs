@@ -48,9 +48,9 @@ fn same_id_damage_reads_only_the_driving_world_repulsor_policy() {
                 first.objects[&id].status.repulsor,
                 "a foreign setter must not disable the first world"
             );
-            assert_eq!(first.objects[&id].repulsor_until_frame, 60);
+            assert_eq!(first.objects[&id].blocking.repulsor_until_frame, 60);
             assert!(!second.objects[&id].status.repulsor);
-            assert_eq!(second.objects[&id].repulsor_until_frame, 0);
+            assert_eq!(second.objects[&id].blocking.repulsor_until_frame, 0);
             second.reset();
             drop(second);
             first

@@ -145,7 +145,7 @@ fn stealth_fire_breaks_stealth() {
             0.0,
             game_logic.frame,
             &mut game_logic.combat_system,
-            &mut game_logic.attack_events,
+            &mut game_logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         ));
     }
@@ -242,7 +242,7 @@ fn base_defense_patriot_auto_fires_without_attack_object() {
         .host_object(enemy_id)
         .map(|e| e.health.current)
         .unwrap_or(0.0);
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
 
     // Drive whole logic frames with the receiving asset owner, including
     // acquisition, projectile admission, physics and collision callbacks.
@@ -265,7 +265,7 @@ fn base_defense_patriot_auto_fires_without_attack_object() {
         .host_object(enemy_id)
         .map(|e| e.health.current)
         .unwrap_or(0.0);
-    let logged = game_logic.health_events.drain_damage();
+    let logged = game_logic.feedback.health_events.drain_damage();
     let log_hit = logged
         .iter()
         .any(|e| e.target == enemy_id && e.amount > 0.0);
@@ -329,7 +329,7 @@ fn auto_fire_commits_its_target_before_the_frame_is_published() {
     let frame =
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let actor = frame.objects.iter().find(|row| row.id == attacker).unwrap();
-    assert_eq!(actor.attack_target, Some(victim));
+    assert_eq!(actor.orders.attack_target, Some(victim));
 }
 
 /// CamoNetting StealthUpgrade grants CAN_STEALTH (StealthUpgrade.cpp:27-42);
@@ -392,7 +392,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     }
     for id in [tunnel_id, stinger_id] {
         assert!(
-            !game_logic.host_object(id).unwrap().innate_stealth,
+            !game_logic.host_object(id).unwrap().concealment.innate_stealth,
             "InnateStealth No: no CAN_STEALTH before the upgrade"
         );
     }
@@ -424,7 +424,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     // While CAN_STEALTH was clear every update re-armed StealthDelay.
     for id in [tunnel_id, stinger_id] {
         let o = game_logic.host_object(id).unwrap();
-        assert!(o.innate_stealth, "StealthUpgrade sets CAN_STEALTH");
+        assert!(o.concealment.innate_stealth, "StealthUpgrade sets CAN_STEALTH");
         assert!(!o.status.stealthed, "cloak waits StealthDelay");
         assert!(o.stealth_update.allowed_frame > game_logic.frame);
     }
@@ -438,10 +438,10 @@ fn camo_netting_structure_attack_and_damage_reveal() {
         let o = game_logic.host_object(id).unwrap();
         assert!(o.status.stealthed, "cloaks once StealthDelay elapsed");
         assert!(
-            o.camo_friendly_opacity >= CAMO_NETTING_FRIENDLY_OPACITY_MIN - 0.01
-                && o.camo_friendly_opacity <= CAMO_NETTING_FRIENDLY_OPACITY_MAX + 0.01,
+            o.appearance.camo_friendly_opacity >= CAMO_NETTING_FRIENDLY_OPACITY_MIN - 0.01
+                && o.appearance.camo_friendly_opacity <= CAMO_NETTING_FRIENDLY_OPACITY_MAX + 0.01,
             "friendly pulse stays within FriendlyOpacityMin..Max, got {}",
-            o.camo_friendly_opacity
+            o.appearance.camo_friendly_opacity
         );
     }
 
@@ -505,7 +505,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     {
         let e = game_logic.host_object_mut(enemy_id).unwrap();
         e.target = None;
-        e.vision_range = 300.0;
+        e.vision.vision_range = 300.0;
         crate::fixture_content::arm_with_stats(
             e,
             crate::game_logic::Weapon {
@@ -524,8 +524,8 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     // auto-acquire decides engagement. No direct force-targeting.
     let enemy_after = game_logic.host_object(enemy_id).unwrap();
     assert!(
-        enemy_after.next_mood_check_time == game_logic.frame
-            && enemy_after.randomly_offset_mood_check
+        enemy_after.orders.next_mood_check_time == game_logic.frame
+            && enemy_after.orders.randomly_offset_mood_check
             && enemy_after.target.is_none(),
         "OrderIdleEnemiesToAttackMeUponReveal wakes the idle enemy mood check"
     );

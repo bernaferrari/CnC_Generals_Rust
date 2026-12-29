@@ -70,7 +70,7 @@ fn contact_weapon_reads_the_receiving_module_and_weapon_after_save() {
     let contact = |world: &mut GameLogic| {
         world.dispatch_host_collide_modules(source, victim).unwrap();
         let object = world.host_object(victim).unwrap();
-        (object.health.current, object.last_damage_source)
+        (object.health.current, object.damage.last_damage_source)
     };
     assert_eq!(contact(&mut peer), (69., Some(source)));
     assert_eq!(contact(&mut owner), (87., Some(source)));

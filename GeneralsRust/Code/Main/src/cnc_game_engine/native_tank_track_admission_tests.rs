@@ -553,7 +553,7 @@ fn hide_retail_track_by_stealth_look(
             .unwrap();
     });
     let rider = world.objects.get(&id).unwrap();
-    assert!(!rider.drawable_hidden);
+    assert!(!rider.appearance.drawable_hidden);
     assert!(rider.drawable_is_effectively_hidden());
     assert_eq!(
         (rider.get_transform_matrix(), rider.native_pose_revision()),
@@ -607,7 +607,7 @@ fn rotate_registered_tank_in_place(
 ) {
     let object = world.objects.get_mut(&id).unwrap();
     // The original locomotor disables its pivot offset while braking.
-    object.is_braking = true;
+    object.locomotor.is_braking = true;
     let before = (
         object.get_position(),
         object.get_orientation(),
@@ -663,7 +663,7 @@ fn replace_with_retail_disguise(
         .unwrap();
     let identity = source.draw_playback_identity.as_ref().unwrap();
     let policy = receiving_native_drawable_policy_for(world);
-    let content = world.receiving_module_content.as_mut().unwrap();
+    let content = world.object_content.receiving_module_content.as_mut().unwrap();
 
     let (created, _, _) = client
         .sync_presentation_drawables_observed_with_content(

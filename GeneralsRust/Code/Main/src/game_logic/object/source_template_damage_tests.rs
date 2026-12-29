@@ -44,15 +44,15 @@ fn owned_damage_freezes_shooter_template_after_source_removed() {
                 )
                 .unwrap();
             assert_eq!(
-                world.host_object(victim).unwrap().last_damage_source_template,
+                world.host_object(victim).unwrap().damage.last_damage_source_template,
                 "AmericaTankCrusader"
             );
             // Shooter dies / is removed — frozen template must remain.
             world.objects.remove(&source);
             let object = world.host_object(victim).unwrap();
-            assert_eq!(object.last_damage_source, Some(source));
+            assert_eq!(object.damage.last_damage_source, Some(source));
             assert_eq!(
-                object.last_damage_source_template, "AmericaTankCrusader",
+                object.damage.last_damage_source_template, "AmericaTankCrusader",
                 "frozen sourceTemplate must survive shooter removal"
             );
         },

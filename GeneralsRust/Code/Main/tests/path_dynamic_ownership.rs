@@ -30,7 +30,7 @@ fn adjust_fixture(
     }
     let object = world.host_object_mut(mover).unwrap();
     object.pathfind_layer = grid.layer_for_destination(start, ground) as u8;
-    object.crusher_level = u8::from(is_crusher);
+    object.collision.crusher_level = u8::from(is_crusher);
     grid.adjust_to_possible_destination_for_object(
         world.host_object(mover).unwrap(), world.host_objects(), start, dest, surfaces, ground,
     )
@@ -97,7 +97,7 @@ fn query_reads_current_position_owners_player_without_rebuilding_the_cell() {
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
     actor.selection_radius = 1.0;
-    actor.crushable_level = 255;
+    actor.collision.crushable_level = 255;
     let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
     // An idle occupant: its position and goal share the cell (UNIT_PRESENT_FIXED),
     // the only occupancy checkForMovement weighs with considerTransient false.
@@ -135,7 +135,7 @@ fn ignored_query_does_not_replace_the_receiving_worlds_fixed_occupant() {
         for id in [first, second] {
             let actor = world.host_object_mut(id).unwrap();
             actor.selection_radius = 1.0;
-            actor.crushable_level = 255;
+            actor.collision.crushable_level = 255;
         }
         ids.push(first);
     }
@@ -206,7 +206,7 @@ fn pathfinder_obstacle_ignore_and_receiver_unit_ignore_are_independent() {
             .unwrap();
         world.host_object_mut(target).unwrap().selection_radius = 1.0;
         if index == 1 {
-            world.host_object_mut(mover).unwrap().ignored_obstacle_id = Some(target);
+            world.host_object_mut(mover).unwrap().blocking.ignored_obstacle_id = Some(target);
         }
         targets.push(target);
         movers.push(mover);
@@ -254,7 +254,7 @@ fn goal_changes_immediately_update_position_flags_in_each_world() {
             .unwrap();
         let actor = world.host_object_mut(id).unwrap();
         actor.selection_radius = 1.0;
-        actor.crushable_level = 255;
+        actor.collision.crushable_level = 255;
         actor.status.moving = index == 0;
         ids.push(id);
     }
@@ -313,7 +313,7 @@ fn fixed_occupant_cannot_be_overwritten_by_a_later_position_stamp() {
     for id in [first, second] {
         let actor = world.host_object_mut(id).unwrap();
         actor.selection_radius = 1.0;
-        actor.crushable_level = 255;
+        actor.collision.crushable_level = 255;
         actor.status.moving = true;
     }
     let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
@@ -359,7 +359,7 @@ fn bridge_goal_changes_the_layer_occupant_without_a_refresh() {
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
     actor.selection_radius = 1.0;
-    actor.crushable_level = 255;
+    actor.collision.crushable_level = 255;
     actor.status.moving = true;
     register_position(&mut grid, &world, id, layer as u8);
     grid.update_dynamic_obstacles(world.host_objects(), &ground);
@@ -538,7 +538,7 @@ fn possible_destination_uses_each_receivers_ignore_and_goal_identity() {
     worlds[0]
         .host_object_mut(ids[0])
         .unwrap()
-        .ignored_obstacle_id = Some(ObjectId(99));
+        .blocking.ignored_obstacle_id = Some(ObjectId(99));
     let mut ignored = goal;
     let mut ordinary = goal;
     assert!(systems[0].adjust_to_possible_destination_for(
@@ -571,7 +571,7 @@ fn possible_destination_uses_each_receivers_ignore_and_goal_identity() {
     worlds[0]
         .host_object_mut(ids[0])
         .unwrap()
-        .ignored_obstacle_id = None;
+        .blocking.ignored_obstacle_id = None;
     let mut own_goal = goal;
     assert!(systems[0].adjust_to_possible_destination_for(
         worlds[0].host_object(ids[0]).unwrap(),
@@ -649,9 +649,9 @@ fn possible_destination_does_not_use_ai_context_when_receiver_has_no_ai() {
     let actor = world.host_object_mut(id).unwrap();
     assert!(!actor.has_ai_update_interface());
     // These fields cannot supply C++ AIUpdateInterface facts without an AI.
-    actor.ignored_obstacle_id = Some(ObjectId(99));
-    actor.cur_locomotor_name = Some("AirLocomotor".into());
-    actor.loco_appearance = LocomotorAppearance::Wings;
+    actor.blocking.ignored_obstacle_id = Some(ObjectId(99));
+    actor.locomotor.cur_locomotor_name = Some("AirLocomotor".into());
+    actor.locomotor.loco_appearance = LocomotorAppearance::Wings;
     let mut system = PathfindingSystem::new(200.0, 200.0);
     system.grid.set_cell_obstacle_owned(GridPos::new(5, 5), false, false, 99, None, None);
     let goal = Vec3::new(50.0, 0.0, 50.0);
@@ -700,9 +700,9 @@ fn blocked_route_retry_uses_receiver_ignore_and_aircraft_stays_direct() {
         let reservation = world.create_object_for_player("RouteRetryGround", 0, Vec3::new(120.0, 0.0, 120.0)).unwrap();
         let flyer = world.create_object_for_player("RouteRetryAircraft", 0, start).unwrap();
         let aircraft = world.host_object_mut(flyer).unwrap();
-        aircraft.cur_locomotor_name = Some("AirLocomotor".into());
-        aircraft.loco_appearance = LocomotorAppearance::Wings;
-        aircraft.locomotor_surfaces = LOCO_SURFACE_AIR;
+        aircraft.locomotor.cur_locomotor_name = Some("AirLocomotor".into());
+        aircraft.locomotor.loco_appearance = LocomotorAppearance::Wings;
+        aircraft.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
         system.set_adjust_goal(false);
         system.grid.set_cell_type(GridPos::new(5, 5), PathfindCellType::Impassable);
         system.grid.rebuild_path_zones();
@@ -710,7 +710,7 @@ fn blocked_route_retry_uses_receiver_ignore_and_aircraft_stays_direct() {
         ids.push((mover, reservation, flyer));
     }
     assert_eq!(ids[0], ids[1]);
-    worlds[0].host_object_mut(ids[0].0).unwrap().ignored_obstacle_id = Some(ids[0].1);
+    worlds[0].host_object_mut(ids[0].0).unwrap().blocking.ignored_obstacle_id = Some(ids[0].1);
     let ground = PathfindingGround::Flat(0.0);
     let mut ends = Vec::new();
     for index in [0, 1] {
@@ -813,9 +813,9 @@ fn possible_destination_uses_the_receivers_aircraft_goal_rules() {
         .create_object_for_player("ContextAircraft", 0, Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.cur_locomotor_name = Some("AircraftLocomotor".into());
-    actor.loco_appearance = LocomotorAppearance::Wings;
-    actor.locomotor_surfaces = LOCO_SURFACE_AIR;
+    actor.locomotor.cur_locomotor_name = Some("AircraftLocomotor".into());
+    actor.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    actor.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
     let ground = PathfindingGround::Flat(0.0);
     let mut system = PathfindingSystem::new(200.0, 200.0);
     let goal = Vec3::new(50.0, 0.0, 50.0);
@@ -861,7 +861,7 @@ fn possible_destination_uses_the_receivers_aircraft_goal_rules() {
     world
         .host_object_mut(ground_id)
         .unwrap()
-        .ignored_obstacle_id = Some(generals_main::game_logic::ObjectId(99));
+        .blocking.ignored_obstacle_id = Some(generals_main::game_logic::ObjectId(99));
     let mut ignored_ground = goal;
     assert!(system.adjust_to_possible_destination_for(
         world.host_object(ground_id).unwrap(),

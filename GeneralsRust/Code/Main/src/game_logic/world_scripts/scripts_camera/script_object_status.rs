@@ -35,11 +35,11 @@ impl GameLogic {
                         // ScriptActions.cpp walks the Team's linked roster and returns at
                         // the first member without an AIUpdate or a current Locomotor.
                         if !object.has_ai_update_interface()
-                            || object.selected_locomotor_definition.is_none()
+                            || object.locomotor.selected_locomotor_definition.is_none()
                         {
                             break;
                         }
-                        object.close_enough_dist = Some(*distance);
+                        object.navigation.close_enough_dist = Some(*distance);
                     }
                 }
                 return Ok(());
@@ -49,7 +49,7 @@ impl GameLogic {
                     self.script_status_targets(target, this_object, calling_team, condition_team)?
                 {
                     if let Some(object) = self.objects.get_mut(&id) {
-                        object.repulsor_until_frame = 0;
+                        object.blocking.repulsor_until_frame = 0;
                         object.set_status_repulsor(*enabled);
                     }
                 }

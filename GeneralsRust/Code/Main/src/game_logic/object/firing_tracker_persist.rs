@@ -15,26 +15,26 @@ pub(crate) struct FiringTrackerPersist {
 
 impl FiringTrackerPersist {
     pub(crate) fn present(object: &Object) -> bool {
-        object.consecutive_shots_at_target != 0
-            || object.consecutive_shot_target.is_some()
-            || object.continuous_fire_level != 0
-            || object.continuous_fire_coast_until_frame != 0
+        object.firing.consecutive_shots_at_target != 0
+            || object.firing.consecutive_shot_target.is_some()
+            || object.discharge.continuous_fire_level != 0
+            || object.discharge.continuous_fire_coast_until_frame != 0
     }
     pub(crate) fn apply(self, object: &mut Object) {
-        object.consecutive_shots_at_target = self.consecutive_shots;
-        object.consecutive_shot_target = self.consecutive_target;
-        object.continuous_fire_level = self.continuous_fire_level;
-        object.continuous_fire_coast_until_frame = self.coast_until_frame;
+        object.firing.consecutive_shots_at_target = self.consecutive_shots;
+        object.firing.consecutive_shot_target = self.consecutive_target;
+        object.discharge.continuous_fire_level = self.continuous_fire_level;
+        object.discharge.continuous_fire_coast_until_frame = self.coast_until_frame;
         // CPP constructor clears this non-Xfer timer before load.
-        object.frame_to_force_reload = 0;
+        object.discharge.frame_to_force_reload = 0;
     }
 
     pub(crate) fn capture(object: &Object) -> Result<Self, ObjectLifecycleError> {
         let state = Self {
-            consecutive_shots: object.consecutive_shots_at_target,
-            consecutive_target: object.consecutive_shot_target,
-            continuous_fire_level: object.continuous_fire_level,
-            coast_until_frame: object.continuous_fire_coast_until_frame,
+            consecutive_shots: object.firing.consecutive_shots_at_target,
+            consecutive_target: object.firing.consecutive_shot_target,
+            continuous_fire_level: object.discharge.continuous_fire_level,
+            coast_until_frame: object.discharge.continuous_fire_coast_until_frame,
         };
         state.validate()?;
         Ok(state)

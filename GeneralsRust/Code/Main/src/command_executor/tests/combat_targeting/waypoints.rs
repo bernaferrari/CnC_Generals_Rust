@@ -95,7 +95,7 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
         receiver.tick_logic_frame(1.0 / 30.0, None, Some(1));
         let actor = receiver.host_object(id).unwrap();
         assert!(actor.has_ai_update_interface() && actor.is_effectively_moving());
-        assert_eq!(actor.path_extra_distance, 0.0);
+        assert_eq!(actor.navigation.path_extra_distance, 0.0);
         assert_eq!(receiver.pathfinding_ground_goal(first_cell), Some(id));
     }
     let active_goal = world.host_object(id).unwrap().movement.target_position;
@@ -107,8 +107,8 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
     assert_eq!(actor.movement.target_position, active_goal);
     // AI_FOLLOW_PATH only appends this order. It next changes braking
     // look-ahead when the active move-to leg returns to AIFollowPathState.
-    assert_eq!(actor.path_extra_distance, 0.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().path_extra_distance, 0.0);
+    assert_eq!(actor.navigation.path_extra_distance, 0.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().navigation.path_extra_distance, 0.0);
     assert_eq!(peer.pathfinding_ground_goal(first_cell), Some(peer_id));
     assert_eq!(peer.pathfinding_ground_goal(second_cell), None);
 
@@ -117,7 +117,7 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
     let authored = original.capture_base_ai_continuation().goals.path().to_vec();
     assert_eq!(authored.len(), 3);
     assert_eq!(original.unit_ai_runtime.follow_path_index(), Some(0));
-    assert_eq!(original.path_extra_distance, 0.0);
+    assert_eq!(original.navigation.path_extra_distance, 0.0);
 
     let dir = tempfile::TempDir::new().unwrap();
     let mut manager = crate::save_load::SaveFileManager::with_save_directory(dir.path());
@@ -133,7 +133,7 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
     let loaded = restored.host_object(id).unwrap();
     assert_eq!(loaded.capture_base_ai_continuation().goals.path(), authored);
     assert_eq!(loaded.unit_ai_runtime.follow_path_index(), Some(0));
-    assert_eq!(loaded.path_extra_distance, 0.0);
+    assert_eq!(loaded.navigation.path_extra_distance, 0.0);
 
     let delta = authored[2] - authored[1];
     let second_leg_lookahead = delta.x.hypot(delta.z);
@@ -145,10 +145,10 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
         let index = source.unit_ai_runtime.follow_path_index();
         assert_eq!(loaded.unit_ai_runtime.follow_path_index(), index);
         assert_eq!(loaded.get_position(), source.get_position());
-        assert_eq!(loaded.path_extra_distance, source.path_extra_distance);
+        assert_eq!(loaded.navigation.path_extra_distance, source.navigation.path_extra_distance);
         if index == Some(1) {
             assert!((source.get_position() - authored[0]).length() < 10.0);
-            assert_eq!(source.path_extra_distance, second_leg_lookahead);
+            assert_eq!(source.navigation.path_extra_distance, second_leg_lookahead);
             return;
         }
     }
@@ -356,16 +356,16 @@ fn move_delays_mood_for_unstealthed_stealth_unit() {
     let a = logic.create_object("MV_ST", Team::USA, Vec3::ZERO).unwrap();
     {
         let u = logic.host_object_mut(a).unwrap();
-        u.innate_stealth = true;
+        u.concealment.innate_stealth = true;
         u.set_auto_acquire_when_idle(true);
         u.status.stealthed = false;
         u.status.detected = false;
-        u.next_mood_check_time = 0;
+        u.orders.next_mood_check_time = 0;
     }
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(
         exec.execute_move(&[a], Vec3::new(50.0, 0.0, 0.0)).unwrap() == CommandResult::Success);
     let u = logic.host_object(a).unwrap();
     // C++: now(50) + delay 30 + GameLogicRandomValue(0, 30) shared-stream draw.
-    assert!(u.next_mood_check_time >= 80 && u.next_mood_check_time <= 110);
+    assert!(u.orders.next_mood_check_time >= 80 && u.orders.next_mood_check_time <= 110);
 }

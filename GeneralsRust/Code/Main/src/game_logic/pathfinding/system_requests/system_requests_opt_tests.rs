@@ -173,7 +173,7 @@ fn unlayered_occupied_goal_rejects_early_without_charging_astar() {
     let mut mover = Object::new(mover_t, ObjectId(1), Team::USA);
     mover.set_position(Vec3::new(15.0, 0.0, 15.0));
     mover.owner_player_id = Some(0);
-    mover.locomotor_surfaces = SURFACE_GROUND;
+    mover.locomotor.locomotor_surfaces = SURFACE_GROUND;
 
     let mut enemy_t = ThingTemplate::new("BlockingEnemy");
     enemy_t.add_kind_of(KindOf::Vehicle);
@@ -181,7 +181,7 @@ fn unlayered_occupied_goal_rejects_early_without_charging_astar() {
     let goal_pos = Vec3::new(85.0, 0.0, 15.0);
     enemy.set_position(goal_pos);
     enemy.owner_player_id = Some(1);
-    enemy.locomotor_surfaces = SURFACE_GROUND;
+    enemy.locomotor.locomotor_surfaces = SURFACE_GROUND;
 
     let mut objects = HostObjectStore::new();
     objects.admit(mover.id, mover);

@@ -97,7 +97,7 @@ fn battlemaster_refresh_recipient_keys_on_authored_primary_not_name() {
         game_logic
             .host_object(id)
             .unwrap()
-            .applied_upgrades
+            .upgrades.applied_upgrades
             .contains(UPGRADE_CHINA_URANIUM_SHELLS)
     };
     assert!(has_uranium(authored));

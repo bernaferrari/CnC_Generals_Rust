@@ -153,7 +153,7 @@ impl GameLogic {
             object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            object.last_command_source =
+            object.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
             object.set_movement_goal_object(Some(target));
         }
@@ -165,7 +165,7 @@ impl GameLogic {
                 self.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
-            object.last_command_source =
+            object.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
             object.set_hunting(false);
             object.set_movement_goal_object(Some(target));
@@ -199,7 +199,7 @@ impl GameLogic {
         };
         for (id, position) in updates {
             if let Some(object) = self.objects.get_mut(&id) {
-                object.requested_destination = Some(position);
+                object.navigation.requested_destination = Some(position);
             }
         }
         // The existing repath phase preserves the original >10-frame timing,

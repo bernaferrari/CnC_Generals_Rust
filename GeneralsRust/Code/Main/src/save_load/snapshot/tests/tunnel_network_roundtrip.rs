@@ -80,7 +80,7 @@ fn tunnel_saved_passenger_is_removed_from_world_membership_after_restore() {
             let rider_object = receiving.host_object(rider).unwrap();
             assert_eq!(rider_object.contained_by, Some(entrance));
             assert!(rider_object.status.masked);
-            assert!(rider_object.drawable_hidden);
+            assert!(rider_object.appearance.drawable_hidden);
             let (_, partition) = receiving.host_objects_and_partition_mut();
             assert!(!partition.is_registered(rider.0));
             assert!(partition.is_registered(entrance.0));
@@ -130,9 +130,9 @@ fn tunnel_postload_removes_re_admitted_group_partition_and_drawable_membership()
             });
             {
                 let rider_object = world.host_object_mut(rider).unwrap();
-                rider_object.pathfind_cur_cell = position_cell;
-                rider_object.pathfind_goal_cell = goal_cell;
-                rider_object.pathfind_goal_layer = layer;
+                rider_object.navigation.pathfind_cur_cell = position_cell;
+                rider_object.navigation.pathfind_goal_cell = goal_cell;
+                rider_object.navigation.pathfind_goal_layer = layer;
             }
             let layer_enum = PathfindLayerEnum::from_u32(layer as u32);
             assert_eq!(
@@ -153,14 +153,14 @@ fn tunnel_postload_removes_re_admitted_group_partition_and_drawable_membership()
                 let (_, partition) = world.host_objects_and_partition_mut();
                 assert!(partition.is_registered(rider.0));
             }
-            assert!(!world.host_object(rider).unwrap().drawable_hidden);
+            assert!(!world.host_object(rider).unwrap().appearance.drawable_hidden);
 
             world.finish_tunnel_network_postload().unwrap();
 
             assert_eq!(world.ai_group_id_of(rider), None);
             let (_, partition) = world.host_objects_and_partition_mut();
             assert!(!partition.is_registered(rider.0));
-            assert!(world.host_object(rider).unwrap().drawable_hidden);
+            assert!(world.host_object(rider).unwrap().appearance.drawable_hidden);
             assert_eq!(
                 world.pathfinding_system.grid.position_unit_on_layer(
                     GridPos::new(position_cell.0, position_cell.1),
@@ -176,8 +176,8 @@ fn tunnel_postload_removes_re_admitted_group_partition_and_drawable_membership()
                 0
             );
             let rider_object = world.host_object(rider).unwrap();
-            assert_eq!(rider_object.pathfind_cur_cell, (-1, -1));
-            assert_eq!(rider_object.pathfind_goal_cell, (-1, -1));
+            assert_eq!(rider_object.navigation.pathfind_cur_cell, (-1, -1));
+            assert_eq!(rider_object.navigation.pathfind_goal_cell, (-1, -1));
         },
     );
 }

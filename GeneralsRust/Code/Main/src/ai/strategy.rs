@@ -176,7 +176,7 @@ impl Strategy {
 fn good_against(world: &GameLogic, template: &ThingTemplate) -> [f32; ARMS] {
     let names = [&template.primary_weapon_name, &template.secondary_weapon_name];
     let mut good = [0f32; ARMS];
-    for rule in names.into_iter().flatten().filter_map(|name| world.weapon_definitions.as_ref()?.get_by_name(name)) {
+    for rule in names.into_iter().flatten().filter_map(|name| world.combat_rules.weapon_definitions.as_ref()?.get_by_name(name)) {
         let [foot, armor] = match rule.damage_type {
             DamageType::SmallArms | DamageType::Gattling | DamageType::ComancheVulcan | DamageType::Sniper | DamageType::Flame
             | DamageType::MolotovCocktail | DamageType::Poison | DamageType::Radiation | DamageType::Melee => [1.5, 0.5],

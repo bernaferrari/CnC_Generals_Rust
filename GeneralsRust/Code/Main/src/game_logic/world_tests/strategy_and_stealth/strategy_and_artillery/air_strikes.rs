@@ -58,8 +58,8 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(50.0, 0.0, 0.0);
@@ -85,8 +85,8 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
         "DaisyCutter must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.special_power_ready);
-    assert!(caster.special_power_cooldown_remaining > 0.0);
+    assert!(!caster.powers.special_power_ready);
+    assert!(caster.powers.special_power_cooldown_remaining > 0.0);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -127,7 +127,7 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
     let enemy_after = game_logic.host_object(enemy_id).map(|o| o.health.current);
     // Epicenter damage is large enough to kill residual test tank or leave 0.
     let enemy_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         500.0,
         enemy_after.unwrap_or(0.0),
@@ -143,7 +143,7 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
         "enemy at epicenter must take lethal DaisyCutter residual damage (dealt={enemy_dealt})"
     );
     let friend_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         friend_id,
         500.0,
         game_logic
@@ -232,7 +232,7 @@ fn a10_strike_host_path_queues_and_completes() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -323,8 +323,8 @@ End
         generals_sim::weapon::WeaponDefinitionLoadType::Normal,
     )])
     .expect("CarpetBombWeapon catalog");
-    game_logic.weapon_definition_base = Some(catalog.clone());
-    game_logic.weapon_definitions = Some(catalog);
+    game_logic.combat_rules.weapon_definition_base = Some(catalog.clone());
+    game_logic.combat_rules.weapon_definitions = Some(catalog);
     ensure_test_tank_template(&mut game_logic);
     // C++ SpecialPower.cpp:299-308: authored module evidence required.
     if let Some(tpl) = game_logic.templates.get_mut("TestTank") {
@@ -369,8 +369,8 @@ End
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -394,7 +394,7 @@ End
         "CarpetBomb must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.special_power_ready);
+    assert!(!caster.powers.special_power_ready);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -486,13 +486,13 @@ End
         .host_object(enemy_outer_id)
         .map(|o| o.health.current);
     let center_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_center_id,
         health_before_center,
         center_hp.unwrap_or(0.0),
     );
     let outer_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_outer_id,
         health_before_outer,
         outer_hp.unwrap_or(0.0),
@@ -520,7 +520,7 @@ End
         "enemy near bomb line must take CarpetBombWeapon damage, got {outer_hp:?} dealt={outer_dealt}"
     );
     let friend_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         friend_id,
         500.0,
         game_logic

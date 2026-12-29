@@ -15,10 +15,10 @@ impl PresentationFrame {
         let selected: FxHashSet<_> = self.selected.iter().copied().collect();
         self.objects
             .iter()
-            .filter(|object| !object.production_queue.is_empty())
+            .filter(|object| !object.production.queue.is_empty())
             .filter(|object| object.selected || selected.contains(&object.id))
             .filter(|object| self.is_owned_by_local(object))
-            .flat_map(|object| &object.production_queue)
+            .flat_map(|object| &object.production.queue)
             .filter(|item| !item.is_upgrade)
             .filter_map(|item| {
                 // ControlBarCommand.cpp:611 reads the produced Object template.
@@ -38,7 +38,7 @@ impl PresentationFrame {
             .iter()
             .filter(|object| object.selected || selected.contains(&object.id))
             .filter(|object| {
-                !object.destroyed && !object.sold && !object.unselectable && !object.masked
+                !object.destroyed && !object.construction.sold && !object.selection.unselectable && !object.masked
             })
             .filter_map(|object| {
                 let actual = content.admitted_template(&object.template_name)?;
@@ -50,7 +50,7 @@ impl PresentationFrame {
                 // enemy disguises and suppresses their private civilian art.
                 let template = if self.local_viewer_sees_enemy_disguise(object) {
                     let template =
-                        content.admitted_template(object.disguise_as_template.as_deref()?)?;
+                        content.admitted_template(object.stealth.disguise_as_template.as_deref()?)?;
                     if template.show_portrait_when_controlled() {
                         return None;
                     }

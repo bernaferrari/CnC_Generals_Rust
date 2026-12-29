@@ -40,7 +40,7 @@ impl GameLogic {
         self.objects
             .get(&unit_id)
             .is_some_and(|unit| {
-                unit.which_turret_for_weapon_slot(unit.active_weapon_slot)
+                unit.which_turret_for_weapon_slot(unit.firing.active_weapon_slot)
                     == generals_sim::weapon::TurretType::Secondary
             })
     }

@@ -20,7 +20,7 @@ impl GameLogic {
         if uses_boxes
             && collector.ai_state() == AIState::ReturningResources
             && let Some(id) = target
-            && (self.host_dock_approach_queues.owns_approach(id, object_id)
+            && (self.transports.host_dock_approach_queues.owns_approach(id, object_id)
                 || self
                     .objects
                     .get(&id)
@@ -81,7 +81,7 @@ impl GameLogic {
             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            obj.ignored_obstacle_id = None;
+            obj.blocking.ignored_obstacle_id = None;
             obj.target = None;
             obj.target_location = None;
 
@@ -100,12 +100,12 @@ impl GameLogic {
         object_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.pending_special_abilities.remove(&object_id);
+        self.tactical_powers.pending_special_abilities.remove(&object_id);
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            obj.ignored_obstacle_id = None;
+            obj.blocking.ignored_obstacle_id = None;
             obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));

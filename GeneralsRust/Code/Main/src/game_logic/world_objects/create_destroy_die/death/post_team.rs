@@ -40,13 +40,13 @@ impl ObjectDeathLossNotificationHost for OwnedObjectDeathPostTeamHost<'_> {
     }
 
     fn queue_object_death_loss_eva(&mut self, event: generals_sim::eva::EvaEvent) {
-        self.world.eva_announcements.request(event);
+        self.world.feedback.eva_announcements.request(event);
         match event {
             generals_sim::eva::EvaEvent::BuildingLost => {
-                self.world.saboteur.record_eva_building_lost();
+                self.world.unit_abilities.saboteur.record_eva_building_lost();
             }
             generals_sim::eva::EvaEvent::UnitLost => {
-                self.world.saboteur.record_eva_unit_lost();
+                self.world.unit_abilities.saboteur.record_eva_unit_lost();
             }
             _ => {}
         }

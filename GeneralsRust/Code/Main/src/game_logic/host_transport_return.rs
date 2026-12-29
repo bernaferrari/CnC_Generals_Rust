@@ -13,9 +13,9 @@ impl GameLogic {
         if object.transport_movement().state.is_none() {
             return false;
         }
-        object.num_frames_blocked = 0;
-        object.is_blocked = false;
-        object.is_blocked_and_stuck = false;
+        object.blocking.num_frames_blocked = 0;
+        object.blocking.is_blocked = false;
+        object.blocking.is_blocked_and_stuck = false;
         true
     }
 
@@ -27,7 +27,7 @@ impl GameLogic {
         let Some(state) = object.transport_movement().state else {
             return false;
         };
-        let suspended = state.suspend(object.requested_destination);
+        let suspended = state.suspend(object.navigation.requested_destination);
         object.unit_ai_runtime.update_transport_movement(|movement| {
             movement.state = Some(suspended);
         });
@@ -65,17 +65,17 @@ impl GameLogic {
             return;
         };
         let ready = self.host_object(id).is_some_and(|object| {
-            object.is_alive() && !object.waiting_for_path && !object.movement.path.is_empty()
+            object.is_alive() && !object.navigation.waiting_for_path && !object.movement.path.is_empty()
         });
         if let Some(object) = self.host_object_mut(id) {
-            object.allow_invalid_position = true;
+            object.navigation.allow_invalid_position = true;
         }
         if !append_goal || !ready {
             return;
         }
         let height = self.terrain_height_at(origin).unwrap_or_else(|| {
             self.host_object(id)
-                .map_or(origin.y, |object| object.ground_height)
+                .map_or(origin.y, |object| object.surface.ground_height)
         });
         let goal = Vec3::new(origin.x, height, origin.z);
         if let Some(object) = self.host_object_mut(id) {
@@ -117,7 +117,7 @@ impl GameLogic {
                     .unit_ai_runtime
                     .temporary_move()
                     .is_some_and(|temporary| {
-                        let arrived = !object.waiting_for_path
+                        let arrived = !object.navigation.waiting_for_path
                             && object.movement.path.is_empty()
                             && object.movement.target_position.is_none();
                         !arrived && !(temporary.deadline < self.frame)
@@ -138,8 +138,8 @@ impl GameLogic {
                 (
                     state,
                     object.is_alive(),
-                    !object.waiting_for_path
-                        && object.queue_for_path_frame == 0
+                    !object.navigation.waiting_for_path
+                        && object.navigation.queue_for_path_frame == 0
                         && object.movement.path.is_empty()
                         && !object.status.moving,
                 )
@@ -186,8 +186,8 @@ impl GameLogic {
         self.note_move_to_request_path(id);
         if let Some(object) = self.host_object_mut(id) {
             object.set_adjust_destinations(false);
-            object.is_final_goal = false;
-            object.allow_invalid_position = true;
+            object.navigation.is_final_goal = false;
+            object.navigation.allow_invalid_position = true;
             object.unit_ai_runtime.update_transport_movement(|movement| {
                 movement.pending_exit = false;
                 movement.state = Some(TransportReturnState::MoveAndDelete {
@@ -273,7 +273,7 @@ mod tests {
         assert_eq!(logic.host_object(id).unwrap().movement.path.len(), 3);
         logic.prepare_transport_return_path(id);
         assert_eq!(logic.host_object(id).unwrap().movement.path.len(), 3);
-        assert!(logic.host_object(id).unwrap().allow_invalid_position);
+        assert!(logic.host_object(id).unwrap().navigation.allow_invalid_position);
         {
             let (object, output) = logic.host_object_and_audio_events_mut(id).unwrap();
             object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(output));
@@ -356,7 +356,7 @@ mod tests {
                 frame,
                 &mut crate::game_logic::ObjectAudio::queue(output),
             );
-            owner.last_command_source =
+            owner.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
         }
         assert!(logic.private_move_to_position(id, Vec3::new(900.0, 0.0, 900.0)));
@@ -431,7 +431,7 @@ mod tests {
                 );
             }
             if temporary {
-                source.host_object_mut(id).unwrap().last_command_source =
+                source.host_object_mut(id).unwrap().orders.last_command_source =
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                 assert!(source.private_move_to_position(id, Vec3::splat(999.0)));
             } else {
@@ -525,18 +525,18 @@ mod tests {
         assert_eq!(state, restored);
         {
             let owner = logic.host_object_mut(id).unwrap();
-            owner.num_frames_blocked = 9;
-            owner.is_blocked = true;
-            owner.is_blocked_and_stuck = true;
+            owner.blocking.num_frames_blocked = 9;
+            owner.blocking.is_blocked = true;
+            owner.blocking.is_blocked_and_stuck = true;
         }
         let path = logic.host_object(id).unwrap().movement.path.clone();
         assert!(logic.unit_command_move_to(id, Vec3::new(90.0, 0.0, 90.0)));
         let owner = logic.host_object(id).unwrap();
-        assert_eq!(owner.num_frames_blocked, 0);
-        assert!(!owner.is_blocked);
-        assert!(!owner.is_blocked_and_stuck);
+        assert_eq!(owner.blocking.num_frames_blocked, 0);
+        assert!(!owner.blocking.is_blocked);
+        assert!(!owner.blocking.is_blocked_and_stuck);
         assert_eq!(
-            owner.last_command_source,
+            owner.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
         );
         assert_eq!(owner.movement.path, path);

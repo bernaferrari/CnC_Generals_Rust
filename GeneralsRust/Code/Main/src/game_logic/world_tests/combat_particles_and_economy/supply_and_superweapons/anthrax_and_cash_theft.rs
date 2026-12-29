@@ -98,13 +98,13 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
             .special_powers.cooldowns
             .remove(&SpecialPowerType::AnthraxBomb);
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(640.0, 0.0, 0.0);
@@ -229,7 +229,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
 
     let enemy_after = game_logic.host_object(enemy_id).map(|o| o.health.current);
     let enemy_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         health_before,
         enemy_after.unwrap_or(0.0),
@@ -252,7 +252,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     let tox_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         tox_victim_id,
         tox_before,
         tox_after,

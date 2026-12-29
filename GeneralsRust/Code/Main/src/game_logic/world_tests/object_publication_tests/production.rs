@@ -44,8 +44,8 @@ fn unit_completion_identifies_the_published_object() {
     let mut completed = None;
     for _ in 0..300 {
         logic.update_with_dt(1.0 / 30.0);
-        logic.production_events.complete_boundary();
-        for event in logic.production_events.take_completed() {
+        logic.events.production_events.complete_boundary();
+        for event in logic.events.production_events.take_completed() {
             let crate::game_logic::host_production_log::HostProductionEvent::Complete {
                 producer: actual_producer,
                 template_name,
@@ -125,16 +125,16 @@ fn enqueue_publishes_the_queue_before_any_completion_receipt() {
     assert_eq!(queue.len(), 1);
     assert_eq!(queue[0].template_name, "ReceiptQueueInfantry");
     assert_eq!(logic.get_player(0).unwrap().resources.supplies, 9_900);
-    logic.production_events.complete_boundary();
+    logic.events.production_events.complete_boundary();
     assert!(
-        logic.production_events.take_completed().is_empty(),
+        logic.events.production_events.take_completed().is_empty(),
         "an accepted queue is not a completed unit"
     );
     let frame = publish(&mut logic);
     let factory = actor(&frame, producer);
-    assert_eq!(factory.production_queue.len(), 1);
+    assert_eq!(factory.production.queue.len(), 1);
     assert_eq!(
-        factory.production_queue[0].template_name,
+        factory.production.queue[0].template_name,
         "ReceiptQueueInfantry"
     );
 }
@@ -164,14 +164,14 @@ fn stored_supplies_follow_the_object_and_freeze_between_frames() {
     let frame = publish(&mut logic);
     let row = actor(&frame, id);
 
-    assert_eq!(row.stored_supplies, 900);
+    assert_eq!(row.supply.stored_supplies, 900);
     assert_eq!(
         logic.host_object(id).unwrap().stored_resources.supplies,
         900
     );
     logic.host_object_mut(id).unwrap().set_stored_supplies(125);
-    assert_eq!(actor(&publish(&mut logic), id).stored_supplies, 125);
-    assert_eq!(actor(&frame, id).stored_supplies, 900);
+    assert_eq!(actor(&publish(&mut logic), id).supply.stored_supplies, 125);
+    assert_eq!(actor(&frame, id).supply.stored_supplies, 900);
 }
 
 #[test]
@@ -223,9 +223,9 @@ fn cancel_production_updates_only_subsequent_frames() {
         o.building_data = Some(Box::new(bd));
     }
     let queued = publish(&mut logic);
-    assert_eq!(actor(&queued, oid).production_queue.len(), 1);
+    assert_eq!(actor(&queued, oid).production.queue.len(), 1);
     assert_eq!(
-        actor(&queued, oid).production_queue[0].template_name,
+        actor(&queued, oid).production.queue[0].template_name,
         "ProdAuthRanger"
     );
     assert_eq!(
@@ -250,8 +250,8 @@ fn cancel_production_updates_only_subsequent_frames() {
             .production_queue
             .is_empty()
     );
-    assert!(actor(&publish(&mut logic), oid).production_queue.is_empty());
-    assert_eq!(actor(&queued, oid).production_queue.len(), 1);
+    assert!(actor(&publish(&mut logic), oid).production.queue.is_empty());
+    assert_eq!(actor(&queued, oid).production.queue.len(), 1);
 }
 
 #[test]
@@ -277,12 +277,12 @@ fn radar_extension_status_stays_with_the_receiving_structure() {
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert!(row.radar_active);
-    assert!(!row.radar_extend_complete);
-    assert_eq!(logic.host_object(oid).unwrap().radar_extension.deadline(), 120);
+    assert!(row.vision.radar_active);
+    assert!(!row.vision.radar_extend_complete);
+    assert_eq!(logic.host_object(oid).unwrap().vision.radar_extension.deadline(), 120);
     assert!(logic.host_object_mut(oid).unwrap().tick_radar_extend(121));
-    assert!(actor(&publish(&mut logic), oid).radar_extend_complete);
-    assert!(!actor(&frame, oid).radar_extend_complete);
+    assert!(actor(&publish(&mut logic), oid).vision.radar_extend_complete);
+    assert!(!actor(&frame, oid).vision.radar_extend_complete);
 }
 
 #[test]
@@ -303,15 +303,15 @@ fn construction_receipt_publishes_the_live_structure_once() {
             .iter()
             .any(|event| matches!(event, PresentationEvent::ConstructionComplete { .. }))
     );
-    logic.construction_events.record(id, "USA_Barracks");
-    assert_eq!(logic.construction_events.pending().len(), 1);
+    logic.feedback.construction_events.record(id, "USA_Barracks");
+    assert_eq!(logic.feedback.construction_events.pending().len(), 1);
     let complete = publish(&mut logic);
     assert_eq!(actor(&complete, id).template_name, "USA_Barracks");
     assert!(complete.events.iter().any(|event| matches!(event,
         PresentationEvent::ConstructionComplete { id: object, template }
             if *object == id && template == "USA_Barracks"
     )));
-    assert!(logic.construction_events.pending().is_empty());
+    assert!(logic.feedback.construction_events.pending().is_empty());
     assert!(
         !publish(&mut logic)
             .events
@@ -336,16 +336,16 @@ fn production_door_phase_publishes_without_consuming_its_deadline() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.production_doors.phases[0] = 2;
-        o.production_doors.phase_end_frames[0] = 500;
-        o.production_doors.hold_opens[0] = true;
+        o.production.production_doors.phases[0] = 2;
+        o.production.production_doors.phase_end_frames[0] = 500;
+        o.production.production_doors.hold_opens[0] = true;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.production_door_phase, 2);
+    assert_eq!(row.production.door_phase, 2);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.production_doors.phases[0], 2);
-    assert_eq!(o.production_doors.phase_end_frames[0], 500);
-    assert!(o.production_doors.hold_opens[0]);
+    assert_eq!(o.production.production_doors.phases[0], 2);
+    assert_eq!(o.production.production_doors.phase_end_frames[0], 500);
+    assert!(o.production.production_doors.hold_opens[0]);
 }

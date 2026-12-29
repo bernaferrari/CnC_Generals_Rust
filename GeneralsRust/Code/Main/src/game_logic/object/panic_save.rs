@@ -27,33 +27,33 @@ impl PanicSaveState {
     pub(crate) fn capture(panic: &PanicRuntime, object: &super::Object) -> Self {
         Self {
             panic: *panic,
-            requested_destination: object.requested_destination,
-            path_goal_position: object.path_goal_position,
-            waiting_for_path: object.waiting_for_path,
-            path_timestamp: object.path_timestamp,
+            requested_destination: object.navigation.requested_destination,
+            path_goal_position: object.navigation.path_goal_position,
+            waiting_for_path: object.navigation.waiting_for_path,
+            path_timestamp: object.navigation.path_timestamp,
             adjust_destinations: object.adjust_destinations(),
-            path_extra_distance: object.path_extra_distance,
-            wander_width_factor: object.wander_width_factor,
-            retry_path: object.retry_path,
-            try_one_more_repath: object.try_one_more_repath,
-            is_blocked_and_stuck: object.is_blocked_and_stuck,
-            num_frames_blocked: object.num_frames_blocked,
+            path_extra_distance: object.navigation.path_extra_distance,
+            wander_width_factor: object.locomotor.wander_width_factor,
+            retry_path: object.blocking.retry_path,
+            try_one_more_repath: object.blocking.try_one_more_repath,
+            is_blocked_and_stuck: object.blocking.is_blocked_and_stuck,
+            num_frames_blocked: object.blocking.num_frames_blocked,
         }
     }
 
     pub(crate) fn restore_into(self, object: &mut super::Object) {
         object.unit_ai_runtime.set_panic(Some(self.panic));
-        object.requested_destination = self.requested_destination;
-        object.path_goal_position = self.path_goal_position;
-        object.waiting_for_path = self.waiting_for_path;
-        object.path_timestamp = self.path_timestamp;
+        object.navigation.requested_destination = self.requested_destination;
+        object.navigation.path_goal_position = self.path_goal_position;
+        object.navigation.waiting_for_path = self.waiting_for_path;
+        object.navigation.path_timestamp = self.path_timestamp;
         object.set_adjust_destinations(self.adjust_destinations);
-        object.path_extra_distance = self.path_extra_distance;
-        object.wander_width_factor = self.wander_width_factor;
-        object.retry_path = self.retry_path;
-        object.try_one_more_repath = self.try_one_more_repath;
-        object.is_blocked_and_stuck = self.is_blocked_and_stuck;
-        object.num_frames_blocked = self.num_frames_blocked;
-        object.is_panicking = true;
+        object.navigation.path_extra_distance = self.path_extra_distance;
+        object.locomotor.wander_width_factor = self.wander_width_factor;
+        object.blocking.retry_path = self.retry_path;
+        object.blocking.try_one_more_repath = self.try_one_more_repath;
+        object.blocking.is_blocked_and_stuck = self.is_blocked_and_stuck;
+        object.blocking.num_frames_blocked = self.num_frames_blocked;
+        object.orders.is_panicking = true;
     }
 }

@@ -311,7 +311,7 @@ fn guard_state_engages_nearby_enemy() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         guard.set_guard_position_data(Some(Vec3::new(0.0, 0.0, 0.0)));
-        guard.guard_radius = 100.0;
+        guard.orders.guard_radius = 100.0;
     }
     let scan_deadline = game_logic.frame;
     game_logic

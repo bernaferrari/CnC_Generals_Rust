@@ -38,7 +38,7 @@ impl Object {
                 NativeDieKind::Create {
                     config: Some(config),
                 } if self.native_die_runtime.pending_create.is_none() => {
-                    self.create_object_die = Some(Box::new(config.standalone_configuration()));
+                    self.demise.create_object_die = Some(Box::new(config.standalone_configuration()));
                     self.fire_create_object_die();
                     self.native_die_runtime.pending_create = Some(declaration.source_index);
                 }
@@ -80,7 +80,7 @@ impl Object {
             return None;
         }
         if self
-            .structure_collapse_data
+            .collapse.structure_collapse_data
             .as_ref()
             .map(|d| !d.is_standing())
             .unwrap_or(false)
@@ -129,9 +129,9 @@ impl Object {
             data.max_collapse_delay as i32,
         ) as u32;
         data.begin(current_frame, collapse_delay, rng);
-        self.structure_collapse_data = Some(Box::new(data));
+        self.collapse.structure_collapse_data = Some(Box::new(data));
         let retired = self
-            .bone_fx_damage
+            .damage.bone_fx_damage
             .as_mut()
             .map(|bfx| {
                 let ids = bfx.take_running_particle_systems();
@@ -158,7 +158,7 @@ impl Object {
         rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
         let gravity = self.gravity_per_tick_squared();
-        let Some(sc) = self.structure_collapse_data.as_mut() else {
+        let Some(sc) = self.collapse.structure_collapse_data.as_mut() else {
             return false;
         };
         let done = sc.tick(current_frame, rng, gravity);
@@ -198,7 +198,7 @@ impl Object {
         fx: &mut dyn FnMut(&str, &Object, bool),
         rng: &game_engine::common::random_value::SessionRandom,
     ) {
-        let Some(sc) = self.structure_collapse_data.as_mut() else {
+        let Some(sc) = self.collapse.structure_collapse_data.as_mut() else {
             return;
         };
         sc.poll_phase_fx(current_frame, rng);
@@ -210,7 +210,7 @@ impl Object {
         &mut self,
         dispatch: &mut dyn FnMut(&str, &Object, bool),
     ) {
-        let Some(sc) = self.structure_collapse_data.as_mut() else {
+        let Some(sc) = self.collapse.structure_collapse_data.as_mut() else {
             return;
         };
         for fx in sc.take_pending_phase_fx() {
@@ -222,7 +222,7 @@ impl Object {
 
     /// Presentation vertical offset from structure collapse.
     pub fn presentation_collapse_height_offset(&self) -> f32 {
-        self.structure_collapse_data
+        self.collapse.structure_collapse_data
             .as_ref()
             .map(|d| {
                 // C++ StructureCollapseUpdate.cpp:243-246 resets the instance
@@ -243,7 +243,7 @@ impl Object {
     }
 
     pub(crate) fn broken_side(&self) -> Option<[f32; 2]> {
-        crate::game_logic::physical_consequences::weakened_side(&self.section_damage)
+        crate::game_logic::physical_consequences::weakened_side(&self.damage.section_damage)
     }
 
     /// Render-only collapse tilt as a ground vector: direction times radians.
@@ -261,7 +261,7 @@ impl Object {
             let lean = lean.min(0.4 / self.geometry_info().bounding_circle_radius().max(1.));
             return [x * lean, z * lean];
         }
-        self.structure_collapse_data
+        self.collapse.structure_collapse_data
             .as_ref()
             .and_then(|d| {
                 let [x, z] = d.fall_dir.or_else(|| self.broken_side())?;
@@ -272,7 +272,7 @@ impl Object {
     }
 
     pub fn presentation_collapse_shudder(&self) -> (f32, f32) {
-        self.structure_collapse_data
+        self.collapse.structure_collapse_data
             .as_ref()
             .map(|d| {
                 let (x, z) = d.slump_offset();
@@ -303,7 +303,7 @@ impl Object {
         );
         if prepared {
             self.dispatch_pending_structure_topple_fx();
-            if let Some(st) = self.structure_topple_data.as_mut() {
+            if let Some(st) = self.collapse.structure_topple_data.as_mut() {
                 st.finish_start_fx_dispatch(current_frame, client_random);
             }
         }
@@ -327,7 +327,7 @@ impl Object {
             return false;
         }
         if self
-            .structure_topple_data
+            .collapse.structure_topple_data
             .as_ref()
             .map(|d| !d.is_standing())
             .unwrap_or(false)
@@ -386,7 +386,7 @@ impl Object {
             data.delay_burst_y = location.y;
             data.delay_burst_z = location.z;
         }
-        self.structure_topple_data = Some(Box::new(data));
+        self.collapse.structure_topple_data = Some(Box::new(data));
         // ActiveBody has already committed lethal HP/dead state before onDie.
         // The independently scheduled structure update must not revive that body.
         true
@@ -401,7 +401,7 @@ impl Object {
     pub(in crate::game_logic) fn legacy_height_die_ini(
         &self,
     ) -> Option<crate::game_logic::host_height_die::HeightDieIni> {
-        (self.height_die.is_some()
+        (self.demise.height_die.is_some()
             || (self.native_lifecycle.is_none()
                 && self.thing.template.native_lifecycle_definitions.is_none()))
         .then(|| {
@@ -427,13 +427,13 @@ impl Object {
     ) {
         if self.native_lifecycle.is_some()
             || self.thing.template.native_lifecycle_definitions.is_some()
-            || self.height_die.is_some()
+            || self.demise.height_die.is_some()
         {
             return;
         }
         if let Some(ini) = ini {
             let delay = (ini.initial_delay_ms as f32 * 30.0 / 1000.0).round() as u32;
-            self.height_die = Some(
+            self.demise.height_die = Some(
                 crate::game_logic::host_height_die::HostHeightDieData::with_target(
                     ini.target_height,
                     ini.only_when_descending,
@@ -446,7 +446,7 @@ impl Object {
     /// C++ HeightDieUpdate residual. True when should die from altitude.
     /// C++ FuelAir gas SlowDeathBehavior residual install.
     pub fn ensure_fuel_air_gas_slow_death(&mut self, current_frame: u32) {
-        if self.fuel_air_gas_slow_death.is_some() {
+        if self.demise.fuel_air_gas_slow_death.is_some() {
             return;
         }
         if let Some(data) =
@@ -455,10 +455,10 @@ impl Object {
                 current_frame,
             )
         {
-            self.fuel_air_gas_slow_death = Some(data);
+            self.demise.fuel_air_gas_slow_death = Some(data);
             // Retail HeightDie TargetHeight 15 on gas.
-            if self.height_die.is_none() && self.thing.template.native_lifecycle_definitions.is_none() {
-                self.height_die = Some(
+            if self.demise.height_die.is_none() && self.thing.template.native_lifecycle_definitions.is_none() {
+                self.demise.height_die = Some(
                     crate::game_logic::host_height_die::HostHeightDieData::with_target(
                         crate::game_logic::host_fuel_air_gas_slow_death::FUEL_AIR_GAS_HEIGHT_DIE,
                         false,
@@ -490,7 +490,7 @@ impl Object {
         let pos = self.get_position();
         let hat = pos.y - terrain_height;
         let contained = self.contained_by.is_some();
-        let Some(hd) = self.height_die.as_mut() else {
+        let Some(hd) = self.demise.height_die.as_mut() else {
             return false;
         };
         hd.tick(current_frame, hat, contained)
@@ -581,7 +581,7 @@ impl Object {
         let rubble_h = if self.thing.template.structure_rubble_height > 0 {
             self.thing.template.structure_rubble_height as f32
         } else {
-            self.physics_rules.default_structure_rubble_height
+            self.physics.physics_rules.default_structure_rubble_height
         };
         // Object::setGeometryInfoZ changes the canonical live shape and cached
         // bounds but deliberately does not unregister/re-dirty PartitionData.
@@ -688,8 +688,8 @@ impl Object {
         }
         self.mark_ai_dead();
         // Retire the motor without changing the body's momentum or pending impulses.
-        if self.horizontal_stepped_frame.is_some() || self.thrust_controls_motion() {
-            self.horizontal_stepped_frame = None;
+        if self.locomotor.horizontal_stepped_frame.is_some() || self.thrust_controls_motion() {
+            self.locomotor.horizontal_stepped_frame = None;
             self.movement.clear_path();
             self.movement.target_position = None;
         }
@@ -802,7 +802,7 @@ impl Object {
         use generals_sim::object::slow_death::HostSlowDeathPhase as Phase;
         let native = self.native_lifecycle.as_ref().and_then(|l| l.first_lifetime_deadline());
         let fallback = self
-            .lifetime_update
+            .demise.lifetime_update
             .as_ref()
             .filter(|l| l.active)
             .map(|l| l.expire_at_frame);
@@ -830,7 +830,7 @@ impl Object {
         if self.thing.template.receiving_object_definition.is_some() {
             return;
         }
-        if self.create_object_die.is_some() {
+        if self.demise.create_object_die.is_some() {
             return;
         }
         if let Some(cfg) =
@@ -838,7 +838,7 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.create_object_die = Some(Box::new(cfg));
+            self.demise.create_object_die = Some(Box::new(cfg));
         }
     }
 
@@ -850,7 +850,7 @@ impl Object {
     ) {
         if self.native_lifecycle.is_some()
             || self.thing.template.native_lifecycle_definitions.is_some()
-            || self.lifetime_update.is_some()
+            || self.demise.lifetime_update.is_some()
         {
             return;
         }
@@ -866,7 +866,7 @@ impl Object {
             let is_hulk = self.template_name.to_ascii_lowercase().contains("hulk");
             let hulk_override =
                 (is_hulk && hulk_override_frames >= 0).then_some(hulk_override_frames as u32);
-            self.lifetime_update = Some(
+            self.demise.lifetime_update = Some(
                 generals_sim::object::lifetime::LifetimeTimer::from_msec_range(
                     current_frame, range, hulk_override, |min, max| {
                         // C++ LifetimeUpdate.cpp:61 — one shared logic stream
@@ -881,7 +881,7 @@ impl Object {
     /// C++ CreateObjectDie::onDie residual — queues spawn templates.
     pub fn fire_create_object_die(&mut self) {
         self.ensure_create_object_die();
-        let Some(cod) = self.create_object_die.as_mut() else {
+        let Some(cod) = self.demise.create_object_die.as_mut() else {
             return;
         };
         let transfer = cod.transfer_previous_health;
@@ -899,7 +899,7 @@ impl Object {
                 };
                 self.death_effects.create_object_die_transfer_damage = (max_h - prev).max(0.0);
                 self.death_effects.create_object_die_transfer_subdual = self.subdual_damage.max(0.0);
-                self.death_effects.create_object_die_transfer_source = self.last_damage_source;
+                self.death_effects.create_object_die_transfer_source = self.damage.last_damage_source;
             }
         }
     }
@@ -920,7 +920,7 @@ impl Object {
         self.death_effects.create_object_die_transfer_subdual = 0.0;
         let source = self.death_effects.create_object_die_transfer_source.take();
         let transfer = self
-            .create_object_die
+            .demise.create_object_die
             .as_ref()
             .map(|c| c.transfer_previous_health)
             .unwrap_or(false);
@@ -937,13 +937,13 @@ impl Object {
             return false;
         }
         self.ensure_lifetime_update_with_hulk_override(current_frame, hulk_override_frames);
-        self.lifetime_update
+        self.demise.lifetime_update
             .as_mut()
             .is_some_and(|lifetime| lifetime.take_expiration(current_frame))
     }
 
     pub fn ensure_transition_damage_fx(&mut self) {
-        if self.transition_damage_fx.is_some() {
+        if self.damage.transition_damage_fx.is_some() {
             return;
         }
         let is_structure = self.is_kind_of(crate::game_logic::KindOf::Structure);
@@ -955,15 +955,15 @@ impl Object {
                 is_vehicle,
             )
         {
-            self.transition_damage_fx = Some(Box::new(cfg));
+            self.damage.transition_damage_fx = Some(Box::new(cfg));
         }
     }
 
     pub fn ensure_fx_list_die(&mut self) {
-        if self.fx_list_die.is_some() {
+        if self.demise.fx_list_die.is_some() {
             return;
         }
-        self.fx_list_die = self
+        self.demise.fx_list_die = self
             .thing
             .template
             .receiving_object_definition
@@ -994,13 +994,13 @@ impl Object {
 
     pub fn fire_fx_list_die(&mut self) {
         self.ensure_fx_list_die();
-        let upgrades: Vec<String> = self.applied_upgrades.iter().cloned().collect();
+        let upgrades: Vec<String> = self.upgrades.applied_upgrades.iter().cloned().collect();
         let death_type = self.status.death_type;
         // C++ FXListDie::onDie → doFXObj when OrientToObject, else doFXPos.
-        let killer = self.last_damage_source.map(|id| id.0);
+        let killer = self.damage.last_damage_source.map(|id| id.0);
         let pos = self.get_position();
         let leftover_status = self.object_status_mask_for_queries();
-        let Some(fx) = self.fx_list_die.as_mut() else {
+        let Some(fx) = self.demise.fx_list_die.as_mut() else {
             return;
         };
         let hits = fx.collect_applicable_mux_hits(
@@ -1040,11 +1040,11 @@ impl Object {
         dispatch: &mut dyn FnMut(&str, &Object, bool) -> bool,
     ) {
         self.ensure_fx_list_die();
-        let Some(mut fx) = self.fx_list_die.take() else {
+        let Some(mut fx) = self.demise.fx_list_die.take() else {
             return;
         };
         self.fire_fx_list_die_config_with_player_upgrades(&mut fx, &[], dispatch);
-        self.fx_list_die = Some(fx);
+        self.demise.fx_list_die = Some(fx);
     }
 
     /// C++ `FXListDie.cpp:49-59`: checks BOTH object upgrades and the controlling
@@ -1055,7 +1055,7 @@ impl Object {
         player_upgrades: &[String],
         dispatch: &mut dyn FnMut(&str, &Object, bool) -> bool,
     ) {
-        let mut upgrades: Vec<String> = self.applied_upgrades.iter().cloned().collect();
+        let mut upgrades: Vec<String> = self.upgrades.applied_upgrades.iter().cloned().collect();
         for upg in player_upgrades {
             if !upgrades.iter().any(|existing| existing.eq_ignore_ascii_case(upg)) {
                 upgrades.push(upg.clone());
@@ -1081,13 +1081,13 @@ impl Object {
     }
 
     pub fn ensure_crush_die(&mut self) {
-        if self.crush_die.is_some() {
+        if self.demise.crush_die.is_some() {
             return;
         }
         if let Some(cfg) =
             crate::game_logic::host_crush_die::crush_die_config_for_template(&self.template_name)
         {
-            self.crush_die = Some(Box::new(cfg));
+            self.demise.crush_die = Some(Box::new(cfg));
         }
     }
 
@@ -1149,7 +1149,7 @@ impl Object {
         self.front_crushed = front;
         self.back_crushed = back;
         self.apply_crush_die_model_conditions();
-        let Some(crush) = self.crush_die.as_mut() else {
+        let Some(crush) = self.demise.crush_die.as_mut() else {
             return;
         };
         if let Some(sound) = crush.on_die(kind) {
@@ -1233,7 +1233,7 @@ impl Object {
         &mut self,
     ) -> Vec<crate::game_logic::host_structure_topple::StructureToppleCrushSample> {
         let pos = self.get_position();
-        let Some(st) = self.structure_topple_data.as_mut() else {
+        let Some(st) = self.collapse.structure_topple_data.as_mut() else {
             return Vec::new();
         };
         if !(st.is_active()
@@ -1254,7 +1254,7 @@ impl Object {
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> bool {
         let finished = {
-            let Some(st) = self.structure_topple_data.as_mut() else {
+            let Some(st) = self.collapse.structure_topple_data.as_mut() else {
                 return false;
             };
             st.tick(current_frame, client_random)
@@ -1270,7 +1270,7 @@ impl Object {
 
     fn dispatch_pending_structure_topple_fx(&mut self) {
         if !self.structure_topple_fx_is_allowed() {
-            if let Some(data) = self.structure_topple_data.as_mut() {
+            if let Some(data) = self.collapse.structure_topple_data.as_mut() {
                 let _ = data.take_pending_fx();
             }
             return;
@@ -1279,7 +1279,7 @@ impl Object {
         let ori = self.get_orientation();
         let player = self.owner_player_id.map(|p| p as i32).unwrap_or(-1);
         let id = self.id.0;
-        if let Some(st) = self.structure_topple_data.as_mut() {
+        if let Some(st) = self.collapse.structure_topple_data.as_mut() {
             crate::game_logic::host_structure_topple::dispatch_pending_fx(st, id, pos, ori, player);
         }
     }
@@ -1289,7 +1289,7 @@ impl Object {
         runtime: crate::game_logic::host_structure_topple::HostStructureToppleData,
         matrix: glam::Mat4,
     ) {
-        self.structure_topple_data = Some(Box::new(runtime));
+        self.collapse.structure_topple_data = Some(Box::new(runtime));
         self.thing.set_transform_matrix(matrix);
         self.notify_native_pose_installed();
     }
@@ -1299,7 +1299,7 @@ impl Object {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let Some(data) = self.structure_topple_data.as_mut() else {
+        let Some(data) = self.collapse.structure_topple_data.as_mut() else {
             return;
         };
         let velocity = data.topple_velocity;
@@ -1322,10 +1322,10 @@ impl Object {
             !(1u128 << crate::game_logic::host_enum_table_residual::rubble_model_bit());
         self.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
-        if let Some(bfx) = self.bone_fx_damage.as_mut() {
+        if let Some(bfx) = self.damage.bone_fx_damage.as_mut() {
             bfx.stop_all_bone_fx_with_owner(effects);
         }
-        let Some(data) = self.structure_topple_data.as_ref() else {
+        let Some(data) = self.collapse.structure_topple_data.as_ref() else {
             return;
         };
         let angle = data.dir_y.p_atan2(data.dir_x);
@@ -1340,7 +1340,7 @@ impl Object {
 
     /// Combined presentation lean (tree topple or structure topple).
     pub fn presentation_topple_lean_radians(&self) -> f32 {
-        if let Some(st) = self.structure_topple_data.as_ref() {
+        if let Some(st) = self.collapse.structure_topple_data.as_ref() {
             if st.is_active()
                 || matches!(
                     st.state,
@@ -1350,7 +1350,7 @@ impl Object {
                 return st.lean_radians;
             }
         }
-        self.topple_data
+        self.collapse.topple_data
             .as_ref()
             .map(|t| t.lean_radians)
             .unwrap_or(0.0)
@@ -1358,24 +1358,24 @@ impl Object {
 
     /// Attach residual ToppleUpdate when template is topple-capable.
     pub fn ensure_topple_data(&mut self) {
-        if self.topple_data.is_none()
+        if self.collapse.topple_data.is_none()
             && self.plays(crate::game_logic::Role::Topples)
         {
             let mut td = crate::game_logic::host_topple::HostToppleData::default();
             td.bind_authored_for_template(&self.template_name);
-            self.topple_data = Some(Box::new(td));
+            self.collapse.topple_data = Some(Box::new(td));
         }
-        if let Some(td) = self.topple_data.as_mut() {
+        if let Some(td) = self.collapse.topple_data.as_mut() {
             td.bind_authored_for_template(&self.template_name);
         }
     }
 
     pub fn presentation_ash(&self) -> f32 {
-        self.topple_data.as_ref().map_or(0., |t| t.ash)
+        self.collapse.topple_data.as_ref().map_or(0., |t| t.ash)
     }
 
     pub fn presentation_topple_dir(&self) -> (f32, f32) {
-        self.topple_data
+        self.collapse.topple_data
             .as_ref()
             .map(|t| (t.dir_x, t.dir_y))
             .unwrap_or((1.0, 0.0))
@@ -1387,7 +1387,7 @@ impl Object {
 
     pub fn presentation_shadows_enabled(&self) -> bool {
         let bits = self
-            .debris_draw
+            .appearance.debris_draw
             .as_ref()
             .map(|debris| debris.shadow_type)
             .unwrap_or_else(|| {
@@ -1415,7 +1415,7 @@ impl Object {
                         | crate::game_logic::native_die_definition::SlowDeathFlight::BouncingWithParachute
                 )
             })
-            || self.get_position().y > self.ground_height + 0.25;
+            || self.get_position().y > self.surface.ground_height + 0.25;
         if self.slow_death.as_ref().is_some_and(|death| {
             let sinking = matches!(
                 death.phase,
@@ -1445,7 +1445,7 @@ impl Object {
             return false;
         }
         let topple = self
-            .topple_data
+            .collapse.topple_data
             .as_ref()
             .map(|t| t.shadows_enabled && t.ash < 0.6)
             .unwrap_or(true);
@@ -1463,7 +1463,7 @@ impl Object {
         // only while the bound object is not effectively dead.
         if self.is_alive()
             && crate::game_logic::host_upgrades::HostCamoStealthLook::from_u8(
-                self.camo_stealth_look,
+                self.appearance.camo_stealth_look,
             ) == crate::game_logic::host_upgrades::HostCamoStealthLook::VisibleDetected
         {
             return false;
@@ -1508,7 +1508,7 @@ impl Object {
         };
         let pos = self.get_position();
         let kill_now = {
-            let Some(td) = self.topple_data.as_mut() else {
+            let Some(td) = self.collapse.topple_data.as_mut() else {
                 return false;
             };
             if !td.is_able_to_be_toppled() {
@@ -1528,7 +1528,7 @@ impl Object {
 
     fn dispatch_pending_topple_fx_with(&mut self, dispatch: &mut dyn FnMut(&str, &Object, bool)) {
         let (topple, bounce) = {
-            let Some(td) = self.topple_data.as_mut() else {
+            let Some(td) = self.collapse.topple_data.as_mut() else {
                 return;
             };
             (td.take_pending_topple_fx(), td.take_pending_bounce_fx())
@@ -1550,7 +1550,7 @@ impl Object {
         fx: &mut dyn FnMut(&str, &Object, bool),
     ) -> bool {
         let gravity = self.gravity_per_second_squared().abs();
-        let Some(td) = self.topple_data.as_mut() else {
+        let Some(td) = self.collapse.topple_data.as_mut() else {
             return false;
         };
         let died = td.tick_with_gravity(gravity);
@@ -1577,7 +1577,7 @@ impl Object {
             return false;
         }
         self.ensure_topple_data();
-        let Some(td) = self.topple_data.as_ref() else {
+        let Some(td) = self.collapse.topple_data.as_ref() else {
             return false;
         };
         if !td.is_able_to_be_toppled() {

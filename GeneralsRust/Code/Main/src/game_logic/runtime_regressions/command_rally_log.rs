@@ -52,5 +52,5 @@ fn rally_command_commits_and_publishes_factory_exit_point() {
         .iter()
         .find(|row| row.id == factory)
         .unwrap();
-    assert_eq!(row.rally_point, Some(dest));
+    assert_eq!(row.production.rally_point, Some(dest));
 }

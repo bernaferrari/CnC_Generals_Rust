@@ -21,7 +21,7 @@ fn special_power_completion_die_notifies_script() {
         crate::game_logic::host_usa_pilot::HostDeathType::Normal,
     );
     assert!(
-        logic.special_power_completion_log.notifications >= 1,
+        logic.tactical_powers.special_power_completion_log.notifications >= 1,
         "SpecialPowerCompletionDie must notify on body death"
     );
     assert!(
@@ -95,7 +95,7 @@ fn power_plant_rods_extend_upgrading_then_upgraded() {
     let o = logic.objects.get(&id).unwrap();
     assert_eq!(o.model_condition_bits & (1u128 << upgrading), 0);
     assert_ne!(o.model_condition_bits & (1u128 << upgraded), 0);
-    assert!(logic.special_power_completion_log.rods_extend_completes >= 1);
+    assert!(logic.tactical_powers.special_power_completion_log.rods_extend_completes >= 1);
 }
 
 #[test]
@@ -185,10 +185,10 @@ fn sub_objects_upgrade_bomb_truck_bio_load() {
     logic.apply_upgrade_to_object(id, "Upgrade_GLABombTruckBioBomb");
     let o = logic.objects.get(&id).unwrap();
     assert!(
-        o.sub_object_visibility.is_shown("Bombload02"),
+        o.appearance.sub_object_visibility.is_shown("Bombload02"),
         "bio bomb must show Bombload02"
     );
-    assert_eq!(logic.sub_objects_upgrades.applications, 1);
+    assert_eq!(logic.upgrade_effects.sub_objects_upgrades.applications, 1);
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn sub_objects_upgrade_helix_bomb_wing() {
             .objects
             .get(&id)
             .unwrap()
-            .sub_object_visibility
+            .appearance.sub_object_visibility
             .is_shown("BombWing")
     );
 }
@@ -253,7 +253,7 @@ fn sub_objects_upgrade_bomb_truck_both_loads() {
             .objects
             .get(&id)
             .unwrap()
-            .sub_object_visibility
+            .appearance.sub_object_visibility
             .is_shown("Bombload04")
     );
 }
@@ -322,7 +322,7 @@ fn replace_object_upgrade_fake_gla_becomes_real() {
             .any(|o| o.template_name == "GLABarracks" && o.is_alive()),
         "real barracks must spawn"
     );
-    assert!(logic.replace_grant_command_upgrades.replace_count >= 1);
+    assert!(logic.upgrade_effects.replace_grant_command_upgrades.replace_count >= 1);
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn command_set_upgrade_emp_mines_on_cc() {
     let cs = logic
         .objects
         .get(&id)
-        .and_then(|o| o.command_set_override.clone());
+        .and_then(|o| o.orders.command_set_override.clone());
     assert_eq!(cs.as_deref(), Some("ChinaCommandCenterCommandSetUpgrade"));
 }
 
@@ -409,7 +409,7 @@ fn weapon_set_upgrade_sets_player_upgrade_flag() {
     assert!(!logic.objects.get(&id).unwrap().test_weapon_condition(3));
     logic.apply_upgrade_to_object(id, "Upgrade_AmericaRangerFlashBangGrenade");
     assert!(logic.objects.get(&id).unwrap().test_weapon_condition(3));
-    assert!(logic.upgrade_module_log.weapon_set_applications > 0);
+    assert!(logic.upgrade_effects.upgrade_module_log.weapon_set_applications > 0);
 }
 
 #[test]
@@ -434,7 +434,7 @@ fn armor_upgrade_sets_armor_set_and_chemsuit_decal() {
         .unwrap();
     logic.apply_upgrade_to_object(id, "Upgrade_AmericaChemicalSuits");
     let o = logic.objects.get(&id).unwrap();
-    assert!(o.armor_set_player_upgrade);
+    assert!(o.upgrades.armor_set_player_upgrade);
     assert_eq!(
         o.get_terrain_decal_type(),
         crate::game_logic::host_battlemaster::TERRAIN_DECAL_CHEMSUIT,
@@ -456,7 +456,7 @@ fn locomotor_set_upgrade_worker_shoes_speed() {
         .unwrap();
     logic.apply_upgrade_to_object(id, "Upgrade_GLAWorkerShoes");
     let o = logic.objects.get(&id).unwrap();
-    assert!(o.locomotor_upgrade);
+    assert!(o.upgrades.locomotor_upgrade);
     assert!(
         o.movement.max_speed >= 30.0,
         "WorkerShoes speed residual, got {}",
@@ -514,9 +514,9 @@ fn weapon_bonus_upgrade_sets_player_upgrade_condition() {
     let id = logic
         .create_object_for_player("GLATankScorpion", 2, glam::Vec3::ZERO)
         .unwrap();
-    assert!(!logic.objects.get(&id).unwrap().weapon_bonus_player_upgrade);
+    assert!(!logic.objects.get(&id).unwrap().upgrades.weapon_bonus_player_upgrade);
     logic.apply_upgrade_to_object(id, "Upgrade_GLAAPRockets");
-    assert!(logic.objects.get(&id).unwrap().weapon_bonus_player_upgrade);
+    assert!(logic.objects.get(&id).unwrap().upgrades.weapon_bonus_player_upgrade);
 }
 
 #[test]
@@ -536,7 +536,7 @@ fn inactive_special_ability_update_preserves_other_module_packing_flag() {
     let packing = 1u128 << packing_model_bit();
     logic.objects.get_mut(&id).unwrap().model_condition_bits |= packing;
     assert!(logic.hero_abilities().ability_channel(id).is_none());
-    assert!(!logic.pending_special_abilities.contains_key(&id));
+    assert!(!logic.tactical_powers.pending_special_abilities.contains_key(&id));
 
     let _ = logic.update_support_states(&[id], 1.0 / 30.0);
 
@@ -742,7 +742,7 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
     // A Die module on each old mine: onDie (kill) would spawn the marker;
     // destroyObject must not run Die modules.
     for id in &old {
-        logic.objects.get_mut(id).unwrap().create_object_die =
+        logic.objects.get_mut(id).unwrap().demise.create_object_die =
             Some(Box::new(HostCreateObjectDieData {
                 ocl_name: "OCL_OldMineDieMarker".into(),
                 spawn_templates: vec![DIE_MARKER.into()],

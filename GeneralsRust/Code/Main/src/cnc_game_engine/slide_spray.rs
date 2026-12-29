@@ -16,7 +16,7 @@ pub(crate) fn capture(frame: &PresentationFrame, world: &GameLogic, sources: &mu
     if !rules.enhanced() || world.is_paused() {
         return;
     }
-    let surface = world.ground_surface.as_ref();
+    let surface = world.environment.ground_surface.as_ref();
     for o in &frame.objects {
         let Some(obj) = world.objects.get(&o.id) else { continue };
         let Some((slip, load)) = obj.contact_scrub(rules, surface) else { continue };
@@ -38,7 +38,7 @@ fn contacts(obj: &crate::game_logic::Object, slip: Vec2, load: f32, sources: &mu
     let rear = dir * (-half_length * 0.35);
     let world_velocity = obj.physical_velocity();
     let velocity = Vec2::new(world_velocity.x, world_velocity.z);
-    let single = obj.loco_appearance == crate::game_logic::LocomotorAppearance::Motorcycle;
+    let single = obj.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Motorcycle;
     let offsets: &[(Vec2, u32)] = if single { &[(Vec2::ZERO, 0)] } else { &[(side, 0), (-side, 1)] };
     sources.extend(offsets
         .iter()
@@ -46,7 +46,7 @@ fn contacts(obj: &crate::game_logic::Object, slip: Vec2, load: f32, sources: &mu
             let at = Vec2::new(p.x, p.z) + rear + offset;
             SlideSpray {
                 // Host Y-up to the particle path's Z-up.
-                contact: Vec3::new(at.x, at.y, obj.ground_height),
+                contact: Vec3::new(at.x, at.y, obj.surface.ground_height),
                 velocity,
                 slip,
                 width: (half_width * 0.35).max(1.),
@@ -68,13 +68,13 @@ mod tests {
         let mut template = ThingTemplate::new("Slider");
         template.add_kind_of(KindOf::Vehicle);
         let mut unit = Object::new(template, ObjectId(31), Team::USA);
-        unit.loco_appearance = appearance;
-        unit.ground_height = 0.;
+        unit.locomotor.loco_appearance = appearance;
+        unit.surface.ground_height = 0.;
         unit.health.current = 100.;
         unit.set_position(glam::Vec3::new(50., 0., 50.));
         unit.set_orientation(0.);
         unit.movement.velocity = velocity;
-        unit.is_braking = braking;
+        unit.locomotor.is_braking = braking;
         unit
     }
 

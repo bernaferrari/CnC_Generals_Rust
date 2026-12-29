@@ -20,7 +20,7 @@ fn go_prone_sets_prone_timer_and_bit() {
         assert!(exec.execute_go_prone(&[i]) == CommandResult::Success);
     }
     let u = logic.host_object(i).unwrap();
-    assert!(u.prone_timer > 0.0);
+    assert!(u.appearance.prone_timer > 0.0);
     if let Some(bit) = model_condition_bit_name_index("PRONE") {
         assert_ne!(u.model_condition_bits & (1u128 << bit), 0);
     }
@@ -53,11 +53,11 @@ fn attack_area_engages_enemy_inside_radius() {
     }
     let unit = logic.host_object(u).unwrap();
     assert!(
-        unit.attack_priority_set
+        unit.orders.attack_priority_set
             .as_deref()
             .is_some_and(|t| t.starts_with("AIGroup.AttackArea.")),
         "AttackArea must persist AIAttackAreaState tag, got {:?}",
-        unit.attack_priority_set
+        unit.orders.attack_priority_set
     );
     assert!(
         unit.target == Some(e)
@@ -292,7 +292,7 @@ fn deploy_command_uses_authored_metadata_and_pack_unpack_timing() {
     let first = logic.host_object(deployable).expect("deploying unit");
     assert!(
         first
-            .deploy_style
+            .squad.deploy_style
             .as_ref()
             .is_some_and(|style| style.is_busy()),
         "the command starts an authored unpack timer rather than immediately setting deployed"
@@ -311,7 +311,7 @@ fn deploy_command_uses_authored_metadata_and_pack_unpack_timing() {
     assert!(unpacked.is_deployed());
     assert!(
         unpacked
-            .deploy_style
+            .squad.deploy_style
             .as_ref()
             .is_some_and(|style| style.is_ready_to_attack())
     );
@@ -354,7 +354,7 @@ fn deploy_command_uses_authored_metadata_and_pack_unpack_timing() {
         logic
             .host_object(no_behavior)
             .unwrap()
-            .deploy_style
+            .squad.deploy_style
             .is_none()
     );
 }
@@ -384,11 +384,11 @@ fn stop_delays_mood_for_unstealthed_stealth_unit() {
     let frame = logic.frame;
     {
         let u = logic.host_object_mut(a).unwrap();
-        u.innate_stealth = true;
+        u.concealment.innate_stealth = true;
         u.set_auto_acquire_when_idle(true);
         u.status.stealthed = false;
         u.status.detected = false;
-        u.next_mood_check_time = 0;
+        u.orders.next_mood_check_time = 0;
         u.set_ai_state(
             AIState::Moving,
             frame,
@@ -401,9 +401,9 @@ fn stop_delays_mood_for_unstealthed_stealth_unit() {
     assert_eq!(u.ai_state(), AIState::Idle);
     // C++: now + delay 45 + GameLogicRandomValue(0, 30) shared-stream draw.
     assert!(
-        u.next_mood_check_time >= frame + 45
-            && u.next_mood_check_time <= frame + 45 + 30,
+        u.orders.next_mood_check_time >= frame + 45
+            && u.orders.next_mood_check_time <= frame + 45 + 30,
         "player stop should delay mood until stealth window plus the logic-stream draw: {}",
-        u.next_mood_check_time
+        u.orders.next_mood_check_time
     );
 }

@@ -399,7 +399,7 @@ fn chooser_diag(
     let a = logic.objects.get(&attacker_id).expect("attacker");
     format!(
         "chose={chose} active_slot={} auto_choose_secondary={} secondary={:?} lock={:?}",
-        a.active_weapon_slot,
+        a.firing.active_weapon_slot,
         a.thing().template.slot_allows_auto_choose(1),
         a.secondary_weapon.as_ref().map(|w| (
             w.damage,
@@ -409,7 +409,7 @@ fn chooser_diag(
             w.can_target_ground,
             w.can_target_air
         )),
-        a.weapon_lock_type,
+        a.firing.weapon_lock_type,
     )
 }
 
@@ -460,7 +460,7 @@ fn update_combat_secondary_considered_vs_structure() {
         atk.attack_target(
             target_id,
             logic.frame,
-            &mut logic.attack_events,
+            &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         // Ensure both ready.
@@ -540,7 +540,7 @@ fn update_combat_prefers_secondary_damage_vs_infantry() {
         atk.attack_target(
             target_id,
             logic.frame,
-            &mut logic.attack_events,
+            &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         if let Some(w) = atk.weapon.as_mut() {
@@ -620,7 +620,7 @@ fn update_combat_uses_secondary_when_primary_reloading() {
         atk.attack_target(
             target_id,
             logic.frame,
-            &mut logic.attack_events,
+            &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         // Primary still on cooldown; secondary ready.

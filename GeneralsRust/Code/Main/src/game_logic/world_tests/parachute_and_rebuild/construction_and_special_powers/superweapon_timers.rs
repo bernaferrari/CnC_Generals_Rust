@@ -259,7 +259,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
         o.template_mut().add_kind_of(KindOf::Powered);
         o.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 100.0);
-        o.special_power_cooldown_remaining = 100.0;
+        o.powers.special_power_cooldown_remaining = 100.0;
         o.set_special_power_ready(false);
         o.set_status_disabled_underpowered(false);
     }
@@ -353,7 +353,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
     if let Some(o) = logic.host_object_mut(puc) {
         o.special_powers.cooldowns
             .remove(&SpecialPowerType::ParticleCannon);
-        o.special_power_cooldown_remaining = 0.0;
+        o.powers.special_power_cooldown_remaining = 0.0;
         o.set_special_power_ready(true);
         o.template_mut().add_kind_of(KindOf::Powered);
         assert!(!o.is_disabled());
@@ -398,8 +398,8 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
         )
         .expect("plant");
     if let Some(o) = logic.host_object_mut(plant_id) {
-        o.power_provided = 20; // cover PUC 10 + plant self residual
-        o.power_consumed = 0;
+        o.production.power_provided = 20; // cover PUC 10 + plant self residual
+        o.production.power_consumed = 0;
     }
     // Clear SW drain residual for margin, or keep and use 20.
     logic.update();
@@ -571,8 +571,8 @@ fn superweapon_energy_production_drains_team_power() {
         .expect("plant");
     if let Some(o) = logic.host_object_mut(plant_id) {
         // Explicit plant (BuildingType::PowerPlant default is also 10).
-        o.power_provided = 10;
-        o.power_consumed = 0;
+        o.production.power_provided = 10;
+        o.production.power_consumed = 0;
     }
 
     for name in [
@@ -598,9 +598,9 @@ fn superweapon_energy_production_drains_team_power() {
         .expect("puc");
     {
         let o = logic.host_object(puc).expect("puc obj");
-        assert_eq!(o.power_provided, 0, "PUC does not produce");
+        assert_eq!(o.production.power_provided, 0, "PUC does not produce");
         assert_eq!(
-            o.power_consumed,
+            o.production.power_consumed,
             SUPERWEAPON_ENERGY_DRAIN.abs(),
             "PUC EnergyProduction -10 residual"
         );
@@ -610,8 +610,8 @@ fn superweapon_energy_production_drains_team_power() {
         .expect("scud");
     {
         let o = logic.host_object(scud).expect("scud obj");
-        assert_eq!(o.power_provided, 0);
-        assert_eq!(o.power_consumed, 0, "Scud Storm unpowered residual");
+        assert_eq!(o.production.power_provided, 0);
+        assert_eq!(o.production.power_consumed, 0, "Scud Storm unpowered residual");
     }
     let nuke = logic
         .create_object(
@@ -622,7 +622,7 @@ fn superweapon_energy_production_drains_team_power() {
         .expect("nuke");
     {
         let o = logic.host_object(nuke).expect("nuke obj");
-        assert_eq!(o.power_consumed, SUPERWEAPON_ENERGY_DRAIN.abs());
+        assert_eq!(o.production.power_consumed, SUPERWEAPON_ENERGY_DRAIN.abs());
     }
 
     // Tick resources to recompute team power.

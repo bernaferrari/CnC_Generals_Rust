@@ -35,7 +35,7 @@ fn debris(world: &GameLogic) -> Vec<(String, f32)> {
         .host_objects()
         .registered_values()
         .filter(|object| object.template_name == "GenericDebris")
-        .map(|object| (object.current_visual_model_name(), object.physics_mass))
+        .map(|object| (object.current_visual_model_name(), object.physics.physics_mass))
         .collect()
 }
 

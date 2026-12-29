@@ -13,8 +13,8 @@ const EVENT: &str = "OwnedEventName";
 
 fn world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     world.add_player(Player::new(1, Team::USA, PLAYER, true).with_script_identity(PLAYER));
     let mut template = ThingTemplate::new("OwnedEventInfantry");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
@@ -355,7 +355,7 @@ fn this_object_identity_and_prepared_binding_admission_are_explicit() {
             ScriptOwnerQuery::Missing
         );
     }
-    world.game_mode = GameMode::Skirmish;
+    world.match_rules.game_mode = GameMode::Skirmish;
     assert_eq!(
         HostScriptExecutionDriver::new(&mut world).script_event_player_slot(PLAYER, 0, None),
         ScriptOwnerQuery::Present(1)
@@ -407,7 +407,7 @@ fn research_completion_uses_supplied_interpreter_during_bounded_owner_operation(
     )));
     owner
         .with_owned_script_engine(|engine, world| {
-            assert!(world.session_scripts.is_none());
+            assert!(world.scripting.session_scripts.is_none());
             world.host_apply_upgrade_production_completions_with_interpreter(
                 world.script_execution_for(engine),
                 vec![(Team::USA, EVENT.into(), id)],

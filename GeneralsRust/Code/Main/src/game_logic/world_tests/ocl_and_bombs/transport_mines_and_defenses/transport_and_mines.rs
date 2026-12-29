@@ -51,7 +51,7 @@ fn listening_outpost_transport_load_unload() {
             .unwrap_or_default();
         assert_eq!(occupants.len(), 2, "the outpost must start with both passengers");
         for id in &occupants {
-            assert_eq!(game_logic.host_object(*id).unwrap().cur_locomotor_name.as_deref(),
+            assert_eq!(game_logic.host_object(*id).unwrap().locomotor.cur_locomotor_name.as_deref(),
                 Some(crate::game_logic::locomotor_bootstrap::MISSILE_DEFENDER_LOCOMOTOR));
         }
         {
@@ -473,7 +473,7 @@ fn cluster_mines_special_power_places_mines() {
     {
         let caster = game_logic.host_object_mut(caster_id).unwrap();
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
     }
 
     // Mirror cluster_mines_flight_places_field geometry: the cargo bomb impact

@@ -15,7 +15,7 @@ fn query_pristine_local_bones(
     condition_clear: u128,
     condition_set: u128,
 ) -> Result<Vec<glam::Mat4>, String> {
-    if !parent.has_drawable {
+    if !parent.visuals.has_drawable {
         return Ok(Vec::new());
     }
     let assets = assets.ok_or("receiving pristine asset service unavailable")?;
@@ -75,7 +75,7 @@ fn query_pristine_local_bones(
     let source = crate::assets::pristine_bones::PristineBoneSource {
         drawings,
         condition_bits: (facts.condition_bits & !condition_clear) | condition_set,
-        mesh_scale: parent.drawable_instance_scale,
+        mesh_scale: parent.appearance.drawable_instance_scale,
     };
     assets.pristine_bones_for_draws(&source, prefix, start, limit)
 }

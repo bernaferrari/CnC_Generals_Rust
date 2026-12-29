@@ -168,7 +168,7 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
     }
     world.admit_receiving_module_content(crate::assets::ReceivingObjectContent::from_sources(object_sources).unwrap()).unwrap();
     world.admit_weapon_content_snapshot(weapons.into_values().map(|w| (w.name.clone(), w)).collect(), &objects).unwrap();
-    let profile = world.projectile_definitions.get(projectile_name).expect("retail missile profile");
+    let profile = world.combat_rules.projectile_definitions.get(projectile_name).expect("retail missile profile");
     assert!(profile.locomotor.is_some(), "retail PatriotMissileLocomotor must bind in this world");
     assert!(profile.behaviors.iter().any(|module| module.physics.is_some()), "retail missile must bind PhysicsBehavior");
     // POWERED structures consume Energy immediately on admission. The retail
@@ -208,7 +208,7 @@ fn launch_one(world: &mut GameLogic, source: ObjectId, target: ObjectId) {
     };
     world.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
     assert_eq!(world.attack_fire_weapon_update_with_effects(source, target, 10.0, &mut effects), AttackFireResult::Success);
-    assert_eq!(world.objects[&source].max_shots_to_fire, 0);
+    assert_eq!(world.objects[&source].firing.max_shots_to_fire, 0);
     world.drain_pending_projectiles_into_combat();
     let projectiles = world.combat_system.projectiles_snapshot();
     assert_eq!(projectiles.len(), 1, "one accepted retail shot");
@@ -236,17 +236,17 @@ fn impact(world: &mut GameLogic, target: ObjectId) {
 fn assert_missile_object_state_eq(a: &crate::game_logic::object::Object, b: &crate::game_logic::object::Object) {
     assert_eq!(a.get_transform_matrix(), b.get_transform_matrix());
     assert_eq!(a.movement.velocity, b.movement.velocity);
-    assert_eq!(a.cur_locomotor_name, b.cur_locomotor_name);
-    assert_eq!(a.locomotor_set_names, b.locomotor_set_names);
-    assert_eq!(a.locomotor_goal_type, b.locomotor_goal_type);
-    assert_eq!(a.locomotor_goal_angle, b.locomotor_goal_angle);
-    assert_eq!(a.is_braking, b.is_braking);
-    assert_eq!(a.braking_factor, b.braking_factor);
-    assert_eq!(a.physics_mass, b.physics_mass);
-    assert_eq!(a.pending_velocity_change, b.pending_velocity_change);
-    assert_eq!(a.last_velocity_change, b.last_velocity_change);
-    assert_eq!(a.motive_force_expires, b.motive_force_expires);
-    assert_eq!(a.physics_turning, b.physics_turning);
+    assert_eq!(a.locomotor.cur_locomotor_name, b.locomotor.cur_locomotor_name);
+    assert_eq!(a.locomotor.locomotor_set_names, b.locomotor.locomotor_set_names);
+    assert_eq!(a.locomotor.locomotor_goal_type, b.locomotor.locomotor_goal_type);
+    assert_eq!(a.locomotor.locomotor_goal_angle, b.locomotor.locomotor_goal_angle);
+    assert_eq!(a.locomotor.is_braking, b.locomotor.is_braking);
+    assert_eq!(a.locomotor.braking_factor, b.locomotor.braking_factor);
+    assert_eq!(a.physics.physics_mass, b.physics.physics_mass);
+    assert_eq!(a.physics.pending_velocity_change, b.physics.pending_velocity_change);
+    assert_eq!(a.physics.last_velocity_change, b.physics.last_velocity_change);
+    assert_eq!(a.physics.motive_force_expires, b.physics.motive_force_expires);
+    assert_eq!(a.physics.physics_turning, b.physics.physics_turning);
     assert_eq!(a.physics_motion.is_in_freefall, b.physics_motion.is_in_freefall);
     assert_eq!(a.physics_motion.was_airborne_last_frame, b.physics_motion.was_airborne_last_frame);
     assert_eq!(a.physics_motion.pending_ground_collide, b.physics_motion.pending_ground_collide);
@@ -354,7 +354,7 @@ fn detonated_retail_missile_hides_only_its_model_and_stays_hidden_after_save() {
         .find(|projectile| projectile.id == id).expect("detonated missile is retained");
     assert!(projectile.missile_drawable_hidden());
     assert_eq!(original.objects[&id].template_name, "PatriotMissile");
-    assert!(original.objects[&id].drawable_hidden);
+    assert!(original.objects[&id].appearance.drawable_hidden);
     assert!(projectile.is_missile_kill_self_holding());
     let frame = PresentationFrame::try_build_from_logic(&mut original, 0).unwrap();
     assert!(frame.projectiles.iter().any(|row| row.id == id && row.model_hidden));
@@ -369,7 +369,7 @@ fn detonated_retail_missile_hides_only_its_model_and_stays_hidden_after_save() {
     let (mut restored, _, _) = world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
     assert_eq!(restored.objects[&id].template_name, "PatriotMissile");
-    assert!(restored.objects[&id].drawable_hidden);
+    assert!(restored.objects[&id].appearance.drawable_hidden);
     let restored_frame = PresentationFrame::try_build_from_logic(&mut restored, 0).unwrap();
     assert!(restored_frame.projectiles.iter().any(|row| row.id == id && row.model_hidden));
     assert!(!restored_frame.projectile_render_inputs().iter().any(|row| row.id == id));

@@ -28,8 +28,8 @@ fn driver(appearance: LocomotorAppearance) -> Object {
     let mut unit = Object::new(template, ObjectId(9601), Team::USA);
     hand_locomotor(&mut unit, appearance);
     unit.set_status_moving(true);
-    unit.ground_height = 0.;
-    unit.braking = 30.;
+    unit.surface.ground_height = 0.;
+    unit.locomotor.braking = 30.;
     unit.set_position(START);
     unit.set_orientation(0.);
     unit.movement.max_speed = 30.;
@@ -44,7 +44,7 @@ fn driver(appearance: LocomotorAppearance) -> Object {
 fn drive(map: GroundSurface, rules: MotionRules, appearance: LocomotorAppearance) -> (Vec<Vec3>, Option<usize>) {
     let mut logic = GameLogic::new();
     logic.motion_rules = rules;
-    logic.ground_surface = Some(map);
+    logic.environment.ground_surface = Some(map);
     let id = ObjectId(9601);
     logic.objects.insert(id, driver(appearance));
     let mut track = Vec::new();
@@ -123,15 +123,15 @@ fn rolling_turns_hold_the_lane_without_stopping_or_hunting() {
     ] {
         let mut logic = GameLogic::new();
         logic.motion_rules = MotionRules::Enhanced;
-        logic.ground_surface = Some(even());
+        logic.environment.ground_surface = Some(even());
         let id = ObjectId(9601);
         let mut unit = driver(LocomotorAppearance::WheelsFour);
         unit.movement.max_speed = speed;
         unit.movement.turn_rate = rate.to_radians();
         unit.movement.acceleration = acceleration;
-        unit.braking = acceleration;
-        unit.min_turn_speed = floor;
-        unit.turn_pivot_offset = pivot;
+        unit.locomotor.braking = acceleration;
+        unit.locomotor.min_turn_speed = floor;
+        unit.locomotor.turn_pivot_offset = pivot;
         unit.movement.target_position = Some(START + Vec3::Z * 160.);
         logic.objects.insert(id, unit);
         let mut distance = 0.;

@@ -37,7 +37,7 @@ fn damage_percent_to_units_from_ini(obj: &Object) -> f32 {
         return crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DAMAGE_PERCENT_TO_UNITS
             / 100.0;
     }
-    if obj.is_overlord_style_container() || obj.is_helix_transport {
+    if obj.is_overlord_style_container() || obj.passengers.is_helix_transport {
         return crate::game_logic::host_overlord_addons::OVERLORD_CONTAIN_DAMAGE_PERCENT_TO_UNITS;
     }
     if obj.plays(crate::game_logic::Role::Ambulance) {
@@ -62,13 +62,13 @@ fn transport_contain_kills_unfree_riders(obj: &Object) -> bool {
             | ContainModuleKind::RiderChange
             | ContainModuleKind::InternetHack
     ) || obj.is_overlord_style_container()
-        || obj.is_helix_transport
-        || obj.is_battle_bus_transport
-        || obj.is_technical_transport
-        || obj.is_humvee_transport
-        || obj.is_troop_crawler_transport
-        || obj.is_combat_chinook_transport
-        || obj.is_listening_outpost_transport
+        || obj.passengers.is_helix_transport
+        || obj.passengers.is_battle_bus_transport
+        || obj.passengers.is_technical_transport
+        || obj.passengers.is_humvee_transport
+        || obj.passengers.is_troop_crawler_transport
+        || obj.passengers.is_combat_chinook_transport
+        || obj.passengers.is_listening_outpost_transport
 }
 
 /// C++ `Pathfinder::validMovementTerrain` at the hull (AIPathfind.cpp:4763-4783).
@@ -112,15 +112,15 @@ pub(in crate::game_logic) fn is_specific_rider_free_to_exit(
     }
     let airborne = container.is_kind_of(KindOf::Aircraft)
         || container.status.airborne_target
-        || (container.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0;
+        || (container.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0;
     if airborne {
         return true;
     }
-    if !rider.has_ai_update_interface() || rider.cur_locomotor_name.is_none() {
+    if !rider.has_ai_update_interface() || rider.locomotor.cur_locomotor_name.is_none() {
         return false;
     }
-    let surfaces = if rider.locomotor_surfaces != 0 {
-        rider.locomotor_surfaces
+    let surfaces = if rider.locomotor.locomotor_surfaces != 0 {
+        rider.locomotor.locomotor_surfaces
     } else {
         Object::default_locomotor_surfaces_for_template(&rider.thing().template)
     };
@@ -189,11 +189,11 @@ impl GameLogic {
             if container.status.under_construction {
                 return Ok(());
             }
-            let index = container.cave_index;
-            if self.cave_system.index_of(id).is_none() {
+            let index = container.passengers.cave_index;
+            if self.infrastructure.cave_system.index_of(id).is_none() {
                 return Ok(());
             }
-            let outcome = self.cave_system.on_cave_destroyed(id);
+            let outcome = self.infrastructure.cave_system.on_cave_destroyed(id);
             if outcome.cave_in {
                 let riders: Vec<_> = outcome.cave_in_units.into_iter().filter_map(|id| {
                     self.objects.get(&id).map(|object| {
@@ -213,9 +213,9 @@ impl GameLogic {
                     // TunnelTracker cave-in is direct destruction, not body death.
                     self.destroy_object_with_effects(child, presentation_effects)?;
                 }
-                self.cave_system.finish_cave_in(index);
+                self.infrastructure.cave_system.finish_cave_in(index);
             } else if let Some(entrance) = outcome.remapped_to {
-                for child in self.cave_system.contained_for_index(index) {
+                for child in self.infrastructure.cave_system.contained_for_index(index) {
                     if let Some(child) = self.objects.get_mut(&child) {
                         if child.contained_by == Some(id) {
                             child.finish_containment_reference_with_partition_owner(
@@ -250,12 +250,12 @@ impl GameLogic {
                     presentation_effects,
                 )?;
             }
-            self.car_bomb.record_airborne_parachute_free_fall();
+            self.bombs.car_bomb.record_airborne_parachute_free_fall();
         }
         if applicable {
             let portable = self.objects.get(&id)
-                .filter(|container| container.is_helix_transport)
-                .and_then(|container| container.overlord_portable_occupant);
+                .filter(|container| container.passengers.is_helix_transport)
+                .and_then(|container| container.passengers.overlord_portable_occupant);
             if let Some(portable) = portable {
                 let _ = self.apply_owned_kill_with_effects(
                     portable,
@@ -350,8 +350,8 @@ impl GameLogic {
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             rider.status.moving = true;
-            rider.ignored_obstacle_id = Some(container_id);
-            rider.collision_interaction.ignore_collisions_with = Some(container_id);
+            rider.blocking.ignored_obstacle_id = Some(container_id);
+            rider.collision.collision_interaction.ignore_collisions_with = Some(container_id);
             rider.set_status_attacking(false);
         }
         self.path_approach_with_state_ignoring(

@@ -47,7 +47,7 @@ impl GameLogic {
             return;
         };
         let Some(template) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(&ping_object.template_name))
         else {
@@ -92,7 +92,7 @@ impl GameLogic {
             change_interval: module.change_interval,
             grow_interval: module.grow_interval,
         };
-        self.spy_grid_decals.0.push(SpyGrid {
+        self.recon.spy_grid_decals.0.push(SpyGrid {
             ping,
             identity: Arc::downgrade(&ping_object.visual_draw_identity_token),
             start_frame: self.frame,
@@ -125,7 +125,7 @@ impl GameLogic {
             .view
             .as_deref_mut()
             .and_then(|view| view.projected_radius_allocator());
-        self.spy_grid_decals.0.retain_mut(|grid| {
+        self.recon.spy_grid_decals.0.retain_mut(|grid| {
             let Some(object) = objects.get(&grid.ping) else {
                 return false;
             };

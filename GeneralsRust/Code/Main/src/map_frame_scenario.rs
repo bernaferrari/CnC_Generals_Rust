@@ -543,7 +543,7 @@ fn lone_eagle_church_route() {
             let o = w.host_object(id).unwrap();
             let p = o.get_position();
             assert!(p.is_finite(), "invalid vehicle pose at {tick}");
-            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.crusher_level > 0).is_none(),
+            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.collision.crusher_level > 0).is_none(),
                 "crossed solid terrain at {tick}: {previous:?} -> {p:?}");
             previous = p;
             if p.with_y(0.).distance(goal) < 12. { return; }
@@ -577,12 +577,12 @@ fn lone_eagle_snow_departure() {
             w.update();
             let o = w.host_object(id).unwrap();
             let p = o.get_position();
-            if !o.waiting_for_path && !o.movement.path.is_empty() {
+            if !o.navigation.waiting_for_path && !o.movement.path.is_empty() {
                 let route = committed.get_or_insert_with(|| o.movement.path.clone());
                 assert_eq!(&o.movement.path, route, "replanned open ground at tick {tick}");
             }
             assert!(p.x >= previous.x - 0.05, "reversed course at {tick}: {previous:?} -> {p:?}");
-            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.crusher_level > 0).is_none());
+            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.collision.crusher_level > 0).is_none());
             previous = p;
             if p.with_y(0.).distance(goal) < 12. {
                 assert!(committed.is_some());

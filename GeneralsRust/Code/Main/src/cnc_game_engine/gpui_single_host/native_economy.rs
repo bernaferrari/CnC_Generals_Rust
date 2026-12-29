@@ -73,9 +73,9 @@ impl Economy {
 }
 
 pub(super) fn active_producer(frame: &PresentationFrame, object: &RenderableObject) -> bool {
-    !object.production_queue.is_empty()
+    !object.production.queue.is_empty()
         && !object.destroyed
-        && !object.sold
+        && !object.construction.sold
         && object.health_current > 0.
         && frame.is_owned_by_local(object)
 }
@@ -95,12 +95,12 @@ pub(super) struct QueueSlot {
 
 impl QueueSlot {
     pub(super) fn read(epoch: u64, producer: &RenderableObject, index: usize) -> Self {
-        let item = &producer.production_queue[index];
+        let item = &producer.production.queue[index];
         Self {
             epoch,
             producer: producer.id,
             index,
-            depth: producer.production_queue.len(),
+            depth: producer.production.queue.len(),
             identity: item.runtime_entry_identity,
             template: item.template_name.clone(),
             upgrade: item.is_upgrade,
@@ -124,8 +124,8 @@ impl QueueSlot {
                 .find(|o| o.id == self.producer)
                 .is_some_and(|o| {
                     active_producer(frame, o)
-                        && o.production_queue.len() == self.depth
-                        && o.production_queue.get(self.index).is_some_and(|item| {
+                        && o.production.queue.len() == self.depth
+                        && o.production.queue.get(self.index).is_some_and(|item| {
                             item.runtime_entry_identity == self.identity
                                 && item.template_name == self.template
                                 && item.is_upgrade == self.upgrade
@@ -284,7 +284,7 @@ impl GeneralsGpuiHostView {
                 .presentation_ro(*id)
                 .filter(|p| active_producer(frame, p))
             {
-                for (index, item) in producer.production_queue.iter().enumerate().rev() {
+                for (index, item) in producer.production.queue.iter().enumerate().rev() {
                     if item.template_name == template && item.is_upgrade == upgrade {
                         slots.push((*id, index));
                     }
@@ -335,7 +335,7 @@ impl GeneralsGpuiHostView {
         let Some(producer) = engine.presentation_ro(slot.producer) else {
             return;
         };
-        let copies = producer.production_queue[..=slot.index]
+        let copies = producer.production.queue[..=slot.index]
             .iter()
             .rev()
             .take(count)
@@ -411,7 +411,7 @@ impl GeneralsGpuiHostView {
         let mut producers = 0;
         for producer in frame.objects.iter().filter(|o| active_producer(frame, o)) {
             let id = producer.id;
-            let n = producer.production_queue.len();
+            let n = producer.production.queue.len();
             producers += 1;
             count += n;
             let mut heading = div()
@@ -474,13 +474,13 @@ impl GeneralsGpuiHostView {
             })));
             // Airfield parking is reserved at admission. Leave its door order
             // alone, and don't offer repeat for one-slot modded producers.
-            let can_move = n > 2 && producer.can_reorder_production;
-            let can_repeat = producer.can_repeat_production;
-            for (index, item) in producer.production_queue.iter().enumerate() {
+            let can_move = n > 2 && producer.production.can_reorder_production;
+            let can_repeat = producer.production.can_repeat_production;
+            for (index, item) in producer.production.queue.iter().enumerate() {
                 let slot = QueueSlot::read(epoch, producer, index);
                 let label = engine.hud_template_label(&item.template_name);
                 let progress = item.progress_ratio.clamp(0., 1.);
-                let paused = producer.production_paused && index == 0;
+                let paused = producer.production.paused && index == 0;
                 let status = if index != 0 {
                     "Queued".to_string()
                 } else if paused {
@@ -698,7 +698,7 @@ mod tests {
         frame.selected.clear();
         let index = frame.objects.iter().position(|o| o.id == id).unwrap();
         frame.objects[index]
-            .production_queue
+            .production.queue
             .push(PresentationProductionItem {
                 runtime_entry_identity: 1,
                 template_name: "TestUnit".into(),
@@ -717,12 +717,12 @@ mod tests {
         frame.objects[index].owner_player_id = Some(1);
         assert!(!slot.valid(3, &frame, false));
         frame.objects[index].owner_player_id = Some(0);
-        frame.objects[index].sold = true;
+        frame.objects[index].construction.sold = true;
         assert!(!slot.valid(3, &frame, false));
-        frame.objects[index].sold = false;
-        frame.objects[index].production_queue[0].progress_ratio = 0.5;
+        frame.objects[index].construction.sold = false;
+        frame.objects[index].production.queue[0].progress_ratio = 0.5;
         assert!(slot.valid(3, &frame, false));
-        frame.objects[index].production_queue[0].runtime_entry_identity = 2;
+        frame.objects[index].production.queue[0].runtime_entry_identity = 2;
         assert!(!slot.valid(3, &frame, false));
     }
 }

@@ -86,7 +86,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         self.world.apply_script_render_policy(policy); Some(Ok(()))
     }
     fn override_hulk_lifetime(&mut self, frames: i32) -> Option<GameLogicResult<()>> {
-        self.world.native_hulk_max_lifetime_override = frames; Some(Ok(()))
+        self.world.draw_effects.native_hulk_max_lifetime_override = frames; Some(Ok(()))
     }
     fn object_sound(
         &mut self,

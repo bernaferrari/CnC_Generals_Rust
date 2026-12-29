@@ -154,7 +154,7 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
             // Same actual engine + handler pair installed by initialize_scripts_with_map_data.
             let mut engine = ScriptEngine::new_in_published_world().unwrap();
             engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-                world.mission_scripts.clone(),
+                world.scripting.mission_scripts.clone(),
             ))));
             engine.append_sequential_script(sequence);
             world.install_owned_script_engine(engine);
@@ -168,7 +168,7 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
                 "idle SET_FLAG must advance into the actual MOVE in this script tick"
             );
             assert_eq!(
-                world.host_object(actor).unwrap().path_goal_position,
+                world.host_object(actor).unwrap().navigation.path_goal_position,
                 Some(glam::Vec3::new(60.0, 0.0, 0.0))
             );
             assert!(

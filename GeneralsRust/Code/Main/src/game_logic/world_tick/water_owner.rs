@@ -132,7 +132,7 @@ impl GameLogic {
             let underwater = regions
                 .underwater_height_at(position.x, position.z, height_map)
                 .is_some();
-            object.cell_is_underwater = underwater;
+            object.surface.cell_is_underwater = underwater;
             let dx = position.x - center_x;
             let dy = position.z - center_y;
             if change.damage_amount > 0.0 && dx * dx + dy * dy <= radius_squared {

@@ -73,7 +73,7 @@ fn exact_team_no_op_keeps_order_orders_and_capture_score() {
         !game.defect_host_object(object, identity, 300),
         "CPP default-team defect guard"
     );
-    assert!(game.objects[&object].defection_helper.is_none());
+    assert!(game.objects[&object].interactions.defection_helper.is_none());
 }
 
 #[test]

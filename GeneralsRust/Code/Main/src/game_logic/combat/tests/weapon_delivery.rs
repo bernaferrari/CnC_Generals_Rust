@@ -662,5 +662,5 @@ fn unbound_weapon_uses_slot_damage_and_speed_without_peer_impact_rules() {
     assert_eq!(pending[0].scatter_radius, 0.0);
     assert_eq!(pending[0].historic_bonus_count, 0);
     assert!(pending[0].historic_bonus_weapon.is_empty());
-    assert!(!shooter.leech_range_active_primary);
+    assert!(!shooter.firing.leech_range_active_primary);
 }

@@ -366,21 +366,21 @@ fn eva_low_power_fires_when_local_energy_negative() {
         "{events:?}"
     );
     // Throttle: same frame window must not re-fire.
-    let before = logic.eva_low_power;
+    let before = logic.alerts.eva_low_power;
     logic.update_eva_low_power();
-    assert_eq!(logic.eva_low_power, before);
+    assert_eq!(logic.alerts.eva_low_power, before);
     // Recovery then re-edge.
     if let Some(p) = logic.players.get_mut(&0) {
         p.add_template_energy(60, logic.frame);
     }
     logic.update_eva_low_power();
-    assert!(!logic.eva_low_power_active);
+    assert!(!logic.alerts.eva_low_power_active);
     if let Some(p) = logic.players.get_mut(&0) {
         p.remove_template_energy(11, logic.frame);
     }
-    logic.frame = logic.eva_low_power_next_frame; // allow immediately after recovery edge
+    logic.frame = logic.alerts.eva_low_power_next_frame; // allow immediately after recovery edge
     logic.update_eva_low_power();
-    assert!(logic.eva_low_power > before);
+    assert!(logic.alerts.eva_low_power > before);
 }
 
 #[test]
@@ -485,7 +485,7 @@ fn local_unit_death_queues_eva_unit_lost() {
         glam::Vec3::ZERO,
         Some(Team::GLA),
     );
-    assert!(logic.saboteur.eva_unit_lost >= 1);
+    assert!(logic.unit_abilities.saboteur.eva_unit_lost >= 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::UnitLost),
@@ -500,9 +500,9 @@ fn local_unit_death_queues_eva_unit_lost() {
         "C++ Object.cpp:4601-4605 has no RADAR:UnitLost text, got {text:?}"
     );
     // C++ selfInflicted is sourceID == getID(), not same-faction team.
-    let before = logic.saboteur.eva_unit_lost;
+    let before = logic.unit_abilities.saboteur.eva_unit_lost;
     if let Some(obj) = logic.objects.get_mut(&id) {
-        obj.last_damage_source = Some(id);
+        obj.damage.last_damage_source = Some(id);
     }
     logic.try_eva_on_local_object_death(
         id,
@@ -514,7 +514,7 @@ fn local_unit_death_queues_eva_unit_lost() {
         glam::Vec3::ZERO,
         Some(Team::GLA),
     );
-    assert_eq!(logic.saboteur.eva_unit_lost, before);
+    assert_eq!(logic.unit_abilities.saboteur.eva_unit_lost, before);
 }
 
 #[test]
@@ -553,7 +553,7 @@ fn hijack_queues_eva_vehicle_stolen_for_local_victim() {
         )
         .expect("tank");
     logic.try_eva_vehicle_stolen(id);
-    assert_eq!(logic.car_bomb.eva_vehicle_stolen, 1);
+    assert_eq!(logic.bombs.car_bomb.eva_vehicle_stolen, 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::VehicleStolen),
@@ -583,8 +583,8 @@ fn capture_building_queues_eva_being_stolen_and_stolen() {
     assert!(logic.is_object_locally_controlled(id));
     logic.try_eva_building_being_stolen(id);
     logic.try_eva_building_stolen(id);
-    assert_eq!(logic.hero_abilities.eva_building_being_stolen, 1);
-    assert_eq!(logic.hero_abilities.eva_building_stolen, 1);
+    assert_eq!(logic.unit_abilities.hero_abilities.eva_building_being_stolen, 1);
+    assert_eq!(logic.unit_abilities.hero_abilities.eva_building_stolen, 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BuildingBeingStolen),

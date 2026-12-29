@@ -178,12 +178,12 @@ fn source_air_admission_uses_exact_saved_height_and_slot_zero_infantry() {
     assert_eq!(container.get_position(), position);
     assert_eq!(passenger.get_position(), position - Vec3::Y);
     assert!(!passenger.status.masked);
-    assert!(!passenger.drawable_hidden);
+    assert!(!passenger.appearance.drawable_hidden);
     assert!(passenger.is_held_disabled());
     assert!(passenger.is_parachuting());
     assert_eq!(container.occupants, vec![rider]);
     assert_eq!(
-        container.max_transport, 0,
+        container.passengers.max_transport, 0,
         "Parachute does not fabricate generic transport capacity"
     );
     assert!(
@@ -227,7 +227,7 @@ fn actual_air_admission_is_independent_of_same_id_peer_drop() {
         world.objects.get(&rider).unwrap().get_position(),
         position - Vec3::Y
     );
-    assert_eq!(world.car_bomb.airborne_parachute_puts, 1);
+    assert_eq!(world.bombs.car_bomb.airborne_parachute_puts, 1);
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn actual_source_parachute_update_has_no_manual_sink_or_fabricated_landing_overr
     );
     assert_eq!(world.objects.get(&chute).unwrap().get_position().y, 400.);
     assert!(!world.objects.get(&chute).unwrap().status.parachute_open);
-    assert!(world.objects.get(&chute).unwrap().drawable_hidden);
+    assert!(world.objects.get(&chute).unwrap().appearance.drawable_hidden);
     assert!(world.set_owned_object_position_with_effects(
         chute,
         Vec3::new(30., 100., 40.),
@@ -285,7 +285,7 @@ fn actual_source_parachute_update_has_no_manual_sink_or_fabricated_landing_overr
     );
     let object = world.objects.get(&chute).unwrap();
     assert!(object.status.parachute_open);
-    assert!(!object.drawable_hidden);
+    assert!(!object.appearance.drawable_hidden);
     assert_eq!(
         object.get_position().y,
         100.,
@@ -366,7 +366,7 @@ fn actual_parachute_remove_preserves_cached_offset_and_detaches_after_source_cal
         .objects
         .get_mut(&chute)
         .unwrap()
-        .parachute_attachments
+        .flights.parachute_attachments
         .as_mut()
         .unwrap()
         .rider_attach_offset = Vec3::new(2., -3., 4.);
@@ -397,7 +397,7 @@ fn actual_parachute_remove_preserves_cached_offset_and_detaches_after_source_cal
             .objects
             .get(&chute)
             .unwrap()
-            .parachute_attachments
+            .flights.parachute_attachments
             .as_ref()
             .unwrap()
             .need_rider_bones
@@ -483,7 +483,7 @@ fn actual_body_parachute_death_uses_incoming_source_after_removal() {
     let stale = world
         .create_object("ArbitraryAirRider", Team::USA, Vec3::new(12., 0., 10.))
         .unwrap();
-    world.objects.get_mut(&chute).unwrap().last_damage_source = Some(stale);
+    world.objects.get_mut(&chute).unwrap().damage.last_damage_source = Some(stale);
     let before = world.objects.get(&rider).unwrap().health.current;
     let expected = world.objects.get(&rider).unwrap().health.maximum * 0.5;
     let context = DamageHitContext::new(
@@ -506,8 +506,8 @@ fn actual_body_parachute_death_uses_incoming_source_after_removal() {
     let object = world.objects.get(&rider).unwrap();
     assert!(object.contained_by.is_none());
     assert_eq!(object.health.current, before - expected);
-    assert_eq!(object.last_damage_source, Some(attacker));
-    assert_ne!(object.last_damage_source, Some(stale));
+    assert_eq!(object.damage.last_damage_source, Some(attacker));
+    assert_ne!(object.damage.last_damage_source, Some(stale));
     assert!(!object.is_held_disabled());
 }
 #[test]
@@ -566,8 +566,8 @@ fn actual_parachute_missing_optional_set_retains_current_locomotor_without_failu
         0
     );
     let before = (
-        object.cur_locomotor_name.clone(),
-        object.selected_locomotor_definition,
+        object.locomotor.cur_locomotor_name.clone(),
+        object.locomotor.selected_locomotor_definition,
     );
     world
         .tick_parachute_contain_owned(chute, &mut effects)
@@ -575,8 +575,8 @@ fn actual_parachute_missing_optional_set_retains_current_locomotor_without_failu
     let object = world.objects.get(&chute).unwrap();
     assert_eq!(
         (
-            object.cur_locomotor_name.clone(),
-            object.selected_locomotor_definition
+            object.locomotor.cur_locomotor_name.clone(),
+            object.locomotor.selected_locomotor_definition
         ),
         before
     );
@@ -645,12 +645,12 @@ End
         object.health.current = 1.;
         object.health.maximum = 1.;
         object.physics_motion.was_airborne_last_frame = true;
-        object.immune_to_falling_damage = false;
+        object.collision.immune_to_falling_damage = false;
         object.physics_motion.landing_splat_done = false;
         object.movement.velocity = Vec3::new(0., -100., 0.);
         object.physics_motion.allow_to_fall = true;
-        object.min_fall_speed_for_damage = 0.;
-        object.fall_height_damage_factor = 100.;
+        object.collision.min_fall_speed_for_damage = 0.;
+        object.collision.fall_height_damage_factor = 100.;
     }
     world
         .drive_owned_contact_with_effects(

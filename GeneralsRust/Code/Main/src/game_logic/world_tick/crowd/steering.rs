@@ -156,13 +156,13 @@ impl Sight<'_> {
             && goal.left < stop_radius
             && goal.want.dot(me.axis) < 0.7
             && !o.movement.has_next_path_node()
-            && o.requested_destination.is_some_and(|to| {
+            && o.navigation.requested_destination.is_some_and(|to| {
                 me.at.distance_squared(to.xz()) < stop_radius * stop_radius
                     && self.room.bound_for(me.id, to.xz())
             });
         let pace = o
             .march_speed(generals_sim::world_rules::MotionRules::Enhanced)
-            .min(o.desired_speed.max(1.))
+            .min(o.locomotor.desired_speed.max(1.))
             .max(MIN_STEERING_SPEED);
         let look = if me.is_walker {
             (pace * 1.6).clamp(14., 45.)
@@ -204,7 +204,7 @@ impl Sight<'_> {
             .and_then(|p| (*p - me.at).try_normalize());
         // Scripted movers also need clearance recovery, even without
         // a player order eligible for a route retry.
-        let stalled = o.standstill.1 >= Object::IMPATIENT || self.room.stalled(me.id, self.frame);
+        let stalled = o.blocking.standstill.1 >= Object::IMPATIENT || self.room.stalled(me.id, self.frame);
         let queue = crowd.queue.get(&me.id).copied().filter(|_| patient);
         // A stopped driver can look for a tighter turn while lining up
         // for an entrance. A probe still requires an unreserved route.
@@ -212,7 +212,7 @@ impl Sight<'_> {
             && bay.is_none()
             && queue.is_none()
             && me.speed < MIN_STEERING_SPEED * 0.5
-            && (stalled || o.standstill.1 >= TIGHT_TURN_TICKS);
+            && (stalled || o.blocking.standstill.1 >= TIGHT_TURN_TICKS);
         Some(SteeringGoal {
             want: lead.unwrap_or(want),
             left,
@@ -243,7 +243,7 @@ impl Sight<'_> {
             && self.room.gaps.iter().any(|gap| gap.within_approach(at));
         search.in_column = !narrow && self.room.in_rank(o);
         let passage_goal = o
-            .requested_destination
+            .navigation.requested_destination
             .filter(|_| me.is_walker && o.ai_state() == AIState::Moving)
             .map(|p| p.xz());
         let reach = look + me.disc_offset + me.radius + crowd.widest + 20.;
@@ -382,7 +382,7 @@ impl HeadingSearch<'_> {
         // route and leave scripted, hazardous and queued approaches alone.
         if can_probe && goal.stalled && reserved_leg(o) {
             self.request_clearance(plan, goal, false);
-        } else if can_probe && goal.stalled_walker(me) && o.standstill.1 >= WALKER_PROBE_TICKS {
+        } else if can_probe && goal.stalled_walker(me) && o.blocking.standstill.1 >= WALKER_PROBE_TICKS {
             // The terrain can admit a detour that the parked hull still blocks.
             // Keep the request alive even when a shoulder probe finds a lane.
             self.request_clearance(plan, goal, true);
@@ -480,7 +480,7 @@ impl GameLogic {
         use rayon::prelude::*;
         let (objects, room, grid, frame) = (
             &self.objects,
-            &self.fieldcraft.room,
+            &self.field_operations.fieldcraft.room,
             &self.pathfinding_system.grid,
             self.frame,
         );
@@ -503,7 +503,7 @@ impl GameLogic {
                 let o = objects.get(&b.id)?;
                 // accept_march_route holds a redirected rank until its new
                 // path arrives. Keep its body visible to other drivers.
-                if o.moving_backwards
+                if o.locomotor.moving_backwards
                     || room.awaiting_route(o)
                     || GroundRole::active(o).is_none()
                 {
@@ -532,7 +532,7 @@ impl GameLogic {
         want: Vec3,
         left: f32,
     ) -> Option<Course> {
-        if !self.motion_rules.enhanced() || o.moving_backwards || GroundRole::active(o).is_none() {
+        if !self.motion_rules.enhanced() || o.locomotor.moving_backwards || GroundRole::active(o).is_none() {
             return None;
         }
         let index = *crowd.places.get(&o.id)? as usize;
@@ -549,7 +549,7 @@ impl GameLogic {
                 let rams = |o: &Object, walker: &Object| self.may_ram(o, walker);
                 Sight {
                     objects: &self.objects,
-                    room: &self.fieldcraft.room,
+                    room: &self.field_operations.fieldcraft.room,
                     grid: &self.pathfinding_system.grid,
                     frame: self.frame,
                     rams: Some(&rams),

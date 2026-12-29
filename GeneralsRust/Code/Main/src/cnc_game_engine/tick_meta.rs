@@ -181,7 +181,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         promotion_template,
         supply_box_value: logic.supply_box_value(),
         object_hotkey_group,
-        beacon_captions: logic.beacon_client.captions_snapshot(),
+        beacon_captions: logic.beacons.beacon_client.captions_snapshot(),
         audio_locality_by_player,
         letterbox_visibility,
         letterbox_delivered_synchronously,

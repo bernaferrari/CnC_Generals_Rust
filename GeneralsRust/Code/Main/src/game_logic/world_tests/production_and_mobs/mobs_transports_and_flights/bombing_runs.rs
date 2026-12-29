@@ -20,7 +20,7 @@ fn fuel_air_gas_slow_death_detonates() {
     {
         let o = logic.objects.get_mut(&gas).unwrap();
         o.ensure_fuel_air_gas_slow_death(0);
-        logic.fuel_air_gas_reg.record_install();
+        logic.warheads.fuel_air_gas_reg.record_install();
     }
     let foe = logic
         .create_object("GLATankScorpion", Team::GLA, Vec3::new(10.0, 0.0, 0.0))
@@ -30,8 +30,8 @@ fn fuel_air_gas_slow_death_detonates() {
         logic.frame = f;
         logic.update_fuel_air_gas_slow_death().unwrap();
     }
-    assert!(logic.fuel_air_gas_reg.final_detonations >= 1);
-    assert!(logic.fuel_air_gas_reg.midpoint_flames >= 1);
+    assert!(logic.warheads.fuel_air_gas_reg.final_detonations >= 1);
+    assert!(logic.warheads.fuel_air_gas_reg.midpoint_flames >= 1);
     let foe_alive = logic
         .host_object(foe)
         .map(|o| o.is_alive())
@@ -302,7 +302,7 @@ End",
         .create_object("TestParadropSource", Team::USA, source_position)
         .unwrap();
     let target = Vec3::new(500.0, 0.0, 200.0);
-    let mission = world.host_paradrops.queue_with_unit_count_for_owner(
+    let mission = world.deployments.host_paradrops.queue_with_unit_count_for_owner(
         HostParadropKind::AmericaParadrop,
         source,
         Team::USA,
@@ -315,7 +315,7 @@ End",
     let plane = world
         .spawn_paradrop_cargo_plane_with_effects(source, target, true, &mut Default::default())
         .unwrap();
-    world.host_paradrops.bind_tier_one_transport(mission, plane);
+    world.deployments.host_paradrops.bind_tier_one_transport(mission, plane);
     let edge = world.closest_map_edge_point(source_position);
     let edge_ground = world.raw_terrain_ground_height_at(edge);
     assert_eq!(world.objects[&plane].get_position().y, edge_ground + 83.0);
@@ -348,17 +348,17 @@ fn paradrop_cargo_plane_drops_parachute() {
         )
         .expect("paradrop");
     assert!(id >= 1);
-    assert!(logic.host_paradrops.transports_spawned >= 1);
+    assert!(logic.deployments.host_paradrops.transports_spawned >= 1);
     for f in 0..300 {
         logic.frame = f;
         logic.update_paradrop_cargo_planes();
-        if logic.host_paradrops.parachutes_dropped >= 1 {
+        if logic.deployments.host_paradrops.parachutes_dropped >= 1 {
             break;
         }
     }
-    assert!(logic.host_paradrops.parachutes_dropped >= 1);
-    assert!(logic.host_paradrops.transports_spawned >= 1);
-    assert!(logic.host_paradrops.parachutes_dropped >= 1);
+    assert!(logic.deployments.host_paradrops.parachutes_dropped >= 1);
+    assert!(logic.deployments.host_paradrops.transports_spawned >= 1);
+    assert!(logic.deployments.host_paradrops.parachutes_dropped >= 1);
     // Existing infantry spawn residual still runs after approach delay.
     for f in 0..200 {
         logic.frame = f;
@@ -367,11 +367,11 @@ fn paradrop_cargo_plane_drops_parachute() {
     use crate::game_logic::host_paradrop::HostParadropKind;
     assert!(
         logic
-            .host_paradrops
+            .deployments.host_paradrops
             .completed_of_kind(HostParadropKind::AmericaParadrop)
             .iter()
             .any(|m| !m.spawned_unit_ids.is_empty())
-            || logic.host_paradrops.parachutes_dropped >= 1
+            || logic.deployments.host_paradrops.parachutes_dropped >= 1
     );
 }
 
@@ -408,7 +408,7 @@ fn leaflet_b52_drops_container() {
         )
         .expect("leaflet");
     assert!(id >= 1);
-    assert!(logic.host_leaflet_drops.transports_spawned >= 1);
+    assert!(logic.deployments.host_leaflet_drops.transports_spawned >= 1);
     assert!(
         logic.special_power_strikes().view_object_count() >= 1,
         "Leaflet Drop must spawn SpecialPowerViewObject at the click"
@@ -431,7 +431,7 @@ fn leaflet_b52_drops_container() {
             || (p.z - max.z).abs() < 1.0;
         assert!(on_edge, "leaflet B52 must spawn at map edge, pos={p:?}");
         assert!(
-            o.radius_decal_update
+            o.appearance.radius_decal_update
                 .as_ref()
                 .is_some_and(|rd| !rd.delivery_decal.is_empty()),
             "inbound leaflet DeliveryDecal ring missing"
@@ -440,11 +440,11 @@ fn leaflet_b52_drops_container() {
     for f in 0..200 {
         logic.frame = f;
         logic.update_leaflet_b52_flights();
-        if logic.host_leaflet_drops.containers_dropped >= 1 {
+        if logic.deployments.host_leaflet_drops.containers_dropped >= 1 {
             break;
         }
     }
-    assert!(logic.host_leaflet_drops.containers_dropped >= 1);
+    assert!(logic.deployments.host_leaflet_drops.containers_dropped >= 1);
     if let Some(jid) = jet {
         for f in 200..500 {
             logic.frame = f;
@@ -470,9 +470,9 @@ fn leaflet_b52_drops_container() {
         logic.frame = f;
         logic.update_leaflet_drops();
     }
-    assert_eq!(logic.host_leaflet_drops.disable_count, 1);
-    assert_eq!(logic.host_leaflet_drops.activation_count, 1);
-    assert!(logic.host_leaflet_drops.containers_dropped >= 1);
+    assert_eq!(logic.deployments.host_leaflet_drops.disable_count, 1);
+    assert_eq!(logic.deployments.host_leaflet_drops.activation_count, 1);
+    assert!(logic.deployments.host_leaflet_drops.containers_dropped >= 1);
     assert!(
         logic.host_object(_foe).expect("leaflet victim").is_emp_disabled(),
         "LeafletContainer onDie pulse must disable the enemy infantry at the target"
@@ -516,7 +516,7 @@ fn a10_strike_flight_drops_missiles() {
         logic
             .host_object(jet)
             .unwrap()
-            .a10_strike_transport
+            .flights.a10_strike_transport
             .is_some()
     );
     // DeliverPayloadAIUpdate.cpp:770-802 creates visible payload during delivery,

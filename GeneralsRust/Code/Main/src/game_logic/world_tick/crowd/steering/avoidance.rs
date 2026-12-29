@@ -117,7 +117,7 @@ impl HeadingSearch<'_> {
         {
             return None;
         }
-        let post = o.requested_destination?;
+        let post = o.navigation.requested_destination?;
         let delta = post.xz() - self.me.at;
         let beyond = (post.xz() - blocker.at).dot(goal.want);
         if delta.length_squared() > 60. * 60.
@@ -143,10 +143,10 @@ impl HeadingSearch<'_> {
         o: &Object,
         free: &[f32; LANES],
     ) -> Option<Course> {
-        if o.standstill.1 < WALKER_PROBE_TICKS
+        if o.blocking.standstill.1 < WALKER_PROBE_TICKS
             || o.ai_state() != AIState::Moving
             || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-            || o.ignored_obstacle_id.is_some()
+            || o.blocking.ignored_obstacle_id.is_some()
             || grid.has_hazards()
         {
             return None;
@@ -154,7 +154,7 @@ impl HeadingSearch<'_> {
         // Leave a distant crossing to its queue even on a tick when
         // the doorway controller has no temporary lead for this walker.
         let from = o.get_position();
-        if o.requested_destination?.xz().distance_squared(from.xz()) > 60. * 60. {
+        if o.navigation.requested_destination?.xz().distance_squared(from.xz()) > 60. * 60. {
             return None;
         }
         let span = (self.me.radius * 2. + 1.).max(7.);
@@ -164,10 +164,10 @@ impl HeadingSearch<'_> {
         // after the time needed to clear a shoulder.
         let probe_ticks =
             (span * generals_sim::time::LOGIC_HZ as f32 / (self.pace * 0.75)).ceil() as u16;
-        if o.standstill.1 % WALKER_PROBE_TICKS >= probe_ticks.min(WALKER_PROBE_TICKS / 2) {
+        if o.blocking.standstill.1 % WALKER_PROBE_TICKS >= probe_ticks.min(WALKER_PROBE_TICKS / 2) {
             return None;
         }
-        let hand = (o.standstill.1 / WALKER_PROBE_TICKS) % 2;
+        let hand = (o.blocking.standstill.1 / WALKER_PROBE_TICKS) % 2;
         // Try a tangent first, then back away from a concave corner.
         for turn in [1.65, 2.1, 1.25] {
             for side in [hand, 1 - hand] {
@@ -208,7 +208,7 @@ impl HeadingSearch<'_> {
         }
         if goal.close_pass
             && goal.left > 2. * (me.disc_offset + me.radius)
-            && o.standstill.1 >= PROBE_TICKS
+            && o.blocking.standstill.1 >= PROBE_TICKS
             && let Some(lane) = crowd.rank_course(o, ahead)
         {
             // Stopped hulls can each predict every exit is occupied. Try
@@ -222,7 +222,7 @@ impl HeadingSearch<'_> {
                     end,
                     heading.xz(),
                     radii,
-                    o.crusher_level > 0,
+                    o.collision.crusher_level > 0,
                 )
                 .is_none()
             {

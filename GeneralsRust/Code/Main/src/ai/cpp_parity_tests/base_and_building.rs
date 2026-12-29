@@ -1163,7 +1163,7 @@ fn base_defense_structure_reads_parsed_aidata_side_info() {
         .templates
         .insert("ModAmericaPatriot".into(), mod_defense);
 
-    let mut defs = logic.ai_definitions.data().clone();
+    let mut defs = logic.map_definitions.ai_definitions.data().clone();
     let mut america = game_engine::common::ini::AiSideInfo::default();
     america.side = "America".into();
     america.base_defense_structure_1 = "ModAmericaPatriot".into();

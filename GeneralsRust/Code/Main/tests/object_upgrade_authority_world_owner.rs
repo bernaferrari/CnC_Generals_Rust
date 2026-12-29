@@ -182,14 +182,14 @@ fn authored_map_ignores_unknown_object_grant_then_applies_valid_grant() {
         .find(|object| object.template_name == "MapGrantTarget")
         .expect("authored map admitted its grant target");
     assert!(
-        !target.applied_upgrades.contains(UNKNOWN_MAP_GRANT),
+        !target.upgrades.applied_upgrades.contains(UNKNOWN_MAP_GRANT),
         "missing UpgradeTemplate is ignored without a partial grant"
     );
     assert!(
-        target.applied_upgrades.contains(OBJECT_GRANT),
+        target.upgrades.applied_upgrades.contains(OBJECT_GRANT),
         "the following valid authored objectGrantUpgrade1 still applies"
     );
-    assert!(target.completed_object_upgrades.contains(OBJECT_GRANT));
+    assert!(target.upgrades.completed_object_upgrades.contains(OBJECT_GRANT));
 }
 
 #[test]
@@ -220,15 +220,15 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     run_object_grant(&mut peer, "PeerUpgradeMaster");
     for world in [&receiving, &peer] {
         let object = world.host_object(receiving_id).unwrap();
-        assert!(object.completed_object_upgrades.contains(OBJECT_GRANT));
+        assert!(object.upgrades.completed_object_upgrades.contains(OBJECT_GRANT));
         assert!(
             object
-                .completed_object_upgrades
+                .upgrades.completed_object_upgrades
                 .contains(OBJECT_CREATE_GRANT)
         );
         assert!(
             !object
-                .completed_object_upgrades
+                .upgrades.completed_object_upgrades
                 .contains(OLD_OWNER_RESEARCH)
         );
         assert!(children(world, &object.template_name).is_empty());
@@ -286,7 +286,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
         restored
             .host_object(restored_id)
             .unwrap()
-            .completed_object_upgrades
+            .upgrades.completed_object_upgrades
             .contains(OBJECT_GRANT)
     );
 
@@ -320,7 +320,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
         direct_restored
             .host_object(restored_id)
             .unwrap()
-            .completed_object_upgrades
+            .upgrades.completed_object_upgrades
             .contains(OBJECT_GRANT)
     );
     run_object_grant(&mut restored, "ReceivingUpgradeMaster");

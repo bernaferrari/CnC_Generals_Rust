@@ -109,7 +109,7 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 .with_own_services(|| stage_decoded(&mut saves, decoded_a, &live, "held_a"))
                 .unwrap_or_else(|failure| panic!("stage A: {}", failure.reason));
             assert_eq!(a.logic.frame, 41);
-            assert_eq!(a.logic.session_sell_percentage, 0.37);
+            assert_eq!(a.logic.combat_rules.session_sell_percentage, 0.37);
             let expected_a = crate::authoritative_world::AuthorityProbe::capture(&a.logic, 0);
             assert_eq!(
                 crate::authoritative_world::AuthorityProbe::capture(&live, 0),
@@ -123,7 +123,7 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 .with_own_services(|| stage_decoded(&mut saves, decoded_b, &live, "held_b"))
                 .unwrap_or_else(|failure| panic!("stage B while A held: {}", failure.reason));
             assert_eq!(b.logic.frame, 42);
-            assert_eq!(b.logic.session_sell_percentage, 0.37);
+            assert_eq!(b.logic.combat_rules.session_sell_percentage, 0.37);
             assert_eq!(a.logic.frame, 41);
             assert_eq!(
                 crate::authoritative_world::AuthorityProbe::capture(&live, 0),
@@ -195,7 +195,7 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
             live.reset();
             assert_eq!(live.host_objects().registered_len(), 0);
             assert_eq!(live.frame, 0);
-            assert_eq!(live.session_sell_percentage, 0.37);
+            assert_eq!(live.combat_rules.session_sell_percentage, 0.37);
             assert!(live.get_players().is_empty());
         },
     );

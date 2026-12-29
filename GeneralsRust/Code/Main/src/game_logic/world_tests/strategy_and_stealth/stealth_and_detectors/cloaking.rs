@@ -28,7 +28,7 @@ fn pathfinder_grant_does_not_recloak_while_moving() {
         .expect("pf");
     {
         let o = logic.host_object_mut(pf).unwrap();
-        o.innate_stealth = true;
+        o.concealment.innate_stealth = true;
         o.set_status_stealthed(true);
         o.set_status_moving(true);
         o.set_ai_state(
@@ -64,7 +64,7 @@ fn pathfinder_move_order_below_threshold_stays_stealthed() {
         .expect("pf");
     {
         let o = logic.host_object_mut(pf).unwrap();
-        o.innate_stealth = true;
+        o.concealment.innate_stealth = true;
         o.set_status_stealthed(true);
         o.set_status_moving(true);
         o.set_ai_state(
@@ -100,7 +100,7 @@ fn pathfinder_sliding_stop_above_threshold_destalths() {
         .expect("pf");
     {
         let o = logic.host_object_mut(pf).unwrap();
-        o.innate_stealth = true;
+        o.concealment.innate_stealth = true;
         o.set_status_stealthed(true);
         o.set_status_moving(false);
         o.set_ai_state(

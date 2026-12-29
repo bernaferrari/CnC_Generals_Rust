@@ -90,7 +90,7 @@ impl GameLogic {
             return Ok(());
         };
         container
-            .parachute_attachments
+            .flights.parachute_attachments
             .as_mut()
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
@@ -132,10 +132,10 @@ impl GameLogic {
         let position = rider.get_position();
         let offmap = host_deliver_payload::is_off_map_residual(
             position,
-            self.world_min.x,
-            self.world_min.z,
-            self.world_max.x,
-            self.world_max.z,
+            self.bounds.world_min.x,
+            self.bounds.world_min.z,
+            self.bounds.world_max.x,
+            self.bounds.world_max.z,
         );
         let grid = &self.pathfinding_system.grid;
         let cell = grid.world_to_grid(position);

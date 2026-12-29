@@ -46,7 +46,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         .create_object_for_player(TYPE, 2, Vec3::new(60.0, 900.0, 50.0))
         .unwrap();
     world.host_object_mut(observer).unwrap().name = OBSERVER.into();
-    world.host_object_mut(observer).unwrap().vision_range = 20.0;
+    world.host_object_mut(observer).unwrap().vision.vision_range = 20.0;
     world.host_object_mut(target).unwrap().name = TARGET.into();
     world.initialize_receiving_named_cache_for_fixture();
     (world, observer, target)
@@ -368,15 +368,15 @@ fn sighting_relationship_precedence_and_defection_use_owned_maps() {
         let mut defector =
             crate::game_logic::host_defection_helper::HostDefectionHelperData::default();
         defector.set_undetected_defector(true);
-        world.host_object_mut(target).unwrap().defection_helper = Some(defector.clone());
+        world.host_object_mut(target).unwrap().interactions.defection_helper = Some(defector.clone());
         assert!(observed(&mut world, enemy(OBSERVER, 2, "Opponent")));
-        world.host_object_mut(observer).unwrap().defection_helper = Some(defector);
+        world.host_object_mut(observer).unwrap().interactions.defection_helper = Some(defector);
         assert!(
             observed(&mut world, enemy(OBSERVER, 1, "Opponent")),
             "observer defection wins"
         );
-        world.host_object_mut(observer).unwrap().defection_helper = None;
-        world.host_object_mut(target).unwrap().defection_helper = None;
+        world.host_object_mut(observer).unwrap().interactions.defection_helper = None;
+        world.host_object_mut(target).unwrap().interactions.defection_helper = None;
         world
             .players
             .get_mut(&1)
@@ -528,7 +528,7 @@ fn sighting_caches_side_only_after_resolving_the_observer() {
         let mut before_observer = judge.find_script_clone_by_name("ObserveSighting").unwrap();
         let mut absent_player = before_observer.clone();
 
-        session.named_script_cache.clear();
+        session.scripting.named_script_cache.clear();
         assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None));
         let side_mask = |script: &Script| {
             script.condition.as_ref().unwrap().first_and.as_ref().unwrap()
@@ -571,7 +571,7 @@ fn typed_sparse_slot_names_resolve_in_live_script_sighting() {
                 .create_object_for_player(TYPE, 0, Vec3::new(50.0, 0.0, 50.0))
                 .unwrap();
             world.host_object_mut(observer).unwrap().name = OBSERVER.into();
-            world.host_object_mut(observer).unwrap().vision_range = 20.0;
+            world.host_object_mut(observer).unwrap().vision.vision_range = 20.0;
             world
                 .create_object_for_player(TYPE, 3, Vec3::new(60.0, 0.0, 50.0))
                 .unwrap();

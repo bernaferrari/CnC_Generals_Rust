@@ -7,20 +7,20 @@ pub(crate) fn apply_host_locomotor_template_facts(
     object: &mut crate::game_logic::object::Object,
     binding: &LocomotorDefinition,
 ) {
-    object.selected_locomotor_definition = Some(*binding);
-    object.min_speed = binding.min_speed;
-    object.min_turn_speed = binding.min_turn_speed;
-    object.loco_behavior_z = binding.behavior_z;
-    object.loco_appearance = binding.appearance;
-    object.airborne_targeting_height = binding.airborne_targeting_height;
-    object.downhill_only = binding.downhill_only;
-    object.speed_limit_z = binding.speed_limit_z;
-    object.circling_radius = binding.circling_radius;
-    object.max_thrust_angle = binding.max_thrust_angle;
-    object.turn_pivot_offset = binding.turn_pivot_offset;
+    object.locomotor.selected_locomotor_definition = Some(*binding);
+    object.locomotor.min_speed = binding.min_speed;
+    object.locomotor.min_turn_speed = binding.min_turn_speed;
+    object.locomotor.loco_behavior_z = binding.behavior_z;
+    object.locomotor.loco_appearance = binding.appearance;
+    object.vision.airborne_targeting_height = binding.airborne_targeting_height;
+    object.locomotor.downhill_only = binding.downhill_only;
+    object.locomotor.speed_limit_z = binding.speed_limit_z;
+    object.locomotor.circling_radius = binding.circling_radius;
+    object.locomotor.max_thrust_angle = binding.max_thrust_angle;
+    object.locomotor.turn_pivot_offset = binding.turn_pivot_offset;
     object.physics_motion.stick_to_ground = binding.stick_to_ground;
-    object.locomotor_surfaces = binding.locomotor_surfaces;
-    object.wander_width_factor = binding.wander_width_factor;
+    object.locomotor.locomotor_surfaces = binding.locomotor_surfaces;
+    object.locomotor.wander_width_factor = binding.wander_width_factor;
 }
 
 #[cfg(test)]
@@ -37,62 +37,57 @@ mod tests {
         let mut template = ThingTemplate::new("FactReceiver");
         template.add_kind_of(KindOf::Infantry);
         let mut object = Object::new(template, ObjectId(1), Team::USA);
-        object.wander_angle_offset = 0.37;
-        object.wander_offset_increment = 0.08;
-        object.wander_offset_increasing = true;
-        object.braking_factor = 0.7;
-        object.is_braking = true;
-        object.pending_velocity_change = glam::Vec3::new(1.0, 2.0, 3.0);
+        object.locomotor.wander_angle_offset = 0.37;
+        object.locomotor.wander_offset_increment = 0.08;
+        object.locomotor.wander_offset_increasing = true;
+        object.locomotor.braking_factor = 0.7;
+        object.locomotor.is_braking = true;
+        object.physics.pending_velocity_change = glam::Vec3::new(1.0, 2.0, 3.0);
         object.movement.velocity = glam::Vec3::new(4.0, 5.0, 6.0);
         object.movement.max_speed = 123.0;
-        object.requested_destination = Some(glam::Vec3::new(100.0, 0.0, 200.0));
-        object.path_goal_position = Some(glam::Vec3::new(80.0, 0.0, 190.0));
-        object.path_timestamp = 21;
+        object.navigation.requested_destination = Some(glam::Vec3::new(100.0, 0.0, 200.0));
+        object.navigation.path_goal_position = Some(glam::Vec3::new(80.0, 0.0, 190.0));
+        object.navigation.path_timestamp = 21;
         object.set_movement_goal_object(Some(ObjectId(2)));
         apply_host_locomotor_template_facts(&mut object, &binding);
-        macro_rules! fact {
-            ($field:ident,$source:ident) => {
-                assert_eq!(object.$field, binding.$source);
-            };
-        }
-        fact!(min_speed, min_speed);
-        fact!(min_turn_speed, min_turn_speed);
-        fact!(loco_behavior_z, behavior_z);
-        fact!(loco_appearance, appearance);
-        assert_eq!(object.selected_locomotor_definition, Some(binding));
-        fact!(airborne_targeting_height, airborne_targeting_height);
-        fact!(downhill_only, downhill_only);
+        assert_eq!(object.locomotor.min_speed, binding.min_speed);
+        assert_eq!(object.locomotor.min_turn_speed, binding.min_turn_speed);
+        assert_eq!(object.locomotor.loco_behavior_z, binding.behavior_z);
+        assert_eq!(object.locomotor.loco_appearance, binding.appearance);
+        assert_eq!(object.locomotor.selected_locomotor_definition, Some(binding));
+        assert_eq!(object.vision.airborne_targeting_height, binding.airborne_targeting_height);
+        assert_eq!(object.locomotor.downhill_only, binding.downhill_only);
         assert_eq!(
             object
-                .selected_locomotor_definition
+                .locomotor.selected_locomotor_definition
                 .unwrap()
                 .max_lift_damaged,
             binding.max_lift_damaged
         );
-        fact!(speed_limit_z, speed_limit_z);
-        fact!(circling_radius, circling_radius);
-        fact!(max_thrust_angle, max_thrust_angle);
-        fact!(turn_pivot_offset, turn_pivot_offset);
+        assert_eq!(object.locomotor.speed_limit_z, binding.speed_limit_z);
+        assert_eq!(object.locomotor.circling_radius, binding.circling_radius);
+        assert_eq!(object.locomotor.max_thrust_angle, binding.max_thrust_angle);
+        assert_eq!(object.locomotor.turn_pivot_offset, binding.turn_pivot_offset);
         assert_eq!(object.physics_motion.stick_to_ground, binding.stick_to_ground);
-        fact!(locomotor_surfaces, locomotor_surfaces);
-        fact!(wander_width_factor, wander_width_factor);
-        assert_eq!(object.wander_angle_offset, 0.37);
-        assert_eq!(object.wander_offset_increment, 0.08);
-        assert!(object.wander_offset_increasing);
-        assert_eq!(object.braking_factor, 0.7);
-        assert!(object.is_braking);
-        assert_eq!(object.pending_velocity_change, glam::Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(object.locomotor.locomotor_surfaces, binding.locomotor_surfaces);
+        assert_eq!(object.locomotor.wander_width_factor, binding.wander_width_factor);
+        assert_eq!(object.locomotor.wander_angle_offset, 0.37);
+        assert_eq!(object.locomotor.wander_offset_increment, 0.08);
+        assert!(object.locomotor.wander_offset_increasing);
+        assert_eq!(object.locomotor.braking_factor, 0.7);
+        assert!(object.locomotor.is_braking);
+        assert_eq!(object.physics.pending_velocity_change, glam::Vec3::new(1.0, 2.0, 3.0));
         assert_eq!(object.movement.velocity, glam::Vec3::new(4.0, 5.0, 6.0));
         assert_eq!(object.movement.max_speed, 123.0);
         assert_eq!(
-            object.requested_destination,
+            object.navigation.requested_destination,
             Some(glam::Vec3::new(100.0, 0.0, 200.0))
         );
         assert_eq!(
-            object.path_goal_position,
+            object.navigation.path_goal_position,
             Some(glam::Vec3::new(80.0, 0.0, 190.0))
         );
-        assert_eq!(object.path_timestamp, 21);
+        assert_eq!(object.navigation.path_timestamp, 21);
         assert_eq!(object.movement_goal_object(), Some(ObjectId(2)));
     }
 }

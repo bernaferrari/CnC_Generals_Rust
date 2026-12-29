@@ -236,7 +236,7 @@ fn authored_replacement_takes_the_exact_target_pose_and_team_before_retirement()
     let original = world.host_object(source).unwrap();
     let transform = original.get_transform_matrix();
     let team = original.team_instance_id;
-    let (x, y) = original.pathfind_cur_cell;
+    let (x, y) = original.navigation.pathfind_cur_cell;
     let cell = GridPos::new(x, y);
     assert_eq!(world.pathfinding_ground_position(cell), Some(source));
     world.register_path_goal(source, position);
@@ -261,7 +261,7 @@ fn authored_replacement_takes_the_exact_target_pose_and_team_before_retirement()
     // after the constructor's transform has already registered a pose.
     // Its remove footprint step calls removePos/removeGoal; adding the
     // footprint back only classifies structures (AIPathfind.cpp:4125–4172).
-    assert_eq!(replacement_actor.pathfind_cur_cell, (-1, -1));
+    assert_eq!(replacement_actor.navigation.pathfind_cur_cell, (-1, -1));
     assert_eq!(world.pathfinding_ground_position(cell), None);
     assert_ne!(world.pathfinding_ground_goal(cell), Some(source));
 
@@ -273,7 +273,7 @@ fn authored_replacement_takes_the_exact_target_pose_and_team_before_retirement()
         replacement,
         Mat4::from_rotation_translation(Quat::from_rotation_y(0.6), new_position),
     ));
-    let (x, y) = world.host_object(replacement).unwrap().pathfind_cur_cell;
+    let (x, y) = world.host_object(replacement).unwrap().navigation.pathfind_cur_cell;
     let new_cell = GridPos::new(x, y);
     assert_ne!(new_cell, cell);
     assert_eq!(
@@ -338,7 +338,7 @@ fn authored_replace_removes_live_wall_footprint_before_source_retirement() {
     let splatted = world.host_object(victim).unwrap();
     assert_eq!(splatted.health.current, 0.0);
     assert_eq!(splatted.status.death_type, HostDeathType::Splatted);
-    assert_eq!(splatted.last_damage_source, Some(victim));
+    assert_eq!(splatted.damage.last_damage_source, Some(victim));
     assert_eq!(world.host_object(ground).unwrap().health.current, 100.0);
     assert!(world.host_object(source).unwrap().status.destroyed);
     assert_eq!(

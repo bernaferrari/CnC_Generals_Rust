@@ -29,7 +29,7 @@ fn absolute_writes_commit_existing_owner_and_preserve_creation_cap() {
             })
             .unwrap();
     };
-    let events = logic.health_events.drain_heal();
+    let events = logic.feedback.health_events.drain_heal();
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].health, 70.0);
     assert_eq!(events[1].health, 225.0);
@@ -40,7 +40,7 @@ fn absolute_health_write_to_absent_actor_has_no_effect() {
     let mut logic = GameLogic::new();
     logic.set_health_absolute_authority_aware(ObjectId(99), 125.0);
     assert!(!logic.objects.contains_key(&ObjectId(99)));
-    let events = logic.health_events.drain_heal();
+    let events = logic.feedback.health_events.drain_heal();
     assert!(
         events.is_empty(),
         "an absent object has no body operation to observe"

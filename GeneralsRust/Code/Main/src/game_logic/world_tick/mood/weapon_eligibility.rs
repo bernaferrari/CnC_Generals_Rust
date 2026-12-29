@@ -109,7 +109,7 @@ impl WeaponEligibilityHost for PhysicalHost<'_> {
             return false;
         };
         source
-            .weapon_rule_for_targeting(slot as u8, self.logic.weapon_definitions.as_ref())
+            .weapon_rule_for_targeting(slot as u8, self.logic.combat_rules.weapon_definitions.as_ref())
             .is_none_or(|rule| source.is_native_weapon_within_target_pitch(rule, victim))
     }
 
@@ -201,7 +201,7 @@ impl GameLogic {
         use crate::game_logic::weapon_bootstrap::damage_estimate_from_rule;
         use generals_sim::damage::DamageType;
 
-        let rule = source.weapon_rule_for_targeting(slot, self.weapon_definitions.as_ref());
+        let rule = source.weapon_rule_for_targeting(slot, self.combat_rules.weapon_definitions.as_ref());
         let (damage_type, est) = if let Some(rule) = rule {
             (
                 rule.damage_type,
@@ -277,7 +277,7 @@ impl GameLogic {
             return CanAttackResult::NotPossible;
         };
 
-        let solo_set = &self.solo_weapon_bonus_set;
+        let solo_set = &self.combat_rules.solo_weapon_bonus_set;
         let mut slot_facts = [None, None, None];
         let mut total_anti_mask = 0u32;
         let mut has_damage_weapon = false;
@@ -287,7 +287,7 @@ impl GameLogic {
                 continue;
             };
             has_damage_weapon = true;
-            let rule = source.weapon_rule_for_targeting(slot, self.weapon_definitions.as_ref());
+            let rule = source.weapon_rule_for_targeting(slot, self.combat_rules.weapon_definitions.as_ref());
             total_anti_mask |= Self::physical_slot_anti_mask(source, slot, weapon, rule);
             has_pitch_limit |= rule.is_some_and(|rule| {
                 rule.min_target_pitch > -std::f32::consts::PI
@@ -315,9 +315,9 @@ impl GameLogic {
         }
 
         let current_slot = if source.is_weapon_locked() {
-            source.weapon_lock_slot
+            source.firing.weapon_lock_slot
         } else {
-            source.active_weapon_slot
+            source.firing.active_weapon_slot
         };
         let current_slot = match current_slot {
             0 => generals_sim::weapon::WeaponSlotType::Primary,
@@ -361,7 +361,7 @@ impl GameLogic {
 
     fn eligible_passenger_fire_members(&self, owner_id: ObjectId) -> Option<Vec<ObjectId>> {
         let owner = self.objects.get(&owner_id)?;
-        if ((owner.is_overlord_style_container() || owner.is_helix_transport)
+        if ((owner.is_overlord_style_container() || owner.passengers.is_helix_transport)
             && owner.contained_by.is_some())
             || owner
                 .contained_by
@@ -372,11 +372,11 @@ impl GameLogic {
         {
             return None;
         }
-        let ordinary = owner.passengers_allowed_to_fire
+        let ordinary = owner.passengers.passengers_allowed_to_fire
             || (owner.is_garrison_contain() && !owner.is_subdued());
         let helix_rider = owner
-            .is_helix_transport
-            .then_some(owner.overlord_portable_occupant)
+            .passengers.is_helix_transport
+            .then_some(owner.passengers.overlord_portable_occupant)
             .flatten();
         if !ordinary && helix_rider.is_none() {
             return None;

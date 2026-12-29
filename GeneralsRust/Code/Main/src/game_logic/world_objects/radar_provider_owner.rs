@@ -14,7 +14,7 @@ impl GameLogic {
             .enumerate()
             .map(|(index, rule)| {
                 let contributors = object
-                    .applied_modules.radar_upgrade_contributors
+                    .upgrades.applied_modules.radar_upgrade_contributors
                     .get(index)
                     .map(Vec::as_slice)
                     .unwrap_or_default();
@@ -32,7 +32,7 @@ impl GameLogic {
     }
 
     fn host_radar_providers_are_current(&self, id: ObjectId) -> bool {
-        let admitted = self.host_radar.providers.get(&id);
+        let admitted = self.recon.host_radar.providers.get(&id);
         let Some(object) = self.objects.get(&id) else {
             return admitted.is_none();
         };
@@ -65,9 +65,9 @@ impl GameLogic {
         let Some(rules) = &object.thing().template.radar_upgrade_rules else {
             return;
         };
-        let resize = object.applied_modules.radar_upgrade_executed.len() != rules.len()
-            || object.applied_modules.radar_upgrade_contributors.len() != rules.len();
-        if !resize && object.applied_modules.radar_upgrade_executed.iter().all(|&executed| executed) {
+        let resize = object.upgrades.applied_modules.radar_upgrade_executed.len() != rules.len()
+            || object.upgrades.applied_modules.radar_upgrade_contributors.len() != rules.len();
+        if !resize && object.upgrades.applied_modules.radar_upgrade_executed.iter().all(|&executed| executed) {
             return;
         }
         let rules = rules.clone();
@@ -75,11 +75,11 @@ impl GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return;
             };
-            object.applied_modules.radar_upgrade_executed.resize(rules.len(), false);
-            object.applied_modules.radar_upgrade_contributors.resize(rules.len(), Vec::new());
+            object.upgrades.applied_modules.radar_upgrade_executed.resize(rules.len(), false);
+            object.upgrades.applied_modules.radar_upgrade_contributors.resize(rules.len(), Vec::new());
         }
         for (index, rule) in rules.iter().enumerate() {
-            if self.objects[&id].applied_modules.radar_upgrade_executed[index] {
+            if self.objects[&id].upgrades.applied_modules.radar_upgrade_executed[index] {
                 continue;
             }
             // Resolve effective definitions through this session's admitted
@@ -116,7 +116,7 @@ impl GameLogic {
             if let Some(slot) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.applied_modules.radar_upgrade_executed.get_mut(index))
+                .and_then(|object| object.upgrades.applied_modules.radar_upgrade_executed.get_mut(index))
             {
                 *slot = true;
             }
@@ -135,13 +135,13 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        object.applied_modules.radar_upgrade_contributors[index].push(owner);
+        object.upgrades.applied_modules.radar_upgrade_contributors[index].push(owner);
         if let Some(frames) = object.thing().template.radar_extend_frames {
             object.extend_radar(self.frame.wrapping_add(frames));
         }
 
-        let providers = self.host_radar.providers.entry(id).or_default();
-        providers.resize_with(object.applied_modules.radar_upgrade_contributors.len(), Vec::new);
+        let providers = self.recon.host_radar.providers.entry(id).or_default();
+        providers.resize_with(object.upgrades.applied_modules.radar_upgrade_contributors.len(), Vec::new);
         providers[index].push((owner, proof));
         self.change_host_radar_provider(owner, proof, true);
     }
@@ -154,7 +154,7 @@ impl GameLogic {
         self.admit_host_radar_disabled_edges(id);
         let Some(object) = self.objects.get(&id).filter(|object| {
             !object.is_disabled()
-                && object.applied_modules.radar_upgrade_executed.get(index).copied().unwrap_or(false)
+                && object.upgrades.applied_modules.radar_upgrade_executed.get(index).copied().unwrap_or(false)
         }) else {
             return;
         };
@@ -169,7 +169,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        let contributors = &mut object.applied_modules.radar_upgrade_contributors[index];
+        let contributors = &mut object.upgrades.applied_modules.radar_upgrade_contributors[index];
         // One callback transfers one contribution. Duplicate grants remain.
         let old = contributors.pop();
         if let Some(owner) = owner {
@@ -181,7 +181,7 @@ impl GameLogic {
         if let Some(owner) = owner {
             self.change_host_radar_provider(owner, proof, true);
         }
-        self.host_radar.providers.insert(id, self.host_radar_providers(id));
+        self.recon.host_radar.providers.insert(id, self.host_radar_providers(id));
     }
 
     pub(crate) fn capture_authored_radar_provider_with_effects(
@@ -204,7 +204,7 @@ impl GameLogic {
 
     /// Restored Player counts remain canonical; rebuild only derived identities.
     pub(crate) fn rebuild_host_radar_provider_admission(&mut self) {
-        self.host_radar.providers = self
+        self.recon.host_radar.providers = self
             .objects
             .registered_keys()
             .filter_map(|&id| {
@@ -220,7 +220,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let has_radar_work = self.objects.get(&id).is_some_and(|object| {
-            !object.applied_modules.pending_radar_disabled_edges.is_empty()
+            !object.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
                 || object
                     .thing()
                     .template
@@ -228,12 +228,12 @@ impl GameLogic {
                     .as_ref()
                     .is_some_and(|rules| {
                         !rules.is_empty()
-                            || !object.applied_modules.radar_upgrade_executed.is_empty()
-                            || !object.applied_modules.radar_upgrade_contributors.is_empty()
+                            || !object.upgrades.applied_modules.radar_upgrade_executed.is_empty()
+                            || !object.upgrades.applied_modules.radar_upgrade_contributors.is_empty()
                     })
         });
         if !has_radar_work
-            && (self.host_radar.providers.is_empty() || !self.host_radar.providers.contains_key(&id))
+            && (self.recon.host_radar.providers.is_empty() || !self.recon.host_radar.providers.contains_key(&id))
         {
             return;
         }
@@ -246,9 +246,9 @@ impl GameLogic {
         }
         let next = self.host_radar_providers(id);
         let previous = if next.is_empty() {
-            self.host_radar.providers.remove(&id)
+            self.recon.host_radar.providers.remove(&id)
         } else {
-            self.host_radar.providers.insert(id, next.clone())
+            self.recon.host_radar.providers.insert(id, next.clone())
         }
         .unwrap_or_default();
         for index in 0..previous.len().max(next.len()) {
@@ -291,7 +291,7 @@ impl GameLogic {
         if self
             .objects
             .get(&id)
-            .is_none_or(|object| object.applied_modules.pending_radar_disabled_edges.is_empty())
+            .is_none_or(|object| object.upgrades.applied_modules.pending_radar_disabled_edges.is_empty())
         {
             return;
         }
@@ -303,7 +303,7 @@ impl GameLogic {
             let Some(owner) = edge.player_id else {
                 continue;
             };
-            let providers = self.host_radar.providers.entry(id).or_default();
+            let providers = self.recon.host_radar.providers.entry(id).or_default();
             if providers.len() <= edge.module_index {
                 providers.resize(edge.module_index + 1, Vec::new());
             }
@@ -329,7 +329,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id).filter(|object| {
             !object.is_disabled()
                 && object
-                    .applied_modules.radar_upgrade_executed
+                    .upgrades.applied_modules.radar_upgrade_executed
                     .get(index)
                     .copied()
                     .unwrap_or(false)
@@ -352,10 +352,10 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        object.applied_modules.radar_upgrade_executed[index] = false;
-        object.applied_modules.radar_upgrade_contributors[index].clear();
+        object.upgrades.applied_modules.radar_upgrade_executed[index] = false;
+        object.upgrades.applied_modules.radar_upgrade_contributors[index].clear();
         if let Some(slot) = self
-            .host_radar
+            .recon.host_radar
             .providers
             .get_mut(&id)
             .and_then(|slots| slots.get_mut(index))
@@ -376,8 +376,8 @@ impl GameLogic {
                 self.delete_radar_upgrade_slot(id, index);
             }
             // Disabled native modules skip their counter callback.
-            self.host_radar.providers.remove(&id);
-        } else if let Some(providers) = self.host_radar.providers.remove(&id) {
+            self.recon.host_radar.providers.remove(&id);
+        } else if let Some(providers) = self.recon.host_radar.providers.remove(&id) {
             for (owner, proof) in providers.into_iter().flatten() {
                 self.change_host_radar_provider(owner, proof, false);
             }
@@ -400,7 +400,7 @@ impl GameLogic {
     }
 
     pub(crate) fn set_radar_client_quiet(&mut self, quiet: bool) {
-        self.host_radar.client_quiet = quiet;
+        self.recon.host_radar.client_quiet = quiet;
     }
 
     pub(in super::super) fn record_host_radar_transition(
@@ -410,11 +410,11 @@ impl GameLogic {
         had: bool,
         has: bool,
     ) {
-        let (online, offline) = self.host_radar.record_player_radar(count, had, has);
+        let (online, offline) = self.recon.host_radar.record_player_radar(count, had, has);
         if (!online && !offline)
             || !self.host_logic_step_active
             || self.frame == 0
-            || self.host_radar.client_quiet
+            || self.recon.host_radar.client_quiet
         {
             return;
         }
@@ -424,7 +424,7 @@ impl GameLogic {
         if self.players.get(&owner).is_some_and(|player| {
             player.is_alive
                 && !crate::game_logic::victory_conditions::host_has_single_player_been_defeated(
-                    &self.victory_conditions,
+                    &self.victory.victory_conditions,
                     player,
                     &self.players,
                     self.objects.read(),

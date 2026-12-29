@@ -96,7 +96,7 @@ impl Drop for ForeignRoster {
 
 fn admitted_match() -> (GameLogic, [ObjectId; 2]) {
     let mut world = GameLogic::new();
-    world.game_mode = GameMode::Skirmish;
+    world.match_rules.game_mode = GameMode::Skirmish;
     world.frame = 30;
     for (id, team) in [(0, Team::USA), (1, Team::China)] {
         let mut player = Player::new(id, team, &format!("owner{id}"), id == 0);
@@ -139,7 +139,7 @@ fn admitted_match() -> (GameLogic, [ObjectId; 2]) {
     config.slots[1].faction = "China".into();
     config.slots[1].player_name = "owner1".into();
     config.slots[1].team = 1;
-    world.initial_skirmish_admission = Some(Box::new(
+    world.player_setup.initial_skirmish_admission = Some(Box::new(
         crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
             config,
             source: None,
@@ -194,7 +194,7 @@ fn gameplay_observation(world: &GameLogic) -> GameplayObservation {
 fn observation_match() -> (GameLogic, [ObjectId; 2]) {
     let (mut world, ids) = admitted_match();
     world
-        .victory_conditions
+        .victory.victory_conditions
         .set_victory_conditions(VictoryType::NO_BUILDINGS);
     let mut command_center = ThingTemplate::new("VictoryObservationCommandCenter");
     command_center
@@ -261,7 +261,7 @@ fn observation_scenario(complete_receipts: bool) {
     assert!(!owner.host_object(ids[1]).unwrap().is_alive());
     assert_eq!(owner.get_player(1).unwrap().resources.supplies, 0);
     assert_eq!(owner.peek_defeat_events(), &[1]);
-    assert_eq!(owner.victory_conditions.end_frame(), Some(phase_frame));
+    assert_eq!(owner.victory.victory_conditions.end_frame(), Some(phase_frame));
     let event = owner.player_elimination(1).unwrap();
     assert_eq!(event.frame, phase_frame);
     assert_eq!(event.victory_buildings, 0);
@@ -323,9 +323,9 @@ fn completed_observation_tracks_each_evaluation_and_game_mode() {
         world.current_victory_condition(),
         Some(VictoryCondition::Winner(0))
     );
-    world.game_mode = GameMode::Shell;
+    world.match_rules.game_mode = GameMode::Shell;
     assert_eq!(world.current_victory_condition(), None);
-    world.game_mode = GameMode::Skirmish;
+    world.match_rules.game_mode = GameMode::Skirmish;
     world.players.get_mut(&1).unwrap().alliance_team = 1;
     // The C++ alliance scan is latched: a later alliance break neither clears
     // end_frame nor revokes the already-decided winner projection.
@@ -333,7 +333,7 @@ fn completed_observation_tracks_each_evaluation_and_game_mode() {
         world.evaluate_victory_condition().unwrap(),
         Some(VictoryCondition::Winner(0))
     );
-    assert!(world.victory_conditions.end_frame().is_some());
+    assert!(world.victory.victory_conditions.end_frame().is_some());
     assert_eq!(
         world.current_victory_condition(),
         Some(VictoryCondition::Winner(0))
@@ -402,7 +402,7 @@ fn successful_restore_resets_runtime_victory_state() {
         .unwrap();
     assert_eq!(receiver.current_victory_condition(), None);
     assert_eq!(
-        receiver.victory_conditions.end_frame(),
+        receiver.victory.victory_conditions.end_frame(),
         None,
         "VictoryConditions has no C++ Xfer block, so restore must not carry the outgoing world's latch"
     );
@@ -454,7 +454,7 @@ fn foreign_observer_cannot_exempt_the_owners_dead_player_from_defeat() {
     assert_eq!(frame.local_supplies, 0);
     assert!(
         crate::game_logic::victory_conditions::host_local_alliance_result(
-            &owner.victory_conditions,
+            &owner.victory.victory_conditions,
             &owner.players,
             owner.local_player_id(),
         ).1
@@ -504,7 +504,7 @@ fn owned_observer_remains_exempt_with_an_ordinary_foreign_slot() {
     // CPP isLocalAlliedDefeat returns m_singleAllianceRemaining for observers.
     assert!(
         crate::game_logic::victory_conditions::host_local_alliance_result(
-            &owner.victory_conditions,
+            &owner.victory.victory_conditions,
             &owner.players,
             owner.local_player_id(),
         ).1
@@ -516,7 +516,7 @@ fn owned_observer_remains_exempt_with_an_ordinary_foreign_slot() {
 fn unresolved_owned_template_remains_excluded_without_foreign_fallback() {
     let _serial = crate::game_logic::combat::tests::combat_test_guard();
     let (mut owner, ids) = admitted_match();
-    owner.player_template_bindings.insert(
+    owner.player_setup.player_template_bindings.insert(
         0,
         PlayerTemplateIdentity {
             template_name: "VictoryRosterMissingTemplate".into(),

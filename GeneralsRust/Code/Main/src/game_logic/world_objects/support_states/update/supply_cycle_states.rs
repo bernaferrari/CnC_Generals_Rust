@@ -64,7 +64,7 @@ impl GameLogic {
                     Self::mark_object_destroyed_authority_aware(
                         object,
                         None,
-                        &mut self.health_events,
+                        &mut self.feedback.health_events,
                     );
                 }
                 self.mark_object_for_destruction_with_effects(collector_id, None, effects)?;
@@ -312,7 +312,7 @@ impl GameLogic {
 
         if depleted && (!source_is_warehouse || delete_when_empty) {
             if let Some(source) = self.objects.get_mut(&source_id) {
-                Self::mark_object_destroyed_authority_aware(source, None, &mut self.health_events);
+                Self::mark_object_destroyed_authority_aware(source, None, &mut self.feedback.health_events);
             }
             self.mark_object_for_destruction_with_effects(source_id, None, effects)?;
         }
@@ -557,7 +557,7 @@ impl GameLogic {
                                 .get(&player_id)
                                 .map(|p| p.color_rgb)
                                 .unwrap_or((0, 255, 0));
-                            self.oil_derricks.record_floating_text(
+                            self.income.oil_derricks.record_floating_text(
                                             crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText {
                                                 text: crate::game_logic::host_supply_gather::format_gui_add_cash(credited),
                                                 text_key: crate::game_logic::host_supply_gather::SUPPLY_CENTER_ADD_CASH_KEY
@@ -594,7 +594,7 @@ impl GameLogic {
                 }
             }
                         if carrier_worker_boost > 0 {
-                self.gla_worker
+                self.unit_abilities.gla_worker
                                 .record_shoes_drop_off_boost(carrier_worker_boost);
             }
             if deposit_amount > 0 {
@@ -642,7 +642,7 @@ impl GameLogic {
                     if let Some(obj) = self.objects.get_mut(&object_id) {
                         obj.set_order_target_with_operation(
                             Some(next),
-                            &mut self.attack_events,
+                            &mut self.events.attack_events,
                             &mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ),

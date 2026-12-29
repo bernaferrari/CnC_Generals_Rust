@@ -106,7 +106,7 @@ fn world_admitting(content: Option<&Content>, sources: &[(&str, &str)]) -> GameL
     }
     if let Some(content) = content {
         world.admit_fx_catalog(content.fx.clone());
-        world.damage_fx_definitions = content.damage_fx.clone();
+        world.combat_rules.damage_fx_definitions = content.damage_fx.clone();
     }
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));
     world.add_player(Player::new(1, Team::USA, "Owner", true));
@@ -141,8 +141,8 @@ fn same_name_damage_fx_uses_the_driving_worlds_definitions() {
             for (world, time) in [(&mut left, 1000), (&mut right, 2000)] {
                 let source =
                     format!("DamageFX {DEFINITION}\n ThrottleTime = SMALL_ARMS {time}\nEnd\n");
-                world.damage_fx_definitions = rules::DamageFXStore::new();
-                world.damage_fx_definitions.apply_source(&source).unwrap();
+                world.combat_rules.damage_fx_definitions = rules::DamageFXStore::new();
+                world.combat_rules.damage_fx_definitions.apply_source(&source).unwrap();
                 world.frame = 5;
             }
             hit(&mut left, 5.0, None, DamageType::Bullet);
@@ -330,7 +330,7 @@ fn native_armor_early_status_missing_source_and_capped_healing_keep_original_amo
         || {
             let (events, content) = install();
             let mut owner = content.world();
-            owner.objects.get_mut(&VICTIM).unwrap().last_damage_source = Some(SOURCE);
+            owner.objects.get_mut(&VICTIM).unwrap().damage.last_damage_source = Some(SOURCE);
             owner.frame = 17;
             owner.objects.get_mut(&SOURCE).unwrap().experience.level = VeterancyLevel::Veteran;
             hit(&mut owner, 5., Some(SOURCE), DamageType::Status);
@@ -433,10 +433,10 @@ fn native_residual_and_physics_armor_tails_use_their_receiving_services() {
             victim.experience.level = VeterancyLevel::Veteran;
             victim.set_position(Vec3::new(7., -1., 11.));
             victim.physics_motion.was_airborne_last_frame = true;
-            victim.immune_to_falling_damage = false;
+            victim.collision.immune_to_falling_damage = false;
             victim.set_velocity_per_tick(Vec3::new(0., -4., 0.));
-            victim.physics_mass = 1.;
-            victim.fall_height_damage_factor = 1.;
+            victim.physics.physics_mass = 1.;
+            victim.collision.fall_height_damage_factor = 1.;
             victim.physics_motion.stick_to_ground = false;
             victim.physics_motion.allow_to_fall = true;
             falling.stamp_airborne_targets_from_locomotor(&[VICTIM]);

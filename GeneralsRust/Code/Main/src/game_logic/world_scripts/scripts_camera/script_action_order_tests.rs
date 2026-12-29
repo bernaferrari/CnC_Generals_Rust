@@ -79,10 +79,10 @@ fn authored_main_camera_mods_and_repeated_rotates_keep_action_order_in_nested_ca
                 false,
             );
             assert!(
-                world.pending_camera_zoom.is_none(),
+                world.script_view.pending_camera_zoom.is_none(),
                 "idle mod precedes rotate and must remain a no-op"
             );
-            assert_eq!(world.pending_camera_rotate.as_ref().unwrap().rotations, 1.0);
+            assert_eq!(world.script_view.pending_camera_rotate.as_ref().unwrap().rotations, 1.0);
             assert_eq!(world.mission_script_counter, 1);
 
             let mut world = GameLogic::new();
@@ -95,7 +95,7 @@ fn authored_main_camera_mods_and_repeated_rotates_keep_action_order_in_nested_ca
                 false,
             );
             assert!(
-                world.pending_camera_zoom.is_some(),
+                world.script_view.pending_camera_zoom.is_some(),
                 "mod after rotate observes active animation"
             );
 
@@ -113,7 +113,7 @@ fn authored_main_camera_mods_and_repeated_rotates_keep_action_order_in_nested_ca
                 true,
             );
             assert_eq!(
-                world.pending_camera_rotate.as_ref().unwrap().rotations,
+                world.script_view.pending_camera_rotate.as_ref().unwrap().rotations,
                 2.0,
                 "nested same-family repetition must survive intervening freeze"
             );
@@ -287,9 +287,9 @@ fn poisoned_main_script_callback_queue_preserves_nested_action_order() {
         || {
             let mut world = GameLogic::new();
             world
-                .mission_scripts
+                .scripting.mission_scripts
                 .push_message("retained-before-interruption".into());
-            world.mission_scripts.poison_notifications_for_test();
+            world.scripting.mission_scripts.poison_notifications_for_test();
             execute_chain(
                 &mut world,
                 vec![
@@ -299,13 +299,13 @@ fn poisoned_main_script_callback_queue_preserves_nested_action_order() {
                 ],
                 true,
             );
-            assert_eq!(world.pending_camera_rotate.as_ref().unwrap().rotations, 2.0);
+            assert_eq!(world.script_view.pending_camera_rotate.as_ref().unwrap().rotations, 2.0);
             assert_eq!(world.session_view.camera.rotation.duration_seconds(), 3.0);
-            assert_eq!(world.new_script_messages.len(), 1);
-            assert!(world.new_script_messages[0].contains("retained-before-interruption"));
+            assert_eq!(world.scripting.new_script_messages.len(), 1);
+            assert!(world.scripting.new_script_messages[0].contains("retained-before-interruption"));
             world.apply_script_action_requests();
             assert_eq!(
-                world.new_script_messages.len(),
+                world.scripting.new_script_messages.len(),
                 1,
                 "retained action executes only once"
             );

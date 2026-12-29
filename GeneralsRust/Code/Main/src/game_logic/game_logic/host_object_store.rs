@@ -19,7 +19,7 @@ impl RosterEntry for Object {
         let quiet = self.last_damage_timestamp.is_none() && self.target.is_none()
             && self.selected_weapon_slot().and_then(|slot| self.weapon_slot(slot))
                 .is_none_or(|weapon| weapon.last_fire_frame == 0);
-        (if quiet { self.next_mood_check_time } else { 0 }, self.team_instance_id)
+        (if quiet { self.orders.next_mood_check_time } else { 0 }, self.team_instance_id)
     }
 
     fn roster_activity(&self) -> u64 {
@@ -449,8 +449,8 @@ impl HostObjectStore {
 
     pub(in crate::game_logic) fn schedule_mood_scan(&mut self, id: ObjectId, next: u32) {
         self.0.update_clock(&id, |unit| {
-            unit.randomly_offset_mood_check = false;
-            unit.next_mood_check_time = next;
+            unit.orders.randomly_offset_mood_check = false;
+            unit.orders.next_mood_check_time = next;
         });
     }
 
@@ -466,7 +466,7 @@ impl HostObjectStore {
             a.owner_player_id == b.owner_player_id
                 && a.team == b.team
                 && a.team_instance_name == b.team_instance_name
-                && a.ai_attitude == b.ai_attitude
+                && a.orders.ai_attitude == b.orders.ai_attitude
                 && a.has_ai_update_interface() == b.has_ai_update_interface()
                 && ta.name == tb.name
                 && ta.reskinned_from == tb.reskinned_from

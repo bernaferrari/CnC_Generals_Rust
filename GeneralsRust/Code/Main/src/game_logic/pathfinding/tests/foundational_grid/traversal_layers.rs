@@ -151,7 +151,7 @@ fn long_chassis_reaches_a_low_bridge_from_either_bank_without_clipping_its_rails
     template.geometry_info.major_radius = 17.;
     template.geometry_info.minor_radius = 10.;
     let mut mover = Object::new(template, ObjectId(85), Team::USA);
-    mover.loco_appearance = LocomotorAppearance::Treads;
+    mover.locomotor.loco_appearance = LocomotorAppearance::Treads;
     mover.pathfind_layer = ground;
     let march = |grid: &PathfindingGrid, mover: &Object, a, b| {
         grid.march_contact(mover, a, b, MotionRules::Enhanced)

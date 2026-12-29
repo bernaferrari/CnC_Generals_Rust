@@ -64,7 +64,7 @@ fn wander_in_place_uses_loco_radius_and_repicks() {
     let frame = logic.frame;
     if let Some(obj) = logic.host_object_mut(id) {
         obj.movement.target_position = None;
-        obj.requested_destination = None;
+        obj.navigation.requested_destination = None;
         obj.status.moving = false;
         obj.set_ai_state(
             AIState::Idle,
@@ -147,7 +147,7 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     let via = glam::Vec3::new(250.0, 0.0, 350.0);
 
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.wander_width_factor = 0.0;
+        obj.locomotor.wander_width_factor = 0.0;
         obj.movement.max_speed = 5.0;
     }
     logic.test_host_wander_issue_path(id, &[via, goal]);
@@ -155,7 +155,7 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     // The live target is the first path corner, not the final order goal
     // (world_paths.rs apply_computed_unit_path skips the starting node).
     // Assert both canonical final goal and retained intermediate waypoint.
-    let exact = unit.requested_destination.expect("zero-factor final goal");
+    let exact = unit.navigation.requested_destination.expect("zero-factor final goal");
     assert_eq!(unit.movement.path.last().copied(), Some(goal));
     assert!(unit.movement.path.iter().any(|point| *point == via));
     assert_eq!(
@@ -171,7 +171,7 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     );
 
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.wander_width_factor = 2.0;
+        obj.locomotor.wander_width_factor = 2.0;
     }
     let seed = logic.logic_random.seed_words();
     let expected = sample_wander_group_offset(2.0, |lo, hi| logic.logic_random.next_int(lo, hi));
@@ -181,7 +181,7 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     // not make the replacement reuse the zero-width route.
     logic.test_host_wander_issue_path(id, &[via, goal]);
     let unit = logic.host_object(id).unwrap();
-    let dest = unit.requested_destination.expect("offset final goal");
+    let dest = unit.navigation.requested_destination.expect("offset final goal");
     let want = apply_wander_group_offset(goal, expected);
     assert_eq!(unit.movement.path.last().copied(), Some(want));
     assert!(
@@ -238,7 +238,7 @@ fn wander_in_place_bails_on_repulsor_mid_hop() {
     assert!(logic.apply_unit_locomotor_set(id, "wander"));
     let origin = logic.host_object(id).unwrap().get_position();
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.vision_range = 200.0;
+        obj.vision.vision_range = 200.0;
         obj.movement.max_speed = 5.0;
     }
     logic.test_host_wander_in_place(id, origin);
@@ -254,7 +254,7 @@ fn wander_in_place_bails_on_repulsor_mid_hop() {
         );
         obj.status.moving = true;
         obj.movement.target_position = Some(hop);
-        obj.requested_destination = Some(hop);
+        obj.navigation.requested_destination = Some(hop);
     }
     spawn_flagged_repulsor(
         &mut logic,
@@ -271,7 +271,7 @@ fn wander_in_place_bails_on_repulsor_mid_hop() {
     assert_eq!(civ.movement_yield.move_away_from, Some(ObjectId(4229)));
     assert!(civ.movement_yield.move_away_frames > 0);
     assert!(
-        civ.is_panicking,
+        civ.orders.is_panicking,
         "leftover-bail must enter MOVE_AWAY_FROM_REPULSORS"
     );
 }
@@ -283,9 +283,9 @@ fn wander_path_bails_on_repulsor_mid_hop() {
     logic.set_enable_repulsors(true);
     let id = spawn_wander_civilian(&mut logic, "CivilianInfantryWanderPathBail", 0.0);
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.vision_range = 200.0;
+        obj.vision.vision_range = 200.0;
         obj.movement.max_speed = 5.0;
-        obj.wander_width_factor = 0.0;
+        obj.locomotor.wander_width_factor = 0.0;
     }
     let origin = logic.host_object(id).unwrap().get_position();
     let goal = glam::Vec3::new(origin.x + 200.0, origin.y, origin.z);
@@ -313,7 +313,7 @@ fn wander_path_bails_on_repulsor_mid_hop() {
     );
     let civ = logic.host_object(id).expect("civ");
     assert_eq!(civ.movement_yield.move_away_from, Some(ObjectId(4230)));
-    assert!(civ.is_panicking);
+    assert!(civ.orders.is_panicking);
 }
 
 fn w25_guard_weapon() -> crate::game_logic::Weapon {
@@ -337,7 +337,7 @@ fn w25_spawn_fighter(
     tmpl.add_kind_of(KindOf::Attackable);
     let mut obj = crate::game_logic::object::Object::new(tmpl, id, team);
     obj.set_position(pos);
-    obj.vision_range = 200.0;
+    obj.vision.vision_range = 200.0;
     crate::fixture_content::arm_with_stats(&mut obj, w25_guard_weapon());
     logic.objects.insert(id, obj);
 }
@@ -700,7 +700,7 @@ fn guard_retaliate_rescan_uses_team_attack_common_target() {
             Some(glam::Vec3::ZERO),
             None,
             logic.frame,
-            &mut logic.attack_events,
+            &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
@@ -855,7 +855,7 @@ fn team_load_transports_enters_live_transport() {
     if let Some(obj) = logic.host_object_mut(transport) {
         obj.owner_player_id = Some(1);
         obj.team_instance_name = "USA_Convoy".into();
-        obj.max_transport = 8;
+        obj.passengers.max_transport = 8;
     }
 
     logic
@@ -1033,9 +1033,9 @@ fn named_fire_weapon_follows_live_waypoint_path() {
         .registered_values()
         .find(|obj| obj.is_kind_of(KindOf::Projectile) && obj.producer_id == Some(id))
         .expect("leftover forceFire live projectile");
-    assert_eq!(proj.formation_id, 0, "leaveGroup");
+    assert_eq!(proj.navigation.formation_id, 0, "leaveGroup");
     let dest = proj
-        .requested_destination
+        .navigation.requested_destination
         .or(proj.movement.target_position)
         .or_else(|| proj.movement.path.last().copied());
     assert!(

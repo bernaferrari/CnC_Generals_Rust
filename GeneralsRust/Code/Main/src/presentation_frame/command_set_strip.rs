@@ -45,7 +45,7 @@ impl PresentationFrame {
         let Some(ro) = self
             .objects
             .iter()
-            .find(|o| o.id == id && !o.destroyed && !o.sold && !o.unselectable && !o.masked)
+            .find(|o| o.id == id && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked)
         else {
             return Vec::new();
         };
@@ -61,13 +61,13 @@ impl PresentationFrame {
                 });
                 return cmds;
             }
-            if ro.team == crate::game_logic::Team::Neutral && ro.max_garrison > 0 {
+            if ro.team == crate::game_logic::Team::Neutral && ro.occupants.max_garrison > 0 {
                 return self.populate_structure_inventory_strip(ro);
             }
             return Vec::new();
         }
 
-        if ro.under_construction {
+        if ro.construction.under_construction {
             // C++ populateUnderConstruction — Cancel stays; script-disabled
             // wipe is for CommandSet context only (apply_host_disabled).
             return vec![UnitCommandButton {
@@ -79,15 +79,15 @@ impl PresentationFrame {
 
         // C++ ControlBar.cpp:1830-1871 — after UC, OCLUpdate replaces the 14
         // ButtonCommand slots with OCLTimerWindow (countdown + Sell/Rally).
-        if ro.ocl_timer_seconds > 0 {
+        if ro.indicators.ocl_timer_seconds > 0 {
             return self.populate_ocl_timer_strip(ro);
         }
 
         // C++ ControlBar.cpp:1850-1865 — garrisonable + empty CommandSet
         // rebuilds StructureInventory (not a blank strip).
-        if ro.max_garrison > 0
-            && ro.command_set_name.is_empty()
-            && ro.command_set_override.is_empty()
+        if ro.occupants.max_garrison > 0
+            && ro.commands.command_set_name.is_empty()
+            && ro.commands.command_set_override.is_empty()
         {
             let selected = self.command_strip_selected_objects();
             if selected.len() <= 1 {
@@ -154,7 +154,7 @@ impl PresentationFrame {
 
     pub(super) fn command_strip_selected_objects(&self) -> Vec<&RenderableObject> {
         let usable =
-            |o: &&RenderableObject| !o.destroyed && !o.sold && !o.unselectable && !o.masked;
+            |o: &&RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked;
         let mut selected = Vec::with_capacity(self.selected.len());
         match self.selected.as_slice() {
             [] => {}
@@ -236,12 +236,12 @@ impl PresentationFrame {
         primary: &RenderableObject,
     ) {
         let name = slot.command_name.to_ascii_lowercase();
-        if primary.script_unsellable && name.contains("sell") {
+        if primary.construction.script_unsellable && name.contains("sell") {
             *slot = UnitCommandButton::default();
             return;
         }
-        if primary.single_use_command_used
-            || (primary.disabled_subdued
+        if primary.commands.single_use_command_used
+            || (primary.disables.subdued
                 && (name.contains("sell")
                     || name.contains("evacuate")
                     || (name.contains("exit") && !name.contains("beacon"))))
@@ -263,7 +263,7 @@ impl PresentationFrame {
         use CommandType::*;
         use UnitCommandAvailability::*;
         let opts = CommandOptions::from_bits_retain(button.options_bits);
-        let queue_full = ro.production_queue.len()
+        let queue_full = ro.production.queue.len()
             >= crate::game_logic::host_production_buildable_command_residual::MAX_BUILD_QUEUE_BUTTONS_RESIDUAL;
         let can_make = if self.can_make_producer_id == Some(ro.id.0)
             && matches!(operation, DozerConstruct | QueueUnitCreate | QueueUpgrade)
@@ -279,10 +279,10 @@ impl PresentationFrame {
         } else {
             None
         };
-        if ro.disabled_script_disabled
-            || ro.disabled_script_underpowered
-            || ro.disabled_unmanned
-            || (operation == Sell && ro.script_unsellable)
+        if ro.disables.script_disabled
+            || ro.disables.script_underpowered
+            || ro.disables.unmanned
+            || (operation == Sell && ro.construction.script_unsellable)
             || can_make.is_some_and(|cameo| cameo.buildable_hidden)
         {
             return Hidden;
@@ -293,13 +293,13 @@ impl PresentationFrame {
         );
         let ignores_underpowered = opts.contains(CommandOptions::IGNORES_UNDERPOWERED)
             && self.disabled_only_underpowered.contains(&ro.id.0);
-        if ro.single_use_command_used
-            || (opts.contains(CommandOptions::MUST_BE_STOPPED) && ro.moving)
-            || (ro.disabled && !can_eval_disabled && !ignores_underpowered)
-            || (ro.disabled_subdued && matches!(operation, Sell | Evacuate | Exit))
-            || (opts.contains(CommandOptions::NOT_QUEUEABLE) && !ro.production_queue.is_empty())
+        if ro.commands.single_use_command_used
+            || (opts.contains(CommandOptions::MUST_BE_STOPPED) && ro.motion.moving)
+            || (ro.disables.disabled && !can_eval_disabled && !ignores_underpowered)
+            || (ro.disables.subdued && matches!(operation, Sell | Evacuate | Exit))
+            || (opts.contains(CommandOptions::NOT_QUEUEABLE) && !ro.production.queue.is_empty())
             || (queue_full && matches!(operation, QueueUnitCreate | QueueUpgrade))
-            || (operation == DozerConstruct && ro.is_dozer_task_pending && !self.builders_queue)
+            || (operation == DozerConstruct && ro.construction.is_dozer_task_pending && !self.builders_queue)
         {
             return Restricted;
         }
@@ -320,7 +320,7 @@ impl PresentationFrame {
             let has_or_queued =
                 if object_upgrade {
                     has_upgrade(&ro.applied_upgrades)
-                    || ro.production_queue.iter().any(|item| {
+                    || ro.production.queue.iter().any(|item| {
                         item.is_upgrade && item.template_name.eq_ignore_ascii_case(&button.upgrade)
                     })
                     || crate::game_logic::host_slave_drones::slave_drone_unaffected_upgrade_names(
@@ -367,14 +367,14 @@ impl PresentationFrame {
             {
                 Restricted
             }
-            ToggleOvercharge if ro.overcharge_enabled => Active,
+            ToggleOvercharge if ro.power.overcharge_enabled => Active,
             CommandType::FireWeapon | SwitchWeapons => {
                 let (index, equipped) = match button.weapon_slot {
-                    WeaponSlotType::Primary => (0, ro.has_weapon),
-                    WeaponSlotType::Secondary => (1, ro.has_secondary_weapon),
+                    WeaponSlotType::Primary => (0, ro.weapon.present),
+                    WeaponSlotType::Secondary => (1, ro.weapon_set.has_secondary_weapon),
                     WeaponSlotType::Tertiary => (
                         2,
-                        ro.projectile_clip_statuses[2].is_some() || ro.active_weapon_slot == 2,
+                        ro.weapon.projectile_clip_statuses[2].is_some() || ro.weapon.active_weapon_slot == 2,
                     ),
                 };
                 if !equipped {
@@ -387,12 +387,12 @@ impl PresentationFrame {
                         Restricted
                     }
                 } else if operation == SwitchWeapons {
-                    if ro.active_weapon_slot == index {
+                    if ro.weapon.active_weapon_slot == index {
                         Active
                     } else {
                         Available
                     }
-                } else if ro.weapon_reload_time != 0.0 && ro.weapon_fire_status != 0 {
+                } else if ro.weapon.reload_time != 0.0 && ro.weapon.fire_status != 0 {
                     NotReady
                 } else {
                     Available
@@ -407,7 +407,7 @@ impl PresentationFrame {
                     return Restricted;
                 };
                 if let Some(exact) = ro
-                    .special_power_module_states
+                    .special_power.module_states
                     .iter()
                     .find(|state| state.template_name.eq_ignore_ascii_case(power))
                 {
@@ -437,15 +437,15 @@ impl PresentationFrame {
                 let capture =
                     crate::game_logic::CapturePowerKind::from_special_power_template(power);
                 let ready = if capture != crate::game_logic::CapturePowerKind::None {
-                    ro.capture_power == capture && ro.capture_power_ready
+                    ro.capture.capture_power == capture && ro.capture.capture_power_ready
                 } else {
-                    ro.special_power_ready
+                    ro.special_power.ready
                 };
                 if !ready {
                     NotReady
                 } else if (host_remote_detonate_button(&button.name)
                     && !self.has_remote_charge(ro.id))
-                    || (ro.using_ability
+                    || (ro.orders.using_ability
                         && !restrict.is_some_and(|state| state.has_battle_plan_update))
                 {
                     Restricted
@@ -469,7 +469,7 @@ impl PresentationFrame {
     fn has_remote_charge(&self, planter: ObjectId) -> bool {
         self.objects
             .iter()
-            .any(|charge| charge.remote_charge_planter == Some(planter))
+            .any(|charge| charge.explosives.remote_charge_planter == Some(planter))
     }
 
     fn command_set_slot_enabled(&self, ro: &RenderableObject, name: &str) -> bool {
@@ -478,7 +478,7 @@ impl PresentationFrame {
             return self.host_rappeller_count(ro) > 0;
         }
         if n.contains("capture") {
-            return ro.capture_power_ready && !ro.using_ability;
+            return ro.capture.capture_power_ready && !ro.orders.using_ability;
         }
         if host_remote_detonate_button(name) {
             return self.has_remote_charge(ro.id);
@@ -495,7 +495,7 @@ impl PresentationFrame {
         // C++ ControlBarCommand.cpp:1385-1424 — not ready => NOT_READY; in-use => RESTRICTED.
         // Live strip only had capture; PUC / snipe / leaflet stayed clickable on cooldown.
         if host_command_uses_special_power_ready(&n) {
-            return ro.special_power_ready && !ro.using_ability;
+            return ro.special_power.ready && !ro.orders.using_ability;
         }
         true
     }
@@ -514,7 +514,7 @@ impl PresentationFrame {
                 .flat_map(|c| c.to_lowercase())
                 .collect::<String>()
         };
-        let queue_full = ro.production_queue.len()
+        let queue_full = ro.production.queue.len()
             == crate::game_logic::host_production_buildable_command_residual::MAX_BUILD_QUEUE_BUTTONS_RESIDUAL;
         for cmd in cmds.iter_mut() {
             let cn = norm(&cmd.command_name);
@@ -547,7 +547,7 @@ impl PresentationFrame {
         if self.can_make_producer_id != Some(ro.id.0) {
             return;
         }
-        let queue_full = ro.production_queue.len()
+        let queue_full = ro.production.queue.len()
             == crate::game_logic::host_production_buildable_command_residual::MAX_BUILD_QUEUE_BUTTONS_RESIDUAL;
         for cmd in cmds.iter_mut() {
             let cn = cmd.command_name.to_ascii_lowercase();
@@ -571,7 +571,7 @@ impl PresentationFrame {
             if target.is_none() && !cn.contains("construct") {
                 continue;
             }
-            if ro.is_dozer_task_pending && !self.builders_queue {
+            if ro.construction.is_dozer_task_pending && !self.builders_queue {
                 cmd.enabled = false;
                 continue;
             }
@@ -594,17 +594,17 @@ impl PresentationFrame {
         // C++ doTransportInventoryUI: empty EXIT_CONTAINER starts disabled;
         // extraSlotsInUse hides overflow slots; unmanned hides all exits.
         let extra_slots: usize = ro
-            .garrisoned_units
+            .occupants.garrisoned_units
             .iter()
             .filter_map(|id| self.objects.iter().find(|o| o.id == *id && !o.destroyed))
-            .map(|o| o.transport_slot_count.max(1).saturating_sub(1))
+            .map(|o| o.transport.transport_slot_count.max(1).saturating_sub(1))
             .sum();
-        let transport_max = if ro.max_garrison > 0 {
-            ro.max_garrison.saturating_sub(extra_slots)
+        let transport_max = if ro.occupants.max_garrison > 0 {
+            ro.occupants.max_garrison.saturating_sub(extra_slots)
         } else {
             usize::MAX
         };
-        let unmanned = ro.disabled_unmanned;
+        let unmanned = ro.disables.unmanned;
         let occupants = self.presentation_inventory_occupants(ro);
         let mut occ_iter = occupants.into_iter();
         let mut inventory_command_count = 0usize;
@@ -649,7 +649,7 @@ impl PresentationFrame {
         // button binds the roster id itself when no portrait residual exists
         // (C++ doTransportInventoryUI binds the contain-list identity).
         let mut contained: Vec<ObjectId> = Vec::new();
-        for id in ro.garrisoned_units.iter() {
+        for id in ro.occupants.garrisoned_units.iter() {
             if !contained.contains(id) {
                 contained.push(*id);
             }
@@ -668,7 +668,7 @@ impl PresentationFrame {
         let is_tech = Self::object_has_kind(ro, crate::game_logic::KindOf::TechBuilding);
         let is_rally = Self::object_has_kind(ro, crate::game_logic::KindOf::AutoRallypoint);
         let kind = ocl_timer_button_kind(is_tech, is_rally);
-        let (text, _) = format_ocl_timer_display(ro.ocl_timer_seconds, 0.0);
+        let (text, _) = format_ocl_timer_display(ro.indicators.ocl_timer_seconds, 0.0);
         let mut cmds = vec![UnitCommandButton {
             command_name: String::new(),
             enabled: false,
@@ -701,12 +701,12 @@ impl PresentationFrame {
             StructureInventoryOccupant,
         };
         let mut occupants = self.presentation_inventory_occupants(ro);
-        let max_capacity = ro.max_garrison.max(occupants.len());
+        let max_capacity = ro.occupants.max_garrison.max(occupants.len());
         if occupants.is_empty() {
             let count = ro
-                .garrisoned_units
+                .occupants.garrisoned_units
                 .len()
-                .max(ro.occupant_count as usize)
+                .max(ro.occupants.occupant_count as usize)
                 .min(max_capacity);
             occupants.resize(count, StructureInventoryOccupant::default());
         }
@@ -753,10 +753,10 @@ impl PresentationFrame {
 /// (the authored ThingTemplate CommandSet or its script override). An Object
 /// with neither has no command set; no retail name is inferred from its template.
 fn command_set_name_for_object(ro: &RenderableObject) -> String {
-    if !ro.command_set_name.is_empty() {
-        ro.command_set_name.clone()
+    if !ro.commands.command_set_name.is_empty() {
+        ro.commands.command_set_name.clone()
     } else {
-        ro.command_set_override.clone()
+        ro.commands.command_set_override.clone()
     }
 }
 

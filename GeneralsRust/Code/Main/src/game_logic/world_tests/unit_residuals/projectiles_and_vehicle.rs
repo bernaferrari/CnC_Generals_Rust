@@ -235,7 +235,7 @@ fn lazr_patriot_laser_dual_slot() {
             w.last_fire_time = -10.0;
         }
     }
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     game_logic.frame = 30;
     for _ in 0..30 {
         game_logic.try_base_defense_fire(pat_id);
@@ -251,7 +251,7 @@ fn lazr_patriot_laser_dual_slot() {
     }
 
     let hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
-    let dealt_g = test_observed_damage_to(&game_logic.health_events, enemy_id, hp_before, hp_after);
+    let dealt_g = test_observed_damage_to(&game_logic.feedback.health_events, enemy_id, hp_before, hp_after);
     assert!(
         dealt_g > 0.0 || hp_after < hp_before,
         "Lazr Patriot ground residual must damage (dealt={dealt_g}, before={hp_before}, after={hp_after})"
@@ -283,7 +283,7 @@ fn lazr_patriot_laser_dual_slot() {
             w.last_fire_time = -10.0;
         }
     }
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     game_logic.frame = 90;
     for _ in 0..30 {
         game_logic.try_base_defense_fire(pat_id);
@@ -300,7 +300,7 @@ fn lazr_patriot_laser_dual_slot() {
 
     let air_hp_after = game_logic.host_object(air_id).unwrap().health.current;
     let dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         air_id,
         air_hp_before,
         air_hp_after,
@@ -434,7 +434,7 @@ fn avenger_object_hit_routes_on_authored_weapon_not_chassis_name_hq_2qedt_161() 
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        a.active_weapon_slot = 0;
+        a.firing.active_weapon_slot = 0;
         if let Some(w) = a.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.pre_attack_delay = 0.0;
@@ -450,7 +450,7 @@ fn avenger_object_hit_routes_on_authored_weapon_not_chassis_name_hq_2qedt_161() 
     }
     let painted_at = painted_at.expect("authored designator paints FAERIE_FIRE");
     assert_eq!(
-        game_logic.host_object(tank_id).unwrap().faerie_fire_until_frame,
+        game_logic.host_object(tank_id).unwrap().damage.faerie_fire_until_frame,
         painted_at + AVENGER_FAERIE_FIRE_DURATION_FRAMES
     );
     assert_eq!(game_logic.host_object(tank_id).unwrap().health.current, 100.0);
@@ -465,7 +465,7 @@ fn avenger_object_hit_routes_on_authored_weapon_not_chassis_name_hq_2qedt_161() 
         let a = game_logic.host_object_mut(shooter).unwrap();
         a.target = Some(jet_id);
         a.status.airborne_target = false;
-        a.active_weapon_slot = 1;
+        a.firing.active_weapon_slot = 1;
         if let Some(w) = a.secondary_weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.05;
@@ -558,7 +558,7 @@ fn humvee_tow_object_hit_and_unit_map_key_on_authored_weapon_not_chassis_name_hq
         game_logic.attack_fire_weapon_update(shooter, victim_id, 100.0 / 30.0),
         crate::game_logic::AttackFireResult::Success
     );
-    assert_eq!(game_logic.host_object(shooter).unwrap().last_fire_slot, 1);
+    assert_eq!(game_logic.host_object(shooter).unwrap().firing.last_fire_slot, 1);
     for frame in 101..=106 {
         game_logic.set_current_frame(frame);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
@@ -600,7 +600,7 @@ fn combat_cycle_gates_key_on_container_not_template_name() {
     game_logic
         .host_object_mut(bike_id)
         .expect("bike")
-        .is_combat_cycle_transport = false;
+        .passengers.is_combat_cycle_transport = false;
     assert!(
         !game_logic.apply_combat_cycle_rider(bike_id, CombatCycleRider::TunnelDefender),
         "name-only bike (no transport/RiderChangeContain) must not swap rider weapon"

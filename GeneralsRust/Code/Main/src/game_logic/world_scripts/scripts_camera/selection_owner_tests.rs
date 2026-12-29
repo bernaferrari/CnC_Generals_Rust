@@ -120,11 +120,11 @@ fn actual_selection_condition_preserves_same_frame_cache_and_multiplayer_cache()
     owner.frame = 9;
     owner.deselect_drawable(id);
     assert!(!evaluate(&mut owner, &engine, &mut script));
-    owner.game_mode = GameMode::Multiplayer;
+    owner.match_rules.game_mode = GameMode::Multiplayer;
     owner.frame = 10;
     owner.select_objects_no_sound(1, vec![id]);
     assert!(!evaluate(&mut owner, &engine, &mut script));
-    owner.game_mode = GameMode::SinglePlayer;
+    owner.match_rules.game_mode = GameMode::SinglePlayer;
     assert!(
         evaluate(&mut owner, &engine, &mut script),
         "multiplayer must leave cached frame unchanged"

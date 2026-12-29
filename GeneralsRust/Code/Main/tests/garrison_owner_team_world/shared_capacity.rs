@@ -409,9 +409,9 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
             (tb, vec![tunnel_rider]),
         ] {
             let object = frame.objects.iter().find(|object| object.id == id).unwrap();
-            assert_eq!(object.garrisoned_units, expected, "object {:?}", id);
-            assert_eq!(object.occupant_count, expected.len() as u16);
-            assert_eq!(object.max_garrison, cap);
+            assert_eq!(object.occupants.garrisoned_units, expected, "object {:?}", id);
+            assert_eq!(object.occupants.occupant_count, expected.len() as u16);
+            assert_eq!(object.occupants.max_garrison, cap);
             if id == ta || id == tb {
                 assert_eq!(
                     frame.normal_enter_available_capacity_for_local(object),
@@ -432,9 +432,9 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
             .iter()
             .find(|object| object.id == id)
             .unwrap();
-        assert!(object.garrisoned_units.is_empty());
-        assert_eq!(object.occupant_count, 0);
-        assert_eq!(object.max_garrison, 4);
+        assert!(object.occupants.garrisoned_units.is_empty());
+        assert_eq!(object.occupants.occupant_count, 0);
+        assert_eq!(object.occupants.max_garrison, 4);
         if id == ta || id == tb {
             assert_eq!(
                 peer_frame.normal_enter_available_capacity_for_local(object),
@@ -472,11 +472,11 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
         for id in [cb, tb, ordinary_garrison] {
             let object = frame.objects.iter().find(|object| object.id == id).unwrap();
             assert!(
-                object.garrisoned_units.is_empty(),
+                object.occupants.garrisoned_units.is_empty(),
                 "{name} object {id:?}: {:?}",
-                object.garrisoned_units
+                object.occupants.garrisoned_units
             );
-            assert_eq!(object.occupant_count, 0, "{name} object {id:?}");
+            assert_eq!(object.occupants.occupant_count, 0, "{name} object {id:?}");
             if id == cb || id == tb {
                 assert_eq!(
                     frame.normal_enter_available_capacity_for_local(object),
@@ -498,8 +498,8 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
             (ordinary_garrison, ordinary_rider),
         ] {
             let object = frame.objects.iter().find(|object| object.id == id).unwrap();
-            assert_eq!(object.garrisoned_units, vec![expected]);
-            assert_eq!(object.occupant_count, 1);
+            assert_eq!(object.occupants.garrisoned_units, vec![expected]);
+            assert_eq!(object.occupants.occupant_count, 1);
         }
     }
     // Once the shared pool is full, both entrances must reject a new Enter.
@@ -571,9 +571,9 @@ fn presentation_keeps_shared_inventory_above_thirty_two_items() {
             .iter()
             .find(|object| object.id == tunnel)
             .unwrap();
-        assert_eq!(object.garrisoned_units, riders);
-        assert_eq!(object.occupant_count, 33);
-        assert_eq!(object.max_garrison, 40);
+        assert_eq!(object.occupants.garrisoned_units, riders);
+        assert_eq!(object.occupants.occupant_count, 33);
+        assert_eq!(object.occupants.max_garrison, 40);
     }
 }
 
@@ -829,8 +829,8 @@ fn hidden_garrison_entry_uses_true_stealth_and_nonstealth_counts() {
         let victory_frame = PresentationFrame::try_publish(game, players.other, None, true).unwrap();
         for frame in [&direct, &victory_frame] {
             let target = frame.objects.iter().find(|o| o.id == host).unwrap();
-            assert!(target.garrisoned_units.is_empty());
-            assert_eq!(target.occupant_count, 0);
+            assert!(target.occupants.garrisoned_units.is_empty());
+            assert_eq!(target.occupants.occupant_count, 0);
             assert_eq!(
                 frame.normal_enter_available_capacity_for_local(target),
                 expected

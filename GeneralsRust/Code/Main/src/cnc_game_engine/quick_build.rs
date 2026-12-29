@@ -45,7 +45,7 @@ impl CnCGameEngine {
             PLACEMENT
         } else if self.selected_objects.len() > 1 {
             GROUP
-        } else if unit.is_structure && unit.can_produce {
+        } else if unit.is_structure && unit.production.can_produce {
             TRAIN
         } else if super::ui_commands::object_is_construct_builder(unit) {
             COPY
@@ -128,7 +128,11 @@ impl CnCGameEngine {
             return false;
         };
         let Some(building) = frame.objects.iter().find(|o| {
-            o.id == id && o.is_structure && !o.destroyed && !o.sold && frame.is_owned_by_local(o)
+            o.id == id
+                && o.is_structure
+                && !o.destroyed
+                && !o.construction.sold
+                && frame.is_owned_by_local(o)
         }) else {
             return false;
         };
@@ -240,7 +244,7 @@ pub(super) fn choose_builder(
                 position,
                 span,
                 jobs,
-                unit.locomotor_surfaces,
+                unit.locomotor.locomotor_surfaces,
                 unit.effective_max_speed(),
             ) else {
                 continue;

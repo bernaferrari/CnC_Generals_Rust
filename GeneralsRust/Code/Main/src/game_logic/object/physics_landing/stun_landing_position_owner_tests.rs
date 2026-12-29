@@ -36,7 +36,7 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
     object.set_position(glam::Vec3::new(20.0, 0.0, 20.0));
     object.owner_player_id = Some(1);
     object.selection_radius = 4.0;
-    object.crusher_level = 2;
+    object.collision.crusher_level = 2;
     object.shock.stun_frames = 1;
     world.objects.insert(id, object);
     let mut definition = FXList::new("StunLandingTreeFX".into());

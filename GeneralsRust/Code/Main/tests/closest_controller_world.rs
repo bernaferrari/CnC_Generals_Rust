@@ -32,12 +32,12 @@ fn world(map: &std::path::Path, human: bool) -> (GameLogic, ObjectId) {
         .create_object_for_player("Threat", 1, Vec3::new(170.0, 0.0, 150.0))
         .unwrap();
     let unit = world.host_object_mut(mover).unwrap();
-    unit.is_approach_path = true;
-    unit.waiting_for_path = true;
-    unit.requested_victim_id = Some(threat);
-    unit.vision_range = 60.0;
-    unit.locomotor_surfaces = SURFACE_GROUND;
-    unit.cur_locomotor_name = Some("GroundLocomotor".into());
+    unit.navigation.is_approach_path = true;
+    unit.navigation.waiting_for_path = true;
+    unit.navigation.requested_victim_id = Some(threat);
+    unit.vision.vision_range = 60.0;
+    unit.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    unit.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
     world.restore_pending_host_paths([PendingHostPath {
         unit_id: mover,
         start: from,

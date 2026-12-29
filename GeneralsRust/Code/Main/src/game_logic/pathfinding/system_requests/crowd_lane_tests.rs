@@ -15,7 +15,7 @@ fn around_wall(rules: MotionRules, kind: KindOf, safe: bool) -> PathRoute {
     let mut template = ThingTemplate::new("CrowdMember");
     template.add_kind_of(kind).set_health(100.);
     let mut mover = Object::new(template, ObjectId(1), Team::USA);
-    mover.is_safe_path = safe;
+    mover.navigation.is_safe_path = safe;
     let route = system
         .crowd_route_to_world(
             &cells,

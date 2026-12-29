@@ -60,8 +60,8 @@ End
             generals_sim::weapon::WeaponDefinitionLoadType::Normal,
         )])
         .expect("CarpetBombWeapon catalog");
-        world.weapon_definition_base = Some(catalog.clone());
-        world.weapon_definitions = Some(catalog);
+        world.combat_rules.weapon_definition_base = Some(catalog.clone());
+        world.combat_rules.weapon_definitions = Some(catalog);
     }
     fn drive_carpet_frame(world: &mut GameLogic, frame: u64) {
         world.set_current_frame(frame);
@@ -117,7 +117,7 @@ End
     }
     assert!(source.host_object(victim).unwrap().health.current < 5000.0);
     assert!(
-        payload_ids.contains(&restored.host_object(victim).unwrap().last_damage_source.unwrap()),
+        payload_ids.contains(&restored.host_object(victim).unwrap().damage.last_damage_source.unwrap()),
         "damage source must remain the released payload object after restore"
     );
 }
@@ -303,7 +303,7 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     let jet = source
         .host_objects()
         .registered_values()
-        .find(|actor| actor.a10_strike_transport.is_some() && actor.producer_id == Some(caster_id))
+        .find(|actor| actor.flights.a10_strike_transport.is_some() && actor.producer_id == Some(caster_id))
         .map(|actor| actor.id)
         .expect("queued A10 must have an actual aircraft");
     let delivery = source

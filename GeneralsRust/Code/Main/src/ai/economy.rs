@@ -56,7 +56,7 @@ impl AIPlayer {
             let has_task = object.dozer_tasks.requests.iter().any(|task| task.target.is_some());
             // WorkerAIUpdate implements SupplyTruckAIInterface. A worker
             // already on a Dozer task bypasses the ferry/forced-Wanting gate.
-            if !has_task && object.worker_ai_update
+            if !has_task && object.orders.worker_ai_update
                 && (object.supply.force_pending
                     || matches!(
                         object.supply.truck_state,
@@ -119,13 +119,13 @@ impl AIPlayer {
             self.find_factory_visiting_captures(world, name, true, &mut capture)
                 .map(|factory| (name.to_owned(), factory))
         };
-        let content = world.receiving_module_content.as_ref();
+        let content = world.object_content.receiving_module_content.as_ref();
         if let Some(content) = content {
             let authored = content
                 .master_templates()
                 .filter(|master| master.template().is_kind_of_mask(KindOfMask::DOZER.bits()))
                 .find_map(|master| find(master.name()));
-            if authored.is_some() || world.map_definition_source.is_some() {
+            if authored.is_some() || world.map_load.map_definition_source.is_some() {
                 return authored;
             }
         }

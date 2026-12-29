@@ -10,7 +10,7 @@ fn residual_lethal_completes_ondie_before_session_damage_fx() {
         || {
             const FX: &str = "ResidualOnDieBeforeFx";
             let mut world = GameLogic::new();
-            world.damage_fx_definitions.add_damage_fx(
+            world.combat_rules.damage_fx_definitions.add_damage_fx(
                 FX.into(),
                 game_engine::common::ini::ini_damage_fx::DamageFX::new(),
             );

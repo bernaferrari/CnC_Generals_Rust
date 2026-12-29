@@ -29,7 +29,7 @@ impl GameLogic {
         let grid = &self.pathfinding_system.grid;
         let (point, _, requested) = PathfindingSystem::compute_point_on_route_for(
             position, &motion.path, start, Some(grid), mover.ground_surfaces(),
-            mover.crusher_level > 0, self.walls_to_ignore(mover),
+            mover.collision.crusher_level > 0, self.walls_to_ignore(mover),
             Some(LineReceiver { mover, objects }), self.motion_rules,
         );
         let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
@@ -59,8 +59,8 @@ impl GameLogic {
         let (start_pos, is_aircraft, quick, surfaces, is_crusher) =
             match self.objects.get(&object_id) {
                 Some(obj) => {
-                    let surfaces = if obj.locomotor_surfaces != 0 {
-                        obj.locomotor_surfaces
+                    let surfaces = if obj.locomotor.locomotor_surfaces != 0 {
+                        obj.locomotor.locomotor_surfaces
                     } else {
                         Object::default_locomotor_surfaces_for_template(&obj.thing().template)
                     };
@@ -75,7 +75,7 @@ impl GameLogic {
                         aircraft,
                         quick,
                         surfaces,
-                        obj.crusher_level > 0,
+                        obj.collision.crusher_level > 0,
                     )
                 }
                 None => return false,
@@ -111,14 +111,14 @@ impl GameLogic {
         if let Some(unit) = self.objects.get(&object_id) {
             let projectile = unit.is_kind_of(KindOf::Projectile);
             self.pathfinding_system
-                .set_adjust_goal(unit.is_final_goal && unit.adjust_destinations() && !projectile);
+                .set_adjust_goal(unit.navigation.is_final_goal && unit.adjust_destinations() && !projectile);
         }
         let path = ({
             let ground_owner = self.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
@@ -157,21 +157,21 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&object_id) {
                 let end = route[route.len() - 1];
                 accepted_goal = Some(end);
-                obj.can_path_through_units = false;
+                obj.collision.can_path_through_units = false;
                 obj.movement.path_cursor = route.cursor_at_ordinal(1);
                 obj.movement.target_position = Some(route[1]);
                 obj.movement.path = route;
-                obj.is_attack_path = false;
-                obj.is_exact_path = false;
-                obj.waiting_for_path = false;
-                obj.num_frames_blocked = 0;
-                obj.is_blocked_and_stuck = false;
-                obj.path_timestamp = self.frame;
+                obj.navigation.is_attack_path = false;
+                obj.navigation.is_exact_path = false;
+                obj.navigation.waiting_for_path = false;
+                obj.blocking.num_frames_blocked = 0;
+                obj.blocking.is_blocked_and_stuck = false;
+                obj.navigation.path_timestamp = self.frame;
                 obj.refresh_follow_path_extra_distance();
                 obj.start_move_at_frame(self.frame);
                 obj.set_status_moving(true);
                 let event_goal = if same_cell { end } else { target_position };
-                self.movement_events.record(self.frame, object_id, Some(event_goal.to_array()));
+                self.feedback.movement_events.record(self.frame, object_id, Some(event_goal.to_array()));
                 state_to_apply = Some(fallback_state.clone());
             }
         }
@@ -223,12 +223,12 @@ impl GameLogic {
         path: &[Vec3],
         previous_path: Option<&[Vec3]>,
     ) -> Option<crate::game_logic::pathfinding::PathRoute> {
-        let already_allowed = self.objects.get(&mover)?.can_path_through_units;
+        let already_allowed = self.objects.get(&mover)?.collision.can_path_through_units;
         let ground_owner = self.world_services.terrain();
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            self.map_loaded,
+            self.map_load.map_loaded,
             self.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
@@ -298,10 +298,10 @@ impl GameLogic {
             if let Some(path) = yield_path {
                 if let Some(obj) = self.objects.get_mut(&ally) {
                     let _installed = obj.apply_move_away_path(object_id, &path, self.frame);
-                    if obj.ignore_collisions_until_frame > 0
-                        && obj.ignore_collisions_until_frame < 100_000
+                    if obj.collision.ignore_collisions_until_frame > 0
+                        && obj.collision.ignore_collisions_until_frame < 100_000
                     {
-                        obj.ignore_collisions_until_frame = self.frame.saturating_add(60);
+                        obj.collision.ignore_collisions_until_frame = self.frame.saturating_add(60);
                     }
                 }
             }
@@ -330,7 +330,7 @@ impl GameLogic {
                 {
                     return None;
                 }
-                obj.requested_destination.map(|goal| (id, goal))
+                obj.navigation.requested_destination.map(|goal| (id, goal))
             })
             .collect();
         for (id, goal) in goals {
@@ -370,18 +370,18 @@ impl GameLogic {
             if !matches!(o.ai_state(), AIState::Moving)
                 || !o.is_alive()
                 || o.is_disabled()
-                || o.waiting_for_path
-                || o.queue_for_path_frame > 0
-                || o.is_exact_path
-                || o.is_attack_path
-                || o.is_safe_path
-                || o.can_path_through_units
+                || o.navigation.waiting_for_path
+                || o.navigation.queue_for_path_frame > 0
+                || o.navigation.is_exact_path
+                || o.navigation.is_attack_path
+                || o.navigation.is_safe_path
+                || o.collision.can_path_through_units
                 || o.contained_by.is_some()
                 || o.status.airborne_target
                 || o.pathfind_layer != PathfindLayerEnum::Ground as u8
                 || o.is_kind_of(KindOf::Projectile)
                 || o.is_kind_of(KindOf::Aircraft)
-                || self.frame.saturating_sub(o.path_timestamp) < 9
+                || self.frame.saturating_sub(o.navigation.path_timestamp) < 9
             {
                 continue;
             }
@@ -432,7 +432,7 @@ impl GameLogic {
                 let terrain = read_or_recover(self.world_services.terrain());
                 let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     terrain.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -445,7 +445,7 @@ impl GameLogic {
                         .with_team_factory(&self.team_factory),
                     false,
                     surfaces,
-                    o.crusher_level > 0,
+                    o.collision.crusher_level > 0,
                     Some(id),
                     &ground,
                 )
@@ -509,7 +509,7 @@ impl GameLogic {
                 unit.movement.target_position = Some(route[1]);
             }
             unit.movement.path = route;
-            unit.path_timestamp = self.frame;
+            unit.navigation.path_timestamp = self.frame;
             unit.refresh_follow_path_extra_distance();
             unit.set_locomotor_goal_position_on_path();
         }
@@ -521,12 +521,12 @@ impl GameLogic {
             .iter()
             .filter_map(|&id| {
                 let obj = self.objects.get(&id)?;
-                let cur = obj.requested_destination?;
-                let prev = obj.path_goal_position?;
-                if self.frame.saturating_sub(obj.path_timestamp) <= MIN_REPATH_TIME {
+                let cur = obj.navigation.requested_destination?;
+                let prev = obj.navigation.path_goal_position?;
+                if self.frame.saturating_sub(obj.navigation.path_timestamp) <= MIN_REPATH_TIME {
                     return None;
                 }
-                if obj.waiting_for_path || obj.queue_for_path_frame > 0 {
+                if obj.navigation.waiting_for_path || obj.navigation.queue_for_path_frame > 0 {
                     return None;
                 }
                 if !matches!(obj.ai_state(), crate::game_logic::AIState::Moving)
@@ -567,11 +567,11 @@ impl GameLogic {
         let Some(unit) = self.objects.get(&unit_id) else {
             return;
         };
-        if unit.is_safe_path {
+        if unit.navigation.is_safe_path {
             return;
         }
         if !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit) {
-            let layer = unit.pathfind_goal_layer;
+            let layer = unit.navigation.pathfind_goal_layer;
             self.register_path_goal_on_layer(unit_id, last, layer);
             return;
         }
@@ -580,7 +580,7 @@ impl GameLogic {
             let terrain = read_or_recover(terrain);
             let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 terrain.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
@@ -609,9 +609,9 @@ impl GameLogic {
             Some((
                 unit.geometry_info().bounding_circle_radius(),
                 unit.geometry_info().minor_radius,
-                unit.pathfind_goal_cell,
-                unit.pathfind_goal_layer,
-                unit.pathfind_goal_on_ground,
+                unit.navigation.pathfind_goal_cell,
+                unit.navigation.pathfind_goal_layer,
+                unit.navigation.pathfind_goal_on_ground,
                 unit.get_position(),
                 crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit),
                 crate::game_logic::PathfindingGrid::is_aircraft_that_adjusts_destination(unit),
@@ -660,10 +660,10 @@ impl GameLogic {
             )
         };
         if let Some(unit) = self.objects.get_mut(&unit_id) {
-            unit.pathfind_goal_cell = new_cell;
+            unit.navigation.pathfind_goal_cell = new_cell;
             if ground {
-                unit.pathfind_goal_layer = layer;
-                unit.pathfind_goal_on_ground = on_ground;
+                unit.navigation.pathfind_goal_layer = layer;
+                unit.navigation.pathfind_goal_on_ground = on_ground;
             }
         }
     }
@@ -674,21 +674,21 @@ impl GameLogic {
         let Some(unit) = self.objects.get_mut(&unit_id) else {
             return false;
         };
-        unit.is_attack_path = false;
-        unit.is_approach_path = false;
-        unit.is_safe_path = false;
-        unit.requested_victim_id = None;
+        unit.navigation.is_attack_path = false;
+        unit.navigation.is_approach_path = false;
+        unit.navigation.is_safe_path = false;
+        unit.navigation.requested_victim_id = None;
         let landed_chinook = unit.chinook_ai.as_ref().is_some_and(|ai| {
             ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed
         });
-        unit.set_adjust_destinations(!unit.ultra_accurate);
+        unit.set_adjust_destinations(!unit.locomotor.ultra_accurate);
         let adjusts = !unit.is_parachuting()
             && !landed_chinook
-            && !(unit.chinook_ai.is_some() && unit.allow_invalid_position)
+            && !(unit.chinook_ai.is_some() && unit.navigation.allow_invalid_position)
             && unit.adjust_destinations();
-        unit.is_final_goal = adjusts;
-        unit.num_frames_blocked = 0;
-        unit.is_blocked_and_stuck = false;
+        unit.navigation.is_final_goal = adjusts;
+        unit.blocking.num_frames_blocked = 0;
+        unit.blocking.is_blocked_and_stuck = false;
         unit.set_status_moving(true);
         adjusts
     }
@@ -706,7 +706,7 @@ impl GameLogic {
         }
         // C++ goalPosition reads m_pathfindGoalCell. No registered cell skips
         // setFinalPosition. It does not world_to_grid the raw waypoint.
-        let stored = obj.pathfind_goal_cell;
+        let stored = obj.navigation.pathfind_goal_cell;
         if stored.0 < 0 || stored.1 < 0 {
             return;
         }
@@ -722,7 +722,7 @@ impl GameLogic {
             );
             let terrain = read_or_recover(self.world_services.terrain());
             let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                terrain.geometry(), self.map_loaded, self.terrain.as_ref(), grid,
+                terrain.geometry(), self.map_load.map_loaded, self.terrain.as_ref(), grid,
             );
             let goal_cell = crate::game_logic::pathfinding::GridPos::new(stored.0, stored.1);
             let adjusted = grid.adjust_coord_to_ground_cell(goal_cell, center, &ground);
@@ -735,7 +735,7 @@ impl GameLogic {
         };
         let layer = obj.pathfind_layer;
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.final_position = FinalPosition::new(final_pos, false);
+            obj.navigation.final_position = FinalPosition::new(final_pos, false);
         }
         self.register_path_goal_on_layer(id, final_pos, layer);
     }

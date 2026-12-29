@@ -54,7 +54,7 @@ fn admit_units(world: &mut GameLogic, range: f32) -> (ObjectId, ObjectId) {
     enemy.add_kind_of(KindOf::Infantry);
     enemy.shroud_clearing_range = 0.0;
     world.templates.insert(enemy.name.clone(), enemy);
-    let edge = world.world_min + Vec3::new(20.0, 0.0, 20.0);
+    let edge = world.bounds.world_min + Vec3::new(20.0, 0.0, 20.0);
     (
         world
             .create_object_for_player("OffsetLooker", VIEWER_ID, edge)
@@ -112,8 +112,8 @@ fn offset_map_vision_and_frozen_grid_use_driving_map_cells() {
             std::fs::write(&b_path, map_bytes()).unwrap();
             let mut a = load(&a_path);
             let mut b = load(&b_path);
-            assert_eq!(a.world_min, Vec3::ZERO);
-            assert_eq!(b.world_min, Vec3::ZERO);
+            assert_eq!(a.bounds.world_min, Vec3::ZERO);
+            assert_eq!(b.bounds.world_min, Vec3::ZERO);
             let (a_looker, a_enemy) = admit_units(&mut a, 80.0);
             let (b_looker, b_enemy) = admit_units(&mut b, 0.0);
             assert_eq!((a_looker, a_enemy), (b_looker, b_enemy));
@@ -222,7 +222,7 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
                         display_name: "Offset".into(),
                         description: "owned origin".into(),
                         map_name: path.to_string_lossy().into_owned(),
-                        pristine_map_name: source.map_definition_source.clone(),
+                        pristine_map_name: source.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         save_date: std::time::SystemTime::now(),

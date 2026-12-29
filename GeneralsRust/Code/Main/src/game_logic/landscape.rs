@@ -41,7 +41,7 @@ impl GameLogic {
     pub fn ground_contamination(
         &self,
     ) -> impl Iterator<Item = (Vec2, generals_sim::environment::landscape::Cell)> + '_ {
-        self.landscape.ground.iter().filter(|(_, cell)| {
+        self.environment.landscape.ground.iter().filter(|(_, cell)| {
             cell.fallout > 0.001 || cell.gas > 0.001 || cell.dissolved > 0.001
         })
     }
@@ -112,7 +112,7 @@ impl GameLogic {
                 }
                 let p = from.xz() + offset;
                 let lies = |gas: f32, fallout: f32| if matches!(load, Deposit::Gas) { gas } else { fallout };
-                let cell = self.landscape.ground.sample(p);
+                let cell = self.environment.landscape.ground.sample(p);
                 let mut ground_dose = dose(d, lies(cell.gas + cell.dissolved, cell.fallout));
                 if ground_dose <= 0. && !decks {
                     continue;
@@ -121,11 +121,11 @@ impl GameLogic {
                 if decks {
                     let (top, _, _) = self.pathfinding_system.grid.air_contact(&terrain, Vec3::new(p.x, sky, p.y), None);
                     if top.layer != ground && top.height > site.height + 0.5 {
-                        let film = self.landscape.decks.sample(top.layer, p);
+                        let film = self.environment.landscape.decks.sample(top.layer, p);
                         let dose = dose(d, lies(film.gas, film.fallout));
                         let to = Vec3::new(p.x, top.height + 1., p.y);
                         if dose > 0. && (middle || matches!(load, Deposit::Fallout) || self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45) {
-                            self.landscape.decks.deposit(top.layer, p, load, dose, by);
+                            self.environment.landscape.decks.deposit(top.layer, p, load, dose, by);
                         }
                         ground_dose *= if matches!(load, Deposit::Gas) { 0. } else { UNDER_DECK };
                     }
@@ -150,9 +150,9 @@ impl GameLogic {
                         && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
                 });
                 if open {
-                    self.landscape.ground.deposit_at_surface(p, site, load, ground_dose);
+                    self.environment.landscape.ground.deposit_at_surface(p, site, load, ground_dose);
                     if taints {
-                        self.landscape.ground.claim(p, by);
+                        self.environment.landscape.ground.claim(p, by);
                     }
                 }
             }
@@ -161,8 +161,8 @@ impl GameLogic {
 
     /// Carry every wide taint on to where its front has got to.
     fn advance_spreads(&mut self, now: u32) {
-        self.landscape.spreads.retain(|s| !s.spent(now));
-        let running: Vec<_> = self.landscape.spreads.iter().filter(|s| s.running(now)).copied().collect();
+        self.environment.landscape.spreads.retain(|s| !s.spent(now));
+        let running: Vec<_> = self.environment.landscape.spreads.iter().filter(|s| s.running(now)).copied().collect();
         for s in running {
             let load = if s.gas { Deposit::Gas } else { Deposit::Fallout };
             self.lay(s.at, s.radius, load, s.claim, |d, lies| s.floor(now, d) - lies);
@@ -238,7 +238,7 @@ impl GameLogic {
             if blast && support.height > here.height + 0.5 && at.y <= support.height + r + 4.
                 && matches!(contact.receiver, generals_sim::environment::Receiver::Layer(_))
             {
-                self.surface_impacts.push(contact);
+                self.frame_scratch.surface_impacts.push(contact);
             }
             return;
         }
@@ -251,7 +251,7 @@ impl GameLogic {
             let (strength, rim) = if gas && r >= 7. { (strength.max(0.12), 0.3) } else { (strength, 0.05) };
             let now = self.frame;
             let spread = (taints && r > Spread::LEAST).then(|| {
-                let spreads = &mut self.landscape.spreads;
+                let spreads = &mut self.environment.landscape.spreads;
                 if let Some(s) = spreads.iter_mut().find(|s| s.same(from, r, gas)) {
                     s.feed(now);
                     return Some(*s);
@@ -259,7 +259,7 @@ impl GameLogic {
                 let s = Spread::new(from, r, gas, by, now);
                 // It arrives in a flash of heat that lights what hangs there.
                 // Poison that drifts over it later only takes up its glow.
-                if !gas { self.landscape.ground.light_vapour(from.xz(), 0.6 * r); }
+                if !gas { self.environment.landscape.ground.light_vapour(from.xz(), 0.6 * r); }
                 (spreads.len() < Spread::LIMIT).then(|| spreads.push(s)).map(|_| s)
             }).flatten();
             self.lay(from, r, load, by, |d, _| {
@@ -274,8 +274,8 @@ impl GameLogic {
             return;
         }
         let air_cache = self.build_structure_air_cache();
-        let ground = self.ground_surface.as_ref();
-        let mut state = std::mem::take(&mut self.landscape);
+        let ground = self.environment.ground_surface.as_ref();
+        let mut state = std::mem::take(&mut self.environment.landscape);
         let source = at.with_y(at.y.max(here.height) + 1.);
         state.ground.excavate(at.xz(), r, strength, |p| {
             let site = bed(&terrain, p);
@@ -302,18 +302,18 @@ impl GameLogic {
             if exposed.is_some() || level.water {
                 contact.water(at.xz());
             }
-            self.surface_impacts.push(contact);
+            self.frame_scratch.surface_impacts.push(contact);
         }
         if level.water {
             state
                 .transport
                 .displace(at.with_y(level.height), r, strength);
         }
-        self.landscape = state;
+        self.environment.landscape = state;
         drop(terrain);
         // One material response per impact, never one per contacted body.
         // Reuse world audio for fog, attenuation and propagation delay.
-        let cell = self.landscape.ground.sample(at.xz());
+        let cell = self.environment.landscape.ground.sample(at.xz());
         let sound = if level.water || cell.water > 0.12 {
             Some("WaveRandomSplash")
         } else if cell.material == Material::Metal {
@@ -350,7 +350,7 @@ impl GameLogic {
             let dam = body.template_name.to_ascii_lowercase().ends_with("dam");
             let height = super::partition_geometry::max_height_above(body.geometry_info())
                 .max(
-                    body.structure_collapse_data
+                    body.collapse.structure_collapse_data
                         .as_ref()
                         .map_or(0., |c| c.building_height),
                 )
@@ -370,11 +370,11 @@ impl GameLogic {
             base.water.then_some(base.height),
         );
         if support.height <= base.height + 0.5 {
-            self.landscape
+            self.environment.landscape
                 .transport
-                .release(event, self.landscape.ground.level(p, base));
+                .release(event, self.environment.landscape.ground.level(p, base));
             if event.material == Material::Metal {
-                self.landscape.ground.conductor(p);
+                self.environment.landscape.ground.conductor(p);
             }
         }
         None
@@ -411,20 +411,20 @@ impl GameLogic {
             }
         }
         let floor = bed(&terrain, hit);
-        let ground = &mut self.landscape.ground;
+        let ground = &mut self.environment.landscape.ground;
         let impact = Vec3::new(hit.x, ground.level(hit, floor).height, hit.y);
         ground.land_debris(p, base, event.material, 0.4);
         ground.land_debris(hit, floor, event.material, 0.8);
         event.at = impact;
         let level = ground.level(hit, floor);
-        self.landscape.transport.collapse(event, level, speed);
+        self.environment.landscape.transport.collapse(event, level, speed);
         if dam {
             ground.wet(p, (radius * 1.2).clamp(12., 58.));
         }
         drop(terrain);
         // Start above the pile so it doesn't shield its own outgoing gust.
         let source = impact.with_y(level.height + 1.);
-        self.atmosphere.release_pressure(
+        self.environment.atmosphere.release_pressure(
             source,
             id.0,
             radius + height * 0.22,
@@ -445,10 +445,10 @@ impl GameLogic {
     /// Sample at the stem and live crown. A fallen crown can pick up
     /// ground fire or water a trunk length from the original root.
     pub(super) fn foliage_exposure(&self, root: Vec3, crown: Vec3, rain: f32) -> (f32, f32, Vec2) {
-        let ground = &self.landscape.ground;
+        let ground = &self.environment.landscape.ground;
         let soil = ground.sample(root.xz());
         let sample = |at| {
-            Atmosphere::sample_exposed::<true>(self.atmosphere.parcels(), at, |from| {
+            Atmosphere::sample_exposed::<true>(self.environment.atmosphere.parcels(), at, |from| {
                 self.airflow_clear(from, at, |_| true)
             })
         };
@@ -477,27 +477,27 @@ impl GameLogic {
 
     pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) -> Option<super::atmosphere::AirScene> {
         if frame.is_multiple_of(30) {
-            self.landscape.ground.regrow(rain);
+            self.environment.landscape.ground.regrow(rain);
         }
-        if frame.is_multiple_of(3) && !self.landscape.spreads.is_empty() {
+        if frame.is_multiple_of(3) && !self.environment.landscape.spreads.is_empty() {
             self.advance_spreads(frame);
         }
-        if frame.is_multiple_of(3) && !self.landscape.decks.is_empty() {
-            self.landscape.decks.step(rain);
+        if frame.is_multiple_of(3) && !self.environment.landscape.decks.is_empty() {
+            self.environment.landscape.decks.step(rain);
         }
         if !frame.is_multiple_of(3)
-            || (self.landscape.transport.patches().is_empty()
-                && !self.landscape.ground.needs_step(rain))
+            || (self.environment.landscape.transport.patches().is_empty()
+                && !self.environment.landscape.ground.needs_step(rain))
         {
             return None;
         }
         let wind = self.prevailing_wind(frame);
-        let mut work = std::mem::take(&mut self.surface_work);
-        let mut land = std::mem::take(&mut self.landscape);
+        let mut work = std::mem::take(&mut self.environment.surface_work);
+        let mut land = std::mem::take(&mut self.environment.landscape);
         // Evaluate each wake once per occupied surface, never per fragment.
         // Do this before borrowing terrain: wake visibility also queries floors.
         let mut scene = self.sample_air_scene(true);
-        if scene.has_wakes() || !self.atmosphere.fronts().is_empty() {
+        if scene.has_wakes() || !self.environment.atmosphere.fronts().is_empty() {
             // Ground is already canonical and unique. Sort and deduplicate
             // only the small set of floating patches absent from that list.
             let span = generals_sim::environment::landscape::SPAN;
@@ -522,7 +522,7 @@ impl GameLogic {
             let points = ground_points.chain(floating.into_values());
             let samples = points.size_hint().1.unwrap_or(0);
             scene.index_wakes(samples);
-            let waves = self.atmosphere.pressure_field(samples);
+            let waves = self.environment.atmosphere.pressure_field(samples);
             let mut transfers = Vec::new();
             let mut aired = Vec::new();
             for at in points {
@@ -573,7 +573,7 @@ impl GameLogic {
             }
             let b = bed(&terrain, p);
             let (material, moisture) = self
-                .ground_surface
+                .environment.ground_surface
                 .as_ref()
                 .and_then(|s| s.ground_at(p.x, p.y))
                 .unwrap_or_default();
@@ -624,9 +624,9 @@ impl GameLogic {
             |a, b| {
                 self.transmission_over_ground(map, a, b, 0.) > 0.45 && self.transport_clear(a, b)
             },
-            |point| Atmosphere::sample(self.atmosphere.parcels(), point).0,
+            |point| Atmosphere::sample(self.environment.atmosphere.parcels(), point).0,
         );
-        let mut air = std::mem::take(&mut self.atmosphere);
+        let mut air = std::mem::take(&mut self.environment.atmosphere);
         for mut plume in plumes {
             let at = plume.center;
             plume.smoke = land.ground.loft_smoke(at.xz());
@@ -639,9 +639,9 @@ impl GameLogic {
             }
             air.emit_connected(plume, |a, b| self.transport_clear(a, b));
         }
-        self.atmosphere = air;
-        self.surface_work = work;
-        self.landscape = land;
+        self.environment.atmosphere = air;
+        self.environment.surface_work = work;
+        self.environment.landscape = land;
         Some(scene)
     }
 
@@ -690,8 +690,8 @@ impl GameLogic {
         let terrain_owner = self.world_services.terrain().clone();
         let terrain = crate::read_or_recover(&terrain_owner);
         let mut charged = false;
-        let mut warm = !self.atmosphere.parcels().is_empty();
-        for (_, cell) in self.landscape.ground.iter() {
+        let mut warm = !self.environment.atmosphere.parcels().is_empty();
+        for (_, cell) in self.environment.landscape.ground.iter() {
             charged |= cell.charge > 0.025;
             warm |= cell.heat > 0.03 || cell.embers > 0.05;
             if warm && charged {
@@ -699,7 +699,7 @@ impl GameLogic {
             }
         }
         let rain = self.sky().rain;
-        let ground = &self.landscape.ground;
+        let ground = &self.environment.landscape.ground;
         for o in self.objects.registered_values() {
             let hulk = o.is_kind_of(KindOf::Hulk) && !o.status.no_collisions && !o.status.destroyed;
             if (!o.is_alive() && !hulk && o.loose.is_none()) || o.contained_by.is_some() || o.status.disabled_held {
@@ -710,7 +710,7 @@ impl GameLogic {
                 continue;
             }
             let p = at.xz();
-            let hot = o.area_effect.inferno_fire_field || o.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
+            let hot = o.area_effect.inferno_fire_field || o.damage.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
                 || o.loose.as_ref().is_some_and(|body| body.fuel > 0.);
             let source = if hot {
                 Some(Deposit::Heat)
@@ -734,8 +734,8 @@ impl GameLogic {
                     || o.is_kind_of(KindOf::Structure)
                     || o.is_kind_of(KindOf::Infantry)
                     || o.is_kind_of(KindOf::Shrubbery)
-                    || o.debris_draw.is_some()
-                    || o.fire_spread.is_some())
+                    || o.appearance.debris_draw.is_some()
+                    || o.damage.fire_spread.is_some())
             {
                 continue;
             }
@@ -747,7 +747,7 @@ impl GameLogic {
                     *bridge_weights.entry(o.pathfind_layer).or_default() +=
                         o.physics_get_mass().clamp(0., 500.);
                 }
-                let film = self.landscape.decks.sample(o.pathfind_layer, p);
+                let film = self.environment.landscape.decks.sample(o.pathfind_layer, p);
                 if film.fallout > FALLOUT_HARMS || film.gas > 0.08 {
                     hits.push((o.id, false, 0., film.gas, 0., film.fallout, 0., 0., Vec2::ZERO, 0., film.claim));
                 }
@@ -768,7 +768,7 @@ impl GameLogic {
                 };
             if plant_heat <= SINGE_HEAT
                 && ground.is_empty()
-                && self.landscape.carried.is_empty()
+                && self.environment.landscape.carried.is_empty()
                 && !hot
                 && !(o.road_chassis() && speed.length_squared() > 1.)
             {
@@ -778,7 +778,7 @@ impl GameLogic {
             let fixed = o.is_kind_of(KindOf::Structure);
             let moving = speed.length_squared() > 1.;
             let coating = self
-                .landscape
+                .environment.landscape
                 .carried
                 .get(&o.id.0)
                 .copied()
@@ -789,7 +789,7 @@ impl GameLogic {
                 continue;
             }
             let (substrate, moisture) = self
-                .ground_surface
+                .environment.ground_surface
                 .as_ref()
                 .and_then(|s| s.ground_at(p.x, p.y))
                 .unwrap_or_default();
@@ -876,7 +876,7 @@ impl GameLogic {
             let fallout = cell.fallout + coating.fallout;
             let fatigue = if fixed {
                 let support =
-                    o.section_damage.iter().copied().fold(0., f32::max) / o.health.maximum.max(1.);
+                    o.damage.section_damage.iter().copied().fold(0., f32::max) / o.health.maximum.max(1.);
                 ((support - 0.45).max(0.) * (coating.stress + cell.pressure) * 12.).min(8.)
             } else {
                 0.
@@ -917,13 +917,13 @@ impl GameLogic {
         contacts.sort_unstable_by_key(|(id, _, _)| id.0);
         let mut cue = None;
         for (id, hit, (height, ice, velocity)) in contacts {
-            let wet = hit.river || self.landscape.ground.sample(hit.at).water > 0.12;
-            let steam = self.landscape.contact(id.0, hit);
+            let wet = hit.river || self.environment.landscape.ground.sample(hit.at).water > 0.12;
+            let steam = self.environment.landscape.contact(id.0, hit);
             // A wreck feeds its own fire until the tanks are empty. Water
             // and rain still put it out by the same rule as any other.
             if let Some(body) = self.objects.get_mut(&id).and_then(|o| o.loose.as_mut())
                 && body.fuel > 0. && !hit.river
-                && let Some(skin) = self.landscape.carried.get_mut(&id.0)
+                && let Some(skin) = self.environment.landscape.carried.get_mut(&id.0)
             {
                 skin.fuel = skin.fuel.max(0.12 * body.fuel.sqrt());
                 body.fuel = (body.fuel - 0.011 * (1. + rain)).max(0.);
@@ -935,11 +935,11 @@ impl GameLogic {
                 && self.objects.get(&id).is_some_and(|o| o.road_chassis())
             {
                 let wake = velocity.clamp_length_max(45.) * hit.load * 0.08;
-                self.landscape
+                self.environment.landscape
                     .ground
                     .splash(hit.at, wake, wake.length() * 0.13);
             }
-            if ice >= 0.16 && self.landscape.ground.sample(hit.at).ice < 0.16 {
+            if ice >= 0.16 && self.environment.landscape.ground.sample(hit.at).ice < 0.16 {
                 cue = Some(("AvalancheCrack", Vec3::new(hit.at.x, height, hit.at.y)));
             }
             if steam > 0.009 {
@@ -951,7 +951,7 @@ impl GameLogic {
                     .pathfinding_system
                     .grid
                     .air_contact(&terrain, pos, None);
-                let mut air = std::mem::take(&mut self.atmosphere);
+                let mut air = std::mem::take(&mut self.environment.atmosphere);
                 air.emit_connected(Parcel {
                     smoke: 0.,
                     center: pos,
@@ -961,7 +961,7 @@ impl GameLogic {
                     vapor: steam * 4.,
                     ceiling: floor.ceiling,
                 }, |a, b| self.transport_clear(a, b));
-                self.atmosphere = air;
+                self.environment.atmosphere = air;
             }
         }
         drop(terrain);
@@ -969,16 +969,16 @@ impl GameLogic {
             self.queue_audio_event(super::AudioEventRequest::new(sound).with_position(at));
         }
         for p in conductors {
-            self.landscape.ground.conductor(p);
+            self.environment.landscape.ground.conductor(p);
         }
         sources.sort_by_key(|s| s.0.0);
         for (_, p, source, amount, site, by) in sources {
             if let Some(site) = site {
-                self.landscape.ground.deposit_at_surface(p, site, source, amount);
+                self.environment.landscape.ground.deposit_at_surface(p, site, source, amount);
             } else {
-                self.landscape.ground.deposit(p, source, amount);
+                self.environment.landscape.ground.deposit(p, source, amount);
             }
-            self.landscape.ground.claim(p, by);
+            self.environment.landscape.ground.claim(p, by);
         }
         // Only an already damaged span can yield under a concentrated load.
         for (layer, raw, dead, _) in self.pathfinding_system.grid.admitted_bridge_states_iter() {
@@ -1027,7 +1027,7 @@ impl GameLogic {
                 o.model_condition_bits |=
                     1u128 << generals_sim::special_power_strikes::MC_BIT_BURNED;
             }
-            if !hot && heat > IGNITION_HEAT && o.fire_spread.is_some() && o.presentation_ash() == 0. {
+            if !hot && heat > IGNITION_HEAT && o.damage.fire_spread.is_some() && o.presentation_ash() == 0. {
                 self.ignite_object_fire_spread(id, ui);
             }
             use DamageType::*;

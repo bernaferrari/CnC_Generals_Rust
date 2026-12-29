@@ -152,7 +152,7 @@ impl CnCGameEngine {
                 if obj.destroyed || !obj.selected {
                     continue;
                 }
-                let Some(gp) = obj.guard_position else {
+                let Some(gp) = obj.orders.guard_position else {
                     continue;
                 };
                 out.push(GroundCircle {

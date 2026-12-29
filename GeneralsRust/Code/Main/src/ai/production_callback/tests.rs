@@ -139,7 +139,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
         },
     );
     assert_eq!(
-        world.host_object(unit).unwrap().weapon_lock_type,
+        world.host_object(unit).unwrap().firing.weapon_lock_type,
         WeaponLockType::NotLocked,
         "production allocation must not fire onBuildComplete before factory delivery"
     );
@@ -195,7 +195,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
     );
     assert_eq!(callbacks, 1);
     assert_eq!(
-        world.host_object(unit).unwrap().weapon_lock_type,
+        world.host_object(unit).unwrap().firing.weapon_lock_type,
         WeaponLockType::LockedPermanently
     );
     let after = world.ai_manager.ai_players[&1].capture_queue_persist();
@@ -389,7 +389,7 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
             assert_ne!(spawned, paid);
             assert_eq!(world.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed, 0);
             assert_eq!(world.ai_manager.ai_players[&1].team_queue[1].work_orders[0].num_completed, 1);
-            assert_eq!(world.host_object(spawned).unwrap().weapon_lock_type, WeaponLockType::LockedPermanently);
+            assert_eq!(world.host_object(spawned).unwrap().firing.weapon_lock_type, WeaponLockType::LockedPermanently);
             // SupplyCenterProductionExitUpdate.cpp:82-106 hands the authored
             // point to aiFollowExitProductionPath. This inspects the order
             // immediately after spawn, before a pathfinder tick.
@@ -400,7 +400,7 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
                 Some(&expected_exit),
                 "the authored exit follows the earlier AI callback"
             );
-            assert_eq!(output.ignored_obstacle_id, Some(center_id));
+            assert_eq!(output.blocking.ignored_obstacle_id, Some(center_id));
             for _ in 0..32 {
                 world.frame += 1;
                 world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
@@ -423,7 +423,7 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
                 1
             );
             assert_eq!(
-                world.host_object(paid).unwrap().weapon_lock_type,
+                world.host_object(paid).unwrap().firing.weapon_lock_type,
                 WeaponLockType::LockedPermanently,
                 "paid production retains its real post-exit Create callback"
             );
@@ -519,7 +519,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
             .unwrap()
             .id;
         assert!(world.host_object(spawned).unwrap().is_alive());
-        world.production_events.complete_boundary();
+        world.events.production_events.complete_boundary();
         spawned
     }
 
@@ -541,7 +541,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
     assert_eq!(factory, peer_factory);
     let peer_spawn = finish(&mut peer, peer_factory, name);
     assert_eq!(first, peer_spawn);
-    assert_eq!(peer.production_events.take_completed().len(), 1);
+    assert_eq!(peer.events.production_events.take_completed().len(), 1);
     peer.reset();
     // Produce another actual completion so committed restore must discard a
     // real stale output rather than merely clearing an already empty buffer.
@@ -551,7 +551,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
     peer.templates = owner.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
-    assert!(peer.production_events.take_completed().is_empty());
+    assert!(peer.events.production_events.take_completed().is_empty());
     let second_before = owner
         .objects
         .read()
@@ -565,7 +565,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
         .copied()
         .find(|id| !second_before.contains(id))
         .unwrap();
-    let completed = owner.production_events.take_completed();
+    let completed = owner.events.production_events.take_completed();
     assert_eq!(
         completed,
         vec![
@@ -581,7 +581,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
             },
         ]
     );
-    assert!(owner.production_events.take_completed().is_empty());
+    assert!(owner.events.production_events.take_completed().is_empty());
 }
 
 #[test]

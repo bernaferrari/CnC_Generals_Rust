@@ -106,7 +106,7 @@ fn timed_c4_kill_sinks_xp_to_planter() {
     );
     assert_eq!(burton.experience.level, VeterancyLevel::Veteran);
     assert!(burton.test_weapon_condition(0));
-    assert!(burton.weapon_bonus_veteran);
+    assert!(burton.upgrades.weapon_bonus_veteran);
 }
 
 /// StickyBombUpdate.cpp:34-43,83-104 + LifetimeUpdate.cpp:69-74: an admitted
@@ -247,9 +247,9 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
         .iter()
         .find(|object| object.id == charge)
         .expect("charge presentation");
-    assert_eq!(icon.bomb_type, 1);
+    assert_eq!(icon.explosives.bomb_type, 1);
     assert_eq!(
-        icon.bomb_timer_seconds,
+        icon.explosives.bomb_timer_seconds,
         (deadline - world.frame).div_ceil(crate::game_logic::host_mines::UNIT_BOMB_PING_FRAMES)
     );
 
@@ -270,7 +270,7 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
                 .find(|object| object.id == charge)
                 .expect("charge presentation");
             assert_eq!(
-                icon.bomb_timer_seconds, 1,
+                icon.explosives.bomb_timer_seconds, 1,
                 "icon rounds the last partial second up"
             );
         }

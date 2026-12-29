@@ -188,7 +188,7 @@ fn authored_range_bonus_precedes_one_runtime_deduction() {
         .objects
         .get_mut(&id)
         .unwrap()
-        .weapon_bonus_player_upgrade = true;
+        .upgrades.weapon_bonus_player_upgrade = true;
     let object = &logic.objects[&id];
     assert_eq!(object.weapon_slot(0).unwrap().damage, 13.0);
     assert_eq!(
@@ -278,7 +278,7 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
             min_range: 0.0,
             ..Weapon::default()
         });
-        source.weapon_bonus_player_upgrade = true;
+        source.upgrades.weapon_bonus_player_upgrade = true;
         source.set_position(Vec3::ZERO);
         logic.add_object(source);
         let mut target = Object::new(
@@ -310,12 +310,12 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
             source_object.attack_range_for_slot_with_solo_set(
                 0,
                 source_object.weapon_slot(0).unwrap().range,
-                &world.solo_weapon_bonus_set,
+                &world.combat_rules.solo_weapon_bonus_set,
             ),
             source_object.is_within_attack_range_for_slot_with_solo_set(
                 0,
                 target_object,
-                &world.solo_weapon_bonus_set,
+                &world.combat_rules.solo_weapon_bonus_set,
             ),
         )
     }
@@ -344,7 +344,7 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
         let range = source_object.attack_range_for_slot_with_solo_set(
             0,
             source_object.weapon_slot(0).unwrap().range,
-            &world.solo_weapon_bonus_set,
+            &world.combat_rules.solo_weapon_bonus_set,
         );
         let target_pos = world.objects[&target].get_position();
         (

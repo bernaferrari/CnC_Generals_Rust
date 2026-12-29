@@ -194,8 +194,8 @@ impl GameLogic {
             buffs = buffs.saturating_add(1);
         }
 
-        let frenzy_id = self.frenzies.alloc_id();
-        self.frenzies.record_activation(HostFrenzy {
+        let frenzy_id = self.tactical_powers.frenzies.alloc_id();
+        self.tactical_powers.frenzies.record_activation(HostFrenzy {
             id: frenzy_id,
             player_id,
             location,
@@ -357,8 +357,8 @@ impl GameLogic {
             }
         }
 
-        let entry_id = self.emergency_repairs.alloc_id();
-        self.emergency_repairs
+        let entry_id = self.tactical_powers.emergency_repairs.alloc_id();
+        self.tactical_powers.emergency_repairs
             .record_activation(HostEmergencyRepair {
                 id: entry_id,
                 player_id,

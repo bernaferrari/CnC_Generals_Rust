@@ -356,7 +356,7 @@ mod authored_raptor_gate_tests {
         let has = |gl: &GameLogic, id| {
             gl.host_object(id)
                 .unwrap()
-                .applied_upgrades
+                .upgrades.applied_upgrades
                 .contains(UPGRADE_AMERICA_LASER_MISSILES)
         };
         assert!(!has(&gl, named));

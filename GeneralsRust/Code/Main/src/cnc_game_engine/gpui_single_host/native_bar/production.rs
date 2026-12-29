@@ -28,14 +28,14 @@ pub(in super::super) fn selected_site(
         return None;
     };
     let worker = engine.presentation_ro(*builder)?;
-    let site = engine.presentation_ro(worker.dozer_build_target?)?;
+    let site = engine.presentation_ro(worker.construction.dozer_build_target?)?;
     (frame.local_is_alive
         && frame.is_owned_by_local(worker)
         && frame.is_owned_by_local(site)
         && !engine.presentation_or_boot_in_replay_game()
-        && site.under_construction
+        && site.construction.under_construction
         && !site.destroyed
-        && !site.sold)
+        && !site.construction.sold)
         .then_some(site)
 }
 
@@ -64,11 +64,11 @@ impl CancelledSite {
             || self.requested.elapsed() > Duration::from_secs(2)
             || engine
                 .presentation_ro(self.builder)?
-                .dozer_build_target
+                .construction.dozer_build_target
                 .is_some()
             || engine
                 .presentation_ro(self.target)
-                .is_some_and(|s| !s.destroyed && !s.sold)
+                .is_some_and(|s| !s.destroyed && !s.construction.sold)
         {
             return None;
         }
@@ -176,7 +176,7 @@ pub(super) fn prepare_builder_site(
         *cancelled_site = None;
     }
     let (target, template, progress) = site
-        .map(|s| (s.id, s.template_name.as_str(), s.construction_percent))
+        .map(|s| (s.id, s.template_name.as_str(), s.construction.construction_percent))
         .or_else(|| {
             let last = cancelled_site.as_ref()?;
             Some((
@@ -353,19 +353,19 @@ pub(super) fn render_production_queue(
         engine.presentation_ro(selected_id).map(|object| {
             let compact_queue = show_queue
                 && height < 104.
-                && production_runs(&object.production_queue).nth(4).is_some();
+                && production_runs(&object.production.queue).nth(4).is_some();
             let health_ratio =
                 (object.health_max > 0.).then(|| object.health_current / object.health_max);
             let damaged_ratio = (object.health_max > 0.
                 && object.health_current < object.health_max)
                 .then(|| object.health_current / object.health_max);
             let queue_data = show_queue.then(|| {
-                let pending = object.production_queue.len();
-                let progress = object.production_queue[0].progress_ratio.clamp(0., 1.);
-                let cards = production_runs(&object.production_queue)
+                let pending = object.production.queue.len();
+                let progress = object.production.queue[0].progress_ratio.clamp(0., 1.);
+                let cards = production_runs(&object.production.queue)
                     .take(MAX_BUILD_QUEUE_BUTTONS)
                     .map(|run| {
-                        let item = &object.production_queue[run.start];
+                        let item = &object.production.queue[run.start];
                         (
                             QueueSlot::read(
                                 engine.host_direct_visual_world_epoch,
@@ -379,7 +379,7 @@ pub(super) fn render_production_queue(
                         )
                     })
                     .collect::<Vec<_>>();
-                let active = &object.production_queue[0];
+                let active = &object.production.queue[0];
                 let sweep_here = side.is_some()
                     && !grid_has_progress(engine, &active.template_name, active.is_upgrade);
                 (pending, progress, cards, sweep_here)

@@ -96,7 +96,7 @@ impl GameLogic {
         id: ObjectId,
     ) -> Option<(u32, Vec3)> {
         let player_id = self.local_player_id()?;
-        let object = self.objects.get(&id).filter(|object| object.has_drawable)?;
+        let object = self.objects.get(&id).filter(|object| object.visuals.has_drawable)?;
         let position = object.get_position();
         for previous in std::mem::take(&mut self.selected_objects) {
             if let Some(object) = self.objects.get_mut(&previous) {

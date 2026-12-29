@@ -440,7 +440,7 @@ End
         assert_eq!(selected[1].model_key, expected_destination, "clock {clock}, mask {conditions:#x}");
         assert!(ordinary.fow_should_render());
         let policy = receiving_native_drawable_policy_for(&world);
-        let content = world.receiving_module_content.as_mut().unwrap();
+        let content = world.object_content.receiving_module_content.as_mut().unwrap();
         let mut drawable = entry(&source);
         drawable.under_construction = source.conditions.under_construction;
         drawable.construction_percent = source.conditions.construction_percent;

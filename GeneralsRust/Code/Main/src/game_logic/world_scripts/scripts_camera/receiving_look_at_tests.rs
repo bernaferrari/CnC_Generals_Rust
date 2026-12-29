@@ -189,12 +189,12 @@ fn authored_home_is_a_cpp_noop_before_transport() {
                 ))],
                 true,
             ));
-            let retained = engine(peer.mission_scripts.clone(), list);
+            let retained = engine(peer.scripting.mission_scripts.clone(), list);
             let _ = run(&mut owner, retained);
             assert_eq!(owner.session_view.target, owner_target);
             assert_eq!(peer.session_view.target, peer_target);
-            assert_eq!(owner.pending_camera_focus, None);
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_eq!(owner.script_view.pending_camera_focus, None);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }

@@ -30,7 +30,7 @@ impl GameLogic {
         // The installed ScriptActionHandler has no ScriptContext parameter.
         // Refresh its per-session local-player view at the synchronous action-walk
         // boundary so audio actions observe the same current player as this world.
-        self.mission_scripts
+        self.scripting.mission_scripts
             .set_script_local_player_id(self.local_player_id());
 
         self.reconcile_script_trigger_edges();
@@ -58,27 +58,27 @@ impl GameLogic {
             log::error!("script presentation effects: {error}");
         }
         if failed {
-            self.mission_script_failures = self.mission_script_failures.saturating_add(1);
+            self.scripting.mission_script_failures = self.scripting.mission_script_failures.saturating_add(1);
         }
 
         let now = self.get_total_play_time();
-        self.script_broadcasts.retain(|msg| now <= msg.expires_at);
+        self.scripting.script_broadcasts.retain(|msg| now <= msg.expires_at);
 
         if self
-            .cinematic_text
+            .cinematics.cinematic_text
             .as_ref()
             .is_some_and(|(_, expires_at)| self.get_total_play_time() > *expires_at)
         {
-            self.cinematic_text = None;
-            self.cinematic_font = None;
+            self.cinematics.cinematic_text = None;
+            self.cinematics.cinematic_font = None;
         }
 
         if self
-            .military_caption
+            .cinematics.military_caption
             .as_ref()
             .is_some_and(|(_, expires_at)| self.get_total_play_time() > *expires_at)
         {
-            self.military_caption = None;
+            self.cinematics.military_caption = None;
         }
     }
 

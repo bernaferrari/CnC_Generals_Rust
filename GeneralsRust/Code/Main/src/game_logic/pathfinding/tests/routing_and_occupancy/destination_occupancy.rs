@@ -103,7 +103,7 @@ fn move_allies_skips_deploy_style_busy() {
     busy.set_position(Vec3::new(60.0, 0.0, 10.0));
     let mut style = HostDeployStyleData::default();
     style.state = HostDeployStyleState::Deploying;
-    busy.deploy_style = Some(style);
+    busy.squad.deploy_style = Some(style);
     objects.admit(busy.id, busy);
 
     let path = vec![

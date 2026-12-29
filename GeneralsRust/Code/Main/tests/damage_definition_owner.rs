@@ -85,9 +85,9 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
     let exercise = |world: &mut GameLogic, id, sound: &str, effect: &str| {
         let object = world.host_object_mut(id).unwrap();
         // Rebuild on demand to exercise the same lazy path used after restoration.
-        object.transition_damage_fx = None;
+        object.damage.transition_damage_fx = None;
         object.ensure_transition_damage_fx();
-        let data = object.transition_damage_fx.as_ref().unwrap();
+        let data = object.damage.transition_damage_fx.as_ref().unwrap();
         assert_eq!(data.audio_for_state[1].as_deref(), Some(sound));
         assert_eq!(data.fx_for_state[1].as_deref(), Some(effect));
         object.take_damage(60.0, 1, &mut HostHealthEvents::default());
@@ -118,11 +118,11 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
     exercise(&mut first, first_id, "FirstDamage", "FirstMapFx");
     drop(peer);
     let object = first.host_object_mut(first_id).unwrap();
-    object.transition_damage_fx = None;
+    object.damage.transition_damage_fx = None;
     object.ensure_transition_damage_fx();
     assert_eq!(
         object
-            .transition_damage_fx
+            .damage.transition_damage_fx
             .as_ref()
             .unwrap()
             .audio_for_state[1]
@@ -147,9 +147,9 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
     for owner in [&mut first, &mut restored] {
         let object = owner.host_object_mut(first_id).unwrap();
         assert_eq!(object.health.current, 40.0);
-        object.transition_damage_fx = None;
+        object.damage.transition_damage_fx = None;
         object.ensure_transition_damage_fx();
-        let data = object.transition_damage_fx.as_ref().unwrap();
+        let data = object.damage.transition_damage_fx.as_ref().unwrap();
         assert_eq!(data.fx_for_state[2].as_deref(), Some("FirstMapFxReally"));
         object.take_damage(30.0, 2, &mut HostHealthEvents::default());
         assert_eq!(object.health.current, 10.0);

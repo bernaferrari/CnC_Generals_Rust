@@ -149,10 +149,10 @@ impl GameLogic {
         for site in ai.building_queue.iter().filter_map(|b| self.host_object(b.object_id?)).filter(|o| o.status.under_construction) {
             let builder = site.construction.builder_id.and_then(|id| self.host_object(id));
             let _ = write!(out, "\n   {} {:.0}% at {:.0?}, builder {:?}", site.template_name, site.construction.percent * 100., site.get_position(),
-                builder.map(|b| (b.id.0, b.ai_state(), b.get_position().round(), b.requested_destination.map(|p| p.round()), b.movement.path.len(), b.is_blocked_and_stuck, b.waiting_for_path)));
+                builder.map(|b| (b.id.0, b.ai_state(), b.get_position().round(), b.navigation.requested_destination.map(|p| p.round()), b.movement.path.len(), b.blocking.is_blocked_and_stuck, b.navigation.waiting_for_path)));
         }
         for o in self.host_objects().registered_values().filter(|o| o.is_alive() && o.owner_player_id == Some(player) && o.is_kind_of(KindOf::Harvester)) {
-            let _ = write!(out, "\n   {} {} {:?} at {:.0?} to {:.0?} doing {:?}", o.id.0, o.template_name, o.ai_state(), o.get_position(), o.requested_destination, (&o.supply.truck_state, o.carried_supply_boxes(), o.target, o.supply.preferred_dock_id, o.supply.force_pending, (o.supply.next_dock_action_frame, o.status.moving, o.movement.path.len(), o.movement.path_cursor.current(), o.waiting_for_path, o.is_blocked_and_stuck, o.cur_locomotor_name.clone(), o.ignored_obstacle_id)));
+            let _ = write!(out, "\n   {} {} {:?} at {:.0?} to {:.0?} doing {:?}", o.id.0, o.template_name, o.ai_state(), o.get_position(), o.navigation.requested_destination, (&o.supply.truck_state, o.carried_supply_boxes(), o.target, o.supply.preferred_dock_id, o.supply.force_pending, (o.supply.next_dock_action_frame, o.status.moving, o.movement.path.len(), o.movement.path_cursor.current(), o.navigation.waiting_for_path, o.blocking.is_blocked_and_stuck, o.locomotor.cur_locomotor_name.clone(), o.blocking.ignored_obstacle_id)));
             let at = o.get_position();
             let mut near: Vec<_> = self.host_objects().registered_values().filter(|n| n.id != o.id && n.is_alive())
                 .map(|n| (n.get_position().distance(at) - n.geometry_info().bounding_circle_radius() - o.geometry_info().bounding_circle_radius(), n)).filter(|n| n.0 < 12.).collect();
@@ -343,7 +343,7 @@ mod tests {
                                 Vec3::new(x + 100.0, 0.0, 100.0),
                             )
                             .unwrap();
-                        assert!(world.host_object(worker).unwrap().worker_ai_update);
+                        assert!(world.host_object(worker).unwrap().orders.worker_ai_update);
                         workers.push(worker);
                     }
                     let ai = world.ai_manager.ai_players.get_mut(&id).unwrap();
@@ -571,7 +571,7 @@ mod tests {
                     );
                     world.start_new_game(GameMode::SinglePlayer).unwrap();
                     assert!(world.load_map(file.to_str().unwrap()));
-                    let catalog = world.receiving_module_content.as_ref().unwrap();
+                    let catalog = world.object_content.receiving_module_content.as_ref().unwrap();
                     let master = catalog.master_template(LAST_DECLARED).unwrap();
                     let effective = catalog.admitted_template(LAST_DECLARED).unwrap();
                     assert!(master.template().is_kind_of_mask(KindOfMask::DOZER.bits()));
@@ -856,7 +856,7 @@ mod tests {
             .unwrap();
         world.frame = 1;
         assert!(world.unit_command_return_supplies(worker, dock));
-        assert!(world.host_object(worker).unwrap().worker_ai_update);
+        assert!(world.host_object(worker).unwrap().orders.worker_ai_update);
         let data = AiDataView::from_world(&world);
         world.update_owned_ai_economy(1, 0.0, &data).unwrap();
         let scaffold = world.ai_manager.ai_players[&1].building_queue[0].object_id.unwrap();

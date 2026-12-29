@@ -11,7 +11,7 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnap
         return ReceivingShortcutSnapshot::default();
     };
     let Some(template) = logic
-        .player_template_definitions
+        .player_setup.player_template_definitions
         .as_ref()
         .and_then(|store| logic.player_template_identity(player_id)?.resolve_in(store))
     else {
@@ -23,7 +23,7 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnap
         player_active: player.is_alive && !player.is_observer,
         ..Default::default()
     };
-    let Some(content) = logic.receiving_module_content.as_ref() else {
+    let Some(content) = logic.object_content.receiving_module_content.as_ref() else {
         return snapshot;
     };
     let actions = content.action_definitions();
@@ -66,7 +66,7 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnap
         if button.options_bits & CommandOption::NeedUpgrade as u32 != 0
             && !button.upgrade.is_empty()
             && logic
-                .upgrade_definitions
+                .map_definitions.upgrade_definitions
                 .find_upgrade(&button.upgrade)
                 .is_some()
             && !player
@@ -249,7 +249,7 @@ fn shortcut_clock_follows_the_most_ready_source_without_selection() {
          CommandButton Scan\n Command = SPECIAL_POWER_FROM_SHORTCUT\n SpecialPower = SpecialPowerSpySatellite\n Options = NEED_SPECIAL_POWER_SCIENCE\nEnd\n\
          CommandSet Shortcuts\n 1 = Scan\nEnd\n".into(),
     ]).unwrap();
-    logic.receiving_module_content = Some(content);
+    logic.object_content.receiving_module_content = Some(content);
     let timer = |world: &mut GameLogic, id, remaining| {
         world.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(7, (remaining, 0));
     };

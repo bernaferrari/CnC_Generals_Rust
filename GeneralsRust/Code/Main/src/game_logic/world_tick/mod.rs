@@ -78,12 +78,12 @@ impl super::GameLogic {
     /// Finalize this step's presentation receipts, even without an observer.
     /// EVA and construction stay pending for direct presentation consumption.
     pub(crate) fn complete_presentation_observations(&mut self) {
-        let _ = self.health_events.drain_for_host_boundary();
-        self.attack_events.complete_boundary();
+        let _ = self.feedback.health_events.drain_for_host_boundary();
+        self.events.attack_events.complete_boundary();
         self.combat_system.fire_sound_loop_events.complete_boundary();
-        let _ = self.movement_events.drain_for_host_boundary();
-        self.ownership_events.complete_boundary();
-        self.production_events.complete_boundary();
-        self.economy_events.complete_boundary();
+        let _ = self.feedback.movement_events.drain_for_host_boundary();
+        self.events.ownership_events.complete_boundary();
+        self.events.production_events.complete_boundary();
+        self.events.economy_events.complete_boundary();
     }
 }

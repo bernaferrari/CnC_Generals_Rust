@@ -8,35 +8,35 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual Combat Chinook honesty: successful load count.
     pub fn combat_chinook_loads(&self) -> u32 {
-        self.combat_chinook.loads
+        self.transports.combat_chinook.loads
     }
 
     #[cfg(test)]
     /// Residual Combat Chinook honesty: successful unload/evacuate count.
     pub fn combat_chinook_unloads(&self) -> u32 {
-        self.combat_chinook.unloads
+        self.transports.combat_chinook.unloads
     }
 
     #[cfg(test)]
     /// Residual Combat Chinook honesty: passenger fire-from-chinook shots.
     pub fn combat_chinook_passenger_fires(&self) -> u32 {
-        self.combat_chinook.passenger_fires
+        self.transports.combat_chinook.passenger_fires
     }
 
     #[cfg(test)]
     /// Residual Combat Chinook honesty: armed-riders weapon-set upgrades.
     pub fn combat_chinook_weapon_set_upgrades(&self) -> u32 {
-        self.combat_chinook.weapon_set_upgrades
+        self.transports.combat_chinook.weapon_set_upgrades
     }
 
     /// Record a residual Combat Chinook load (tests / host path).
     pub fn record_combat_chinook_load(&mut self) {
-        self.combat_chinook.record_load();
+        self.transports.combat_chinook.record_load();
     }
 
     /// Record a residual Combat Chinook unload/evacuate (tests / host path).
     pub fn record_combat_chinook_unload(&mut self) {
-        self.combat_chinook.record_unload();
+        self.transports.combat_chinook.record_unload();
     }
 
     /// C++ TransportContain armed-riders weapon-set.
@@ -49,7 +49,7 @@ impl GameLogic {
         let Some(container) = self.objects.get(&container_id) else {
             return;
         };
-        if !container.armed_riders_upgrade_weapon_set {
+        if !container.passengers.armed_riders_upgrade_weapon_set {
             return;
         }
         let is_combat_chinook = container.is_combat_chinook_style_container();
@@ -121,11 +121,11 @@ impl GameLogic {
         }
         if newly_upgraded {
             if is_listening_outpost {
-                self.listening_outpost.record_weapon_set_upgrade();
+                self.transports.listening_outpost.record_weapon_set_upgrade();
             } else if is_combat_chinook {
-                self.combat_chinook.record_weapon_set_upgrade();
+                self.transports.combat_chinook.record_weapon_set_upgrade();
             } else if is_battle_bus {
-                self.battle_bus.record_weapon_set_upgrade();
+                self.transports.battle_bus.record_weapon_set_upgrade();
             }
         }
     }
@@ -133,59 +133,59 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual Listening Outpost honesty: successful infantry load count.
     pub fn listening_outpost_loads(&self) -> u32 {
-        self.listening_outpost.loads
+        self.transports.listening_outpost.loads
     }
 
     #[cfg(test)]
     /// Residual Listening Outpost honesty: successful unload/evacuate count.
     pub fn listening_outpost_unloads(&self) -> u32 {
-        self.listening_outpost.unloads
+        self.transports.listening_outpost.unloads
     }
 
     #[cfg(test)]
     /// Residual Listening Outpost honesty: armed-riders weapon-set upgrades.
     pub fn listening_outpost_weapon_set_upgrades(&self) -> u32 {
-        self.listening_outpost.weapon_set_upgrades
+        self.transports.listening_outpost.weapon_set_upgrades
     }
 
     #[cfg(test)]
     /// Residual Listening Outpost honesty: InitialPayload TankHunter docks.
     pub fn listening_outpost_initial_payload_docks(&self) -> u32 {
-        self.listening_outpost.initial_payload_docks
+        self.transports.listening_outpost.initial_payload_docks
     }
 
     /// Record a residual Listening Outpost load (tests / host path).
     pub fn record_listening_outpost_load(&mut self) {
-        self.listening_outpost.record_load();
+        self.transports.listening_outpost.record_load();
     }
 
     /// Record a residual Listening Outpost unload/evacuate (tests / host path).
     pub fn record_listening_outpost_unload(&mut self) {
-        self.listening_outpost.record_unload();
+        self.transports.listening_outpost.record_unload();
     }
 
     #[cfg(test)]
     /// Residual Troop Crawler counter accessors.
     pub fn troop_crawler_loads(&self) -> u32 {
-        self.troop_crawler.loads
+        self.transports.troop_crawler.loads
     }
     #[cfg(test)]
     pub fn troop_crawler_unloads(&self) -> u32 {
-        self.troop_crawler.unloads
+        self.transports.troop_crawler.unloads
     }
     #[cfg(test)]
     pub fn troop_crawler_assault_deploys(&self) -> u32 {
-        self.troop_crawler.assault_deploys
+        self.transports.troop_crawler.assault_deploys
     }
     #[cfg(test)]
     pub fn troop_crawler_initial_payloads(&self) -> u32 {
-        self.troop_crawler.initial_payloads
+        self.transports.troop_crawler.initial_payloads
     }
     pub fn record_troop_crawler_load(&mut self) {
-        self.troop_crawler.record_load();
+        self.transports.troop_crawler.record_load();
     }
     pub fn record_troop_crawler_unload(&mut self) {
-        self.troop_crawler.record_unload();
+        self.transports.troop_crawler.record_unload();
     }
 
     pub(in super::super::super) fn apply_listening_outpost_initial_payload_with_effects_checked(
@@ -307,7 +307,7 @@ impl GameLogic {
             if let Some(outpost) = self.objects.get_mut(&outpost_id) {
                 outpost.add_occupant(hunter_id);
             }
-            self.listening_outpost.record_initial_payload_dock();
+            self.transports.listening_outpost.record_initial_payload_dock();
         }
 
         self.refresh_battle_bus_armed_riders_weapon_set(outpost_id);
@@ -424,7 +424,7 @@ impl GameLogic {
             if let Some(crawler) = self.objects.get_mut(&crawler_id) {
                 crawler.add_occupant(guard_id);
             }
-            self.troop_crawler.record_initial_payload();
+            self.transports.troop_crawler.record_initial_payload();
             // Initial payload docks count as residual loads for honesty bookkeeping.
             let _ = i;
         }
@@ -456,7 +456,7 @@ impl GameLogic {
         let occupants = crawler.contained_units();
         if occupants.is_empty() {
             // Still record deploy attempt (weapon fired DEPLOY pulse).
-            self.troop_crawler.record_assault_deploy();
+            self.transports.troop_crawler.record_assault_deploy();
             return 0;
         }
 
@@ -480,7 +480,7 @@ impl GameLogic {
             if let Some(crawler) = self.objects.get_mut(&crawler_id) {
                 crawler.remove_occupant_with_partition_owner(
                     occ_id,
-                    &mut self.ownership_events,
+                    &mut self.events.ownership_events,
                     &mut self.partition_manager,
                 );
             }
@@ -523,8 +523,8 @@ impl GameLogic {
             }
             outside_members.push(occ_id.0);
             ordered = ordered.saturating_add(1);
-            self.troop_crawler.record_deploy_attack_order();
-            self.troop_crawler.record_unload();
+            self.transports.troop_crawler.record_deploy_attack_order();
+            self.transports.troop_crawler.record_unload();
         }
 
         // Track assault members (outside + still-contained wounded) for retrieve.
@@ -535,15 +535,15 @@ impl GameLogic {
                     outside_members.push(occ.0);
                 }
             }
-            let prev = crawler.assault_transport.clone();
-            crawler.assault_transport = Some(Box::new(HostAssaultTransportState::begin_from(
+            let prev = crawler.passengers.assault_transport.clone();
+            crawler.passengers.assault_transport = Some(Box::new(HostAssaultTransportState::begin_from(
                 target_id.0,
                 outside_members,
                 prev.as_deref(),
             )));
         }
 
-        self.troop_crawler.record_assault_deploy();
+        self.transports.troop_crawler.record_assault_deploy();
         self.queue_audio_event(
             AudioEventRequest::new(TROOP_CRAWLER_DEPLOY_AUDIO)
                 .with_object(crawler_id)

@@ -296,13 +296,13 @@ pub(super) fn capture_record(
         .map(|(id, object)| MovementRuntimePersist {
             receiver: id.0,
             goal_object: object.movement_goal_object().map(|goal| goal.0),
-            path_goal_position: object.path_goal_position.as_ref().map(vec3_to_arr),
-            path_timestamp: object.path_timestamp,
+            path_goal_position: object.navigation.path_goal_position.as_ref().map(vec3_to_arr),
+            path_timestamp: object.navigation.path_timestamp,
             wander_width_override: (object.unit_ai_runtime.panic().is_some()
                 || object.unit_ai_runtime.guard_phase().is_some())
-            .then_some(object.wander_width_factor),
-            settling: object.idle_mood_reset_pending,
-            random_first_look: object.randomly_offset_mood_check,
+            .then_some(object.locomotor.wander_width_factor),
+            settling: object.orders.idle_mood_reset_pending,
+            random_first_look: object.orders.randomly_offset_mood_check,
         })
         .collect();
     movement_runtime.sort_by_key(|row| row.receiver);
@@ -314,11 +314,11 @@ pub(super) fn capture_record(
         .registered()
         .filter_map(|(id, object)| {
             let linked = object.unit_ai_runtime.linked_waypoint();
-            (object.pending_waypoint_id.is_some() || object.completed_waypoint_id.is_some() || linked.is_some())
+            (object.navigation.pending_waypoint_id.is_some() || object.navigation.completed_waypoint_id.is_some() || linked.is_some())
                 .then_some(WaypointIdentityPersist {
                     receiver: id.0,
-                    pending: object.pending_waypoint_id,
-                    completed: object.completed_waypoint_id,
+                    pending: object.navigation.pending_waypoint_id,
+                    completed: object.navigation.completed_waypoint_id,
                     linked,
                 })
         })
@@ -352,16 +352,16 @@ pub(super) fn capture_record(
     let mut final_goals: Vec<u32> = game_logic
         .host_objects()
         .registered()
-        .filter_map(|(id, object)| object.is_final_goal.then_some(id.0))
+        .filter_map(|(id, object)| object.navigation.is_final_goal.then_some(id.0))
         .collect();
     final_goals.sort_unstable();
     let mut goal_cells: Vec<_> = game_logic
         .host_objects()
         .registered()
         .filter_map(|(id, object)| {
-            (object.pathfind_goal_cell != (-1, -1)).then_some(PathGoalCellPersist {
+            (object.navigation.pathfind_goal_cell != (-1, -1)).then_some(PathGoalCellPersist {
                 receiver: id.0,
-                cell: object.pathfind_goal_cell,
+                cell: object.navigation.pathfind_goal_cell,
             })
         })
         .collect();
@@ -369,17 +369,17 @@ pub(super) fn capture_record(
     let mut pending_quick_goals: Vec<_> = game_logic
         .host_objects()
         .registered()
-        .filter_map(|(id, object)| object.pending_quick_path_goal.then_some(id.0))
+        .filter_map(|(id, object)| object.navigation.pending_quick_path_goal.then_some(id.0))
         .collect();
     pending_quick_goals.sort_unstable();
     let mut goal_layers: Vec<_> = game_logic
         .host_objects()
         .registered()
         .filter_map(|(id, object)| {
-            (object.pathfind_goal_layer != 1).then_some(PathGoalLayerPersist {
+            (object.navigation.pathfind_goal_layer != 1).then_some(PathGoalLayerPersist {
                 receiver: id.0,
-                layer: object.pathfind_goal_layer,
-                on_ground: object.pathfind_goal_on_ground,
+                layer: object.navigation.pathfind_goal_layer,
+                on_ground: object.navigation.pathfind_goal_on_ground,
             })
         })
         .collect();
@@ -388,9 +388,9 @@ pub(super) fn capture_record(
         .host_objects()
         .registered()
         .filter_map(|(id, object)| {
-            (object.pathfind_cur_cell != (-1, -1)).then_some(PathGoalCellPersist {
+            (object.navigation.pathfind_cur_cell != (-1, -1)).then_some(PathGoalCellPersist {
                 receiver: id.0,
-                cell: object.pathfind_cur_cell,
+                cell: object.navigation.pathfind_cur_cell,
             })
         })
         .collect();
@@ -465,47 +465,47 @@ pub(super) fn prepare(
 }
 
 fn clear_ai_order(object: &mut crate::game_logic::Object) {
-    object.requested_destination = None;
-    object.requested_victim_id = None;
-    object.waiting_for_path = false;
-    object.is_final_goal = false;
-    object.is_exact_path = false;
-    object.is_attack_path = false;
-    object.is_approach_path = false;
-    object.is_safe_path = false;
-    object.pending_waypoint_labels.clear();
-    object.completed_waypoint_labels.clear();
-    object.pending_waypoint_id = None;
-    object.completed_waypoint_id = None;
+    object.navigation.requested_destination = None;
+    object.navigation.requested_victim_id = None;
+    object.navigation.waiting_for_path = false;
+    object.navigation.is_final_goal = false;
+    object.navigation.is_exact_path = false;
+    object.navigation.is_attack_path = false;
+    object.navigation.is_approach_path = false;
+    object.navigation.is_safe_path = false;
+    object.navigation.pending_waypoint_labels.clear();
+    object.navigation.completed_waypoint_labels.clear();
+    object.navigation.pending_waypoint_id = None;
+    object.navigation.completed_waypoint_id = None;
     object.unit_ai_runtime.set_linked_waypoint(None);
-    object.queue_for_path_frame = 0;
-    object.group_speed_factor = 1.0;
-    object.ai_attitude = 0;
-    object.final_position = Default::default();
-    object.ignored_obstacle_id = None;
-    object.path_extra_distance = 0.0;
-    object.can_path_through_units = false;
-    object.last_command_source = default_last_command_source();
-    object.pending_move = None;
-    object.safe_path_repulsor2 = None;
+    object.navigation.queue_for_path_frame = 0;
+    object.locomotor.group_speed_factor = 1.0;
+    object.orders.ai_attitude = 0;
+    object.navigation.final_position = Default::default();
+    object.blocking.ignored_obstacle_id = None;
+    object.navigation.path_extra_distance = 0.0;
+    object.collision.can_path_through_units = false;
+    object.orders.last_command_source = default_last_command_source();
+    object.navigation.pending_move = None;
+    object.navigation.safe_path_repulsor2 = None;
     object.movement_yield.move_away_from = None;
     object.movement_yield.move_away_from_2 = None;
     object.movement_yield.move_away_frames = 0;
     object.movement_yield.move_away_destination = None;
-    object.locomotor_goal_type = crate::game_logic::LocoGoalType::None;
-    object.locomotor_goal_angle = 0.0;
-    object.next_mood_check_time = 0;
-    object.crate_created = None;
-    object.desired_speed = 999_999.0;
+    object.locomotor.locomotor_goal_type = crate::game_logic::LocoGoalType::None;
+    object.locomotor.locomotor_goal_angle = 0.0;
+    object.orders.next_mood_check_time = 0;
+    object.orders.crate_created = None;
+    object.locomotor.desired_speed = 999_999.0;
     object.set_movement_goal_object(None);
-    object.path_goal_position = None;
-    object.path_timestamp = 0;
-    object.wander_width_factor = 0.0;
-    object.pathfind_goal_cell = (-1, -1);
-    object.pathfind_cur_cell = (-1, -1);
-    object.pathfind_goal_layer = 1;
-    object.pathfind_goal_on_ground = true;
-    object.pending_quick_path_goal = false;
+    object.navigation.path_goal_position = None;
+    object.navigation.path_timestamp = 0;
+    object.locomotor.wander_width_factor = 0.0;
+    object.navigation.pathfind_goal_cell = (-1, -1);
+    object.navigation.pathfind_cur_cell = (-1, -1);
+    object.navigation.pathfind_goal_layer = 1;
+    object.navigation.pathfind_goal_on_ground = true;
+    object.navigation.pending_quick_path_goal = false;
 }
 
 pub(super) fn apply_prepared(
@@ -539,57 +539,57 @@ pub(super) fn apply_prepared(
         return;
     };
     for object in game_logic.objects.registered_values_mut() {
-        object.pathfind_cur_cell = (-1, -1);
+        object.navigation.pathfind_cur_cell = (-1, -1);
     }
     for row in position_cells {
         game_logic
             .objects
             .get_mut(&ObjectId(row.receiver))
             .expect("validated position receiver")
-            .pathfind_cur_cell = row.cell;
+            .navigation.pathfind_cur_cell = row.cell;
     }
     for object in game_logic.objects.registered_values_mut() {
-        object.pending_waypoint_id = None;
-        object.completed_waypoint_id = None;
+        object.navigation.pending_waypoint_id = None;
+        object.navigation.completed_waypoint_id = None;
         object.unit_ai_runtime.set_linked_waypoint(None);
     }
     for object in game_logic.objects.registered_values_mut() {
-        object.pathfind_goal_cell = (-1, -1);
+        object.navigation.pathfind_goal_cell = (-1, -1);
     }
     for row in goal_cells {
         game_logic
             .objects
             .get_mut(&ObjectId(row.receiver))
             .expect("validated goal receiver")
-            .pathfind_goal_cell = row.cell;
+            .navigation.pathfind_goal_cell = row.cell;
     }
     for object in game_logic.objects.registered_values_mut() {
-        object.pathfind_goal_layer = 1;
-        object.pathfind_goal_on_ground = true;
+        object.navigation.pathfind_goal_layer = 1;
+        object.navigation.pathfind_goal_on_ground = true;
     }
     for row in goal_layers {
         let object = game_logic
             .objects
             .get_mut(&ObjectId(row.receiver))
             .expect("validated goal-layer receiver");
-        object.pathfind_goal_layer = row.layer;
-        object.pathfind_goal_on_ground = row.on_ground;
+        object.navigation.pathfind_goal_layer = row.layer;
+        object.navigation.pathfind_goal_on_ground = row.on_ground;
     }
     let ids = pending_quick_goals;
     for object in game_logic.objects.registered_values_mut() {
-        object.pending_quick_path_goal = false;
+        object.navigation.pending_quick_path_goal = false;
     }
     for id in ids {
         game_logic
             .objects
             .get_mut(&ObjectId(id))
             .expect("validated quick-path receiver")
-            .pending_quick_path_goal = true;
+            .navigation.pending_quick_path_goal = true;
     }
     let selected: std::collections::HashSet<_> = final_goals.iter().copied().collect();
     for order in &orders {
         if let Some(object) = game_logic.objects.get_mut(&ObjectId(order.object_id)) {
-            object.is_final_goal = selected.contains(&order.object_id);
+            object.navigation.is_final_goal = selected.contains(&order.object_id);
         }
     }
     apply_payload(
@@ -604,8 +604,8 @@ pub(super) fn apply_prepared(
             .objects
             .get_mut(&ObjectId(row.receiver))
             .expect("validated waypoint receiver");
-        object.pending_waypoint_id = row.pending;
-        object.completed_waypoint_id = row.completed;
+        object.navigation.pending_waypoint_id = row.pending;
+        object.navigation.completed_waypoint_id = row.completed;
         object.unit_ai_runtime.set_linked_waypoint(row.linked);
     }
     for object in game_logic.objects.registered_values_mut() {
@@ -617,12 +617,12 @@ pub(super) fn apply_prepared(
             .get_mut(&ObjectId(row.receiver))
             .expect("validated receiver");
         object.set_movement_goal_object(row.goal_object.map(ObjectId));
-        object.path_goal_position = row.path_goal_position.map(arr_to_vec3);
-        object.path_timestamp = row.path_timestamp;
-        object.idle_mood_reset_pending = row.settling;
-        object.randomly_offset_mood_check = row.random_first_look;
+        object.navigation.path_goal_position = row.path_goal_position.map(arr_to_vec3);
+        object.navigation.path_timestamp = row.path_timestamp;
+        object.orders.idle_mood_reset_pending = row.settling;
+        object.orders.randomly_offset_mood_check = row.random_first_look;
         if let Some(width) = row.wander_width_override {
-            object.wander_width_factor = width;
+            object.locomotor.wander_width_factor = width;
         }
     }
 }
@@ -648,38 +648,38 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
         let pending_path = pending.get(&id.0).map(persist_pending_path);
         let remaining = remaining_path(object);
         let interesting = !remaining.is_empty()
-            || object.requested_destination.is_some()
-            || object.requested_victim_id.is_some()
-            || object.waiting_for_path
-            || object.is_final_goal
-            || object.is_exact_path
-            || object.is_attack_path
-            || object.is_approach_path
-            || object.is_safe_path
-            || !object.pending_waypoint_labels.is_empty()
-            || !object.completed_waypoint_labels.is_empty()
+            || object.navigation.requested_destination.is_some()
+            || object.navigation.requested_victim_id.is_some()
+            || object.navigation.waiting_for_path
+            || object.navigation.is_final_goal
+            || object.navigation.is_exact_path
+            || object.navigation.is_attack_path
+            || object.navigation.is_approach_path
+            || object.navigation.is_safe_path
+            || !object.navigation.pending_waypoint_labels.is_empty()
+            || !object.navigation.completed_waypoint_labels.is_empty()
             || pending_path.is_some()
-            || object.ai_attitude != 0
-            || object.final_position.is_pending()
-            || object.ignored_obstacle_id.is_some()
-            || object.path_extra_distance != 0.0
-            || object.safe_path_repulsor2.is_some()
+            || object.orders.ai_attitude != 0
+            || object.navigation.final_position.is_pending()
+            || object.blocking.ignored_obstacle_id.is_some()
+            || object.navigation.path_extra_distance != 0.0
+            || object.navigation.safe_path_repulsor2.is_some()
             || object.movement_yield.move_away_from.is_some()
             || object.movement_yield.move_away_from_2.is_some()
             || object.movement_yield.move_away_frames > 0
             || object.movement_yield.move_away_destination.is_some()
-            || object.locomotor_goal_type != crate::game_logic::LocoGoalType::None
-            || object.locomotor_goal_angle != 0.0
-            || object.next_mood_check_time != 0
-            || object.crate_created.is_some()
+            || object.locomotor.locomotor_goal_type != crate::game_logic::LocoGoalType::None
+            || object.locomotor.locomotor_goal_angle != 0.0
+            || object.orders.next_mood_check_time != 0
+            || object.orders.crate_created.is_some()
             // AIUpdate.cpp:5013,5095 transfers speed and retry time even
             // between routes, when there is no remaining path to save.
-            || object.desired_speed != 999_999.0
-            || object.queue_for_path_frame != 0
-            || object.group_speed_factor != 1.0
-            || object.can_path_through_units
-            || object.last_command_source != default_last_command_source()
-            || object.pending_move.is_some();
+            || object.locomotor.desired_speed != 999_999.0
+            || object.navigation.queue_for_path_frame != 0
+            || object.locomotor.group_speed_factor != 1.0
+            || object.collision.can_path_through_units
+            || object.orders.last_command_source != default_last_command_source()
+            || object.navigation.pending_move.is_some();
 
         if !interesting {
             continue;
@@ -689,35 +689,35 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
             path: remaining.iter().map(vec3_to_arr).collect(),
             path_cursor_ordinal: 0,
             target_position: object.movement.target_position.as_ref().map(vec3_to_arr),
-            requested_destination: object.requested_destination.as_ref().map(vec3_to_arr),
-            requested_victim_id: object.requested_victim_id.map(|v| v.0).unwrap_or(0),
-            waiting_for_path: object.waiting_for_path,
-            is_exact_path: object.is_exact_path,
-            is_attack_path: object.is_attack_path,
-            is_approach_path: object.is_approach_path,
-            is_safe_path: object.is_safe_path,
-            pending_waypoint_labels: object.pending_waypoint_labels.clone(),
-            completed_waypoint_labels: object.completed_waypoint_labels.clone(),
-            queue_for_path_frame: object.queue_for_path_frame,
-            group_speed_factor: object.group_speed_factor,
-            ai_attitude: object.ai_attitude,
-            do_final_position: object.final_position.is_pending(),
-            final_position: vec3_to_arr(&object.final_position.target()),
-            ignored_obstacle_id: object.ignored_obstacle_id.map(|v| v.0).unwrap_or(0),
-            path_extra_distance: object.path_extra_distance,
-            can_path_through_units: object.can_path_through_units,
-            last_command_source: object.last_command_source,
-            pending_move: object.pending_move.as_ref().map(vec3_to_arr),
-            safe_path_repulsor2: object.safe_path_repulsor2.map(|v| v.0).unwrap_or(0),
+            requested_destination: object.navigation.requested_destination.as_ref().map(vec3_to_arr),
+            requested_victim_id: object.navigation.requested_victim_id.map(|v| v.0).unwrap_or(0),
+            waiting_for_path: object.navigation.waiting_for_path,
+            is_exact_path: object.navigation.is_exact_path,
+            is_attack_path: object.navigation.is_attack_path,
+            is_approach_path: object.navigation.is_approach_path,
+            is_safe_path: object.navigation.is_safe_path,
+            pending_waypoint_labels: object.navigation.pending_waypoint_labels.clone(),
+            completed_waypoint_labels: object.navigation.completed_waypoint_labels.clone(),
+            queue_for_path_frame: object.navigation.queue_for_path_frame,
+            group_speed_factor: object.locomotor.group_speed_factor,
+            ai_attitude: object.orders.ai_attitude,
+            do_final_position: object.navigation.final_position.is_pending(),
+            final_position: vec3_to_arr(&object.navigation.final_position.target()),
+            ignored_obstacle_id: object.blocking.ignored_obstacle_id.map(|v| v.0).unwrap_or(0),
+            path_extra_distance: object.navigation.path_extra_distance,
+            can_path_through_units: object.collision.can_path_through_units,
+            last_command_source: object.orders.last_command_source,
+            pending_move: object.navigation.pending_move.as_ref().map(vec3_to_arr),
+            safe_path_repulsor2: object.navigation.safe_path_repulsor2.map(|v| v.0).unwrap_or(0),
             move_away_from: object.movement_yield.move_away_from.map(|v| v.0).unwrap_or(0),
             move_away_from_2: object.movement_yield.move_away_from_2.map(|v| v.0).unwrap_or(0),
             move_away_frames: object.movement_yield.move_away_frames,
             move_away_destination: object.movement_yield.move_away_destination.as_ref().map(vec3_to_arr),
-            locomotor_goal_type: object.locomotor_goal_type as u8,
-            locomotor_goal_angle: object.locomotor_goal_angle,
-            next_mood_check_time: object.next_mood_check_time,
-            crate_created: object.crate_created.map(|v| v.0).unwrap_or(0),
-            desired_speed: object.desired_speed,
+            locomotor_goal_type: object.locomotor.locomotor_goal_type as u8,
+            locomotor_goal_angle: object.locomotor.locomotor_goal_angle,
+            next_mood_check_time: object.orders.next_mood_check_time,
+            crate_created: object.orders.crate_created.map(|v| v.0).unwrap_or(0),
+            desired_speed: object.locomotor.desired_speed,
             pending_path,
         });
     }
@@ -762,30 +762,30 @@ fn apply_payload(
                 object.movement.target_position = Some(arr_to_vec3(pos));
             }
         }
-        object.requested_destination = order.requested_destination.map(arr_to_vec3);
-        object.requested_victim_id =
+        object.navigation.requested_destination = order.requested_destination.map(arr_to_vec3);
+        object.navigation.requested_victim_id =
             (order.requested_victim_id != 0).then_some(ObjectId(order.requested_victim_id));
-        object.waiting_for_path = order.waiting_for_path;
-        object.is_exact_path = order.is_exact_path;
-        object.is_attack_path = order.is_attack_path;
-        object.is_approach_path = order.is_approach_path;
-        object.is_safe_path = order.is_safe_path;
-        object.pending_waypoint_labels = order.pending_waypoint_labels;
-        object.completed_waypoint_labels = order.completed_waypoint_labels;
-        object.queue_for_path_frame = order.queue_for_path_frame;
-        object.group_speed_factor = order.group_speed_factor;
-        object.ai_attitude = order.ai_attitude;
-        object.final_position = FinalPosition::new(
+        object.navigation.waiting_for_path = order.waiting_for_path;
+        object.navigation.is_exact_path = order.is_exact_path;
+        object.navigation.is_attack_path = order.is_attack_path;
+        object.navigation.is_approach_path = order.is_approach_path;
+        object.navigation.is_safe_path = order.is_safe_path;
+        object.navigation.pending_waypoint_labels = order.pending_waypoint_labels;
+        object.navigation.completed_waypoint_labels = order.completed_waypoint_labels;
+        object.navigation.queue_for_path_frame = order.queue_for_path_frame;
+        object.locomotor.group_speed_factor = order.group_speed_factor;
+        object.orders.ai_attitude = order.ai_attitude;
+        object.navigation.final_position = FinalPosition::new(
             arr_to_vec3(order.final_position),
             order.do_final_position,
         );
-        object.ignored_obstacle_id =
+        object.blocking.ignored_obstacle_id =
             (order.ignored_obstacle_id != 0).then_some(ObjectId(order.ignored_obstacle_id));
-        object.path_extra_distance = order.path_extra_distance;
-        object.can_path_through_units = order.can_path_through_units;
-        object.last_command_source = order.last_command_source;
-        object.pending_move = order.pending_move.map(arr_to_vec3);
-        object.safe_path_repulsor2 =
+        object.navigation.path_extra_distance = order.path_extra_distance;
+        object.collision.can_path_through_units = order.can_path_through_units;
+        object.orders.last_command_source = order.last_command_source;
+        object.navigation.pending_move = order.pending_move.map(arr_to_vec3);
+        object.navigation.safe_path_repulsor2 =
             (order.safe_path_repulsor2 != 0).then_some(ObjectId(order.safe_path_repulsor2));
         object.movement_yield.move_away_from =
             (order.move_away_from != 0).then_some(ObjectId(order.move_away_from));
@@ -793,16 +793,16 @@ fn apply_payload(
             (order.move_away_from_2 != 0).then_some(ObjectId(order.move_away_from_2));
         object.movement_yield.move_away_frames = order.move_away_frames;
         object.movement_yield.move_away_destination = order.move_away_destination.map(arr_to_vec3);
-        object.locomotor_goal_type = match order.locomotor_goal_type {
+        object.locomotor.locomotor_goal_type = match order.locomotor_goal_type {
             1 => crate::game_logic::LocoGoalType::PositionOnPath,
             2 => crate::game_logic::LocoGoalType::PositionExplicit,
             3 => crate::game_logic::LocoGoalType::Angle,
             _ => crate::game_logic::LocoGoalType::None,
         };
-        object.locomotor_goal_angle = order.locomotor_goal_angle;
-        object.next_mood_check_time = order.next_mood_check_time;
-        object.crate_created = (order.crate_created != 0).then_some(ObjectId(order.crate_created));
-        object.desired_speed = order.desired_speed;
+        object.locomotor.locomotor_goal_angle = order.locomotor_goal_angle;
+        object.orders.next_mood_check_time = order.next_mood_check_time;
+        object.orders.crate_created = (order.crate_created != 0).then_some(ObjectId(order.crate_created));
+        object.locomotor.desired_speed = order.desired_speed;
     }
     let mut by_id: std::collections::HashMap<_, _> = pending
         .into_iter()
@@ -1053,10 +1053,10 @@ mod tests {
                 ], true).unwrap();
             obj.movement.path_cursor = obj.movement.path.cursor_at_ordinal(1);
             obj.movement.target_position = Some(remaining[0]);
-            obj.requested_destination = Some(*remaining.last().unwrap());
-            obj.pending_waypoint_labels = vec!["HeroPath".into()];
-            obj.is_exact_path = true;
-            obj.is_attack_path = true;
+            obj.navigation.requested_destination = Some(*remaining.last().unwrap());
+            obj.navigation.pending_waypoint_labels = vec!["HeroPath".into()];
+            obj.navigation.is_exact_path = true;
+            obj.navigation.is_attack_path = true;
             obj.set_ai_state(
                 AIState::AttackMoving,
                 frame,
@@ -1105,12 +1105,12 @@ mod tests {
             original.movement.target_position
         );
         assert_eq!(
-            loaded.requested_destination,
+            loaded.navigation.requested_destination,
             Some(*remaining.last().unwrap())
         );
-        assert_eq!(loaded.pending_waypoint_labels, vec!["HeroPath".to_string()]);
-        assert!(loaded.is_exact_path);
-        assert!(loaded.is_attack_path);
+        assert_eq!(loaded.navigation.pending_waypoint_labels, vec!["HeroPath".to_string()]);
+        assert!(loaded.navigation.is_exact_path);
+        assert!(loaded.navigation.is_attack_path);
         assert_eq!(loaded.ai_state(), AIState::AttackMoving);
 
         // Reaching the saved target must advance along the optimized chain,
@@ -1215,11 +1215,11 @@ mod tests {
             let mut receiver = ranger_logic();
             let receiver_id = receiver.create_object("Ranger", Team::USA, Vec3::ZERO).unwrap();
             assert_eq!(id, receiver_id);
-            receiver.host_object_mut(id).unwrap().requested_destination = Some(Vec3::splat(77.0));
+            receiver.host_object_mut(id).unwrap().navigation.requested_destination = Some(Vec3::splat(77.0));
             let frame = receiver.frame;
             assert!(builder.restore_from_snapshot(&malformed, &mut receiver).is_err());
             assert_eq!(receiver.frame, frame);
-            assert_eq!(receiver.host_object(id).unwrap().requested_destination, Some(Vec3::splat(77.0)));
+            assert_eq!(receiver.host_object(id).unwrap().navigation.requested_destination, Some(Vec3::splat(77.0)));
         }
     }
 
@@ -1233,8 +1233,8 @@ mod tests {
         let via = vec![Vec3::new(30.0, 0.0, 10.0), Vec3::new(60.0, 0.0, 20.0)];
         let frame = source.frame;
         if let Some(obj) = source.host_object_mut(id) {
-            obj.waiting_for_path = true;
-            obj.requested_destination = Some(dest);
+            obj.navigation.waiting_for_path = true;
+            obj.navigation.requested_destination = Some(dest);
             obj.set_ai_state(
                 AIState::Moving,
                 frame,
@@ -1262,8 +1262,8 @@ mod tests {
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
         let loaded = restored.host_object(id).expect("restored ranger");
-        assert!(loaded.waiting_for_path);
-        assert_eq!(loaded.requested_destination, Some(dest));
+        assert!(loaded.navigation.waiting_for_path);
+        assert_eq!(loaded.navigation.requested_destination, Some(dest));
         let queued = restored.snapshot_pending_host_paths();
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].unit_id, id);
@@ -1279,7 +1279,7 @@ mod tests {
             .expect("ranger");
         if let Some(obj) = source.host_object_mut(id) {
             // C++ AttitudeType::SLEEP = -2.
-            obj.ai_attitude = -2;
+            obj.orders.ai_attitude = -2;
         }
 
         let builder = SnapshotBuilder::new();
@@ -1290,7 +1290,7 @@ mod tests {
             .expect("restore");
         let loaded = restored.host_object(id).expect("restored ranger");
         assert_eq!(
-            loaded.ai_attitude, -2,
+            loaded.orders.ai_attitude, -2,
             "script Sleep attitude must survive load"
         );
     }
@@ -1308,17 +1308,17 @@ mod tests {
         ] {
             let actor = source.host_object_mut(id).unwrap();
             clear_ai_order(actor);
-            actor.queue_for_path_frame = retry;
-            actor.group_speed_factor = group_speed;
-            actor.desired_speed = speed;
+            actor.navigation.queue_for_path_frame = retry;
+            actor.locomotor.group_speed_factor = group_speed;
+            actor.locomotor.desired_speed = speed;
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
             let mut restored = ranger_logic();
             builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
             let loaded = restored.host_object(id).unwrap();
-            assert_eq!(loaded.queue_for_path_frame, retry);
-            assert_eq!(loaded.group_speed_factor, group_speed);
-            assert_eq!(loaded.desired_speed, speed);
+            assert_eq!(loaded.navigation.queue_for_path_frame, retry);
+            assert_eq!(loaded.locomotor.group_speed_factor, group_speed);
+            assert_eq!(loaded.locomotor.desired_speed, speed);
         }
     }
 
@@ -1336,23 +1336,23 @@ mod tests {
         let plant = Vec3::new(10.25, 0.0, 5.5);
         if let Some(obj) = source.host_object_mut(id) {
             // Mid-settle / mid-exit / mid-enter / mid-hunt: no remaining path.
-            obj.final_position = FinalPosition::new(plant, true);
-            obj.ignored_obstacle_id = Some(depot);
-            obj.path_extra_distance = 80.0;
-            obj.safe_path_repulsor2 = Some(ObjectId(4));
-            obj.locomotor_goal_angle = 1.25;
-            obj.next_mood_check_time = 240;
-            obj.crate_created = Some(ObjectId(11));
-            obj.desired_speed = 5.0;
+            obj.navigation.final_position = FinalPosition::new(plant, true);
+            obj.blocking.ignored_obstacle_id = Some(depot);
+            obj.navigation.path_extra_distance = 80.0;
+            obj.navigation.safe_path_repulsor2 = Some(ObjectId(4));
+            obj.locomotor.locomotor_goal_angle = 1.25;
+            obj.orders.next_mood_check_time = 240;
+            obj.orders.crate_created = Some(ObjectId(11));
+            obj.locomotor.desired_speed = 5.0;
             obj.movement_yield.move_away_from = Some(ObjectId(7));
             obj.movement_yield.move_away_from_2 = Some(ObjectId(3));
             obj.movement_yield.move_away_frames = 40;
             obj.movement_yield.move_away_destination = Some(plant);
-            obj.locomotor_goal_type = crate::game_logic::LocoGoalType::Angle;
-            obj.locomotor_goal_angle = 1.25;
-            obj.can_path_through_units = true;
-            obj.last_command_source = HUNT_CMD_FROM_PLAYER;
-            obj.pending_move = Some(Vec3::new(12.0, 0.0, 8.0));
+            obj.locomotor.locomotor_goal_type = crate::game_logic::LocoGoalType::Angle;
+            obj.locomotor.locomotor_goal_angle = 1.25;
+            obj.collision.can_path_through_units = true;
+            obj.orders.last_command_source = HUNT_CMD_FROM_PLAYER;
+            obj.navigation.pending_move = Some(Vec3::new(12.0, 0.0, 8.0));
         }
 
         let builder = SnapshotBuilder::new();
@@ -1368,35 +1368,35 @@ mod tests {
             .expect("restore");
         let loaded = restored.host_object(id).expect("restored ranger");
         assert!(
-            loaded.final_position.is_pending(),
+            loaded.navigation.final_position.is_pending(),
             "m_doFinalPosition must survive load"
         );
-        assert_eq!(loaded.final_position.target(), plant);
-        assert_eq!(loaded.ignored_obstacle_id, Some(depot));
-        assert!((loaded.path_extra_distance - 80.0).abs() < 0.01);
-        assert_eq!(loaded.safe_path_repulsor2, Some(ObjectId(4)));
-        assert!((loaded.locomotor_goal_angle - 1.25).abs() < 0.01);
-        assert_eq!(loaded.next_mood_check_time, 240);
-        assert_eq!(loaded.crate_created, Some(ObjectId(11)));
-        assert!((loaded.desired_speed - 5.0).abs() < 0.01);
+        assert_eq!(loaded.navigation.final_position.target(), plant);
+        assert_eq!(loaded.blocking.ignored_obstacle_id, Some(depot));
+        assert!((loaded.navigation.path_extra_distance - 80.0).abs() < 0.01);
+        assert_eq!(loaded.navigation.safe_path_repulsor2, Some(ObjectId(4)));
+        assert!((loaded.locomotor.locomotor_goal_angle - 1.25).abs() < 0.01);
+        assert_eq!(loaded.orders.next_mood_check_time, 240);
+        assert_eq!(loaded.orders.crate_created, Some(ObjectId(11)));
+        assert!((loaded.locomotor.desired_speed - 5.0).abs() < 0.01);
         assert_eq!(loaded.movement_yield.move_away_from, Some(ObjectId(7)));
         assert_eq!(loaded.movement_yield.move_away_from_2, Some(ObjectId(3)));
         assert_eq!(loaded.movement_yield.move_away_frames, 40);
         assert_eq!(loaded.movement_yield.move_away_destination, Some(plant));
         assert_eq!(
-            loaded.locomotor_goal_type,
+            loaded.locomotor.locomotor_goal_type,
             crate::game_logic::LocoGoalType::Angle
         );
-        assert!((loaded.locomotor_goal_angle - 1.25).abs() < 0.01);
+        assert!((loaded.locomotor.locomotor_goal_angle - 1.25).abs() < 0.01);
         assert!(
-            loaded.can_path_through_units,
+            loaded.collision.can_path_through_units,
             "m_canPathThroughUnits must survive load"
         );
         assert_eq!(
-            loaded.last_command_source, HUNT_CMD_FROM_PLAYER,
+            loaded.orders.last_command_source, HUNT_CMD_FROM_PLAYER,
             "m_lastCommandSource CMD_FROM_PLAYER must survive load"
         );
-        assert_eq!(loaded.pending_move, Some(Vec3::new(12.0, 0.0, 8.0)));
+        assert_eq!(loaded.navigation.pending_move, Some(Vec3::new(12.0, 0.0, 8.0)));
     }
 }
 

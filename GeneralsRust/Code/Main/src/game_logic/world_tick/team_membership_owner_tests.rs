@@ -229,7 +229,7 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
     world
         .with_owned_script_engine(|engine, world| {
             assert!(
-                world.session_scripts.is_none(),
+                world.scripting.session_scripts.is_none(),
                 "exercise actual borrowed interpreter"
             );
             world.execute_script_team_actions(world.script_execution_for(engine), &merge, None);
@@ -239,7 +239,7 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
             );
         })
         .unwrap();
-    assert!(world.session_scripts.is_some());
+    assert!(world.scripting.session_scripts.is_some());
     let factory = world.team_factory.lock().unwrap();
     assert!(factory.instances().find_by_id(source_id).is_none());
     let team = factory.instances().snapshot_for_prototype("CreatedTeam").remove(0);
@@ -251,7 +251,7 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
         Some(team.get_id())
     );
     assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.pending_screen_shakes.is_empty());
+    assert!(peer.script_view.pending_screen_shakes.is_empty());
 }
 
 #[test]
@@ -268,13 +268,13 @@ fn native_team_implicit_find_runs_create_shake_in_receiving_interpreter_once() {
     world.activate_team_for_host_object(unit);
     assert_eq!(world.session_view.impulse.intensity, 2.0);
     assert!(
-        world.pending_screen_shakes.is_empty(),
+        world.script_view.pending_screen_shakes.is_empty(),
         "borrowed callback must not leave a delayed duplicate"
     );
     world.activate_team_for_host_object(unit);
     assert_eq!(world.session_view.impulse.intensity, 2.0);
     assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.pending_screen_shakes.is_empty());
+    assert!(peer.script_view.pending_screen_shakes.is_empty());
 }
 
 #[test]
@@ -365,8 +365,8 @@ fn native_nested_authored_create_keeps_current_interpreter_and_exact_team_identi
         })
         .unwrap();
     assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.pending_screen_shakes.is_empty());
-    assert!(world.session_scripts.is_some());
+    assert!(peer.script_view.pending_screen_shakes.is_empty());
+    assert!(world.scripting.session_scripts.is_some());
 }
 
 #[test]
@@ -422,7 +422,7 @@ fn native_death_notification_never_creates_or_retargets_a_same_name_team() {
         "newer same-name sibling is not the resident team"
     );
     assert_eq!(world.session_view.impulse.intensity, 0.0);
-    assert!(world.pending_screen_shakes.is_empty());
+    assert!(world.script_view.pending_screen_shakes.is_empty());
 }
 
 #[test]
@@ -659,7 +659,7 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
         );
     }
     assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.pending_screen_shakes.is_empty());
+    assert!(peer.script_view.pending_screen_shakes.is_empty());
     assert!(
         peer.team_factory
             .lock()
@@ -698,7 +698,7 @@ fn native_merge_missing_source_still_creates_inactive_destination_and_runs_recei
         .unwrap();
     assert_eq!(world.session_view.impulse.intensity, 2.0);
     assert!(
-        world.pending_screen_shakes.is_empty(),
+        world.script_view.pending_screen_shakes.is_empty(),
         "borrowed callback must not leave a delayed duplicate"
     );
     let factory = world.team_factory.lock().unwrap();
@@ -712,7 +712,7 @@ fn native_merge_missing_source_still_creates_inactive_destination_and_runs_recei
     assert!(destination.get_members().is_empty());
     assert!(factory.instances().snapshot_for_prototype("AbsentSource").is_empty());
     assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.pending_screen_shakes.is_empty());
+    assert!(peer.script_view.pending_screen_shakes.is_empty());
 }
 
 #[test]

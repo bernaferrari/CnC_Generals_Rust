@@ -10,7 +10,7 @@ impl GameLogic {
 
     /// Host Aurora dive-bomb residual registry.
     pub fn aurora_bombs(&self) -> &crate::game_logic::host_aurora_bomb::HostAuroraBombRegistry {
-        &self.aurora_bombs
+        &self.bombs.aurora_bombs
     }
 
     #[cfg(test)]
@@ -80,12 +80,12 @@ impl GameLogic {
             Self::write_object_health_authority_aware(
                 o,
                 AURORA_BOMB_PROJECTILE_MAX_HEALTH,
-                &mut self.health_events,
+                &mut self.feedback.health_events,
             );
             o.set_physical_velocity(vel);
             o.set_orientation_with_partition_owner(dir.z.p_atan2(dir.x), &mut self.partition_manager);
             if o.native_lifecycle.is_none() {
-                o.height_die = Some(HostHeightDieData::with_target(
+                o.demise.height_die = Some(HostHeightDieData::with_target(
                     AURORA_BOMB_HEIGHT_DIE_TARGET,
                     true,
                     self.frame.saturating_add(1),
@@ -93,7 +93,7 @@ impl GameLogic {
             }
             o.ensure_height_die(self.frame);
         }
-        self.aurora_bombs.record_projectile_spawn();
+        self.bombs.aurora_bombs.record_projectile_spawn();
         Some(pid)
     }
 
@@ -119,7 +119,7 @@ impl GameLogic {
             }
             if object
                 .payload.aurora_bomb_mission_id
-                .is_some_and(|mission| !self.aurora_bombs.has_mission(mission))
+                .is_some_and(|mission| !self.bombs.aurora_bombs.has_mission(mission))
             {
                 stale.push(*id);
             } else {
@@ -255,7 +255,7 @@ impl GameLogic {
             .objects
             .lookup(&source_object)
             .and_then(|object| self.player_owner_for_host_object(object));
-        let id = self.aurora_bombs.queue_for_owner(
+        let id = self.bombs.aurora_bombs.queue_for_owner(
             kind,
             source_object,
             source_team,
@@ -328,7 +328,7 @@ impl GameLogic {
             Self::write_object_health_authority_aware(
                 o,
                 FUEL_AIR_GAS_MAX_HEALTH,
-                &mut self.health_events,
+                &mut self.feedback.health_events,
             );
             o.movement.max_speed = 0.0;
             o.weapon = None;
@@ -338,10 +338,10 @@ impl GameLogic {
         if self
             .objects
             .lookup(&gid)
-            .and_then(|o| o.fuel_air_gas_slow_death.as_ref())
+            .and_then(|o| o.demise.fuel_air_gas_slow_death.as_ref())
             .is_some()
         {
-            self.fuel_air_gas_reg.record_install();
+            self.warheads.fuel_air_gas_reg.record_install();
         }
         #[cfg(test)] { self.observations.combat.aurora_fuel_air_gas_spawned = self.observations.combat.aurora_fuel_air_gas_spawned.saturating_add(1); }
         Some(gid)
@@ -356,9 +356,9 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.aurora_bombs.clear_frame_events();
+        self.bombs.aurora_bombs.clear_frame_events();
 
-        let plans = self.aurora_bombs.plan_due_impacts_with_objects(self.frame, || {
+        let plans = self.bombs.aurora_bombs.plan_due_impacts_with_objects(self.frame, || {
             self.objects
                 .registered()
                 .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
@@ -391,7 +391,7 @@ impl GameLogic {
                         .with_position(plan.target_position)
                         .with_priority(200),
                 );
-                self.aurora_bombs.record_impact_complete(
+                self.bombs.aurora_bombs.record_impact_complete(
                     plan.mission_id,
                     0.0,
                     if gas_id.is_some() { 1 } else { 0 },
@@ -464,7 +464,7 @@ impl GameLogic {
                     .with_priority(200),
             );
 
-            self.aurora_bombs.record_impact_complete(
+            self.bombs.aurora_bombs.record_impact_complete(
                 plan.mission_id,
                 total_damage,
                 objects_hit,

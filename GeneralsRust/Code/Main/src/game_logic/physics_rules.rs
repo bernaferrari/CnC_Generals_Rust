@@ -36,17 +36,17 @@ impl super::GameLogic {
             return Err("Physics content admission requires an empty receiving world".into());
         }
         let projectile_candidate = self
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .with_physics_gravity(rules.gravity)?;
-        self.physics_definitions = PhysicsDefinitions {
+        self.combat_rules.physics_definitions = PhysicsDefinitions {
             base: rules,
             effective: rules,
         };
-        self.projectile_definitions = projectile_candidate;
+        self.combat_rules.projectile_definitions = projectile_candidate;
         Ok(())
     }
     pub(crate) fn physics_rules_baseline(&self) -> PhysicsContentRules {
-        self.physics_definitions.base
+        self.combat_rules.physics_definitions.base
     }
     pub(crate) fn admit_physics_map_rules(
         &mut self,
@@ -57,10 +57,10 @@ impl super::GameLogic {
             return Err("Map Physics admission requires an empty receiving world".into());
         }
         let projectile_candidate = self
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .with_physics_gravity(rules.gravity)?;
-        self.physics_definitions.effective = rules;
-        self.projectile_definitions = projectile_candidate;
+        self.combat_rules.physics_definitions.effective = rules;
+        self.combat_rules.projectile_definitions = projectile_candidate;
         Ok(())
     }
 }
@@ -70,13 +70,13 @@ impl super::Object {
         rules: PhysicsContentRules,
         definition_gravity: f32,
     ) {
-        self.physics_rules = rules;
+        self.physics.physics_rules = rules;
         if let Some(height) = self.thing().template.min_fall_height_for_damage {
-            self.min_fall_speed_for_damage = (2.0 * definition_gravity * height).abs().sqrt();
+            self.collision.min_fall_speed_for_damage = (2.0 * definition_gravity * height).abs().sqrt();
         }
     }
     pub(crate) fn gravity_per_tick_squared(&self) -> f32 {
-        self.physics_rules.gravity
+        self.physics.physics_rules.gravity
     }
     /// Authored acceleration is stored per tick². Continuous body motion
     /// uses signed acceleration per second², with positive Y pointing up.
@@ -87,20 +87,20 @@ impl super::Object {
     /// CPP PhysicsUpdate485–489: clamp only the bounce consumption.
     /// The immutable authored definition remains unchanged.
     pub(crate) fn physics_ground_stiffness(&self) -> f32 {
-        self.physics_rules.ground_stiffness.clamp(0.01, 0.99)
+        self.physics.physics_rules.ground_stiffness.clamp(0.01, 0.99)
     }
     /// Ground rebound for a landing. Classic stamps a zero bias, leaving the
     /// authored stiffness; Enhanced scales it by the ground material, never
     /// past the original clamp, so a landing can not gain energy.
     pub(crate) fn physics_ground_rebound(&self) -> f32 {
-        if self.ground_rebound_bias == 0. {
+        if self.collision.ground_rebound_bias == 0. {
             return self.physics_ground_stiffness();
         }
-        (self.physics_ground_stiffness() * (1. + self.ground_rebound_bias)).clamp(0.01, 0.99)
+        (self.physics_ground_stiffness() * (1. + self.collision.ground_rebound_bias)).clamp(0.01, 0.99)
     }
     /// CPP PhysicsUpdate1339–1345 uses the same consumption clamp.
     pub(crate) fn physics_structure_stiffness(&self) -> f32 {
-        self.physics_rules.structure_stiffness.clamp(0.01, 0.99)
+        self.physics.physics_rules.structure_stiffness.clamp(0.01, 0.99)
     }
 }
 

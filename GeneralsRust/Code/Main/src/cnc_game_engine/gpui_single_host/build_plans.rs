@@ -395,7 +395,7 @@ impl BuildPlans {
         }
         let site_for = |id| {
             let obj = engine.presentation_ro(id)?;
-            (obj.is_structure && !obj.destroyed && !obj.sold && frame.is_owned_by_local(obj)).then(
+            (obj.is_structure && !obj.destroyed && !obj.construction.sold && frame.is_owned_by_local(obj)).then(
                 || Site {
                     jobs: blueprint::copy_jobs(&engine.game_logic, id),
                     building: Building {

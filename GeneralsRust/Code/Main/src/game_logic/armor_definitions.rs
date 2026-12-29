@@ -7,7 +7,7 @@ impl super::GameLogic {
     /// existing definition views also preserves C++ named ArmorTemplate identity
     /// when a Map.ini block replaces a row in the current session.
     pub fn admit_armor_definitions(&mut self, catalog: Arc<ArmorDefinitions>) {
-        self.armor_definitions = Some(Arc::clone(&catalog));
+        self.combat_rules.armor_definitions = Some(Arc::clone(&catalog));
         for template in self.templates.values_mut() {
             template.armor_definitions = Some(Arc::clone(&catalog));
         }
@@ -16,7 +16,7 @@ impl super::GameLogic {
         }
     }
     pub(crate) fn current_armor_definitions(&self) -> Option<&Arc<ArmorDefinitions>> {
-        self.armor_definitions.as_ref()
+        self.combat_rules.armor_definitions.as_ref()
     }
 }
 

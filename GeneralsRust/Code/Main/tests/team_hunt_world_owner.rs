@@ -152,7 +152,7 @@ fn team_hunt_uses_existing_receiving_team_when_object_ids_collide() {
         receiving
             .host_object(receiving_id)
             .unwrap()
-            .last_command_source,
+            .orders.last_command_source,
         1, // C++ CMD_FROM_SCRIPT
     );
     assert!(!peer.host_object(peer_id).unwrap().is_hunting());

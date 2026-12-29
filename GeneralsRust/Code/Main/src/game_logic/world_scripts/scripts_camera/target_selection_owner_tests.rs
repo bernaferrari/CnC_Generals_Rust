@@ -6,8 +6,8 @@ use generals_sim::scripting::driver::ScriptExecutionDriver;
 
 fn fixture(normal: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     world.admit_session_difficulty(2);
     world.add_player(
         Player::new(1, Team::USA, "PolicyOwner", true).with_script_identity("PolicyOwner"),
@@ -120,7 +120,7 @@ fn source_frame_observers_import_priority_and_choose_from_receiving_policy() {
             receiving
                 .host_object(unit)
                 .unwrap()
-                .attack_priority_set
+                .orders.attack_priority_set
                 .as_deref(),
             Some("PolicyPriority")
         );
@@ -130,7 +130,7 @@ fn source_frame_observers_import_priority_and_choose_from_receiving_policy() {
                 other
                     .host_object(unit)
                     .unwrap()
-                    .attack_priority_set
+                    .orders.attack_priority_set
                     .as_deref(),
                 Some("PolicyPriority")
             );
@@ -210,7 +210,7 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
     });
     world
         .with_owned_script_engine(|engine, receiving| {
-            assert!(receiving.session_scripts.is_none());
+            assert!(receiving.scripting.session_scripts.is_none());
             let mut actions = flag(true);
             let mut first_attack = attack_team();
             let mut disable = flag(false);
@@ -244,7 +244,7 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
             assert!(engine.get_choose_victim_always_uses_normal());
         })
         .unwrap();
-    assert!(world.session_scripts.is_some());
+    assert!(world.scripting.session_scripts.is_some());
     assert!(!peer.receiving_choose_victim_uses_normal());
     assert_eq!(peer.host_object(unit).unwrap().target, None);
 }

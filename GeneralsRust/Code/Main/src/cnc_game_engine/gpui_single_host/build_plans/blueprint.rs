@@ -134,7 +134,7 @@ impl BuildPlans {
             if self.staged.is_empty() {
                 if !frame.selected.iter().any(|&id| {
                     engine.presentation_ro(id).is_some_and(|o| {
-                        frame.is_owned_by_local(o) && o.is_structure && !o.destroyed && !o.sold
+                        frame.is_owned_by_local(o) && o.is_structure && !o.destroyed && !o.construction.sold
                     })
                 }) {
                     return false;
@@ -397,7 +397,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
             let Some(button) = command_buttons(
                 world,
                 &factory.template_name,
-                factory.command_set_override.clone(),
+                factory.orders.command_set_override.clone(),
             )
             .find(|b| b.command == "UNIT_BUILD" && &b.object == name) else {
                 return Decision::Skip;
@@ -444,7 +444,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
     for candidate in &frame.objects {
         if !candidate.is_structure
             || !frame.is_owned_by_local(candidate)
-            || candidate.sold
+            || candidate.construction.sold
             || candidate.destroyed
             || ((local || matches!(job, Job::Upgrade(_))) && candidate.id != id)
         {
@@ -456,7 +456,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
         if !command_buttons(
             world,
             &source.template_name,
-            source.command_set_override.clone(),
+            source.orders.command_set_override.clone(),
         )
         .any(|b| {
             matches!(b.command.as_str(), "PLAYER_UPGRADE" | "OBJECT_UPGRADE")
@@ -468,7 +468,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
             continue;
         }
         eligible = true;
-        if candidate.under_construction
+        if candidate.construction.under_construction
             || source.is_disabled()
             || !source
                 .building_data
@@ -518,7 +518,7 @@ impl Schedule {
         let nearby = frame.objects.iter().any(|o| {
             frame.is_owned_by_local(o)
                 && !o.destroyed
-                && !o.sold
+                && !o.construction.sold
                 && o.is_mobile
                 && crate::cnc_game_engine::quick_build::local_job_cost(
                     o.position,
@@ -660,7 +660,7 @@ impl BuildPlans {
                 o.is_structure
                     && frame.is_owned_by_local(o)
                     && !o.destroyed
-                    && !o.sold
+                    && !o.construction.sold
                     && o.template_name == plan.site.building.template
                     && plan.producer.map_or_else(
                         || {
@@ -689,7 +689,7 @@ impl BuildPlans {
                 return true;
             };
             plan.producer = Some(target.id);
-            if target.under_construction {
+            if target.construction.under_construction {
                 return true;
             }
             let Some(job) = plan.site.jobs.first() else {

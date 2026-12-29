@@ -197,7 +197,7 @@ fn queued_search_uses_ignore_written_after_enqueue() {
         "the queued view reflects the current actor"
     );
     if let Some(unit) = logic.host_object_mut(mover) {
-        unit.ignored_obstacle_id = Some(wall);
+        unit.blocking.ignored_obstacle_id = Some(wall);
     }
     let _ = logic.process_pathfind_queue();
     let path = logic
@@ -383,7 +383,7 @@ fn aircraft_path_first_node_uses_dest_altitude() {
     jet_t.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(jet_t, ObjectId(1), Team::USA);
     jet.set_position(start);
-    jet.loco_appearance = LocomotorAppearance::Wings;
+    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
     objects.admit(jet.id, jet);
     let mut bldg_t = ThingTemplate::new("CommandCenter");
     bldg_t.add_kind_of(KindOf::Structure);
@@ -599,7 +599,7 @@ fn patch_path_skips_occupied_ally_waypoints() {
     let mut parked = Object::new(parked_t, ObjectId(9), Team::USA);
     parked.set_position(dest);
     parked.owner_player_id = Some(0);
-    parked.crushable_level = 1;
+    parked.collision.crushable_level = 1;
     parked.selection_radius = 4.0;
     let parked_cell = stamp_fixed(&mut sys.grid, &parked, (-1, -1));
     objects.admit(parked.id, parked);
@@ -649,8 +649,8 @@ fn assign_unit_path_non_final_line_passable_is_two_node() {
         .expect("ranger");
     if let Some(u) = logic.host_object_mut(id) {
         u.movement.max_speed = 20.0;
-        u.is_safe_path = true;
-        u.locomotor_surfaces = SURFACE_GROUND;
+        u.navigation.is_safe_path = true;
+        u.locomotor.locomotor_surfaces = SURFACE_GROUND;
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.assign_unit_path_for_test(id, dest, &[]));
@@ -682,7 +682,7 @@ fn assign_unit_path_off_map_start_is_two_node() {
         .expect("ranger");
     if let Some(u) = logic.host_object_mut(id) {
         u.movement.max_speed = 20.0;
-        u.locomotor_surfaces = SURFACE_GROUND;
+        u.locomotor.locomotor_surfaces = SURFACE_GROUND;
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(
@@ -722,8 +722,8 @@ fn team_relationship_override_reaches_occupancy_checks_per_world() {
             .unwrap();
         for id in [seeker, occupant] {
             let actor = world.host_object_mut(id).unwrap();
-            actor.crushable_level = 255;
-            actor.crusher_level = 0;
+            actor.collision.crushable_level = 255;
+            actor.collision.crusher_level = 0;
         }
         world.host_object_mut(seeker).unwrap().team_instance_id = None;
         world.host_object_mut(occupant).unwrap().team_instance_id = Some(77);

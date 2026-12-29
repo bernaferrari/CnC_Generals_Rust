@@ -12,7 +12,7 @@ fn enter_guard_does_not_shoot_enemies() {
     let mut h = guard_test_object(ht, hid, Team::GLA);
     h.set_position(glam::Vec3::ZERO);
     h.set_guard_position_data(Some(glam::Vec3::ZERO));
-    h.vision_range = 150.0;
+    h.vision.vision_range = 150.0;
     crate::fixture_content::arm_with_stats(
         &mut h,
         crate::game_logic::Weapon {
@@ -60,7 +60,7 @@ fn hijack_guard_boards_enemy_vehicle() {
     let mut h = guard_test_object(ht, hid, Team::GLA);
     h.set_position(glam::Vec3::ZERO);
     h.set_guard_position_data(Some(glam::Vec3::ZERO));
-    h.vision_range = 150.0;
+    h.vision.vision_range = 150.0;
     crate::fixture_content::arm_with_stats(
         &mut h,
         crate::game_logic::Weapon {
@@ -88,7 +88,7 @@ fn hijack_guard_boards_enemy_vehicle() {
     let h = &logic.objects[&hid];
     assert_eq!(h.target, Some(vid), "HijackGuard must pick the vehicle");
     assert_eq!(h.ai_state(), AIState::SpecialAbility);
-    match logic.pending_special_abilities.get(&hid) {
+    match logic.tactical_powers.pending_special_abilities.get(&hid) {
         Some(PendingSpecialAbility::Hijack { target_id }) => {
             assert_eq!(*target_id, vid);
         }
@@ -166,9 +166,9 @@ fn sleep_guard_range_is_zero_not_hardcoded_80() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.guard_radius = 80.0;
-    g.vision_range = 100.0;
-    g.ai_attitude = -2;
+    g.orders.guard_radius = 80.0;
+    g.vision.vision_range = 100.0;
+    g.orders.ai_attitude = -2;
     crate::fixture_content::arm_with_stats(
         &mut g,
         crate::game_logic::Weapon {
@@ -209,16 +209,16 @@ fn aggressive_guard_range_is_mood_widened() {
     nt.add_kind_of(KindOf::Infantry);
     let nid = ObjectId(4740);
     let mut n = guard_test_object(nt, nid, Team::China);
-    n.vision_range = 100.0;
-    n.ai_attitude = 0;
+    n.vision.vision_range = 100.0;
+    n.orders.ai_attitude = 0;
     logic.objects.insert(nid, n);
 
     let mut at = ThingTemplate::new("AggroG");
     at.add_kind_of(KindOf::Infantry);
     let aid = ObjectId(4741);
     let mut a = guard_test_object(at, aid, Team::China);
-    a.vision_range = 100.0;
-    a.ai_attitude = 2;
+    a.vision.vision_range = 100.0;
+    a.orders.ai_attitude = 2;
     logic.objects.insert(aid, a);
 
     let (n_in, n_out) = logic.host_std_guard_ranges(nid);
@@ -252,9 +252,9 @@ fn notify_computer_killer_only() {
 
     let cid = ObjectId(4622);
     assert!(!logic.notify_computer_killer_of_crate(hid, cid));
-    assert!(logic.objects[&hid].crate_created.is_none());
+    assert!(logic.objects[&hid].orders.crate_created.is_none());
     assert!(logic.notify_computer_killer_of_crate(aid, cid));
-    assert_eq!(logic.objects[&aid].crate_created, Some(cid));
+    assert_eq!(logic.objects[&aid].orders.crate_created, Some(cid));
 }
 
 #[test]
@@ -290,7 +290,7 @@ fn begin_guard_retaliate_sets_state_and_anchor() {
     assert_eq!(o.ai_state(), AIState::GuardRetaliating);
     assert_eq!(o.guard_retaliate_victim(), Some(victim));
     assert_eq!(o.target, Some(victim));
-    assert_eq!(o.max_shots_to_fire, 5);
+    assert_eq!(o.firing.max_shots_to_fire, 5);
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn begin_guard_retaliate_without_limit_resets_stale_burst_to_no_max() {
             ..Default::default()
         },
     );
-    o.max_shots_to_fire = 2;
+    o.firing.max_shots_to_fire = 2;
     logic.objects.insert(id, o);
     logic.objects.get_mut(&id).unwrap().begin_guard_retaliate(
         ObjectId(4522),
@@ -323,7 +323,7 @@ fn begin_guard_retaliate_without_limit_resets_stale_burst_to_no_max() {
         &mut attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert_eq!(logic.objects[&id].max_shots_to_fire, -1);
+    assert_eq!(logic.objects[&id].firing.max_shots_to_fire, -1);
 }
 
 #[test]
@@ -512,7 +512,7 @@ fn guard_idle_acquire_uses_inner_not_outer() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.vision_range = 100.0;
+    g.vision.vision_range = 100.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingArea,
@@ -550,9 +550,9 @@ fn guarding_object_flying_only_skips_ground() {
     let hid = ObjectId(6110);
     let mut h = guard_test_object(ht, hid, Team::USA);
     h.set_position(glam::Vec3::ZERO);
-    h.vision_range = 200.0;
+    h.vision.vision_range = 200.0;
     arm_guard(&mut h);
-    h.guard_mode = GuardMode::FlyingUnitsOnly;
+    h.orders.guard_mode = GuardMode::FlyingUnitsOnly;
     h.set_ai_state(
         AIState::GuardingObject,
         0,
@@ -636,7 +636,7 @@ fn guard_area_polygon_rejects_outside_and_covers_far_corner() {
     g.set_position(glam::Vec3::new(0.0, 0.0, 20.0));
     g.set_guard_position_data(Some(glam::Vec3::new(0.0, 0.0, 20.0)));
     g.set_guard_area_trigger(Some("Wave21GuardAreaPoly".into()));
-    g.vision_range = 100.0;
+    g.vision.vision_range = 100.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingArea,

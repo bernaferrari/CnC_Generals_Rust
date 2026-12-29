@@ -279,7 +279,7 @@ mod tests {
         world
             .start_new_game(crate::game_logic::GameMode::Skirmish)
             .unwrap();
-        let content = world.receiving_module_content.as_ref().unwrap();
+        let content = world.object_content.receiving_module_content.as_ref().unwrap();
         let parent = content.admitted_template("Actual").unwrap();
         let child = content.admitted_template("ActualChild").unwrap();
         assert!(ModuleDataHandle::ptr_eq(

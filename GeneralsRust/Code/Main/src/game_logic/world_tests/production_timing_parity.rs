@@ -354,7 +354,7 @@ fn production_restore_receiver(source: &GameLogic) -> GameLogic {
     let mut receiving = GameLogic::new();
     admit_production_fixture_content(&mut receiving);
     // Application PlayerTemplate definitions are content input too.
-    if let Some(definitions) = source.player_template_definitions.clone() {
+    if let Some(definitions) = source.player_setup.player_template_definitions.clone() {
         receiving.admit_player_template_definitions(definitions).unwrap();
     }
     // Admit the same authored default-team definitions in original order.
@@ -1071,14 +1071,14 @@ fn register_upgrade_restore_rule(
 ) {
     let mut source =
         format!("Upgrade {name}\nType = {kind}\nBuildCost = {cost}\nBuildTime = {seconds}\nEnd\n");
-    let center = &mut world.upgrade_definitions;
+    let center = &mut world.map_definitions.upgrade_definitions;
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&source, |ini| {
         ini.read_line()?;
         center.parse_upgrade_definition(ini)
     })
     .expect("actual candidate-owned Upgrade INI parser");
-    world.upgrade_definition_base = world.upgrade_definitions.clone();
+    world.map_definitions.upgrade_definition_base = world.map_definitions.upgrade_definitions.clone();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1465,7 +1465,7 @@ fn production_energy_rules_are_zero_until_authored_and_two_worlds_are_independen
     assert_eq!(head.construction_frames, 11);
     assert!((head.progress / head.total_time - 11.0 / 60.0).abs() < 1e-5);
     assert_eq!(*a.production_energy_rules(), retained);
-    a.production_energy.effective = retained.overlay_ini_text("GameData\nMinLowEnergyProductionSpeed=.7\nEnd\nGameData\nMaxLowEnergyProductionSpeed=.75\nMaxLineBuildObjects=7\nEnd").unwrap();
+    a.map_definitions.production_energy.effective = retained.overlay_ini_text("GameData\nMinLowEnergyProductionSpeed=.7\nEnd\nGameData\nMaxLowEnergyProductionSpeed=.75\nMaxLineBuildObjects=7\nEnd").unwrap();
     assert_eq!(a.production_energy_rules().min_speed, 0.7);
     assert_eq!(a.production_energy_rules().max_speed, 0.75);
     assert_eq!(a.line_build_object_limit(), 7);

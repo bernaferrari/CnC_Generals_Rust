@@ -80,7 +80,7 @@ fn cancellation_refunds_once_and_preserves_the_other_building_site() {
     }
     let queued = PresentationFrame::try_build_from_logic(&mut logic, player).unwrap();
     let producer = queued.objects.iter().find(|row| row.id == factory).unwrap();
-    assert_eq!(producer.production_queue.len(), 1);
+    assert_eq!(producer.production.queue.len(), 1);
     assert!(logic.cancel_production(factory, "CancelUnit199".into()));
     assert!(!logic.cancel_production(factory, "CancelUnit199".into()));
     assert_eq!(logic.get_player(player).unwrap().resources.supplies, 1250);
@@ -98,12 +98,12 @@ fn cancellation_refunds_once_and_preserves_the_other_building_site() {
         .iter()
         .find(|row| row.id == bid)
         .unwrap();
-    assert!(site.under_construction);
-    assert_eq!(site.construction_percent, 0.0);
+    assert!(site.construction.under_construction);
+    assert_eq!(site.construction.construction_percent, 0.0);
     let producer = presentation
         .objects
         .iter()
         .find(|row| row.id == factory)
         .unwrap();
-    assert!(producer.production_queue.is_empty());
+    assert!(producer.production.queue.is_empty());
 }

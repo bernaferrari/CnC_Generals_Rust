@@ -257,29 +257,29 @@ impl DropRoutes {
 impl GameLogic {
     pub(in crate::game_logic) fn update_air_drops(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
         if !self.skirmish_rules().extras.air_drops {
-            if self.air_drops != AirDrops::default() { self.air_drops = AirDrops::default(); }
+            if self.field_operations.air_drops != AirDrops::default() { self.field_operations.air_drops = AirDrops::default(); }
             return Ok(());
         }
-        let Some(mut drop) = self.air_drops.live.take() else {
-            if self.air_drops.next == 0 {
-                self.air_drops.next = self.frame + self.logic_random.next_int(FIRST.0, FIRST.1) as u32 * SECOND;
+        let Some(mut drop) = self.field_operations.air_drops.live.take() else {
+            if self.field_operations.air_drops.next == 0 {
+                self.field_operations.air_drops.next = self.frame + self.logic_random.next_int(FIRST.0, FIRST.1) as u32 * SECOND;
             }
-            if self.frame >= self.air_drops.next {
-                self.air_drops.live = self.call_drop();
+            if self.frame >= self.field_operations.air_drops.next {
+                self.field_operations.air_drops.live = self.call_drop();
                 // No good place right now: ask again shortly.
-                self.air_drops.next = self.frame + 20 * SECOND;
+                self.field_operations.air_drops.next = self.frame + 20 * SECOND;
             }
             return Ok(());
         };
         let done = self.advance_drop(&mut drop, effects);
         match done {
-            Ok(None) => self.air_drops.live = Some(drop),
+            Ok(None) => self.field_operations.air_drops.live = Some(drop),
             Ok(Some(taken)) => {
                 self.clear_drop(&mut drop, effects)?;
-                self.air_drops.last = Some(taken);
-                self.air_drops.next = self.frame + self.logic_random.next_int(PAUSE.0, PAUSE.1) as u32 * SECOND;
+                self.field_operations.air_drops.last = Some(taken);
+                self.field_operations.air_drops.next = self.frame + self.logic_random.next_int(PAUSE.0, PAUSE.1) as u32 * SECOND;
             }
-            Err(error) => { self.air_drops.live = Some(drop); return Err(error); }
+            Err(error) => { self.field_operations.air_drops.live = Some(drop); return Err(error); }
         }
         Ok(())
     }
@@ -382,7 +382,7 @@ impl GameLogic {
         let Some(at) = self.objects.get(&crate_id).map(Object::get_position) else { return Ok(()) };
         let Some(id) = self.create_object_with_script_effects(SUPPLY_DROP_PUT_IN_CONTAINER, Team::Neutral, at, None, effects) else { return Ok(()) };
         if let Some(chute) = self.objects.get_mut(&id) {
-            chute.drawable_instance_scale *= CHUTE_SCALE;
+            chute.appearance.drawable_instance_scale *= CHUTE_SCALE;
             chute.health = Health { current: 1e6, maximum: 1e6 };
             chute.set_parachute_override_destination(site);
         }
@@ -480,7 +480,7 @@ impl GameLogic {
             taken.push((at, 6.));
             let at = at.with_y(self.terrain_ground_height_at(at).unwrap_or(site.y));
             let Some(id) = self.create_object_for_player_with_effects(template, winner, at, None, effects) else { continue };
-            let health = self.veterancy_health_bonus;
+            let health = self.combat_rules.veterancy_health_bonus;
             self.with_object_veterancy_feedback_and_locomotors(id, |o, audio, feedback, locomotors| {
                 if o.is_trainable() { o.gain_exp_for_level_in(1, true, audio, feedback, Some(&health), locomotors); }
             });
@@ -528,8 +528,8 @@ impl GameLogic {
         };
         let own_size = looks.and_then(|name| self.templates.get(name)).map(|t| t.asset_scale);
         let o = self.objects.get_mut(&id)?;
-        if let Some(size) = own_size { o.drawable_instance_scale = size; }
-        o.drawable_instance_scale *= match drop.prize {
+        if let Some(size) = own_size { o.appearance.drawable_instance_scale = size; }
+        o.appearance.drawable_instance_scale *= match drop.prize {
             Prize::Money(_) => CRATE_SCALE,
             Prize::Squad { .. } => BOXES_SCALE,
             Prize::Vehicle { .. } => 1.,
@@ -552,7 +552,7 @@ impl GameLogic {
         let site = at.with_y(self.terrain_ground_height_at(at).unwrap_or(at.y));
         let mut drop = self.call_drop_on(site);
         if let Some(prize) = requested { drop.prize = prize; }
-        self.air_drops.live = Some(drop);
+        self.field_operations.air_drops.live = Some(drop);
     }
 
     fn call_drop(&mut self) -> Option<Drop> { self.drop_site().map(|site| self.call_drop_on(site)) }

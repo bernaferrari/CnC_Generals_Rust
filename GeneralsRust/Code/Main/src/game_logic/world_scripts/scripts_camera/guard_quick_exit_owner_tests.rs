@@ -41,11 +41,11 @@ fn observe(owner: &GameLogic, id: ObjectId) -> Observation {
         velocity: unit.movement.velocity,
         path: unit.movement.path.coords(),
         index: unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
-        destination: unit.requested_destination,
-        path_goal: unit.path_goal_position,
+        destination: unit.navigation.requested_destination,
+        path_goal: unit.navigation.path_goal_position,
         moving: unit.status.moving,
-        waiting: unit.waiting_for_path,
-        through_units: unit.can_path_through_units,
+        waiting: unit.navigation.waiting_for_path,
+        through_units: unit.collision.can_path_through_units,
         adjust: unit.adjust_destinations(),
     }
 }
@@ -60,7 +60,7 @@ fn step(owner: &mut GameLogic) -> u32 {
 fn idle_world() -> (GameLogic, ObjectId) {
     let (mut owner, id, _) = world();
     authored_rates(&mut owner, 60, 7);
-    owner.host_object_mut(id).unwrap().vision_range = 100.0;
+    owner.host_object_mut(id).unwrap().vision.vision_range = 100.0;
     step(&mut owner); // Wake Movement before admitting the order/overlay.
     assert_eq!(
         execute(
@@ -88,11 +88,11 @@ fn overlay(owner: &mut GameLogic, id: ObjectId, until: u32, distance: f32) -> Ve
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
     unit.movement.target_position = Some(end);
     unit.movement.velocity = Vec3::ZERO;
-    unit.requested_destination = Some(end);
-    unit.path_goal_position = Some(end);
-    unit.waiting_for_path = false;
-    unit.close_enough_dist = Some(1.0);
-    unit.can_path_through_units = true;
+    unit.navigation.requested_destination = Some(end);
+    unit.navigation.path_goal_position = Some(end);
+    unit.navigation.waiting_for_path = false;
+    unit.navigation.close_enough_dist = Some(1.0);
+    unit.collision.can_path_through_units = true;
     unit.set_adjust_destinations(false);
     unit.unit_ai_runtime.set_quick_exit_deadline(Some(until));
     unit.set_ai_state(
@@ -286,7 +286,7 @@ fn authored_close_enough_completes_before_the_hardcoded_one_unit_band() {
         .unit_ai_runtime
         .set_guard_scan_deadline(Some(500));
     let end = overlay(&mut owner, id, 500, 20.0);
-    owner.host_object_mut(id).unwrap().close_enough_dist = Some(6.0);
+    owner.host_object_mut(id).unwrap().navigation.close_enough_dist = Some(6.0);
     let initial = owner.host_object(id).unwrap().get_position();
     let mut near = None;
     for _ in 0..150 {
@@ -463,7 +463,7 @@ fn actual_tunnel_sally_installs_and_suspends_owned_guard_overlay() {
         .host_object_mut(tunnel)
         .unwrap()
         .install_tunnel_network(10);
-    owner.host_object_mut(id).unwrap().close_enough_dist = Some(1.0);
+    owner.host_object_mut(id).unwrap().navigation.close_enough_dist = Some(1.0);
     assert!(owner.unit_command_guard_object(id, tunnel));
     let unit = owner.host_object_mut(id).unwrap();
     unit.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
@@ -473,8 +473,8 @@ fn actual_tunnel_sally_installs_and_suspends_owned_guard_overlay() {
         .set_guard_anchor(Some(Vec3::new(200.0, 0.0, 200.0)));
     owner.set_fixture_object_contained_by(id, Some(tunnel));
     let key = owner.host_object(tunnel).unwrap().tunnel_system_key();
-    owner.tunnel_network.on_tunnel_created(key, tunnel);
-    assert!(owner.tunnel_network.record_enter(key, id, tunnel));
+    owner.infrastructure.tunnel_network.on_tunnel_created(key, tunnel);
+    assert!(owner.infrastructure.tunnel_network.record_enter(key, id, tunnel));
     owner
         .players
         .get_mut(&1)
@@ -563,9 +563,9 @@ fn expired_object_overlay_fresh_return_cancellation(delayed: bool) {
     if delayed {
         // Real requestPath's recent-path throttle, not a fake waiting flag.
         // A fresh frame11 request must remain pending instead of being erased.
-        owner.host_object_mut(id).unwrap().path_timestamp = 10;
+        owner.host_object_mut(id).unwrap().navigation.path_timestamp = 10;
     } else {
-        owner.host_object_mut(id).unwrap().path_timestamp = 0;
+        owner.host_object_mut(id).unwrap().navigation.path_timestamp = 0;
     }
     let mut adjusted_goal = moved_anchor;
     owner.adjust_guard_goal(id, &mut adjusted_goal);
@@ -598,7 +598,7 @@ fn expired_object_overlay_fresh_return_cancellation(delayed: bool) {
             resumed.waiting,
             "recent-path admission must preserve the actual pending request"
         );
-        assert!(owner.host_object(id).unwrap().queue_for_path_frame > 0);
+        assert!(owner.host_object(id).unwrap().navigation.queue_for_path_frame > 0);
         assert_eq!(
             resumed.path.last().copied(),
             Some(temporary_goal),

@@ -45,7 +45,7 @@ fn production_exit_rally_does_not_become_open_contain_exit_rally() {
     set_rally(&mut world, factory, rally);
     let owner = world.host_object(factory).unwrap();
     assert_eq!(owner.building_data.as_ref().and_then(|b| b.rally_point), Some(rally));
-    assert_eq!(owner.open_contain_rally_point, None);
+    assert_eq!(owner.passengers.open_contain_rally_point, None);
 
     let path = exit_path(&mut world, passenger, factory);
     assert!(path.len() >= 3);
@@ -117,13 +117,13 @@ fn open_contain_rally_is_owned_by_same_id_receivers_and_restores_exit_continuati
         first
             .host_object(first_container)
             .unwrap()
-            .open_contain_rally_point,
+            .passengers.open_contain_rally_point,
         Some(first_rally)
     );
     assert_eq!(
         peer.host_object(peer_container)
             .unwrap()
-            .open_contain_rally_point,
+            .passengers.open_contain_rally_point,
         Some(peer_rally)
     );
     assert!(
@@ -148,7 +148,7 @@ fn open_contain_rally_is_owned_by_same_id_receivers_and_restores_exit_continuati
         restored
             .host_object(first_container)
             .unwrap()
-            .open_contain_rally_point,
+            .passengers.open_contain_rally_point,
         Some(first_rally)
     );
 
@@ -173,7 +173,7 @@ fn open_contain_rally_is_owned_by_same_id_receivers_and_restores_exit_continuati
     assert_eq!(
         peer.host_object(peer_container)
             .unwrap()
-            .open_contain_rally_point,
+            .passengers.open_contain_rally_point,
         Some(peer_rally),
         "restoring/exiting the first same-ID world cannot change the peer"
     );

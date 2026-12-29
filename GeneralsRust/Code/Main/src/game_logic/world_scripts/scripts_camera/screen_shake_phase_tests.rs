@@ -133,7 +133,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
             let mut engine = ScriptEngine::new_in_published_world().unwrap();
             // A mistaken retained-handler fallback would mutate the actual peer.
             engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-                peer.mission_scripts.clone(),
+                peer.scripting.mission_scripts.clone(),
             ))));
             let mut trace = Vec::new();
             for action in actions() {
@@ -200,7 +200,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
             ordinary.scripts_loaded = true;
             ordinary.evaluate_and_execute_scripts(0.);
             assert_eq!(ordinary.session_view.impulse.intensity, 7.);
-            assert!(ordinary.pending_screen_shakes.is_empty());
+            assert!(ordinary.script_view.pending_screen_shakes.is_empty());
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
         },
     );
@@ -212,7 +212,7 @@ fn fallback_hooks_and_direct_driver_share_logic_frame_seed_without_double_admiss
     let (peer, _) = world();
     let peer_before = peer.capture_camera_continuation().unwrap();
     source
-        .mission_scripts
+        .scripting.mission_scripts
         .push_screen_shake(ScreenShakeRequest { intensity: 4 });
     HostScriptExecutionDriver::new(&mut source)
         .after_action()
@@ -239,11 +239,11 @@ fn fallback_hooks_and_direct_driver_share_logic_frame_seed_without_double_admiss
     );
     assert!(
         direct
-            .mission_scripts
+            .scripting.mission_scripts
             .drain_screen_shake_requests()
             .is_empty()
     );
-    assert!(direct.pending_screen_shakes.is_empty());
+    assert!(direct.script_view.pending_screen_shakes.is_empty());
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
 }
 

@@ -54,7 +54,7 @@ impl GameLogic {
                 let team = unit.team_instance_name.trim();
                 !team.is_empty() && factory.as_deref().and_then(|f| f.find_team_prototype(team))
                     .is_none_or(|p| p.get_attack_priority_name().as_str().is_empty()
-                        && (unit.ai_attitude != 0 || attitude_to_i8(p.get_initial_team_attitude()) == 0))
+                        && (unit.orders.ai_attitude != 0 || attitude_to_i8(p.get_initial_team_attitude()) == 0))
             });
             let mut visit = |(&id, unit): (&ObjectId, &Object)| {
                 let mut attitude = None;
@@ -80,7 +80,7 @@ impl GameLogic {
                             ));
                     }
                     last_team_resolved.as_ref().and_then(|(name, initial)| {
-                        if unit.ai_attitude == 0 && *initial != 0 {
+                        if unit.orders.ai_attitude == 0 && *initial != 0 {
                             attitude = Some((*initial).clamp(-2, 2));
                         }
                         (!name.is_empty()).then_some(name.as_str())
@@ -89,7 +89,7 @@ impl GameLogic {
                 if let Some(name) = priority {
                     record_priority_name(&mut names, name);
                 }
-                if attitude.is_some() || unit.attack_priority_set.as_deref() != priority {
+                if attitude.is_some() || unit.orders.attack_priority_set.as_deref() != priority {
                     changes.push((id, priority.map(str::to_owned), attitude));
                 }
             };
@@ -100,7 +100,7 @@ impl GameLogic {
             }
             for (id, priority, attitude) in changes {
                 let unit = &mut self.objects[&id];
-                unit.attack_priority_set = priority;
+                unit.orders.attack_priority_set = priority;
                 if let Some(value) = attitude {
                     unit.set_ai_attitude_i8(value);
                 }
@@ -112,7 +112,7 @@ impl GameLogic {
             if let Some(name) = self
                 .objects
                 .get(&id)
-                .and_then(|unit| unit.attack_priority_set.as_ref())
+                .and_then(|unit| unit.orders.attack_priority_set.as_ref())
             {
                 record_priority_name(&mut names, name.as_str());
             }
@@ -151,13 +151,13 @@ impl GameLogic {
     /// C++ AIUpdateInterface::setAttackInfo (by set name).
     pub fn set_unit_attack_priority_set(&mut self, unit_id: ObjectId, set_name: Option<&str>) {
         if let Some(u) = self.objects.get_mut(&unit_id) {
-            u.attack_priority_set = set_name.map(|s| s.to_string());
+            u.orders.attack_priority_set = set_name.map(|s| s.to_string());
         }
     }
 
     /// Resolve AttackPriorityInfo for a unit (None = default closest-only).
     pub fn attack_priority_info_for(&self, unit_id: ObjectId) -> Option<&AttackPriorityInfo> {
-        let name = self.objects.get(&unit_id)?.attack_priority_set.as_ref()?;
+        let name = self.objects.get(&unit_id)?.orders.attack_priority_set.as_ref()?;
         self.combat_priorities
             .get(&name.to_ascii_lowercase())
             .map(std::sync::Arc::as_ref)

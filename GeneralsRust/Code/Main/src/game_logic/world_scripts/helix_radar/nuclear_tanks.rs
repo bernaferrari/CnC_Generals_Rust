@@ -8,7 +8,7 @@ impl GameLogic {
     pub fn nuclear_tanks(
         &self,
     ) -> &crate::game_logic::host_nuclear_tanks::HostNuclearTanksRegistry {
-        &self.nuclear_tanks
+        &self.bombs.nuclear_tanks
     }
 
     pub(crate) fn apply_nuclear_tanks_death_detonation_at_with_effects(
@@ -87,10 +87,10 @@ impl GameLogic {
             }
         }
 
-        self.nuclear_tanks
+        self.bombs.nuclear_tanks
             .record_death_detonation(blast_hits, nuke_general);
         let _ = self
-            .nuclear_tanks
+            .bombs.nuclear_tanks
             .spawn_radiation_zone(tank_id, tank_team, tank_pos, self.frame);
 
         self.queue_audio_event(
@@ -134,7 +134,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if self.nuclear_tanks.active_zones().is_empty() {
+        if self.bombs.nuclear_tanks.active_zones().is_empty() {
             return Ok(());
         }
         {
@@ -144,7 +144,7 @@ impl GameLogic {
             use crate::game_logic::world_objects::contamination_field_objects::ContaminationFieldObjectKind;
 
             let pending: Vec<(u32, ObjectId, Team, Vec3, u32)> = self
-                .nuclear_tanks
+                .bombs.nuclear_tanks
                 .active_zones()
                 .iter()
                 .filter(|zone| zone.object_id.is_none())
@@ -169,7 +169,7 @@ impl GameLogic {
                     SMALL_RADIATION_FIELD_MAX_HEALTH,
                     effects,
                 ) {
-                    self.nuclear_tanks
+                    self.bombs.nuclear_tanks
                         .bind_radiation_object(zone_id, object_id);
                 }
             }
@@ -190,7 +190,7 @@ impl GameLogic {
             })
             .collect();
         let plans = self
-            .nuclear_tanks
+            .bombs.nuclear_tanks
             .plan_due_ticks_with_geometry(self.frame, &object_positions);
         let frame = self.frame;
 
@@ -198,7 +198,7 @@ impl GameLogic {
             if self.motion_rules.enhanced() {
                 // The dose in the ground does the harm from here on.
                 use crate::game_logic::host_nuclear_tanks::{SMALL_RADIATION_DAMAGE, SMALL_RADIATION_RADIUS};
-                let at = self.nuclear_tanks.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
+                let at = self.bombs.nuclear_tanks.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
                 if let Some(at) = at {
                     self.surface_impact(at, SMALL_RADIATION_RADIUS, crate::game_logic::combat::DamageType::Radiation, SMALL_RADIATION_DAMAGE, false,
                         crate::game_logic::landscape::claim(plan.source_object, plan.source_team));
@@ -223,7 +223,7 @@ impl GameLogic {
                 destroyed += u32::from(killed);
             }
 
-            self.nuclear_tanks.record_tick_complete(
+            self.bombs.nuclear_tanks.record_tick_complete(
                 plan.zone_id,
                 total_damage,
                 applications,
@@ -232,7 +232,7 @@ impl GameLogic {
             );
         }
 
-        self.nuclear_tanks.prune_expired(frame);
+        self.bombs.nuclear_tanks.prune_expired(frame);
         Ok(())
     }
 }

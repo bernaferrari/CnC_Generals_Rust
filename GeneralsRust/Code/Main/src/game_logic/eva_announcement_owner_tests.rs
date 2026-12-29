@@ -7,23 +7,23 @@ fn eva_announcement_owner_tests_world_lifecycles_do_not_consume_foreign_intent()
     let mut a = GameLogic::new();
     let mut b = GameLogic::new();
     assert_eq!(a.get_frame(), b.get_frame());
-    a.eva_announcements.request(EvaEvent::UpgradeComplete);
-    b.eva_announcements.request(EvaEvent::GeneralLevelUp);
+    a.feedback.eva_announcements.request(EvaEvent::UpgradeComplete);
+    b.feedback.eva_announcements.request(EvaEvent::GeneralLevelUp);
     b.set_eva_enabled(false);
-    b.eva_announcements.reset();
+    b.feedback.eva_announcements.reset();
     drop(b);
-    let receipt = a.eva_announcements.take_delivery();
+    let receipt = a.feedback.eva_announcements.take_delivery();
     assert_eq!(
         receipt.operations,
         vec![EvaOperation::Request(EvaEvent::UpgradeComplete)]
     );
     assert!(receipt.enabled);
-    let repeated = a.eva_announcements.take_delivery();
+    let repeated = a.feedback.eva_announcements.take_delivery();
     assert_eq!(repeated.receipt, receipt.receipt);
     assert!(repeated.operations.is_empty());
-    a.eva_announcements.reset();
-    a.eva_announcements.request(EvaEvent::UpgradeComplete);
-    let reset = a.eva_announcements.take_delivery();
+    a.feedback.eva_announcements.reset();
+    a.feedback.eva_announcements.request(EvaEvent::UpgradeComplete);
+    let reset = a.feedback.eva_announcements.take_delivery();
     assert!(!reset.receipt.same_session(&receipt.receipt));
     assert_eq!(reset.receipt.cursor, receipt.receipt.cursor);
     assert_eq!(reset.operations, receipt.operations);
@@ -56,8 +56,8 @@ fn eva_announcement_owner_tests_controls_and_disabled_requests_retain_original_o
 #[test]
 fn eva_announcement_owner_tests_rejected_detached_load_keeps_live_receipt() {
     let mut live = GameLogic::new();
-    live.eva_announcements.request(EvaEvent::UpgradeComplete);
-    let initial = live.eva_announcements.take_delivery();
+    live.feedback.eva_announcements.request(EvaEvent::UpgradeComplete);
+    let initial = live.feedback.eva_announcements.take_delivery();
     let mut candidate = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let mut malformed = builder
@@ -69,13 +69,13 @@ fn eva_announcement_owner_tests_rejected_detached_load_keeps_live_receipt() {
             .restore_from_snapshot(&malformed, &mut candidate)
             .is_err()
     );
-    candidate.eva_announcements.reset();
+    candidate.feedback.eva_announcements.reset();
     drop(candidate);
-    let unchanged = live.eva_announcements.take_delivery();
+    let unchanged = live.feedback.eva_announcements.take_delivery();
     assert_eq!(unchanged.receipt, initial.receipt);
     assert!(unchanged.operations.is_empty());
     assert!(unchanged.enabled);
-    live.eva_announcements.request(EvaEvent::GeneralLevelUp);
+    live.feedback.eva_announcements.request(EvaEvent::GeneralLevelUp);
     assert_eq!(live.take_eva_requests(), vec![EvaEvent::GeneralLevelUp]);
 }
 

@@ -108,12 +108,12 @@ impl GameLogic {
         if let Some(obj) = self.objects.get_mut(&object_id) {
             if obj.is_tunnel_network_style_container() {
                 let player_id = obj.tunnel_system_key();
-                self.tunnel_network.on_tunnel_created(player_id, object_id);
+                self.infrastructure.tunnel_network.on_tunnel_created(player_id, object_id);
             }
-            if obj.is_cave_style_container() && obj.cave_needs_build_complete {
-                let idx = obj.cave_index;
-                obj.cave_needs_build_complete = false;
-                self.cave_system.register_cave(object_id, idx);
+            if obj.is_cave_style_container() && obj.passengers.cave_needs_build_complete {
+                let idx = obj.passengers.cave_index;
+                obj.passengers.cave_needs_build_complete = false;
+                self.infrastructure.cave_system.register_cave(object_id, idx);
             }
         }
 
@@ -143,9 +143,9 @@ impl GameLogic {
             o.refresh_model_condition_bits();
         }
         if did_preorder {
-            self.preorder_create_reg.record_set();
+            self.behavior_modules.preorder_create_reg.record_set();
         } else {
-            self.preorder_create_reg.record_clear();
+            self.behavior_modules.preorder_create_reg.record_clear();
         }
     }
 
@@ -231,7 +231,7 @@ impl GameLogic {
             crate::ai::AIDifficulty::Medium => 1,
             crate::ai::AIDifficulty::Hard => 2,
         };
-        let health_factor = self.solo_player_health_bonus_for_difficulty[type_idx][diff_idx];
+        let health_factor = self.combat_rules.solo_player_health_bonus_for_difficulty[type_idx][diff_idx];
         let solo = crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             is_human, difficulty,
         );

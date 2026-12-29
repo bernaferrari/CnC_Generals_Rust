@@ -41,7 +41,7 @@ fn install_rules(logic: &mut GameLogic, cost: u32, seconds: u32) {
     );
     // Reset retains the already admitted receiving catalog and restores its
     // baseline. Fresh source and load receivers admit the identical source.
-    if logic.receiving_module_content.is_none() {
+    if logic.object_content.receiving_module_content.is_none() {
         let actions = format!(
             "CommandButton FixtureCaptureUpgrade\n  Command = PLAYER_UPGRADE\n  Upgrade = {UPGRADE_INFANTRY_CAPTURE}\nEnd\nCommandSet FixtureResearchSet\n  1 = FixtureCaptureUpgrade\nEnd\n"
         );
@@ -219,12 +219,12 @@ fn upgrade_completion_owner_two_worlds_and_reset_reuse_keep_canonical_effects() 
         .iter()
         .find(|row| row.id == a_ids.0)
         .unwrap();
-    assert_eq!(pending_producer.production_queue.len(), 1);
+    assert_eq!(pending_producer.production.queue.len(), 1);
     assert_eq!(
-        pending_producer.production_queue[0].template_name,
+        pending_producer.production.queue[0].template_name,
         UPGRADE_INFANTRY_CAPTURE
     );
-    assert!(pending_producer.production_queue[0].is_upgrade);
+    assert!(pending_producer.production.queue[0].is_upgrade);
     let a_queued = only_entry(&a);
     let mut b = GameLogic::new();
     assert!(b.host_upgrades().entries_snapshot().is_empty());
@@ -255,8 +255,8 @@ fn upgrade_completion_owner_two_worlds_and_reset_reuse_keep_canonical_effects() 
         .iter()
         .find(|row| row.id == a_ids.0)
         .unwrap();
-    assert!(completed_producer.production_queue.is_empty());
-    assert_eq!(pending_producer.production_queue.len(), 1);
+    assert!(completed_producer.production.queue.is_empty());
+    assert_eq!(pending_producer.production.queue.len(), 1);
     assert_eq!(
         only_entry(&a),
         a_complete,

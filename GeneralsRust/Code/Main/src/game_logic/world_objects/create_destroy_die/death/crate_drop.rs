@@ -87,7 +87,7 @@ impl GameLogic {
                 continue;
             };
             let known = self
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .is_some_and(|content| content.admitted_template(&crate_name).is_some());
             if !known {

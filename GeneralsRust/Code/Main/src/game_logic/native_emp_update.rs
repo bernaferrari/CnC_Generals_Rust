@@ -54,10 +54,10 @@ impl GameLogic {
             // EMPUpdate.cpp:120–121 changes only the Drawable's instance
             // scale. The partition and the physical footprint stay fixed.
             emp.current_scale += (emp.target_scale - emp.current_scale) * 0.05;
-            object.drawable_instance_scale = emp.current_scale;
+            object.appearance.drawable_instance_scale = emp.current_scale;
             // The wave is drawn from the pulse itself, not from a ball.
-            object.drawable_hidden |= enhanced;
-            object.visual_draw_state_revision = object.visual_draw_state_revision.wrapping_add(1);
+            object.appearance.drawable_hidden |= enhanced;
+            object.visuals.visual_draw_state_revision = object.visuals.visual_draw_state_revision.wrapping_add(1);
             emp.active = frame < emp.die_frame;
             (emp.fade_frame, emp.die_frame, emp.current_scale)
         };

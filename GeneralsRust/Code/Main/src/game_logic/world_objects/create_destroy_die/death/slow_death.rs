@@ -65,7 +65,7 @@ impl GameLogic {
                 .ocls
                 .iter()
                 .any(|name| self.has_object_creation_list(name))
-                || self.weapon_definitions.as_ref().is_some_and(|definitions| {
+                || self.combat_rules.weapon_definitions.as_ref().is_some_and(|definitions| {
                     phase
                         .weapons
                         .iter()
@@ -95,13 +95,13 @@ impl GameLogic {
             (
                 (object.visual_object_generation, self.visual_world_epoch),
                 self.objects_to_destroy.iter().any(|event| event.id == id),
-                self.native_hulk_max_lifetime_override != -1 && object.is_kind_of(KindOf::Hulk),
+                self.draw_effects.native_hulk_max_lifetime_override != -1 && object.is_kind_of(KindOf::Hulk),
             )
         };
         if time_scale == 0.0 && !self.authored_slow_death_has_non_lod_effects(base) {
             // C++ beginSlowDeath returns before drawing clocks or running the
             // INITIAL phase when a scale-zero LOD can skip this death.
-            let credit = self.objects[&id].deferred_destruction_credit;
+            let credit = self.objects[&id].demise.deferred_destruction_credit;
             self.request_object_destruction_with_effects(id, credit, effects)?;
             return Ok(self.spawn_identity_matches(id, birth.0, birth.1));
         }
@@ -154,11 +154,11 @@ impl GameLogic {
         // about. Later they stay as scenery that forces can still move.
         // Small scrap is handed over first.
         if self.motion_rules.enhanced() && object.loose.is_some() && !scripted_hulk && !deletion_queued
-            && (hulk || object.debris_draw.is_some())
+            && (hulk || object.appearance.debris_draw.is_some())
             && let Some(timer) = object.slow_death.as_mut()
         {
             let spread = id.0.wrapping_mul(2654435761) % 300;
-            let rest = match object.physics_mass {
+            let rest = match object.physics.physics_mass {
                 _ if hulk => 5400 + 2 * spread,
                 m if m >= 15. => 900 + spread,
                 _ => 150 + spread,
@@ -241,7 +241,7 @@ impl GameLogic {
                 .ocls
                 .iter()
                 .any(|name| self.has_object_creation_list(name))
-                || self.weapon_definitions.as_ref().is_some_and(|definitions| {
+                || self.combat_rules.weapon_definitions.as_ref().is_some_and(|definitions| {
                     phase
                         .weapons
                         .iter()
@@ -383,7 +383,7 @@ impl GameLogic {
         timer.destroy_at_frame = timer.destroy_at_frame.wrapping_add(1);
         receipt.midpoint_frame = receipt.midpoint_frame.wrapping_add(1);
         let position = object.get_position();
-        let collidee = object.collision_interaction.last_collidee;
+        let collidee = object.collision.collision_interaction.last_collidee;
         // Use the receiving layer and the same contact tolerance as Physics.
         // A bridge or a small sampling difference must not freeze the airborne
         // animation and suspend all death deadlines indefinitely.
@@ -431,7 +431,7 @@ impl GameLogic {
         if position.y > self.raw_terrain_ground_height_at(position) {
             return Ok(false);
         }
-        let credit = object.deferred_destruction_credit;
+        let credit = object.demise.deferred_destruction_credit;
         self.request_object_destruction_with_effects(id, credit, effects)?;
         Ok(true)
     }
@@ -463,7 +463,7 @@ impl GameLogic {
                 .is_some_and(|base| self.authored_slow_death_has_non_lod_effects(base));
             if time_scale != 1.0 && accelerated_time_scale == 1.0 && !has_non_lod_effects {
                 if time_scale == 0.0 {
-                    let credit = self.objects[&id].deferred_destruction_credit;
+                    let credit = self.objects[&id].demise.deferred_destruction_credit;
                     self.request_object_destruction_with_effects(id, credit, effects)?;
                     return Ok(true);
                 }
@@ -559,7 +559,7 @@ impl GameLogic {
                 self.run_authored_slow_death_phase(id, SlowDeathEffectPhase::Final, None, effects)?;
             }
             if self.spawn_identity_matches(id, birth.0, birth.1) {
-                let credit = self.objects[&id].deferred_destruction_credit;
+                let credit = self.objects[&id].demise.deferred_destruction_credit;
                 self.request_object_destruction_with_effects(id, credit, effects)?;
             }
         }

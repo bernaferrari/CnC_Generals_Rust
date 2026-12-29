@@ -61,7 +61,7 @@ impl StartupSimulationRules {
     pub(super) fn capture(world: &crate::game_logic::GameLogic) -> Self {
         Self {
             body: world.body_damage_baseline(),
-            damage_fx: world.damage_fx_base.clone(),
+            damage_fx: world.combat_rules.damage_fx_base.clone(),
             #[cfg(feature = "game_client")]
             fx_catalog: world.fx_baseline().cloned(),
             body_auto_particles: world.body_auto_particle_baseline().clone(),
@@ -75,14 +75,14 @@ impl StartupSimulationRules {
             energy: world.production_energy_baseline(),
             power_bar: world.power_bar_baseline(),
             historic_damage_limit: world.combat_system.historic_damage_limit(),
-            sell_percentage: world.session_sell_percentage,
-            max_beacons_per_player: world.max_beacons_per_player,
+            sell_percentage: world.combat_rules.session_sell_percentage,
+            max_beacons_per_player: world.combat_rules.max_beacons_per_player,
             combat_bonus: world.combat_bonus_baseline().clone(),
-            tunnel_capacity: world.tunnel_capacity_base,
-            upgrade_definitions: world.upgrade_definitions.clone(),
-            player_templates: world.player_template_definitions.clone(),
-            multiplayer_definitions: world.multiplayer_definitions.clone(),
-            locomotors: world.locomotor_definition_base.clone(),
+            tunnel_capacity: world.combat_rules.tunnel_capacity_base,
+            upgrade_definitions: world.map_definitions.upgrade_definitions.clone(),
+            player_templates: world.player_setup.player_template_definitions.clone(),
+            multiplayer_definitions: world.player_setup.multiplayer_definitions.clone(),
+            locomotors: world.combat_rules.locomotor_definition_base.clone(),
         }
     }
     pub(super) fn upgrade_definitions(&self) -> &game_engine::common::system::upgrade::UpgradeCenter {
@@ -143,8 +143,8 @@ impl StartupSimulationRules {
     }
     pub(super) fn admit(self, world: &mut crate::game_logic::GameLogic) -> Result<(), String> {
         world.admit_body_damage_baseline(self.body);
-        world.damage_fx_base = self.damage_fx.clone();
-        world.damage_fx_definitions = self.damage_fx;
+        world.combat_rules.damage_fx_base = self.damage_fx.clone();
+        world.combat_rules.damage_fx_definitions = self.damage_fx;
         #[cfg(feature = "game_client")]
         if let Some(catalog) = self.fx_catalog {
             world.admit_fx_baseline(catalog);
@@ -164,15 +164,15 @@ impl StartupSimulationRules {
         world.admit_max_beacons_per_player(self.max_beacons_per_player);
         world.admit_combat_bonus_baseline(self.combat_bonus);
         world.admit_tunnel_capacity_baseline(self.tunnel_capacity);
-        world.upgrade_definition_base = self.upgrade_definitions.clone();
-        world.upgrade_definitions = self.upgrade_definitions;
+        world.map_definitions.upgrade_definition_base = self.upgrade_definitions.clone();
+        world.map_definitions.upgrade_definitions = self.upgrade_definitions;
         if let Some(definitions) = self.locomotors {
             world.admit_locomotor_definitions(definitions)?;
         }
         if let Some(definitions) = self.player_templates {
             world.admit_player_template_definitions(definitions)?;
         }
-        world.multiplayer_definitions = self.multiplayer_definitions;
+        world.player_setup.multiplayer_definitions = self.multiplayer_definitions;
         Ok(())
     }
 }
@@ -200,8 +200,8 @@ mod tests {
         drop(source);
         let mut candidate = crate::game_logic::GameLogic::new();
         captured.admit(&mut candidate).unwrap();
-        assert_eq!(candidate.session_sell_percentage, 0.4);
-        assert_eq!(peer.session_sell_percentage, 0.9);
+        assert_eq!(candidate.combat_rules.session_sell_percentage, 0.4);
+        assert_eq!(peer.combat_rules.session_sell_percentage, 0.9);
     }
 
     #[test]

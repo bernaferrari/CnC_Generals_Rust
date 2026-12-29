@@ -57,9 +57,9 @@ fn wnd_stamps_single_use_subdued_and_unsellable() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert!(ro.single_use_command_used);
-    assert!(ro.disabled_subdued);
-    assert!(ro.script_unsellable);
+    assert!(ro.commands.single_use_command_used);
+    assert!(ro.disables.subdued);
+    assert!(ro.construction.script_unsellable);
 
     let owner = game_client::gui::window_manager::WindowManagerOwner::new();
     game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
@@ -220,7 +220,7 @@ fn ocl_timer_selection_hides_command_set_strip() {
     }
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     if let Some(ro) = frame.objects.iter_mut().find(|o| o.id == id) {
-        ro.ocl_timer_seconds = 45;
+        ro.indicators.ocl_timer_seconds = 45;
     }
     let cmds = frame.unit_command_buttons();
     let names: Vec<_> = cmds.iter().map(|c| c.command_name.as_str()).collect();

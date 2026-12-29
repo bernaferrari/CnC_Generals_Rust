@@ -576,7 +576,7 @@ impl GameLogic {
                 jet.status.airborne_target = false;
                 jet.apply_taxiing_locomotor_set_for_surfaces_in(
                     taxi_surfaces,
-                    self.locomotor_definitions.receiving(),
+                    self.combat_rules.locomotor_definitions.receiving(),
                 );
             } else {
                 jet.set_parking_reference_with_partition_owner(
@@ -592,7 +592,7 @@ impl GameLogic {
                 jet.status.airborne_target = false;
                 jet.apply_taxiing_locomotor_set_for_surfaces_in(
                     taxi_surfaces,
-                    self.locomotor_definitions.receiving(),
+                    self.combat_rules.locomotor_definitions.receiving(),
                 );
                 jet.movement.clear_path();
             }

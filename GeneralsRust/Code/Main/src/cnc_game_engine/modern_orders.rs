@@ -878,7 +878,7 @@ impl PlannedOrders {
             if goals.is_empty() && show_move_route(index, group_size)
                 && matches!(actor.ai_state(), AIState::Moving | AIState::AttackMoving)
                 && actor.movement.target_position.is_some()
-                && !actor.waiting_for_path
+                && !actor.navigation.waiting_for_path
             {
                 let movement = &actor.movement;
                 // The lead moves each tick and can switch back to the bend
@@ -896,10 +896,10 @@ impl PlannedOrders {
                     .filter(|&target| world.is_object_locally_controlled(target))
                     .and_then(|target| world.host_object(target))
                     .map(|building| building.get_position());
-                let moving = actor.waiting_for_path
+                let moving = actor.navigation.waiting_for_path
                     || matches!(actor.ai_state(), AIState::Moving | AIState::AttackMoving);
                 if pending.peek().is_some() || moving {
-                    goals.extend(construction.or(actor.requested_destination));
+                    goals.extend(construction.or(actor.navigation.requested_destination));
                 } else {
                     goals.extend(construction);
                 }
@@ -1478,8 +1478,8 @@ impl CnCGameEngine {
             }
             if o.is_structure
                 && !o.destroyed
-                && !o.sold
-                && !o.under_construction
+                && !o.construction.sold
+                && !o.construction.under_construction
                 && unit.health.current < unit.health.maximum
                 && !unit.rebuild_hole.present
                 && let Some(p) = self.plan_pixel(o.position)
@@ -1512,7 +1512,7 @@ impl CnCGameEngine {
                         point,
                         hi - lo,
                         worker.0,
-                        unit.locomotor_surfaces,
+                        unit.locomotor.locomotor_surfaces,
                         unit.effective_max_speed(),
                     )?;
                     Some((cost, worker))
@@ -1619,9 +1619,9 @@ impl CnCGameEngine {
             if o.id == id
                 || !o.is_mobile
                 || o.destroyed
-                || o.contained_by.is_some()
+                || o.occupants.contained_by.is_some()
                 || o.drawable_hidden
-                || o.move_destination.is_none()
+                || o.orders.move_destination.is_none()
             {
                 continue;
             }
@@ -1661,7 +1661,7 @@ impl CnCGameEngine {
         let clear = |a, b| {
             self.game_logic
                 .pathfinding_system
-                .line_passable_for_surfaces(a, b, unit.locomotor_surfaces)
+                .line_passable_for_surfaces(a, b, unit.locomotor.locomotor_surfaces)
         };
         // Prefer passing behind crossing traffic. If that shoulder is blocked
         // or another mover is converging there, try the opposite side before

@@ -149,7 +149,7 @@ End
         )
         .expect("receiving Object admission");
     let definition = world
-        .receiving_object_definitions
+        .object_content.receiving_object_definitions
         .as_ref()
         .unwrap()
         .get("GLAScudStormClockOwnerProbe")
@@ -202,7 +202,7 @@ End
         world
             .host_object(source)
             .unwrap()
-            .radius_decal_update
+            .appearance.radius_decal_update
             .is_some()
     );
     assert_eq!(
@@ -234,7 +234,7 @@ End
     let decal = &world
         .host_object(source)
         .unwrap()
-        .radius_decal_update
+        .appearance.radius_decal_update
         .as_ref()
         .unwrap()
         .delivery_decal;
@@ -255,7 +255,7 @@ fn opacity(world: &GameLogic, id: ObjectId) -> f32 {
     let state = world
         .host_object(id)
         .unwrap()
-        .radius_decal_update
+        .appearance.radius_decal_update
         .as_ref()
         .unwrap();
     assert!(
@@ -323,12 +323,12 @@ fn radius_decal_same_owner_clock_control_and_real_stop_kill() {
             let rd = world
                 .host_object(id)
                 .unwrap()
-                .radius_decal_update
+                .appearance.radius_decal_update
                 .as_ref()
                 .unwrap();
             assert!(!rd.awake && rd.delivery_decal.is_empty());
             assert!(rd.kill_when_no_longer_attacking);
-            assert_eq!(world.radius_decal_update_reg.attack_kills, 1);
+            assert_eq!(world.behavior_modules.radius_decal_update_reg.attack_kills, 1);
         },
     );
 }
@@ -372,7 +372,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                     Vec3::ZERO,
                     0,
                 );
-                world.host_object_mut(id).unwrap().radius_decal_update = Some(Box::new(data));
+                world.host_object_mut(id).unwrap().appearance.radius_decal_update = Some(Box::new(data));
                 (world, id)
             }
             let (mut a, aid) = owner();
@@ -390,7 +390,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                 let opacity = world
                     .host_object(id)
                     .unwrap()
-                    .radius_decal_update
+                    .appearance.radius_decal_update
                     .as_ref()
                     .unwrap()
                     .delivery_decal
@@ -418,7 +418,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
             let retained = b
                 .host_object(bid)
                 .unwrap()
-                .radius_decal_update
+                .appearance.radius_decal_update
                 .as_ref()
                 .unwrap()
                 .delivery_decal
@@ -428,7 +428,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
             assert_eq!(
                 b.host_object(bid)
                     .unwrap()
-                    .radius_decal_update
+                    .appearance.radius_decal_update
                     .as_ref()
                     .unwrap()
                     .delivery_decal

@@ -1166,7 +1166,7 @@ impl CnCGameEngine {
         // CommonServices, so hand the authored palette to the world
         // explicitly instead of relying on whichever services were active
         // during startup parsing.
-        game_logic.multiplayer_definitions = Some(std::sync::Arc::new(
+        game_logic.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(
             game_engine::common::ini::ini_multiplayer::with_multiplayer_settings(Clone::clone),
         ));
         Ok(())

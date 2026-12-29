@@ -228,7 +228,7 @@ fn constructed_raw_height_survives_native_encoded_restore_and_next_creation() {
                         display_name: "Height owner".into(),
                         description: "receiving construction continuation".into(),
                         map_name: path.to_string_lossy().into_owned(),
-                        pristine_map_name: source.map_definition_source.clone(),
+                        pristine_map_name: source.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         save_date: std::time::SystemTime::now(),

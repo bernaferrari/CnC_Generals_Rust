@@ -55,14 +55,14 @@ impl PresentationFrame {
         for o in &self.objects {
             let candidates: [(Option<&str>, CombatParticleKind); 3] = [
                 (
-                    o.damage_fx_name.as_deref(),
+                    o.damage.damage_fx_name.as_deref(),
                     CombatParticleKind::WeaponImpact,
                 ),
                 (
-                    o.death_fx_name.as_deref(),
+                    o.damage.death_fx_name.as_deref(),
                     CombatParticleKind::DeathExplosion,
                 ),
-                (o.bone_fx_name.as_deref(), CombatParticleKind::WeaponImpact),
+                (o.damage.bone_fx_name.as_deref(), CombatParticleKind::WeaponImpact),
             ];
             for (name, kind) in candidates {
                 let Some(name) = name else {

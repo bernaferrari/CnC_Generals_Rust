@@ -342,7 +342,7 @@ impl GameLogic {
             });
             // Money::withdraw clamps if onCreate changed the available cash.
             // Power is activated on completion, not bought with the scaffold.
-            player.withdraw_construction_money(cost.supplies, &mut self.economy_events);
+            player.withdraw_construction_money(cost.supplies, &mut self.events.economy_events);
         }
         if !self.set_owned_object_position_with_effects(id, position, self.frame, ui) {
             return Ok(None);
@@ -368,7 +368,7 @@ impl GameLogic {
             object.internal_change_health(1.0 - object.health.current);
             object.set_under_construction_model_conditions(false);
         }
-        self.health_events.record_applied_heal(id, 1.0);
+        self.feedback.health_events.record_applied_heal(id, 1.0);
 
         Ok(Some(id))
     }

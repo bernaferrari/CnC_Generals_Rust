@@ -40,7 +40,7 @@ fn factory_rally_moves_a_vehicle_whose_edge_overlaps_a_neighboring_building() {
     let id = ObjectId(7);
     let mut vehicle = Object::new(template, id, Team::USA);
     vehicle.set_position(Vec3::new(35.0, 3.0, 35.0));
-    vehicle.locomotor_surfaces = SURFACE_GROUND;
+    vehicle.locomotor.locomotor_surfaces = SURFACE_GROUND;
     let objects = registered_path_fixture([(id, vehicle)]);
     let target = Vec3::new(80.0, 0.0, 80.0);
     let adjust = |grid: &PathfindingGrid| {
@@ -75,7 +75,7 @@ fn ground_route_rechecks_live_occupant_relationship_in_the_same_frame() {
         sphere(&mut blocker_template, 2.0);
         world.templates.insert("CorridorBlocker".into(), blocker_template);
         let mover = world.create_object_for_player("CorridorMover", 0, start).unwrap();
-        world.host_object_mut(mover).unwrap().downhill_only = true;
+        world.host_object_mut(mover).unwrap().locomotor.downhill_only = true;
         let blocker = world.create_object_for_player("CorridorBlocker", 1, occupied).unwrap();
         let mut finder = PathfindingSystem::new(120.0, 110.0);
         for y in (0..11).filter(|y| *y != 5) {
@@ -111,14 +111,14 @@ fn ground_route_rechecks_live_occupant_relationship_in_the_same_frame() {
     assert!(!reaches_goal(query(&mut finder, &world)));
     let mut defector = HostDefectionHelperData::default();
     defector.set_undetected_defector(true);
-    world.host_object_mut(blocker).unwrap().defection_helper = Some(defector);
+    world.host_object_mut(blocker).unwrap().interactions.defection_helper = Some(defector);
 
     let allied_route = query(&mut finder, &world).expect("the mover can plan past a fixed ally");
     assert!(allied_route.blocked_by_ally);
     assert!(reaches_goal(Some(allied_route)));
     assert!(!reaches_goal(query(&mut peer_finder, &peer_world)));
 
-    world.host_object_mut(blocker).unwrap().defection_helper = None;
+    world.host_object_mut(blocker).unwrap().interactions.defection_helper = None;
     assert!(!reaches_goal(query(&mut finder, &world)));
 }
 
@@ -436,7 +436,7 @@ fn queued_move_does_not_charge_before_path() {
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.assign_unit_path(id, Vec3::new(80.0, 0.0, 10.0), &[]));
     let unit = logic.host_object(id).expect("unit");
-    assert!(unit.waiting_for_path);
+    assert!(unit.navigation.waiting_for_path);
     assert!(
         unit.movement.velocity.length_squared() < 1.0e-6,
         "must not charge the raw click, vel={:?}",

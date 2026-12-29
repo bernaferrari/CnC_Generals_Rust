@@ -26,7 +26,7 @@ fn world(sheds: usize, men: usize) -> GameLogic {
 
 fn open(world: &mut GameLogic) -> Vec<u32> {
     world.update_last_bases();
-    world.last_bases.cornered().map(|(id, _)| id).collect()
+    world.field_operations.last_bases.cornered().map(|(id, _)| id).collect()
 }
 
 #[test]
@@ -35,12 +35,12 @@ fn four_sheds_and_no_army_are_laid_open() {
     assert_eq!(open(&mut w), [BEATEN]);
     let range = |w: &GameLogic, owner| {
         w.host_objects().registered_values().filter(|o| o.owner_player_id == Some(owner))
-            .map(|o| w.last_bases.reveals(o)).fold(0f32, f32::max)
+            .map(|o| w.field_operations.last_bases.reveals(o)).fold(0f32, f32::max)
     };
     assert!(range(&w, BEATEN) > 50.);
     assert_eq!(range(&w, VIEWER), 0.);
     let rifle = w.host_objects().registered_values().find(|o| o.template_name == "Rifle").unwrap();
-    assert_eq!(w.last_bases.reveals(rifle), 0., "his men still have their fog");
+    assert_eq!(w.field_operations.last_bases.reveals(rifle), 0., "his men still have their fog");
 }
 
 #[test]
@@ -75,5 +75,5 @@ fn without_any_building_the_stragglers_show() {
     let mut w = world(0, 3);
     assert_eq!(open(&mut w), [BEATEN]);
     let rifle = w.host_objects().registered_values().find(|o| o.template_name == "Rifle").unwrap();
-    assert!(w.last_bases.reveals(rifle) > 0.);
+    assert!(w.field_operations.last_bases.reveals(rifle) > 0.);
 }

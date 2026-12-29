@@ -32,7 +32,7 @@ fn crate_click_issues_do_salvage_for_salvager_selection() {
             glam::Vec3::new(30.0, 0.0, 0.0),
         )
         .expect("crate");
-    logic.host_money_crates.register_salvage_crate(crate_id, 50);
+    logic.income.host_money_crates.register_salvage_crate(crate_id, 50);
 
     let dest = glam::Vec3::new(30.0, 0.0, 0.0);
     let ctx = MouseCommandContext {
@@ -168,7 +168,7 @@ fn ordinary_crate_click_issues_move_to_crate() {
     let crate_id = logic
         .create_object("HealCrate", Team::Neutral, glam::Vec3::new(18.0, 0.0, 4.0))
         .expect("crate");
-    logic.host_money_crates.register_heal_crate(crate_id);
+    logic.income.host_money_crates.register_heal_crate(crate_id);
 
     let dest = glam::Vec3::new(18.0, 0.0, 4.0);
     let ctx = MouseCommandContext {

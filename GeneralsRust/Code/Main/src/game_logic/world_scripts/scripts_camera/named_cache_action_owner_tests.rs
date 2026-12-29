@@ -195,7 +195,7 @@ fn panel_flags_change_ai_recruitment_before_the_next_action_in_the_receiving_mat
     let (mut receiving, id, other) = super::named_command_test_support::world();
     let (peer, peer_id, _) = super::named_command_test_support::world();
     assert_eq!(id, peer_id);
-    assert!(receiving.host_object(id).unwrap().is_recruitable);
+    assert!(receiving.host_object(id).unwrap().orders.is_recruitable);
     let team = receiving.host_default_team_id(1).unwrap();
 
     let mut disable = action(
@@ -213,7 +213,7 @@ fn panel_flags_change_ai_recruitment_before_the_next_action_in_the_receiving_mat
     let mut observed = Vec::new();
     {
         let mut observer = |world: &GameLogic| {
-            observed.push(world.host_object(id).unwrap().is_recruitable);
+            observed.push(world.host_object(id).unwrap().orders.is_recruitable);
         };
         let mut driver = HostScriptExecutionDriver::with_interpreter(&mut receiving, &engine)
             .with_after_action_observer(&mut observer);
@@ -225,8 +225,8 @@ fn panel_flags_change_ai_recruitment_before_the_next_action_in_the_receiving_mat
         ).unwrap();
     }
     assert_eq!(observed, [false, true], "each authored recruitment flag must take effect during its action");
-    assert!(receiving.host_object(other).unwrap().is_recruitable);
-    assert!(peer.host_object(peer_id).unwrap().is_recruitable);
+    assert!(receiving.host_object(other).unwrap().orders.is_recruitable);
+    assert!(peer.host_object(peer_id).unwrap().orders.is_recruitable);
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
                         );
                     }
                     let object = driver.world.host_object(id).unwrap();
-                    assert_eq!(object.attack_priority_set.as_deref(), Some("ExactSet"));
+                    assert_eq!(object.orders.attack_priority_set.as_deref(), Some("ExactSet"));
                     assert_eq!(object.garrison_evac_disposition(), 1);
                     assert!(object.is_indestructible());
                     assert_eq!(object.warehouse_boxes(), 6);
@@ -386,7 +386,7 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
                 })
                 .unwrap();
             let peer = peer.host_object(peer_id).unwrap();
-            assert_eq!(peer.attack_priority_set, None);
+            assert_eq!(peer.orders.attack_priority_set, None);
             assert!(!peer.is_indestructible());
             assert_eq!(peer.garrison_evac_disposition(), 3);
             assert_eq!(
@@ -441,7 +441,7 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
                 .unwrap();
             owner.destroy_object(old).unwrap();
             owner.process_destroy_list();
-            assert!(owner.named_script_cache.did_exist("SourceName"));
+            assert!(owner.scripting.named_script_cache.did_exist("SourceName"));
             owner
                 .with_owned_script_engine(|engine, receiving| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
@@ -460,9 +460,9 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
                         driver.world.host_object(replacement).unwrap().name,
                         "SourceName"
                     );
-                    assert!(!driver.world.named_script_cache.did_exist("SourceName"));
+                    assert!(!driver.world.scripting.named_script_cache.did_exist("SourceName"));
                     assert_eq!(
-                        driver.world.named_script_cache.wire(),
+                        driver.world.scripting.named_script_cache.wire(),
                         [("SourceName".into(), replacement.0)]
                     );
                 })

@@ -27,7 +27,7 @@ impl CnCGameEngine {
             let player = self.game_logic.get_players().get(&id)?;
             let side = match self.game_logic.player_template_identity(id) {
                 Some(identity) => identity
-                    .resolve_in(self.game_logic.player_template_definitions.as_ref()?)?
+                    .resolve_in(self.game_logic.player_setup.player_template_definitions.as_ref()?)?
                     .get_side(),
                 None => match player.team {
                     crate::game_logic::Team::USA => "America",
@@ -137,7 +137,7 @@ impl CnCGameEngine {
             audio_view,
         );
         let mut terrain_lod = super::options_bridge::receiving_terrain_lod(
-            &mut logic.lighting_definitions,
+            &mut logic.combat_rules.lighting_definitions,
             &mut self.render_pipeline,
         );
         let result = self.game_client.with_window_event_effects_and_menu_audio(

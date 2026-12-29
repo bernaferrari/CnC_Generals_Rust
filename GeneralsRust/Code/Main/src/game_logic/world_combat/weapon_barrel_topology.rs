@@ -371,10 +371,10 @@ End
             range: 100.0,
             ..Weapon::default()
         });
-        object.weapon_instances[0] =
+        object.firing.weapon_instances[0] =
             crate::game_logic::object::WeaponInstanceState::new(3, 4, None);
-        object.weapon_instances[0].current_barrel = 3;
-        object.weapon_instances[0].shots_left_on_barrel = 1;
+        object.firing.weapon_instances[0].current_barrel = 3;
+        object.firing.weapon_instances[0].shots_left_on_barrel = 1;
 
         // This is the exact conversion after a valid Draw sequence proves
         // `Drawable::getBarrelCount(slot) == 0`, not a cache miss.

@@ -102,7 +102,7 @@ fn a_vehicle_is_seen_for_what_it_is_and_taken_where_it_stands() {
 
     let cash = w.release_crate(&landed(Prize::Money(3_000)), &mut effects).unwrap();
     assert!(!w.host_object(cash).unwrap().status.disguised, "money comes in a plain crate");
-    assert!(w.host_object(cash).unwrap().drawable_instance_scale > 2.);
+    assert!(w.host_object(cash).unwrap().appearance.drawable_instance_scale > 2.);
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn off_means_off_and_one_player_has_nobody_to_fight() {
     let mut effects = ScriptPresentationEffects::default();
     w.set_match_extras(MatchExtras::default());
     w.update_air_drops(&mut effects).unwrap();
-    assert_eq!(w.air_drops, AirDrops::default());
+    assert_eq!(w.field_operations.air_drops, AirDrops::default());
     w.set_match_extras(MatchExtras { air_drops: true, reveal_last_bases: false });
     w.create_object_for_player("Hall", A, Vec3::new(100., 0., 100.)).unwrap();
     assert_eq!(w.drop_site(), None);
@@ -135,7 +135,7 @@ fn staged_and_saved_squads_share_the_same_limit() {
     let limit = gamelogic::commands::MAX_SELECTION_SIZE;
     let mut w = world();
     w.stage_air_drop(Vec3::ZERO, &format!("Rifle*{limit}"));
-    let accepted = w.air_drops.clone();
+    let accepted = w.field_operations.air_drops.clone();
     assert_eq!(
         accepted.live.as_ref().unwrap().prize,
         Prize::Squad { template: "Rifle".into(), count: limit as u32 },
@@ -143,7 +143,7 @@ fn staged_and_saved_squads_share_the_same_limit() {
     assert!(accepted.valid_at(w.get_frame()));
     for wish in ["Rifle*0", "Rifle*oops", "*1", "Rifle*4294967296", &format!("Rifle*{}", limit + 1)] {
         w.stage_air_drop(Vec3::X, wish);
-        assert_eq!(w.air_drops, accepted, "{wish}");
+        assert_eq!(w.field_operations.air_drops, accepted, "{wish}");
     }
     for &(name, count) in SQUADS {
         assert!(Prize::Squad { template: name.into(), count }.valid());
@@ -161,10 +161,10 @@ fn a_drop_reuses_its_saved_smoke_and_retires_it_even_before_the_first_tick() {
     let mut w = world();
     let mut effects = ScriptPresentationEffects::default();
     let site = Vec3::new(500., 0., 500.);
-    w.air_drops.live = Some(Drop::at(site, Prize::Money(1), NOTICE));
+    w.field_operations.air_drops.live = Some(Drop::at(site, Prize::Money(1), NOTICE));
     w.frame = 1;
     w.update_air_drops(&mut effects).unwrap();
-    let marker = w.air_drops.live.as_ref().unwrap().smoke.unwrap();
+    let marker = w.field_operations.air_drops.live.as_ref().unwrap().smoke.unwrap();
     let markers = |world: &GameLogic| {
         world.combat_particles.active_systems()
             .filter(|entry| entry.template_name == DROP_SMOKE)
@@ -193,7 +193,7 @@ fn a_drop_reuses_its_saved_smoke_and_retires_it_even_before_the_first_tick() {
     saves.quick_save(&w).unwrap();
     let save = saves.load_game_snapshot("quicksave").unwrap();
     saves.restore_game_snapshot(&save.snapshot, &mut w).unwrap();
-    let mut drop = w.air_drops.live.take().unwrap();
+    let mut drop = w.field_operations.air_drops.live.take().unwrap();
     w.clear_drop(&mut drop, &mut effects).unwrap();
     assert!(markers(&w).is_empty());
 }
@@ -208,19 +208,19 @@ fn a_contested_partial_capture_expires_and_an_uncontested_one_can_finish() {
         drop.stage = Stage::Landed { plane: None, crate_id, since: 0 };
         drop.holder = Some(A);
         drop.held = HOLD - 2 * LOOK;
-        w.air_drops.live = Some(drop);
+        w.field_operations.air_drops.live = Some(drop);
         soldier(&mut w, A, 520.);
         if contested { soldier(&mut w, B, 540.); }
         w.frame = SPOILS;
         w.update_air_drops(&mut effects).unwrap();
         if !contested {
-            assert!(w.air_drops.live.is_some());
+            assert!(w.field_operations.air_drops.live.is_some());
             w.frame += LOOK;
             w.update_air_drops(&mut effects).unwrap();
         }
-        assert!(w.air_drops.live.is_none());
-        assert_eq!(w.air_drops.last.as_ref().unwrap().by, (!contested).then_some(A));
-        assert!((PAUSE.0 as u32 * SECOND..=PAUSE.1 as u32 * SECOND).contains(&(w.air_drops.next - w.frame)));
+        assert!(w.field_operations.air_drops.live.is_none());
+        assert_eq!(w.field_operations.air_drops.last.as_ref().unwrap().by, (!contested).then_some(A));
+        assert!((PAUSE.0 as u32 * SECOND..=PAUSE.1 as u32 * SECOND).contains(&(w.field_operations.air_drops.next - w.frame)));
         assert!(!w.combat_particles.active_systems().any(|entry| entry.template_name == DROP_SMOKE));
     }
 }
@@ -233,8 +233,8 @@ fn invalid_drops_are_rejected_before_a_live_world_is_replaced() {
     let mut source = GameLogic::new();
     let mut receiver = GameLogic::new();
     receiver.frame = 900;
-    receiver.air_drops.live = Some(landed(Prize::Money(3_500)));
-    let original = receiver.air_drops.clone();
+    receiver.field_operations.air_drops.live = Some(landed(Prize::Money(3_500)));
+    let original = receiver.field_operations.air_drops.clone();
     let oversized = Prize::Squad { template: "Rifle".into(), count: u32::MAX };
     let mut broken_flight = landed(Prize::Money(1));
     broken_flight.from.x = f32::INFINITY;
@@ -247,7 +247,7 @@ fn invalid_drops_are_rejected_before_a_live_world_is_replaced() {
         AirDrops { live: Some(impossible_claim), ..Default::default() },
         AirDrops { last: Some(Taken { at: Vec3::ZERO, by: None, prize: oversized, frame: 0 }), ..Default::default() },
     ] {
-        source.air_drops = invalid;
+        source.field_operations.air_drops = invalid;
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let error = WorldSnapshot::from_bytes(&bytes).unwrap_err();
@@ -255,7 +255,7 @@ fn invalid_drops_are_rejected_before_a_live_world_is_replaced() {
         let error = builder.restore_from_snapshot(&snapshot, &mut receiver).unwrap_err();
         assert!(error.to_string().contains("invalid air drop"), "{error}");
         assert_eq!(receiver.get_frame(), 900);
-        assert_eq!(receiver.air_drops, original);
+        assert_eq!(receiver.field_operations.air_drops, original);
     }
 }
 

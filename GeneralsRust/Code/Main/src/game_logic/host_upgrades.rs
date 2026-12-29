@@ -188,7 +188,7 @@ pub(crate) fn object_can_produce_upgrade_receiving(
 
 fn host_object_command_set_name(object: &Object) -> Option<String> {
     if let Some(cs) = object
-        .command_set_override
+        .orders.command_set_override
         .as_deref()
         .filter(|s| !s.is_empty())
     {
@@ -245,7 +245,7 @@ fn command_set_allows_upgrade(object: &Object, upgrade_name: &str) -> bool {
 /// canonical retail set (`<Producer>`, `CommandSet_<Producer>` or
 /// `<Producer>CommandSet`, ASCII case-insensitive).
 fn authored_command_set_names_producer(object: &Object, producer: &str) -> bool {
-    let set_name = object.command_set_override.as_deref().unwrap_or("").trim();
+    let set_name = object.orders.command_set_override.as_deref().unwrap_or("").trim();
     if set_name.is_empty() {
         return false;
     }
@@ -1695,7 +1695,7 @@ mod can_produce_upgrade_tests {
         use generals_sim::command::CommandOverrides;
 
         let mut producer = structure("FixtureResearchBuilding", 1);
-        producer.command_set_override = Some("FixtureResearchSet".into());
+        producer.orders.command_set_override = Some("FixtureResearchSet".into());
         let source = format!(
             "CommandButton FixtureResearch\n Command = PLAYER_UPGRADE\n Upgrade = {UPGRADE_AMERICA_SUPPLY_LINES}\nEnd\nCommandSet FixtureResearchSet\n 1 = FixtureResearch\nEnd\n"
         );

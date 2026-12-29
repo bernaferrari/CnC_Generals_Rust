@@ -6,7 +6,7 @@ use gamelogic::scripting::engine::ScriptEngine;
 
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
-    world.game_mode = GameMode::SinglePlayer;
+    world.match_rules.game_mode = GameMode::SinglePlayer;
     world.admit_session_difficulty(0);
     world.add_player(Player::new(0, Team::USA, "BonusOwner", true));
     let mut template = ThingTemplate::new("OwnedBonusStructure");
@@ -90,7 +90,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
     action.next_action = Some(Box::new(spawn()));
     owner
         .with_owned_script_engine(|engine, world| {
-            assert!(world.session_scripts.is_none());
+            assert!(world.scripting.session_scripts.is_none());
             world.execute_script_team_actions(world.script_execution_for(engine), &action, None);
         })
         .unwrap();
@@ -248,7 +248,7 @@ fn actual_birth_and_save_use_selected_session_difficulty_independently_of_peer()
 #[test]
 fn ai_birth_uses_its_own_difficulty_factor_not_the_session_human_difficulty() {
     let mut world = GameLogic::new();
-    world.game_mode = GameMode::SinglePlayer;
+    world.match_rules.game_mode = GameMode::SinglePlayer;
     world.admit_session_difficulty(2); // Human/session Hard.
     world
         .admit_combat_bonus_ini_sources(["GameData\nAISoloPlayerHealthBonus_Easy = 125%\nAISoloPlayerHealthBonus_Hard = 75%\nEnd\n"])
@@ -345,7 +345,7 @@ fn authored_solo_health_baselines_are_world_owned_across_same_ids_restore_and_re
 
     let baseline = left.combat_bonus_baseline().solo_health;
     left.restore_combat_bonus_baseline();
-    assert_eq!(left.solo_player_health_bonus_for_difficulty, baseline);
+    assert_eq!(left.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
     assert!(
         left.admit_combat_bonus_companion_sources(&[
             "GameData\nHumanSoloPlayerHealthBonus_Easy = 130%\nEnd\n".into(),
@@ -353,8 +353,8 @@ fn authored_solo_health_baselines_are_world_owned_across_same_ids_restore_and_re
         ])
         .is_err()
     );
-    assert_eq!(left.solo_player_health_bonus_for_difficulty, baseline);
+    assert_eq!(left.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
     left.reset();
-    assert_eq!(left.solo_player_health_bonus_for_difficulty, baseline);
-    assert_eq!(left.solo_player_health_bonus_for_difficulty[0][0], 1.1);
+    assert_eq!(left.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
+    assert_eq!(left.combat_rules.solo_player_health_bonus_for_difficulty[0][0], 1.1);
 }

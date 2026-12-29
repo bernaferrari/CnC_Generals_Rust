@@ -192,7 +192,7 @@ impl CnCGameEngine {
                 wnd_ok = true;
             }
             "reset" => {
-                self.host_game_logic_mut().eva_announcements.reset();
+                self.host_game_logic_mut().feedback.eva_announcements.reset();
                 wnd_ok = true;
             }
             "update" => {
@@ -208,7 +208,7 @@ impl CnCGameEngine {
                 if let Some(event) =
                     crate::game_logic::host_eva_log::eva_event_from_table_token(token)
                 {
-                    self.host_game_logic_mut().eva_announcements.request(event);
+                    self.host_game_logic_mut().feedback.eva_announcements.request(event);
                     wnd_ok = true;
                 }
             }

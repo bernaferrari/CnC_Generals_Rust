@@ -172,7 +172,7 @@ fn projectile_splash_is_flat_primary_not_quadratic() {
             "edge of primary ring still takes full PrimaryDamage (Weapon.cpp:1438), lost={edge_lost}"
     );
     assert_eq!(
-        objects.get(&tgt).unwrap().last_damage_source,
+        objects.get(&tgt).unwrap().damage.last_damage_source,
         Some(atk),
             "splash must stamp launcher as last_damage_source"
     );

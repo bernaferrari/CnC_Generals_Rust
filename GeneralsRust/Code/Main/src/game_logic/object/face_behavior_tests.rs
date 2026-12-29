@@ -9,7 +9,7 @@ fn face_object(id: u32, min_speed: f32) -> Object {
     let mut object = Object::new(template, ObjectId(id), Team::USA);
     object.set_position(glam::Vec3::ZERO);
     object.set_orientation(0.0);
-    object.min_speed = min_speed;
+    object.locomotor.min_speed = min_speed;
     object.set_face_can_turn_in_place(min_speed == 0.0);
     object.set_face_active(true);
     object
@@ -27,15 +27,15 @@ fn face_goal_selects_orientation_or_explicit_position_without_integrating() {
         let orientation = object.get_orientation();
         let relative = object.relative_angle_2d_to(target);
         assert!(object.arm_face_locomotor_goal(target));
-        assert_eq!(object.locomotor_goal_type, expected);
+        assert_eq!(object.locomotor.locomotor_goal_type, expected);
         assert_eq!(object.get_position(), position);
         assert_eq!(object.get_orientation(), orientation);
         if expected == LocoGoalType::Angle {
-            assert_eq!(object.locomotor_goal_angle, orientation + relative);
+            assert_eq!(object.locomotor.locomotor_goal_angle, orientation + relative);
             assert_eq!(object.movement.target_position, None);
         } else {
             assert_eq!(object.movement.target_position, Some(target));
-            assert_eq!(object.locomotor_goal_angle, 0.0);
+            assert_eq!(object.locomotor.locomotor_goal_angle, 0.0);
         }
     }
 }
@@ -46,7 +46,7 @@ fn face_within_threshold_completes_without_a_turn_or_move_goal() {
         let mut object = face_object(3, min_speed);
         assert!(!object.arm_face_locomotor_goal(glam::Vec3::new(1.0, 0.0, 0.01)));
         assert!(!object.face_active());
-        assert_eq!(object.locomotor_goal_type, LocoGoalType::None);
+        assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::None);
         assert_eq!(object.movement.target_position, None);
         assert_eq!(object.get_orientation(), 0.0);
         assert_eq!(object.get_position(), glam::Vec3::ZERO);
@@ -73,11 +73,11 @@ fn face_relative_angle_respects_cpp_two_degree_boundary() {
     let far = glam::Vec3::new(1.0, 0.0, 0.05);
     assert!(object.relative_angle_2d_to(near).abs() < FACE_REL_THRESH_RAD);
     assert!(!object.arm_face_locomotor_goal(near));
-    assert_eq!(object.locomotor_goal_type, LocoGoalType::None);
+    assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::None);
     object.set_face_active(true);
     assert!(object.relative_angle_2d_to(far).abs() > FACE_REL_THRESH_RAD);
     assert!(object.arm_face_locomotor_goal(far));
-    assert_eq!(object.locomotor_goal_type, LocoGoalType::Angle);
+    assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::Angle);
     assert!(object.face_active());
     assert_eq!(object.get_orientation(), 0.0);
 }

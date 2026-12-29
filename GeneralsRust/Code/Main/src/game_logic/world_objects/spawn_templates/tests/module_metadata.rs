@@ -411,7 +411,7 @@ End
     assert_eq!(spoof.energy_production, Some(0));
     assert!(!spoof.has_superweapon_restriction_link_key());
 
-    logic.skirmish_rules.limit_superweapons = true;
+    logic.match_rules.skirmish_rules.limit_superweapons = true;
 
     // The retail POWERED cannon consumes ten Energy. Supply real owned
     // generation rather than relying on a presentation-only zero fallback.
@@ -478,7 +478,7 @@ End
         .expect("particle presentation");
     assert_eq!(
         particle_presentation
-            .special_power_ready_template_name
+            .special_power.ready_template_name
             .as_deref(),
         Some("SuperweaponParticleUplinkCannon")
     );
@@ -488,7 +488,7 @@ End
             .iter()
             .find(|object| object.id == spoof_id)
             .expect("spoof presentation")
-            .special_power_ready_template_name
+            .special_power.ready_template_name
             .is_none()
     );
 

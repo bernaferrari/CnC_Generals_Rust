@@ -92,7 +92,7 @@ fn matches_map_placement(
 
     // PathfindingGrid::snap_position rounds even footprints to a corner
     // with a 5% inset. Odd footprints use the center of their current cell.
-    let (_, centered) = PathfindingGrid::radius_and_center(actor.selection_radius, CELL);
+    let (_, centered) = PathfindingGrid::radius_and_center(actor.bounds.selection_radius, CELL);
     let snap = |coord: f32, origin: f32| {
         let adjusted = if centered { coord } else { coord + CELL * 0.5 };
         let cell = ((adjusted - origin) / CELL).trunc();
@@ -724,11 +724,11 @@ impl SimSession {
             let health_max = raw.map_or(100.0, |o| o.health_max.max(1.0));
             let health_fraction = (health_current / health_max).clamp(0.0, 1.0);
             let owner_player_id = raw.and_then(|o| o.owner_player_id);
-            let move_destination = raw.and_then(|o| o.move_destination.map(|v| v.to_array()));
-            let rally_point = raw.and_then(|o| o.rally_point.map(|v| v.to_array()));
+            let move_destination = raw.and_then(|o| o.orders.move_destination.map(|v| v.to_array()));
+            let rally_point = raw.and_then(|o| o.production.rally_point.map(|v| v.to_array()));
             let production_queue = raw
                 .map(|o| {
-                    o.production_queue
+                    o.production.queue
                         .iter()
                         .map(|q| WireProductionItem {
                             template_name: q.template_name.clone(),

@@ -37,8 +37,8 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
         .expect("Chinook");
     {
         let collector = world.host_object_mut(chinook).expect("collector");
-        collector.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-        collector.close_enough_dist_3d = true;
+        collector.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+        collector.navigation.close_enough_dist_3d = true;
         collector.target = Some(warehouse);
         collector.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
     }
@@ -48,7 +48,7 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
     }
     assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 10);
 
-    world.host_object_mut(chinook).expect("collector").close_enough_dist_3d = false;
+    world.host_object_mut(chinook).expect("collector").navigation.close_enough_dist_3d = false;
     // C++ AIDock.cpp:585-598: the box that fills the collector is a
     // successful action, so the dock session ends one invocation later —
     // the next scheduled action discovers gainOneBox rejecting the full
@@ -104,9 +104,9 @@ fn a_loaded_helicopter_unloads_over_the_depot_and_still_takes_orders() {
     let above = Vec3::Y * 100.;
     let chinook = world.create_object_for_player("AmericaVehicleChinook", 0, above).expect("Chinook");
     let collector = world.host_object_mut(chinook).unwrap();
-    collector.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    collector.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     // The rule that measures in space must not matter any more.
-    collector.close_enough_dist_3d = true;
+    collector.navigation.close_enough_dist_3d = true;
     collector.target = Some(pile);
     collector.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
     let everyone = [chinook, pile, center];
@@ -761,7 +761,7 @@ fn chinook_unloads_over_offset_waiting_point_and_flies_another_trip() {
                 unit.ai_state(),
                 unit.supply.truck_state,
                 unit.carried_supply_boxes(),
-                unit.requested_destination
+                unit.navigation.requested_destination
             );
             assert_eq!(world.host_object(warehouse).unwrap().warehouse_boxes(), 12);
         },

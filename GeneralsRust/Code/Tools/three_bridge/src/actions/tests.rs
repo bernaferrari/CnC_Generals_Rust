@@ -203,7 +203,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                 .iter()
                 .find(|o| o.id == plant)
                 .unwrap()
-                .production_queue;
+                .production.queue;
             assert_eq!(queue[0].cost_supplies, charge);
             assert!(queue[0].is_upgrade);
             let panel = actions(&queued, game.logic());
@@ -223,7 +223,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                     .iter()
                     .find(|o| o.id == plant)
                     .unwrap()
-                    .production_queue
+                    .production.queue
                     .is_empty()
             );
         })

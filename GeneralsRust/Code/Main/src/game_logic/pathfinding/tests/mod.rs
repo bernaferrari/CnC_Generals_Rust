@@ -38,7 +38,7 @@ fn adjust_fixture(
     let id = world.create_object_for_player("DestinationFixture", 0, start).unwrap();
     let actor = world.host_object_mut(id).unwrap();
     actor.pathfind_layer = grid.layer_for_destination(start, ground) as u8;
-    actor.crusher_level = u8::from(crusher);
+    actor.collision.crusher_level = u8::from(crusher);
     grid.adjust_to_possible_destination_for_object(
         world.host_object(id).unwrap(), world.host_objects(), start, dest, surfaces, ground,
     )

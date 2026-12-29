@@ -25,13 +25,13 @@ fn moving_world() -> GameLogic {
     );
     movement.current_shutter = 3;
     movement.shutter = 3;
-    movement.final_time_multiplier(2, &mut world.visual_speed_multiplier);
+    movement.final_time_multiplier(2, &mut world.script_view.visual_speed_multiplier);
     world.session_view.scripted.motion = movement;
     world.session_view.scripted.script_camera_freeze_time = true;
     world.session_view.camera.camera_zoom_target = Some(0.8);
     world.session_view.camera.camera_zoom_duration = 2.;
     world.session_view.scripted.camera_tether_play = Some(12.0);
-    world.native_view_guardband = [3.0, 4.0];
+    world.script_view.native_view_guardband = [3.0, 4.0];
     world
 }
 
@@ -68,7 +68,7 @@ fn logic_camera_continuation_retains_future_move_and_shutter_steps() {
 fn logic_camera_continuation_preserves_pending_hook_fifo_without_draining_source() {
     let source = moving_world();
     for zoom in [0.25, 0.5, 0.75] {
-        source.mission_scripts.push_camera_zoom(CameraZoomRequest {
+        source.scripting.mission_scripts.push_camera_zoom(CameraZoomRequest {
             zoom,
             duration_seconds: 1.0,
             ease_in_seconds: 0.1,
@@ -76,7 +76,7 @@ fn logic_camera_continuation_preserves_pending_hook_fifo_without_draining_source
         });
     }
     source
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_move(Vec3::new(42.0, 0.0, 43.0));
     let bytes = source.capture_camera_continuation().unwrap();
     assert_eq!(source.capture_camera_continuation().unwrap(), bytes);
@@ -84,19 +84,19 @@ fn logic_camera_continuation_preserves_pending_hook_fifo_without_draining_source
     restored
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&bytes).unwrap())
         .unwrap();
-    assert!(!restored.mission_scripts.is_camera_movement_finished());
-    let zooms = restored.mission_scripts.drain_camera_zoom_requests();
+    assert!(!restored.scripting.mission_scripts.is_camera_movement_finished());
+    let zooms = restored.scripting.mission_scripts.drain_camera_zoom_requests();
     assert_eq!(
         zooms.iter().map(|r| r.zoom).collect::<Vec<_>>(),
         [0.25, 0.5, 0.75]
     );
     assert!(
         restored
-            .mission_scripts
+            .scripting.mission_scripts
             .drain_camera_zoom_requests()
             .is_empty()
     );
-    assert_eq!(source.mission_scripts.drain_camera_zoom_requests().len(), 3);
+    assert_eq!(source.scripting.mission_scripts.drain_camera_zoom_requests().len(), 3);
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn logic_camera_continuation_peer_reset_and_malformed_candidates_leave_owner_unc
     let a = moving_world();
     let baseline = a.capture_camera_continuation().unwrap();
     let mut b = moving_world();
-    b.pending_camera_focus = Some(Vec3::splat(99.0));
+    b.script_view.pending_camera_focus = Some(Vec3::splat(99.0));
     let peer = b.capture_camera_continuation().unwrap();
     assert_ne!(peer, baseline);
     b.reset();
@@ -160,7 +160,7 @@ fn logic_camera_continuation_retains_path_segments_rolling_and_pending_admission
     path.rolling_average(7);
     path.freeze_angle();
     world.session_view.scripted.motion = path;
-    world.pending_camera_pitch = Some(CameraPitchRequest {
+    world.script_view.pending_camera_pitch = Some(CameraPitchRequest {
         pitch: 0.75,
         duration_seconds: 3.0,
         ease_in_seconds: 0.5,

@@ -59,7 +59,7 @@ fn install_fixture_start_waypoints(logic: &mut GameLogic, starts: &[(u32, f32, f
             )
         })
         .collect();
-    logic.last_map_settings = Some(std::sync::Arc::new(
+    logic.map_load.last_map_settings = Some(std::sync::Arc::new(
         super::script_loader::InstalledMapSettings::new(metadata),
     ));
 }
@@ -130,11 +130,11 @@ fn skirmish_starter_adjusts_dozer_footprint_and_reserves_ground_goal() {
     assert!(!overlaps(dozer.get_position()));
     assert!(world.vehicle_dock_clear(id, dozer.get_position()));
     assert!(!world.at_clear_dozer_dock(id, requested, 14., dozer.get_position()));
-    assert_eq!(dozer.pathfind_goal_layer, PathfindLayerEnum::Ground as u8);
-    assert!(dozer.pathfind_goal_on_ground);
+    assert_eq!(dozer.navigation.pathfind_goal_layer, PathfindLayerEnum::Ground as u8);
+    assert!(dozer.navigation.pathfind_goal_on_ground);
     let placed = dozer.get_position();
     let cell = world.pathfinding_system.grid.world_to_grid(placed);
-    assert_eq!(dozer.pathfind_goal_cell, (cell.x, cell.y));
+    assert_eq!(dozer.navigation.pathfind_goal_cell, (cell.x, cell.y));
     assert_eq!(world.pathfinding_ground_goal(cell), Some(id));
 
     // The first render snapshot must expose the adjusted pose immediately,
@@ -430,7 +430,7 @@ fn america_vehicle_dozer_is_retail_starting_builder() {
     logic.admit_fixture_command_action_source(
         "CommandButton SpawnedBuilderBuildButton\n Command = DOZER_CONSTRUCT\n Object = SpawnedBuilderScaffold\nEnd\nCommandSet SpawnedBuilderBuildSet\n 1 = SpawnedBuilderBuildButton\nEnd\n",
     ).unwrap();
-    logic.host_object_mut(builder).unwrap().command_set_override = Some("SpawnedBuilderBuildSet".into());
+    logic.host_object_mut(builder).unwrap().orders.command_set_override = Some("SpawnedBuilderBuildSet".into());
     logic.get_player_mut(0).unwrap().resources.supplies = 1000;
     let mut scaffold = ThingTemplate::new("SpawnedBuilderScaffold");
     scaffold
@@ -528,7 +528,7 @@ fn cached_player_start_waypoints_pairs_rally() {
             generals_sim::scripting::program::Coord3D::new(30.0, 40.0, 2.0),
         ),
     ];
-    logic.last_map_settings = Some(std::sync::Arc::new(
+    logic.map_load.last_map_settings = Some(std::sync::Arc::new(
         super::script_loader::InstalledMapSettings::new(meta),
     ));
     let starts = logic
@@ -590,7 +590,7 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
             generals_sim::scripting::program::Coord3D::new(-120.0, 140.0, 12.0),
         ),
     ];
-    logic.last_map_settings = Some(std::sync::Arc::new(
+    logic.map_load.last_map_settings = Some(std::sync::Arc::new(
         super::script_loader::InstalledMapSettings::new(metadata),
     ));
     assert_eq!(
@@ -685,7 +685,7 @@ fn installed_map_freezes_first_256_nonempty_placement_names_in_order() {
             properties: Default::default(),
         });
     }
-    world.last_map_settings = Some(Arc::new(InstalledMapSettings::new(metadata)));
+    world.map_load.last_map_settings = Some(Arc::new(InstalledMapSettings::new(metadata)));
     let frozen = world.prewarm_template_names();
     assert!(Arc::ptr_eq(&frozen, &world.prewarm_template_names()));
     assert_eq!(frozen.len(), 256);
@@ -702,7 +702,7 @@ fn frozen_road_spans_survive_world_reset_without_reappearing_in_new_frames() {
     use std::sync::Arc;
 
     let mut world = GameLogic::new();
-    world.runtime_road_segments = vec![PresentationRoadSegment {
+    world.terrain_visuals.runtime_road_segments = vec![PresentationRoadSegment {
         template_name: "RoadA".into(),
         from: [9.0, 4.0, 2.0],
         to: [20.0, 4.0, 5.0],

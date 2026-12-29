@@ -147,31 +147,31 @@ pub(super) fn authored_match() -> (GameLogic, ObjectId, ObjectId) {
         "authored locomotor reached its actual owner"
     );
     assert_eq!(
-        transport_object.loco_appearance,
+        transport_object.locomotor.loco_appearance,
         crate::game_logic::LocomotorAppearance::Hover
     );
     assert_eq!(
-        transport_object.loco_behavior_z,
+        transport_object.locomotor.loco_behavior_z,
         crate::game_logic::LocomotorBehaviorZ::SurfaceRelativeHeight
     );
     assert!((transport_object.max_lift_per_tick_squared() - 300.0 / 900.0).abs() < 0.0001);
     assert_eq!(
-        transport_object.max_lift,
+        transport_object.locomotor.max_lift,
         crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP
     );
     assert!(
         (transport_object
-            .selected_locomotor_definition
+            .locomotor.selected_locomotor_definition
             .unwrap()
             .max_lift_damaged
             - 300.0 / 900.0)
             .abs()
             < 0.0001
     );
-    assert!((transport_object.speed_limit_z - 30.0 / 30.0).abs() < 0.0001);
+    assert!((transport_object.locomotor.speed_limit_z - 30.0 / 30.0).abs() < 0.0001);
     assert!(transport_object.allows_airborne_motive_force());
     assert_ne!(
-        transport_object.locomotor_surfaces & generals_sim::pathfinding::SURFACE_AIR,
+        transport_object.locomotor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_AIR,
         0
     );
     assert!(transport_object.add_occupant(passenger));

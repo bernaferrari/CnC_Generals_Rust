@@ -107,13 +107,13 @@ impl CnCGameEngine {
     ) -> Option<(ObjectId, Vec3)> {
         if !site.is_structure
             || site.destroyed
-            || site.sold
-            || site.under_construction
+            || site.construction.sold
+            || site.construction.under_construction
             || !frame.is_owned_by_local(site)
         {
             return None;
         }
-        let id = site.producer_id?;
+        let id = site.production.producer_id?;
         let builder = frame.objects.iter().find(|o| o.id == id)?;
         let actor = self.game_logic.host_object(id)?;
         if !frame.is_owned_by_local(builder)
@@ -122,8 +122,8 @@ impl CnCGameEngine {
             || actor.dozer_task_build_target().is_some()
             || actor.dozer_task_repair_target().is_some()
             || !matches!(actor.ai_state(), AIState::Idle | AIState::Moving)
-            || builder.attack_target.is_some()
-            || builder.contained_by.is_some()
+            || builder.orders.attack_target.is_some()
+            || builder.occupants.contained_by.is_some()
             || self.planned_orders.points(id).next().is_some()
             || self
                 .game_logic
@@ -136,13 +136,13 @@ impl CnCGameEngine {
         let pad = Footprint {
             center: site.position,
             yaw: site.orientation,
-            half: site.pick_box_half_extents,
-            radius: site.selection_radius,
+            half: site.bounds.pick_box_half_extents,
+            radius: site.bounds.selection_radius,
         };
         pad.parking(
             builder.position,
-            builder.move_destination.filter(|p| self.game_logic.vehicle_dock_clear(id, *p)),
-            builder.selection_radius,
+            builder.orders.move_destination.filter(|p| self.game_logic.vehicle_dock_clear(id, *p)),
+            builder.bounds.selection_radius,
             |dest| self.game_logic.adjust_to_possible_destination(id, dest)
                 && self.game_logic.vehicle_dock_clear(id, *dest),
         )

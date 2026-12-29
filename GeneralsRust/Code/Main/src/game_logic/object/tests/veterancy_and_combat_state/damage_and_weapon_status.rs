@@ -27,7 +27,7 @@ fn healing_and_water_damage() {
     // C++ ActiveBody.cpp:817 copies the complete HEALING DamageInfo,
     // including the medic source ID. Guard rejects its HEALING type instead
     // of requiring the source ID to be cleared (AIGuardRetaliate.cpp:750).
-    assert_eq!(unit.last_damage_source, Some(ObjectId(99)));
+    assert_eq!(unit.damage.last_damage_source, Some(ObjectId(99)));
     assert_eq!(unit.last_damage_info_type, Some(DamageType::Healing));
     assert!(unit.last_healing_timestamp.is_some());
 
@@ -88,7 +88,7 @@ fn deploy_hack_surrender_kill_garrisoned_damage() {
         0,
         &mut health_events
     ));
-    assert!(!ranger.is_surrendered);
+    assert!(!ranger.orders.is_surrendered);
     assert!(!ranger.is_alive());
 
     // KILL_GARRISONED: structure HP untouched. ActiveBody.cpp:430-432 admits
@@ -293,7 +293,7 @@ fn status_damage_applies_faerie_without_hp_loss() {
     assert!(!dead);
     assert!((o.health.current - 100.0).abs() < 1e-3);
     assert!(o.is_faerie_fire());
-    assert!(o.faerie_fire_until_frame > 0);
+    assert!(o.damage.faerie_fire_until_frame > 0);
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn most_percent_ready_between_shots_progresses() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(o.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
+    assert_eq!(o.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
     let mid = o.get_most_percent_ready_to_fire_any_weapon(1.5, &rules);
     assert!(mid > 0 && mid < 100, "mid={mid}");
     assert_eq!(o.get_most_percent_ready_to_fire_any_weapon(2.0, &rules), 100);
@@ -428,14 +428,14 @@ fn weapon_status_sets_between_firing_model_condition() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
+    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
     assert_ne!(
         atk.model_condition_bits & (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_A),
         0
     );
-    atk.pre_attack_ready_at = 5.0;
+    atk.firing.pre_attack_ready_at = 5.0;
     atk.refresh_weapon_fire_status(4.0);
-    assert_eq!(atk.weapon_fire_status, WeaponFireStatus::PreAttack);
+    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::PreAttack);
     assert_ne!(atk.model_condition_bits & (1u128 << MC_BIT_PREATTACK_A), 0);
 }
 
@@ -475,7 +475,7 @@ fn moving_or_non_attacking_infantry_clears_weapon_fire_model_conditions() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
     assert_eq!(
-        missile_man.weapon_fire_status,
+        missile_man.firing.weapon_fire_status,
         WeaponFireStatus::BetweenFiringShots
     );
     assert_ne!(
@@ -487,7 +487,7 @@ fn moving_or_non_attacking_infantry_clears_weapon_fire_model_conditions() {
     // Chasing/moving while still in attack state must clear weapon fire bits
     // so ConditionState = MOVING wins over BETWEEN_FIRING_SHOTS_A / RELOADING_A.
     missile_man.status.moving = true;
-    missile_man.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+    missile_man.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
     missile_man.sync_weapon_model_conditions_from_status();
     let any_weapon_bit = (1u128 << MC_BIT_PREATTACK_A)
         | (1u128 << MC_BIT_FIRING_A)
@@ -503,7 +503,7 @@ fn moving_or_non_attacking_infantry_clears_weapon_fire_model_conditions() {
     // also clear weapon fire bits even when standing still.
     missile_man.status.moving = false;
     missile_man.status.attacking = true;
-    missile_man.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+    missile_man.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
     missile_man.sync_weapon_model_conditions_from_status();
     assert_ne!(
         missile_man.model_condition_bits & (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_A),
@@ -540,7 +540,7 @@ fn weapon_fire_status_between_shots_after_fire() {
             ..Weapon::default()
         },
     );
-    assert_eq!(atk.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
     assert!(atk.fire_at(
         tgt.id,
         1.0,
@@ -549,9 +549,9 @@ fn weapon_fire_status_between_shots_after_fire() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
+    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
     atk.refresh_weapon_fire_status(2.0);
-    assert_eq!(atk.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
 }
 
 fn weapon_bonus_test_set(
@@ -638,7 +638,7 @@ fn max_shots_to_fire_blocks_after_budget() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.max_shots_to_fire, 1);
+    assert_eq!(atk.firing.max_shots_to_fire, 1);
     assert!(atk.fire_at(
         tgt.id,
         2.0,
@@ -647,7 +647,7 @@ fn max_shots_to_fire_blocks_after_budget() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.max_shots_to_fire, 0);
+    assert_eq!(atk.firing.max_shots_to_fire, 0);
     assert!(!atk.fire_at(
         tgt.id,
         3.0,
@@ -665,7 +665,7 @@ fn max_shots_to_fire_blocks_after_budget() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.max_shots_to_fire, -1);
+    assert_eq!(atk.firing.max_shots_to_fire, -1);
 }
 
 #[test]
@@ -695,7 +695,7 @@ fn leech_range_waives_max_in_is_within_attack_range() {
     );
     // Force leech template name path: set flags directly (activate needs name peel).
     assert!(!atk.is_within_attack_range(&vic));
-    atk.leech_range_active_primary = true;
+    atk.firing.leech_range_active_primary = true;
     assert!(
         atk.is_within_attack_range(&vic),
         "leech must waive max range once active"
@@ -730,9 +730,9 @@ fn force_reload_when_idle_refills_clip() {
             ammo: Some(1), // partial
             ..Weapon::default()
         });
-        a.auto_reload_when_idle_frames = 15;
+        a.discharge.auto_reload_when_idle_frames = 15;
         a.stamp_auto_reload_when_idle(100);
-        assert_eq!(a.frame_to_force_reload, 115);
+        assert_eq!(a.discharge.frame_to_force_reload, 115);
         a.tick_force_reload_when_idle(114);
         assert_eq!(a.weapon.as_ref().unwrap().ammo, Some(1));
         a.tick_force_reload_when_idle(115);
@@ -741,7 +741,7 @@ fn force_reload_when_idle_refills_clip() {
             Some(4),
             "idle force reload refills clip"
         );
-        assert_eq!(a.frame_to_force_reload, 0);
+        assert_eq!(a.discharge.frame_to_force_reload, 0);
     }
 }
 
@@ -762,21 +762,21 @@ fn continuous_fire_coasts_down_after_idle() {
         crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents::default();
     {
         let (a, health_events) = logic.host_object_and_health_events_mut(id).unwrap();
-        a.continuous_fire_one_shots = 1;
-        a.continuous_fire_two_shots = 4;
-        a.continuous_fire_coast_frames = 10;
+        a.discharge.continuous_fire_one_shots = 1;
+        a.discharge.continuous_fire_two_shots = 4;
+        a.discharge.continuous_fire_coast_frames = 10;
         a.record_shot_at_target(Some(tgt), 100, 100);
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.continuous_fire_level, 1);
+        assert_eq!(a.discharge.continuous_fire_level, 1);
         a.stamp_continuous_fire_coast(100);
-        assert_eq!(a.continuous_fire_coast_until_frame, 110);
+        assert_eq!(a.discharge.continuous_fire_coast_until_frame, 110);
         a.tick_continuous_fire_coast(
             109,
             &mut loop_events,
             health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert_eq!(a.continuous_fire_level, 1);
+        assert_eq!(a.discharge.continuous_fire_level, 1);
         // C++ FiringTracker.cpp:189: strict `now > m_frameToStartCooldown` —
         // the deadline frame itself is still cool-free; cool one frame later.
         a.tick_continuous_fire_coast(
@@ -785,15 +785,15 @@ fn continuous_fire_coasts_down_after_idle() {
             health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert_eq!(a.continuous_fire_level, 1);
+        assert_eq!(a.discharge.continuous_fire_level, 1);
         a.tick_continuous_fire_coast(
             111,
             &mut loop_events,
             health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert_eq!(a.continuous_fire_level, 0);
-        assert_eq!(a.consecutive_shots_at_target, 0);
+        assert_eq!(a.discharge.continuous_fire_level, 0);
+        assert_eq!(a.firing.consecutive_shots_at_target, 0);
         let (_, _, rof, _, _) = a.weapon_bonus_fields();
         assert!((rof - 1.0).abs() < 0.01);
     }
@@ -817,23 +817,23 @@ fn continuous_fire_mean_rof_after_threshold() {
     logic.templates.insert("CF_V".to_string(), tpl);
     let id = logic.create_object("CF_V", Team::USA, Vec3::ZERO).unwrap();
     let tgt = ObjectId(42);
-    let solo_weapon_bonus_set = logic.solo_weapon_bonus_set.clone();
+    let solo_weapon_bonus_set = logic.combat_rules.solo_weapon_bonus_set.clone();
     {
         let a = logic.host_object_mut(id).unwrap();
-        a.continuous_fire_one_shots = 2;
-        a.continuous_fire_two_shots = 5;
-        assert_eq!(a.continuous_fire_level, 0);
+        a.discharge.continuous_fire_one_shots = 2;
+        a.discharge.continuous_fire_two_shots = 5;
+        assert_eq!(a.discharge.continuous_fire_level, 0);
         a.record_shot_at_target(Some(tgt), 100, 100);
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.continuous_fire_level, 0); // need consecutive > 2
+        assert_eq!(a.discharge.continuous_fire_level, 0); // need consecutive > 2
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.continuous_fire_level, 1);
+        assert_eq!(a.discharge.continuous_fire_level, 1);
         let (_, _, rof, _, _) = a.weapon_bonus_fields_with_solo_set(&solo_weapon_bonus_set);
         assert!((rof - 2.0).abs() < 0.01, "MEAN ROF 200% got {rof}");
         for _ in 0..3 {
             a.record_shot_at_target(Some(tgt), 100, 100);
         }
-        assert_eq!(a.continuous_fire_level, 2);
+        assert_eq!(a.discharge.continuous_fire_level, 2);
         let (_, _, rof2, _, _) = a.weapon_bonus_fields_with_solo_set(&solo_weapon_bonus_set);
         assert!((rof2 - 3.0).abs() < 0.01, "FAST ROF 300% got {rof2}");
     }
@@ -854,29 +854,29 @@ fn continuous_fire_demotion_resets_consecutive_and_victim() {
     let tgt = ObjectId(9);
     {
         let a = logic.host_object_mut(id).unwrap();
-        a.continuous_fire_one_shots = 2;
-        a.continuous_fire_two_shots = 5;
+        a.discharge.continuous_fire_one_shots = 2;
+        a.discharge.continuous_fire_two_shots = 5;
         // Stale MEAN state from an earlier engagement.
-        a.continuous_fire_level = 1;
-        a.consecutive_shots_at_target = 4;
-        a.consecutive_shot_target = Some(ObjectId(55));
+        a.discharge.continuous_fire_level = 1;
+        a.firing.consecutive_shots_at_target = 4;
+        a.firing.consecutive_shot_target = Some(ObjectId(55));
         // Fresh engagement: count restarts at 1 < one → C++ coolDown demotes.
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.continuous_fire_level, 0);
+        assert_eq!(a.discharge.continuous_fire_level, 0);
         // FiringTracker.cpp:319-321: count and victim restart together.
-        assert_eq!(a.consecutive_shots_at_target, 0);
-        assert_eq!(a.consecutive_shot_target, None);
-        assert_eq!(a.consecutive_shots_at_target, 0);
-        assert_eq!(a.consecutive_shot_target.map_or(0, |id| id.0), 0);
+        assert_eq!(a.firing.consecutive_shots_at_target, 0);
+        assert_eq!(a.firing.consecutive_shot_target, None);
+        assert_eq!(a.firing.consecutive_shots_at_target, 0);
+        assert_eq!(a.firing.consecutive_shot_target.map_or(0, |id| id.0), 0);
         // Promotion keeps the count (C++ speedUp does not reset).
         a.record_shot_at_target(Some(tgt), 100, 100);
         a.record_shot_at_target(Some(tgt), 100, 100);
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.continuous_fire_level, 1);
-        assert_eq!(a.consecutive_shots_at_target, 3);
-        assert_eq!(a.consecutive_shot_target, Some(tgt));
-        assert_eq!(a.consecutive_shots_at_target, 3);
-        assert_eq!(a.consecutive_shot_target.map_or(0, |id| id.0), tgt.0);
+        assert_eq!(a.discharge.continuous_fire_level, 1);
+        assert_eq!(a.firing.consecutive_shots_at_target, 3);
+        assert_eq!(a.firing.consecutive_shot_target, Some(tgt));
+        assert_eq!(a.firing.consecutive_shots_at_target, 3);
+        assert_eq!(a.firing.consecutive_shot_target.map_or(0, |id| id.0), tgt.0);
     }
 }
 
@@ -895,27 +895,27 @@ fn specialized_lanes_keep_generic_bookkeeping_without_continuous_fire() {
     let tgt = ObjectId(11);
     {
         let a = logic.host_object_mut(id).unwrap();
-        a.continuous_fire_one_shots = 2;
-        a.continuous_fire_two_shots = 5;
-        a.continuous_fire_coast_frames = 10;
+        a.discharge.continuous_fire_one_shots = 2;
+        a.discharge.continuous_fire_two_shots = 5;
+        a.discharge.continuous_fire_coast_frames = 10;
         // Specialized-lane-owned state: coast armed while at base level —
         // the generic stamp zeroes exactly this.
-        a.continuous_fire_coast_until_frame = 200;
-        a.continuous_fire_level = 0;
-        a.pre_attack_ready_at = 5.0;
+        a.discharge.continuous_fire_coast_until_frame = 200;
+        a.discharge.continuous_fire_level = 0;
+        a.firing.pre_attack_ready_at = 5.0;
         // The lane has already applied exactly one accepted tracker shot.
-        a.consecutive_shot_target = Some(tgt);
-        a.consecutive_shots_at_target = 1;
+        a.firing.consecutive_shot_target = Some(tgt);
+        a.firing.consecutive_shots_at_target = 1;
         a.finish_shot_after_specialized_tracker();
         // Generic derivation must not touch lane-owned state...
-        assert_eq!(a.continuous_fire_coast_until_frame, 200);
-        assert_eq!(a.continuous_fire_level, 0);
-        assert_eq!(a.consecutive_shots_at_target, 1);
-        assert_eq!(a.consecutive_shot_target, Some(tgt));
+        assert_eq!(a.discharge.continuous_fire_coast_until_frame, 200);
+        assert_eq!(a.discharge.continuous_fire_level, 0);
+        assert_eq!(a.firing.consecutive_shots_at_target, 1);
+        assert_eq!(a.firing.consecutive_shot_target, Some(tgt));
         // ...and post-shot rearm occurs without counting the shot again.
-        assert_eq!(a.consecutive_shot_target, Some(tgt));
-        assert_eq!(a.consecutive_shots_at_target, 1);
-        assert_eq!(a.pre_attack_ready_at, 0.0);
+        assert_eq!(a.firing.consecutive_shot_target, Some(tgt));
+        assert_eq!(a.firing.consecutive_shots_at_target, 1);
+        assert_eq!(a.firing.pre_attack_ready_at, 0.0);
     }
 }
 
@@ -940,10 +940,10 @@ fn construct_binds_continuous_fire_and_auto_reload_from_store() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.set_primary_weapon_name(NAME);
     let object = Object::new(tpl, ObjectId(1), Team::USA);
-    assert_eq!(object.continuous_fire_one_shots, 2);
-    assert_eq!(object.continuous_fire_two_shots, 6);
-    assert_eq!(object.continuous_fire_coast_frames, 30);
-    assert_eq!(object.auto_reload_when_idle_frames, 183);
+    assert_eq!(object.discharge.continuous_fire_one_shots, 2);
+    assert_eq!(object.discharge.continuous_fire_two_shots, 6);
+    assert_eq!(object.discharge.continuous_fire_coast_frames, 30);
+    assert_eq!(object.discharge.auto_reload_when_idle_frames, 183);
 }
 
 #[test]
@@ -1009,7 +1009,7 @@ fn fire_at_ex_never_reads_victim_faerie_status_for_cadence() {
             false,
             frame,
             &mut logic.combat_system,
-            &mut logic.attack_events,
+            &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         )
     }
@@ -1092,7 +1092,7 @@ fn weapon_bonus_fields_apply_player_upgrade_and_fanaticism() {
     assert!((dmg0 - 1.0).abs() < 0.001);
     assert!((rof0 - 1.0).abs() < 0.001);
 
-    obj.weapon_bonus_player_upgrade = true;
+    obj.upgrades.weapon_bonus_player_upgrade = true;
     let (dmg, _, _, _, _) = obj.weapon_bonus_fields_with_solo_set(&bonus_set);
     assert!(
         (dmg - 1.25).abs() < 0.001,

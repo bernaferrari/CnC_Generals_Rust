@@ -8,7 +8,7 @@ impl Object {
     /// DeliverPayloadAIUpdate.cpp:137–145, 1155–1162. HeadOffMap keeps
     /// driving its own locomotor while refusing newly issued AI orders.
     pub(crate) fn refuses_ai_orders(&self) -> bool {
-        self.artillery_barrage_transport
+        self.flights.artillery_barrage_transport
             .as_ref()
             .is_some_and(|flight| flight.is_departing())
     }
@@ -342,7 +342,7 @@ impl Object {
 
     /// C++ Object::setWeaponBonusCondition(PLAYER_UPGRADE).
     pub fn set_weapon_bonus_player_upgrade(&mut self, enabled: bool) {
-        self.weapon_bonus_player_upgrade = enabled;
+        self.upgrades.weapon_bonus_player_upgrade = enabled;
     }
 
     /// C++ Object::setWeaponBonusCondition(DRONE_SPOTTING).
@@ -352,7 +352,7 @@ impl Object {
 
     /// C++ BodyModule::setArmorSetFlag(ARMORSET_PLAYER_UPGRADE).
     pub fn set_armor_set_player_upgrade(&mut self, enabled: bool) {
-        self.armor_set_player_upgrade = enabled;
+        self.upgrades.armor_set_player_upgrade = enabled;
     }
 
     /// C++ AIUpdateInterface::setLocomotorUpgrade.
@@ -365,9 +365,9 @@ impl Object {
         enabled: bool,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) {
-        self.locomotor_upgrade = enabled;
+        self.upgrades.locomotor_upgrade = enabled;
         if self
-            .cur_locomotor_set
+            .locomotor.cur_locomotor_set
             .as_deref()
             .is_none_or(|set| set == "SET_NORMAL" || set == "SET_NORMAL_UPGRADED")
         {
@@ -385,7 +385,7 @@ impl Object {
     /// `m_curLocomotorSet`; it does not rerun `chooseLocomotorSet`. The members
     /// are the template's authored row for the saved set.
     pub fn restore_saved_locomotor(&mut self, upgrade: bool, set: Option<String>) {
-        self.locomotor_upgrade = upgrade;
+        self.upgrades.locomotor_upgrade = upgrade;
         let members = set
             .as_deref()
             .and_then(crate::game_logic::host_upgrade_module::locomotor_set_kind_from_token)
@@ -399,16 +399,16 @@ impl Object {
                     .map(|row| row.members.clone())
             });
         if let Some(members) = members {
-            self.locomotor_set_names = members;
+            self.locomotor.locomotor_set_names = members;
         }
-        self.cur_locomotor_set = set;
+        self.locomotor.cur_locomotor_set = set;
     }
 
     /// C++ Drawable::setTerrainDecal(TERRAIN_DECAL_CHEMSUIT).
     pub(crate) fn apply_chemical_suit_decal(&mut self) {
         use crate::game_logic::host_battlemaster::TERRAIN_DECAL_CHEMSUIT;
         self.set_terrain_decal(TERRAIN_DECAL_CHEMSUIT);
-        if self.terrain_decal.size <= 0.0 {
+        if self.appearance.terrain_decal.size <= 0.0 {
             let major = if self.geometry_info().authored {
                 self.geometry_info().major_radius
             } else {
@@ -417,41 +417,41 @@ impl Object {
             self.set_terrain_decal_size(major * 2.0, major * 2.0);
         }
         self.set_terrain_decal_opacity_immediate(1.0);
-        self.terrain_decal.fade_rate = 0.0;
+        self.appearance.terrain_decal.fade_rate = 0.0;
     }
 
     /// C++ Drawable::setTerrainDecal (HordeUpdate rings).
     pub fn set_terrain_decal(&mut self, decal_type: u8) {
-        self.terrain_decal.set_type(decal_type);
+        self.appearance.terrain_decal.set_type(decal_type);
     }
 
     /// C++ Drawable::getTerrainDecalType.
     pub fn get_terrain_decal_type(&self) -> u8 {
-        self.terrain_decal.decal_type
+        self.appearance.terrain_decal.decal_type
     }
 
     /// C++ Drawable::setTerrainDecalSize.
     pub fn set_terrain_decal_size(&mut self, x: f32, _y: f32) {
-        self.terrain_decal.set_size(x);
+        self.appearance.terrain_decal.set_size(x);
     }
 
     /// C++ Drawable::setTerrainDecalFadeTarget.
     pub fn set_terrain_decal_fade_target(&mut self, target: f32, rate: f32) {
-        self.terrain_decal.set_fade_target(target, rate);
+        self.appearance.terrain_decal.set_fade_target(target, rate);
     }
 
     fn set_terrain_decal_opacity_immediate(&mut self, opacity: f32) {
-        self.terrain_decal.set_opacity_immediate(opacity);
+        self.appearance.terrain_decal.set_opacity_immediate(opacity);
     }
 
     pub(crate) fn presentation_terrain_decal_opacity(&self) -> f32 {
-        self.terrain_decal.presentation_opacity()
+        self.appearance.terrain_decal.presentation_opacity()
     }
 
     /// C++ `Drawable::update` LERP `m_decalOpacity` by fade rate; clear at 0.
     #[inline]
     pub fn tick_terrain_decal_fade(&mut self) {
-        self.terrain_decal.tick_fade();
+        self.appearance.terrain_decal.tick_fade();
     }
 
     /// C++ CreateCrateDie.cpp:219-223 crate glow.
@@ -479,7 +479,7 @@ impl Object {
             return;
         }
         self.set_terrain_decal(TERRAIN_DECAL_SHADOW_TEXTURE);
-        if self.terrain_decal.size <= 0.0 {
+        if self.appearance.terrain_decal.size <= 0.0 {
             let major = if (*self.geometry_info()).authored {
                 (*self.geometry_info()).major_radius
             } else {
@@ -488,7 +488,7 @@ impl Object {
             self.set_terrain_decal_size(major * 2.0, major * 2.0);
         }
         self.set_terrain_decal_opacity_immediate(1.0);
-        self.terrain_decal.fade_rate = 0.0;
+        self.appearance.terrain_decal.fade_rate = 0.0;
     }
 
     /// C++ HordeUpdate terrain-decal type / size / fade matrix.
@@ -505,7 +505,7 @@ impl Object {
             vehicle_horde_decal_size,
         };
         if self.thing.template.horde_update.is_some() {
-            hide_horde_flag_subobjects(&mut self.sub_object_visibility);
+            hide_horde_flag_subobjects(&mut self.appearance.sub_object_visibility);
         }
         if !self.is_alive() {
             return;
@@ -607,21 +607,21 @@ impl Object {
         let cd = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
             power,
         )
-        .unwrap_or(self.special_power_cooldown)
+        .unwrap_or(self.powers.special_power_cooldown)
         .max(0.0);
         if cd > 0.0 {
             self.special_powers.cooldowns.insert(power.clone(), cd);
             // Legacy aggregate timer residual for single-slot HUD paths.
-            self.special_power_cooldown = cd;
-            self.special_power_cooldown_remaining = cd;
+            self.powers.special_power_cooldown = cd;
+            self.powers.special_power_cooldown_remaining = cd;
             self.set_special_power_ready(false);
         } else {
             self.special_powers.cooldowns.remove(power);
             // Flag-only: a zero-reload arm must not express force-ready for
             // the whole object (set_special_power_ready(true) clears every
             // power's countdown map entry).
-            self.special_power_ready = true;
-            self.special_power_cooldown_remaining = 0.0;
+            self.powers.special_power_ready = true;
+            self.powers.special_power_cooldown_remaining = 0.0;
         }
         self.refresh_special_power_aggregate_cooldown();
     }
@@ -645,8 +645,8 @@ impl Object {
         let seconds = reload_time_frames as f32 / 30.0;
         if seconds > 0.0 {
             self.special_powers.cooldowns.insert(power.clone(), seconds);
-            self.special_power_cooldown = seconds;
-            self.special_power_cooldown_remaining = seconds;
+            self.powers.special_power_cooldown = seconds;
+            self.powers.special_power_cooldown_remaining = seconds;
             self.set_special_power_ready(false);
         } else {
             self.special_powers.cooldowns.remove(power);
@@ -668,7 +668,7 @@ impl Object {
         let cd = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
             power,
         )
-        .unwrap_or(self.special_power_cooldown)
+        .unwrap_or(self.powers.special_power_cooldown)
         .max(0.0);
         if cd > 0.0 {
             self.special_powers.cooldowns.insert(power.clone(), cd);
@@ -677,12 +677,12 @@ impl Object {
         }
         self.refresh_special_power_aggregate_cooldown();
         if self.installed_missile_launcher_power().as_ref() == Some(power) {
-            if let Some(data) = self.missile_launcher_building.as_mut() {
+            if let Some(data) = self.powers.missile_launcher_building.as_mut() {
                 data.pending_initiate = true;
             } else if let Some(ini) = self.missile_launcher_ini() {
                 let mut data = crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData::from_ini(ini);
                 data.pending_initiate = true;
-                self.missile_launcher_building = Some(Box::new(data));
+                self.powers.missile_launcher_building = Some(Box::new(data));
             }
         }
         self.set_ai_state(AIState::Idle, frame, audio);
@@ -713,13 +713,13 @@ impl Object {
         }
         // Also consider legacy single timer if still non-zero (older save residual).
         if self.special_powers.authored_special_power_timers.is_empty() && self.special_powers.cooldowns.is_empty()
-            && self.special_power_cooldown_remaining > max_rem {
-            max_rem = self.special_power_cooldown_remaining;
+            && self.powers.special_power_cooldown_remaining > max_rem {
+            max_rem = self.powers.special_power_cooldown_remaining;
         }
-        self.special_power_cooldown_remaining = max_rem;
-        self.special_power_ready = max_rem <= 0.0;
-        if self.status.under_construction && self.special_power_ready {
-            self.eva_superweapon_ready_pending = true;
+        self.powers.special_power_cooldown_remaining = max_rem;
+        self.powers.special_power_ready = max_rem <= 0.0;
+        if self.status.under_construction && self.powers.special_power_ready {
+            self.powers.eva_superweapon_ready_pending = true;
         }
     }
 
@@ -727,7 +727,7 @@ impl Object {
         if upgrade.is_empty() {
             return;
         }
-        if self.applied_upgrades.insert(upgrade.to_string()) {
+        if self.upgrades.applied_upgrades.insert(upgrade.to_string()) {
             // Admitted templates govern XP scalars via ExperienceScalarUpgrade
             // in the ordered mux; only unadmitted non-structure templates use
             // the legacy Upgrade_AmericaAdvancedTraining name peel.
@@ -745,16 +745,16 @@ impl Object {
 
     /// C++ Object::removeUpgrade.
     pub fn remove_upgrade_tag(&mut self, upgrade: &str) -> bool {
-        self.applied_upgrades.remove(upgrade)
+        self.upgrades.applied_upgrades.remove(upgrade)
     }
 
     pub fn has_upgrade_tag(&self, upgrade: &str) -> bool {
-        self.applied_upgrades.contains(upgrade)
+        self.upgrades.applied_upgrades.contains(upgrade)
     }
 
     /// C++ Object::hasUpgrade for a completed OBJECT-scoped upgrade tag.
     pub fn has_object_upgrade_complete(&self, upgrade: &str) -> bool {
-        self.completed_object_upgrades
+        self.upgrades.completed_object_upgrades
             .iter()
             .any(|name| name.eq_ignore_ascii_case(upgrade))
     }
@@ -765,7 +765,7 @@ impl Object {
     pub fn affected_by_object_upgrade(&self, upgrade: &str) -> bool {
         crate::game_logic::host_slave_drones::slave_drone_affected_by_upgrade(
             upgrade,
-            self.applied_upgrades.iter().map(String::as_str),
+            self.upgrades.applied_upgrades.iter().map(String::as_str),
         )
     }
 
@@ -776,7 +776,7 @@ impl Object {
 
     /// Install C++ HighlanderBody.
     pub fn install_highlander_body(&mut self) {
-        self.highlander_body = true;
+        self.damage.highlander_body = true;
     }
 
     /// Install C++ UpgradeDie.
@@ -791,9 +791,9 @@ impl Object {
         frame: u32,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
-        if self.target_location != location && self.pre_attack_ready_at > 0.0 {
-            self.pre_attack_target = None;
-            self.pre_attack_ready_at = 0.0;
+        if self.target_location != location && self.firing.pre_attack_ready_at > 0.0 {
+            self.firing.pre_attack_target = None;
+            self.firing.pre_attack_ready_at = 0.0;
             self.clear_leech_range_mode_for_all_weapons();
             self.refresh_weapon_fire_status(frame as f32 / 30.0);
         }
@@ -814,7 +814,7 @@ impl Object {
     pub fn stop(&mut self, audio: &mut crate::game_logic::ObjectAudio<'_>) {
         // A held move must not resume after Stop. pending_move is not a
         // locomotor goal, so stop_moving does not clear it.
-        self.pending_move = None;
+        self.navigation.pending_move = None;
         self.stop_moving(audio);
         self.stop_attack(audio);
     }
@@ -837,7 +837,7 @@ impl Object {
     }
 
     pub fn set_guard_mode(&mut self, mode: GuardMode) {
-        self.guard_mode = mode;
+        self.orders.guard_mode = mode;
     }
 
     pub fn set_guard_target(
@@ -869,7 +869,7 @@ impl Object {
 
     /// C++ AIUpdateInterface::notifyCrate.
     pub fn notify_crate(&mut self, crate_id: ObjectId) {
-        self.crate_created = Some(crate_id);
+        self.orders.crate_created = Some(crate_id);
     }
 
     /// C++ AIUpdateInterface::checkForCrateToPickup.
@@ -877,7 +877,7 @@ impl Object {
     /// Saves id, clears marker (C++ clears before lookup — host saves first so
     /// the crate can actually be found), returns crate id if still pending.
     pub fn check_for_crate_to_pickup(&mut self) -> Option<ObjectId> {
-        let id = self.crate_created.take()?;
+        let id = self.orders.crate_created.take()?;
         Some(id)
     }
 
@@ -914,7 +914,7 @@ impl Object {
         // AIUpdate.cpp:3450-3454: install maxShotsToFire after setState
         // (AttackState::onEnter resets it). `None` is the C++
         // NO_MAX_SHOTS_LIMIT caller (ActiveBody.cpp:696), not "keep stale".
-        self.max_shots_to_fire = max_shots.unwrap_or(-1);
+        self.firing.max_shots_to_fire = max_shots.unwrap_or(-1);
         attack_events.record(self.id, victim);
     }
 

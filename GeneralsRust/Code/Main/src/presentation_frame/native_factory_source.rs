@@ -7,7 +7,7 @@ impl GameLogic {
         local_player_id: u32,
     ) -> Option<std::sync::Arc<generals_presentation::draw::ReceivingSciencePlayer>> {
         let player = self.get_player(local_player_id)?;
-        let content = self.receiving_module_content.as_ref()?;
+        let content = self.object_content.receiving_module_content.as_ref()?;
         let sciences = player
             .unlocked_sciences
             .iter()
@@ -66,7 +66,7 @@ impl GameLogic {
             ));
         }
         let (_, night) = super::world_env::current_model_environment(self);
-        let indicator = if let Some(raw) = object.custom_indicator_color {
+        let indicator = if let Some(raw) = object.appearance.custom_indicator_color {
             [(raw >> 16) as u8, (raw >> 8) as u8, raw as u8]
         } else if let Some(player) = object
             .owner_player_id
@@ -92,9 +92,9 @@ impl GameLogic {
         let (ammo_total, ammo_full) = object.get_ammo_pip_showing_info().unwrap_or((0, 0));
         let mut kinds = template.kind_of.iter().copied().collect::<Vec<_>>();
         kinds.sort_by_key(|kind| *kind as u32);
-        let float_yaw = object.float_update.as_ref().map_or(0.0, |state| state.yaw);
+        let float_yaw = object.collapse.float_update.as_ref().map_or(0.0, |state| state.yaw);
         let float_pitch = object
-            .float_update
+            .collapse.float_update
             .as_ref()
             .map_or(0.0, |state| state.pitch);
         let render = crate::game_logic::NativeSlaveSource {
@@ -140,7 +140,7 @@ impl GameLogic {
             ),
             team_color: self
                 .player_house_color_rgba(object.owner_player_id)
-                .unwrap_or(object.team_color),
+                .unwrap_or(object.appearance.team_color),
             effectively_stealthed: object.is_effectively_stealthed(),
             // Drawable's constructor starts visible. Viewer-relative stealth
             // admission is performed by the ordinary later client update.
@@ -180,9 +180,9 @@ impl GameLogic {
                 0
             },
             garrisoned_ids: object.contained_units().iter().map(|id| id.0).collect(),
-            emoticon_name: object.emoticon.name.clone(),
-            emoticon_frames_left: object.emoticon.frames_left,
-            formation_id: object.formation_id,
+            emoticon_name: object.appearance.emoticon.name.clone(),
+            emoticon_frames_left: object.appearance.emoticon.frames_left,
+            formation_id: object.navigation.formation_id,
             caption: crate::command_executor::host_beacon_caption(self, id).unwrap_or_default(),
             draw_module_names: models.module_class_names(),
             health_box_width: object.get_health_box_dimensions().1,
@@ -217,7 +217,7 @@ impl GameLogic {
                 )
                 .map_err(generals_sim::GameLogicError::Configuration)?;
             let birth = self.native_drawable_birth_context();
-            let content = self.receiving_module_content.as_mut().ok_or_else(|| {
+            let content = self.object_content.receiving_module_content.as_mut().ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(format!(
                     "Object {} birth requires its receiving content owner",
                     id.0

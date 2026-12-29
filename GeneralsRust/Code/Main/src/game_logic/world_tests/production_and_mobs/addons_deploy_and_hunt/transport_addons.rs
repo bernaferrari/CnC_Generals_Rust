@@ -17,7 +17,7 @@ fn overlord_propaganda_addon_heals_allies() {
     game_logic.attach_overlord_portable_occupant(overlord_id, portable);
     assert!(game_logic.host_object(portable).unwrap()
         .authors_behavior_module("PropagandaTowerBehavior"));
-    assert_eq!(game_logic.host_object(overlord_id).unwrap().overlord_portable_occupant, Some(portable));
+    assert_eq!(game_logic.host_object(overlord_id).unwrap().passengers.overlord_portable_occupant, Some(portable));
 
     let ally_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(20.0, 0.0, 0.0))
@@ -58,7 +58,7 @@ fn overlord_portable_addon_mirrors_host_body_damage() {
 
     let occupant_id = {
         let o = game_logic.host_object(overlord_id).unwrap();
-        o.overlord_portable_occupant
+        o.passengers.overlord_portable_occupant
             .expect("portable occupant spawned")
     };
     {
@@ -191,10 +191,10 @@ fn emperor_innate_propaganda_and_helix_transport() {
         .expect("helix");
     {
         let h = game_logic.host_object(helix_id).unwrap();
-        assert!(h.is_helix_transport);
+        assert!(h.passengers.is_helix_transport);
         assert_eq!(h.transport_capacity(), HELIX_TRANSPORT_SLOTS);
         assert!(
-            !h.passengers_allowed_to_fire,
+            !h.passengers.passengers_allowed_to_fire,
             "stock Helix fire is gated on Battle Bunker"
         );
     }
@@ -211,8 +211,8 @@ fn battle_bus_capacity_and_flags_installed() {
         bus.transport_capacity(),
         crate::game_logic::host_battle_bus::BATTLE_BUS_TRANSPORT_SLOTS
     );
-    assert!(bus.passengers_allowed_to_fire);
-    assert!(bus.armed_riders_upgrade_weapon_set);
+    assert!(bus.passengers.passengers_allowed_to_fire);
+    assert!(bus.passengers.armed_riders_upgrade_weapon_set);
     assert!(!bus.test_weapon_condition(3));
 }
 
@@ -638,8 +638,8 @@ fn battle_bus_undead_body_first_life_converts_to_second_life() {
         bus.health.maximum
     );
     assert!((bus.health.current - 650.0).abs() < 0.1);
-    assert!(bus.armor_set_second_life);
-    let body = bus.battle_bus_body.as_ref().expect("body");
+    assert!(bus.upgrades.armor_set_second_life);
+    let body = bus.damage.battle_bus_body.as_ref().expect("body");
     assert!(body.is_second_life);
     // Tick drains pending passenger damage + progresses air time / land.
     for f in 1..40 {
@@ -648,7 +648,7 @@ fn battle_bus_undead_body_first_life_converts_to_second_life() {
             .expect("battle bus slow death tick");
     }
     let bus = game_logic.host_object(bus_id).unwrap();
-    let body = bus.battle_bus_body.as_ref().unwrap();
+    let body = bus.damage.battle_bus_body.as_ref().unwrap();
     assert!(
         body.landed_hulk,
         "first death should land after ground check"
@@ -743,7 +743,7 @@ fn battle_bus_undead_damages_passengers_and_empty_hulk_destroys() {
         15,
         "CPP DEATH_EXTRA_4 selects the real death module"
     );
-    assert!(bus.battle_bus_body.as_ref().unwrap().is_real_death);
+    assert!(bus.damage.battle_bus_body.as_ref().unwrap().is_real_death);
 }
 
 #[test]

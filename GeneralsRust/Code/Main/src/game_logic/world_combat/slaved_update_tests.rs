@@ -17,7 +17,7 @@ fn world() -> (
     assert!(
         game.host_object(drone)
             .unwrap()
-            .selected_locomotor_definition
+            .locomotor.selected_locomotor_definition
             .is_some(),
         "factory must bind the actual selected locomotor definition"
     );
@@ -132,7 +132,7 @@ fn receiving_repair_runs_unpack_extend_then_real_healing_once_without_peer_influ
     assert_eq!(
         game.host_object(drone)
             .unwrap()
-            .slaved_update
+            .squad.slaved_update
             .as_ref()
             .unwrap()
             .repair_state,
@@ -146,7 +146,7 @@ fn receiving_repair_runs_unpack_extend_then_real_healing_once_without_peer_influ
     assert_eq!(
         game.host_object(drone)
             .unwrap()
-            .slaved_update
+            .squad.slaved_update
             .as_ref()
             .unwrap()
             .repair_state,
@@ -159,7 +159,7 @@ fn receiving_repair_runs_unpack_extend_then_real_healing_once_without_peer_influ
     assert_eq!(
         game.host_object(drone)
             .unwrap()
-            .slaved_update
+            .squad.slaved_update
             .as_ref()
             .unwrap()
             .repair_state,
@@ -172,7 +172,7 @@ fn receiving_repair_runs_unpack_extend_then_real_healing_once_without_peer_influ
     assert_eq!(
         game.host_object(drone)
             .unwrap()
-            .slaved_update
+            .squad.slaved_update
             .as_ref()
             .unwrap()
             .repair_state,
@@ -197,7 +197,7 @@ fn slaver_death_release_restores_owned_power_before_spawn_teardown() {
     let object = owner.host_object(drone).unwrap();
     assert!(!object.is_held_disabled());
     assert!(!object.status.unselectable);
-    assert!(object.slaved_update.as_ref().unwrap().master.is_none());
+    assert!(object.squad.slaved_update.as_ref().unwrap().master.is_none());
     assert_eq!(object.producer_id, Some(master), "SpawnBehavior clears the producer after stopSlavedEffects");
     assert_eq!(owner.get_player(0).unwrap().power_produced, 20, "release restores power now");
     assert_eq!(peer.get_player(0).unwrap().power_produced, 0);
@@ -213,7 +213,7 @@ fn missing_master_stops_slave_effects_before_unmanned_idle() {
     game.take_object_for_physical_retirement(master, &mut Default::default())
         .unwrap()
         .expect("installed master at physical removal");
-    game.economy_events.clear();
+    game.events.economy_events.clear();
     game.update_owned_slaved_object(drone)
         .expect("valid slaved fixture");
     let owner = game.host_object(drone).unwrap();
@@ -221,13 +221,13 @@ fn missing_master_stops_slave_effects_before_unmanned_idle() {
     assert!(!owner.status.disabled_held);
     assert!(owner.status.disabled_unmanned);
     assert_eq!(owner.ai_state(), crate::game_logic::AIState::Idle);
-    assert_eq!(owner.slaved_update.as_ref().unwrap().master, None);
+    assert_eq!(owner.squad.slaved_update.as_ref().unwrap().master, None);
     assert_eq!(
-        owner.slaved_update.as_ref().unwrap().guard_offset,
+        owner.squad.slaved_update.as_ref().unwrap().guard_offset,
         Vec3::ZERO
     );
-    game.economy_events.complete_boundary();
-    let power: Vec<_> = game.economy_events.take_completed().into_iter()
+    game.events.economy_events.complete_boundary();
+    let power: Vec<_> = game.events.economy_events.take_completed().into_iter()
         .filter(|event| event.player_id == 0)
         .map(|event| event.power_available)
         .collect();
@@ -245,7 +245,7 @@ fn missing_master_unmanned_debits_live_power_before_the_next_tick() {
     slave.experience.level = crate::game_logic::VeterancyLevel::Elite;
     slave.experience.current = 200.0;
     // Elite rank implies the veterancy upgrade already activated the module.
-    slave.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+    slave.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
         upgrade_active: true,
         ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
     });
@@ -254,13 +254,13 @@ fn missing_master_unmanned_debits_live_power_before_the_next_tick() {
 
     let slave = owner.host_object(drone).unwrap();
     assert!(slave.status.disabled_unmanned);
-    assert!(slave.slaved_update.as_ref().unwrap().master.is_none());
+    assert!(slave.squad.slaved_update.as_ref().unwrap().master.is_none());
     assert_eq!(slave.ai_state(), crate::game_logic::AIState::Idle);
     assert_eq!(owner.get_player(0).unwrap().power_produced, 0);
     assert_eq!(slave.experience.level, crate::game_logic::VeterancyLevel::Rookie);
     assert_eq!(slave.experience.current, 0.0);
-    assert!(!slave.default_auto_heal.as_ref().unwrap().upgrade_active);
-    let cues = owner.health_events.take_disable_audio();
+    assert!(!slave.healing.default_auto_heal.as_ref().unwrap().upgrade_active);
+    let cues = owner.feedback.health_events.take_disable_audio();
     assert!(cues.iter().any(|cue| cue.object == drone && cue.token == "SplatterVehiclePilotsBrain"));
     assert_eq!(peer.get_player(0).unwrap().power_produced, 20);
     assert!(!peer.host_object(peer_drone).unwrap().status.disabled_unmanned);
@@ -281,7 +281,7 @@ fn normal_encoded_save_preserves_exact_repair_wait_and_resumed_body_healing() {
     let saved = game
         .host_object(drone)
         .unwrap()
-        .slaved_update
+        .squad.slaved_update
         .clone()
         .unwrap();
     let directory = tempfile::TempDir::new().unwrap();
@@ -313,7 +313,7 @@ fn normal_encoded_save_preserves_exact_repair_wait_and_resumed_body_healing() {
     let actual = restored
         .host_object(drone)
         .unwrap()
-        .slaved_update
+        .squad.slaved_update
         .as_ref()
         .unwrap();
     assert_eq!(actual.master, saved.master);
@@ -349,7 +349,7 @@ fn normal_encoded_save_preserves_exact_repair_wait_and_resumed_body_healing() {
     assert_eq!(
         lost.host_object(drone)
             .unwrap()
-            .slaved_update
+            .squad.slaved_update
             .as_ref()
             .unwrap()
             .master,
@@ -361,7 +361,7 @@ fn normal_encoded_save_preserves_exact_repair_wait_and_resumed_body_healing() {
     assert_eq!(
         lost.host_object(drone)
             .unwrap()
-            .slaved_update
+            .squad.slaved_update
             .as_ref()
             .unwrap()
             .master,
@@ -381,7 +381,7 @@ fn captured_master_transfers_actual_slave_owner_before_repair_observation() {
     let slave = game.host_object(drone).unwrap();
     assert_eq!(slave.team, Team::China);
     assert_eq!(slave.owner_player_id, Some(1));
-    assert_eq!(slave.slaved_update.as_ref().unwrap().master, Some(master));
+    assert_eq!(slave.squad.slaved_update.as_ref().unwrap().master, Some(master));
     assert_eq!(
         peer.host_object(peer_drone).unwrap().owner_player_id,
         Some(0)
@@ -396,11 +396,11 @@ fn missing_selected_locomotor_ages_countdown_without_slave_effects() {
         .internal_change_health(-60.0);
     game.host_object_mut(drone)
         .unwrap()
-        .selected_locomotor_definition = None;
+        .locomotor.selected_locomotor_definition = None;
     let before = game
         .host_object(drone)
         .unwrap()
-        .slaved_update
+        .squad.slaved_update
         .clone()
         .unwrap();
     assert_eq!(before.frames_to_wait, 0);
@@ -411,7 +411,7 @@ fn missing_selected_locomotor_ages_countdown_without_slave_effects() {
         game.update_owned_slaved_object(drone)
             .expect("valid slaved fixture");
         let owner = game.host_object(drone).unwrap();
-        let after = owner.slaved_update.as_ref().unwrap();
+        let after = owner.squad.slaved_update.as_ref().unwrap();
         assert_eq!(after.frames_to_wait, expected_wait);
         assert_eq!(after.repair_state, before.repair_state);
         assert_eq!(after.repairing, before.repairing);
@@ -432,9 +432,9 @@ fn move_goal(game: &GameLogic, drone: crate::game_logic::ObjectId) -> [f32; 3] {
         .last()
         .copied()
         .expect("actual Slaved move must install a receiving path");
-    assert_eq!(owner.requested_destination, Some(goal));
-    assert_eq!(owner.path_goal_position, Some(goal));
-    assert!(!owner.waiting_for_path);
+    assert_eq!(owner.navigation.requested_destination, Some(goal));
+    assert_eq!(owner.navigation.path_goal_position, Some(goal));
+    assert!(!owner.navigation.waiting_for_path);
     assert!(owner.status.moving);
     [goal.x, goal.y, goal.z]
 }
@@ -445,7 +445,7 @@ fn slaved_update_recalls_past_two_times_guard_max() {
     game.set_fixture_object_position(master, Vec3::new(100.0, 0.0, 0.0));
     game.host_object_mut(drone)
         .unwrap()
-        .slaved_update
+        .squad.slaved_update
         .as_mut()
         .unwrap()
         .guard_offset = Vec3::ZERO;
@@ -591,7 +591,7 @@ End
     // Weapon.ini: HumveeGun129375, Hellfire129470, BattleDrone133256.
     // These are explicit receiving inputs, never an ambient bootstrap snapshot.
     let mut weapons: std::collections::HashMap<String, generals_sim::weapon::WeaponDefinition> = game
-        .weapon_definition_base
+        .combat_rules.weapon_definition_base
         .as_ref()
         .map(generals_sim::weapon::WeaponCatalog::override_draft)
         .unwrap_or_default();
@@ -686,8 +686,8 @@ End
         .into_values()
         .map(|rule| (rule.name.clone(), rule))
         .collect();
-    if game.receiving_module_content.is_none() {
-        if !game.locomotor_definitions.is_admitted() {
+    if game.object_content.receiving_module_content.is_none() {
+        if !game.combat_rules.locomotor_definitions.is_admitted() {
             game.admit_locomotor_definitions(
                 crate::fixture_content::retail_locomotors_with_missile_flight(),
             )
@@ -826,12 +826,12 @@ fn same_player_hostile_team_slave_defects_to_exact_master_instance_before_repair
     assert_eq!(slave.team_instance_id, Some(destination));
     assert_eq!(slave.team_instance_name, "SlaveMasterTeam");
     assert_eq!(slave.owner_player_id, Some(0));
-    assert_eq!(slave.ai_attitude, 0);
+    assert_eq!(slave.orders.ai_attitude, 0);
     assert!(
         !slave.is_undetected_defector(),
         "CPP defect(masterTeam, 0) grants no cover"
     );
-    assert_eq!(slave.slaved_update.as_ref().unwrap().master, Some(master));
+    assert_eq!(slave.squad.slaved_update.as_ref().unwrap().master, Some(master));
     let factory = game.team_factory.lock().unwrap();
     assert!(
         !factory
@@ -882,7 +882,7 @@ fn slave_defect_uses_original_contained_sold_and_construction_status_gates() {
         game.update_owned_slaved_object(drone)
             .expect("valid slaved fixture");
         assert_eq!(game.host_object(drone).unwrap().team_instance_id, Some(old));
-        assert!(game.host_object(drone).unwrap().defection_helper.is_none());
+        assert!(game.host_object(drone).unwrap().interactions.defection_helper.is_none());
     }
     let (mut game, master, drone) = world();
     let destination = named_master_team(&mut game, master);
@@ -984,16 +984,16 @@ fn repair_ready_transition_consumes_logic_rng_when_min_equals_max() {
         .internal_change_health(-60.0);
     {
         let object = game.host_object_mut(drone).unwrap();
-        let mut state = object.slaved_update.clone().unwrap();
+        let mut state = object.squad.slaved_update.clone().unwrap();
         state.repair_state = Repair::Unpacking;
         state.frames_to_wait = 0;
-        object.slaved_update = Some(state);
+        object.squad.slaved_update = Some(state);
     }
     let expected = game_engine::common::random_value::SessionRandom::from_state(game.logic_random.snapshot());
     expected.next_int(2, 2);
     game.update_owned_slaved_object(drone).unwrap();
     assert_eq!(game.logic_random.seed_words(), expected.seed_words());
-    let state = game.host_object(drone).unwrap().slaved_update.as_ref().unwrap();
+    let state = game.host_object(drone).unwrap().squad.slaved_update.as_ref().unwrap();
     assert_eq!(state.repair_state, Repair::Ready);
     assert_eq!(state.frames_to_wait, 2);
 }
@@ -1011,7 +1011,7 @@ fn enslavement_angle_uses_cpp_integer_lattice_not_continuous_real() {
     game.logic_random.script_int(0, 6, 3);
     let birth = (game.host_object(master).unwrap().visual_object_generation, game.visual_world_epoch);
     assert!(game.enslave_owned_drone(drone, master, birth));
-    let offset = game.host_object(drone).unwrap().slaved_update.as_ref().unwrap().guard_offset;
+    let offset = game.host_object(drone).unwrap().squad.slaved_update.as_ref().unwrap().guard_offset;
     assert_eq!(offset.x, 40.0 * 3.0f32.cos());
     assert_eq!(offset.z, 40.0 * 3.0f32.sin());
 }

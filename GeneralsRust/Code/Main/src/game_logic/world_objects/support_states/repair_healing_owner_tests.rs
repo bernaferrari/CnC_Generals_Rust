@@ -50,7 +50,7 @@ fn repair_drone_receiving_body_records_dock_source_and_isolates_peer() {
     assert_eq!(recipient.health.current, 100.0);
     assert_eq!(recipient.previous_health, 20.0);
     assert_eq!(recipient.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(recipient.last_damage_source, Some(dock));
+    assert_eq!(recipient.damage.last_damage_source, Some(dock));
     assert_eq!(recipient.last_healing_timestamp, Some(23));
     assert_eq!(peer.host_object(drone).unwrap().health.current, 20.0);
     assert_eq!(game.host_object(master).unwrap().health.current, 20.0);
@@ -77,11 +77,11 @@ fn seeking_repair_master_records_receiving_body_history_before_drone() {
     assert!(object.health.current > 20.0);
     assert_eq!(object.previous_health, 20.0);
     assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_damage_source, Some(dock));
+    assert_eq!(object.damage.last_damage_source, Some(dock));
     assert_eq!(object.last_healing_timestamp, Some(29));
     let recipient = game.host_object(drone).unwrap();
     assert_eq!(recipient.health.current, 100.0);
-    assert_eq!(recipient.last_damage_source, Some(dock));
+    assert_eq!(recipient.damage.last_damage_source, Some(dock));
 }
 
 #[test]

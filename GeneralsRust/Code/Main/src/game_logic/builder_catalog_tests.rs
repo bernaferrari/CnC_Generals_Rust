@@ -227,7 +227,7 @@ fn constructor_uses_the_last_equivalent_button_before_checking_buildability() {
     let builder = world
         .create_object_for_player("AmericaVehicleDozer", 0, Vec3::new(55.0, 0.0, 55.0))
         .unwrap();
-    world.host_object_mut(builder).unwrap().command_set_override = Some("CatalogVariantSet".into());
+    world.host_object_mut(builder).unwrap().orders.command_set_override = Some("CatalogVariantSet".into());
 
     assert_eq!(construct(&mut world, builder), CommandResult::InvalidCommand);
     assert_eq!(world.get_player(0).unwrap().effective_supplies(), 1000);

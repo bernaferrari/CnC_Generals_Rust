@@ -1063,7 +1063,7 @@ fn pack_health_bar_quads(
     // A hint can survive a camera jump or loss of vision by one frame.
     // Apply the same privacy checks to both the indexed and full-frame paths.
     let visible = |o: &RenderableObject| {
-        !o.drawable_hidden && !o.destroyed && !o.sold && !o.masked && o.contained_by.is_none()
+        !o.drawable_hidden && !o.destroyed && !o.construction.sold && !o.masked && o.occupants.contained_by.is_none()
             && !o.fow_visibility.fully_obscures_drawable()
             && !frame.local_viewer_hides_stealthed(o)
     };
@@ -1085,7 +1085,7 @@ fn pack_health_bar_quads(
                 || object.selected
                 || (frame.health_bars != HealthBars::Selected
                     && (object.is_unit || object.is_structure)
-                    && !object.disguised
+                    && !object.stealth.disguised
                     && (frame.health_bars == HealthBars::Always
                         || object.health_current < object.health_max));
             if !requested || !visible(object) {
@@ -1095,7 +1095,7 @@ fn pack_health_bar_quads(
         // C++ bails when maxHealth == 0 or health == 0 (`Drawable.cpp:3860`).
         if object.health_max <= 0.0
             || object.health_current <= 0.0
-            || object.health_box_width <= 0.0
+            || object.bounds.health_box_width <= 0.0
         {
             continue;
         }
@@ -1113,15 +1113,15 @@ fn pack_health_bar_quads(
             host_model_condition_has(object.model_condition_bits, MC_BIT_REALLYDAMAGED);
         let damaged = host_model_condition_has(object.model_condition_bits, MC_BIT_DAMAGED);
         // C++ `isDisabled() && !isDisabledByType(DISABLED_HELD)` (`:3872`);
-        let disabled_not_held = object.disabled && !object.disabled_held;
+        let disabled_not_held = object.disables.disabled && !object.disables.held;
         let (fill, outline) = generals_presentation::hud::health_bar_colors(
             ratio,
-            object.under_construction || disabled_not_held,
+            object.construction.under_construction || disabled_not_held,
             really_damaged,
             damaged,
         );
 
-        let (fill, outline) = if frame.high_contrast && !object.under_construction && !disabled_not_held {
+        let (fill, outline) = if frame.high_contrast && !object.construction.under_construction && !disabled_not_held {
             let fill = if ratio > 0.5 { [0.2, 0.76, 1., 1.] } else { [1., 0.57, 0.05, 1.] };
             (fill, [0.025, 0.05, 0.1, 1.])
         } else {
@@ -1134,7 +1134,7 @@ fn pack_health_bar_quads(
         let object_position = interp(object.id, object.position);
         let anchor = Vec3::new(
             object_position.x,
-            object_position.y + object.health_box_z_offset,
+            object_position.y + object.bounds.health_box_z_offset,
             object_position.z,
         );
         let clip = view_proj * anchor.extend(1.0);
@@ -1159,7 +1159,7 @@ fn pack_health_bar_quads(
 
         // getHealthBoxDimensions #else branch: width = MAX(20, MIN(150,
         // major+minor) * 2) frozen into `health_box_width`; height 3 px.
-        let bar_w = object.health_box_width / camera_zoom;
+        let bar_w = object.bounds.health_box_width / camera_zoom;
         let bar_h = 3.0;
         // computeHealthRegion: lo = center − (width*0.45, height*0.5).
         let bar_x = cx - bar_w * 0.45;

@@ -68,7 +68,7 @@ impl GameLogic {
                     {
                         priorities.assign_effective(
                             object,
-                            member.attack_priority_set.as_deref().unwrap_or_default(),
+                            member.orders.attack_priority_set.as_deref().unwrap_or_default(),
                         );
                     }
                 }

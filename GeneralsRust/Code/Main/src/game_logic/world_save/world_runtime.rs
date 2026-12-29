@@ -19,11 +19,11 @@ impl GameLogic {
 
     /// C++ interface methods
     pub fn isInGame(&self) -> bool {
-        self.game_mode != GameMode::None && self.map_loaded
+        self.match_rules.game_mode != GameMode::None && self.map_load.map_loaded
     }
 
     pub fn isInShellGame(&self) -> bool {
-        self.game_mode == GameMode::Shell
+        self.match_rules.game_mode == GameMode::Shell
     }
 
     /// Replay keeps its own mode; original map-vs-lobby preparation observes
@@ -43,44 +43,44 @@ impl GameLogic {
     /// side scripts and relationships as the live skirmish. A replay of
     /// a campaign has no occupied lobby slots and keeps its authored sides.
     pub(crate) fn skirmish_or_ai_replay(&self) -> bool {
-        self.game_mode == GameMode::Skirmish
-            || (self.game_mode == GameMode::Replay
+        self.match_rules.game_mode == GameMode::Skirmish
+            || (self.match_rules.game_mode == GameMode::Replay
                 && self.replay_pending.recorder_owned().get_game_info().slots.iter()
                     .any(|slot| slot.is_occupied && !slot.is_human && !slot.is_observer))
     }
 
     pub(crate) fn uses_lobby_side_foundation(&self) -> bool {
         matches!(
-            self.game_mode,
+            self.match_rules.game_mode,
             GameMode::Skirmish | GameMode::Multiplayer | GameMode::Lan | GameMode::Internet
-        ) || (self.game_mode == GameMode::Replay
+        ) || (self.match_rules.game_mode == GameMode::Replay
             && (self.has_recorded_lobby_sides()
                 || self
-                    .initial_skirmish_admission
+                    .player_setup.initial_skirmish_admission
                     .as_ref()
                     .is_some_and(|initial| initial.config.slots.iter().any(|slot| slot.is_active))))
     }
 
     pub(crate) fn is_single_player_scenario(&self) -> bool {
-        self.game_mode == GameMode::SinglePlayer
+        self.match_rules.game_mode == GameMode::SinglePlayer
             || (self.replay_pending.recorder_owned().is_playback()
                 && self.replay_pending.recorder_owned().get_game_mode() == 0)
     }
 
     pub fn isInReplayGame(&self) -> bool {
-        self.game_mode == GameMode::Replay
+        self.match_rules.game_mode == GameMode::Replay
     }
 
     pub fn isInMultiplayerGame(&self) -> bool {
-        self.game_mode == GameMode::Multiplayer
+        self.match_rules.game_mode == GameMode::Multiplayer
     }
 
     pub fn isInInternetGame(&self) -> bool {
-        self.game_mode == GameMode::Internet
+        self.match_rules.game_mode == GameMode::Internet
     }
 
     pub fn isInLanGame(&self) -> bool {
-        self.game_mode == GameMode::Lan
+        self.match_rules.game_mode == GameMode::Lan
     }
 
     pub fn isInNetworkGame(&self) -> bool {
@@ -98,13 +98,13 @@ impl GameLogic {
     /// The native engine already performed its ordered subsystem/world reset.
     /// Finish C++ clearGameData without performing a second reset.
     pub(crate) fn finish_clear_game_data_after_reset(&mut self) {
-        self.game_mode = GameMode::None;
+        self.match_rules.game_mode = GameMode::None;
         // A replay or restored world can override the build's new-match rules.
         self.motion_rules = Default::default();
         self.pathfinding_system.grid.courtesy = self.motion_rules.enhanced();
-        self.map_name.clear();
-        self.last_map_settings = None;
-        self.map_loaded = false;
+        self.map_load.map_name.clear();
+        self.map_load.last_map_settings = None;
+        self.map_load.map_loaded = false;
     }
 
     pub fn getFrame(&self) -> u32 {
@@ -117,13 +117,13 @@ impl GameLogic {
 
     /// Borrowed form of `last_parsed_map_settings` for per-frame readers.
     pub(crate) fn last_parsed_map_settings_ref(&self) -> Option<&super::script_loader::MapMetadata> {
-        self.last_map_settings
+        self.map_load.last_map_settings
             .as_ref()
             .map(|settings| &settings.metadata)
     }
 
     pub(crate) fn prewarm_template_names(&self) -> std::sync::Arc<[String]> {
-        self.last_map_settings
+        self.map_load.last_map_settings
             .as_ref()
             .map(|settings| std::sync::Arc::clone(&settings.prewarm_template_names))
             .unwrap_or_default()
@@ -199,7 +199,7 @@ impl GameLogic {
         }
         let starts = self
             .cached_player_start_waypoints()
-            .or_else(|| super::script_loader::parse_player_start_waypoints(&self.map_name).ok())?;
+            .or_else(|| super::script_loader::parse_player_start_waypoints(&self.map_load.map_name).ok())?;
         let wp = starts
             .iter()
             .find(|(idx, _, _)| *idx == start_idx0)
@@ -212,7 +212,7 @@ impl GameLogic {
     }
 
     pub fn is_skybox_enabled(&self) -> bool {
-        self.script_skybox_enabled
+        self.script_hud.script_skybox_enabled
     }
 
     /// Convenience accessor for any heightmap path hint parsed from the map.
@@ -387,7 +387,7 @@ impl GameLogic {
     }
 
     fn require_startup_content(&self) -> Result<(), String> {
-        if self.receiving_module_content.is_none() || self.receiving_template_baseline.is_none() {
+        if self.object_content.receiving_module_content.is_none() || self.object_content.receiving_template_baseline.is_none() {
             return Err("NewGame requires admitted ordered receiving Object content".into());
         }
         Ok(())
@@ -405,7 +405,7 @@ impl GameLogic {
         // C++ TheAI already holds AIData.ini EnableRepulsors after GameEngine init.
         // Live GameLogic ctor stays false (TAiData default); apply on the player path.
         self.apply_aidata_enable_repulsors();
-        self.game_mode = mode;
+        self.match_rules.game_mode = mode;
         // C++ GameLogic.cpp:1606 TheVictoryConditions->setVictoryConditions(VICTORY_NOBUILDINGS)
         if matches!(
             mode,
@@ -415,19 +415,19 @@ impl GameLogic {
                 | GameMode::Internet
                 | GameMode::Lan
         ) {
-            self.victory_conditions
+            self.victory.victory_conditions
                 .set_victory_conditions(VictoryType::NO_BUILDINGS);
         }
-        let baseline = self.receiving_template_baseline.as_ref()
+        let baseline = self.object_content.receiving_template_baseline.as_ref()
             .ok_or_else(|| "Receiving NewGame has no accepted host template baseline".to_owned())?;
         if let crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(snapshot) =
             baseline
         {
-            if self.receiving_map_overrides_applied || self.templates.len() != snapshot.len() {
+            if self.object_content.receiving_map_overrides_applied || self.templates.len() != snapshot.len() {
                 self.templates = (**snapshot).clone();
                 self.invalidate_build_facility_template_names_cache();
                 self.refresh_receiving_client_templates();
-                self.receiving_map_overrides_applied = false;
+                self.object_content.receiving_map_overrides_applied = false;
             }
         }
         if matches!(admission, NewGamePlayerAdmission::Bootstrap) {
@@ -459,15 +459,15 @@ impl GameLogic {
 
     /// Whether this world was admitted from a Challenge campaign descriptor.
     pub fn is_challenge_session(&self) -> bool {
-        self.campaign_session_kind == super::host::CampaignSessionKind::Challenge
+        self.match_rules.campaign_session_kind == super::host::CampaignSessionKind::Challenge
     }
 
     pub fn campaign_session_kind(&self) -> super::host::CampaignSessionKind {
-        self.campaign_session_kind
+        self.match_rules.campaign_session_kind
     }
 
     pub fn has_campaign_session(&self) -> bool {
-        self.campaign_session_kind != super::host::CampaignSessionKind::None
+        self.match_rules.campaign_session_kind != super::host::CampaignSessionKind::None
     }
 
     /// Install Challenge classification from the validated launch or restore
@@ -476,7 +476,7 @@ impl GameLogic {
     pub(crate) fn admit_challenge_session(&mut self, is_challenge: bool) {
         crate::lock_or_recover(&self.host_trigger_world)
             .admit_campaign_context(is_challenge);
-        self.campaign_session_kind = if is_challenge {
+        self.match_rules.campaign_session_kind = if is_challenge {
             super::host::CampaignSessionKind::Challenge
         } else {
             super::host::CampaignSessionKind::None
@@ -486,7 +486,7 @@ impl GameLogic {
     pub(crate) fn admit_campaign_session(&mut self, is_campaign: bool, is_challenge: bool) {
         crate::lock_or_recover(&self.host_trigger_world)
             .admit_campaign_context(is_challenge);
-        self.campaign_session_kind = if is_challenge {
+        self.match_rules.campaign_session_kind = if is_challenge {
             super::host::CampaignSessionKind::Challenge
         } else if is_campaign {
             super::host::CampaignSessionKind::Campaign
@@ -496,7 +496,7 @@ impl GameLogic {
     }
 
     pub fn game_mode(&self) -> GameMode {
-        self.game_mode
+        self.match_rules.game_mode
     }
 
     pub(in super::super) fn spawn_side_build_list(
@@ -536,7 +536,7 @@ mod clear_finalization_tests {
     fn clear_finalization_changes_only_receiving_lifecycle_without_second_reset() {
         let mut receiving = GameLogic::new();
         let mut foreign = GameLogic::new();
-        receiving.game_mode = GameMode::Replay;
+        receiving.match_rules.game_mode = GameMode::Replay;
         use generals_sim::world_rules::MotionRules;
         receiving.motion_rules = if MotionRules::default().enhanced() {
             MotionRules::Classic
@@ -544,23 +544,23 @@ mod clear_finalization_tests {
             MotionRules::Enhanced
         };
         receiving.pathfinding_system.grid.courtesy = receiving.motion_rules.enhanced();
-        receiving.map_name = "receiving.map".into();
-        receiving.map_loaded = true;
+        receiving.map_load.map_name = "receiving.map".into();
+        receiving.map_load.map_loaded = true;
         receiving.frame = 41;
-        foreign.game_mode = GameMode::Skirmish;
-        foreign.map_name = "foreign.map".into();
-        foreign.map_loaded = true;
+        foreign.match_rules.game_mode = GameMode::Skirmish;
+        foreign.map_load.map_name = "foreign.map".into();
+        foreign.map_load.map_loaded = true;
         foreign.frame = 93;
         receiving.finish_clear_game_data_after_reset();
         assert_eq!(receiving.game_mode(), GameMode::None);
         assert_eq!(receiving.motion_rules, MotionRules::default());
         assert_eq!(receiving.pathfinding_system.grid.courtesy, MotionRules::default().enhanced());
-        assert!(receiving.map_name.is_empty());
-        assert!(!receiving.map_loaded);
+        assert!(receiving.map_load.map_name.is_empty());
+        assert!(!receiving.map_load.map_loaded);
         assert_eq!(receiving.frame, 41, "finalization must not reset twice");
         assert_eq!(foreign.game_mode(), GameMode::Skirmish);
-        assert_eq!(foreign.map_name, "foreign.map");
-        assert!(foreign.map_loaded);
+        assert_eq!(foreign.map_load.map_name, "foreign.map");
+        assert!(foreign.map_load.map_loaded);
         assert_eq!(foreign.frame, 93);
     }
 }

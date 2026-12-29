@@ -17,7 +17,7 @@ impl GameLogic {
                 let bonus = self.receiving_weapon_bonus_fields_for_slot(shooter, slot).1;
                 generals_sim::weapon::attack_range_with_multiplier(weapon.range, bonus)
             } else {
-                shooter.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.solo_weapon_bonus_set)
+                shooter.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.combat_rules.solo_weapon_bonus_set)
             })
         })
     }
@@ -77,14 +77,14 @@ impl GameLogic {
             self.frame,
             origin,
             &mut self.combat_system.fire_sound_loop_events,
-            &mut self.attack_events,
-            self.weapon_definitions
+            &mut self.events.attack_events,
+            self.combat_rules.weapon_definitions
                 .as_ref()
-                .map(|_| &self.projectile_definitions),
+                .map(|_| &self.combat_rules.projectile_definitions),
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
             &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-            &self.solo_weapon_bonus_set,
+            &self.combat_rules.solo_weapon_bonus_set,
             bonuses.0,
             bonuses.3,
             rates,

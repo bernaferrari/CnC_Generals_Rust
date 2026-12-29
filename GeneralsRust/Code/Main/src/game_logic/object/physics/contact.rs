@@ -74,7 +74,7 @@ impl Object {
         overlap: f32,
         frame: u32,
     ) {
-        if !self.allow_collide_force {
+        if !self.collision.allow_collide_force {
             return;
         }
         let glam::Vec3 {
@@ -120,9 +120,9 @@ mod tests {
             assert_eq!(o.contact_vertical_span(), (center, half));
             assert_eq!(o.contact_center(), center);
             let other = center + Vec3::new(2., 8., -3.);
-            o.ground_height = base.y;
+            o.surface.ground_height = base.y;
             assert_eq!(o.contact_delta(other), Vec3::new(2., 0., -3.));
-            o.ground_height -= 1.;
+            o.surface.ground_height -= 1.;
             assert_eq!(o.contact_delta(other), other - center);
         }
     }

@@ -142,7 +142,7 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&id) {
                 obj.set_destination_with_operation(
                     dest,
-                    &mut self.movement_events.writer(self.frame),
+                    &mut self.feedback.movement_events.writer(self.frame),
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     self.frame,
                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),

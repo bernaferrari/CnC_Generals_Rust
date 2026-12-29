@@ -122,8 +122,8 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
         (first_carrier, first_passenger),
         (second_carrier, second_passenger)
     );
-    assert_eq!(first.host_object(first_carrier).unwrap().formation_id, 73);
-    assert_eq!(second.host_object(second_carrier).unwrap().formation_id, 73);
+    assert_eq!(first.host_object(first_carrier).unwrap().navigation.formation_id, 73);
+    assert_eq!(second.host_object(second_carrier).unwrap().navigation.formation_id, 73);
     assert_eq!(
         first.host_object(first_carrier).unwrap().contained_units(),
         vec![first_passenger]
@@ -158,9 +158,9 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
     );
     assert_eq!(second.ai_group_id_of(second_carrier), None);
     assert_eq!(second.ai_group_id_of(second_passenger), None);
-    assert_eq!(first.host_object(first_carrier).unwrap().formation_id, 73);
+    assert_eq!(first.host_object(first_carrier).unwrap().navigation.formation_id, 73);
     assert_eq!(
-        first.host_object(first_carrier).unwrap().formation_offset,
+        first.host_object(first_carrier).unwrap().navigation.formation_offset,
         glam::Vec2::new(9.0, -4.0)
     );
     assert_eq!(
@@ -175,9 +175,9 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
         first.host_object(first_passenger).unwrap().ai_state(),
         generals_main::game_logic::AIState::Exiting
     );
-    assert_eq!(second.host_object(second_carrier).unwrap().formation_id, 73);
+    assert_eq!(second.host_object(second_carrier).unwrap().navigation.formation_id, 73);
     assert_eq!(
-        second.host_object(second_carrier).unwrap().formation_offset,
+        second.host_object(second_carrier).unwrap().navigation.formation_offset,
         glam::Vec2::new(9.0, -4.0)
     );
     assert_eq!(
@@ -250,7 +250,7 @@ fn live_team_exit_all_routes_airborne_transport_through_receiving_world() {
     assert!(owner.transport_movement().pending_evacuate);
     assert_eq!(owner.ai_state(), generals_main::game_logic::AIState::Moving);
     assert_eq!(
-        owner.last_command_source,
+        owner.orders.last_command_source,
         1, // C++ CMD_FROM_SCRIPT and the Main residual's serialized source value.
     );
     assert!(

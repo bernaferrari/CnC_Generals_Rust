@@ -603,7 +603,7 @@ fn garrison_without_heal_objects_does_not_heal_occupants() {
         r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
     }
     logic
-        .tunnel_network
+        .infrastructure.tunnel_network
         .stamp_contained_by_frame(ranger_id, logic.frame);
     logic.frame = logic.frame.saturating_add(1);
     let _ = logic.update_support_states(&[ranger_id], 1.0 / 30.0);

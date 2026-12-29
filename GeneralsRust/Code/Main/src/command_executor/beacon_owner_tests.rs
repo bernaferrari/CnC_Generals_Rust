@@ -136,12 +136,12 @@ fn authored_beacon_settings_and_templates_are_owned_by_each_world() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.max_beacons_per_player, 1);
+    assert_eq!(restored.combat_rules.max_beacons_per_player, 1);
 
     one.reset();
     two.reset();
-    assert_eq!(one.max_beacons_per_player, 1);
-    assert_eq!(two.max_beacons_per_player, 2);
+    assert_eq!(one.combat_rules.max_beacons_per_player, 1);
+    assert_eq!(two.combat_rules.max_beacons_per_player, 2);
     assert!(!host_object_is_beacon(&one, one_id));
     assert!(!host_object_is_beacon(&two, two_id));
 }
@@ -238,15 +238,15 @@ fn beacon_pulse_deadline_is_strict_and_wraps_like_cpp_unsigned_int() {
     let mut owner = world();
     owner.frame = u32::MAX - 10;
     let id = place(&mut owner, 0, "pulse");
-    assert!(!owner.beacon_client.pulse_due(id, 19, 30));
-    assert!(owner.beacon_client.pulse_due(id, 20, 30));
-    assert!(!owner.beacon_client.pulse_due(id, 50, 30));
-    assert!(owner.beacon_client.pulse_due(id, 51, 30));
+    assert!(!owner.beacons.beacon_client.pulse_due(id, 19, 30));
+    assert!(owner.beacons.beacon_client.pulse_due(id, 20, 30));
+    assert!(!owner.beacons.beacon_client.pulse_due(id, 50, 30));
+    assert!(owner.beacons.beacon_client.pulse_due(id, 51, 30));
     let mut peer = world();
     assert_eq!(place(&mut peer, 0, "peer"), id);
     assert_eq!(host_beacon_caption(&owner, id).as_deref(), Some("pulse"));
-    assert!(!peer.beacon_client.pulse_due(id, 30, 30));
-    assert!(peer.beacon_client.pulse_due(id, 31, 30));
+    assert!(!peer.beacons.beacon_client.pulse_due(id, 30, 30));
+    assert!(peer.beacons.beacon_client.pulse_due(id, 31, 30));
 }
 
 #[test]

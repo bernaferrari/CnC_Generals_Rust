@@ -158,7 +158,7 @@ fn prepared_authored_default_retains_configuration_and_callback_order() {
         "prepared_authored_default_retains_configuration_and_callback_order",
         || {
             let mut world = GameLogic::new();
-            world.game_mode = GameMode::SinglePlayer;
+            world.match_rules.game_mode = GameMode::SinglePlayer;
             let mut player = Player::new(1, Team::USA, "Display Owner", true);
             player.map_side.map_player_name = "MapOwner".into();
             world.add_player(player);

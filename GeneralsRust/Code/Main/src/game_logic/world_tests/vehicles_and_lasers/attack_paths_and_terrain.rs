@@ -157,7 +157,7 @@ fn host_attack_los_gates_fire_through_building() {
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            logic.map_loaded,
+                            logic.map_load.map_loaded,
                             logic.terrain.as_ref(),
                             &logic.pathfinding_system.grid,
                         );
@@ -189,7 +189,7 @@ fn host_attack_los_gates_fire_through_building() {
             let attacker = logic
                 .host_object(atk)
                 .expect("actual admitted LOS attacker");
-            assert_eq!(attacker.cur_locomotor_name.as_deref(), Some(locomotor));
+            assert_eq!(attacker.locomotor.cur_locomotor_name.as_deref(), Some(locomotor));
             assert!(
                 crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(attacker),
                 "the actual AI ground predicate must reach the LOS check"
@@ -490,7 +490,7 @@ fn find_attack_path_picks_los_cell_not_target_footprint() {
             let ground_loan = crate::read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                logic.map_loaded,
+                logic.map_load.map_loaded,
                 logic.terrain.as_ref(),
                 &logic.pathfinding_system.grid,
             );
@@ -582,7 +582,7 @@ fn structure_footprint_blocks_attack_los() {
             let attacker = logic
                 .host_object(atk)
                 .expect("actual admitted LOS attacker");
-            assert_eq!(attacker.cur_locomotor_name.as_deref(), Some(locomotor));
+            assert_eq!(attacker.locomotor.cur_locomotor_name.as_deref(), Some(locomotor));
             assert!(
                 crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(attacker),
                 "the actual AI ground predicate must reach the LOS check"

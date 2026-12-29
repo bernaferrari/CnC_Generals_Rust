@@ -13,8 +13,8 @@ fn world_with_owner() -> (GameLogic, ObjectId) {
     let owner = world.host_object_mut(id).unwrap();
     owner.health.current = 40.0;
     owner.previous_health = 50.0;
-    world.health_events.clear_damage();
-    world.health_events.clear_heal();
+    world.feedback.health_events.clear_damage();
+    world.feedback.health_events.clear_heal();
     (world, id)
 }
 
@@ -35,7 +35,7 @@ fn direct_destroy_preserves_body_and_does_not_enter_die() {
         (object.health.current, object.previous_health),
         (40.0, 50.0)
     );
-    assert!(world.health_events.snapshot_damage().is_empty());
+    assert!(world.feedback.health_events.snapshot_damage().is_empty());
     world.destroy_object(id).unwrap();
     assert_eq!(
         world
@@ -61,7 +61,7 @@ fn direct_destroy_preserves_body_and_does_not_enter_die() {
     assert_eq!(actor.health_current, 40.0);
     world.process_destroy_list();
     assert!(world.host_object(id).is_none());
-    assert!(world.health_events.snapshot_damage().is_empty());
+    assert!(world.feedback.health_events.snapshot_damage().is_empty());
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn direct_destroy_clears_goal_and_path_before_physical_removal() {
     object.movement.set_path_coords(vec![Vec3::new(10.0, 0.0, 0.0)]);
     world.destroy_object(id).unwrap();
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.locomotor_goal_type, LocoGoalType::None);
+    assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::None);
     assert!(object.movement.path.is_empty());
     assert_eq!(
         world.host_objects().registered_len(),
@@ -107,7 +107,7 @@ fn frenzy_deletion_update_preserves_marker_hp_and_emits_no_damage() {
         .unwrap();
     let hp = world.host_object(id).unwrap().health.current;
     assert!(hp > 0.0);
-    world.health_events.clear_damage();
+    world.feedback.health_events.clear_damage();
     let _ = world.update_frenzy_invisible_markers();
     assert!(!world.host_object(id).unwrap().status.destroyed);
     let _ = world.update_frenzy_invisible_markers();
@@ -118,7 +118,7 @@ fn frenzy_deletion_update_preserves_marker_hp_and_emits_no_damage() {
         "DeletionUpdate explicitly destroys, not kills"
     );
     assert!(!object.status.on_die_started);
-    assert!(world.health_events.snapshot_damage().is_empty());
+    assert!(world.feedback.health_events.snapshot_damage().is_empty());
     world.process_destroy_list();
     assert!(world.host_object(id).is_none());
 }
@@ -215,7 +215,7 @@ fn victory_kill_commits_body_damage_before_owner_death() {
     assert!(object.status.on_die_started);
     assert!(
         world
-            .health_events
+            .feedback.health_events
             .snapshot_damage()
             .iter()
             .any(|e| e.target == id)
@@ -304,7 +304,7 @@ fn forced_penalty_kill_overrides_scalar_and_keeps_cpp_extra4_ordinal() {
         ),
         object.status.death_type
     );
-    let events = world.health_events.snapshot_damage();
+    let events = world.feedback.health_events.snapshot_damage();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].amount, 80.0);
     assert_eq!(events[0].source, None);
@@ -317,13 +317,13 @@ fn direct_tunnel_delete_remaps_then_directly_deletes_last_shared_pool() {
     let first = create_test_tunnel_network(&mut world, Vec3::ZERO);
     let second = create_test_tunnel_network(&mut world, Vec3::new(20.0, 0.0, 0.0));
     let key = world.host_object(first).unwrap().tunnel_system_key();
-    world.tunnel_network.on_tunnel_created(key, first);
-    world.tunnel_network.on_tunnel_created(key, second);
+    world.infrastructure.tunnel_network.on_tunnel_created(key, first);
+    world.infrastructure.tunnel_network.on_tunnel_created(key, second);
     ensure_test_infantry_template(&mut world);
     let child = world
         .create_object("TestInfantry", Team::GLA, Vec3::ZERO)
         .unwrap();
-    assert!(world.tunnel_network.record_enter(key, child, first));
+    assert!(world.infrastructure.tunnel_network.record_enter(key, child, first));
     world.set_fixture_object_contained_by(child, Some(first));
     let hp = world.host_object(child).unwrap().health.current;
     // Retail OneShot SpawnBehavior admits defenders independently; RequiresSpawner
@@ -338,13 +338,13 @@ fn direct_tunnel_delete_remaps_then_directly_deletes_last_shared_pool() {
     world.destroy_object(first).unwrap();
     assert_eq!(world.host_object(child).unwrap().contained_by, Some(second));
     assert!(!world.host_object(child).unwrap().status.destroyed);
-    assert_eq!(world.tunnel_network.contain_count(key), 1);
+    assert_eq!(world.infrastructure.tunnel_network.contain_count(key), 1);
     world.destroy_object(second).unwrap();
     let object = world.host_object(child).unwrap();
     assert!(object.status.destroyed && !object.status.on_die_started);
     assert_eq!(object.health.current, hp);
     assert_eq!(object.contained_by, None);
-    assert_eq!(world.tunnel_network.contain_count(key), 0);
+    assert_eq!(world.infrastructure.tunnel_network.contain_count(key), 0);
     assert_eq!(
         world
             .objects_to_destroy
@@ -372,12 +372,12 @@ fn unregistered_tunnel_delete_does_not_consume_a_live_shared_pool() {
     let child = world
         .create_object("TestInfantry", Team::GLA, Vec3::ZERO)
         .unwrap();
-    assert!(world.tunnel_network.record_enter(key, child, tunnel));
-    world.tunnel_network.network_mut(key).tunnel_ids.clear();
-    let before = world.tunnel_network.tunnels_destroyed;
+    assert!(world.infrastructure.tunnel_network.record_enter(key, child, tunnel));
+    world.infrastructure.tunnel_network.network_mut(key).tunnel_ids.clear();
+    let before = world.infrastructure.tunnel_network.tunnels_destroyed;
     world.destroy_object(tunnel).unwrap();
-    assert_eq!(world.tunnel_network.tunnels_destroyed, before);
-    assert!(world.tunnel_network.is_in_network(key, child));
+    assert_eq!(world.infrastructure.tunnel_network.tunnels_destroyed, before);
+    assert!(world.infrastructure.tunnel_network.is_in_network(key, child));
     assert!(!world.host_object(child).unwrap().status.destroyed);
 }
 
@@ -451,8 +451,8 @@ fn invalid_physics_motion_uses_receiving_direct_delete_without_body_death() {
                     before_pose,
                     "invalid pose is not published"
                 );
-                assert!(world.health_events.snapshot_damage().is_empty());
-                assert!(world.health_events.snapshot_heal().is_empty());
+                assert!(world.feedback.health_events.snapshot_damage().is_empty());
+                assert!(world.feedback.health_events.snapshot_heal().is_empty());
                 assert_eq!(world.combat_particles.system_count(), before_particles);
                 let pending = world.pending_object_removal_snapshot();
                 assert_eq!(pending.len(), 1);
@@ -520,7 +520,7 @@ fn invalid_physics_contact_runs_transport_delete_callbacks_before_physical_retir
                 assert!(object.health.current > 0.0);
                 assert_eq!(object.contained_by, None);
             }
-            assert!(world.health_events.snapshot_damage().is_empty());
+            assert!(world.feedback.health_events.snapshot_damage().is_empty());
             world.process_destroy_list();
             assert!(world.host_objects().registered_is_empty());
             // A new admission after physical retirement is not owned by the

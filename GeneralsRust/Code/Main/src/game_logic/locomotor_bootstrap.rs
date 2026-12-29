@@ -494,7 +494,7 @@ pub(crate) fn resolve_host_locomotor_binding_in(
 impl crate::game_logic::GameLogic {
     /// The locomotor catalog this match resolves in.
     pub fn locomotor_catalog(&self) -> &LocomotorStore {
-        self.locomotor_definitions.store()
+        self.combat_rules.locomotor_definitions.store()
     }
 
     /// Fixtures whose Objects author a retail Locomotor name rely on the
@@ -503,8 +503,8 @@ impl crate::game_logic::GameLogic {
     /// the world is still empty, so a later explicit admission is unchanged.
     #[cfg(test)]
     pub(crate) fn admit_default_locomotors_if_unadmitted(&mut self) {
-        if self.locomotor_definition_base.is_none()
-            && self.receiving_module_content.is_none()
+        if self.combat_rules.locomotor_definition_base.is_none()
+            && self.object_content.receiving_module_content.is_none()
             && self.objects.registered_is_empty()
             && !self.has_unregistered_host_objects()
         {
@@ -520,7 +520,7 @@ impl crate::game_logic::GameLogic {
         if !definitions.owns_name_namespace() {
             return Err("Locomotor definitions require an owned name namespace".into());
         }
-        if self.receiving_module_content.is_some()
+        if self.object_content.receiving_module_content.is_some()
             || !self.objects.registered_is_empty()
             || self.has_unregistered_host_objects()
         {
@@ -528,10 +528,10 @@ impl crate::game_logic::GameLogic {
                 "Locomotor definitions must be admitted before Object content and instances".into(),
             );
         }
-        self.locomotor_definition_base = Some(definitions.clone());
-        self.locomotor_definitions.set_admitted(Some(definitions));
-        self.projectile_definitions = self.projectile_definitions.clone()
-            .with_locomotors(self.locomotor_definitions.receiving());
+        self.combat_rules.locomotor_definition_base = Some(definitions.clone());
+        self.combat_rules.locomotor_definitions.set_admitted(Some(definitions));
+        self.combat_rules.projectile_definitions = self.combat_rules.projectile_definitions.clone()
+            .with_locomotors(self.combat_rules.locomotor_definitions.receiving());
         Ok(())
     }
 
@@ -543,7 +543,7 @@ impl crate::game_logic::GameLogic {
                 "Locomotor map overrides cannot replace definitions of live Objects".into(),
             );
         }
-        let Some(mut candidate) = self.locomotor_definition_base.clone() else {
+        let Some(mut candidate) = self.combat_rules.locomotor_definition_base.clone() else {
             return Ok(());
         };
         for source in sources {
@@ -551,18 +551,18 @@ impl crate::game_logic::GameLogic {
                 .apply_source(source)
                 .map_err(|error| error.to_string())?;
         }
-        self.locomotor_definitions.set_admitted(Some(candidate));
-        self.projectile_definitions = self.projectile_definitions.clone()
-            .with_locomotors(self.locomotor_definitions.receiving());
+        self.combat_rules.locomotor_definitions.set_admitted(Some(candidate));
+        self.combat_rules.projectile_definitions = self.combat_rules.projectile_definitions.clone()
+            .with_locomotors(self.combat_rules.locomotor_definitions.receiving());
         Ok(())
     }
 
     pub(crate) fn resolve_receiving_locomotor(&self, name: &str) -> Option<LocomotorDefinition> {
-        resolve_host_locomotor_binding_from_store(self.locomotor_definitions.store(), name)
+        resolve_host_locomotor_binding_from_store(self.combat_rules.locomotor_definitions.store(), name)
     }
 
     pub(crate) fn resolve_receiving_movement(&self, name: &str) -> Option<LocomotorMovementRates> {
-        movement_from_store(self.locomotor_definitions.store(), name)
+        movement_from_store(self.combat_rules.locomotor_definitions.store(), name)
     }
 }
 
@@ -715,14 +715,14 @@ pub fn apply_host_locomotor_facts(
     object.movement.acceleration_damaged = binding.acceleration_damaged;
     object.movement.turn_rate = binding.movement.turn_rate;
     object.movement.turn_rate_damaged = binding.turn_rate_damaged;
-    object.braking = binding.braking;
-    object.max_lift = DEFAULT_HOST_LIFT_CAP;
-    object.loco_preferred_height = binding.preferred_height;
-    object.loco_preferred_height_damping = binding.preferred_height_damping;
-    if object.close_enough_dist.is_none() {
-        object.close_enough_dist = Some(binding.close_enough_dist);
+    object.locomotor.braking = binding.braking;
+    object.locomotor.max_lift = DEFAULT_HOST_LIFT_CAP;
+    object.locomotor.loco_preferred_height = binding.preferred_height;
+    object.locomotor.loco_preferred_height_damping = binding.preferred_height_damping;
+    if object.navigation.close_enough_dist.is_none() {
+        object.navigation.close_enough_dist = Some(binding.close_enough_dist);
     }
-    object.close_enough_dist_3d = binding.close_enough_dist_3d;
+    object.navigation.close_enough_dist_3d = binding.close_enough_dist_3d;
     object.set_locomotor_physics_options();
 }
 
@@ -760,9 +760,9 @@ pub fn seed_locomotor_set_wander_phase(
         } else {
             wander_length_factor
         };
-        object.wander_angle_offset = angle;
-        object.wander_offset_increment = (pi / 40.0) * (increment_draw / wander_len);
-        object.wander_offset_increasing = increasing;
+        object.locomotor.wander_angle_offset = angle;
+        object.locomotor.wander_offset_increment = (pi / 40.0) * (increment_draw / wander_len);
+        object.locomotor.wander_offset_increasing = increasing;
     }
 }
 

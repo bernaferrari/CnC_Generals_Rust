@@ -43,7 +43,7 @@ impl PresentationTerrainMotion {
         let interpreter = logic.script_interpreter();
         let sky = logic.sky();
         let gale = sky.gale();
-        let bolt = logic.last_bolt.map_or([0.; 4], |(at, p)| {
+        let bolt = logic.environment.last_bolt.map_or([0.; 4], |(at, p)| {
             [p.x, p.y, p.z, generals_sim::sky::afterglow(logic.get_frame().wrapping_sub(at))]
         });
         let breeze = interpreter.map(|interpreter| {
@@ -65,7 +65,7 @@ impl PresentationTerrainMotion {
                     frame.freeze_by_debug || frame.freeze_by_script
                 }),
             frame: logic.get_frame(),
-            gravity: logic.physics_definitions.effective.gravity,
+            gravity: logic.combat_rules.physics_definitions.effective.gravity,
             breeze,
             sky,
             bolt,
@@ -112,8 +112,8 @@ mod tests {
         second_engine.set_breeze_info(1.25, 2.5, 3.75, 29, 0.625);
         second_engine.set_time_frozen_debug(true);
         second.install_owned_script_engine(second_engine);
-        first.physics_definitions.effective.gravity = -0.25;
-        second.physics_definitions.effective.gravity = -2.0;
+        first.combat_rules.physics_definitions.effective.gravity = -0.25;
+        second.combat_rules.physics_definitions.effective.gravity = -2.0;
         let baseline = PresentationTerrainMotion::from_logic(&first);
         let foreign = PresentationTerrainMotion::from_logic(&second);
         assert!(!baseline.paused);
@@ -164,17 +164,17 @@ mod tests {
             });
             for &id in &transports {
                 let hull = frame.objects.iter().find(|o| o.id == id).unwrap();
-                assert!(hull.cell_is_underwater);
+                assert!(hull.terrain.cell_is_underwater);
                 let [x, y, z, radius] = frame.interaction(hull).and_then(|i| pressure(i, Phase::Residual))
                     .unwrap_or_else(|| panic!("missing wake at tick {tick}, position {:?}, contact {:?}",
-                        hull.position, hull.surface_contact));
+                        hull.position, hull.terrain.surface_contact));
                 let behind = hull.position - glam::Vec3::new(x, y, z);
                 assert!(radius < 0. && behind.length() < -radius);
-                assert!(behind.dot(hull.velocity) > 0.);
+                assert!(behind.dot(hull.motion.velocity) > 0.);
                 assert_eq!(behind.y, 0.);
-                let surface = hull.surface_contact.unwrap().height();
+                let surface = hull.terrain.surface_contact.unwrap().height();
                 let stern = glam::Vec3::new(x, surface + 2., z);
-                if world.atmosphere.parcels().iter().any(|p|
+                if world.environment.atmosphere.parcels().iter().any(|p|
                     p.heat == 0. && p.visible_vapor() && p.influence(stern) > 0.)
                 {
                     wet_trails.insert(id);
@@ -226,12 +226,12 @@ mod tests {
         let frozen = inputs.shelters.obstacles().next().unwrap();
         assert_eq!(frozen.center, expected.center);
         assert_eq!(frozen.half, expected.half);
-        frame.objects[0].effectively_stealthed = true;
+        frame.objects[0].stealth.effectively_stealthed = true;
         assert_eq!(inputs.shelters.obstacles().count(), 1);
         inputs.capture(&frame, &world);
         assert_eq!(inputs.shelters.obstacles().count(), 0);
         assert_eq!(frame.visible_shelters().next(), None);
-        frame.objects[0].effectively_stealthed = false;
+        frame.objects[0].stealth.effectively_stealthed = false;
         frame.objects[0].drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
         assert_eq!(frame.visible_shelters().next(), None);
     }
@@ -247,24 +247,24 @@ mod tests {
         hull.kind_of = vec![KindOf::Boat].into();
         hull.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
         hull.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
-        hull.selection_radius = 24.;
-        hull.velocity = Vec3::Y * 30.;
+        hull.bounds.selection_radius = 24.;
+        hull.motion.velocity = Vec3::Y * 30.;
         assert!(frame.freeze_surface_motion(None).live.is_empty());
-        frame.objects[0].velocity = Vec3::Z * 8.;
+        frame.objects[0].motion.velocity = Vec3::Z * 8.;
         let slow = frame.freeze_surface_motion(None).live[0].1[3];
-        frame.objects[0].velocity = Vec3::X * 60.;
+        frame.objects[0].motion.velocity = Vec3::X * 60.;
         let fast = frame.freeze_surface_motion(None).live[0].1[3];
         assert!(fast < slow && slow < 0.);
         let trail = |f: &PresentationFrame| pressure(f.interaction(&f.objects[0])?, Phase::Residual);
         // A dry hull still moves air. A wet one sheds a wake behind it,
         // even when reversing or drifting sideways.
         assert!(trail(&frame).is_none());
-        frame.objects[0].cell_is_underwater = true;
+        frame.objects[0].terrain.cell_is_underwater = true;
         let center = frame.objects[0].position;
         let forward = trail(&frame).unwrap();
         assert!(forward[0] < center.x);
         assert_eq!(forward[2], center.z);
-        frame.objects[0].velocity *= -1.;
+        frame.objects[0].motion.velocity *= -1.;
         assert!(trail(&frame).unwrap()[0] > center.x);
         frame.world_env.terrain_motion.frame = 6;
         frame.surface_motion = frame.freeze_surface_motion(None);
@@ -272,7 +272,7 @@ mod tests {
         // visible wake and cannot mutate or expose the previous snapshot.
         let mut next = frame.clone();
         next.world_env.terrain_motion.frame = 7;
-        next.objects[0].effectively_stealthed = true;
+        next.objects[0].stealth.effectively_stealthed = true;
         let hidden = next.freeze_surface_motion(Some(&frame));
         assert!(hidden.live.is_empty());
         assert_eq!(frame.surface_motion.live.len(), 1);
@@ -283,7 +283,7 @@ mod tests {
         next.local_player_id = frame.local_player_id;
         next.host_physics_visuals.world_epoch += 1;
         assert_eq!(next.freeze_surface_motion(Some(&frame)).deposits, fresh.deposits);
-        frame.objects[0].effectively_stealthed = true;
+        frame.objects[0].stealth.effectively_stealthed = true;
         assert!(trail(&frame).is_none());
         assert!(frame.freeze_surface_motion(None).live.is_empty());
     }
@@ -305,8 +305,8 @@ impl PresentationTerrainMotion {
 #[cfg(feature = "game_client")]
 pub(super) fn surface_visible(o: &RenderableObject) -> bool {
     !o.drawable_hidden
-        && o.contained_by.is_none()
-        && !o.effectively_stealthed
+        && o.occupants.contained_by.is_none()
+        && !o.stealth.effectively_stealthed
         && !o.fow_visibility.fully_obscures_drawable()
         && (o.drawable_shroud.raw_status as u8) < PresentationObjectShroudStatus::Fogged as u8
 }
@@ -394,19 +394,19 @@ impl PresentationFrame {
             self.physics_visual_facts(o.id)?.aircraft_coupling?
         } else if has(KindOf::Structure) {
             Coupling::Collapsing
-        } else if o.airborne_target || o.disabled_held {
+        } else if o.orders.airborne_target || o.disables.held {
             return None;
         } else {
             crate::game_logic::Object::travel_kind(has)?
         };
         let motion = Motion {
             position: o.position,
-            velocity: o.velocity,
-            radius: o.selection_radius,
-            clearance: o.position.y - o.ground_height,
-            in_water: o.cell_is_underwater || o.over_water,
+            velocity: o.motion.velocity,
+            radius: o.bounds.selection_radius,
+            clearance: o.position.y - o.terrain.ground_height,
+            in_water: o.terrain.cell_is_underwater || o.terrain.over_water,
         };
-        match o.surface_contact {
+        match o.terrain.surface_contact {
             Some(contact) => contact.apply(motion, coupling)?,
             None => motion,
         }.resolve(coupling)

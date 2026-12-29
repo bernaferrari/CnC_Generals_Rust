@@ -267,7 +267,7 @@ fn admit_fixture_objects(logic: &mut GameLogic, case: Case) {
 }
 
 fn catalog(logic: &GameLogic, case: Case) -> Value {
-    let content = logic.receiving_module_content.as_ref().unwrap();
+    let content = logic.object_content.receiving_module_content.as_ref().unwrap();
     let names: Vec<_> = content.admitted_templates().map(|(name, _)| name).collect();
     assert_eq!(names, [CONSUMER, PRODUCER]);
     let templates: Vec<_> = names
@@ -510,9 +510,9 @@ fn observe(logic: &GameLogic) -> Value {
         "constructed":object.is_constructed(),"disabled":object.is_disabled(),
         "health":object.health.current,"under_construction":object.status.under_construction,
         "disabled_held":object.status.disabled_held,
-        "construction_percent":object.construction.percent,"provided":object.power_provided,
-        "consumed":object.power_consumed,"target":object.target.map(|id|id.0),
-        "discharge":object.weapon_discharge_marker().sequence,"fire_intents":object.fire_intent_count,
+        "construction_percent":object.construction.percent,"provided":object.production.power_provided,
+        "consumed":object.production.power_consumed,"target":object.target.map(|id|id.0),
+        "discharge":object.weapon_discharge_marker().sequence,"fire_intents":object.firing.fire_intent_count,
         "weapon_slots":(0..3).map(|slot|object.weapon_slot(slot).is_some()).collect::<Vec<_>>()
     })).collect();
     json!({"frame":logic.get_frame(),"player":{"id":player.id,"name":player.name,
@@ -612,17 +612,17 @@ fn violations(logic: &GameLogic, case: Case, updates: u32, restored: bool) -> Ve
             "preserved construction progress",
         );
         require(
-            object.power_provided == if index == 0 { case.produced } else { 0 },
+            object.production.power_provided == if index == 0 { case.produced } else { 0 },
             "authored object production",
         );
         require(
-            object.power_consumed == if index == 0 { 0 } else { case.consumed },
+            object.production.power_consumed == if index == 0 { 0 } else { case.consumed },
             "authored object consumption",
         );
         require(
             object.target.is_none()
                 && object.weapon_discharge_marker().sequence == 0
-                && object.fire_intent_count == 0
+                && object.firing.fire_intent_count == 0
                 && (0..3).all(|slot| object.weapon_slot(slot).is_none()),
             "weaponless inactivity",
         );

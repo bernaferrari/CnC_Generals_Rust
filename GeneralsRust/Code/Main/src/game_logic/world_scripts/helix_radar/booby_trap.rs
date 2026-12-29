@@ -25,10 +25,10 @@ impl generals_sim::object_death::ObjectDeathBoobyTrapHost
                 bounding_circle_radius: target.geometry_info().bounding_circle_radius(),
                 off_map: crate::game_logic::host_deliver_payload::is_off_map_residual(
                     target.get_position(),
-                    self.world.world_min.x,
-                    self.world.world_min.z,
-                    self.world.world_max.x,
-                    self.world.world_max.z,
+                    self.world.bounds.world_min.x,
+                    self.world.bounds.world_min.z,
+                    self.world.bounds.world_max.x,
+                    self.world.bounds.world_max.z,
                 ),
             },
         )
@@ -68,10 +68,10 @@ impl generals_sim::object_death::ObjectDeathBoobyTrapHost
                         .is_some(),
                     off_map: crate::game_logic::host_deliver_payload::is_off_map_residual(
                         position,
-                        self.world.world_min.x,
-                        self.world.world_min.z,
-                        self.world.world_max.x,
-                        self.world.world_max.z,
+                        self.world.bounds.world_min.x,
+                        self.world.bounds.world_min.z,
+                        self.world.bounds.world_max.x,
+                        self.world.bounds.world_max.z,
                     ),
                     distance: (position.x - target_pos.x).p_hypot(position.z - target_pos.z),
                 })
@@ -132,7 +132,7 @@ impl GameLogic {
     pub fn booby_trap_registry(
         &self,
     ) -> &generals_sim::combat::booby_trap::BoobyTrapRegistry {
-        &self.booby_trap
+        &self.bombs.booby_trap
     }
 
     /// C++ StickyBombUpdate::xfer + Object status BOOBY_TRAPPED.
@@ -142,11 +142,11 @@ impl GameLogic {
         &mut self,
         registry: generals_sim::combat::booby_trap::BoobyTrapRegistry,
     ) {
-        self.booby_trap = registry;
+        self.bombs.booby_trap = registry;
     }
 
     pub fn booby_trap_objects_spawned(&self) -> u32 {
-        self.booby_trap.spawned_count()
+        self.bombs.booby_trap.spawned_count()
     }
 
     /// C++ SpecialObject BoobyTrap ThingFactory.
@@ -167,7 +167,7 @@ impl GameLogic {
 
     fn booby_trap_template_has_sticky_bomb_update(&self, template_name: &str) -> bool {
 
-        self.receiving_module_content
+        self.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
             .is_some_and(|template| {
@@ -185,7 +185,7 @@ impl GameLogic {
         &self,
         template_name: &str,
     ) -> Option<(Option<String>, Option<String>)> {
-        self.receiving_module_content
+        self.object_content.receiving_module_content
             .as_ref()?
             .admitted_template(template_name)?
             .behavior_modules()
@@ -366,7 +366,7 @@ impl GameLogic {
             }
             let frame = self.frame;
             let _ =
-                self.booby_trap
+                self.bombs.booby_trap
                     .install(target_id, target_id, team, frame, radius, Some(charge_id));
         }
         self.queue_resolved_per_unit_sound(
@@ -416,7 +416,7 @@ impl GameLogic {
         // C++ SpecialAbilityUpdate refuses to plant when the charge template
         // lacks its required StickyBombUpdate module.
         let offset_z = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(BOOBY_TRAP_OBJECT))
             .and_then(|template| {
@@ -616,7 +616,7 @@ impl GameLogic {
             None,
             155,
         );
-        self.booby_trap.record_spawned_object();
+        self.bombs.booby_trap.record_spawned_object();
         Some(bid)
     }
 
@@ -666,7 +666,7 @@ impl GameLogic {
         let mut moves = Vec::new();
         for (cid, sid) in pairs {
             let Some(structure) = self.objects.get(&sid) else {
-                let _ = self.booby_trap.take_plant(sid);
+                let _ = self.bombs.booby_trap.take_plant(sid);
                 destroy.push(cid);
                 continue;
             };
@@ -674,7 +674,7 @@ impl GameLogic {
                 // If C++ status was clear, its death detonation gate did not
                 // consume the trap. The dying target still destroys its charge;
                 // discard only the now-orphaned registry metadata here.
-                let _ = self.booby_trap.take_plant(sid);
+                let _ = self.bombs.booby_trap.take_plant(sid);
                 destroy.push(cid);
                 continue;
             }
@@ -721,7 +721,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
         if !self
-            .sticky_bomb_detonations_in_progress
+            .bombs.sticky_bomb_detonations_in_progress
             .insert(structure_id.0)
         {
             return Ok(0);
@@ -734,7 +734,7 @@ impl GameLogic {
             via_death,
             effects,
         );
-        self.sticky_bomb_detonations_in_progress
+        self.bombs.sticky_bomb_detonations_in_progress
             .remove(&structure_id.0);
         hits
     }
@@ -806,7 +806,7 @@ impl GameLogic {
         // C++ INI::parseWeaponTemplate keeps the authored name; rebind it to
         // the receiving Weapon.ini catalog even if parse had no bound store.
         let weapon_was_authored = authored_weapon_name.is_some();
-        let weapon = authored_weapon_name.and_then(|name| match self.weapon_definitions.as_ref() {
+        let weapon = authored_weapon_name.and_then(|name| match self.combat_rules.weapon_definitions.as_ref() {
             Some(catalog) => catalog.get(&name.to_ascii_lowercase()).cloned(),
             None => gamelogic::weapon::with_weapon_store(|store| {
                 store
@@ -1019,8 +1019,8 @@ impl GameLogic {
                 }
             }
         }
-        self.booby_trap.forget_structure(structure_id);
-        self.booby_trap
+        self.bombs.booby_trap.forget_structure(structure_id);
+        self.bombs.booby_trap
             .record_detonation(hits, via_capture, via_death);
         Ok(())
     }

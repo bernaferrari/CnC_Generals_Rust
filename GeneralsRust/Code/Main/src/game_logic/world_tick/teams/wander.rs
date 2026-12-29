@@ -54,7 +54,7 @@ impl GameLogic {
             kind,
             panicking,
             surfaces,
-            self.locomotor_definitions.receiving(),
+            self.combat_rules.locomotor_definitions.receiving(),
         )
     }
 
@@ -212,7 +212,7 @@ impl GameLogic {
         object.unit_ai_runtime.set_wander(None);
         let offset = self
             .host_object(id)
-            .map(|obj| sample_wander_group_offset(obj.wander_width_factor, |lo, hi| self.logic_random.next_int(lo, hi)))
+            .map(|obj| sample_wander_group_offset(obj.locomotor.wander_width_factor, |lo, hi| self.logic_random.next_int(lo, hi)))
             .unwrap_or(glam::Vec2::ZERO);
         let offset_pts: Vec<glam::Vec3> = waypoints
             .iter()
@@ -288,7 +288,7 @@ impl GameLogic {
             if !u.is_kind_of(KindOf::CanBeRepulsed) {
                 return false;
             }
-            u.vision_range
+            u.vision.vision_range
         };
         let Some((rep_id, _)) = self.find_closest_repulsor(unit_id, vision) else {
             return false;
@@ -303,8 +303,8 @@ impl GameLogic {
         );
         if let Some(u) = self.objects.get_mut(&unit_id) {
             u.ai_move_away_from_unit(rep_id, rep_pos);
-            if u.ignore_collisions_until_frame > 0 && u.ignore_collisions_until_frame < 100_000 {
-                u.ignore_collisions_until_frame = self.frame.saturating_add(60);
+            if u.collision.ignore_collisions_until_frame > 0 && u.collision.ignore_collisions_until_frame < 100_000 {
+                u.collision.ignore_collisions_until_frame = self.frame.saturating_add(60);
             }
             // C++ AIMoveAwayFromRepulsorsState::onEnter (AIStates.cpp:2265).
             u.set_adjust_destinations(false);
@@ -346,7 +346,7 @@ impl GameLogic {
                     continue;
                 }
                 let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
-                let vision = obj.vision_range;
+                let vision = obj.vision.vision_range;
                 let (new_timer, scan) = step_repulsor_timer(can_be, state.timer, state.wait_frames);
                 if scan && wander_has_repulsor(self, id, vision) {
                     path_drop.push(id);
@@ -395,13 +395,13 @@ impl GameLogic {
                 continue;
             }
             let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
-            let vision = obj.vision_range;
+            let vision = obj.vision.vision_range;
             if state.tick_repulsor_timer(can_be) && wander_has_repulsor(self, id, vision) {
                 drop.push(id);
                 flee.push(id);
                 continue;
             }
-            if let Some(dest) = obj.requested_destination.or(obj.movement.target_position) {
+            if let Some(dest) = obj.navigation.requested_destination.or(obj.movement.target_position) {
                 if host_wander_horiz_dist_sq(dest, state.hop) > (3.0 * HOST_WANDER_CELL).powi(2) {
                     drop.push(id);
                     continue;

@@ -29,10 +29,10 @@ impl GameLogic {
         else {
             return Ok(());
         };
-        if state == callbacks.old_state || self.bridge_behavior.span(callbacks.victim).is_none() {
+        if state == callbacks.old_state || self.infrastructure.bridge_behavior.span(callbacks.victim).is_none() {
             return Ok(());
         }
-        self.bridge_behavior
+        self.infrastructure.bridge_behavior
             .note_body_state(callbacks.victim, state.ordinal());
         self.play_bridge_body_transition_with_effects(
             callbacks.victim,
@@ -58,7 +58,7 @@ impl GameLogic {
         if callbacks.input_amount <= 0.0 || !callbacks.input_amount.is_finite() {
             return Ok(());
         }
-        let Some(span) = self.bridge_behavior.span_id_for(callbacks.victim) else {
+        let Some(span) = self.infrastructure.bridge_behavior.span_id_for(callbacks.victim) else {
             return Ok(());
         };
         // CPP reads Body::getMaxHealth when this module callback starts,
@@ -85,16 +85,16 @@ impl GameLogic {
             return Ok(());
         }
         if !(0..5).any(|slot| {
-            self.bridge_behavior
+            self.infrastructure.bridge_behavior
                 .callback_target_at(span, callbacks.victim, slot)
                 .is_some()
         }) {
             return Ok(());
         }
-        self.bridge_behavior.record_mirror_applied();
+        self.infrastructure.bridge_behavior.record_mirror_applied();
         for slot in 0..5 {
             let Some(target) =
-                self.bridge_behavior
+                self.infrastructure.bridge_behavior
                     .callback_target_at(span, callbacks.victim, slot)
             else {
                 continue;
@@ -178,7 +178,7 @@ impl GameLogic {
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            self.map_loaded,
+                            self.map_load.map_loaded,
                             self.terrain.as_ref(),
                             &self.pathfinding_system.grid,
                         );
@@ -188,7 +188,7 @@ impl GameLogic {
                         &ground_source,
                     )
                 });
-                self.bridge_behavior.on_enter_rubble(id, &[]);
+                self.infrastructure.bridge_behavior.on_enter_rubble(id, &[]);
                 self.visit_owned_bridge_splat_recipients(raw_id, layer, |owner, occupant| {
                     let context = DamageHitContext::new(
                         owner.objects.get(&occupant),
@@ -208,15 +208,15 @@ impl GameLogic {
                 });
             }
             if old == BodyDamageType::Rubble {
-                self.bridge_behavior.on_leave_rubble(id);
-                if !self.bridge_behavior.is_scaffold_present(id) {
+                self.infrastructure.bridge_behavior.on_leave_rubble(id);
+                if !self.infrastructure.bridge_behavior.is_scaffold_present(id) {
                     ({
                         let ground_owner = self.world_services.terrain();
                         let ground_loan = read_or_recover(ground_owner);
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                self.map_loaded,
+                                self.map_load.map_loaded,
                                 self.terrain.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
@@ -271,8 +271,8 @@ impl GameLogic {
                 interacts
             });
             if qualifies {
-                self.bridge_behavior.splat_kills =
-                    self.bridge_behavior.splat_kills.saturating_add(1);
+                self.infrastructure.bridge_behavior.splat_kills =
+                    self.infrastructure.bridge_behavior.splat_kills.saturating_add(1);
                 deliver(self, id);
             }
             // Look up next after the released callback, exactly as getNextObject.
@@ -303,7 +303,7 @@ impl GameLogic {
         victim: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let is_span = self.bridge_behavior.span_id_for(victim) == Some(victim);
+        let is_span = self.infrastructure.bridge_behavior.span_id_for(victim) == Some(victim);
         self.visit_owned_bridge_death_recipients(victim, |owner, target| {
             let _ = owner.apply_owned_kill_with_effects(
                 target,
@@ -314,7 +314,7 @@ impl GameLogic {
         });
         if is_span {
             self.handle_owned_objects_on_bridge_on_die(victim, presentation_effects);
-            self.bridge_behavior.mark_death(victim, self.frame);
+            self.infrastructure.bridge_behavior.mark_death(victim, self.frame);
         }
     }
 
@@ -323,15 +323,15 @@ impl GameLogic {
         victim: ObjectId,
         mut deliver: impl FnMut(&mut Self, ObjectId),
     ) {
-        let Some(span) = self.bridge_behavior.span_id_for(victim) else {
+        let Some(span) = self.infrastructure.bridge_behavior.span_id_for(victim) else {
             return;
         };
-        self.bridge_behavior.record_death_link_applied();
+        self.infrastructure.bridge_behavior.record_death_link_applied();
         // Span onDie rereads each tower slot after the preceding immediate
         // kill; tower onDie addresses only its originally resolved span.
         let slots = if span == victim { 0..4 } else { 4..5 };
         for slot in slots {
-            let Some(target) = self.bridge_behavior.callback_target_at(span, victim, slot) else {
+            let Some(target) = self.infrastructure.bridge_behavior.callback_target_at(span, victim, slot) else {
                 continue;
             };
             deliver(self, target);

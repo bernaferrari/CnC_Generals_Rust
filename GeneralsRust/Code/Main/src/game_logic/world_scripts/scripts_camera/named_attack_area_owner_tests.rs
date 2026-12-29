@@ -39,12 +39,12 @@ fn named_attack_area_uses_the_driving_polygon_and_persistent_target_selection() 
         ),
         1
     );
-    assert_eq!(owner.host_object(unit).unwrap().formation_id, 19);
+    assert_eq!(owner.host_object(unit).unwrap().navigation.formation_id, 19);
     assert_eq!(
         owner
             .host_object(unit)
             .unwrap()
-            .cur_locomotor_set
+            .locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );
@@ -59,18 +59,18 @@ fn named_attack_area_uses_the_driving_polygon_and_persistent_target_selection() 
         ),
         1
     );
-    assert_eq!(owner.host_object(unit).unwrap().formation_id, 19);
+    assert_eq!(owner.host_object(unit).unwrap().navigation.formation_id, 19);
     assert_eq!(
         owner
             .host_object(unit)
             .unwrap()
-            .cur_locomotor_set
+            .locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_NORMAL")
     );
     assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
     assert_eq!(
-        owner.host_object(unit).unwrap().last_command_source,
+        owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     let next = owner
@@ -80,16 +80,16 @@ fn named_attack_area_uses_the_driving_polygon_and_persistent_target_selection() 
     owner.tick_attack_area_persist(&[unit]);
     assert_eq!(owner.host_object(unit).unwrap().target, Some(next));
     assert_eq!(
-        owner.host_object(unit).unwrap().last_command_source,
+        owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(foreign.host_object(peer).unwrap().formation_id, 19);
+    assert_eq!(foreign.host_object(peer).unwrap().navigation.formation_id, 19);
     assert_eq!(foreign.host_object(peer).unwrap().target, None);
     assert_eq!(
         foreign
             .host_object(peer)
             .unwrap()
-            .cur_locomotor_set
+            .locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );
@@ -113,12 +113,12 @@ fn named_attack_area_move_without_a_victim_retains_script_source() {
     let object = owner.host_object(unit).unwrap();
     assert_eq!(object.target, None);
     assert_eq!(
-        object.last_command_source,
+        object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(object.formation_id, 19);
+    assert_eq!(object.navigation.formation_id, 19);
     assert_eq!(
-        object.cur_locomotor_set.as_deref(),
+        object.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL")
     );
 }
@@ -139,7 +139,7 @@ fn player_attack_area_resolves_owned_polygon_and_retains_player_source_on_rescan
     }
     assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
     assert_eq!(
-        owner.host_object(unit).unwrap().last_command_source,
+        owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
     );
     let next = owner
@@ -149,7 +149,7 @@ fn player_attack_area_resolves_owned_polygon_and_retains_player_source_on_rescan
     owner.tick_attack_area_persist(&[unit]);
     assert_eq!(owner.host_object(unit).unwrap().target, Some(next));
     assert_eq!(
-        owner.host_object(unit).unwrap().last_command_source,
+        owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
     );
     assert_eq!(foreign.host_object(peer).unwrap().target, None);
@@ -192,7 +192,7 @@ fn player_attack_area_skips_allies_and_rechecks_live_targets_from_polygon_center
     owner.tick_attack_area_persist(&[unit]);
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.target, None);
-    assert_eq!(actor.last_command_source, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER);
+    assert_eq!(actor.orders.last_command_source, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER);
 }
 
 fn active_area_order() -> (GameLogic, ObjectId, ObjectId) {
@@ -227,7 +227,7 @@ fn attack_area_rescan_survives_rejection_but_not_a_direct_attack() {
     owner.tick_attack_area_persist(&[unit]);
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.target, Some(outside));
-    assert_eq!(actor.attack_priority_set, None);
+    assert_eq!(actor.orders.attack_priority_set, None);
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn stopping_an_area_attack_prevents_reacquisition_on_the_next_scan() {
     owner.tick_attack_area_persist(&[unit]);
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.target, None);
-    assert_eq!(actor.attack_priority_set, None);
+    assert_eq!(actor.orders.attack_priority_set, None);
 }
 
 #[test]
@@ -249,16 +249,16 @@ fn player_move_replaces_attack_team_but_leaves_authored_priorities_alone() {
     let result = crate::command_executor::CommandExecutor::new(&mut owner, 1)
         .execute_attack_team(&[unit], 2, -1);
     assert_eq!(result, crate::command_system::CommandResult::Success);
-    assert!(owner.host_object(unit).unwrap().attack_priority_set.is_some());
+    assert!(owner.host_object(unit).unwrap().orders.attack_priority_set.is_some());
     assert!(owner.unit_command_move_to_waypoints(unit, Vec3::new(100., 0., 100.), &[]));
-    assert_eq!(owner.host_object(unit).unwrap().attack_priority_set, None);
+    assert_eq!(owner.host_object(unit).unwrap().orders.attack_priority_set, None);
 
     owner.set_unit_attack_priority_set(unit, Some("PrioritizeArtillery"));
     assert!(owner.unit_command_attack(unit, target).unwrap());
     assert!(owner.unit_command_stop(unit).unwrap());
     assert!(owner.unit_command_move_to(unit, Vec3::new(150., 0., 150.)));
     assert_eq!(
-        owner.host_object(unit).unwrap().attack_priority_set.as_deref(),
+        owner.host_object(unit).unwrap().orders.attack_priority_set.as_deref(),
         Some("PrioritizeArtillery")
     );
 }

@@ -53,7 +53,7 @@ pub(super) fn run_host_session(
     let map_path = resolved.map(|(_, p)| p);
 
     // Production UI path only — no golden_skirmish_config fallback.
-    let settings = logic.multiplayer_definitions.clone().ok_or_else(|| {
+    let settings = logic.player_setup.multiplayer_definitions.clone().ok_or_else(|| {
         generals_sim::GameLogicError::Configuration("missing shell multiplayer definitions".into())
     })?;
     if settings.color_definitions.is_empty() {

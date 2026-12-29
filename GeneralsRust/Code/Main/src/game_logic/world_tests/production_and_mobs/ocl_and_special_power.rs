@@ -474,8 +474,8 @@ fn listening_outpost_capacity_detect_and_payload() {
         outpost.transport_capacity(),
         LISTENING_OUTPOST_TRANSPORT_SLOTS
     );
-    assert!(outpost.passengers_allowed_to_fire);
-    assert!(outpost.armed_riders_upgrade_weapon_set);
+    assert!(outpost.passengers.passengers_allowed_to_fire);
+    assert!(outpost.passengers.armed_riders_upgrade_weapon_set);
     assert!(outpost.detector.enabled, "listening outpost detector residual");
     assert!(
         (outpost.detector.range - LISTENING_OUTPOST_DETECTION_RANGE).abs() < 0.1,
@@ -486,7 +486,7 @@ fn listening_outpost_capacity_detect_and_payload() {
         !outpost.status.stealthed,
         "C++ ctor sets CAN_STEALTH only; STEALTHED waits StealthDelay"
     );
-    assert!(outpost.innate_stealth);
+    assert!(outpost.concealment.innate_stealth);
     assert_eq!(
         outpost.stealth_update.allowed_frame,
         LISTENING_OUTPOST_STEALTH_DELAY_FRAMES
@@ -931,7 +931,7 @@ End
         )]).unwrap();
         world.admit_receiving_weapon_snapshot(vec![("StingerMissileWeapon".into(), weapon)]).unwrap();
         assert!(
-            world.projectile_definitions.get("StingerMissile").is_some_and(|profile| profile.locomotor.is_some()),
+            world.combat_rules.projectile_definitions.get("StingerMissile").is_some_and(|profile| profile.locomotor.is_some()),
             "the authored missile must bind its retail locomotor before soldiers fire"
         );
         world.set_ai_definition_base(game_engine::common::ini::AIData {
@@ -1066,7 +1066,7 @@ End
         let obj = logic.host_object(*id).expect("held");
         assert!(obj.status.disabled_held);
         assert!(!obj.can_move());
-        assert_eq!(obj.vision_range, 400.0, "child uses the admitted VisionRange");
+        assert_eq!(obj.vision.vision_range, 400.0, "child uses the admitted VisionRange");
         assert_eq!(obj.get_template().authored_ai_update_interface(), Some(true),
             "child uses the admitted AIUpdateInterface");
         assert!(!logic.skirmish_ai_auto_engage_paused(*id), "the authored AI owner is active");
@@ -1465,7 +1465,7 @@ fn authored_upgrade_die_removes_each_modules_upgrade_from_producer_like_cpp() {
         let mut ini = game_engine::common::ini::INI::new();
         ini.with_inline_source(&format!("Upgrade {upgrade}\nType = OBJECT\nEnd\n"), |ini| {
             ini.read_line()?;
-            logic.upgrade_definitions.parse_upgrade_definition(ini)
+            logic.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         })
         .expect("upgrade def");
     }

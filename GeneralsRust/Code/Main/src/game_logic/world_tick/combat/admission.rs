@@ -46,7 +46,7 @@ impl GameLogic {
                 {
                     // Player residual gate: active plan must be Bombardment.
                     let pid = self.player_id_for_team(attacker.team).unwrap_or(0);
-                    if self.battle_plans.active_plan_for_player(pid)
+                    if self.tactical_powers.battle_plans.active_plan_for_player(pid)
                         == Some(HostBattlePlan::Bombardment)
                     {
                         // Strategy's ordinary turret Idle/Hold acquires the goal;
@@ -154,7 +154,7 @@ impl GameLogic {
                     && attacker
                         .contained_by
                         .and_then(|id| self.objects.get(&id))
-                        .is_some_and(|host| host.overlord_portable_occupant == Some(attacker_id));
+                        .is_some_and(|host| host.passengers.overlord_portable_occupant == Some(attacker_id));
                 if ai_state == AIState::Docked || portable_rider {
                     GateOutcome::DockedPassenger
                 } else if ai_state == AIState::Garrisoned {

@@ -109,7 +109,7 @@ impl HostFxBorrow<'_, '_> {
         name: &str,
     ) -> Result<std::sync::Arc<game_engine::common::thing::ThingTemplate>, String> {
         self.world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             // Use the same versioned catalog as object FX. Building a detached
             // factory here copies the entire map's templates for every tracer.

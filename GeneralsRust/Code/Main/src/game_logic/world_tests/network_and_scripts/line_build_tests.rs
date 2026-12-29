@@ -27,7 +27,7 @@ pub(super) fn admit_constructor_commands(
         .objects
         .get_mut(&builder)
         .unwrap()
-        .command_set_override = Some(format!("{stem}Set"));
+        .orders.command_set_override = Some(format!("{stem}Set"));
 }
 
 // Original INIZH.big Data/INI/Object/FactionBuilding.ini ChinaWall, renamed
@@ -245,7 +245,7 @@ fn linebuild_rejects_invalid_first_constructor_without_switching_to_second() {
         );
         let builder = world.objects.get_mut(&first).unwrap();
         match case {
-            "missing_capability" => builder.command_set_override = Some("Owner61AbsentSet".into()),
+            "missing_capability" => builder.orders.command_set_override = Some("Owner61AbsentSet".into()),
             "dead" => builder.health.current = 0.0,
             "foreign" => builder.owner_player_id = Some(1),
             _ => unreachable!(),

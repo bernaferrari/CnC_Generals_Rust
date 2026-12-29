@@ -94,7 +94,7 @@ fn authored_letterbox_updates_real_parent_before_next_action_and_subroutine_retu
         ],
         true,
     ));
-    let interpreter = engine(peer.mission_scripts.clone(), list);
+    let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
     let mut hidden = Vec::new();
     let mut observer = |_: &GameLogic| hidden.push(parent.borrow().is_hidden());
     let mut driver = HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui))
@@ -116,7 +116,7 @@ fn authored_letterbox_updates_real_parent_before_next_action_and_subroutine_retu
         owner.session_view.pending_letterbox_visibility.is_empty(),
         "native presentation must not replay already-delivered actions"
     );
-    assert!(!owner.cinematic_letterbox);
+    assert!(!owner.cinematics.cinematic_letterbox);
     assert!(!parent.borrow().is_hidden());
     assert!(!foreign.borrow().is_hidden());
     assert!(peer.session_view.pending_letterbox_visibility.is_empty());
@@ -140,7 +140,7 @@ fn fixed_step_receives_ui_only_for_admitted_script_execution() {
         vec![action(ScriptActionType::CameraLetterboxBegin, vec![])],
         true,
     ));
-    owner.install_owned_script_engine(engine(owner.mission_scripts.clone(), list));
+    owner.install_owned_script_engine(engine(owner.scripting.mission_scripts.clone(), list));
     owner.scripts_loaded = true;
     owner.tick_logic_frame_with_script_ui(0., None, Some(1), Some(&mut ui), |_| {}, |_| {});
     assert!(ui.delivered.is_empty());
@@ -167,7 +167,7 @@ fn earlier_pending_visibility_precedes_borrowed_actions_and_is_not_replayed() {
         delivered: Vec::new(),
     };
     owner
-        .mission_scripts
+        .scripting.mission_scripts
         .apply_camera_request(generals_sim::scripting::world::ScriptCameraRequest::LetterboxBegin)
         .unwrap();
     owner.apply_script_action_requests();
@@ -180,7 +180,7 @@ fn earlier_pending_visibility_precedes_borrowed_actions_and_is_not_replayed() {
         ],
         true,
     ));
-    let interpreter = engine(peer.mission_scripts.clone(), list);
+    let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
     let mut hidden = Vec::new();
     let mut observer = |_: &GameLogic| hidden.push(parent.borrow().is_hidden());
     let mut driver = HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui))
@@ -235,7 +235,7 @@ fn authored_letterbox_zoom_policy_changes_at_action_and_only_on_transition() {
             )],
             true,
         ));
-        let interpreter = engine(peer.mission_scripts.clone(), list);
+        let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
         interpreter
             .update_with_driver(
                 generals_sim::scripting::context::ScriptContext::at_frame(0),
@@ -308,7 +308,7 @@ fn authored_letterbox_receives_current_upgrade_observation_at_each_action() {
             vec![action(ScriptActionType::CameraLetterboxEnd, vec![])],
             true,
         ));
-        let interpreter = engine(peer.mission_scripts.clone(), list);
+        let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
         interpreter
             .update_with_driver(
                 generals_sim::scripting::context::ScriptContext::at_frame(0),
@@ -348,7 +348,7 @@ fn borrowed_letterbox_uses_current_interpreter_ending_state_with_same_id_peer() 
     let mut peer_ui = ObserveEnding(Vec::new());
     owner
         .with_owned_script_engine(|interpreter, world| {
-            assert!(world.session_scripts.is_none());
+            assert!(world.scripting.session_scripts.is_none());
             interpreter.start_end_game_timer();
             let mut driver = HostScriptExecutionDriver::with_ui(world, interpreter, Some(&mut ui));
             interpreter
@@ -362,7 +362,7 @@ fn borrowed_letterbox_uses_current_interpreter_ending_state_with_same_id_peer() 
         })
         .unwrap();
     peer.with_owned_script_engine(|interpreter, world| {
-        assert!(world.session_scripts.is_none());
+        assert!(world.scripting.session_scripts.is_none());
         let mut driver = HostScriptExecutionDriver::with_ui(world, interpreter, Some(&mut peer_ui));
         interpreter
             .friend_execute_action_with_driver_checked(

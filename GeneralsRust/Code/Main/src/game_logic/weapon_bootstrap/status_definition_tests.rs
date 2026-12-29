@@ -222,7 +222,7 @@ fn accepted_status_hit(name: &str, status: &str, expected: bool) {
     source_obj.attack_target(
         target,
         world.frame,
-        &mut world.attack_events,
+        &mut world.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert_eq!(
@@ -314,7 +314,7 @@ fn accepted_actual_avenger_status_hit(name: &str, expected_paint: bool) {
     source_obj.attack_target(
         target,
         world.frame,
-        &mut world.attack_events,
+        &mut world.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert_eq!(source_obj.target, Some(target));
@@ -342,7 +342,7 @@ fn accepted_actual_avenger_status_hit(name: &str, expected_paint: bool) {
         .any(|event| event.unit == source && event.start && event.sound == AVENGER_PAINT_AUDIO),
         "the authored FireSound must start on the committed shot regardless of hit status");
     assert_eq!(
-        world.objects[&target].faerie_fire_until_frame,
+        world.objects[&target].damage.faerie_fire_until_frame,
         if expected_paint {
             100 + AVENGER_FAERIE_FIRE_DURATION_FRAMES
         } else {

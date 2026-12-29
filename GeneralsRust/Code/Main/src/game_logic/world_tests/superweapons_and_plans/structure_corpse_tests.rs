@@ -72,13 +72,13 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
     let first_data = first
         .host_object(first_id)
         .unwrap()
-        .structure_collapse_data
+        .collapse.structure_collapse_data
         .as_ref()
         .unwrap();
     let second_data = second
         .host_object(second_id)
         .unwrap()
-        .structure_collapse_data
+        .collapse.structure_collapse_data
         .as_ref()
         .unwrap();
     // C++ INI::parseDurationUnsignedInt: ceil(msec * 30 / 1000) frames.
@@ -102,7 +102,7 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
         first
             .host_object(first_id)
             .unwrap()
-            .structure_collapse_data
+            .collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .min_burst_delay,
@@ -112,7 +112,7 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
         second
             .host_object(second_id)
             .unwrap()
-            .structure_collapse_data
+            .collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .min_burst_delay,
@@ -248,7 +248,7 @@ fn debris_model_names(world: &GameLogic) -> Vec<String> {
         .filter(|object| object.template_name == "GenericDebris")
         .filter_map(|object| {
             object
-                .debris_draw
+                .appearance.debris_draw
                 .as_ref()
                 .map(|draw| draw.model_name.clone())
         })
@@ -269,7 +269,7 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
         assert_eq!(building.thing().template.geometry_info.height, 12.0);
         assert_eq!(
             building
-                .structure_collapse_data
+                .collapse.structure_collapse_data
                 .as_ref()
                 .unwrap()
                 .building_height,
@@ -324,7 +324,7 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
         saw_final |= models.iter().any(|name| name == "FinalChunk");
         completed = world
             .host_object(id)
-            .and_then(|object| object.structure_collapse_data.as_ref())
+            .and_then(|object| object.collapse.structure_collapse_data.as_ref())
             .is_some_and(|data| {
                 data.state
                     == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
@@ -375,7 +375,7 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
         "the coupled tick/poll owner must not double-execute FINAL"
     );
     let object = world.host_object(id).unwrap();
-    let data = object.structure_collapse_data.as_ref().unwrap();
+    let data = object.collapse.structure_collapse_data.as_ref().unwrap();
     assert!(data.initial_played && data.start_burst_played && data.final_played);
     assert!(data.pending_phase_ocl.is_empty());
     assert!(
@@ -506,7 +506,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     // frames by the production parser (500/1000ms collapse, 250/800ms burst).
     {
         let object = world.host_object(id).unwrap();
-        let data = object.structure_collapse_data.as_ref().unwrap();
+        let data = object.collapse.structure_collapse_data.as_ref().unwrap();
         assert_eq!(data.min_collapse_delay, 15);
         assert_eq!(data.max_collapse_delay, 30);
         assert_eq!(data.min_burst_delay, 8);
@@ -567,7 +567,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     );
     let mut models = debris
         .iter()
-        .filter_map(|object| object.debris_draw.as_ref())
+        .filter_map(|object| object.appearance.debris_draw.as_ref())
         .map(|draw| draw.model_name.clone())
         .collect::<Vec<_>>();
     models.sort();
@@ -608,7 +608,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
         if mid_collapse_model.is_none()
             && world
                 .host_object(id)
-                .and_then(|object| object.structure_collapse_data.as_ref())
+                .and_then(|object| object.collapse.structure_collapse_data.as_ref())
                 .is_some_and(|data| {
                     data.state
                         == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Collapsing
@@ -628,7 +628,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
             .objects
             .registered_values()
             .filter(|object| object.template_name == "GenericDebris")
-            .filter_map(|object| object.debris_draw.as_ref())
+            .filter_map(|object| object.appearance.debris_draw.as_ref())
             .count();
         if debris_count > last_debris_count {
             emission_waves += 1;
@@ -636,7 +636,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
         last_debris_count = debris_count;
         completed = world
             .host_object(id)
-            .and_then(|object| object.structure_collapse_data.as_ref())
+            .and_then(|object| object.collapse.structure_collapse_data.as_ref())
             .is_some_and(|data| {
                 data.state
                     == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
@@ -652,7 +652,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     );
     let data = world
         .host_object(id)
-        .and_then(|object| object.structure_collapse_data.as_ref())
+        .and_then(|object| object.collapse.structure_collapse_data.as_ref())
         .unwrap();
     assert!(data.initial_played && data.start_burst_played && data.final_played);
     assert!(data.pending_phase_ocl.is_empty());
@@ -745,7 +745,7 @@ fn retail_collapse_vents_dust_through_openings_as_storeys_crush() {
         }
         completed = world
             .host_object(id)
-            .and_then(|object| object.structure_collapse_data.as_ref())
+            .and_then(|object| object.collapse.structure_collapse_data.as_ref())
             .is_some_and(|data| {
                 data.state
                     == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
@@ -850,7 +850,7 @@ fn live_debris(world: &GameLogic) -> Vec<(Vec3, f32)> {
         .registered_values()
         .filter(|object| object.template_name == "GenericDebris")
         .filter(|object| !object.status.destroyed)
-        .map(|object| (object.get_position(), object.physics_mass))
+        .map(|object| (object.get_position(), object.physics.physics_mass))
         .collect()
 }
 
@@ -879,7 +879,7 @@ fn a_killed_barracks_leaves_its_own_ruin_and_its_walls_come_down_on_people() {
     for _ in 0..12 {
         world.update();
     }
-    assert!(world.falls.iter().any(|fall| fall.id == id), "the ruin is announced");
+    assert!(world.gunnery.falls.iter().any(|fall| fall.id == id), "the ruin is announced");
     assert_eq!(live_debris(&world).len(), 0, "no stock pieces");
     for _ in 0..12 {
         world.update();
@@ -889,7 +889,7 @@ fn a_killed_barracks_leaves_its_own_ruin_and_its_walls_come_down_on_people() {
     for _ in 0..crate::game_logic::gunnery::SMOULDER {
         world.update();
     }
-    assert!(world.falls.is_empty(), "cleared rubble no longer attracts infantry to cover");
+    assert!(world.gunnery.falls.is_empty(), "cleared rubble no longer attracts infantry to cover");
 
     // Classic throws the authored pieces and clears them away again.
     let (mut classic, id) = retail_barracks_world(generals_sim::world_rules::MotionRules::Classic);
@@ -931,7 +931,7 @@ fn enhanced_fine_collapse_material_still_disperses() {
                 .objects
                 .registered_values()
                 .filter(|object| object.template_name == "GenericDebris")
-                .map(|object| object.physics_mass)
+                .map(|object| object.physics.physics_mass)
                 .fold(0.0, f32::max),
         );
     }
@@ -1228,7 +1228,7 @@ fn save_restore_mid_collapse_continues_phase_ocl_debris() {
     assert_eq!(debris_model_names(&restored), debris_model_names(&world));
     let saved_collapse = restored
         .host_object(id)
-        .and_then(|object| object.structure_collapse_data.as_ref())
+        .and_then(|object| object.collapse.structure_collapse_data.as_ref())
         .expect("restored collapse runtime");
     assert_eq!(
         saved_collapse.ocl.final_phase,
@@ -1253,7 +1253,7 @@ fn save_restore_mid_collapse_continues_phase_ocl_debris() {
         assert!(
             owner
                 .host_object(id)
-                .and_then(|object| object.structure_collapse_data.as_ref())
+                .and_then(|object| object.collapse.structure_collapse_data.as_ref())
                 .is_some_and(|data| {
                     data.state
                         == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
@@ -1384,10 +1384,10 @@ fn assert_corpse(world: &GameLogic, id: ObjectId) {
 fn finished(world: &GameLogic, id: ObjectId, collapse: bool) -> bool {
     let object = world.host_object(id).unwrap();
     if collapse {
-        object.structure_collapse_data.as_ref().unwrap().state
+        object.collapse.structure_collapse_data.as_ref().unwrap().state
             == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
     } else {
-        object.structure_topple_data.as_ref().unwrap().state
+        object.collapse.structure_topple_data.as_ref().unwrap().state
             == crate::game_logic::host_structure_topple::HostStructureToppleState::Done
     }
 }
@@ -1417,7 +1417,7 @@ fn exercise_retained_body(publish_frames: bool) {
         );
         let object = world.host_object(id).unwrap();
         if collapse {
-            let data = object.structure_collapse_data.as_ref().unwrap();
+            let data = object.collapse.structure_collapse_data.as_ref().unwrap();
             assert!(data.initial_played && data.start_burst_played && data.final_played);
             assert!(
                 data.pending_phase_fx.is_empty(),
@@ -1443,7 +1443,7 @@ fn exercise_retained_body(publish_frames: bool) {
                 "the lethal collapse path raises POST_COLLAPSE at completion"
             );
         } else {
-            let data = object.structure_topple_data.as_ref().unwrap();
+            let data = object.collapse.structure_topple_data.as_ref().unwrap();
             assert!(data.start_fx_played && data.done_fx_played);
             assert!(
                 data.pending_fx.is_empty(),
@@ -1526,7 +1526,7 @@ fn enhanced_collapse_opens_the_footprint_as_rubble_while_classic_waits_for_remov
             world.update();
             let Some(data) = world
                 .host_object(id)
-                .and_then(|o| o.structure_collapse_data.as_ref())
+                .and_then(|o| o.collapse.structure_collapse_data.as_ref())
             else {
                 break;
             };
@@ -1562,7 +1562,7 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
         let attacker = world
             .create_object("SameNameCollapseProbe", Team::USA, Vec3::new(-60.0, 0.0, 0.0))
             .unwrap();
-        world.host_object_mut(id).unwrap().last_damage_source = Some(attacker);
+        world.host_object_mut(id).unwrap().damage.last_damage_source = Some(attacker);
         if !rules.enhanced() {
             let origin = world.host_object(id).unwrap().get_position();
             world.note_section_damage(id, origin + Vec3::Z * 10., 100., crate::game_logic::hit_cause::Cause::Shell);
@@ -1571,7 +1571,7 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
         let mut fall = None;
         for _ in 0..120 {
             world.update();
-            let data = world.host_object(id).unwrap().structure_collapse_data.as_ref().unwrap();
+            let data = world.host_object(id).unwrap().collapse.structure_collapse_data.as_ref().unwrap();
             if data.state == HostStructureCollapseState::Collapsing {
                 fall = Some(data.fall_dir);
                 break;
@@ -1584,14 +1584,14 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
         } else {
             assert_eq!(fall, None, "the footprint stays fixed");
             let obj = world.host_object_mut(id).unwrap();
-            let data = obj.structure_collapse_data.as_mut().unwrap();
+            let data = obj.collapse.structure_collapse_data.as_mut().unwrap();
             data.building_height = 40.;
             data.current_height = -20.;
             let [x, z] = obj.presentation_collapse_lean();
             assert_eq!(x, 0.);
             assert_eq!(z, 0.);
             assert_eq!(
-                obj.structure_collapse_data.as_ref().unwrap().slump_offset(),
+                obj.collapse.structure_collapse_data.as_ref().unwrap().slump_offset(),
                 (0., 0.)
             );
         }

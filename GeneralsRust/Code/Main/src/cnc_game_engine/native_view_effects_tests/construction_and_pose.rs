@@ -28,7 +28,7 @@ fn actual_drawable_admission_uses_each_world_lod_despite_ambient_changes() {
         source: &crate::presentation_frame::UnitRenderInput,
     ) {
         let policy = receiving_native_drawable_policy_for(world);
-        let content = world.receiving_module_content.as_mut().unwrap();
+        let content = world.object_content.receiving_module_content.as_mut().unwrap();
         let mut drawable = entry(source);
         drawable.module_admission = PresentationModuleAdmission::Authored(
             content.admitted_template("LodOwner").unwrap(),

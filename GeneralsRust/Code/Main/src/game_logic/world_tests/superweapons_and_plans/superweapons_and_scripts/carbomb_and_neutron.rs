@@ -357,7 +357,7 @@ End
             .objects
             .get_mut(&car_id)
             .expect("car should exist");
-        let attack_events = &mut game_logic.attack_events;
+        let attack_events = &mut game_logic.events.attack_events;
         assert!(car.weapon.is_some(), "CARBOMB weapon set must bind its authored weapon");
         car.attack_target(
             structure_id,
@@ -472,7 +472,7 @@ End
         car.experience.level = crate::game_logic::VeterancyLevel::Elite;
         car.experience.current = 200.0;
         // Elite rank implies the veterancy upgrade already activated the module.
-        car.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+        car.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
             upgrade_active: true,
             ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
         });
@@ -483,7 +483,7 @@ End
     assert!(car.status.disabled_unmanned);
     assert_eq!(car.experience.level, crate::game_logic::VeterancyLevel::Elite);
     assert_eq!(car.experience.current, 200.0);
-    assert!(car.default_auto_heal.as_ref().is_some_and(|heal| heal.upgrade_active));
+    assert!(car.healing.default_auto_heal.as_ref().is_some_and(|heal| heal.upgrade_active));
 }
 
 #[test]
@@ -632,15 +632,15 @@ fn neutron_blast_kills_transport_passengers_before_unmanning_the_hull() {
     assert_eq!(world.host_object(crew).unwrap().contained_by, Some(hull));
     assert_eq!(world.get_player(1).unwrap().power_produced, 20);
     assert!(!world.partition_manager.is_registered(crew.0));
-    world.economy_events.clear();
+    world.events.economy_events.clear();
 
     assert_eq!(
         world.apply_neutron_blast_at(Vec3::ZERO, Team::USA, None, false).unwrap(),
         (1, 1, 0)
     );
 
-    world.economy_events.complete_boundary();
-    let power: Vec<_> = world.economy_events.take_completed().into_iter()
+    world.events.economy_events.complete_boundary();
+    let power: Vec<_> = world.events.economy_events.take_completed().into_iter()
         .filter(|event| event.player_id == 1)
         .map(|event| event.power_available)
         .collect();

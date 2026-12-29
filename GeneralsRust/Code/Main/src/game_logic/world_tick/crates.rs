@@ -36,7 +36,7 @@ impl GameLogic {
             if !idle {
                 return false;
             }
-            let vision = u.vision_range.max(50.0);
+            let vision = u.vision.vision_range.max(50.0);
             (vision, idle, true, true, u.get_position())
         };
         let _ = (is_idle, can_be, alive, pos);
@@ -54,8 +54,8 @@ impl GameLogic {
         );
         if let Some(u) = self.objects.get_mut(&unit_id) {
             u.ai_move_away_from_unit(rep_id, rep_pos);
-            if u.ignore_collisions_until_frame > 0 && u.ignore_collisions_until_frame < 100_000 {
-                u.ignore_collisions_until_frame = self.frame.saturating_add(60);
+            if u.collision.ignore_collisions_until_frame > 0 && u.collision.ignore_collisions_until_frame < 100_000 {
+                u.collision.ignore_collisions_until_frame = self.frame.saturating_add(60);
             }
             // C++ AIMoveAwayFromRepulsorsState::onEnter (AIStates.cpp:2265).
             u.set_adjust_destinations(false);

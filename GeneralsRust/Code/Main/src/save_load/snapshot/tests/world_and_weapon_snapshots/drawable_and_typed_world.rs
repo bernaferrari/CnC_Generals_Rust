@@ -16,7 +16,7 @@ fn drawable_camo_stealth_look_survives_snapshot_restore() {
     {
         let obj = source./* Wave 950 */ host_object_mut(id).expect("obj");
         // HostCamoStealthLook::VisibleDetected = 3
-        obj.camo_stealth_look = 3;
+        obj.appearance.camo_stealth_look = 3;
         obj.status.stealthed = true;
         obj.status.detected = true;
     }
@@ -34,7 +34,7 @@ fn drawable_camo_stealth_look_survives_snapshot_restore() {
         .restore_from_snapshot(&snap, &mut restored)
         .expect("restore");
     let obj = restored.host_object(id).expect("restored obj");
-    assert_eq!(obj.camo_stealth_look, 3);
+    assert_eq!(obj.appearance.camo_stealth_look, 3);
     assert!(obj.status.stealthed);
     assert!(obj.status.detected);
 }

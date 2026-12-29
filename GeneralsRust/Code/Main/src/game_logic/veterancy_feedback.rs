@@ -171,7 +171,7 @@ impl super::GameLogic {
             object,
             &mut audio,
             &mut feedback,
-            self.locomotor_definitions.receiving(),
+            self.combat_rules.locomotor_definitions.receiving(),
         )
     }
     #[cfg(test)]
@@ -241,7 +241,7 @@ impl super::GameLogic {
             &mut audio,
             &mut feedback,
             &mut self.partition_manager,
-            self.locomotor_definitions.receiving(),
+            self.combat_rules.locomotor_definitions.receiving(),
         ))
     }
 
@@ -296,7 +296,7 @@ impl super::GameLogic {
             return Ok(false);
         }
 
-        let health_bonus = self.veterancy_health_bonus;
+        let health_bonus = self.combat_rules.veterancy_health_bonus;
         self.with_object_veterancy_feedback_and_locomotors(
             id,
             |object, audio, feedback, _locomotors| {
@@ -358,7 +358,7 @@ impl super::GameLogic {
         if !same_birth {
             return Ok(true);
         }
-        let health_bonus = self.veterancy_health_bonus;
+        let health_bonus = self.combat_rules.veterancy_health_bonus;
         if provide_feedback {
             self.with_object_veterancy_feedback_and_locomotors(
                 id,
@@ -402,9 +402,9 @@ impl super::GameLogic {
                 return;
             };
             let flag = match index {
-                0 => &mut object.weapon_bonus_veteran,
-                1 => &mut object.weapon_bonus_elite,
-                _ => &mut object.weapon_bonus_hero,
+                0 => &mut object.upgrades.weapon_bonus_veteran,
+                1 => &mut object.upgrades.weapon_bonus_elite,
+                _ => &mut object.upgrades.weapon_bonus_hero,
             };
             if *flag != enabled {
                 *flag = enabled;
@@ -440,7 +440,7 @@ impl super::GameLogic {
                 &mut view.client_random,
             );
         }
-        self.host_money_crates.record_money_pickup_anim(animation);
+        self.income.host_money_crates.record_money_pickup_anim(animation);
     }
 }
 
@@ -470,11 +470,11 @@ impl super::GameLogic {
         let mut audio = ObjectAudio::queue(&mut self.queued_audio_events);
         Some(action(
             self.objects.get_mut(&id)?,
-            &mut self.ownership_events,
+            &mut self.events.ownership_events,
             &mut audio,
             &mut feedback,
             &mut self.partition_manager,
-            self.locomotor_definitions.receiving(),
+            self.combat_rules.locomotor_definitions.receiving(),
         ))
     }
 }

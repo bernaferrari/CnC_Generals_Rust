@@ -77,7 +77,7 @@ fn object() -> Object {
     )
 }
 fn stamp(object: &mut Object, row: &[&str]) -> bool {
-    object.ground_height = 0.0;
+    object.surface.ground_height = 0.0;
     object.set_position(Vec3::new(0.0, f32::from_bits(bits(row[4])), 0.0));
     object.status.airborne_target = row[5] == "1";
     object.stamp_airborne_target_from_locomotor();
@@ -130,10 +130,10 @@ fn main_resolver_and_apply_keep_literal_signed_integer() {
         let mut host = object();
         apply_host_locomotor_binding(&mut host, &binding);
         assert_eq!(
-            host.airborne_targeting_height,
+            host.vision.airborne_targeting_height,
             binding.airborne_targeting_height
         );
-        host.airborne_targeting_height
+        host.vision.airborne_targeting_height
     });
 }
 
@@ -202,9 +202,9 @@ fn standalone_object_new_named_template_resolution_divergence_is_classified() {
         let mut thing = ThingTemplate::new("StandaloneAirborne");
         thing.set_locomotor_name(template.name.as_str());
         let mut host = Object::new(thing, ObjectId(902), Team::USA);
-        assert_eq!(host.airborne_targeting_height, i32::MAX);
+        assert_eq!(host.vision.airborne_targeting_height, i32::MAX);
         assert_eq!(
-            host.cur_locomotor_name.as_deref(),
+            host.locomotor.cur_locomotor_name.as_deref(),
             Some(template.name.as_str())
         );
         if stamp(&mut host, row) != (row[6] == "1") {
@@ -234,8 +234,8 @@ fn literal_zero_honored_without_name_missing_name_and_conflicting_name() {
     ] {
         for initial in [false, true] {
             let mut host = object();
-            host.airborne_targeting_height = 0;
-            host.cur_locomotor_name = name.map(str::to_owned);
+            host.vision.airborne_targeting_height = 0;
+            host.locomotor.cur_locomotor_name = name.map(str::to_owned);
             host.set_position(Vec3::Y);
             host.status.airborne_target = initial;
             host.stamp_airborne_target_from_locomotor();
@@ -252,8 +252,8 @@ fn literal_scalars_without_name_match_all_original_predicate_rows() {
     let mut errors = Vec::new();
     for row in rows("flag") {
         let mut host = object();
-        host.airborne_targeting_height = row[2].parse().unwrap();
-        assert!(host.cur_locomotor_name.is_none());
+        host.vision.airborne_targeting_height = row[2].parse().unwrap();
+        assert!(host.locomotor.cur_locomotor_name.is_none());
         if stamp(&mut host, &row) != (row[6] == "1") {
             errors.push(format!("{row:?}"));
         }
@@ -267,14 +267,14 @@ fn literal_scalars_without_name_match_all_original_predicate_rows() {
 
 #[test]
 fn constructor_missing_serde_and_literal_clone_roundtrip_preserve_scalars() {
-    assert_eq!(object().airborne_targeting_height, i32::MAX);
+    assert_eq!(object().vision.airborne_targeting_height, i32::MAX);
     assert_eq!(
         Object::new_under_construction(
             ThingTemplate::new("AirborneScaffold"),
             ObjectId(903),
             Team::Neutral,
         )
-            .airborne_targeting_height,
+            .vision.airborne_targeting_height,
         i32::MAX
     );
     let mut missing = serde_json::to_value(object()).unwrap();
@@ -283,16 +283,16 @@ fn constructor_missing_serde_and_literal_clone_roundtrip_preserve_scalars() {
         .unwrap()
         .remove("airborne_targeting_height");
     let restored: Object = serde_json::from_value(missing).unwrap();
-    assert_eq!(restored.airborne_targeting_height, i32::MAX);
+    assert_eq!(restored.vision.airborne_targeting_height, i32::MAX);
     for value in [0, -1, 30, i32::MIN, i32::MAX] {
         let mut saved = serde_json::to_value(object()).unwrap();
         saved["airborne_targeting_height"] = serde_json::json!(value);
         let restored: Object = serde_json::from_value(saved).unwrap();
-        assert_eq!(restored.airborne_targeting_height, value);
-        assert_eq!(restored.clone().airborne_targeting_height, value);
+        assert_eq!(restored.vision.airborne_targeting_height, value);
+        assert_eq!(restored.clone().vision.airborne_targeting_height, value);
         let serialized = serde_json::to_string(&restored).unwrap();
         let roundtrip: Object = serde_json::from_str(&serialized).unwrap();
-        assert_eq!(roundtrip.airborne_targeting_height, value);
+        assert_eq!(roundtrip.vision.airborne_targeting_height, value);
     }
 }
 
@@ -310,7 +310,7 @@ fn max_named_fallback_dynamic_resolution_divergence_is_classified() {
         bound_thing.set_locomotor_name(template.name.as_str());
         let mut bound = Object::new(bound_thing, ObjectId(905), Team::USA);
         apply_host_locomotor_binding(&mut bound, &binding);
-        assert_eq!(bound.airborne_targeting_height, i32::MAX);
+        assert_eq!(bound.vision.airborne_targeting_height, i32::MAX);
         let mut thing = ThingTemplate::new("UnboundMax");
         thing.set_locomotor_name(template.name.as_str());
         let mut unbound = Object::new(thing, ObjectId(904), Team::USA);
@@ -325,7 +325,7 @@ fn max_named_fallback_dynamic_resolution_divergence_is_classified() {
             // copy nor an unbound named fallback observes the later template edit. The MAX
             // sentinel ambiguity is preserved as current behavior, not redefined as parity.
             assert!(!host.status.airborne_target);
-            assert_eq!(host.airborne_targeting_height, i32::MAX);
+            assert_eq!(host.vision.airborne_targeting_height, i32::MAX);
         }
     }
 }
@@ -354,10 +354,10 @@ fn live_case(token: &str, height: f32, initial: bool) {
     let admitted_scalar;
     {
         let host = game.host_object_mut(id).unwrap();
-        admitted_scalar = host.airborne_targeting_height;
-        assert_eq!(host.loco_appearance, LocomotorAppearance::Other);
+        admitted_scalar = host.vision.airborne_targeting_height;
+        assert_eq!(host.locomotor.loco_appearance, LocomotorAppearance::Other);
         assert!(host.is_mobile() && host.can_move() && host.is_alive());
-        assert!(!host.worker_ai_update);
+        assert!(!host.orders.worker_ai_update);
         assert!(!host.physics_motion.stick_to_ground);
         host.status.airborne_target = initial;
     }
@@ -370,11 +370,11 @@ fn live_case(token: &str, height: f32, initial: bool) {
     assert_eq!(tick.accumulated_time_seconds, 0.0);
 
     let host = game.host_object(id).unwrap();
-    let actual_height = host.get_position().y - host.ground_height;
+    let actual_height = host.get_position().y - host.surface.ground_height;
     println!(
         "live token={token} initial={initial} frame={} admitted={admitted_scalar} final_scalar={} height_bits={:08x} final_flag={}",
         tick.frame,
-        host.airborne_targeting_height,
+        host.vision.airborne_targeting_height,
         actual_height.to_bits(),
         host.status.airborne_target
     );
@@ -398,7 +398,7 @@ fn live_case(token: &str, height: f32, initial: bool) {
         })
         .expect("actual live sample must be present in frozen original fixture");
     assert_eq!(
-        host.airborne_targeting_height, admitted_scalar,
+        host.vision.airborne_targeting_height, admitted_scalar,
         "no post-admission threshold repair"
     );
     assert_eq!(

@@ -52,13 +52,13 @@ fn actual_receiving_host_admission_binds_prerequisite_handles_variations_and_res
     let mut first = receiving(&first_source, Arc::new(ScienceNameFacts::default()));
     let mut peer = receiving(&peer_source, Arc::new(ScienceNameFacts::default()));
     let a = first
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template("FactoryA")
         .unwrap();
     let b = peer
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template("ForeignFactory")
@@ -160,7 +160,7 @@ fn receiving_science_facts_and_failed_map_admission_keep_own_names_and_atomic_re
         .insert("SCIENCE_First".into());
     assert!(satisfied(&first));
     let before = first
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template("Candidate")
@@ -178,7 +178,7 @@ fn receiving_science_facts_and_failed_map_admission_keep_own_names_and_atomic_re
     assert!(Arc::ptr_eq(
         &before,
         &first
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template("Candidate")

@@ -55,11 +55,11 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .host_object_mut(id)
         .unwrap()
         .restore_repair_dock_state(2.5, Some(crate::game_logic::ObjectId(900)), 0.25);
-    source.host_object_mut(id).unwrap().frame_exit_not_busy = 88;
+    source.host_object_mut(id).unwrap().passengers.frame_exit_not_busy = 88;
     source
         .host_object_mut(id)
         .unwrap()
-        .leech_range_active_secondary = true;
+        .firing.leech_range_active_secondary = true;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let object = &snapshot.objects[&id];
@@ -152,7 +152,7 @@ fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_cleanup_hazard_record() {
     let mut source = GameLogic::new();
-    source.cleanup_areas.set_cleanup_area_parameters(
+    source.tactical_powers.cleanup_areas.set_cleanup_area_parameters(
         crate::game_logic::host_cleanup_area::HostCleanupAreaOrder {
             caster_id: ObjectId(7),
             player_id: 1,
@@ -175,7 +175,7 @@ fn versioned_archive_roundtrip_preserves_typed_cleanup_hazard_record() {
     builder
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
-    let orders = restored.cleanup_areas.orders();
+    let orders = restored.tactical_powers.cleanup_areas.orders();
     assert_eq!(orders.len(), 1);
     assert_eq!(orders[0].caster_id, ObjectId(7));
     assert_eq!(orders[0].location, glam::Vec3::new(120.0, 0.0, 40.0));
@@ -307,9 +307,9 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
         .unwrap();
     {
         let object = source.host_object_mut(factory).unwrap();
-        object.production_doors.phases = [1, 0, 0, 0];
-        object.production_doors.phase_end_frames = [140, 0, 0, 0];
-        object.production_doors.hold_opens[0] = true;
+        object.production.production_doors.phases = [1, 0, 0, 0];
+        object.production.production_doors.phase_end_frames = [140, 0, 0, 0];
+        object.production.production_doors.hold_opens[0] = true;
         object.construction.complete_clear_frame = 90;
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -338,9 +338,9 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
     let object = restored.host_object(factory).unwrap();
-    assert_eq!(object.production_doors.phases, [1, 0, 0, 0]);
-    assert_eq!(object.production_doors.phase_end_frames, [140, 0, 0, 0]);
-    assert!(object.production_doors.hold_opens[0]);
+    assert_eq!(object.production.production_doors.phases, [1, 0, 0, 0]);
+    assert_eq!(object.production.production_doors.phase_end_frames, [140, 0, 0, 0]);
+    assert!(object.production.production_doors.hold_opens[0]);
     assert_eq!(object.construction.complete_clear_frame, 90);
 }
 
@@ -452,9 +452,9 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
         .unwrap();
     {
         let object = source.host_object_mut(grant).unwrap();
-        object.innate_stealth = true;
+        object.concealment.innate_stealth = true;
         object.stealth_update.enabled = true;
-        object.stealth_update_awake = true;
+        object.concealment.stealth_update_awake = true;
         object.stealth_update.frames_granted = 42;
         object.stealth_update.allowed_frame = 17;
         object.stealth_update.detection_expires_frame = 103;
@@ -487,9 +487,9 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
     let object = restored.host_object(grant).unwrap();
-    assert!(object.innate_stealth);
+    assert!(object.concealment.innate_stealth);
     assert!(object.stealth_update.enabled);
-    assert!(object.stealth_update_awake);
+    assert!(object.concealment.stealth_update_awake);
     assert_eq!(object.stealth_update.frames_granted, 42);
     assert_eq!(object.stealth_update.allowed_frame, 17);
     assert_eq!(object.stealth_update.detection_expires_frame, 103);
@@ -501,7 +501,7 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_helix_napalm_record() {
     let mut source = GameLogic::new();
-    source.helix_napalm.record_drop_and_spawn_firestorm(
+    source.bombs.helix_napalm.record_drop_and_spawn_firestorm(
         ObjectId(7),
         Team::China,
         Vec3::new(120.0, 0.0, 40.0),
@@ -537,9 +537,9 @@ fn versioned_archive_roundtrip_preserves_typed_helix_napalm_record() {
     builder
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.helix_napalm.active_count(), 1);
+    assert_eq!(restored.bombs.helix_napalm.active_count(), 1);
     assert_eq!(
-        restored.helix_napalm.active_zones()[0].position.x.to_bits(),
+        restored.bombs.helix_napalm.active_zones()[0].position.x.to_bits(),
         120.0f32.to_bits()
     );
 }
@@ -547,7 +547,7 @@ fn versioned_archive_roundtrip_preserves_typed_helix_napalm_record() {
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_firewall_record() {
     let mut source = GameLogic::new();
-    source.fire_walls.activate(
+    source.bombs.fire_walls.activate(
         ObjectId(1),
         Team::China,
         Vec3::ZERO,
@@ -583,8 +583,8 @@ fn versioned_archive_roundtrip_preserves_typed_firewall_record() {
     builder
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.fire_walls.active_count(), 1);
-    let wall = &restored.fire_walls.active_walls()[0];
+    assert_eq!(restored.bombs.fire_walls.active_count(), 1);
+    let wall = &restored.bombs.fire_walls.active_walls()[0];
     assert_eq!(wall.target_position.x.to_bits(), 80.0f32.to_bits());
     assert_eq!(wall.expires_frame, 125);
 }
@@ -592,17 +592,17 @@ fn versioned_archive_roundtrip_preserves_typed_firewall_record() {
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_angry_mob_record() {
     let mut source = GameLogic::new();
-    source.angry_mobs.sync_mobs(
+    source.unit_abilities.angry_mobs.sync_mobs(
         &[(ObjectId(7), Team::GLA, Vec3::new(40.0, 0.0, 12.0), 1)],
         30,
     );
     {
-        let mob = &mut source.angry_mobs.active_mobs_mut()[0];
+        let mob = &mut source.unit_abilities.angry_mobs.active_mobs_mut()[0];
         mob.next_tick_frame = 42;
         mob.total_damage_applied = 17.0;
         mob.damage_applications = 2;
     }
-    source.angry_mobs.members_spawned = 5;
+    source.unit_abilities.angry_mobs.members_spawned = 5;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let payload = snapshot
@@ -634,8 +634,8 @@ fn versioned_archive_roundtrip_preserves_typed_angry_mob_record() {
     builder
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.angry_mobs.active_count(), 1);
-    let mob = &restored.angry_mobs.active_mobs()[0];
+    assert_eq!(restored.unit_abilities.angry_mobs.active_count(), 1);
+    let mob = &restored.unit_abilities.angry_mobs.active_mobs()[0];
     assert_eq!(mob.object_id, ObjectId(7));
     assert_eq!(mob.next_tick_frame, 42);
     assert_eq!(mob.total_damage_applied.to_bits(), 17.0f32.to_bits());
@@ -644,7 +644,7 @@ fn versioned_archive_roundtrip_preserves_typed_angry_mob_record() {
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
     let mut source = GameLogic::new();
-    source.inferno_fire_zones.spawn_zone(
+    source.bombs.inferno_fire_zones.spawn_zone(
         ObjectId(7),
         Team::China,
         Vec3::new(40.0, 0.0, 12.0),
@@ -679,8 +679,8 @@ fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
     builder
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.inferno_fire_zones.active_count(), 1);
-    let zone = &restored.inferno_fire_zones.active_zones()[0];
+    assert_eq!(restored.bombs.inferno_fire_zones.active_count(), 1);
+    let zone = &restored.bombs.inferno_fire_zones.active_zones()[0];
     assert_eq!(zone.source_object, ObjectId(7));
     assert!(zone.upgraded);
     assert_eq!(zone.damage_per_tick, 7.5);
@@ -689,8 +689,8 @@ fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_gps_scrambler_record() {
     let mut source = GameLogic::new();
-    let id = source.gps_scramblers.alloc_id();
-    source.gps_scramblers.record_activation(
+    let id = source.tactical_powers.gps_scramblers.alloc_id();
+    source.tactical_powers.gps_scramblers.record_activation(
         crate::game_logic::host_gps_scrambler::HostGpsScrambler {
             id,
             player_id: 1,
@@ -727,8 +727,8 @@ fn versioned_archive_roundtrip_preserves_typed_gps_scrambler_record() {
     builder
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.gps_scramblers.activations().len(), 1);
-    assert_eq!(restored.gps_scramblers.activations()[0].grants, 3);
+    assert_eq!(restored.tactical_powers.gps_scramblers.activations().len(), 1);
+    assert_eq!(restored.tactical_powers.gps_scramblers.activations()[0].grants, 3);
 }
 
 #[test]

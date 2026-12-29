@@ -203,7 +203,7 @@ mod tests {
         source
             .host_object_mut(id)
             .unwrap()
-            .leech_range_active_primary = true;
+            .firing.leech_range_active_primary = true;
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn typed_cleanup_hazard_record_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
-        source.cleanup_areas.set_cleanup_area_parameters(
+        source.tactical_powers.cleanup_areas.set_cleanup_area_parameters(
             crate::game_logic::host_cleanup_area::HostCleanupAreaOrder {
                 caster_id: crate::game_logic::ObjectId(7),
                 player_id: 1,
@@ -360,7 +360,7 @@ mod tests {
 
     fn typed_helix_napalm_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.helix_napalm.record_drop_and_spawn_firestorm(
+        source.bombs.helix_napalm.record_drop_and_spawn_firestorm(
             crate::game_logic::ObjectId(7),
             crate::game_logic::Team::China,
             glam::Vec3::new(120.0, 0.0, 40.0),
@@ -392,7 +392,7 @@ mod tests {
 
     fn typed_firewall_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.fire_walls.activate(
+        source.bombs.fire_walls.activate(
             crate::game_logic::ObjectId(1),
             crate::game_logic::Team::China,
             glam::Vec3::ZERO,
@@ -423,7 +423,7 @@ mod tests {
 
     fn typed_angry_mob_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.angry_mobs.sync_mobs(
+        source.unit_abilities.angry_mobs.sync_mobs(
             &[(
                 crate::game_logic::ObjectId(7),
                 crate::game_logic::Team::GLA,
@@ -432,7 +432,7 @@ mod tests {
             )],
             30,
         );
-        source.angry_mobs.active_mobs_mut()[0].next_tick_frame = 42;
+        source.unit_abilities.angry_mobs.active_mobs_mut()[0].next_tick_frame = 42;
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()
@@ -456,7 +456,7 @@ mod tests {
 
     fn typed_inferno_fire_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.inferno_fire_zones.spawn_zone(
+        source.bombs.inferno_fire_zones.spawn_zone(
             crate::game_logic::ObjectId(7),
             crate::game_logic::Team::China,
             glam::Vec3::new(40.0, 0.0, 12.0),
@@ -486,8 +486,8 @@ mod tests {
 
     fn typed_gps_scrambler_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        let id = source.gps_scramblers.alloc_id();
-        source.gps_scramblers.record_activation(
+        let id = source.tactical_powers.gps_scramblers.alloc_id();
+        source.tactical_powers.gps_scramblers.record_activation(
             crate::game_logic::host_gps_scrambler::HostGpsScrambler {
                 id,
                 player_id: 1,
@@ -624,7 +624,7 @@ mod tests {
     fn schema84_typed_oclt_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source
-            .supply_drop_zones
+            .income.supply_drop_zones
             .set_next_drop(crate::game_logic::ObjectId(7), 3630);
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
@@ -686,7 +686,7 @@ mod tests {
     fn schema88_typed_dscr_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source
-            .radar_scans
+            .recon.radar_scans
             .record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
                 id: 1,
                 player_id: 1,

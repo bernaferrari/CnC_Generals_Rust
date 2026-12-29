@@ -52,7 +52,7 @@ pub fn suppressed_exhaust_ids(frame: &PresentationFrame, world: &GameLogic) -> H
                     && p.spawned_frame % 5 == 0
                     && p.source_object
                         .and_then(|id| world.host_object(id))
-                        .is_some_and(|o| o.scud_storm_missile_flight.is_some())
+                        .is_some_and(|o| o.flights.scud_storm_missile_flight.is_some())
             }
             _ => false,
         })
@@ -358,13 +358,13 @@ impl MissileHistory {
             .filter(|o| {
                 !o.destroyed
                     && !o.drawable_hidden
-                    && !o.effectively_stealthed
-                    && !o.disguised
-                    && o.contained_by.is_none()
-                    && o.drawable_explicit_opacity > 0.
+                    && !o.stealth.effectively_stealthed
+                    && !o.stealth.disguised
+                    && o.occupants.contained_by.is_none()
+                    && o.opacity.explicit_opacity > 0.
                     && (frame.fow_shell_bypass || o.fow_visibility.visibility_alpha > 0.)
                     && !o.is_structure
-                    && o.velocity.length_squared() > 0.
+                    && o.motion.velocity.length_squared() > 0.
                     && (o
                         .template_name
                         .eq_ignore_ascii_case("A10ThunderboltMissile")

@@ -10,7 +10,7 @@ impl GameLogic {
         let pending = self.combat_system.take_historic_bonus_firestorms();
         for p in pending {
             // Reuse Helix firestorm DoT residual zones (same OCL FirestormSmall numbers).
-            let _ = self.helix_napalm.record_drop_and_spawn_firestorm(
+            let _ = self.bombs.helix_napalm.record_drop_and_spawn_firestorm(
                 p.source_id,
                 p.source_team,
                 p.position,
@@ -23,7 +23,7 @@ impl GameLogic {
     }
 
     pub fn helix_napalm(&self) -> &crate::game_logic::host_helix_napalm::HostHelixNapalmRegistry {
-        &self.helix_napalm
+        &self.bombs.helix_napalm
     }
 
     pub(crate) fn spawn_helix_napalm_bomb_projectile_with_effects(
@@ -100,7 +100,7 @@ impl GameLogic {
             Self::write_object_health_authority_aware(
                 o,
                 NAPALM_BOMB_MAX_HEALTH,
-                &mut self.health_events,
+                &mut self.feedback.health_events,
             );
             // Fall velocity (Y-up).
             let fall_frames = ((start.y - aim.y).max(1.0) / NAPALM_BOMB_FALL_SPEED_PER_FRAME)
@@ -110,7 +110,7 @@ impl GameLogic {
             let vz = (aim.z - start.z) / fall_frames;
             o.set_velocity_per_tick(glam::Vec3::new(vx, -NAPALM_BOMB_FALL_SPEED_PER_FRAME, vz));
             if o.native_lifecycle.is_none() {
-                o.height_die = Some(HostHeightDieData::with_target(
+                o.demise.height_die = Some(HostHeightDieData::with_target(
                     NAPALM_BOMB_HEIGHT_DIE_TARGET,
                     true,
                     self.frame,
@@ -118,7 +118,7 @@ impl GameLogic {
             }
             o.ensure_height_die(self.frame);
         }
-        self.helix_napalm.record_projectile_spawn();
+        self.bombs.helix_napalm.record_projectile_spawn();
         Some(pid)
     }
 
@@ -268,7 +268,7 @@ impl GameLogic {
             (0, 0.0)
         };
 
-        let zone_id = self.helix_napalm.record_drop_and_spawn_firestorm(
+        let zone_id = self.bombs.helix_napalm.record_drop_and_spawn_firestorm(
             source_object,
             source_team,
             target_position,
@@ -326,7 +326,7 @@ impl GameLogic {
             .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
             .collect();
 
-        let plans = self.helix_napalm.plan_due_ticks(frame, &object_positions);
+        let plans = self.bombs.helix_napalm.plan_due_ticks(frame, &object_positions);
 
         for plan in plans {
             let mut total_damage = 0.0_f32;
@@ -369,7 +369,7 @@ impl GameLogic {
 
             if plan.place_scorch {
                 if let Some(zone) = self
-                    .helix_napalm
+                    .bombs.helix_napalm
                     .active_zones()
                     .iter()
                     .find(|z| z.id == plan.zone_id)
@@ -385,7 +385,7 @@ impl GameLogic {
                 }
             }
 
-            self.helix_napalm.record_tick_complete(
+            self.bombs.helix_napalm.record_tick_complete(
                 plan.zone_id,
                 total_damage,
                 applications,
@@ -394,7 +394,7 @@ impl GameLogic {
             );
         }
 
-        self.helix_napalm.prune_expired(frame);
+        self.bombs.helix_napalm.prune_expired(frame);
         Ok(())
     }
 }

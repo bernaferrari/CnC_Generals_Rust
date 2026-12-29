@@ -105,7 +105,7 @@ End
             .set_ai_state_decision_aware_for_ai(id, AIState::Idle)
             .expect("slow-death Idle entry belongs to the receiving world"));
         let actor = logic.host_object(id).unwrap();
-        assert!(!actor.idle_mood_reset_pending);
+        assert!(!actor.orders.idle_mood_reset_pending);
     }
     (logic, id)
 }
@@ -120,7 +120,7 @@ fn finish_owner(logic: &mut GameLogic, id: ObjectId) {
             assert!(finished.objects.iter().all(|row| row.id != id));
             assert!(logic.host_objects().lookup_registered(&id).is_none());
             assert!(
-                logic.health_events.snapshot_damage().is_empty(),
+                logic.feedback.health_events.snapshot_damage().is_empty(),
                 "final destroy must not fabricate another body hit"
             );
             return;
@@ -222,8 +222,8 @@ fn timer_capsule(logic: &GameLogic, id: ObjectId) -> serde_json::Value {
     assert!(logic.objects_to_destroy.iter().all(|event| event.id != id));
     serde_json::json!({
         "slow": object.slow_death,
-        "jet": object.jet_slow_death,
-        "helicopter": object.helicopter_slow_death,
+        "jet": object.demise.jet_slow_death,
+        "helicopter": object.demise.helicopter_slow_death,
         "effectively_dead": object.status.effectively_dead,
         "destroyed": object.status.destroyed,
         "position": object.get_position().to_array(),

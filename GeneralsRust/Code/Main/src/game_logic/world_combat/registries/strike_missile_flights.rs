@@ -48,10 +48,10 @@ impl GameLogic {
             .collect();
         for id in dead_neutron {
             if let Some(o) = self.objects.get_mut(&id) {
-                if let Some(rd) = o.radius_decal_update.as_mut() {
+                if let Some(rd) = o.appearance.radius_decal_update.as_mut() {
                     if !rd.delivery_decal.is_empty() {
                         rd.kill_radius_decal();
-                        self.radius_decal_update_reg.record_kill(false);
+                        self.behavior_modules.radius_decal_update_reg.record_kill(false);
                     }
                 }
             }
@@ -254,9 +254,9 @@ impl GameLogic {
             if missing_launcher_destroy {
                 // C++ destroyObject on a missing launcher: no kill, no Die modules.
                 if let Some(o) = self.objects.get_mut(&id) {
-                    if let Some(rd) = o.radius_decal_update.as_mut() {
+                    if let Some(rd) = o.appearance.radius_decal_update.as_mut() {
                         rd.kill_radius_decal();
-                        self.radius_decal_update_reg.record_kill(false);
+                        self.behavior_modules.radius_decal_update_reg.record_kill(false);
                     }
                 }
                 destroy.push(id);
@@ -293,7 +293,7 @@ impl GameLogic {
             }
         }
         for _ in 0..intermediate_hits {
-            self.neutron_missile_update_reg.record_intermediate();
+            self.warheads.neutron_missile_update_reg.record_intermediate();
         }
         for id in destroy {
             let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
@@ -321,11 +321,11 @@ impl GameLogic {
         let (pos, team, producer) = (o.get_position(), o.team, o.producer_id);
         let source = producer.unwrap_or(id);
         o.set_drawable_hidden(true);
-        if let Some(rd) = o.radius_decal_update.as_mut()
+        if let Some(rd) = o.appearance.radius_decal_update.as_mut()
             && !rd.delivery_decal.is_empty()
         {
             rd.kill_radius_decal();
-            self.radius_decal_update_reg.record_kill(false);
+            self.behavior_modules.radius_decal_update_reg.record_kill(false);
         }
         if is_cruise {
             use crate::game_logic::combat::DamageType;
@@ -395,7 +395,7 @@ impl GameLogic {
                 .with_priority(200),
             );
         }
-        self.neutron_missile_update_reg.record_ground();
+        self.warheads.neutron_missile_update_reg.record_ground();
         Ok(())
     }
 
@@ -422,7 +422,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.scud_storm_missile_flight.is_some() && o.is_alive())
+            .filter(|(_, o)| o.flights.scud_storm_missile_flight.is_some() && o.is_alive())
             .map(|(id, _)| *id)
             .collect();
         let mut destroy = Vec::new();
@@ -431,7 +431,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
                 };
-                (o.get_position(), o.ground_height)
+                (o.get_position(), o.surface.ground_height)
             };
             let terrain_y = self.terrain_height_at(pos).unwrap_or(ground);
             let surface = self.ground_or_structure_height_at(pos, terrain_y);
@@ -442,7 +442,7 @@ impl GameLogic {
                 };
                 let pos = o.get_position();
                 let producer = o.producer_id;
-                let Some(data) = o.scud_storm_missile_flight.as_mut() else {
+                let Some(data) = o.flights.scud_storm_missile_flight.as_mut() else {
                     continue;
                 };
                 let target = data.target;
@@ -475,7 +475,7 @@ impl GameLogic {
                     None,
                     presentation_effects,
                 );
-                self.scud_storm_missile_flight_reg.record_ignition();
+                self.warheads.scud_storm_missile_flight_reg.record_ignition();
             } else if !grounded {
                 // ScudMissileExhaust residual (trail honesty; sparse spawn).
                 if self.frame % 5 == 0 {
@@ -491,13 +491,13 @@ impl GameLogic {
                         Some(id),
                         None,
                     );
-                    self.scud_storm_missile_flight_reg.record_exhaust();
+                    self.warheads.scud_storm_missile_flight_reg.record_exhaust();
                 }
             }
             if grounded {
                 // Retire before damage callbacks can re-enter the update.
                 if let Some(object) = self.objects.get_mut(&id) {
-                    object.scud_storm_missile_flight = None;
+                    object.flights.scud_storm_missile_flight = None;
                 }
                 let team = self
                     .objects
@@ -575,7 +575,7 @@ impl GameLogic {
                     .spawn_scud_poison_field_with_tier(
                         source, team, target, self.frame, 0, anthrax,
                     );
-                self.scud_storm_missile_flight_reg.record_ground();
+                self.warheads.scud_storm_missile_flight_reg.record_ground();
                 destroy.push(id);
             }
         }
@@ -723,8 +723,8 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
-                edge, target, self.world_min, self.world_max, CargoPayload::CarpetBombs,
+            o.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+                edge, target, self.bounds.world_min, self.bounds.world_max, CargoPayload::CarpetBombs,
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
@@ -806,7 +806,7 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             if delivery.payload != CargoPayload::CarpetBombs {
@@ -920,7 +920,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            if let Some(delivery) = o.cargo_delivery.as_mut() {
+            if let Some(delivery) = o.flights.cargo_delivery.as_mut() {
                 if finished.contains(&id.0) {
                     delivery.flight.finish_delivery();
                 }
@@ -1081,8 +1081,8 @@ impl GameLogic {
         use crate::game_logic::host_deliver_payload::find_closest_edge_point_residual;
         let edge = if definition.is_some() {
             let mut edge = find_closest_edge_point_residual(
-                source_pos, self.world_min.x, self.world_min.z,
-                self.world_max.x, self.world_max.z, 0.0,
+                source_pos, self.bounds.world_min.x, self.bounds.world_min.z,
+                self.bounds.world_max.x, self.bounds.world_max.z, 0.0,
             );
             edge.y = self.raw_terrain_ground_height_at(edge);
             edge
@@ -1094,7 +1094,7 @@ impl GameLogic {
         let secondary = Vec3::new(target.x, target.z, target.y);
         let transport_name = definition.map_or(A10_TRANSPORT, |n| n.transport_name.as_str());
         if definition.is_none()
-            && self.receiving_module_content.is_none()
+            && self.object_content.receiving_module_content.is_none()
             && !self.templates.contains_key(transport_name)
         {
             let mut template = ThingTemplate::new(transport_name);
@@ -1130,7 +1130,7 @@ impl GameLogic {
             let heading = Vec3::new(yaw.p_cos(), 0.0, yaw.p_sin());
             let exit = crate::game_logic::host_deliver_payload::head_off_map_exit_point_residual(
                 launch, heading.x, heading.z,
-                self.world_min.x, self.world_min.z, self.world_max.x, self.world_max.z,
+                self.bounds.world_min.x, self.bounds.world_min.z, self.bounds.world_max.x, self.bounds.world_max.z,
             );
             let Some(tid) = self.create_object_for_player_with_effects(
                 transport_name, owner, launch, None, presentation_effects,
@@ -1142,8 +1142,8 @@ impl GameLogic {
             let epoch = self.visual_world_epoch;
             let mut data = A10Flight::new(launch, aim, exit);
             data.move_to = move_to;
-            data.map_min = self.world_min;
-            data.map_max = self.world_max;
+            data.map_min = self.bounds.world_min;
+            data.map_max = self.bounds.world_max;
             if let Some(nugget) = definition {
                 data.delivery_distance = nugget.data.dist_to_target;
                 data.pre_open_distance = nugget.data.pre_open_distance;
@@ -1165,14 +1165,14 @@ impl GameLogic {
                 object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
                 if definition.is_some_and(|nugget| nugget.start_at_max_speed)
                     && object.authors_behavior_module("PhysicsBehavior")
-                    && let Some(locomotor) = object.selected_locomotor_definition
+                    && let Some(locomotor) = object.locomotor.selected_locomotor_definition
                 {
                     let speed = locomotor.movement.max_speed;
                     object.apply_motive_force(heading * speed * object.physics_get_mass(), self.frame);
                 }
             }
             if definition.is_some_and(|nugget| nugget.start_at_preferred_height) {
-                let preferred = self.objects[&tid].loco_preferred_height;
+                let preferred = self.objects[&tid].locomotor.loco_preferred_height;
                 launch.y = self.raw_terrain_ground_height_at(launch) + preferred;
                 if !self.set_owned_object_position_with_effects(tid, launch, self.frame, presentation_effects) {
                     continue;
@@ -1185,7 +1185,7 @@ impl GameLogic {
             let Some(transport) = self.objects.get_mut(&tid) else {
                 continue;
             };
-            transport.a10_strike_transport = Some(Box::new(data));
+            transport.flights.a10_strike_transport = Some(Box::new(data));
             let bound = self.deliveries.a10_strike.bind_transport(delivery_id, tid);
             assert!(bound, "new A10 transport ID must bind exactly once");
             let identity = &self
@@ -1218,8 +1218,8 @@ impl GameLogic {
 
     /// C++ TerrainLogic::findClosestEdgePoint (world_min/max).
     pub fn closest_map_edge_point(&self, pos: Vec3) -> Vec3 {
-        let min = self.world_min;
-        let max = self.world_max;
+        let min = self.bounds.world_min;
+        let max = self.bounds.world_max;
         let dl = (pos.x - min.x).abs();
         let dr = (max.x - pos.x).abs();
         let db = (pos.z - min.z).abs();

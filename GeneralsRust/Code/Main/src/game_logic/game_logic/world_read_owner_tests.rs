@@ -105,7 +105,7 @@ fn all_object_and_player_queries_use_the_receiving_owner() {
             assert_eq!(actor.health_current, 0.0);
             assert_eq!(actor.position, Vec3::new(91.0, 0.0, 2.0));
             assert_eq!(frame.local_supplies, 901);
-            assert_eq!(actor.attack_target, None);
+            assert_eq!(actor.orders.attack_target, None);
             assert_eq!(foreign.host_authoritative_move_dest(id), None);
             assert_eq!(
                 foreign.host_authoritative_construction(id),

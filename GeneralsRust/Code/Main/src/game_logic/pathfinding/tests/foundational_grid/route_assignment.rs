@@ -125,8 +125,8 @@ fn blocked_route_does_not_walk_the_click() {
     // an AIUpdate with a live ground locomotor before updateGoal can stamp.
     for unit_id in [id, scatter, tight, stun] {
         if let Some(unit) = logic.host_object_mut(unit_id) {
-            unit.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-            unit.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+            unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+            unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         }
     }
     let wall_x = {
@@ -150,7 +150,7 @@ fn blocked_route_does_not_walk_the_click() {
     assert!(logic.unit_command_move_to_moving(stun, to));
     {
         let unit = logic.host_object(stun).expect("stun");
-        assert_eq!(unit.pending_move, Some(to));
+        assert_eq!(unit.navigation.pending_move, Some(to));
         assert!(unit.movement.target_position.is_none());
         assert!(unit.movement.path.is_empty());
     }
@@ -162,7 +162,7 @@ fn blocked_route_does_not_walk_the_click() {
     }
     for unit_id in [id, scatter, tight] {
         let unit = logic.host_object(unit_id).expect("mover");
-        assert!(!unit.waiting_for_path);
+        assert!(!unit.navigation.waiting_for_path);
         // CPP adjustDestination searches outward from a disconnected click
         // until it finds a valid cell in the mover's source zone. The path may
         // therefore end at the near side of this wall, but never cross it.
@@ -188,8 +188,8 @@ fn blocked_route_does_not_walk_the_click() {
     let _ = logic.reissue_pending_moves();
     {
         let unit = logic.host_object(stun).expect("stun");
-        assert!(unit.pending_move.is_none());
-        assert!(unit.waiting_for_path);
+        assert!(unit.navigation.pending_move.is_none());
+        assert!(unit.navigation.waiting_for_path);
         assert!(unit.movement.target_position.is_none());
     }
     let _ = logic.process_pathfind_queue();
@@ -216,9 +216,9 @@ fn blocked_route_does_not_walk_the_click() {
         .expect("packed");
     let near = Vec3::new(from.x + 20.0, 0.0, from.z);
     if let Some(unit) = logic.host_object_mut(packed) {
-        unit.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        unit.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
-        unit.deploy_style = Some(crate::game_logic::host_deploy_style::HostDeployStyleData {
+        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.squad.deploy_style = Some(crate::game_logic::host_deploy_style::HostDeployStyleData {
             state: crate::game_logic::host_deploy_style::HostDeployStyleState::ReadyToAttack,
             ready_frame: 0,
             pack_frames: 2,
@@ -235,11 +235,11 @@ fn blocked_route_does_not_walk_the_click() {
     let _ = logic.reissue_pending_moves();
     let pack_ready_frame = {
         let unit = logic.host_object(packed).expect("packed");
-        assert_eq!(unit.pending_move, Some(near));
-        assert!(!unit.waiting_for_path);
+        assert_eq!(unit.navigation.pending_move, Some(near));
+        assert!(!unit.navigation.waiting_for_path);
         assert!(unit.movement.path.is_empty());
         assert!(unit.movement.target_position.is_none());
-        let ds = unit.deploy_style.as_ref().expect("deploy style");
+        let ds = unit.squad.deploy_style.as_ref().expect("deploy style");
         assert_eq!(
             ds.state,
             crate::game_logic::host_deploy_style::HostDeployStyleState::Undeploying
@@ -250,20 +250,20 @@ fn blocked_route_does_not_walk_the_click() {
     let _ = logic.reissue_pending_moves();
     {
         let unit = logic.host_object(packed).expect("still packing");
-        let ds = unit.deploy_style.as_ref().expect("deploy style");
+        let ds = unit.squad.deploy_style.as_ref().expect("deploy style");
         assert_eq!(
             ds.state,
             crate::game_logic::host_deploy_style::HostDeployStyleState::Undeploying
         );
         assert_eq!(ds.ready_frame, pack_ready_frame);
-        assert_eq!(unit.pending_move, Some(near));
-        assert!(!unit.waiting_for_path);
+        assert_eq!(unit.navigation.pending_move, Some(near));
+        assert!(!unit.navigation.waiting_for_path);
         assert!(unit.movement.path.is_empty());
     }
     let pack_done = 2u32;
     logic.frame = pack_done;
     if let Some(unit) = logic.host_object_mut(packed) {
-        if let Some(ds) = unit.deploy_style.as_mut() {
+        if let Some(ds) = unit.squad.deploy_style.as_mut() {
             let (_attack, ready) = ds.tick(pack_done);
             assert!(ready);
         }
@@ -271,8 +271,8 @@ fn blocked_route_does_not_walk_the_click() {
     let _ = logic.reissue_pending_moves();
     {
         let unit = logic.host_object(packed).expect("ready");
-        assert!(unit.pending_move.is_none());
-        assert!(unit.waiting_for_path);
+        assert!(unit.navigation.pending_move.is_none());
+        assert!(unit.navigation.waiting_for_path);
         assert!(unit.movement.target_position.is_none());
     }
 }
@@ -301,8 +301,8 @@ fn assign_unit_path_rubble_capable_crusher_walks_rubble() {
         .create_object("Overlord", Team::USA, start)
         .expect("overlord");
     if let Some(u) = logic.host_object_mut(id) {
-        u.crusher_level = 2;
-        u.locomotor_surfaces = SURFACE_GROUND | SURFACE_RUBBLE;
+        u.collision.crusher_level = 2;
+        u.locomotor.locomotor_surfaces = SURFACE_GROUND | SURFACE_RUBBLE;
         u.movement.max_speed = 20.0;
     }
     assert!(
@@ -331,7 +331,7 @@ fn adjust_destination_refuses_enemy_fixed_occupant() {
         dest,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     ));
-    car.crushable_level = 1;
+    car.collision.crushable_level = 1;
     car.owner_player_id = Some(1);
     objects.admit(car.id, car);
     g.update_dynamic_obstacles_after_creation_events(
@@ -342,7 +342,7 @@ fn adjust_destination_refuses_enemy_fixed_occupant() {
     for (id, crusher_level) in [(50, 0), (51, 2)] {
         let mut seeker = Object::new(ThingTemplate::new("Seeker"), ObjectId(id), Team::USA);
         seeker.owner_player_id = Some(0);
-        seeker.crusher_level = crusher_level;
+        seeker.collision.crusher_level = crusher_level;
         objects.admit(seeker.id, seeker);
     }
     g.bind_query_occupants(objects.read(), Some(ObjectId(50)));

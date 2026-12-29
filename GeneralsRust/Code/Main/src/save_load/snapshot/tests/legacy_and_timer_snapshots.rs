@@ -352,8 +352,8 @@ fn snapshot_round_trips_guard_anchors() {
         let tank = source.host_object_mut(tank_id).expect("tank obj");
         tank.restore_raw_guard_position(Some(Vec3::new(10.0, 0.0, 20.0)));
         tank.restore_raw_guard_target(Some(target_id));
-        tank.guard_radius = 150.0;
-        tank.guard_mode = GuardMode::WithoutPursuit;
+        tank.orders.guard_radius = 150.0;
+        tank.orders.guard_mode = GuardMode::WithoutPursuit;
         tank.restore_ai_state(AIState::GuardingArea);
     }
 
@@ -367,8 +367,8 @@ fn snapshot_round_trips_guard_anchors() {
     let loaded = restored.host_object(tank_id).expect("restored tank");
     assert_eq!(loaded.guard_position(), Some(Vec3::new(10.0, 0.0, 20.0)));
     assert_eq!(loaded.guard_target(), Some(target_id));
-    assert!((loaded.guard_radius - 150.0).abs() < f32::EPSILON);
-    assert_eq!(loaded.guard_mode, GuardMode::WithoutPursuit);
+    assert!((loaded.orders.guard_radius - 150.0).abs() < f32::EPSILON);
+    assert_eq!(loaded.orders.guard_mode, GuardMode::WithoutPursuit);
     assert_eq!(loaded.ai_state(), AIState::GuardingArea);
 }
 
@@ -642,8 +642,8 @@ fn snapshot_round_trips_sole_heal_contain_original_team_formation() {
         .expect("building");
     {
         let object = source.host_object_mut(patient).expect("patient");
-        object.sole_healing_benefactor = Some(healer);
-        object.sole_healing_benefactor_expiration_frame = 480;
+        object.healing.sole_healing_benefactor = Some(healer);
+        object.healing.sole_healing_benefactor_expiration_frame = 480;
         object.set_formation(7, glam::Vec2::new(-12.0, 4.0));
     }
     source.stamp_contained_by_frame(patient, 350);
@@ -683,10 +683,10 @@ fn snapshot_round_trips_sole_heal_contain_original_team_formation() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore persist");
     let patient_obj = restored.host_object(patient).expect("patient restored");
-    assert_eq!(patient_obj.sole_healing_benefactor, Some(healer));
-    assert_eq!(patient_obj.sole_healing_benefactor_expiration_frame, 480);
-    assert_eq!(patient_obj.formation_id, 7);
-    assert!((patient_obj.formation_offset.x + 12.0).abs() < 0.01);
+    assert_eq!(patient_obj.healing.sole_healing_benefactor, Some(healer));
+    assert_eq!(patient_obj.healing.sole_healing_benefactor_expiration_frame, 480);
+    assert_eq!(patient_obj.navigation.formation_id, 7);
+    assert!((patient_obj.navigation.formation_offset.x + 12.0).abs() < 0.01);
     assert_eq!(restored.contained_by_frame_for_snapshot(patient), Some(350));
     let building_obj = restored.host_object(building).expect("building restored");
     assert_eq!(
@@ -844,7 +844,7 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
         "snapshot_round_trips_ui_script_radar_water_drawable",
         || {
             let mut source = GameLogic::new();
-            source.native_hulk_max_lifetime_override = 42;
+            source.draw_effects.native_hulk_max_lifetime_override = 42;
             source.set_rank_points_to_add_at_game_start(15);
             source.set_draw_icon_ui(false);
             source.set_show_behind_building_markers(false);
@@ -928,7 +928,7 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
                 gamelogic::helpers::TheGameLogic::get_draw_icon_ui(),
                 "receiving restore must leave standalone Core drawIconUI unchanged"
             );
-            assert_eq!(restored.native_hulk_max_lifetime_override, 42);
+            assert_eq!(restored.draw_effects.native_hulk_max_lifetime_override, 42);
             assert_eq!(
                 gamelogic::helpers::TheGameLogic::get_hulk_max_lifetime_override(),
                 -1,
@@ -1188,7 +1188,7 @@ fn faerie_fire_timer_survives_snapshot_and_expires_on_saved_frame() {
     {
         let obj = restored.host_object(id).expect("restored");
         assert!(obj.is_faerie_fire());
-        assert_eq!(obj.faerie_fire_until_frame, 90);
+        assert_eq!(obj.damage.faerie_fire_until_frame, 90);
     }
 
     restored.frame = 89;
@@ -1196,7 +1196,7 @@ fn faerie_fire_timer_survives_snapshot_and_expires_on_saved_frame() {
         let obj = restored.host_object_mut(id).expect("pre-expiry");
         obj.tick_faerie_fire(89);
         assert!(obj.is_faerie_fire());
-        assert_eq!(obj.faerie_fire_until_frame, 90);
+        assert_eq!(obj.damage.faerie_fire_until_frame, 90);
     }
 
     restored.frame = 90;
@@ -1206,7 +1206,7 @@ fn faerie_fire_timer_survives_snapshot_and_expires_on_saved_frame() {
         !obj.is_faerie_fire(),
         "FAERIE_FIRE must expire on the saved frame after load"
     );
-    assert_eq!(obj.faerie_fire_until_frame, 0);
+    assert_eq!(obj.damage.faerie_fire_until_frame, 0);
 }
 
 fn admitted_builder_native_world() -> (GameLogic, ObjectId, ObjectId) {
@@ -1255,8 +1255,8 @@ fn snapshot_round_trips_vision_spied_refcounts() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
     let obj = restored.host_object(enemy).unwrap();
-    assert_eq!(obj.vision_spies.counts()[0], 2, "load must keep refcount");
-    assert_eq!(obj.vision_spies.mask(), 1);
+    assert_eq!(obj.concealment.vision_spies.counts()[0], 2, "load must keep refcount");
+    assert_eq!(obj.concealment.vision_spies.mask(), 1);
     assert!(obj.is_vision_spied_by_player(0));
 }
 

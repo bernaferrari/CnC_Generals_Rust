@@ -65,7 +65,7 @@ fn normal_world_codec_preserves_selected_attacker_and_next_frame_future() {
         .restore_from_snapshot(&decoded, &mut loaded)
         .unwrap();
     assert_eq!(
-        loaded.host_object(victim).unwrap().last_damage_source,
+        loaded.host_object(victim).unwrap().damage.last_damage_source,
         Some(unit)
     );
     assert_eq!(
@@ -80,7 +80,7 @@ fn normal_world_codec_preserves_selected_attacker_and_next_frame_future() {
     for owner in [&mut original, &mut loaded] {
         hit(owner, victim, projectile, 0, DamageType::Falling);
         assert_eq!(
-            owner.host_object(victim).unwrap().last_damage_source,
+            owner.host_object(victim).unwrap().damage.last_damage_source,
             Some(unit)
         );
         assert_eq!(
@@ -104,7 +104,7 @@ fn normal_world_codec_preserves_selected_attacker_and_next_frame_future() {
     for owner in [&mut original, &mut loaded] {
         hit(owner, victim, projectile, 0, DamageType::Falling);
         assert_eq!(
-            owner.host_object(victim).unwrap().last_damage_source,
+            owner.host_object(victim).unwrap().damage.last_damage_source,
             Some(projectile)
         );
         assert!(owner.get_player(1).unwrap().get_attacked_by(3));
@@ -141,12 +141,12 @@ fn enhanced_section_damage_continues_after_encoded_world_restore() {
 
     for owner in [&mut original, &mut restored] {
         let wall = owner.host_object(id).unwrap();
-        assert_eq!(wall.section_damage, [82., 2., 2., 2.]);
+        assert_eq!(wall.damage.section_damage, [82., 2., 2., 2.]);
         assert_eq!(wall.broken_side(), Some([1., 0.]));
         // Opposing damage cancels the lean only if the first hit survived loading.
         owner.note_section_damage(id, center - Vec3::X * 10., 80., Cause::Shell);
         let wall = owner.host_object(id).unwrap();
-        assert_eq!(wall.section_damage, [82., 82., 2., 2.]);
+        assert_eq!(wall.damage.section_damage, [82., 82., 2., 2.]);
         assert_eq!(wall.broken_side(), None);
     }
 }
@@ -188,7 +188,7 @@ fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
                 .is_err()
         );
         let object = receiving.host_object(victim).unwrap();
-        assert_eq!(object.last_damage_source, Some(unit));
+        assert_eq!(object.damage.last_damage_source, Some(unit));
         assert_eq!(object.last_damage_timestamp, Some(83));
         assert_eq!(object.get_transform_matrix(), pose);
         assert!(receiving.get_player(1).unwrap().get_attacked_by(2));

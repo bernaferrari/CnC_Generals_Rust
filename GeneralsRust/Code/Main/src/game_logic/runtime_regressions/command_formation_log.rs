@@ -33,12 +33,12 @@ fn formation_members_publish_their_own_offsets() {
     let presentation = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     for (id, offset) in members {
         let owner = logic.host_object(id).unwrap();
-        assert_eq!((owner.formation_id, owner.formation_offset), (7, offset));
+        assert_eq!((owner.navigation.formation_id, owner.navigation.formation_offset), (7, offset));
         let row = presentation
             .objects
             .iter()
             .find(|row| row.id == id)
             .unwrap();
-        assert_eq!((row.formation_id, row.formation_offset), (7, offset));
+        assert_eq!((row.motion.formation_id, row.motion.formation_offset), (7, offset));
     }
 }

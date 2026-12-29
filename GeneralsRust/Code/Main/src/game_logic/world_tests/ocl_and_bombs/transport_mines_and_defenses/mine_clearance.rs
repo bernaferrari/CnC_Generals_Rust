@@ -592,7 +592,7 @@ fn bored_dozer_arms_mine_clearing_weaponset() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.idle_since_frame = 1;
+        o.orders.idle_since_frame = 1;
         assert!(!o.test_weapon_condition(8));
     }
     logic.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
@@ -788,7 +788,7 @@ fn authored_minefield_pad_fires_detonation_weapon_and_spends_one_charge() {
         369.0,
         "authored DetonationWeapon delivers exactly its PrimaryDamage"
     );
-    assert_eq!(victim.last_damage_source, Some(pad));
+    assert_eq!(victim.damage.last_damage_source, Some(pad));
     assert_eq!(world.host_object(out_of_range).unwrap().health.current, 400.0);
     let pad = world.host_object(pad).unwrap();
     let mine = pad.mine_data.as_ref().unwrap();

@@ -39,7 +39,7 @@ pub(super) fn apply(
         for id in object_ids {
             if let Some(object) = game_logic.host_object_mut(id) {
                 object.chinook_ai = None;
-                object.is_combat_chinook_transport = false;
+                object.passengers.is_combat_chinook_transport = false;
             }
         }
         return Ok(());
@@ -150,7 +150,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &ChinookAiRecordSnapshot) 
         }
         object.chinook_ai = Some(Box::new(entry.ai.clone()));
         if entry.combat {
-            object.is_combat_chinook_transport = true;
+            object.passengers.is_combat_chinook_transport = true;
         }
     }
 }

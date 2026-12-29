@@ -112,7 +112,7 @@ fn tighten_paths_all_units_to_same_point() {
             .copied()
             .or(u.movement.target_position);
         let g = goal.expect("should have path goal");
-        assert_eq!(u.requested_destination,
+        assert_eq!(u.navigation.requested_destination,
             Some(dest),
             "unit {id:?} command goal"
         );
@@ -317,7 +317,7 @@ fn spectre_gunship_click_steers_producer_orbit_and_override_target() {
     {
         let g = logic.host_object_mut(gunship).unwrap();
         g.producer_id = Some(caster);
-        g.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(fire_pos)));
+        g.powers.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(fire_pos)));
     }
     logic
         .special_power_strikes
@@ -355,7 +355,7 @@ fn spectre_gunship_click_steers_producer_orbit_and_override_target() {
     );
     let flight = logic
         .host_object(gunship)
-        .and_then(|o| o.spectre_gunship_update.clone())
+        .and_then(|o| o.powers.spectre_gunship_update.clone())
         .expect("gunship flight");
     assert_eq!(flight.status, HostGunshipStatus::Inserting);
     assert!(
@@ -698,7 +698,7 @@ fn command_button_source_matches_gui_type_not_button_identity_or_override_case()
     logic
         .host_object_mut(vehicle)
         .expect("vehicle")
-        .command_set_override = Some("SourceMixedSellSet".into());
+        .orders.command_set_override = Some("SourceMixedSellSet".into());
 
     let exec = CommandExecutor::new(&mut logic, 0);
     // AIGroup.cpp:3210-3213 compares `getCommandType()`, not the button name.

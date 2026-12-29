@@ -232,7 +232,7 @@ impl PathfindingGrid {
                     && !occ.pos_moving
                     && objects
                         .lookup(&ObjectId(occ.pos_unit))
-                        .is_some_and(|o| o.crushable_level > 0)
+                        .is_some_and(|o| o.collision.crushable_level > 0)
                 {
                     clear = false;
                 }

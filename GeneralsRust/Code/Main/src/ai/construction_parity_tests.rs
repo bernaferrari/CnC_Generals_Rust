@@ -382,12 +382,12 @@ fn actual_positive_powered_producers_recurse_in_player_prototype_team_member_ord
             .status
             .disabled_underpowered)
     );
-    world.health_events.take_disable_audio();
+    world.feedback.health_events.take_disable_audio();
     let sink = world
         .create_object_for_player("AdmissionHeavySink", 1, Vec3::ZERO)
         .unwrap();
     let callbacks = world
-        .health_events
+        .feedback.health_events
         .take_disable_audio()
         .into_iter()
         .map(|event| event.object)

@@ -194,13 +194,13 @@ impl GameLogic {
     /// Whether any road leads there. Aircraft need none.
     pub(crate) fn can_get_to(&self, id: ObjectId, to: Vec3) -> bool {
         let Some(unit) = self.objects.get(&id) else { return false };
-        unit.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
-            || self.road_leads_to(unit.get_position(), to, unit.locomotor_surfaces)
+        unit.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+            || self.road_leads_to(unit.get_position(), to, unit.locomotor.locomotor_surfaces)
     }
 
     /// Whether one can drive up to something.
     pub(crate) fn road_leads_to(&self, from: Vec3, to: Vec3, surfaces: u32) -> bool {
-        !self.motion_rules.enhanced() || !self.map_loaded || self.ground_beside(from, to, surfaces).is_some()
+        !self.motion_rules.enhanced() || !self.map_load.map_loaded || self.ground_beside(from, to, surfaces).is_some()
     }
 
     /// Ground within reach next to something, on its side of any cliff. The
@@ -297,7 +297,7 @@ impl GameLogic {
                     } else {
                         self.sync_host_dock_queue_cancellations_for_dock(id);
                         if !self
-                            .host_dock_approach_queues
+                            .transports.host_dock_approach_queues
                             .is_clear_to_approach(id, query_id)
                         {
                             return None;

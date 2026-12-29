@@ -8,12 +8,12 @@ fn aircraft(id: u32, appearance: LocomotorAppearance, goal: Vec3) -> Object {
     template.add_kind_of(KindOf::Vehicle);
     let mut object = Object::new(template, ObjectId(id), Team::USA);
     object.object_type = ObjectType::Aircraft;
-    object.loco_appearance = appearance;
-    object.cur_locomotor_name = Some("GoalAirLocomotor".into());
-    object.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    object.locomotor.loco_appearance = appearance;
+    object.locomotor.cur_locomotor_name = Some("GoalAirLocomotor".into());
+    object.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     object.selection_radius = 8.0;
     object.movement.target_position = Some(goal);
-    object.pathfind_goal_cell = (
+    object.navigation.pathfind_goal_cell = (
         (goal.x / 10.0 + 0.5).floor() as i32,
         (goal.z / 10.0 + 0.5).floor() as i32,
     );
@@ -108,7 +108,7 @@ fn aircraft_goal_projection_uses_half_cell_footprints_on_the_driving_grid() {
     shape.major_radius = 8.0;
     object.set_geometry_shape(shape);
     let cell = grid.cell_for_unit_position(goal, false);
-    object.pathfind_goal_cell = (cell.x, cell.y);
+    object.navigation.pathfind_goal_cell = (cell.x, cell.y);
     assert_eq!(PathfindingGrid::radius_and_center(8.0, 10.0), (1, false));
     let mut objects = registered_path_fixture([(object.id, object)]);
     stamp_fixture_goals(&mut grid, objects.read());
@@ -155,18 +155,18 @@ fn aircraft_goal_projection_excludes_non_reserving_runtime_states() {
         grid.aircraft_goal_claims(objects.read(), 2)
     };
     assert!(!claims(&object).is_empty());
-    object.cur_locomotor_name = None;
+    object.locomotor.cur_locomotor_name = None;
     assert!(claims(&object).is_empty());
-    object.cur_locomotor_name = Some("GoalAirLocomotor".into());
-    object.loco_appearance = LocomotorAppearance::Thrust;
+    object.locomotor.cur_locomotor_name = Some("GoalAirLocomotor".into());
+    object.locomotor.loco_appearance = LocomotorAppearance::Thrust;
     assert!(claims(&object).is_empty());
-    object.loco_appearance = LocomotorAppearance::Wings;
-    object.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    object.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    object.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     assert!(
         claims(&object).is_empty(),
         "ground locomotor reserves a ground goal"
     );
-    object.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    object.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     object.health.current = 0.0;
     assert!(
         claims(&object).is_empty(),
@@ -487,11 +487,11 @@ fn authored_world(goal: Vec3) -> (GameLogic, ObjectId, ObjectId) {
         world.register_path_goal(id, unit_goal);
     }
     assert_eq!(
-        world.objects[&hover].loco_appearance,
+        world.objects[&hover].locomotor.loco_appearance,
         LocomotorAppearance::Hover
     );
     assert_eq!(
-        world.objects[&wings].loco_appearance,
+        world.objects[&wings].locomotor.loco_appearance,
         LocomotorAppearance::Wings
     );
     (world, hover, wings)
@@ -617,9 +617,9 @@ fn authored_aircraft_save_load_continues_owned_goal_changes() {
     {
         let object = source.objects.get_mut(&wings).unwrap();
         object.movement.max_speed = 0.5;
-        object.braking = 3.0;
-        object.wander_angle_offset = 0.37;
-        object.is_braking = true;
+        object.locomotor.braking = 3.0;
+        object.locomotor.wander_angle_offset = 0.37;
+        object.locomotor.is_braking = true;
     }
     let dir = tempfile::TempDir::new().unwrap();
     let mut manager = crate::save_load::SaveFileManager::with_save_directory(dir.path());
@@ -644,23 +644,23 @@ fn authored_aircraft_save_load_continues_owned_goal_changes() {
         let loaded = &restored.objects[&id];
         let original = &source.objects[&id];
         assert_eq!(loaded.selection_radius, original.selection_radius);
-        assert_eq!(loaded.cur_locomotor_name, original.cur_locomotor_name);
+        assert_eq!(loaded.locomotor.cur_locomotor_name, original.locomotor.cur_locomotor_name);
         assert_eq!(
-            loaded.loco_appearance, original.loco_appearance,
+            loaded.locomotor.loco_appearance, original.locomotor.loco_appearance,
             "current immutable locomotor definition must be resolved after load"
         );
-        assert_ne!(original.pathfind_goal_cell, (-1, -1));
+        assert_ne!(original.navigation.pathfind_goal_cell, (-1, -1));
         assert_eq!(
-            loaded.pathfind_goal_cell, original.pathfind_goal_cell,
+            loaded.navigation.pathfind_goal_cell, original.navigation.pathfind_goal_cell,
             "loading a wide aircraft must preserve the exact goal anchor",
         );
     }
     let loaded = &restored.objects[&wings];
     assert_eq!(loaded.movement.max_speed, 0.5);
-    assert_eq!(loaded.braking, 3.0);
-    assert_eq!(loaded.wander_angle_offset, 0.37);
+    assert_eq!(loaded.locomotor.braking, 3.0);
+    assert_eq!(loaded.locomotor.wander_angle_offset, 0.37);
     assert!(
-        loaded.is_braking,
+        loaded.locomotor.is_braking,
         "saved runtime flags are not definition defaults"
     );
     assert_eq!(
@@ -943,8 +943,8 @@ fn check_ground_position_after_load(state: crate::game_logic::AIState) {
         mover.movement.path = route.clone();
         mover.movement.path_cursor = cursor;
         mover.movement.target_position = Some(waypoint);
-        mover.requested_destination = Some(goal);
-        mover.is_final_goal = true;
+        mover.navigation.requested_destination = Some(goal);
+        mover.navigation.is_final_goal = true;
         mover.set_ai_state(
             state,
             frame,
@@ -982,7 +982,7 @@ fn check_ground_position_after_load(state: crate::game_logic::AIState) {
     assert_eq!(mover.movement.path, route);
     assert_eq!(mover.movement.path_cursor, cursor);
     assert_eq!(mover.movement.target_position, Some(waypoint));
-    assert_eq!(mover.pathfind_cur_cell, (pose_cell.x, pose_cell.y));
+    assert_eq!(mover.navigation.pathfind_cur_cell, (pose_cell.x, pose_cell.y));
     assert_eq!(restored.pathfinding_ground_goal(goal_cell), Some(id));
     // Object::xfer sets the saved pose before restoring the active AI path.
     // The moving AI post-process reinstalls its goal and keeps that pose claim.
@@ -1020,7 +1020,7 @@ fn wide_goal_restore_uses_saved_motion_rules() {
         let frame = source.frame;
         let mover = source.host_object_mut(id).unwrap();
         mover.movement.target_position = Some(destination);
-        mover.requested_destination = Some(destination);
+        mover.navigation.requested_destination = Some(destination);
         mover.set_ai_state(
             crate::game_logic::AIState::Moving,
             frame,
@@ -1029,7 +1029,7 @@ fn wide_goal_restore_uses_saved_motion_rules() {
         mover.set_status_moving(true);
         mover.set_locomotor_goal_position_on_path();
         source.register_path_goal_on_layer(id, destination, PathfindLayerEnum::Ground as u8);
-        let (x, y) = source.host_object(id).unwrap().pathfind_goal_cell;
+        let (x, y) = source.host_object(id).unwrap().navigation.pathfind_goal_cell;
         assert!(x > 0 && y > 0);
 
         let dir = tempfile::TempDir::new().unwrap();
@@ -1047,7 +1047,7 @@ fn wide_goal_restore_uses_saved_motion_rules() {
         };
         manager.restore_game_snapshot(&snapshot, &mut restored).unwrap();
         assert_eq!(restored.motion_rules, rules);
-        assert_eq!(restored.host_object(id).unwrap().pathfind_goal_cell, (x + shift, y + shift));
+        assert_eq!(restored.host_object(id).unwrap().navigation.pathfind_goal_cell, (x + shift, y + shift));
         for dx in -1..=1 {
             for dy in -1..=1 {
                 let claimed = (shift - 1..=shift).contains(&dx) && (shift - 1..=shift).contains(&dy);
@@ -1079,10 +1079,10 @@ fn moving_ground_position_postload_uses_saved_cell_even_without_a_goal() {
     );
     actor.set_status_moving(true);
     actor.set_locomotor_goal_position_on_path();
-    let (x, y) = actor.pathfind_cur_cell;
+    let (x, y) = actor.navigation.pathfind_cur_cell;
     assert!(x > 0 && y > 0);
     for goal in [(-1, -1), (x + 5, y + 5)] {
-        world.host_object_mut(id).unwrap().pathfind_goal_cell = goal;
+        world.host_object_mut(id).unwrap().navigation.pathfind_goal_cell = goal;
         let mut grid = world.pathfinding_system.grid.clone();
         grid.courtesy = world.motion_rules.enhanced();
         grid.clear_dynamic_blocks();

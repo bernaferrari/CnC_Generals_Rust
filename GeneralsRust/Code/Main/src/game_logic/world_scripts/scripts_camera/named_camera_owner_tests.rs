@@ -24,7 +24,7 @@ fn authored_named(owner: &mut GameLogic, peer: &GameLogic, kind: ScriptActionTyp
         vec![named_camera_action(kind, name)],
         true,
     ));
-    let _ = run(owner, engine(peer.mission_scripts.clone(), list));
+    let _ = run(owner, engine(peer.scripting.mission_scripts.clone(), list));
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn named_camera_actions_use_receiving_id_and_exact_name() {
                     peer.session_view.camera.rotation_registers.legacy_id(),
                     None
                 );
-                assert_camera_queues_empty(&peer.mission_scripts);
+                assert_camera_queues_empty(&peer.scripting.mission_scripts);
             }
         },
     );
@@ -111,7 +111,7 @@ fn named_camera_missing_and_case_mismatch_preserve_receiving_camera() {
                         count,
                         "missing camera target must not be created"
                     );
-                    assert_camera_queues_empty(&peer.mission_scripts);
+                    assert_camera_queues_empty(&peer.scripting.mission_scripts);
                 }
             }
         },
@@ -144,7 +144,7 @@ fn named_camera_this_object_uses_driving_interpreter_and_restores_cursor() {
                 );
                 sub.is_subroutine = true;
                 list.append_script(sub);
-                let interpreter = engine(peer.mission_scripts.clone(), list);
+                let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
                 let frame = owner.frame;
                 assert!(
                     interpreter
@@ -185,7 +185,7 @@ fn named_camera_this_object_uses_driving_interpreter_and_restores_cursor() {
                     "a rejected THIS_OBJECT lookup does not rewrite inactive source payload"
                 );
                 assert!(!owner.session_view.camera.rotation_registers.active());
-                assert_camera_queues_empty(&peer.mission_scripts);
+                assert_camera_queues_empty(&peer.scripting.mission_scripts);
             }
         },
     );

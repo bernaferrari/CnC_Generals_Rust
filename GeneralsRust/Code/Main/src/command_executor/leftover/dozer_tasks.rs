@@ -36,7 +36,7 @@ impl GameLogic {
         let Some((target, worker, birth)) = self.objects.get(&id).map(|o| {
             (
                 o.dozer_tasks.requests[usize::from(repair)].target,
-                o.worker_ai_update,
+                o.orders.worker_ai_update,
                 std::sync::Arc::clone(&o.visual_draw_identity_token),
             )
         }) else {
@@ -53,7 +53,7 @@ impl GameLogic {
                     .get(t)
                     .is_some_and(|o| o.is_kind_of(KindOf::BridgeTower))
             }) {
-                if let Some(span) = self.bridge_behavior.span_id_for(target) {
+                if let Some(span) = self.infrastructure.bridge_behavior.span_id_for(target) {
                     self.remove_bridge_scaffolding(span);
                 }
             }
@@ -176,11 +176,11 @@ impl GameLogic {
             let at_dock = self.at_clear_dozer_dock(dozer_id, dozer_pos, dozer_radius, approach);
             if let Some(dozer) = self.objects.get_mut(&dozer_id) {
                 dozer.target = Some(tid);
-                dozer.idle_since_frame = 0;
+                dozer.orders.idle_since_frame = 0;
                 if at_dock {
                     dozer.movement.clear_path();
                     dozer.movement.target_position = None;
-                    dozer.waiting_for_path = false;
+                    dozer.navigation.waiting_for_path = false;
                     dozer.set_status_moving(false);
                     dozer.set_locomotor_goal_none();
                 }
@@ -219,14 +219,14 @@ impl GameLogic {
         let at_dock = self.at_clear_dozer_dock(dozer_id, dozer_pos, dozer_radius, snapped);
         if let Some(dozer) = self.objects.get_mut(&dozer_id) {
             dozer.target = Some(tid);
-            dozer.idle_since_frame = 0;
+            dozer.orders.idle_since_frame = 0;
             if dozer.dozer_dock_action().is_none() {
                 dozer.set_dozer_dock_action(Some(snapped));
             }
             if at_dock {
                 dozer.movement.clear_path();
                 dozer.movement.target_position = None;
-                dozer.waiting_for_path = false;
+                dozer.navigation.waiting_for_path = false;
                 dozer.set_status_moving(false);
                 dozer.set_locomotor_goal_none();
             }
@@ -310,7 +310,7 @@ impl GameLogic {
         // five pathfind cells along its horizontal direction away from target.
         let offset = glam::Vec3::new(dock.x - target_position.x, 0.0, dock.z - target_position.z)
             .normalize_or_zero();
-        let worker = self.objects.get(&id).is_some_and(|o| o.worker_ai_update);
+        let worker = self.objects.get(&id).is_some_and(|o| o.orders.worker_ai_update);
         let end = if worker {
             dock
         } else {
@@ -381,11 +381,11 @@ impl GameLogic {
             }
             DozerTask::Invalid => return Ok(false),
         }
-        if self.objects.get(&id).is_some_and(|o| o.worker_ai_update) {
+        if self.objects.get(&id).is_some_and(|o| o.orders.worker_ai_update) {
             if let Some(position) = self.objects.get(&id).map(|o| o.get_position()) {
                 if let Some(actor) = self.objects.get_mut(&id) {
                     actor.set_actively_constructing(false);
-                    actor.last_command_source = crate::game_logic::HUNT_CMD_FROM_AI;
+                    actor.orders.last_command_source = crate::game_logic::HUNT_CMD_FROM_AI;
                 }
                 self.path_approach_with_state_ignoring(id, position, AIState::Moving, None);
             }

@@ -31,7 +31,7 @@ fn emergency_repair_heals_damaged_ally_vehicles() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::EmergencyRepair, 0.0);
     }
 
@@ -177,7 +177,7 @@ fn emergency_repair_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::EmergencyRepair, 0.0);
         caster.health.current = caster.health.maximum * 0.5;
     }
@@ -211,7 +211,7 @@ fn emergency_repair_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert_eq!(
         game_logic.emergency_repairs().activation_count(),
@@ -259,7 +259,7 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::GpsScrambler, 0.0);
     }
 
@@ -281,7 +281,7 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
     // C++ GrantStealthBehavior.cpp:170 — only units with StealthUpdate cloak.
     for id in [ally_vehicle_id, ally_infantry_id, far_ally_id] {
         if let Some(o) = game_logic.host_object_mut(id) {
-            o.innate_stealth = true;
+            o.concealment.innate_stealth = true;
         }
     }
     for id in [ally_vehicle_id, enemy_id] {
@@ -482,7 +482,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::GpsScrambler, 0.0);
     }
 
@@ -520,7 +520,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert!(
         game_logic.gps_scramblers().activation_count() >= 1,
@@ -562,7 +562,7 @@ fn emergency_repair_spawns_invisible_marker() {
         Some(tank),
         HostEmergencyRepairLevel::One,
     ).unwrap());
-    assert!(logic.emergency_repairs.markers_spawned >= 1);
+    assert!(logic.tactical_powers.emergency_repairs.markers_spawned >= 1);
     // Marker dies same frame (DeletionUpdate 0).
     let alive_markers = logic
         .host_objects()
@@ -573,7 +573,7 @@ fn emergency_repair_spawns_invisible_marker() {
     // Template was used.
     assert!(
         logic.templates.contains_key(EMERGENCY_REPAIR_MARKER_LEVEL1)
-            || logic.emergency_repairs.markers_spawned >= 1
+            || logic.tactical_powers.emergency_repairs.markers_spawned >= 1
     );
 }
 
@@ -694,11 +694,11 @@ fn gps_scrambler_grows_and_spawns_marker() {
     // C++ GrantStealthBehavior.cpp:170 — receiveGrant only if getStealth().
     for id in [near, far] {
         if let Some(o) = logic.host_object_mut(id) {
-            o.innate_stealth = true;
+            o.concealment.innate_stealth = true;
         }
     }
     assert!(logic.activate_gps_scrambler(2, Vec3::ZERO, Some(near)));
-    assert!(logic.gps_scramblers.markers_spawned >= 1);
+    assert!(logic.tactical_powers.gps_scramblers.markers_spawned >= 1);
     assert!(
         logic
             .host_objects()
@@ -713,13 +713,13 @@ fn gps_scrambler_grows_and_spawns_marker() {
     for _ in 0..GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL {
         let _ = logic.update_gps_scrambler_grow();
     }
-    assert!(logic.gps_scramblers.grow_pulses >= 1);
+    assert!(logic.tactical_powers.gps_scramblers.grow_pulses >= 1);
     assert!(
         logic.host_object(far).unwrap().is_effectively_stealthed(),
         "far unit should receive stealth as radius grows"
     );
-    assert!(logic.gps_scramblers.grow_pulses >= 1);
-    assert!(logic.gps_scramblers.markers_spawned >= 1);
+    assert!(logic.tactical_powers.gps_scramblers.grow_pulses >= 1);
+    assert!(logic.tactical_powers.gps_scramblers.markers_spawned >= 1);
     // C++ GrantStealthBehavior.cpp:147-150 destroyObject at FinalRadius.
     assert!(
         !logic
@@ -730,7 +730,7 @@ fn gps_scrambler_grows_and_spawns_marker() {
     );
     assert!(
         logic
-            .gps_scramblers
+            .tactical_powers.gps_scramblers
             .activations()
             .iter()
             .all(|a| a.marker_id.is_none()),
@@ -774,7 +774,7 @@ fn ambush_dies_on_bad_land_drowns() {
         .create_object("GLAInfantryRebel", Team::GLA, Vec3::new(60.0, 0.0, 60.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&rebel) {
-        o.cell_is_underwater = true;
+        o.surface.cell_is_underwater = true;
         // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
@@ -783,9 +783,9 @@ fn ambush_dies_on_bad_land_drowns() {
         o.status.destroyed = true;
         o.status.effectively_dead = true;
     }
-    logic.host_ambushes.record_dies_on_bad_land_kill();
+    logic.deployments.host_ambushes.record_dies_on_bad_land_kill();
     let _ = logic.mark_object_for_destruction(rebel, None);
-    assert_eq!(logic.host_ambushes.dies_on_bad_land_kills, 1);
+    assert_eq!(logic.deployments.host_ambushes.dies_on_bad_land_kills, 1);
     assert!(
         logic
             .host_object(rebel)
@@ -821,18 +821,18 @@ fn ambush_fade_in_stealths_rebels() {
     for f in 0..=200 {
         logic.frame = f;
         logic.update_ambushes();
-        if logic.host_ambushes.fade_in_grants >= 1 {
+        if logic.deployments.host_ambushes.fade_in_grants >= 1 {
             break;
         }
     }
     assert!(
-        logic.host_ambushes.fade_in_grants >= GLA_AMBUSH1_UNIT_COUNT as u32
-            || logic.host_ambushes.fade_in_grants >= 1
+        logic.deployments.host_ambushes.fade_in_grants >= GLA_AMBUSH1_UNIT_COUNT as u32
+            || logic.deployments.host_ambushes.fade_in_grants >= 1
     );
     let stealthed = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.ambush_fade_in && o.status.stealthed)
+        .filter(|o| o.appearance.ambush_fade_in && o.status.stealthed)
         .count();
     assert!(stealthed >= 1, "FadeIn rebels should be stealthed");
     // Advance past FadeTime.
@@ -841,11 +841,11 @@ fn ambush_fade_in_stealths_rebels() {
         logic.frame = f;
         logic.update_ambushes();
     }
-    assert!(logic.host_ambushes.fade_in_clears >= 1);
+    assert!(logic.deployments.host_ambushes.fade_in_clears >= 1);
     let still_fading = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.ambush_fade_in)
+        .filter(|o| o.appearance.ambush_fade_in)
         .count();
     assert_eq!(still_fading, 0, "FadeIn should clear after FadeTime");
 }
@@ -877,7 +877,7 @@ fn frenzy_spawns_invisible_marker() {
         Some(tank),
         HostFrenzyLevel::One,
     ));
-    assert!(logic.frenzies.markers_spawned >= 1);
+    assert!(logic.tactical_powers.frenzies.markers_spawned >= 1);
     let marker = logic
         .host_objects()
         .registered_values()

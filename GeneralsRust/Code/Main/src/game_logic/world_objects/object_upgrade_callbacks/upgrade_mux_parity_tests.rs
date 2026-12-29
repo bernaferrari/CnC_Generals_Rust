@@ -220,11 +220,11 @@ fn active_shroud_upgrade_sets_authored_shroud_range_via_ordered_mux() {
     let id = world
         .create_object_for_player("ActiveShroudFixture", 1, Vec3::ZERO)
         .unwrap();
-    assert_eq!(world.host_object(id).unwrap().shroud_range, 0.0);
+    assert_eq!(world.host_object(id).unwrap().vision.shroud_range, 0.0);
 
     world.apply_upgrade_to_object(id, "Upgrade_CustomShroud");
-    assert_eq!(world.host_object(id).unwrap().shroud_range, 225.0);
-    assert_eq!(world.active_shroud_upgrade_reg.applies, 1);
+    assert_eq!(world.host_object(id).unwrap().vision.shroud_range, 225.0);
+    assert_eq!(world.behavior_modules.active_shroud_upgrade_reg.applies, 1);
 
     // Birth after player upgrade also applies ActiveShroudUpgrade.
     world
@@ -235,5 +235,5 @@ fn active_shroud_upgrade_sets_authored_shroud_range_via_ordered_mux() {
     let born_id = world
         .create_object_for_player("ActiveShroudFixture", 1, Vec3::new(15.0, 0.0, 0.0))
         .unwrap();
-    assert_eq!(world.host_object(born_id).unwrap().shroud_range, 225.0);
+    assert_eq!(world.host_object(born_id).unwrap().vision.shroud_range, 225.0);
 }

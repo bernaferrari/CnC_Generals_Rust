@@ -139,9 +139,9 @@ impl Object {
         self.stealth_update.pulse_phase_rate = super::STEALTH_UPDATE_PULSE_PHASE_RATE;
         self.stealth_update.pulse_phase = client_random.next_real(0.0, std::f32::consts::PI);
         self.stealth_update.enabled = !data.disguises_as_team;
-        self.stealth_update_awake = !data.granted_by_special_power;
+        self.concealment.stealth_update_awake = !data.granted_by_special_power;
         if data.innate_stealth {
-            self.innate_stealth = true;
+            self.concealment.innate_stealth = true;
         }
     }
 
@@ -160,7 +160,7 @@ impl Object {
 
     /// Whether the enabled module is awake in the update scheduler.
     pub(crate) fn stealth_update_runs(&self) -> bool {
-        self.stealth_update.enabled && self.stealth_update_awake
+        self.stealth_update.enabled && self.concealment.stealth_update_awake
     }
 
     /// C++ `Weapon::getLastShotFrame() >= now - 1` for `slot`.

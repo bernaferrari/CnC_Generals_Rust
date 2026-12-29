@@ -69,8 +69,8 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
             && pf.is_owned_by_local(o)
             && !o.masked
             && !o.destroyed
-            && !o.sold
-            && !o.unselectable
+            && !o.construction.sold
+            && !o.selection.unselectable
     }) else {
         return;
     };
@@ -121,7 +121,7 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                     a.target = Aim::Object;
                 }
                 if let Some(state) = o
-                    .special_power_module_states
+                    .special_power.module_states
                     .iter()
                     .find(|s| s.template_name.eq_ignore_ascii_case(&template))
                 {
@@ -183,7 +183,7 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                     a.status = "Researched";
                     a.cost = None;
                 } else if o
-                    .production_queue
+                    .production.queue
                     .iter()
                     .any(|q| q.is_upgrade && same(&q.template_name))
                     || (player_upgrade && pf.local_queued_upgrades.iter().any(same))
@@ -214,7 +214,7 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
         }
     }
     if !global_only {
-        for (index, item) in o.production_queue.iter().enumerate() {
+        for (index, item) in o.production.queue.iter().enumerate() {
             out.push(Action {
                 source_id: id.0,
                 name: format!("queue/{index}/{}", item.template_name),
@@ -272,11 +272,11 @@ pub fn actions(pf: &PresentationFrame, world: &GameLogic) -> Vec<Action> {
         o.is_structure
             && pf.is_owned_by_local(o)
             && !o.destroyed
-            && !o.sold
-            && !o.under_construction
+            && !o.construction.sold
+            && !o.construction.under_construction
             && !o.masked
     }) {
-        if !o.special_power_module_states.iter().any(|s| {
+        if !o.special_power.module_states.iter().any(|s| {
             special_power_type_from_template_name(&s.template_name)
                 .as_ref()
                 .is_some_and(superweapon)
@@ -340,7 +340,7 @@ pub fn resolve(
         let Some(o) = pf.objects.iter().find(|o| {
             o.id.0 == id
                 && !o.destroyed
-                && !o.sold
+                && !o.construction.sold
                 && !o.masked
                 && !pf.local_viewer_hides_stealthed(o)
         }) else {

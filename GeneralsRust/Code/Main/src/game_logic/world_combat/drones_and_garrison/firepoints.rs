@@ -83,7 +83,7 @@ impl GameLogic {
     ) -> Vec3 {
         let origin = container.get_position();
         // C++ HelixContain::redeployOccupants moves every rider to hull +8 Y.
-        if container.is_helix_transport {
+        if container.passengers.is_helix_transport {
             return origin + Vec3::Y * HELIX_OCCUPANT_FIRE_HEIGHT;
         }
         let Some(bones) = self.optional_pristine_world_bone_positions(

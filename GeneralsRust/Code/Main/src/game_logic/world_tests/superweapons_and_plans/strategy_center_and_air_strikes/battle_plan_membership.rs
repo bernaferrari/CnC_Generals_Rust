@@ -220,7 +220,7 @@ fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero
     logic
         .host_object_mut(member)
         .expect("member")
-        .body_damage_scalar = 2.0;
+        .upgrades.body_damage_scalar = 2.0;
     let center_a = logic
         .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(-100.0, 0.0, 0.0))
         .expect("center a");
@@ -233,7 +233,7 @@ fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero
     assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 1);
     let expected = 2.0 * HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR;
     assert!(
-        (logic.host_object(member).expect("member").body_damage_scalar - expected).abs() < 0.0001,
+        (logic.host_object(member).expect("member").upgrades.body_damage_scalar - expected).abs() < 0.0001,
         "0→1 applies HoldTheLine once to the persistent body scalar"
     );
     assert!(logic.host_object(member).expect("member").bonuses.battle_plan_hold_the_line);
@@ -242,21 +242,21 @@ fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero
     advance_battle_plan_door_to_active(&mut logic);
     assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 2);
     assert!(
-        (logic.host_object(member).expect("member").body_damage_scalar - expected).abs() < 0.0001,
+        (logic.host_object(member).expect("member").upgrades.body_damage_scalar - expected).abs() < 0.0001,
         "1→2 is not a retail bonus application transition"
     );
 
     logic.destroy_object(center_a).expect("destroy first center");
     assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 1);
     assert!(
-        (logic.host_object(member).expect("member").body_damage_scalar - expected).abs() < 0.0001,
+        (logic.host_object(member).expect("member").upgrades.body_damage_scalar - expected).abs() < 0.0001,
         "2→1 must not invert or multiply the persistent scalar"
     );
     assert!(logic.host_object(member).expect("member").bonuses.battle_plan_hold_the_line);
 
     logic.destroy_object(center_b).expect("destroy second center");
     assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 0);
-    let restored_scalar = logic.host_object(member).expect("member").body_damage_scalar;
+    let restored_scalar = logic.host_object(member).expect("member").upgrades.body_damage_scalar;
     assert!(
         (restored_scalar - 2.0).abs() < 0.0001,
         "1→0 applies the inverted scalar and restores the pre-plan product; got {restored_scalar}"
@@ -296,7 +296,7 @@ fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_r
     assert!(object.bonuses.battle_plan_hold_the_line);
     assert!(object.bonuses.battle_plan_bombardment);
     assert!(
-        (object.body_damage_scalar - HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR).abs() < 0.0001,
+        (object.upgrades.body_damage_scalar - HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR).abs() < 0.0001,
         "creation receives the player's accumulated plan row once"
     );
 
@@ -308,7 +308,7 @@ fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_r
         "independent Bombardment count survives HoldTheLine removal"
     );
     assert!(
-        (logic.host_object(member).expect("member").body_damage_scalar - 1.0).abs() < 0.0001,
+        (logic.host_object(member).expect("member").upgrades.body_damage_scalar - 1.0).abs() < 0.0001,
         "HoldTheLine removal still inverts only its persistent armor scalar"
     );
 }
@@ -327,8 +327,8 @@ fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes() {
         .expect("member");
     {
         let object = logic.host_object_mut(member).expect("member");
-        object.vision_range = 200.0;
-        object.shroud_clearing_range = 150.0;
+        object.vision.vision_range = 200.0;
+        object.vision.shroud_clearing_range = 150.0;
     }
     let center = logic
         .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(0.0, 0.0, 0.0))
@@ -338,25 +338,25 @@ fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes() {
     advance_battle_plan_door_to_active(&mut logic);
     {
         let object = logic.host_object(member).expect("member");
-        assert!((object.vision_range - 200.0 * SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
-        assert!((object.shroud_clearing_range - 150.0 * SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
-        assert!((object.battle_plan_sight_scalar_applied - SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
+        assert!((object.vision.vision_range - 200.0 * SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
+        assert!((object.vision.shroud_clearing_range - 150.0 * SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
+        assert!((object.upgrades.battle_plan_sight_scalar_applied - SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
         assert!(object.bonuses.battle_plan_search_and_destroy);
     }
 
     logic.destroy_object(center).expect("destroy center");
     let object = logic.host_object(member).expect("member");
     assert!(
-        (object.vision_range - 200.0).abs() < 0.001,
+        (object.vision.vision_range - 200.0).abs() < 0.001,
         "vision inversion restores 200; got {}",
-        object.vision_range
+        object.vision.vision_range
     );
     assert!(
-        (object.shroud_clearing_range - 150.0).abs() < 0.001,
+        (object.vision.shroud_clearing_range - 150.0).abs() < 0.001,
         "shroud inversion restores 150; got {}",
-        object.shroud_clearing_range
+        object.vision.shroud_clearing_range
     );
-    assert!((object.battle_plan_sight_scalar_applied - 1.0).abs() < 0.001);
+    assert!((object.upgrades.battle_plan_sight_scalar_applied - 1.0).abs() < 0.001);
     assert!(!object.bonuses.battle_plan_search_and_destroy);
 }
 
@@ -376,20 +376,20 @@ fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus() {
     logic
         .host_object_mut(member)
         .expect("member")
-        .body_damage_scalar = 2.0;
+        .upgrades.body_damage_scalar = 2.0;
     let center = logic
         .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(0.0, 0.0, 0.0))
         .expect("center");
     assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center)));
     advance_battle_plan_door_to_active(&mut logic);
     let buffed = 2.0 * HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR;
-    assert!((logic.host_object(member).expect("member").body_damage_scalar - buffed).abs() < 0.0001);
+    assert!((logic.host_object(member).expect("member").upgrades.body_damage_scalar - buffed).abs() < 0.0001);
 
     assert!(logic.transfer_object_to_player(member, 1).expect("transfer away"));
     {
         let object = logic.host_object(member).expect("member");
         assert!(
-            (object.body_damage_scalar - 2.0).abs() < 0.0001,
+            (object.upgrades.body_damage_scalar - 2.0).abs() < 0.0001,
             "team departure inverts the accumulated persistent scalar"
         );
         assert!(!object.has_battle_plan_bonus());
@@ -398,7 +398,7 @@ fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus() {
     assert!(logic.transfer_object_to_player(member, 0).expect("transfer back"));
     let object = logic.host_object(member).expect("member");
     assert!(
-        (object.body_damage_scalar - buffed).abs() < 0.0001,
+        (object.upgrades.body_damage_scalar - buffed).abs() < 0.0001,
         "team entry reapplies the accumulated persistent scalar"
     );
     assert!(object.bonuses.battle_plan_hold_the_line);
@@ -424,7 +424,7 @@ fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
     // 1. Initial plan from Idle enters Unpacking immediately -> radar event,
     //    localized MESSAGE:BattlePlan*Initiated label, and announcement audio.
     logic.queued_audio_events.clear();
-    logic.radar_notifications.clear();
+    logic.alerts.radar_notifications.clear();
     assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(center)));
     assert!(
         logic
@@ -434,7 +434,7 @@ fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
             .any(|ev| ev.event_type == RadarEventType::BattlePlan),
         "initial unpack must create RADAR_EVENT_BATTLE_PLAN"
     );
-    let initial_notices = logic.radar_notifications.snapshot();
+    let initial_notices = logic.alerts.radar_notifications.snapshot();
     assert!(
         initial_notices
             .iter()
@@ -456,7 +456,7 @@ fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
     // 2. Switching to HoldTheLine starts Packing (not Unpacking yet) -> must
     //    NOT announce HoldTheLine or emit a BattlePlan radar event yet.
     logic.queued_audio_events.clear();
-    logic.radar_notifications.clear();
+    logic.alerts.radar_notifications.clear();
     let battle_plan_events_before = logic
         .radar()
         .get_active_events()
@@ -464,7 +464,7 @@ fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
         .filter(|ev| ev.event_type == RadarEventType::BattlePlan)
         .count();
     assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center)));
-    let packing_notices = logic.radar_notifications.snapshot();
+    let packing_notices = logic.alerts.radar_notifications.snapshot();
     assert!(
         !packing_notices
             .iter()
@@ -497,7 +497,7 @@ fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
         .expect("pack -> idle tick");
     assert!(
         !logic
-            .radar_notifications
+            .alerts.radar_notifications
             .snapshot()
             .iter()
             .any(|n| n.text == BATTLE_PLAN_HOLD_THE_LINE_MESSAGE),
@@ -511,7 +511,7 @@ fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
         .expect("idle -> unpack tick");
     assert!(
         logic
-            .radar_notifications
+            .alerts.radar_notifications
             .snapshot()
             .iter()
             .any(|n| n.text == BATTLE_PLAN_HOLD_THE_LINE_MESSAGE),

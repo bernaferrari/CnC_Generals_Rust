@@ -142,7 +142,7 @@ impl GameLogic {
             true,
             effects.script_events,
         );
-        self.special_power_completion_log
+        self.tactical_powers.special_power_completion_log
             .record_notify(&power, creator);
     }
 }

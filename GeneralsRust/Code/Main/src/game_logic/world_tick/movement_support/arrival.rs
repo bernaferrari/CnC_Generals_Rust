@@ -18,7 +18,7 @@ impl GameLogic {
         use super::super::contact_policy::GroundRole;
         use crate::game_logic::elbow_room::reserved_leg;
 
-        let post = unit.requested_destination?;
+        let post = unit.navigation.requested_destination?;
         let end = unit.movement.path.nodes().last()?;
         let ground = PathfindLayerEnum::Ground as u8;
         let cell = self.pathfinding_system.grid.grid_size();
@@ -34,16 +34,16 @@ impl GameLogic {
             return None;
         }
         if unit.ai_state() != AIState::Moving
-            || unit.locomotor_goal_type != LocoGoalType::PositionOnPath
-            || !unit.is_final_goal
-            || unit.path_goal_position != Some(post)
-            || unit.waiting_for_path
-            || unit.queue_for_path_frame != 0
+            || unit.locomotor.locomotor_goal_type != LocoGoalType::PositionOnPath
+            || !unit.navigation.is_final_goal
+            || unit.navigation.path_goal_position != Some(post)
+            || unit.navigation.waiting_for_path
+            || unit.navigation.queue_for_path_frame != 0
             || unit.movement_yield.is_moving_away()
             || unit.has_temporary_ai_move()
             || unit.needs_internal_move_arrival_observation()
             || reserved_leg(unit)
-            || unit.ignored_obstacle_id.is_some()
+            || unit.blocking.ignored_obstacle_id.is_some()
             || unit.movement_goal_object().is_some()
         {
             return None;
@@ -68,7 +68,7 @@ impl GameLogic {
         // A scripted boundary change can retire a post without unloading
         // the terrain under it. Recheck the current playable area.
         if !grid.in_logical_extent(grid.world_to_grid(post))
-            || !grid.ground_leg_clear(at, post, unit.ground_surfaces(), unit.crusher_level > 0)
+            || !grid.ground_leg_clear(at, post, unit.ground_surfaces(), unit.collision.crusher_level > 0)
             || grid.segment_risk(at, post, true) > 0
             || !travel_pass.crowd.open_walker_approach(unit, post.xz())
         {
@@ -88,8 +88,8 @@ impl GameLogic {
         // The new path reaches the requested destination. Retire the retry
         // attached to the old closest-path prefix.
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.retry_path = false;
-            unit.try_one_more_repath = false;
+            unit.blocking.retry_path = false;
+            unit.blocking.try_one_more_repath = false;
         }
         true
     }
@@ -108,7 +108,7 @@ impl GameLogic {
         };
         // The old way ends here, but a new order is already being looked up.
         if self.motion_rules.enhanced()
-            && obj.waiting_for_path
+            && obj.navigation.waiting_for_path
             && !obj.movement_yield.is_moving_away()
         {
             return true;
@@ -198,10 +198,10 @@ impl GameLogic {
             if thrust || projected {
                 obj.movement.clear_path();
                 obj.movement.target_position = None;
-                obj.maintain_pos_valid = false;
-                obj.can_path_through_units = false;
-                obj.ignored_obstacle_id = None;
-                obj.queue_for_path_frame = 0;
+                obj.locomotor.maintain_pos_valid = false;
+                obj.collision.can_path_through_units = false;
+                obj.blocking.ignored_obstacle_id = None;
+                obj.navigation.queue_for_path_frame = 0;
                 obj.set_precise_z_pos(false);
                 obj.set_status_moving(false);
                 if adjusts_destination_now(obj) {
@@ -219,16 +219,16 @@ impl GameLogic {
                 // ignoreObstacle(NULL) (AIUpdate.cpp:1018-1045).
 
                 if arrival == Arrival::Travel {
-                    obj.maintain_pos_valid = false;
+                    obj.locomotor.maintain_pos_valid = false;
                 }
                 obj.movement.clear_path();
                 obj.movement.target_position = None;
-                obj.waiting_for_path = false;
-                obj.pending_quick_path_goal = false;
-                obj.queue_for_path_frame = 0;
+                obj.navigation.waiting_for_path = false;
+                obj.navigation.pending_quick_path_goal = false;
+                obj.navigation.queue_for_path_frame = 0;
                 obj.set_status_moving(false);
-                obj.can_path_through_units = false;
-                obj.ignored_obstacle_id = None;
+                obj.collision.can_path_through_units = false;
+                obj.blocking.ignored_obstacle_id = None;
                 obj.set_precise_z_pos(false);
                 obj.set_locomotor_goal_none();
 
@@ -245,7 +245,7 @@ impl GameLogic {
             obj.end_temporary_move_overlay(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            obj.ignored_obstacle_id = None;
+            obj.blocking.ignored_obstacle_id = None;
             obj.set_locomotor_goal_none();
 
             return true;
@@ -255,13 +255,13 @@ impl GameLogic {
                 obj.movement.clear_path();
                 obj.movement.target_position = None;
                 let crate_leg = obj
-                    .requested_victim_id
-                    .is_some_and(|id| self.host_money_crates.get(id).is_some());
+                    .navigation.requested_victim_id
+                    .is_some_and(|id| self.income.host_money_crates.get(id).is_some());
                 if crate_leg {
-                    obj.requested_victim_id = None;
+                    obj.navigation.requested_victim_id = None;
                 }
                 let resume = if crate_leg {
-                    obj.requested_destination
+                    obj.navigation.requested_destination
                 } else {
                     None
                 };
@@ -274,7 +274,7 @@ impl GameLogic {
                         obj.set_locomotor_goal_none();
                     }
                 }
-            } else if !(projected && tick.enhanced && obj.waiting_for_path) {
+            } else if !(projected && tick.enhanced && obj.navigation.waiting_for_path) {
                 outcome.finish_move(obj, &mut self.queued_audio_events);
             }
 
@@ -319,8 +319,8 @@ mod tests {
         let start = at - 24. * Vec3::X;
         let route = world.route_for_points(vec![start, at]);
         let unit = world.objects.get_mut(&id).unwrap();
-        unit.requested_destination = Some(post);
-        unit.is_final_goal = true;
+        unit.navigation.requested_destination = Some(post);
+        unit.navigation.is_final_goal = true;
         assert!(world.apply_computed_unit_path(id, start, post, route, true));
         world.share_berths(&[id]);
         (world, id, post)
@@ -334,7 +334,7 @@ mod tests {
         let walker = &world.objects[&id];
         assert_eq!(walker.get_position(), at);
         assert_eq!(walker.ai_state(), AIState::Moving);
-        assert_eq!(walker.requested_destination, Some(post));
+        assert_eq!(walker.navigation.requested_destination, Some(post));
         assert_eq!(walker.movement.current_path_position(), Some(post));
         for _ in 0..90 {
             world.update_movement_for_test(&[id], 1. / 30.);
@@ -342,7 +342,7 @@ mod tests {
         let walker = &world.objects[&id];
         assert!(walker.get_position().xz().distance(post.xz()) < 3.);
         assert_eq!(walker.ai_state(), AIState::Idle);
-        assert!(walker.requested_destination.is_none());
+        assert!(walker.navigation.requested_destination.is_none());
         assert!(walker.movement.path.is_empty());
     }
 
@@ -350,15 +350,15 @@ mod tests {
     fn a_closest_path_can_continue_past_a_friendly_walker_to_a_free_post() {
         let (mut world, id, post) = adjusted_walker();
         let walker = world.objects.get_mut(&id).unwrap();
-        walker.retry_path = true;
-        walker.try_one_more_repath = true;
+        walker.blocking.retry_path = true;
+        walker.blocking.try_one_more_repath = true;
         world
             .create_object_for_player("Walker", 0, post - Vec3::X * 8.)
             .unwrap();
         world.update_movement_for_test(&[id], 1. / 30.);
         let walker = &world.objects[&id];
         assert_eq!(walker.movement.current_path_position(), Some(post));
-        assert!(!walker.retry_path && !walker.try_one_more_repath);
+        assert!(!walker.blocking.retry_path && !walker.blocking.try_one_more_repath);
         assert_eq!(walker.ai_state(), AIState::Moving);
     }
 
@@ -387,10 +387,10 @@ mod tests {
             assert!(world.objects[&id].movement.path.is_empty());
         };
         keeps_end(|world, _, _| world.motion_rules = MotionRules::Classic);
-        keeps_end(|world, _, _| world.fieldcraft.room = Default::default());
-        keeps_end(|world, id, _| world.objects.get_mut(&id).unwrap().is_exact_path = true);
-        keeps_end(|world, id, _| world.objects.get_mut(&id).unwrap().is_approach_path = true);
-        keeps_end(|world, id, _| world.objects.get_mut(&id).unwrap().is_safe_path = true);
+        keeps_end(|world, _, _| world.field_operations.fieldcraft.room = Default::default());
+        keeps_end(|world, id, _| world.objects.get_mut(&id).unwrap().navigation.is_exact_path = true);
+        keeps_end(|world, id, _| world.objects.get_mut(&id).unwrap().navigation.is_approach_path = true);
+        keeps_end(|world, id, _| world.objects.get_mut(&id).unwrap().navigation.is_safe_path = true);
         keeps_end(|world, id, _| {
             let route = &mut world.objects.get_mut(&id).unwrap().movement.path;
             route.set_node_layer(1, Some(PathfindLayerEnum::Bridge1 as u8));

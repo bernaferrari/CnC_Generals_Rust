@@ -328,9 +328,9 @@ impl CnCGameEngine {
         let config = crate::skirmish_config::config_from_client_lan_setup_with_definitions(
             &setup,
             Some(&map),
-            self.game_logic.player_template_definitions.as_ref(),
+            self.game_logic.player_setup.player_template_definitions.as_ref(),
             self.game_logic
-                .multiplayer_definitions
+                .player_setup.multiplayer_definitions
                 .as_deref()
                 .ok_or("Multiplayer settings unavailable")?,
         )

@@ -164,11 +164,11 @@ impl GameLogic {
         let Some(container) = self.objects.get_mut(&container_id) else {
             return;
         };
-        if container.last_load_sound_frame == self.frame {
+        if container.sounds.last_load_sound_frame == self.frame {
             return;
         }
         // CPP stamps every eligible frame, including absent/NoSound module cues.
-        container.last_load_sound_frame = self.frame;
+        container.sounds.last_load_sound_frame = self.frame;
         if let Some(event) = event {
             self.admit_containment_audio(container_id, event, effects);
         }
@@ -194,10 +194,10 @@ impl GameLogic {
         let Some(container) = self.objects.get_mut(&container_id) else {
             return;
         };
-        if container.last_unload_sound_frame == self.frame {
+        if container.sounds.last_unload_sound_frame == self.frame {
             return;
         }
-        container.last_unload_sound_frame = self.frame;
+        container.sounds.last_unload_sound_frame = self.frame;
         if let Some(event) = event {
             self.admit_containment_audio(container_id, event, effects);
         }
@@ -259,8 +259,8 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&rider_id) {
             // AIUpdate.cpp:4428–4438: active passengers keep both fields.
             if unit.ai_state() == AIState::Idle {
-                unit.next_mood_check_time = now;
-                unit.randomly_offset_mood_check = true;
+                unit.orders.next_mood_check_time = now;
+                unit.orders.randomly_offset_mood_check = true;
             }
         }
     }

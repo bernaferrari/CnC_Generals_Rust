@@ -59,8 +59,8 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(40.0, 0.0, 0.0);
@@ -79,8 +79,8 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         let mut mgr = crate::lock_or_recover(&shroud);
         if !mgr.has_shroud_grid() {
             mgr.init_shroud_grid(
-                game_logic.world_width.max(1.0),
-                game_logic.world_height.max(1.0),
+                game_logic.bounds.world_width.max(1.0),
+                game_logic.bounds.world_height.max(1.0),
             );
         }
         mgr.do_shroud_reveal(
@@ -168,7 +168,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     let enemy_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         health_before,
         enemy_after,
@@ -225,14 +225,14 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         .host_object(enemy_id)
         .map(|o| o.health.current)
         .expect("enemy still alive for second tick");
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     game_logic.frame = 90 + SPECTRE_ORBIT_TICK_INTERVAL_FRAMES;
     let _ = game_logic.update_special_power_strikes();
     let later_hp = game_logic
         .host_object(enemy_id)
         .map(|o| o.health.current)
         .unwrap_or(0.0);
-    let tick_dealt = test_observed_damage_to(&game_logic.health_events, enemy_id, mid_hp, later_hp);
+    let tick_dealt = test_observed_damage_to(&game_logic.feedback.health_events, enemy_id, mid_hp, later_hp);
     assert!(
         tick_dealt + 0.1 >= SPECTRE_ORBIT_DAMAGE_PER_TICK * 0.5
             || later_hp < mid_hp - SPECTRE_ORBIT_DAMAGE_PER_TICK * 0.5
@@ -305,8 +305,8 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
     {
         let c = logic.host_object_mut(caster).expect("caster");
         c.set_special_power_ready(true);
-        c.special_power_cooldown_remaining = 0.0;
-        c.special_power_cooldown = 10.0;
+        c.powers.special_power_cooldown_remaining = 0.0;
+        c.powers.special_power_cooldown = 10.0;
     }
 
     let mut ship_tpl = crate::game_logic::ThingTemplate::new(SPECTRE_GUNSHIP_TEMPLATE);
@@ -320,7 +320,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
     {
         let g = logic.host_object_mut(ship).expect("gunship");
         g.producer_id = Some(caster);
-        g.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(enemy_pos)));
+        g.powers.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(enemy_pos)));
     }
     // Same parallel-batch isolation as the host-path spectre test above:
     // the damaging-strike shroud gate (ThePartitionManager ->
@@ -332,7 +332,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
         let shroud = gamelogic::system::shroud_manager::get_shroud_manager();
         let mut mgr = crate::lock_or_recover(&shroud);
         if !mgr.has_shroud_grid() {
-            mgr.init_shroud_grid(logic.world_width.max(1.0), logic.world_height.max(1.0));
+            mgr.init_shroud_grid(logic.bounds.world_width.max(1.0), logic.bounds.world_height.max(1.0));
         }
         mgr.do_shroud_reveal(
             &center,

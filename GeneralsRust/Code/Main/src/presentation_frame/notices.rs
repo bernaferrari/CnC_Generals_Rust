@@ -79,7 +79,7 @@ impl MatchNotices {
             let art = world.planned_cameo(&template);
             DropNotice { at, money, template, count, art, state }
         };
-        let drops = &world.air_drops;
+        let drops = &world.field_operations.air_drops;
         let drop = if let Some(live) = &drops.live {
             let state = if !matches!(live.stage, Stage::Landed { .. }) {
                 DropState::Coming(live.lands.saturating_sub(now).div_ceil(SECOND))
@@ -94,7 +94,7 @@ impl MatchNotices {
             drops.last.as_ref().filter(|t| now < t.frame + TAKEN_SHOWS)
                 .map(|t| notice(t.at, &t.prize, DropState::Taken(t.by.and_then(side))))
         };
-        let bases = world.last_bases.cornered()
+        let bases = world.field_operations.last_bases.cornered()
             .filter(|(id, c)| *id != viewer && now < c.since + BASE_SHOWS)
             .filter_map(|(id, c)| Some(BaseNotice { of: side(id)?, buildings: c.buildings, at: c.at })).collect();
         Self { drop, bases }

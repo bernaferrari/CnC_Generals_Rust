@@ -60,15 +60,15 @@ fn switch_weapons_locks_button_slot() {
             range: 20.0,
             ..crate::game_logic::Weapon::default()
         });
-        unit.active_weapon_slot = 0;
+        unit.firing.active_weapon_slot = 0;
     }
     let result = CommandExecutor::new(&mut logic, 0)
         .execute_command(command(0, CommandType::SwitchWeapons { slot: 1 }, vec![id]))
         .expect("exec");
     assert!(result == CommandResult::Success);
     let unit = logic.host_object(id).expect("obj");
-    assert_eq!(unit.weapon_lock_slot, 1);
-    assert_eq!(unit.active_weapon_slot, 1);
+    assert_eq!(unit.firing.weapon_lock_slot, 1);
+    assert_eq!(unit.firing.active_weapon_slot, 1);
 }
 
 #[test]
@@ -346,7 +346,7 @@ fn enemy_place_hides_drawable_and_skips_placement_highlight() {
         .map(|(id, _)| *id)
         .expect("beacon");
     assert!(host_beacon_is_hidden(&logic, id));
-    assert!(logic.host_object(id).unwrap().drawable_hidden);
+    assert!(logic.host_object(id).unwrap().appearance.drawable_hidden);
     assert!(
         logic.recent_beacons().is_empty(),
         "hidden enemy beacons must not request placement highlighting"
@@ -846,7 +846,7 @@ fn refused_ai_and_script_attacks_keep_the_player_in_charge() {
     use crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
     let (mut logic, builder, scaffold) = active_builder();
     let worker = logic.host_object_mut(builder).unwrap();
-    worker.last_command_source = HUNT_CMD_FROM_PLAYER;
+    worker.orders.last_command_source = HUNT_CMD_FROM_PLAYER;
     worker.set_movement_goal_object(Some(scaffold));
 
     assert!(!logic.unit_command_script_attack(builder, scaffold).unwrap());
@@ -854,7 +854,7 @@ fn refused_ai_and_script_attacks_keep_the_player_in_charge() {
         builder, scaffold, &mut Default::default(),
     ).unwrap());
     let worker = logic.host_object(builder).unwrap();
-    assert_eq!(worker.last_command_source, HUNT_CMD_FROM_PLAYER);
+    assert_eq!(worker.orders.last_command_source, HUNT_CMD_FROM_PLAYER);
     assert_eq!(worker.movement_goal_object(), Some(scaffold));
     assert_eq!(worker.dozer_task_build_target(), Some(scaffold));
 }
@@ -885,7 +885,7 @@ fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() 
     arm(&mut logic, builder);
     for id in [builder, carrier] {
         let worker = logic.host_object_mut(id).unwrap();
-        worker.last_command_source = HUNT_CMD_FROM_SCRIPT;
+        worker.orders.last_command_source = HUNT_CMD_FROM_SCRIPT;
         worker.set_movement_goal_object(Some(scaffold));
     }
     logic.host_object_mut(carrier).unwrap().supply.truck_state = SupplyTruckState::Wanting;
@@ -903,7 +903,7 @@ fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() 
     assert_eq!(worker.dozer_task_build_target(), Some(scaffold));
     assert_eq!(worker.ai_state(), AIState::Constructing);
     assert_eq!(worker.target, Some(scaffold));
-    assert_eq!(worker.last_command_source, HUNT_CMD_FROM_SCRIPT);
+    assert_eq!(worker.orders.last_command_source, HUNT_CMD_FROM_SCRIPT);
     assert_eq!(worker.movement_goal_object(), Some(scaffold));
 
     // The armed worker now has a legal shot. The unarmed carrier must
@@ -916,11 +916,11 @@ fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() 
     let worker = logic.host_object(builder).unwrap();
     assert_eq!(worker.dozer_task_build_target(), None);
     assert_eq!(worker.target, Some(target));
-    assert_eq!(worker.last_command_source, HUNT_CMD_FROM_PLAYER);
+    assert_eq!(worker.orders.last_command_source, HUNT_CMD_FROM_PLAYER);
     assert_ne!(worker.movement_goal_object(), Some(scaffold));
     let worker = logic.host_object(carrier).unwrap();
     assert_eq!(worker.supply.truck_state, SupplyTruckState::Wanting);
-    assert_eq!(worker.last_command_source, HUNT_CMD_FROM_SCRIPT);
+    assert_eq!(worker.orders.last_command_source, HUNT_CMD_FROM_SCRIPT);
     assert_eq!(worker.movement_goal_object(), Some(scaffold));
     assert_eq!(worker.target, None);
 }
@@ -1018,7 +1018,7 @@ End
         .expect("dozer");
     if let Some(dz) = logic.host_object_mut(dozer) {
         dz.selection_radius = 8.0;
-        dz.command_set_override = Some("FixtureDozerBuildSetSlot".into());
+        dz.orders.command_set_override = Some("FixtureDozerBuildSetSlot".into());
     }
     let site = Vec3::new(0.0, 0.0, 0.0);
     let result = CommandExecutor::new(&mut logic, 0)

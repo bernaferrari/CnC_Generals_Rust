@@ -51,7 +51,7 @@ impl GameLogic {
                         u.movement.clear_path();
                         u.movement.target_position = None;
                     }
-                    u.can_path_through_units = false;
+                    u.collision.can_path_through_units = false;
                     u.set_adjust_destinations(true);
                     u.set_precise_z_pos(false);
                     u.set_ai_state(
@@ -92,9 +92,9 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&object_id) {
             unit.movement.clear_path();
             unit.movement.target_position = None;
-            unit.waiting_for_path = false;
-            unit.queue_for_path_frame = 0;
-            unit.ignored_obstacle_id = None;
+            unit.navigation.waiting_for_path = false;
+            unit.navigation.queue_for_path_frame = 0;
+            unit.blocking.ignored_obstacle_id = None;
             unit.set_locomotor_goal_none();
             unit.model_condition_bits &=
                 !(1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_MOVING);

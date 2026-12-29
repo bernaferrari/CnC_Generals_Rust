@@ -1,4 +1,4 @@
-//! Mechanical split from `game_logic/game_logic.rs`. No behavior change.
+//! Construct and reset each world in the original subsystem order.
 #![allow(non_snake_case, unused_imports, dead_code)]
 use super::authority::*;
 use super::crate_tick::*;
@@ -11,36 +11,38 @@ use super::*;
 impl GameLogic {
     /// Instance value; ordinary reads never select the standalone Core world.
     pub(crate) fn get_draw_icon_ui(&self) -> bool {
-        self.draw_icon_ui
+        self.display_options.draw_icon_ui
     }
 
     pub(crate) fn set_draw_icon_ui(&mut self, enabled: bool) {
-        self.draw_icon_ui = enabled;
+        self.display_options.draw_icon_ui = enabled;
     }
 
     pub(crate) fn show_behind_building_markers(&self) -> bool {
-        self.show_behind_building_markers
+        self.display_options.show_behind_building_markers
     }
 
     pub(crate) fn set_show_behind_building_markers(&mut self, enabled: bool) {
-        self.show_behind_building_markers = enabled;
+        self.display_options.show_behind_building_markers = enabled;
     }
 
     pub(crate) fn show_dynamic_lod(&self) -> bool {
-        self.show_dynamic_lod
+        self.display_options.show_dynamic_lod
     }
 
     pub(crate) fn set_show_dynamic_lod(&mut self, enabled: bool) {
-        self.show_dynamic_lod = enabled;
+        self.display_options.show_dynamic_lod = enabled;
     }
 
     pub(in crate::game_logic) fn drain_warehouse_set_value_requests(&self) -> Vec<(String, i32)> {
-        self.mission_scripts.drain_warehouse_set_values()
+        self.scripting.mission_scripts.drain_warehouse_set_values()
     }
 
     #[cfg(test)]
     pub(in crate::game_logic) fn queue_warehouse_set_value_request(&self, name: &str, cash: i32) {
-        self.mission_scripts.queue_warehouse_set_value(name, cash);
+        self.scripting
+            .mission_scripts
+            .queue_warehouse_set_value(name, cash);
     }
 
     pub fn new() -> Self {
@@ -50,18 +52,18 @@ impl GameLogic {
     pub(crate) fn in_application(
         application: &Arc<game_engine::common::common_services::ApplicationChannels>,
     ) -> Self {
-        let services = gamelogic::system::engine_stores::WorldServices::in_application(
-            Arc::clone(application),
-        );
+        let services = gamelogic::system::engine_stores::WorldServices::in_application(Arc::clone(
+            application,
+        ));
         Self::from_world_services(Arc::new(services))
     }
 
-    fn from_world_services(world_services: Arc<gamelogic::system::engine_stores::WorldServices>) -> Self {
+    fn from_world_services(
+        world_services: Arc<gamelogic::system::engine_stores::WorldServices>,
+    ) -> Self {
         log::debug!("GameLogic::new() - creating new GameLogic instance");
-        let world_width = 512.0;
-        let world_height = 512.0;
-        let world_min = Vec3::new(-world_width * 0.5, 0.0, -world_height * 0.5);
-        let world_max = Vec3::new(world_width * 0.5, 0.0, world_height * 0.5);
+        let bounds = WorldBounds::centered(512.0, 512.0);
+        let (world_min, world_max) = (bounds.world_min, bounds.world_max);
 
         let host_trigger_world = Arc::new(Mutex::new(Default::default()));
         let mission_hooks = MissionScriptHooks::new();
@@ -81,100 +83,67 @@ impl GameLogic {
         common.initialize_lifetime_upgrades();
         let mut upgrade_definitions = game_engine::common::system::upgrade::UpgradeCenter::new();
         common.seed_upgrade_center(&mut upgrade_definitions);
-        let mut instance = Self {
-            host_ghost_draws: Default::default(),
-            radar: game_engine::common::system::radar::RadarSystem::new(),
-            radar_map: Default::default(),
-            weapon_definition_base: None,
-            weapon_definitions: None,
-            locomotor_definition_base: None,
-            locomotor_definitions: Default::default(),
-            solo_weapon_bonus_set: generals_sim::weapon::WeaponBonusSet::new(),
-            combat_bonus_base: Default::default(),
-            tunnel_capacity_base: 10,
-            solo_player_health_bonus_for_difficulty: [[1.0;
-                game_engine::common::global_data::DIFFICULTY_COUNT];
-                game_engine::common::global_data::PLAYERTYPE_COUNT],
-            veterancy_health_bonus: [1.0; game_engine::common::global_data::LEVEL_COUNT],
-            session_sell_percentage: 1.0,
-            max_beacons_per_player:
-                crate::game_logic::host_gamedata_lobby::MP_MAX_BEACONS_PER_PLAYER,
-            projectile_definitions: Default::default(),
-            body_damage_definitions: Default::default(),
-            damage_fx_base: Default::default(),
-            damage_fx_definitions: Default::default(),
-            lighting_definitions: Default::default(),
-            physics_definitions: Default::default(),
-            last_bolt: None,
-            surface_work: Default::default(),
-            landscape: Default::default(),
-            atmosphere: Default::default(),
-            ground_surface: None,
-            motion_rules: Default::default(),
-            object_lifecycle_callback_depth: 0,
+
+        // Some registries are constructed in interleaved phases. Keep those calls
+        // in their original order before assembling the owning systems.
+        let host_ghost_draws = Default::default();
+        let radar = game_engine::common::system::radar::RadarSystem::new();
+        let radar_map = Default::default();
+        let combat_rules = CombatRules::default();
+        let surface_work = Default::default();
+        let landscape = Default::default();
+        let atmosphere = Default::default();
+        let motion_rules = Default::default();
+        let map_definitions = MapDefinitions {
             terrain_definitions: Default::default(),
             terrain_road_definitions: Default::default(),
-            armor_definitions: None,
             object_creation_lists: Default::default(),
             production_energy: Default::default(),
             power_bar_definitions: Default::default(),
             ai_definitions,
             upgrade_definition_base: upgrade_definitions.clone(),
             upgrade_definitions,
-            map_definition_source: None,
-            preloaded_owned_chunky_map: None,
-            weather_definition_updates: Vec::new(),
-            health_events: crate::game_logic::HostHealthEvents::default(),
-            is_scoring_enabled: true,
-            eva_announcements: Default::default(),
-            movement_events: Default::default(),
-            construction_events: Default::default(),
-            // C++ engine-init order (GameEngine.cpp:468-481): immutable content
-            // is admitted before the world. Main constructs no Core AI.
-            world_services: std::sync::Arc::clone(&world_services),
-            main_services: std::sync::Arc::clone(&main_services),
-            application_assets: None,
-            host_trigger_world,
-            team_factory: team_factory.clone(),
-            prepared_map_sides: generals_sim::sides::SidesList::new(),
-            prepared_player_controllers: Default::default(),
+        };
+        let weather_definition_updates = Vec::new();
+        let feedback = MatchFeedback::default();
+
+        // C++ GameEngine.cpp:468-481 admits content before the world.
+        let host_world_services = std::sync::Arc::clone(&world_services);
+        let host_main_services = std::sync::Arc::clone(&main_services);
+        let host_team_factory = team_factory.clone();
+        let prepared_map_sides = generals_sim::sides::SidesList::new();
+        let prepared_player_controllers = Default::default();
+        let draw_effects = ObjectDrawEffects {
+            host_ghost_draws,
             #[cfg(feature = "game_client")]
             host_physics_visuals: Default::default(),
             drawable_tint_envelopes: crate::game_logic::DrawableTintEnvelopes::default(),
-            combat_priorities: std::collections::HashMap::new(),
+            native_hulk_max_lifetime_override: -1,
+        };
+        let combat_priorities = std::collections::HashMap::new();
 
-            enable_repulsors: false,
-            retaliate_friends_radius: 120.0,
-            max_retaliate_distance: 210.0,
-            host_logic_step_active: false,
-            objects: HostObjectStore::new_for_world(&live_draw_playback_world),
-            ai_groups: Default::default(),
-            warehouse_healing: Default::default(),
-            sightings: Default::default(),
-            vision_pass_cache: Default::default(),
-            particle_bone_sync_cache: Default::default(),
-            particle_bone_owners_scratch: Default::default(),
-            radar_sync_specs_scratch: Vec::new(),
-            #[cfg(feature = "game_client")]
-            surface_impacts: Vec::new(),
-            max_gun_reach: 0.,
-            physics_ground_heights_scratch: Vec::new(),
-            partition_contacts_scratch: Default::default(),
-            movement_filtered_ids_scratch: Vec::new(),
-            #[cfg(test)]
-            observed_flight_steps: None,
-            movement_mobile_ids_scratch: Vec::new(),
-            tick_work: Default::default(),
-            #[cfg(feature = "game_client")]
-            worker_pose_changes: None,
-            combat_armed_ids_scratch: Vec::new(),
-            physics_ground_cache_terrain_gen: 0,
-            physics_ground_cache: Default::default(),
-            radar_live_cache_context: None,
-            radar_live_cache: Default::default(),
+        let objects = HostObjectStore::new_for_world(&live_draw_playback_world);
+        let ai_groups = Default::default();
+        let warehouse_healing = Default::default();
+        let vision = VisionPass::default();
+        let particle_bone_sync_cache = Default::default();
+        let particle_bone_owners_scratch = Default::default();
+        let radar_sync_specs_scratch = Vec::new();
+        #[cfg(feature = "game_client")]
+        let surface_impacts = Vec::new();
+        let physics_ground_heights_scratch = Vec::new();
+        let partition_contacts_scratch = Default::default();
+        let movement_filtered_ids_scratch = Vec::new();
+        let movement_mobile_ids_scratch = Vec::new();
+        let tick_work = Default::default();
+        let combat_armed_ids_scratch = Vec::new();
+        let physics_ground_cache = Default::default();
+        let radar_live_cache = Default::default();
 
-            players: game_engine::common::fast_hash::FxHashMap::default(),
-            local_player_id: None,
+        let players = game_engine::common::fast_hash::FxHashMap::default();
+        let player_setup = PlayerSetup {
+            prepared_map_sides,
+            prepared_player_controllers,
             rank_points_to_add_at_game_start: 0,
             rank_level_limit: generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT,
             command_overrides: Default::default(),
@@ -183,127 +152,149 @@ impl GameLogic {
             multiplayer_definitions: None,
             initial_skirmish_admission: None,
             replay_fork_origin: None,
-            object_ids: Default::default(),
-            next_formation_id: 1,
-            frame: 0,
-            draw_icon_ui: true,
-            show_behind_building_markers: true,
-            show_dynamic_lod: true,
-            replay_pending: crate::command_system::ReplayPendingState::default(),
-            frame_objects_changed_trigger_areas: std::cell::Cell::new(0),
-            host_guard_area_occupancy: Default::default(),
-            host_dock_approach_queues: Default::default(),
-            next_weapon_discharge_sequence: 1,
-            crews: Default::default(),
-            fieldcraft: Default::default(),
-            air_drops: Default::default(),
-            last_bases: Default::default(),
-            parked_hulls: Vec::new(),
-            faults: Default::default(),
-            hazard_hum: Default::default(),
-            rounds: Vec::new(),
-            falling: Vec::new(),
-            charges: Vec::new(),
-            wakes: Vec::new(),
-            knocks: Vec::new(),
-            falls: Vec::new(),
-            weapon_discharge_log:
-                crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeLog::default(),
-            visual_world_epoch: 1,
-            next_visual_object_generation: 1,
-            live_draw_playback_world,
-            game_mode: GameMode::None,
-            campaign_session_kind: super::host::CampaignSessionKind::None,
-            skirmish_rules: SkirmishRulesState::default(),
-            world_width,
-            world_height,
-            world_min,
-            world_max,
-            victory_conditions: VictoryConditions::new(),
-            completed_victory_observation: None,
-            player_eliminations: Vec::new(),
-            objects_to_destroy: VecDeque::new(),
-            combat_particles: crate::game_logic::combat_particles::CombatParticleHost::new(),
-            special_power_strikes:
-                crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistry::new(),
-            host_paradrops: crate::game_logic::host_paradrop::HostParadropRegistry::new(),
-            host_ambushes: crate::game_logic::host_ambush::HostAmbushRegistry::new(),
-            #[cfg(test)]
-            observations: Default::default(),
+            install_multiplayer_scripts: false,
+        };
+        let object_ids = Default::default();
+        let display_options = DisplayOptions::default();
+        let replay_pending = crate::command_system::ReplayPendingState::default();
+        let area_queries = TriggerAreaQueries::default();
+        let host_dock_approach_queues = Default::default();
+        let field_operations = FieldOperations::default();
+        let parked_hulls = Vec::new();
+        let faults = Default::default();
+        let hazard_hum = Default::default();
+
+        let gunnery = Gunnery::default();
+        let match_rules = MatchRules::default();
+        let victory = MatchVictory::default();
+        let objects_to_destroy = VecDeque::new();
+        let combat_particles = crate::game_logic::combat_particles::CombatParticleHost::new();
+
+        let special_power_strikes =
+            crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistry::new();
+        let host_paradrops = crate::game_logic::host_paradrop::HostParadropRegistry::new();
+        let host_ambushes = crate::game_logic::host_ambush::HostAmbushRegistry::new();
+        #[cfg(test)]
+        let observations = Default::default();
+        let deployments = PowerDeployments {
+            host_paradrops,
+            host_ambushes,
             host_leaflet_drops: crate::game_logic::host_leaflet_drop::HostLeafletDropRegistry::new(
             ),
             host_sneak_attacks: generals_sim::sneak_attack::HostSneakAttackRegistry::new(),
-            host_upgrades: crate::game_logic::host_upgrades::HostUpgradeRegistry::new(),
-            cash_bounty: crate::game_logic::host_cash_bounty::HostCashBountyRegistry::new(),
-            battle_bus: crate::game_logic::host_battle_bus::HostBattleBusRegistry::new(),
-            deploy_style_reg: crate::game_logic::host_deploy_style::HostDeployStyleRegistry::new(),
-            tensile_formation_reg: crate::game_logic::host_tensile_formation::HostTensileFormationRegistry::new(),
-            status_bits_upgrade_reg: crate::game_logic::host_status_bits_upgrade::HostStatusBitsUpgradeRegistry::new(),
-            base_regenerate_reg: crate::game_logic::host_base_regenerate::HostBaseRegenerateRegistry::new(),
-            passengers_fire_upgrade_reg: crate::game_logic::host_passengers_fire_upgrade::HostPassengersFireUpgradeRegistry::new(),
-            animation_steering_reg: crate::game_logic::host_animation_steering::HostAnimationSteeringRegistry::new(),
-            active_shroud_upgrade_reg: crate::game_logic::host_active_shroud_upgrade::HostActiveShroudUpgradeRegistry::new(),
-            float_update_reg: crate::game_logic::host_float_update::HostFloatUpdateRegistry::new(),
-            prone_update_reg: crate::game_logic::host_prone_update::HostProneUpdateRegistry::new(),
-            radius_decal_update_reg: crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateRegistry::new(),
-            spectre_gunship_deployment_reg: crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentRegistry::new(),
-            smart_bomb_target_homing_reg: crate::game_logic::host_smart_bomb_target_homing::HostSmartBombTargetHomingRegistry::new(),
-            ocl_special_power_reg: crate::game_logic::host_ocl_special_power::HostOclSpecialPowerRegistry::new(),
-            debris_lod: generals_sim::debris::DebrisLodState::new(),
-            ocl_fire_weapon_attack_reg:
-                crate::game_logic::host_ocl_fire_weapon_attack::HostOclFireWeaponAttackRegistry::new(),
-            fuel_air_gas_reg: crate::game_logic::host_fuel_air_gas_slow_death::HostFuelAirGasRegistry::new(),
-            neutron_missile_update_reg:
-                crate::game_logic::host_neutron_missile_update::HostNeutronMissileUpdateRegistry::new(),
-            scud_storm_missile_flight_reg:
-                crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightRegistry::new(),
-            deliveries: Default::default(),
-            command_button_hunt_reg: crate::game_logic::host_command_button_hunt::HostCommandButtonHuntRegistry::new(),
-            preorder_create_reg: crate::game_logic::host_preorder_create::HostPreorderCreateRegistry::new(),
+        };
+        let host_upgrades = crate::game_logic::host_upgrades::HostUpgradeRegistry::new();
+        let cash_bounty = crate::game_logic::host_cash_bounty::HostCashBountyRegistry::new();
+        let battle_bus = crate::game_logic::host_battle_bus::HostBattleBusRegistry::new();
+        let deploy_style_reg = crate::game_logic::host_deploy_style::HostDeployStyleRegistry::new();
+        let tensile_formation_reg =
+            crate::game_logic::host_tensile_formation::HostTensileFormationRegistry::new();
+        let status_bits_upgrade_reg =
+            crate::game_logic::host_status_bits_upgrade::HostStatusBitsUpgradeRegistry::new();
+        let base_regenerate_reg =
+            crate::game_logic::host_base_regenerate::HostBaseRegenerateRegistry::new();
+        let passengers_fire_upgrade_reg =
+            crate::game_logic::host_passengers_fire_upgrade::HostPassengersFireUpgradeRegistry::new(
+            );
+        let animation_steering_reg =
+            crate::game_logic::host_animation_steering::HostAnimationSteeringRegistry::new();
+        let active_shroud_upgrade_reg =
+            crate::game_logic::host_active_shroud_upgrade::HostActiveShroudUpgradeRegistry::new();
+        let float_update_reg = crate::game_logic::host_float_update::HostFloatUpdateRegistry::new();
+        let prone_update_reg = crate::game_logic::host_prone_update::HostProneUpdateRegistry::new();
+        let radius_decal_update_reg =
+            crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateRegistry::new();
+        let spectre_gunship_deployment_reg = crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentRegistry::new();
+        let smart_bomb_target_homing_reg =
+            crate::game_logic::host_smart_bomb_target_homing::HostSmartBombTargetHomingRegistry::new();
+        let ocl_special_power_reg =
+            crate::game_logic::host_ocl_special_power::HostOclSpecialPowerRegistry::new();
+        let debris_lod = generals_sim::debris::DebrisLodState::new();
+        let ocl_fire_weapon_attack_reg =
+            crate::game_logic::host_ocl_fire_weapon_attack::HostOclFireWeaponAttackRegistry::new();
+        let fuel_air_gas_reg =
+            crate::game_logic::host_fuel_air_gas_slow_death::HostFuelAirGasRegistry::new();
+        let neutron_missile_update_reg =
+            crate::game_logic::host_neutron_missile_update::HostNeutronMissileUpdateRegistry::new();
+        let scud_storm_missile_flight_reg =
+            crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightRegistry::new(
+            );
+
+        let deliveries = Default::default();
+        let behavior_modules = UnitBehaviorModules {
+            deploy_style_reg,
+            tensile_formation_reg,
+            status_bits_upgrade_reg,
+            base_regenerate_reg,
+            passengers_fire_upgrade_reg,
+            animation_steering_reg,
+            active_shroud_upgrade_reg,
+            float_update_reg,
+            prone_update_reg,
+            radius_decal_update_reg,
+            command_button_hunt_reg:
+                crate::game_logic::host_command_button_hunt::HostCommandButtonHuntRegistry::new(),
+            preorder_create_reg:
+                crate::game_logic::host_preorder_create::HostPreorderCreateRegistry::new(),
             upgrade_die_reg: crate::game_logic::host_upgrade_die::HostUpgradeDieRegistry::new(),
-            tunnel_network: crate::game_logic::host_tunnel_network::HostTunnelNetworkRegistry::new(
-            ),
-            cave_system: generals_sim::cave::CaveSystem::new(),
-            railroad: crate::game_logic::host_railroad::HostRailroadRegistry::default(),
-            railed_waypoints: Vec::new(),
-            bridge_behavior:
-                generals_sim::bridge_behavior::HostBridgeBehaviorRegistry::new(),
+        };
+        let infrastructure = TransportInfrastructure::default();
+        let transports = TransportUnits {
+            host_dock_approach_queues,
+            battle_bus,
             combat_chinook: crate::game_logic::host_combat_chinook::HostCombatChinookRegistry::new(
             ),
             listening_outpost:
                 crate::game_logic::host_listening_outpost::HostListeningOutpostRegistry::new(),
             troop_crawler: crate::game_logic::host_troop_crawler::HostTroopCrawlerRegistry::new(),
+        };
+        let healing = ArmyHealing::default();
+        let warheads = WarheadModules {
+            spectre_gunship_deployment_reg,
+            smart_bomb_target_homing_reg,
+            ocl_special_power_reg,
+            debris_lod,
+            ocl_fire_weapon_attack_reg,
+            fuel_air_gas_reg,
+            neutron_missile_update_reg,
+            scud_storm_missile_flight_reg,
             mine_manual_detonations: 0,
-            whole_player_auto_heal: Default::default(),
-
-            propaganda_scan: crate::game_logic::host_propaganda::HostPropagandaScanState::new(),
-
             microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry::new(),
-            airfields: Default::default(),
-            emp_pulses: crate::game_logic::host_emp_pulse::HostEmpPulseRegistry::new(),
-            baikonur_launches:
-                crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry::new(),
-            defector_special: crate::game_logic::host_defector_special_power::HostDefectorSpecialPowerRegistry::new(),
-            upgrade_module_log: crate::game_logic::host_upgrade_module::HostUpgradeModuleLog::default(),
-            replace_grant_command_upgrades: crate::game_logic::host_replace_object_upgrade::HostReplaceGrantCommandUpgradeLog::default(),
-            sub_objects_upgrades: crate::game_logic::host_sub_objects_upgrade::HostSubObjectsUpgradeLog::default(),
-            frenzies: crate::game_logic::host_frenzy::HostFrenzyRegistry::new(),
-            battle_plans: crate::game_logic::host_strategy_center::HostBattlePlanRegistry::new(),
-            emergency_repairs:
-                crate::game_logic::host_emergency_repair::HostEmergencyRepairRegistry::new(),
-            cleanup_areas: crate::game_logic::host_cleanup_area::HostCleanupAreaRegistry::new(),
-            gps_scramblers: crate::game_logic::host_gps_scrambler::HostGpsScramblerRegistry::new(),
-            bunker_buster: crate::game_logic::host_bunker_buster::HostBunkerBusterRegistry::new(),
-            radar_scans: crate::game_logic::host_radar_scan::HostRadarScanRegistry::new(),
-            spy_satellites: crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry::new(),
-            #[cfg(feature = "game_client")]
-            spy_grid_decals: Default::default(),
-            spy_drones: crate::game_logic::host_spy_drone::HostSpyDroneRegistry::new(),
-            countermeasures:
-                generals_sim::combat::countermeasures::CountermeasuresRegistry::new(),
-            cia_intelligence:
-                crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry::new(),
-            hero_abilities: crate::game_logic::host_hero_abilities::HostHeroAbilityRegistry::new(),
+        };
+
+        let airfields = Default::default();
+        let emp_pulses = crate::game_logic::host_emp_pulse::HostEmpPulseRegistry::new();
+        let baikonur_launches =
+            crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry::new();
+        let defector_special =
+            crate::game_logic::host_defector_special_power::HostDefectorSpecialPowerRegistry::new();
+        let upgrade_module_log =
+            crate::game_logic::host_upgrade_module::HostUpgradeModuleLog::default();
+        let replace_grant_command_upgrades =
+            crate::game_logic::host_replace_object_upgrade::HostReplaceGrantCommandUpgradeLog::default(
+            );
+        let sub_objects_upgrades =
+            crate::game_logic::host_sub_objects_upgrade::HostSubObjectsUpgradeLog::default();
+        let frenzies = crate::game_logic::host_frenzy::HostFrenzyRegistry::new();
+        let battle_plans = crate::game_logic::host_strategy_center::HostBattlePlanRegistry::new();
+        let emergency_repairs =
+            crate::game_logic::host_emergency_repair::HostEmergencyRepairRegistry::new();
+        let cleanup_areas = crate::game_logic::host_cleanup_area::HostCleanupAreaRegistry::new();
+        let gps_scramblers = crate::game_logic::host_gps_scrambler::HostGpsScramblerRegistry::new();
+        let bunker_buster = crate::game_logic::host_bunker_buster::HostBunkerBusterRegistry::new();
+
+        let radar_scans = crate::game_logic::host_radar_scan::HostRadarScanRegistry::new();
+        let spy_satellites = crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry::new();
+        #[cfg(feature = "game_client")]
+        let spy_grid_decals = Default::default();
+        let spy_drones = crate::game_logic::host_spy_drone::HostSpyDroneRegistry::new();
+        let countermeasures = generals_sim::combat::countermeasures::CountermeasuresRegistry::new();
+        let cia_intelligence =
+            crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry::new();
+        let hero_abilities = crate::game_logic::host_hero_abilities::HostHeroAbilityRegistry::new();
+        let income = IncomeSources {
+            warehouse_healing,
+            cash_bounty,
             black_markets: crate::game_logic::host_black_market::HostBlackMarketRegistry::new(),
             oil_derricks: crate::game_logic::host_oil_derrick::HostOilDerrickRegistry::new(),
             hacker_income: crate::game_logic::host_hacker_income::HostHackerIncomeRegistry::new(),
@@ -312,13 +303,24 @@ impl GameLogic {
             host_deliver_payloads:
                 crate::game_logic::host_deliver_payload::HostDeliverPayloadRegistry::new(),
             host_money_crates: crate::game_logic::host_money_crate::HostMoneyCrateRegistry::new(),
+        };
+        let recon = Reconnaissance {
+            radar_scans,
+            spy_satellites,
+            #[cfg(feature = "game_client")]
+            spy_grid_decals,
+            spy_drones,
+            cia_intelligence,
             host_radar: crate::game_logic::host_radar::HostRadarRegistry::new(),
-            car_bomb: crate::game_logic::host_car_bomb::HostCarBombRegistry::new(),
-            saboteur: crate::game_logic::host_saboteur::HostSaboteurRegistry::new(),
-            usa_pilot: crate::game_logic::host_usa_pilot::HostUsaPilotRegistry::new(),
-            gla_worker: crate::game_logic::host_gla_worker::HostGlaWorkerRegistry::new(),
-            bomb_truck_disguise:
-                crate::game_logic::host_bomb_truck_disguise::HostBombTruckDisguiseRegistry::new(),
+        };
+        let car_bomb = crate::game_logic::host_car_bomb::HostCarBombRegistry::new();
+        let saboteur = crate::game_logic::host_saboteur::HostSaboteurRegistry::new();
+        let usa_pilot = crate::game_logic::host_usa_pilot::HostUsaPilotRegistry::new();
+        let gla_worker = crate::game_logic::host_gla_worker::HostGlaWorkerRegistry::new();
+        let bomb_truck_disguise =
+            crate::game_logic::host_bomb_truck_disguise::HostBombTruckDisguiseRegistry::new();
+        let bombs = BombAndFireEffects {
+            car_bomb,
             nuclear_tanks: crate::game_logic::host_nuclear_tanks::HostNuclearTanksRegistry::new(),
             booby_trap: generals_sim::combat::booby_trap::BoobyTrapRegistry::new(),
             sticky_bomb_detonations_in_progress: Default::default(),
@@ -327,72 +329,136 @@ impl GameLogic {
             inferno_fire_zones:
                 crate::game_logic::host_inferno_cannon::HostInfernoFireZoneRegistry::new(),
             aurora_bombs: crate::game_logic::host_aurora_bomb::HostAuroraBombRegistry::new(),
+        };
+
+        let unit_abilities = UnitAbilities {
+            hero_abilities,
+            saboteur,
+            usa_pilot,
+            gla_worker,
+            bomb_truck_disguise,
             angry_mobs: crate::game_logic::host_angry_mob::HostAngryMobRegistry::new(),
             mob_member_slaved_updates: Default::default(),
+        };
+        let upgrade_effects = UpgradeEffects {
+            host_upgrades,
+            upgrade_module_log,
+            replace_grant_command_upgrades,
+            sub_objects_upgrades,
             stealth_fighter_science:
                 crate::game_logic::host_stealth_fighter::HostStealthFighterRegistry::new(),
             unit_training: crate::game_logic::host_unit_training::HostUnitTrainingRegistry::new(),
+        };
+        let contamination = ContaminationWeapons::default();
+        let weapon_fire = WeaponFire::default();
+
+        let session_view = crate::presentation_frame::SessionView::default();
+        let snapshot_cache = SnapshotCache::default();
+        // Construction never consumes or adopts another world’s stream.
+        let logic_random = game_engine::common::random_value::SessionRandom::default();
+        let simulation_clock = generals_sim::time::SimulationClock::default();
+        let last_fixed_step_diagnostics = FixedStepDiagnostics::default();
+
+        let object_content = ObjectContent::default();
+        let templates = HashMap::new();
+        let template_cache = TemplateCache::default();
+        let map_name = String::new();
+        let map_loading_phase = Default::default();
+
+        let combat_system = CombatSystem::new();
+        let events = SimulationEvents::default();
+        let pathfinding_system =
+            PathfindingSystem::new_with_origin(world_min, bounds.world_width, bounds.world_height);
+        let ai_manager = AIManager::with_team_factory(team_factory);
+        let queued_audio_events = Default::default();
+        let ambient_sound_retries = AmbientSoundRetries::default();
+        let command_queue = VecDeque::new();
+        let gathering = GatheringEvents::default();
+        let pending_special_abilities = HashMap::new();
+
+        let mut instance = Self {
+            radar,
+            radar_map,
+            combat_rules,
+            motion_rules,
+            object_lifecycle_callback_depth: 0,
+            map_definitions,
+            feedback,
+            world_services: host_world_services,
+            main_services: host_main_services,
+            application_assets: None,
+            host_trigger_world,
+            team_factory: host_team_factory,
+            draw_effects,
+            combat_priorities,
+            enable_repulsors: false,
+            retaliate_friends_radius: 120.0,
+            max_retaliate_distance: 210.0,
+            host_logic_step_active: false,
+            objects,
+            ai_groups,
+            vision,
+            tick_work,
+            players,
+            local_player_id: None,
+            player_setup,
+            object_ids,
+            next_formation_id: 1,
+            frame: 0,
+            display_options,
+            replay_pending,
+            area_queries,
+            field_operations,
+            parked_hulls,
+            faults,
+            gunnery,
+            visual_world_epoch: 1,
+            next_visual_object_generation: 1,
+            live_draw_playback_world,
+            match_rules,
+            bounds,
+            victory,
+            objects_to_destroy,
+            combat_particles,
+            special_power_strikes,
             #[cfg(test)]
-            scud_poison_zones: crate::game_logic::host_scud_launcher::HostScudPoisonRegistry::new(),
-            nuke_cannon_registry: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry::new(
-            ),
-            toxin_tractor: crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry::new(),
-            cleanup_stream_missiles_spawned: 0,
-            weapon_lasers: Vec::new(),
-            projectile_streams:
-                generals_sim::combat::projectile_stream::ProjectileStreamRegistry::new(),
-            pending_patriot_assists: Vec::new(),
-            // Inert default; match/replay setup admits its selected seed.
-            // Construction never consumes or adopts another world's stream.
-            native_hulk_max_lifetime_override: -1,
-            session_view: crate::presentation_frame::SessionView::default(),
-            snapshot_lists: Default::default(),
-            projected_shroud_cache: Default::default(),
-            cached_coarse_height_grid: None,
-            logic_random: game_engine::common::random_value::SessionRandom::default(),
+            observations,
+            deployments,
+            deliveries,
+            behavior_modules,
+            infrastructure,
+            transports,
+            healing,
+            warheads,
+            airfields,
+            countermeasures,
+            income,
+            recon,
+            bombs,
+            unit_abilities,
+            upgrade_effects,
+            contamination,
+            weapon_fire,
+            session_view,
+            snapshot_cache,
+            logic_random,
             logic_base_seed: 0,
-
             is_paused: false,
-            simulation_clock: generals_sim::time::SimulationClock::default(),
-            last_fixed_step_diagnostics: FixedStepDiagnostics::default(),
-            receiving_module_content: None,
-            command_action_definitions: None,
-            receiving_object_definitions: None,
-            receiving_template_baseline: None,
-            receiving_map_overrides_applied: false,
-            templates: HashMap::new(),
-            build_facility_template_names_cache: std::cell::RefCell::new(None),
-            fx_template_drawings_cache: std::cell::RefCell::new(None),
-            script_kind_names_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
-            known_template_names_cache: std::cell::RefCell::new(None),
-            template_alias_names_cache: std::cell::RefCell::new(None),
-            unresolved_spawn_templates: HashSet::new(),
-
-            map_name: String::new(),
-            map_loaded: false,
-            native_drawable_owner_required: false,
-            map_loading_phase: Default::default(),
-            combat_system: CombatSystem::new(),
-            ownership_events: Default::default(),
-            economy_events: Default::default(),
-            attack_events: Default::default(),
-            production_events: Default::default(),
-            production_spawn_completions: Vec::new(),
-            pathfinding_system: PathfindingSystem::new_with_origin(
-                world_min,
-                world_width,
-                world_height,
-            ),
-            ai_manager: AIManager::with_team_factory(team_factory),
+            simulation_clock,
+            last_fixed_step_diagnostics,
+            object_content,
+            templates,
+            template_cache,
+            combat_system,
+            events,
+            pathfinding_system,
+            ai_manager,
             scripts_loaded: false,
             mission_script_counter: 0,
-            mission_script_failures: 0,
-            queued_audio_events: Default::default(),
-            ambient_sound_retries: AmbientSoundRetries::default(),
-            command_queue: VecDeque::new(),
-            accepted_gather_commands: VecDeque::new(),
-            supply_dropoff_events: VecDeque::new(),
-            pending_special_abilities: HashMap::new(),
+            queued_audio_events,
+            ambient_sound_retries,
+            command_queue,
+            gathering,
             selected_objects: Vec::new(),
             selection_changed_frame: 0,
             partition_manager: {
@@ -400,84 +466,86 @@ impl GameLogic {
                 manager.set_map_extent(world_min, world_max);
                 manager
             },
-            radar_notifications: RadarNotifications::new(),
-            last_radar_event: None,
-            under_attack_event_history: Vec::new(),
-            eva_base_under_attack: 0,
-            eva_ally_under_attack: 0,
-            eva_low_power: 0,
-            eva_low_power_next_frame: 0,
-            eva_low_power_active: false,
-            eva_insufficient_funds: 0,
-
-            eva_beacon_detected: 0,
+            alerts: PlayerAlerts::default(),
             sell_list: Default::default(),
-            special_power_completion_log: crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionLog::default(),
-            pending_camera_focus: None,
-            visual_speed_multiplier: 1.0,
-            script_time_frozen_by_script: false,
-            pending_script_fps_limit: None,
-            pending_camera_zoom_reset: false,
-            pending_camera_zoom_reset_duration: 0.0,
-            pending_camera_zoom_reset_ease_in: 0.0,
-            pending_camera_zoom_reset_ease_out: 0.0,
-            pending_camera_zoom: None,
-            pending_camera_pitch: None,
-            pending_camera_rotate: None,
-            pending_camera_look_toward: None,
-            pending_camera_slave_mode_enable: None,
-            pending_camera_slave_mode_disable: false,
-            pending_screen_shakes: Vec::new(),
-            pending_camera_add_shakers: Vec::new(),
-            pending_popup_messages: Vec::new(),
-            pending_view_guardband: None,
-            native_view_guardband: [0.; 2],
-            pending_camera_bw_mode: None,
-            pending_camera_motion_blur: Vec::new(),
-            script_skybox_enabled: true,
-            script_cameo_flash_count: HashMap::new(),
-            script_named_timers: HashMap::new(),
-            script_named_timer_display_shown: true,
-            script_superweapon_display_enabled: true,
-            script_superweapon_hidden_objects: HashSet::new(),
-            eva_superweapon_science_hidden: HashMap::new(),
-            replay_beacons: Vec::new(),
-            beacon_client: Default::default(),
-            recent_beacons: Vec::new(),
-            session_difficulty: None,
-            session_scripts: Some(Box::new(
-                crate::game_logic::script_execution::SessionScripts::new(&world_services),
-            )),
-            script_input_enabled: true,
-            intro_movie_playing: false,
-            named_script_cache: Default::default(),
-            script_event_pump_in_flight: Arc::new(AtomicBool::new(false)),
-            loaded_script_lists: Vec::new(),
-            mission_scripts: mission_hooks,
-            script_broadcasts: Vec::new(),
-            new_script_messages: Vec::new(),
-            cinematic_letterbox: false,
-            cinematic_text: None,
-            cinematic_font: None,
-            military_caption: None,
-            radar_enabled: true,
-            radar_forced: false,
-            pending_music_stop: false,
-            pending_movie: None,
-            pending_radar_movie: None,
-            mission_objectives: Vec::new(),
-            objective_lookup: HashMap::new(),
-            last_map_settings: None,
-            spawned_map_object_ids: Vec::new(),
-            skirmish_starter_players: std::collections::HashSet::new(),
+            tactical_powers: TacticalPowers {
+                emp_pulses,
+                baikonur_launches,
+                defector_special,
+                frenzies,
+                battle_plans,
+                emergency_repairs,
+                cleanup_areas,
+                gps_scramblers,
+                bunker_buster,
+                pending_special_abilities,
+                special_power_completion_log: Default::default(),
+            },
+            script_view: ScriptedView::default(),
+            script_hud: ScriptedHud::default(),
+            beacons: MatchBeacons::default(),
+            scripting: MatchScripts {
+                mission_script_failures: 0,
+                session_difficulty: None,
+                session_scripts: Some(Box::new(
+                    crate::game_logic::script_execution::SessionScripts::new(&world_services),
+                )),
+                script_input_enabled: true,
+                intro_movie_playing: false,
+                named_script_cache: Default::default(),
+                script_event_pump_in_flight: Arc::new(AtomicBool::new(false)),
+                loaded_script_lists: Vec::new(),
+                mission_scripts: mission_hooks,
+                script_broadcasts: Vec::new(),
+                new_script_messages: Vec::new(),
+            },
+            cinematics: Cinematics::default(),
+            objectives: MissionObjectives::default(),
+            map_load: MapLoad {
+                map_definition_source: None,
+                preloaded_owned_chunky_map: None,
+                weather_definition_updates,
+                map_name,
+                map_loaded: false,
+                native_drawable_owner_required: false,
+                map_loading_phase,
+                last_map_settings: None,
+                spawned_map_object_ids: Vec::new(),
+                skirmish_starter_players: std::collections::HashSet::new(),
+            },
             terrain: None,
-            runtime_road_segments: Default::default(),
-            runtime_terrain_texture_classes: Vec::new(),
-            weather_state: RuntimeWeatherState::default(),
+            terrain_visuals: TerrainVisuals::default(),
+            environment: MatchEnvironment {
+                last_bolt: None,
+                surface_work,
+                landscape,
+                atmosphere,
+                ground_surface: None,
+                hazard_hum,
+                weather_state: RuntimeWeatherState::default(),
+                rest_surface: None,
+            },
             recurring_updates: generals_sim::recurring::RecurringUpdates::new(),
-            frame_object_ids: Vec::new(),
-            rest_surface: None,
-            install_multiplayer_scripts: false,
+            frame_scratch: FrameScratch {
+                particle_bone_sync_cache,
+                particle_bone_owners_scratch,
+                radar_sync_specs_scratch,
+                #[cfg(feature = "game_client")]
+                surface_impacts,
+                max_gun_reach: 0.,
+                physics_ground_heights_scratch,
+                partition_contacts_scratch,
+                movement_filtered_ids_scratch,
+                #[cfg(test)]
+                observed_flight_steps: None,
+                movement_mobile_ids_scratch,
+                combat_armed_ids_scratch,
+                physics_ground_cache_terrain_gen: 0,
+                physics_ground_cache,
+                radar_live_cache_context: None,
+                radar_live_cache,
+                frame_object_ids: Vec::new(),
+            },
         };
         instance.refresh_pathfinding_ai_definitions();
         instance.rebuild_objective_lookup();
@@ -491,17 +559,17 @@ impl GameLogic {
 
     /// Admit the effective ordered startup GameData sell percentage.
     pub(crate) fn admit_sell_percentage(&mut self, percentage: f32) {
-        self.session_sell_percentage = percentage;
+        self.combat_rules.session_sell_percentage = percentage;
     }
 
     /// Admit the ordered startup Multiplayer.ini beacon cap into this world.
     pub fn admit_max_beacons_per_player(&mut self, maximum: i32) {
-        self.max_beacons_per_player = maximum.max(0);
+        self.combat_rules.max_beacons_per_player = maximum.max(0);
     }
 
     /// World bounds used for minimap/FOW projections.
     pub fn world_bounds(&self) -> (Vec3, Vec3) {
-        (self.world_min, self.world_max)
+        (self.bounds.world_min, self.bounds.world_max)
     }
 
     pub fn fixed_step_diagnostics(&self) -> FixedStepDiagnostics {
@@ -519,12 +587,10 @@ impl GameLogic {
         height: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        self.world_width = width;
-        self.world_height = height;
-        self.world_min = Vec3::new(-width * 0.5, 0.0, -height * 0.5);
-        self.world_max = Vec3::new(width * 0.5, 0.0, height * 0.5);
+        self.bounds = WorldBounds::centered(width, height);
         self.refresh_receiving_object_map_status();
-        let mut replacement = PathfindingSystem::new_with_origin(self.world_min, width, height);
+        let mut replacement =
+            PathfindingSystem::new_with_origin(self.bounds.world_min, width, height);
         replacement
             .grid
             .inherit_bridge_admission(&mut self.pathfinding_system.grid);
@@ -546,7 +612,7 @@ impl GameLogic {
     /// A reset must not discard an interpreter that is currently on a
     /// callback stack or erase a failed Team admission owned by this world.
     fn validate_reset_owners(&self) -> generals_sim::GameLogicResult<()> {
-        if self.session_scripts.is_none() {
+        if self.scripting.session_scripts.is_none() {
             return Err(generals_sim::GameLogicError::Configuration(
                 "GameLogic reset requires its receiving script interpreter".into(),
             ));
@@ -572,13 +638,11 @@ impl GameLogic {
         if !self.combat_particles.can_clear() {
             #[cfg(feature = "game_client")]
             {
-                let manager = effects
-                    .particle_systems_mut()
-                    .ok_or_else(|| {
-                        generals_sim::GameLogicError::Configuration(
-                            "GameLogic reset requires its live receiving particle manager".into(),
-                        )
-                    })?;
+                let manager = effects.particle_systems_mut().ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(
+                        "GameLogic reset requires its live receiving particle manager".into(),
+                    )
+                })?;
                 if !self.combat_particles.can_clear_with_client_manager(manager) {
                     return Err(generals_sim::GameLogicError::Configuration(
                         "GameLogic reset received a peer particle manager".into(),
@@ -606,7 +670,7 @@ impl GameLogic {
             // input/pause state before Object onDelete callbacks run.
             // Keep this prefix ahead of the ordered Object drain so callbacks
             // observe the reset session state.
-            this.command_overrides.clear();
+            this.player_setup.command_overrides.clear();
             this.is_paused = false;
             this.set_script_input_enabled(true);
             this.objects.suspend_ordinary_lookup_for_reset();
@@ -621,10 +685,9 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.validate_reset_owners()?;
-        self.intro_movie_playing = false;
-        self.campaign_session_kind = super::host::CampaignSessionKind::None;
-        crate::lock_or_recover(&self.host_trigger_world)
-            .admit_campaign_context(false);
+        self.scripting.intro_movie_playing = false;
+        self.match_rules.campaign_session_kind = super::host::CampaignSessionKind::None;
+        crate::lock_or_recover(&self.host_trigger_world).admit_campaign_context(false);
         assert!(
             !self.has_unregistered_host_objects(),
             "GameLogic reset cannot discard an unfinished Object constructor"
@@ -650,25 +713,21 @@ impl GameLogic {
         self.queued_audio_events.extend_admitted(teardown_stops);
         self.session_view.world_animations.clear();
         self.session_view.border_shroud_level = None;
-        self.native_hulk_max_lifetime_override = -1;
-        self.draw_icon_ui = true;
-        self.show_behind_building_markers = true;
-        self.show_dynamic_lod = true;
-        self.weapon_definitions = self.weapon_definition_base.clone();
-        self.locomotor_definitions
-            .set_admitted(self.locomotor_definition_base.clone());
+        self.draw_effects.native_hulk_max_lifetime_override = -1;
+        self.display_options.reset();
+        self.combat_rules.restore_weapon_and_locomotor_baselines();
         if let Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(
             baseline,
-        )) = &self.receiving_template_baseline
+        )) = &self.object_content.receiving_template_baseline
         {
             self.templates = (**baseline).clone();
             self.invalidate_build_facility_template_names_cache();
         }
-        self.receiving_map_overrides_applied = false;
-        if let Some(content) = &mut self.receiving_module_content {
+        self.object_content.receiving_map_overrides_applied = false;
+        if let Some(content) = &mut self.object_content.receiving_module_content {
             content.reset_map_overrides();
         }
-        if let Some(definitions) = &mut self.receiving_object_definitions {
+        if let Some(definitions) = &mut self.object_content.receiving_object_definitions {
             definitions.reset_map_overrides();
         }
         self.refresh_receiving_client_templates();
@@ -678,23 +737,20 @@ impl GameLogic {
         self.session_view.camera.shake_policy.clear_map_rules();
         self.session_view.camera.movement_policy.clear_map_rules();
         self.session_view.camera.input_policy.clear_map_rules();
-        self.map_definition_source = None;
-        self.weather_definition_updates.clear();
-        self.host_ghost_draws.clear();
-        self.ai_definitions.reset();
-        self.upgrade_definitions = self.upgrade_definition_base.clone();
-        self.production_energy.effective = self.production_energy.base;
-        self.power_bar_definitions.effective = self.power_bar_definitions.base;
-        self.physics_definitions.effective = self.physics_definitions.base;
+        self.map_load.clear_overrides();
+        self.draw_effects.host_ghost_draws.clear();
+        self.map_definitions.restore_ai_upgrades_and_power();
+        self.combat_rules.physics_definitions.effective =
+            self.combat_rules.physics_definitions.base;
         self.restore_projectile_definition_base()
             .expect("previously admitted projectile base must remain valid across reset");
-        self.body_damage_definitions.effective = self.body_damage_definitions.base;
-        self.damage_fx_definitions = self.damage_fx_base.clone();
+        self.combat_rules.restore_damage_baselines();
         #[cfg(feature = "game_client")]
         self.reset_fx_definitions();
         self.combat_particles.reset_body_auto_particle_map_rules();
-        self.lighting_definitions.effective = self.lighting_definitions.base.clone();
-        self.terrain_road_definitions.reset_map();
+        self.combat_rules.lighting_definitions.effective =
+            self.combat_rules.lighting_definitions.base.clone();
+        self.map_definitions.terrain_road_definitions.reset_map();
         self.reset_ocl_map_definitions();
         self.apply_aidata_enable_repulsors();
         self.refresh_pathfinding_ai_definitions();
@@ -705,81 +761,60 @@ impl GameLogic {
         // this world's own bundle. Constructors already create fresh state.
         self.objects
             .retire_owned_scalar_stamps(&mut self.partition_manager);
-        crate::lock_or_recover(self.world_services.shroud())
-            .reset_for_new_game();
+        crate::lock_or_recover(self.world_services.shroud()).reset_for_new_game();
         self.world_services
             .terrain()
             .write()
             .expect("owned terrain reset")
             .begin_host_bridge_frame();
-        crate::lock_factory(&self.team_factory)
-            .reset();
+        crate::lock_factory(&self.team_factory).reset();
         #[cfg(feature = "game_client")]
         {
-            self.host_physics_visuals = Default::default();
+            self.draw_effects.host_physics_visuals = Default::default();
         }
-        self.drawable_tint_envelopes.clear();
+        self.draw_effects.drawable_tint_envelopes.clear();
         self.finish_all_building_sounds();
         self.objects.clear();
         self.ai_groups.reset();
         self.partition_manager = PartitionManager::with_scalar_owner(self.world_services.shroud());
         self.partition_manager
-            .set_map_extent(self.world_min, self.world_max);
-        self.beacon_client.clear();
-        self.named_script_cache.clear();
-        self.session_difficulty = None;
+            .set_map_extent(self.bounds.world_min, self.bounds.world_max);
+        self.beacons.beacon_client.clear();
+        self.scripting.named_script_cache.clear();
+        self.scripting.session_difficulty = None;
         self.ambient_sound_retries.clear();
         // Projectile Objects, allocation, delayed damage, history, and pending
         // effects all end with this match; another world's combat is untouched.
         self.combat_system.reset_for_new_game();
-        self.ownership_events.clear();
-        self.economy_events.clear();
-        self.attack_events.clear();
-        self.production_events.clear();
-        self.production_spawn_completions.clear();
-        self.warehouse_healing.clear();
-        self.mission_scripts.clear_warehouse_set_values();
-        self.host_dock_approach_queues.clear();
-        self.sightings.clear();
-        self.vision_pass_cache.clear();
-        self.particle_bone_sync_cache.clear();
-        self.particle_bone_owners_scratch.clear();
-        self.radar_sync_specs_scratch.clear();
-        #[cfg(feature = "game_client")]
-        self.surface_impacts.clear();
-        self.max_gun_reach = 0.;
-        self.physics_ground_heights_scratch.clear();
-        self.partition_contacts_scratch.clear();
-        self.movement_filtered_ids_scratch.clear();
-        self.movement_mobile_ids_scratch.clear();
-        self.combat_armed_ids_scratch.clear();
-        self.physics_ground_cache_terrain_gen = 0;
-        self.physics_ground_cache.clear();
-        self.radar_live_cache_context = None;
-        self.radar_live_cache.clear();
+        self.events.clear();
+        self.income.warehouse_healing.clear();
+        self.scripting.mission_scripts.clear_warehouse_set_values();
+        self.transports.host_dock_approach_queues.clear();
+        self.vision.clear();
+        self.frame_scratch.clear_pass_caches();
 
         self.players.clear();
         self.select_local_player(None);
-        self.skirmish_rules.starting_cash = Player::DEFAULT_STARTING_MONEY;
-        self.skirmish_rules.starting_cash_default = Some(Player::DEFAULT_STARTING_MONEY);
+        self.match_rules.skirmish_rules.starting_cash = Player::DEFAULT_STARTING_MONEY;
+        self.match_rules.skirmish_rules.starting_cash_default =
+            Some(Player::DEFAULT_STARTING_MONEY);
         // C++ GameLogic::reset (GameLogic.cpp:1140): "m_rankLevelLimit = 1000;
         // this is reset every game", written to this world's own roster cap.
         self.set_rank_level_limit(generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT);
-        self.world_services.common().ini.gameplay_defs.write().rank.reset();
-        self.rank_points_to_add_at_game_start = 0;
-        self.command_overrides.clear();
-        self.player_template_bindings.clear();
-        self.initial_skirmish_admission = None;
-        self.replay_fork_origin = None;
-        self.prepared_map_sides.reset();
-        self.prepared_player_controllers = Default::default();
+        self.world_services
+            .common()
+            .ini
+            .gameplay_defs
+            .write()
+            .rank
+            .reset();
+        self.player_setup.clear_admission();
         self.object_ids = Default::default();
         self.next_formation_id = 1;
         self.frame = 0;
         self.reset_recurring_updates();
         // C++ GameLogic::reset (GameLogic.cpp:431).
-        self.frame_objects_changed_trigger_areas.set(0);
-        self.host_guard_area_occupancy.get_mut().clear();
+        self.area_queries.clear();
         // Constructor/restore order is per world. A reset clears this
         // world's trigger slots and never touches another GameLogic.
         let mut trigger_world = crate::lock_or_recover(&self.host_trigger_world);
@@ -787,25 +822,15 @@ impl GameLogic {
         trigger_world.set_current_frame(0);
         drop(trigger_world);
         self.replay_pending.clear();
-        self.next_weapon_discharge_sequence = 1;
-        self.weapon_discharge_log.clear();
-        self.crews.clear();
-        self.fieldcraft.clear();
-        self.air_drops = Default::default();
-        self.last_bases = Default::default();
-        self.hazard_hum.clear();
-        self.rounds.clear();
-        self.falling.clear();
-        self.charges.clear();
-        self.wakes.clear();
-        self.knocks.clear();
-        self.falls.clear();
+        self.gunnery.reset_discharges();
+        self.field_operations.clear();
+        self.environment.hazard_hum.clear();
+        self.gunnery.clear_ballistics();
         self.parked_hulls.clear();
         self.visual_world_epoch = self.visual_world_epoch.wrapping_add(1).max(1);
         self.next_visual_object_generation = 1;
         self.objects_to_destroy.clear();
-        self.accepted_gather_commands.clear();
-        self.supply_dropoff_events.clear();
+        self.gathering.clear();
         #[cfg(feature = "game_client")]
         if let Some(manager) = effects.particle_systems_mut() {
             self.combat_particles
@@ -821,155 +846,74 @@ impl GameLogic {
             .clear()
             .map_err(generals_sim::GameLogicError::Configuration)?;
         self.special_power_strikes.clear();
-        self.host_paradrops.clear();
-        self.host_ambushes.clear();
+        self.deployments.clear_reinforcements();
         #[cfg(test)]
         {
             self.observations = Default::default();
         }
-        self.host_leaflet_drops.clear();
-        self.host_sneak_attacks.clear();
-        self.host_upgrades.clear();
-        self.cash_bounty.clear();
-        self.battle_bus.clear();
-        self.deploy_style_reg.clear();
-        self.tensile_formation_reg.clear();
-        self.status_bits_upgrade_reg.clear();
-        self.base_regenerate_reg.clear();
-        self.passengers_fire_upgrade_reg.clear();
-        self.animation_steering_reg.clear();
-        self.active_shroud_upgrade_reg.clear();
-        self.float_update_reg.clear();
-        self.prone_update_reg.clear();
-        self.radius_decal_update_reg.clear();
-        self.spectre_gunship_deployment_reg.clear();
-        self.smart_bomb_target_homing_reg.clear();
-        self.ocl_special_power_reg.clear();
-        self.debris_lod.clear();
-        self.ocl_fire_weapon_attack_reg.clear();
-        self.fuel_air_gas_reg.clear();
-        self.neutron_missile_update_reg.clear();
-        self.scud_storm_missile_flight_reg.clear();
+        self.deployments.clear_leaflets_and_tunnels();
+        self.upgrade_effects.host_upgrades.clear();
+        self.income.cash_bounty.clear();
+        self.transports.battle_bus.clear();
+        self.behavior_modules.clear_updates();
+        self.warheads.clear_flights();
         self.deliveries.clear();
-        self.command_button_hunt_reg.clear();
-        self.preorder_create_reg.clear();
-        self.upgrade_die_reg.clear();
-        self.tunnel_network.clear();
-        // CaveSystem::reset retires the per-index trackers after Object callbacks.
-        self.cave_system.clear();
+        self.behavior_modules.clear_command_and_lifecycle_modules();
+        self.infrastructure.clear_passages();
         self.railroad_registry_reset();
-        self.railed_waypoints.clear();
-        self.combat_chinook.clear();
-        self.listening_outpost.clear();
-        self.troop_crawler.clear();
-        self.mine_manual_detonations = 0;
-        self.whole_player_auto_heal.clear();
+        self.infrastructure.railed_waypoints.clear();
+        self.transports.clear_carriers();
+        self.warheads.mine_manual_detonations = 0;
+        self.healing.clear();
 
-        self.propaganda_scan.clear();
-
-        self.microwaves.clear();
+        self.warheads.microwaves.clear();
         self.airfields.clear();
-        self.emp_pulses.clear();
-        self.baikonur_launches =
-            crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry::new();
-        self.defector_special =
-            crate::game_logic::host_defector_special_power::HostDefectorSpecialPowerRegistry::new();
-        self.upgrade_module_log =
-            crate::game_logic::host_upgrade_module::HostUpgradeModuleLog::default(
-            );
-        self.frenzies.clear();
-        self.cleanup_areas.clear();
-        self.bunker_buster.clear();
-        self.radar_scans.clear();
-        self.spy_satellites.clear();
-        #[cfg(feature = "game_client")]
-        {
-            self.spy_grid_decals = Default::default();
-        }
-        self.spy_drones.clear();
+        self.tactical_powers.reset_offensive_powers();
+        self.upgrade_effects.upgrade_module_log =
+            crate::game_logic::host_upgrade_module::HostUpgradeModuleLog::default();
+        self.tactical_powers.clear_area_effects();
+        self.recon.clear_scans();
         self.countermeasures.clear();
-        self.hero_abilities.clear();
-        self.black_markets.clear();
-        self.oil_derricks.clear();
-        self.hacker_income.clear();
-        self.supply_drop_zones.clear();
-        self.host_deliver_payloads.clear();
-        self.host_money_crates.clear();
-        self.host_radar.clear();
+        self.unit_abilities.hero_abilities.clear();
+        self.income.clear_income_sources();
+        self.recon.host_radar.clear();
         self.radar.reset();
         self.radar_map = Default::default();
-        self.car_bomb.clear();
-        self.saboteur.clear();
-        self.usa_pilot.clear();
-        self.gla_worker.clear();
-        self.bomb_truck_disguise.clear();
-        self.nuclear_tanks.clear();
-        self.booby_trap.clear();
-        self.sticky_bomb_detonations_in_progress.clear();
-        self.helix_napalm.clear();
-        self.fire_walls.clear();
-        self.inferno_fire_zones.clear();
-        self.aurora_bombs.clear();
-        self.angry_mobs.clear();
-        self.mob_member_slaved_updates.clear();
-        self.stealth_fighter_science.clear();
-        self.unit_training.clear();
+        self.bombs.car_bomb.clear();
+        self.unit_abilities.clear_specialists();
+        self.bombs.clear_explosives();
+        self.unit_abilities.clear_mobs();
+        self.upgrade_effects.clear_unit_upgrades();
         #[cfg(test)]
-        self.scud_poison_zones.clear();
-        self.nuke_cannon_registry.clear();
-        self.toxin_tractor.clear();
-        self.pending_patriot_assists.clear();
+        self.contamination.scud_poison_zones.clear();
+        self.contamination.nuke_cannon_registry.clear();
+        self.contamination.toxin_tractor.clear();
+        self.weapon_fire.pending_patriot_assists.clear();
         // Restart this match's selected stream. Another world's setup or a
         // menu's process RNG reseed cannot change this owner.
         self.logic_random.seed_random(self.logic_base_seed);
         self.is_paused = false;
         self.simulation_clock = generals_sim::time::SimulationClock::default();
         self.last_fixed_step_diagnostics = FixedStepDiagnostics::default();
-        self.map_loaded = false;
-        self.map_loading_phase = Default::default();
-        self.victory_conditions.reset();
+        self.map_load.reset_phase();
+        self.victory.victory_conditions.reset();
         self.clear_victory_observation();
-        self.health_events.clear();
-        self.movement_events.reset();
-        self.construction_events.reset();
-        self.is_scoring_enabled = true;
-        self.eva_announcements.reset();
+        self.feedback.clear_object_events();
+        self.match_rules.is_scoring_enabled = true;
+        self.feedback.eva_announcements.reset();
         self.scripts_loaded = false;
-        self.install_multiplayer_scripts = false;
-        self.script_event_pump_in_flight
-            .store(false, Ordering::Release);
-        self.loaded_script_lists.clear();
-        self.script_broadcasts.clear();
-        self.new_script_messages.clear();
-        self.cinematic_letterbox = false;
-        self.cinematic_text = None;
-        self.cinematic_font = None;
-        self.military_caption = None;
-        self.radar_enabled = true;
-        self.radar_forced = false;
-        self.pending_music_stop = false;
-        self.pending_movie = None;
-        self.pending_radar_movie = None;
-        self.spawned_map_object_ids.clear();
-        self.skirmish_starter_players.clear();
-        self.pending_special_abilities.clear();
-        self.mission_objectives.clear();
+        self.player_setup.install_multiplayer_scripts = false;
+        self.scripting.clear_script_events();
+        self.cinematics.reset();
+        self.map_load.clear_spawns();
+        self.tactical_powers.pending_special_abilities.clear();
+        self.objectives.mission_objectives.clear();
         self.rebuild_objective_lookup();
-        self.radar_notifications.clear(); // C++ InGameUI::reset/freeMessageResources.
-        self.last_radar_event = None;
-        self.under_attack_event_history.clear();
-        self.eva_base_under_attack = 0;
-        self.eva_ally_under_attack = 0;
-        self.eva_low_power = 0;
-        self.eva_low_power_next_frame = 0;
-        self.eva_low_power_active = false;
-        self.eva_insufficient_funds = 0;
-
-        self.eva_beacon_detected = 0;
+        self.alerts.clear();
         self.sell_list.clear();
-        self.special_power_completion_log =
+        self.tactical_powers.special_power_completion_log =
             crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionLog::default();
-        self.pending_camera_focus = None;
+        self.script_view.pending_camera_focus = None;
         self.session_view.pending_focus_previous_target = None;
         self.session_view.scripted.motion = Default::default();
         self.session_view.scripted.path_arrived = false;
@@ -983,41 +927,13 @@ impl GameLogic {
         self.session_view.scripted.script_default_camera_angle = 0.0;
         self.session_view.scripted.script_default_camera_max_height = 1.0;
         self.session_view.scripted.script_camera_freeze_time = false;
-        self.visual_speed_multiplier = 1.0;
-        self.script_time_frozen_by_script = false;
-        self.pending_script_fps_limit = None;
-        self.pending_camera_zoom_reset = false;
-        self.pending_camera_zoom_reset_duration = 0.0;
-        self.pending_camera_zoom_reset_ease_in = 0.0;
-        self.pending_camera_zoom_reset_ease_out = 0.0;
-        self.pending_camera_zoom = None;
-        self.pending_camera_pitch = None;
-        self.pending_camera_rotate = None;
-        self.pending_camera_look_toward = None;
-        self.pending_camera_slave_mode_enable = None;
-        self.pending_camera_slave_mode_disable = false;
-        self.pending_screen_shakes.clear();
-        self.pending_camera_add_shakers.clear();
-        self.pending_popup_messages.clear();
-        self.pending_view_guardband = None;
-        self.native_view_guardband = [0.; 2];
-        self.pending_camera_bw_mode = None;
-        self.pending_camera_motion_blur.clear();
-        self.script_skybox_enabled = true;
-        self.script_cameo_flash_count.clear();
-        self.script_named_timers.clear();
-        self.script_named_timer_display_shown = true;
-        self.script_superweapon_display_enabled = true;
-        self.script_superweapon_hidden_objects.clear();
-        self.eva_superweapon_science_hidden.clear();
-        self.replay_beacons.clear();
-        self.recent_beacons.clear();
+        self.script_view.reset_camera_requests();
+        self.script_hud.reset();
+        self.beacons.clear_markers();
         self.terrain = None;
-        self.landscape = Default::default();
-        self.atmosphere = Default::default();
-        self.ground_surface = None;
-        self.runtime_road_segments = Default::default();
-        self.weather_state = RuntimeWeatherState::default();
+        self.environment.clear_simulation();
+        self.terrain_visuals.runtime_road_segments = Default::default();
+        self.environment.weather_state = RuntimeWeatherState::default();
         // Host AI is match-scoped. Wipe so rematch / start_new_game cannot leave
         // orphan AI slots with stale object_ids while players were cleared above.
         // load_map does not call reset, so preserve_host_players still keeps AI.
@@ -1055,16 +971,63 @@ mod ownership_tests {
             world.observations.support.repair_vehicle_heals = 3;
             world.observations.support.last_crate_drop_spawned = 4;
         }
-        first.fieldcraft.experiment.rank_by_destination = true;
+        let default_rank_by_destination = peer
+            .field_operations
+            .fieldcraft
+            .experiment
+            .rank_by_destination;
+        first
+            .field_operations
+            .fieldcraft
+            .experiment
+            .rank_by_destination = !default_rank_by_destination;
         first.reset();
         assert!(first.airfields.runways.slots(field).is_empty());
         assert_eq!(first.deliveries.carpet_bomb.transports_spawned, 0);
         assert_eq!(first.observations.support.repair_vehicle_heals, 0);
         assert_eq!(first.observations.support.last_crate_drop_spawned, 0);
-        assert!(!first.fieldcraft.experiment.rank_by_destination);
+        assert_eq!(
+            first
+                .field_operations
+                .fieldcraft
+                .experiment
+                .rank_by_destination,
+            default_rank_by_destination
+        );
         assert_eq!(peer.airfields.runways.slots(field)[0].occupant, Some(plane));
         assert_eq!(peer.deliveries.carpet_bomb.transports_spawned, 2);
         assert_eq!(peer.observations.support.repair_vehicle_heals, 3);
+    }
+
+    #[test]
+    fn reset_keeps_admitted_rules_and_restarts_only_the_selected_match() {
+        let mut first = GameLogic::new();
+        let mut peer = GameLogic::new();
+        first.admit_sell_percentage(0.625);
+        peer.admit_sell_percentage(0.25);
+        for world in [&mut first, &mut peer] {
+            world.set_draw_icon_ui(false);
+            world.script_view.pending_camera_focus = Some(Vec3::X);
+            world.script_view.visual_speed_multiplier = 2.0;
+            world.alerts.eva_low_power_next_frame = 77;
+            world.gunnery.next_weapon_discharge_sequence = 12;
+        }
+
+        first.reset();
+
+        assert_eq!(first.combat_rules.session_sell_percentage, 0.625);
+        assert!(first.get_draw_icon_ui());
+        assert_eq!(first.script_view.pending_camera_focus, None);
+        assert_eq!(first.script_view.visual_speed_multiplier, 1.0);
+        assert_eq!(first.alerts.eva_low_power_next_frame, 0);
+        assert_eq!(first.gunnery.next_weapon_discharge_sequence, 1);
+
+        assert_eq!(peer.combat_rules.session_sell_percentage, 0.25);
+        assert!(!peer.get_draw_icon_ui());
+        assert_eq!(peer.script_view.pending_camera_focus, Some(Vec3::X));
+        assert_eq!(peer.script_view.visual_speed_multiplier, 2.0);
+        assert_eq!(peer.alerts.eva_low_power_next_frame, 77);
+        assert_eq!(peer.gunnery.next_weapon_discharge_sequence, 12);
     }
 
     #[test]

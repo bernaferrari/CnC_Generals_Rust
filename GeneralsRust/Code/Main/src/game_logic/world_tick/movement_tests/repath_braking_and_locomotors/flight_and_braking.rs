@@ -10,15 +10,15 @@ fn wings_idle_hold_circles_at_min_speed() {
     let mut jet = Object::new(tmpl, id, Team::USA);
     hand_locomotor(&mut jet, LocomotorAppearance::Wings);
     jet.set_position(Vec3::new(0.0, 50.0, 0.0));
-    jet.ground_height = 0.0;
-    jet.loco_appearance = LocomotorAppearance::Wings;
-    jet.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    jet.min_speed = 20.0;
-    jet.circling_radius = 40.0;
+    jet.surface.ground_height = 0.0;
+    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    jet.locomotor.min_speed = 20.0;
+    jet.locomotor.circling_radius = 40.0;
     jet.movement.max_speed = 80.0;
     jet.movement.acceleration = 10_000.0;
     jet.movement.velocity = Vec3::new(20.0, 0.0, 0.0);
-    jet.motive_force_expires = 10;
+    jet.physics.motive_force_expires = 10;
     jet.status.airborne_target = true;
     jet.movement.set_path_coords(vec![Vec3::new(0.0, 50.0, 0.0)]);
     jet.movement.path_cursor = jet.movement.path.cursor_at_ordinal(0);
@@ -28,7 +28,7 @@ fn wings_idle_hold_circles_at_min_speed() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("jet");
     assert!(
-        obj.maintain_pos_valid,
+        obj.locomotor.maintain_pos_valid,
         "wings hold must install maintain pos"
     );
     assert!(
@@ -57,13 +57,13 @@ fn choose_good_locomotor_switches_on_cliff_cell() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut bike = Object::new(tmpl, id, Team::USA);
     bike.set_position(Vec3::new(15.0, 0.0, 15.0));
-    bike.locomotor_set_names = vec![
+    bike.locomotor.locomotor_set_names = vec![
         crate::game_logic::locomotor_bootstrap::COMBAT_BIKE_GROUND_LOCOMOTOR.to_string(),
         crate::game_logic::locomotor_bootstrap::COMBAT_BIKE_CLIFF_LOCOMOTOR.to_string(),
     ];
-    bike.cur_locomotor_name =
+    bike.locomotor.cur_locomotor_name =
         Some(crate::game_logic::locomotor_bootstrap::COMBAT_BIKE_GROUND_LOCOMOTOR.to_string());
-    bike.locomotor_surfaces = crate::game_logic::LOCO_SURFACE_GROUND;
+    bike.locomotor.locomotor_surfaces = crate::game_logic::LOCO_SURFACE_GROUND;
     let cell = logic
         .pathfinding_system
         .grid
@@ -76,12 +76,12 @@ fn choose_good_locomotor_switches_on_cliff_cell() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("bike");
     assert_eq!(
-        obj.cur_locomotor_name.as_deref(),
+        obj.locomotor.cur_locomotor_name.as_deref(),
         Some(crate::game_logic::locomotor_bootstrap::COMBAT_BIKE_CLIFF_LOCOMOTOR),
         "cliff cell must pick CombatBikeCliffLocomotor"
     );
     assert_eq!(
-        obj.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_CLIFF,
+        obj.locomotor.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_CLIFF,
         crate::game_logic::LOCO_SURFACE_CLIFF
     );
 }
@@ -95,9 +95,9 @@ fn choose_good_locomotor_fills_burton_set_from_template_name() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut burton = Object::new(tmpl, id, Team::USA);
     burton.set_position(Vec3::new(25.0, 0.0, 25.0));
-    burton.cur_locomotor_name =
+    burton.locomotor.cur_locomotor_name =
         Some(crate::game_logic::locomotor_bootstrap::COLONEL_BURTON_GROUND_LOCOMOTOR.to_string());
-    burton.locomotor_surfaces = crate::game_logic::LOCO_SURFACE_GROUND;
+    burton.locomotor.locomotor_surfaces = crate::game_logic::LOCO_SURFACE_GROUND;
     let cell = logic
         .pathfinding_system
         .grid
@@ -110,13 +110,13 @@ fn choose_good_locomotor_fills_burton_set_from_template_name() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("burton");
     assert_eq!(
-        obj.cur_locomotor_name.as_deref(),
+        obj.locomotor.cur_locomotor_name.as_deref(),
         Some(crate::game_logic::locomotor_bootstrap::HUMAN_CLIFF_LOCOMOTOR),
         "cliff cell must pick HumanCliffLocomotor"
     );
-    assert_eq!(obj.loco_appearance, LocomotorAppearance::Climber);
+    assert_eq!(obj.locomotor.loco_appearance, LocomotorAppearance::Climber);
     assert_eq!(
-        obj.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_CLIFF,
+        obj.locomotor.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_CLIFF,
         crate::game_logic::LOCO_SURFACE_CLIFF
     );
 }
@@ -148,15 +148,15 @@ fn hover_sets_over_water_from_water_table() {
     let mut heli = Object::new(tmpl, id, Team::USA);
     hand_locomotor(&mut heli, LocomotorAppearance::Hover);
     heli.set_position(Vec3::new(20.0, 5.0, 20.0));
-    heli.loco_appearance = LocomotorAppearance::Hover;
-    heli.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    heli.over_water = false;
+    heli.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    heli.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    heli.surface.over_water = false;
     logic.objects.insert(id, heli);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("heli");
     #[cfg(feature = "game_client")]
     {
-        assert!(obj.over_water, "hover over water plane must set OVER_WATER");
+        assert!(obj.surface.over_water, "hover over water plane must set OVER_WATER");
         let bit = crate::game_logic::host_enum_table_residual::over_water_model_bit();
         assert_ne!(obj.model_condition_bits & (1u128 << bit), 0);
     }
@@ -188,10 +188,10 @@ fn blocked_wait_caps_speed_before_march() {
     unit.movement.max_speed = 40.0;
     unit.movement.acceleration = 10_000.0;
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
-    unit.is_blocked = true;
-    unit.cur_max_blocked_speed = 4.0;
-    unit.bump_speed_limit = 4.0;
-    unit.no_slow_down_as_approaching_dest = true;
+    unit.blocking.is_blocked = true;
+    unit.blocking.cur_max_blocked_speed = 4.0;
+    unit.blocking.bump_speed_limit = 4.0;
+    unit.locomotor.no_slow_down_as_approaching_dest = true;
     logic.objects.insert(id, unit);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("unit");
@@ -201,11 +201,11 @@ fn blocked_wait_caps_speed_before_march() {
         obj.movement.velocity.length()
     );
     assert!(
-        obj.bump_speed_limit < 4.0,
+        obj.blocking.bump_speed_limit < 4.0,
         "blocked must decay bumpSpeedLimit * 0.95, bump={}",
-        obj.bump_speed_limit
+        obj.blocking.bump_speed_limit
     );
-    assert_eq!(obj.num_frames_blocked, 1);
+    assert_eq!(obj.blocking.num_frames_blocked, 1);
 }
 
 #[test]
@@ -222,9 +222,9 @@ fn blocked_and_stuck_when_other_stopped() {
     other.set_orientation(0.0);
     other.movement.velocity = Vec3::ZERO;
     assert!(self_u.ai_process_collision(&other, 1, true, true) == false);
-    assert!(self_u.is_blocked);
+    assert!(self_u.blocking.is_blocked);
     assert!(
-        self_u.is_blocked_and_stuck,
+        self_u.blocking.is_blocked_and_stuck,
         "other stopped + facing dest must stick immediately"
     );
 }
@@ -235,13 +235,13 @@ fn march_apply_motive_force_zero_flags_driven() {
     let mut unit = ranger_at(9801, Vec3::ZERO);
     unit.set_orientation(0.0);
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
-    unit.motive_force_expires = 0;
+    unit.physics.motive_force_expires = 0;
     logic.objects.insert(ObjectId(9801), unit);
     logic.update_movement_for_test(&[ObjectId(9801)], 1.0 / 30.0);
     {
         let obj = logic.objects.get(&ObjectId(9801)).expect("unit");
         assert_eq!(
-            obj.motive_force_expires,
+            obj.physics.motive_force_expires,
             logic.frame + crate::game_logic::MOTIVE_FRAMES_RESIDUAL,
             "C++ applyMotiveForce(0) must arm motive so collide is lateral-only"
         );
@@ -250,9 +250,9 @@ fn march_apply_motive_force_zero_flags_driven() {
     let obj = logic.objects.get_mut(&ObjectId(9801)).expect("unit");
     obj.apply_physics_force(Vec3::new(10.0, 0.0, 0.0), frame);
     assert!(
-        obj.pending_velocity_change.x.abs() < 1e-4,
+        obj.physics.pending_velocity_change.x.abs() < 1e-4,
         "motive march must reject forward collide force, accel.x={}",
-        obj.pending_velocity_change.x
+        obj.physics.pending_velocity_change.x
     );
 }
 
@@ -263,15 +263,15 @@ fn start_move_resets_donut_so_short_order_does_not_instant_brake() {
         tmpl.add_kind_of(KindOf::Vehicle);
         Object::new(tmpl, ObjectId(9810), Team::USA)
     };
-    truck.loco_appearance = LocomotorAppearance::WheelsFour;
-    truck.braking = 10.0;
+    truck.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    truck.locomotor.braking = 10.0;
     truck.movement.max_speed = 20.0;
-    truck.donut_timer = 0;
+    truck.locomotor.donut_timer = 0;
     truck.start_move();
-    assert_eq!(truck.donut_timer, u32::MAX);
+    assert_eq!(truck.locomotor.donut_timer, u32::MAX);
     let _ = truck.apply_cpp_approach_brake(35.0, 10.0, 20.0, 0);
     assert!(
-        !truck.is_braking,
+        !truck.locomotor.is_braking,
         "startMove must open a 2.5s donut window (Locomotor.cpp:761-765)"
     );
 }
@@ -285,11 +285,11 @@ fn owned_maintain_uses_receiving_frame_before_the_single_altitude_phase() {
     let mut unit = Object::new(template, id, Team::USA);
     unit.set_position(Vec3::new(80.0, 100.0, 80.0));
     bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
-    unit.loco_appearance = LocomotorAppearance::Hover;
-    unit.loco_behavior_z = LocomotorBehaviorZ::FixedAbsoluteHeight;
-    unit.loco_preferred_height = 45.0;
-    unit.donut_timer = 0;
-    unit.is_braking = true;
+    unit.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    unit.locomotor.loco_behavior_z = LocomotorBehaviorZ::FixedAbsoluteHeight;
+    unit.locomotor.loco_preferred_height = 45.0;
+    unit.locomotor.donut_timer = 0;
+    unit.locomotor.is_braking = true;
     logic.objects.insert(id, unit);
 
     let frame = 321;
@@ -304,8 +304,8 @@ fn owned_maintain_uses_receiving_frame_before_the_single_altitude_phase() {
         &mut Default::default(),
     ));
     let after_appearance = logic.objects.get(&id).expect("receiving unit");
-    assert_eq!(after_appearance.donut_timer, frame.wrapping_add(75));
-    assert!(!after_appearance.is_braking);
+    assert_eq!(after_appearance.locomotor.donut_timer, frame.wrapping_add(75));
+    assert!(!after_appearance.locomotor.is_braking);
     assert_eq!(after_appearance.get_position().y, 100.0);
 
     // The production caller performs the one Z callback after appearance.
@@ -315,7 +315,7 @@ fn owned_maintain_uses_receiving_frame_before_the_single_altitude_phase() {
             .unwrap()
     );
     let after_altitude = logic.objects.get(&id).expect("receiving unit");
-    assert_eq!(after_altitude.donut_timer, frame.wrapping_add(75));
+    assert_eq!(after_altitude.locomotor.donut_timer, frame.wrapping_add(75));
     assert_eq!(after_altitude.get_position().y, 45.0);
 }
 
@@ -326,14 +326,14 @@ fn maintain_resets_donut_and_clears_braking() {
         tmpl.add_kind_of(KindOf::Vehicle);
         Object::new(tmpl, ObjectId(9811), Team::USA)
     };
-    truck.loco_appearance = LocomotorAppearance::WheelsFour;
-    truck.is_braking = true;
-    truck.donut_timer = 0;
+    truck.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    truck.locomotor.is_braking = true;
+    truck.locomotor.donut_timer = 0;
     let _ = truck.loco_maintain_current_position(0.0, 1.0 / 30.0, 0);
-    assert!(!truck.is_braking, "maintain must clear IS_BRAKING");
+    assert!(!truck.locomotor.is_braking, "maintain must clear IS_BRAKING");
     // Locomotor.cpp:2420: m_donutTimer = frame + DONUT_TIME_DELAY_SECONDS(2.5) * 30.
     assert_eq!(
-        truck.donut_timer,
+        truck.locomotor.donut_timer,
         75,
         "maintain must reset donut timer (Locomotor.cpp:2420-2421)"
     );
@@ -346,14 +346,14 @@ fn hover_maintain_bleeds_speed_not_scrub() {
         tmpl.add_kind_of(KindOf::Aircraft);
         Object::new(tmpl, ObjectId(9812), Team::USA)
     };
-    hover.loco_appearance = LocomotorAppearance::Hover;
-    hover.min_speed = 0.0;
-    hover.braking = 5.0;
+    hover.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    hover.locomotor.min_speed = 0.0;
+    hover.locomotor.braking = 5.0;
     hover.movement.acceleration = 5.0;
     hover.set_orientation(0.0);
     let dir = hover.unit_direction_vector_2d();
     hover.movement.velocity = Vec3::new(dir.x * 20.0, 0.0, dir.y * 20.0);
-    hover.motive_force_expires = 3;
+    hover.physics.motive_force_expires = 3;
     let _ = hover.loco_maintain_current_position(0.0, 1.0 / 30.0, 0);
     let speed = hover.forward_speed_2d();
     assert!(
@@ -424,14 +424,14 @@ fn approach_brake_does_not_trigger_mid_long_path() {
         tmpl.add_kind_of(KindOf::Vehicle);
         Object::new(tmpl, ObjectId(9813), Team::USA)
     };
-    tank.loco_appearance = LocomotorAppearance::Treads;
-    tank.braking = 10.0;
+    tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    tank.locomotor.braking = 10.0;
     tank.movement.max_speed = 30.0;
     tank.movement.velocity = Vec3::new(30.0, 0.0, 0.0);
-    tank.is_braking = true;
+    tank.locomotor.is_braking = true;
     let _ = tank.apply_cpp_approach_brake(200.0, 30.0, 30.0, 0);
     assert!(
-        !tank.is_braking,
+        !tank.locomotor.is_braking,
         "treads unlatch when on_path > 2*slowDownDist (Locomotor.cpp:1200-1203)"
     );
 }
@@ -443,7 +443,7 @@ fn goal_none_settles_final_position() {
         let id = ObjectId(7003);
         let mut unit = ranger_at(7003, Vec3::ZERO);
         bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
-        unit.final_position = FinalPosition::new(
+        unit.navigation.final_position = FinalPosition::new(
             Vec3::new(20.0, 0.0, 0.0),
             true,
         );
@@ -453,7 +453,7 @@ fn goal_none_settles_final_position() {
         let obj = logic.objects.get(&id).expect("unit");
         let step = 2.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL / 30.0;
         assert!(
-            obj.final_position.is_pending(),
+            obj.navigation.final_position.is_pending(),
             "far final position must keep settling"
         );
         assert!(
@@ -467,7 +467,7 @@ fn goal_none_settles_final_position() {
     logic.with_own_services_mut(|logic| {
         let mut unit = ranger_at(7004, Vec3::new(20.0, 0.0, 0.0));
         bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
-        unit.final_position = FinalPosition::new(
+        unit.navigation.final_position = FinalPosition::new(
             Vec3::new(20.1, 0.0, 0.0),
             true,
         );
@@ -476,7 +476,7 @@ fn goal_none_settles_final_position() {
         logic.update_movement_for_test(&[ObjectId(7004)], 1.0 / 30.0);
         let obj = logic.objects.get(&ObjectId(7004)).expect("close");
         assert!(
-            !obj.final_position.is_pending(),
+            !obj.navigation.final_position.is_pending(),
             "dSqr < 0.25 snaps and clears do_final_position"
         );
         assert!(
@@ -498,7 +498,7 @@ fn goal_none_snap_updates_only_the_receiving_worlds_destination() {
     for (world, target) in [(&mut owner, destination), (&mut peer, peer_destination)] {
         let mut unit = ranger_at(id.0, current);
         bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
-        unit.final_position = FinalPosition::new(target, true);
+        unit.navigation.final_position = FinalPosition::new(target, true);
         unit.set_locomotor_goal_none();
         world.objects.insert(id, unit);
     }
@@ -509,13 +509,13 @@ fn goal_none_snap_updates_only_the_receiving_worlds_destination() {
     let settled = &owner.objects[&id];
     let expected = Vec3::new(destination.x, 0.0, destination.z);
     assert_eq!(settled.get_position(), expected);
-    assert_eq!(settled.final_position.target(), expected);
-    assert!(!settled.final_position.is_pending());
+    assert_eq!(settled.navigation.final_position.target(), expected);
+    assert!(!settled.navigation.final_position.is_pending());
 
     let advancing = &peer.objects[&id];
     assert!(advancing.get_position().z > current.z);
-    assert_eq!(advancing.final_position.target(), peer_destination);
-    assert!(advancing.final_position.is_pending());
+    assert_eq!(advancing.navigation.final_position.target(), peer_destination);
+    assert!(advancing.navigation.final_position.is_pending());
 }
 
 /// Blocked locoUpdate scrubs 2D motive when already at/above cap.
@@ -529,10 +529,10 @@ fn blocked_loco_update_scrubs_instead_of_marching() {
     unit.movement.acceleration = 10_000.0;
     unit.movement.velocity = Vec3::new(4.0, 0.0, 0.0);
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
-    unit.is_blocked = true;
-    unit.cur_max_blocked_speed = 4.0;
-    unit.bump_speed_limit = 4.0;
-    unit.no_slow_down_as_approaching_dest = true;
+    unit.blocking.is_blocked = true;
+    unit.blocking.cur_max_blocked_speed = 4.0;
+    unit.blocking.bump_speed_limit = 4.0;
+    unit.locomotor.no_slow_down_as_approaching_dest = true;
     logic.objects.insert(id, unit);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("unit");
@@ -556,15 +556,15 @@ fn hover_ship_coasting_or_waypoint_arrival_never_jumps_30x() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut hover = Object::new(tmpl, id, Team::USA);
     hover.set_position(Vec3::new(100.0, 11.0, 100.0));
-    hover.ground_height = 0.0;
+    hover.surface.ground_height = 0.0;
     hover.set_orientation(0.0);
     hand_locomotor(&mut hover, LocomotorAppearance::Hover);
-    hover.loco_appearance = LocomotorAppearance::Hover;
+    hover.locomotor.loco_appearance = LocomotorAppearance::Hover;
     hover.movement.max_speed = 40.0;
     hover.movement.velocity = Vec3::new(40.0, 0.0, 0.0);
     // Simulate waypoint-leg arrival frame: update_movement already stepped
     // horizontal v * dt, then ClearTargetAndBraking cleared target_position.
-    hover.horizontal_stepped_frame = Some(logic.get_frame());
+    hover.locomotor.horizontal_stepped_frame = Some(logic.get_frame());
     logic.objects.insert(id, hover);
 
     let frame = logic.get_frame();

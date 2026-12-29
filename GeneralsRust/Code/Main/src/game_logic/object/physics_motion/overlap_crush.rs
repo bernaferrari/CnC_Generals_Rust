@@ -195,7 +195,7 @@ mod tests {
             ObjectId(98101),
             Team::USA,
         );
-        crusher.crusher_level = 2;
+        crusher.collision.crusher_level = 2;
         crusher.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
         crusher.set_position(glam::Vec3::new(15.0, 0.0, 0.2));
         let mut template = ThingTemplate::new("ReceiptVictim");
@@ -219,7 +219,7 @@ mod tests {
             .into_boxed_slice(),
         );
         let mut victim = Object::new(template, ObjectId(98102), Team::Neutral);
-        victim.crushable_level = 1;
+        victim.collision.crushable_level = 1;
         victim.selection_radius = 10.0;
         victim.set_position(glam::Vec3::new(10.0, 0.0, 0.0));
         victim.set_indestructible(true);

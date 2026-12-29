@@ -48,10 +48,10 @@ pub fn extrapolated_pick_position(
     let frames = now_logic_frame
         .saturating_sub(frame_stamp)
         .min(MAX_PICK_EXTRAPOLATION_FRAMES);
-    if frames == 0 || object.velocity.length_squared() < 1.0e-12 {
+    if frames == 0 || object.motion.velocity.length_squared() < 1.0e-12 {
         return object.position;
     }
-    object.position + object.velocity * (frames as f32 / LOGIC_FRAMES_PER_SECOND)
+    object.position + object.motion.velocity * (frames as f32 / LOGIC_FRAMES_PER_SECOND)
 }
 
 /// Ray hit `t` against a vertical capsule: cylinder body of `height` over
@@ -174,10 +174,10 @@ pub fn object_hit_along_ray(
         return None;
     }
     let center = extrapolated_pick_position(object, frame_stamp, now_logic_frame);
-    let radius = presentation_mesh_pick_radius(object.selection_radius);
-    let height = object.max_height_above_position;
+    let radius = presentation_mesh_pick_radius(object.bounds.selection_radius);
+    let height = object.bounds.max_height_above_position;
     if height > 0.0 && height.is_finite() {
-        if let Some(extents) = object.pick_box_half_extents {
+        if let Some(extents) = object.bounds.pick_box_half_extents {
             return building_hit_t(ray_start - center, ray_dir, object.orientation, extents, height);
         }
         // Coarse broad-phase: the capsule's bounding sphere. A miss here is a
@@ -405,14 +405,14 @@ mod tests {
         let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         {
             let obj = frame.objects.iter().find(|o| o.id == id).expect("row");
-            assert!((obj.max_height_above_position - 15.0).abs() < f32::EPSILON);
-            assert_eq!(obj.health_box_width, 40.0);
+            assert!((obj.bounds.max_height_above_position - 15.0).abs() < f32::EPSILON);
+            assert_eq!(obj.bounds.health_box_width, 40.0);
         }
         // Model the live degenerate freeze: no health box on the row.
         frame
             .objects
             .iter_mut()
-            .for_each(|o| o.health_box_width = 0.0);
+            .for_each(|o| o.bounds.health_box_width = 0.0);
 
         // Click the torso at (3, 8, 0) — inside the visible silhouette.
         let torso = Vec3::new(3.0, 8.0, 0.0);
@@ -467,8 +467,8 @@ mod tests {
             .iter()
             .find(|o| o.template_name == "LongStruct")
             .expect("row");
-        assert_eq!(obj.health_box_width, 120.0);
-        assert!((obj.selection_radius - (50.0f32 * 50.0 + 10.0 * 10.0).sqrt()).abs() < 0.01);
+        assert_eq!(obj.bounds.health_box_width, 120.0);
+        assert!((obj.bounds.selection_radius - (50.0f32 * 50.0 + 10.0 * 10.0).sqrt()).abs() < 0.01);
 
         // A ray passing 55wu beside the structure center, inside its wall.
         let camera = Vec3::new(55.0, 40.0, 80.0);
@@ -551,7 +551,7 @@ mod tests {
         {
             let obj = frame.objects.iter_mut().find(|o| o.id == id).expect("row");
             // 150 wu/s × (103−100)/30s = 15wu of lead.
-            obj.velocity = Vec3::new(150.0, 0.0, 0.0);
+            obj.motion.velocity = Vec3::new(150.0, 0.0, 0.0);
         }
 
         // The player clicks where the unit is at now=103: (15, ~2, 0).

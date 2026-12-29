@@ -57,7 +57,7 @@ fn damaged_can_be_repulsed_sets_temporary_repulsor() {
     {
         let o = &logic.objects[&id];
         assert!(o.status.repulsor, "damaged civ must flag REPULSOR");
-        assert_eq!(o.repulsor_until_frame, 60);
+        assert_eq!(o.blocking.repulsor_until_frame, 60);
     }
     // Helper clear after 2 seconds (countdown).
     if let Some(o) = logic.objects.get_mut(&id) {
@@ -65,10 +65,10 @@ fn damaged_can_be_repulsed_sets_temporary_repulsor() {
             o.tick_repulsor_status(0);
         }
         assert!(o.status.repulsor);
-        assert_eq!(o.repulsor_until_frame, 1);
+        assert_eq!(o.blocking.repulsor_until_frame, 1);
         o.tick_repulsor_status(0);
         assert!(!o.status.repulsor);
-        assert_eq!(o.repulsor_until_frame, 0);
+        assert_eq!(o.blocking.repulsor_until_frame, 0);
     }
 }
 
@@ -110,7 +110,7 @@ fn find_closest_repulsor_respects_enable_flag() {
     ct.add_kind_of(KindOf::CanBeRepulsed);
     let cid = ObjectId(4210);
     let mut civ = Object::new(ct, cid, Team::Neutral);
-    civ.vision_range = 200.0;
+    civ.vision.vision_range = 200.0;
     logic.objects.insert(cid, civ);
 
     let mut et = ThingTemplate::new("EnemyR");
@@ -142,7 +142,7 @@ fn try_idle_repulse_flees_flagged_repulsor() {
     ct.add_kind_of(KindOf::CanBeRepulsed);
     let cid = ObjectId(4220);
     let mut civ = Object::new(ct, cid, Team::Neutral);
-    civ.vision_range = 200.0;
+    civ.vision.vision_range = 200.0;
     civ.set_ai_state(
         AIState::Idle,
         0,
@@ -164,7 +164,7 @@ fn try_idle_repulse_flees_flagged_repulsor() {
     let civ = &logic.objects[&cid];
     assert_eq!(civ.movement_yield.move_away_from, Some(eid));
     assert!(civ.movement_yield.move_away_frames > 0);
-    assert!(civ.is_panicking, "flee must set MODELCONDITION_PANICKING");
+    assert!(civ.orders.is_panicking, "flee must set MODELCONDITION_PANICKING");
     // INIZH Locomotor.ini PanicHumanLocomotor Speed = 25 (patched ";30").
     assert!(
         (civ.movement.max_speed - 25.0).abs() < 0.05,
@@ -261,7 +261,7 @@ fn team_panic_swaps_panic_locomotor_set() {
     logic.objects.insert(id, obj);
     assert_eq!(logic.set_team_panic_by_name("GLA"), 1);
     let u = &logic.objects[&id];
-    assert!(u.is_panicking);
+    assert!(u.orders.is_panicking);
     // INIZH Locomotor.ini PanicHumanLocomotor Speed = 25 (patched ";30").
     assert!(
         (u.movement.max_speed - 25.0).abs() < 0.05,
@@ -284,7 +284,7 @@ fn named_unit_panic_is_not_a_noop() {
     logic.objects.insert(id, obj);
     assert!(logic.set_named_unit_panic("CivA"));
     let u = &logic.objects[&id];
-    assert!(u.is_panicking);
+    assert!(u.orders.is_panicking);
     // INIZH Locomotor.ini PanicHumanLocomotor Speed = 25 (patched ";30").
     assert!((u.movement.max_speed - 25.0).abs() < 0.05);
 }
@@ -326,9 +326,9 @@ fn set_team_attitude_applies_to_all_members() {
     });
     let n = logic.set_team_attitude_by_name("China", "SLEEP");
     assert_eq!(n, 3);
-    assert_eq!(logic.objects[&ObjectId(3100)].ai_attitude, -2);
-    assert_eq!(logic.objects[&ObjectId(3101)].ai_attitude, -2);
-    assert_eq!(logic.objects[&ObjectId(3199)].ai_attitude, 0);
+    assert_eq!(logic.objects[&ObjectId(3100)].orders.ai_attitude, -2);
+    assert_eq!(logic.objects[&ObjectId(3101)].orders.ai_attitude, -2);
+    assert_eq!(logic.objects[&ObjectId(3199)].orders.ai_attitude, 0);
     assert!(!logic.mood_allows_attack(ObjectId(3100)));
     assert!(logic.mood_allows_attack(ObjectId(3199)));
 }
@@ -351,7 +351,7 @@ fn scripted_team_attitude_uses_the_admitted_team_instance() {
     action.add_parameter(Parameter::with_int(ParameterType::AiMood, 2)).unwrap();
     logic.execute_owned_script_action_for_test(&action);
 
-    assert_eq!(logic.host_object(id).unwrap().ai_attitude, 2);
+    assert_eq!(logic.host_object(id).unwrap().orders.ai_attitude, 2);
     assert_eq!(logic.ai_group_members_of(id).unwrap(), [id]);
 }
 
@@ -420,22 +420,22 @@ fn inherit_uses_named_team_proto_not_faction() {
 
     logic.inherit_team_ai_defaults(id);
     assert_eq!(
-        logic.objects[&id].ai_attitude, 2,
+        logic.objects[&id].orders.ai_attitude, 2,
         "named team proto Aggressive must win over faction Sleep"
     );
 
     logic.set_unit_attitude(id, -1);
     logic.inherit_team_ai_defaults(id);
     assert_eq!(
-        logic.objects[&id].ai_attitude, -1,
+        logic.objects[&id].orders.ai_attitude, -1,
         "re-inherit must not clobber scripted attitude"
     );
 
     if let Some(obj) = logic.objects.get_mut(&id) {
-        obj.set_team_with_factory(Team::USA, &logic.team_factory, &mut logic.ownership_events);
+        obj.set_team_with_factory(Team::USA, &logic.team_factory, &mut logic.events.ownership_events);
     }
     assert_eq!(
-        logic.objects[&id].ai_attitude, 2,
+        logic.objects[&id].orders.ai_attitude, 2,
         "C++ setTeam reapplies named team proto attitude"
     );
 }
@@ -485,7 +485,7 @@ fn create_inherits_authored_team_attack_priority_profile() {
 
     logic.inherit_team_ai_defaults(id);
     assert_eq!(
-        logic.objects[&id].attack_priority_set.as_deref(),
+        logic.objects[&id].orders.attack_priority_set.as_deref(),
         Some("AuthoredHuntPrio"),
         "named team proto AttackPriorityName must win; no invented faction default"
     );
@@ -515,5 +515,5 @@ fn set_unit_attitude_affects_mood_matrix() {
     assert!(!logic.mood_allows_attack(id));
     assert!(logic.set_unit_attitude(id, GameLogic::parse_attitude_token("AGGRESSIVE")));
     assert!(logic.mood_allows_attack(id));
-    assert_eq!(logic.objects[&id].ai_attitude, 2);
+    assert_eq!(logic.objects[&id].orders.ai_attitude, 2);
 }

@@ -58,8 +58,8 @@ impl GameLogic {
                 if !enemy {
                     return None;
                 }
-                let vision = if o.vision_range > 0.0 {
-                    o.vision_range
+                let vision = if o.vision.vision_range > 0.0 {
+                    o.vision.vision_range
                 } else {
                     o.get_template().sight_range.max(0.0)
                 };
@@ -77,8 +77,8 @@ impl GameLogic {
             // force-target: it only sets `m_nextMoodCheckTime = now + random
             // offset`, then normal mood/auto-acquire decides engagement.
             if let Some(enemy) = self.objects.get_mut(&eid) {
-                enemy.next_mood_check_time = now;
-                enemy.randomly_offset_mood_check = true;
+                enemy.orders.next_mood_check_time = now;
+                enemy.orders.randomly_offset_mood_check = true;
             }
         }
     }

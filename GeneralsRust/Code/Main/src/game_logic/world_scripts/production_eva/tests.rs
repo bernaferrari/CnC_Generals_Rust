@@ -87,7 +87,7 @@ fn same_faction_ally_beacon_detected() {
     logic.add_player(local);
     logic.add_player(ally);
     logic.try_eva_beacon_detected(1);
-    assert!(logic.eva_beacon_detected > 0);
+    assert!(logic.alerts.eva_beacon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BeaconDetected),
@@ -187,7 +187,7 @@ fn fire_stealth_discover_enemy_hero_eva_throttled_by_try_event() {
     assert!(logic.observations.announcements.eva_hero_detected > 0);
     // The admitted StealthUpdate EnemyDetectionEvaEvent is an authored name,
     // so it is delivered as a named operation, not a typed EvaEvent request.
-    let events = logic.eva_announcements.take_delivery().operations;
+    let events = logic.feedback.eva_announcements.take_delivery().operations;
     assert!(
         events.iter().any(|e| *e
             == crate::game_logic::host_eva_log::EvaOperation::RequestNamed(
@@ -368,7 +368,7 @@ fn superweapon_ready_suppressed_while_under_construction_then_announces_on_compl
         obj.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
         obj.special_powers.cooldowns.clear();
         obj.refresh_special_power_aggregate_cooldown();
-        assert!(!obj.special_power_ready);
+        assert!(!obj.powers.special_power_ready);
     }
     let _ = logic.take_eva_requests();
     // Cooldown expires while still under construction: must NOT announce.
@@ -377,7 +377,7 @@ fn superweapon_ready_suppressed_while_under_construction_then_announces_on_compl
         logic.observations.announcements.eva_superweapon_ready, 0,
         "C++ InGameUI.cpp:3535 suppresses ready EVA while UNDER_CONSTRUCTION"
     );
-    assert!(logic.objects.get(&id).unwrap().special_power_ready);
+    assert!(logic.objects.get(&id).unwrap().powers.special_power_ready);
     // Construction completes: next tick must announce once, not lose the edge.
     logic.objects.get_mut(&id).unwrap().status.under_construction = false;
     logic.update_construction(&[id], 0.1).unwrap();
@@ -414,7 +414,7 @@ fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer
         obj.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
         obj.special_powers.authored_special_power_timers.insert(1, (0.25, 0));
         obj.refresh_special_power_aggregate_cooldown();
-        assert!(!obj.special_power_ready);
+        assert!(!obj.powers.special_power_ready);
     }
     let _ = logic.take_eva_requests();
 
@@ -422,7 +422,7 @@ fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer
     // C++ InGameUI.cpp:3503-3617 announces ParticleCannon immediately without waiting for module 1.
     logic.update_construction(&[id], 0.1).unwrap();
     assert!(
-        !logic.objects.get(&id).unwrap().special_power_ready,
+        !logic.objects.get(&id).unwrap().powers.special_power_ready,
         "aggregate readiness is still false while module 1 is reloading"
     );
     assert_eq!(logic.observations.announcements.eva_superweapon_ready, 1);

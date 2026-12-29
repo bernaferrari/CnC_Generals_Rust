@@ -116,7 +116,7 @@ fn enemy_science_world(cost: i32) -> (GameLogic, ScienceType) {
     use game_engine::common::game_common::Relationship;
 
     let (mut world, science) = world_with_science(cost);
-    world.game_mode = GameMode::Skirmish;
+    world.match_rules.game_mode = GameMode::Skirmish;
     let owner = world.get_player_mut(0).unwrap();
     owner.is_human = false;
     owner.map_side.is_skirmish_ai = true;

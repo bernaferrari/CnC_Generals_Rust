@@ -187,7 +187,7 @@ fn sneak_attack_spawns_tunnel_start() {
     let (mut logic, cc_id) = prepared_world();
     let (mut peer, peer_cc_id) = prepared_world();
     assert_eq!(cc_id, peer_cc_id);
-    assert_eq!(peer.host_sneak_attacks.pending_count(), 0);
+    assert_eq!(peer.deployments.host_sneak_attacks.pending_count(), 0);
     let id = logic
         .queue_sneak_attack(
             &SpecialPowerType::SneakAttack,
@@ -195,9 +195,9 @@ fn sneak_attack_spawns_tunnel_start() {
             Vec3::new(100.0, 0.0, 0.0),
         )
         .expect("sneak");
-    assert!(logic.host_sneak_attacks.tunnel_starts_spawned >= 1);
+    assert!(logic.deployments.host_sneak_attacks.tunnel_starts_spawned >= 1);
     let start_id = logic
-        .host_sneak_attacks
+        .deployments.host_sneak_attacks
         .get(id)
         .and_then(|m| m.tunnel_start_object)
         .expect("start id");
@@ -212,7 +212,7 @@ fn sneak_attack_spawns_tunnel_start() {
         .expect("peer sneak");
     assert_eq!(id, peer_mission);
     assert_eq!(
-        peer.host_sneak_attacks.get(peer_mission).unwrap().tunnel_start_object,
+        peer.deployments.host_sneak_attacks.get(peer_mission).unwrap().tunnel_start_object,
         Some(start_id)
     );
     // Advance to tunnel spawn; Start is destroyed and tunnel appears.
@@ -222,7 +222,7 @@ fn sneak_attack_spawns_tunnel_start() {
         peer.frame = f / 2;
         let _ = peer.update_sneak_attacks();
     }
-    assert!(logic.host_sneak_attacks.tunnel_spawn_count >= 1);
+    assert!(logic.deployments.host_sneak_attacks.tunnel_spawn_count >= 1);
     assert!(
         logic
             .host_object(start_id)
@@ -230,12 +230,12 @@ fn sneak_attack_spawns_tunnel_start() {
             .unwrap_or(true),
         "TunnelStart should die when real tunnel spawns"
     );
-    assert_eq!(peer.host_sneak_attacks.pending_count(), 1);
-    assert_eq!(peer.host_sneak_attacks.tunnel_spawn_count(), 0);
+    assert_eq!(peer.deployments.host_sneak_attacks.pending_count(), 1);
+    assert_eq!(peer.deployments.host_sneak_attacks.tunnel_spawn_count(), 0);
     assert_eq!(peer.host_object(start_id).unwrap().get_position(), peer_target);
     peer.reset();
-    assert_eq!(peer.host_sneak_attacks.mission_count(), 0);
-    assert_eq!(logic.host_sneak_attacks.tunnel_spawn_count(), 1);
+    assert_eq!(peer.deployments.host_sneak_attacks.mission_count(), 0);
+    assert_eq!(logic.deployments.host_sneak_attacks.tunnel_spawn_count(), 1);
 
 }
 
@@ -264,7 +264,7 @@ fn sneak_attack_applies_placement_facing() {
         )
         .expect("sneak");
     let start_id = logic
-        .host_sneak_attacks
+        .deployments.host_sneak_attacks
         .get(id)
         .and_then(|m| m.tunnel_start_object)
         .expect("start id");
@@ -277,7 +277,7 @@ fn sneak_attack_applies_placement_facing() {
         let _ = logic.update_sneak_attacks();
     }
     let tunnel_id = logic
-        .host_sneak_attacks
+        .deployments.host_sneak_attacks
         .get(id)
         .and_then(|m| m.spawned_tunnel_id)
         .expect("tunnel id");
@@ -319,7 +319,7 @@ fn sneak_attack_multi_pulse_shockwaves() {
         )
         .expect("sneak");
     assert!(id >= 1);
-    assert_eq!(logic.host_sneak_attacks.pending_shockwaves.len(), 3);
+    assert_eq!(logic.deployments.host_sneak_attacks.pending_shockwaves.len(), 3);
     assert_eq!(sneak_attack_shockwave_pulses().len(), 3);
     // Advance through all pulse frames (1, 30, 75) and tunnel spawn (150).
     for f in 0..=160 {
@@ -327,11 +327,11 @@ fn sneak_attack_multi_pulse_shockwaves() {
         let _ = logic.update_sneak_attacks();
     }
     assert!(
-        logic.host_sneak_attacks.multi_pulse_applies >= 3,
+        logic.deployments.host_sneak_attacks.multi_pulse_applies >= 3,
         "expected 3 multi-pulse applies, got {}",
-        logic.host_sneak_attacks.multi_pulse_applies
+        logic.deployments.host_sneak_attacks.multi_pulse_applies
     );
-    assert!(logic.host_sneak_attacks.tunnel_spawn_count >= 1);
+    assert!(logic.deployments.host_sneak_attacks.tunnel_spawn_count >= 1);
     let hp1 = logic
         .host_object(foe)
         .map(|o| o.health.current)
@@ -378,8 +378,8 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
         // C++ SpecialPowerModule::setReadyFrame(0) — the authored ReloadTime
         // arms the timer at creation; make this caster instantly ready.
         caster.set_special_power_ready_seconds(&SpecialPowerType::SneakAttack, 0.0);
@@ -430,8 +430,8 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
     assert_eq!(game_logic.host_sneak_attacks().pending_count(), 1);
     assert_eq!(game_logic.host_sneak_attacks().tunnel_spawn_count(), 0);
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.special_power_ready);
-    assert!(caster.special_power_cooldown_remaining > 0.0);
+    assert!(!caster.powers.special_power_ready);
+    assert!(caster.powers.special_power_cooldown_remaining > 0.0);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -459,7 +459,7 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
         game_logic.host_objects().registered_len()
     );
     assert!(
-        game_logic.host_sneak_attacks.tunnel_starts_spawned >= 1,
+        game_logic.deployments.host_sneak_attacks.tunnel_starts_spawned >= 1,
         "TunnelStart residual should spawn on queue"
     );
     assert_eq!(

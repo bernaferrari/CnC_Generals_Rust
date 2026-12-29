@@ -289,7 +289,7 @@ impl GameLogic {
                             o.area_effect.nuke_radiation_field_expires_frame = deadline;
                         }
                     } else {
-                        o.lifetime_update = Some(
+                        o.demise.lifetime_update = Some(
                             generals_sim::object::lifetime::LifetimeTimer {
                                 expire_at_frame: expires,
                                 active: true,
@@ -301,7 +301,7 @@ impl GameLogic {
                         Self::write_object_health_authority_aware(
                             o,
                             max_hp,
-                            &mut self.health_events,
+                            &mut self.feedback.health_events,
                         );
                     }
                 }
@@ -388,7 +388,7 @@ impl GameLogic {
                             o.area_effect.nuke_radiation_field_expires_frame = deadline;
                         }
                     } else {
-                        o.lifetime_update = Some(
+                        o.demise.lifetime_update = Some(
                             generals_sim::object::lifetime::LifetimeTimer {
                                 expire_at_frame: expires,
                                 active: true,
@@ -400,7 +400,7 @@ impl GameLogic {
                         Self::write_object_health_authority_aware(
                             o,
                             NUKE_RADIATION_FIELD_MAX_HEALTH,
-                            &mut self.health_events,
+                            &mut self.feedback.health_events,
                         );
                     }
                 }

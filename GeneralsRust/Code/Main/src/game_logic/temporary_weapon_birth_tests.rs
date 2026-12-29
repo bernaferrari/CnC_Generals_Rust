@@ -57,7 +57,7 @@ fn weapon(world: &GameLogic, id: ObjectId) -> &TemporaryWeaponRuntimeState {
     let object = world.host_object(id).unwrap();
     let metadata = &object.thing().template.fire_weapon_when_damaged_behaviors[0];
     object
-        .temporary_weapon_runtime
+        .powers.temporary_weapon_runtime
         .damaged
         .iter()
         .find_map(|runtime| {
@@ -103,7 +103,7 @@ fn same_name_private_weapons_use_owned_defaults_at_interleaved_birth_and_restore
     let saved_runtime = a
         .host_object(a_id)
         .unwrap()
-        .temporary_weapon_runtime
+        .powers.temporary_weapon_runtime
         .clone();
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&a).unwrap();
@@ -116,7 +116,7 @@ fn same_name_private_weapons_use_owned_defaults_at_interleaved_birth_and_restore
         receiving
             .host_object(a_id)
             .unwrap()
-            .temporary_weapon_runtime,
+            .powers.temporary_weapon_runtime,
         saved_runtime
     );
     assert_birth(&receiving, next, 2);
@@ -143,13 +143,13 @@ fn captured_missing_catalog_stays_absent_without_changing_existing_private_weapo
     let (peer, peer_id) = world(5);
     // Simulate an unavailable receiving definition source before another birth.
     // An already constructed private Weapon retains its own state.
-    owner.weapon_definitions = None;
+    owner.combat_rules.weapon_definitions = None;
     let id = owner.create_object_for_player(OBJECT, 0, Vec3::X).unwrap();
     let object = owner.host_object(id).unwrap();
     let metadata = &object.thing().template.fire_weapon_when_damaged_behaviors[0];
-    assert_eq!(object.temporary_weapon_runtime.damaged.len(), 1);
+    assert_eq!(object.powers.temporary_weapon_runtime.damaged.len(), 1);
     assert!(
-        object.temporary_weapon_runtime.damaged[0]
+        object.powers.temporary_weapon_runtime.damaged[0]
             .weapon(TemporaryWeaponRuntimeKey {
                 module_source_index: metadata.module_source_index,
                 role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,

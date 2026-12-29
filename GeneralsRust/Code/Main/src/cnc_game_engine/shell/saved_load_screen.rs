@@ -364,13 +364,13 @@ impl CnCGameEngine {
 
 impl CnCGameEngine {
     fn admitted_skirmish_load_screen_context(&mut self) -> Option<LoadScreenInitContext> {
-        let admission = self.game_logic.initial_skirmish_admission.as_ref()?;
+        let admission = self.game_logic.player_setup.initial_skirmish_admission.as_ref()?;
         let store = self.game_client.ensure_game_text_store();
         let mut text = write_or_recover(&store);
         Some(skirmish_load_screen_context(
             admission,
-            self.game_logic.player_template_definitions.as_ref(),
-            self.game_logic.multiplayer_definitions.as_deref(),
+            self.game_logic.player_setup.player_template_definitions.as_ref(),
+            self.game_logic.player_setup.multiplayer_definitions.as_deref(),
             self.game_client.challenge_generals(),
             |key| text.fetch_owned(key),
         ))

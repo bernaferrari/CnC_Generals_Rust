@@ -79,7 +79,7 @@ fn start_unpacking(game: &mut GameLogic, captor: ObjectId, target: ObjectId) -> 
     );
     assert_eq!(game.update_with_dt(1.0 / 30.0).steps_run, 1);
     let object = game.host_object(captor).expect("captor survives");
-    let channel = object.capture_channel.expect("capture unpack channel");
+    let channel = object.interactions.capture_channel.expect("capture unpack channel");
     assert_eq!(
         channel.phase,
         generals_main::game_logic::CaptureChannelPhase::Unpacking

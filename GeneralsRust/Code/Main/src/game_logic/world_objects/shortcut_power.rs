@@ -24,7 +24,7 @@ impl GameLogic {
         power_name: &str,
     ) -> Result<Option<ObjectId>, &'static str> {
         let Some(actions) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
         else {
@@ -75,7 +75,7 @@ impl GameLogic {
         power_type: SpecialPowerType,
     ) -> Option<ShortcutPowerSource<'_>> {
         let player = self.get_player(player_id)?;
-        let actions = self.receiving_module_content.as_ref()?.action_definitions();
+        let actions = self.object_content.receiving_module_content.as_ref()?.action_definitions();
         let mut best: Option<ShortcutPowerSource<'_>> = None;
         let mut ready_count = 0;
         // A module name is resolved against one immutable action catalog.

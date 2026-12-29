@@ -451,10 +451,10 @@ impl CommandSystem {
                     }
                 }
                 if gl.unit_is_kind_of(target_id, KindOf::Crate)
-                    || gl.host_money_crates.contains(target_id)
+                    || gl.income.host_money_crates.contains(target_id)
                 {
                     let salvage = gl
-                        .host_money_crates
+                        .income.host_money_crates
                         .get(target_id)
                         .is_some_and(|entry| entry.is_salvage);
                     if salvage

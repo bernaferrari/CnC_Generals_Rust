@@ -11,7 +11,7 @@ fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
 
     let prepare = |enemy| {
         let mut world = GameLogic::new();
-        world.game_mode = GameMode::Skirmish;
+        world.match_rules.game_mode = GameMode::Skirmish;
         for (id, team, name) in [
             (1, Team::USA, "Caller"),
             (2, Team::China, "East"),

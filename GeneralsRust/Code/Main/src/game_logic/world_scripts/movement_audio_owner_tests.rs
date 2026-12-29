@@ -38,7 +38,7 @@ fn running(owner: &mut GameLogic, id: ObjectId, pose: Vec3) {
     object.restore_ai_state(AIState::Moving);
     object.status.moving = true;
     owner.start_move_sound(id);
-    assert!(owner.host_object(id).unwrap().move_loop_audio.is_some());
+    assert!(owner.host_object(id).unwrap().sounds.move_loop_audio.is_some());
     assert_eq!(owner.queued_audio_events.len(), 1);
     assert!(owner.queued_audio_events[0].is_looping);
     owner.queued_audio_events.clear();
@@ -68,7 +68,7 @@ fn explicit_stop_is_immediate_and_same_id_peer_cannot_drain_it() {
             b.retry_dropped_ambient_sounds();
             assert!(b.queued_audio_events.is_empty());
             assert_eq!(
-                b.host_object(bid).unwrap().move_loop_audio.as_deref(),
+                b.host_object(bid).unwrap().sounds.move_loop_audio.as_deref(),
                 Some("OwnerBLoop")
             );
             b.reset();
@@ -120,11 +120,11 @@ fn ordinary_stop_then_waited_overlay_failure_keeps_exact_emission_order() {
                     crate::game_logic::object::TemporaryAiMove {
                         deadline: 9,
                         goal: object.get_position(),
-                        saved_destination: object.requested_destination,
-                        saved_path_goal: object.path_goal_position,
+                        saved_destination: object.navigation.requested_destination,
+                        saved_path_goal: object.navigation.path_goal_position,
                     },
                 );
-                object.waiting_for_path = true;
+                object.navigation.waiting_for_path = true;
             }
             assert_eq!(owner.unit_command_stop(ordinary).expect("result"), true);
             let _ = owner.on_waited_path_failed(overlay);
@@ -191,8 +191,8 @@ fn nested_stop_and_overlay_exit_take_the_loop_handle_exactly_once() {
                 crate::game_logic::object::TemporaryAiMove {
                     deadline: 8,
                     goal: object.get_position(),
-                    saved_destination: object.requested_destination,
-                    saved_path_goal: object.path_goal_position,
+                    saved_destination: object.navigation.requested_destination,
+                    saved_path_goal: object.navigation.path_goal_position,
                 },
             );
             assert_eq!(owner.unit_command_stop(id).expect("result"), true);
@@ -225,8 +225,8 @@ fn actual_physics_timer_exit_admits_stop_before_returning() {
                     crate::game_logic::object::TemporaryAiMove {
                         deadline: 1,
                         goal: object.get_position(),
-                        saved_destination: object.requested_destination,
-                        saved_path_goal: object.path_goal_position,
+                        saved_destination: object.navigation.requested_destination,
+                        saved_path_goal: object.navigation.path_goal_position,
                     },
                 );
                 object.movement.target_position = Some(Vec3::new(100., 0., 0.));
@@ -260,7 +260,7 @@ fn detached_clone_uses_only_its_explicit_local_collector() {
             let mut detached = owner.host_object(id).unwrap().clone();
             // Clone grants no receiving-owner capability. Give this fixture its own
             // explicit handle and output; make no assumption that Clone retains it.
-            detached.move_loop_audio = Some("DetachedFixtureLoop".into());
+            detached.sounds.move_loop_audio = Some("DetachedFixtureLoop".into());
             detached.set_position(Vec3::new(80., 0., 8.));
             let mut local = Vec::new();
             detached.stop_moving(&mut ObjectAudio::record(&mut local));
@@ -268,7 +268,7 @@ fn detached_clone_uses_only_its_explicit_local_collector() {
             stop(&local[0], id, "DetachedFixtureLoop", Vec3::new(80., 0., 8.));
             assert!(owner.queued_audio_events.is_empty());
             assert_eq!(
-                owner.host_object(id).unwrap().move_loop_audio.as_deref(),
+                owner.host_object(id).unwrap().sounds.move_loop_audio.as_deref(),
                 Some("OwnedCloneSourceLoop")
             );
         },

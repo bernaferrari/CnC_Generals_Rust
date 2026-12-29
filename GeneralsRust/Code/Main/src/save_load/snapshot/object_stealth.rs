@@ -16,8 +16,8 @@ pub struct ObjectStealthSnapshot {
 impl ObjectStealthSnapshot {
     pub(super) fn capture(object: &Object) -> SaveLoadResult<Self> {
         let saved = Self {
-            can_stealth: object.innate_stealth,
-            awake: object.stealth_update_awake,
+            can_stealth: object.concealment.innate_stealth,
+            awake: object.concealment.stealth_update_awake,
             runtime: object.stealth_update.saved_state(),
         };
         saved.validate()?;
@@ -35,8 +35,8 @@ impl ObjectStealthSnapshot {
 
     /// Overlay grant, scheduler, and pulse state after restore installs upgrades.
     pub(super) fn apply(self, object: &mut Object) {
-        object.innate_stealth = self.can_stealth;
-        object.stealth_update_awake = self.awake;
+        object.concealment.innate_stealth = self.can_stealth;
+        object.concealment.stealth_update_awake = self.awake;
         object.stealth_update = self.runtime.saved_state();
     }
 }
@@ -127,33 +127,33 @@ mod tests {
 
         let object = restored.host_object(revoked).unwrap();
         assert!(
-            !object.innate_stealth,
+            !object.concealment.innate_stealth,
             "revocation overrides innate constructor"
         );
         assert!(!object.stealth_update.enabled);
         let object = restored.host_object(granted).unwrap();
-        assert!(object.innate_stealth, "grant survives while revealed");
+        assert!(object.concealment.innate_stealth, "grant survives while revealed");
         assert!(object.stealth_update.enabled);
-        assert!(object.stealth_update_awake);
+        assert!(object.concealment.stealth_update_awake);
         assert!(!object.status.stealthed);
         assert_eq!(object.stealth_update.frames_granted, 2);
         assert_eq!(object.stealth_update.pulse_phase, 1.25);
         let object = restored.host_object(sleeping).unwrap();
         assert!(object.stealth_update.enabled);
-        assert!(!object.stealth_update_awake);
-        assert!(!object.innate_stealth);
+        assert!(!object.concealment.stealth_update_awake);
+        assert!(!object.concealment.innate_stealth);
 
         restored.frame += 1;
         restored.update_stealth_and_detection().unwrap();
         let object = restored.host_object(granted).unwrap();
         assert_eq!(object.stealth_update.frames_granted, 1);
-        assert!(object.innate_stealth);
+        assert!(object.concealment.innate_stealth);
         assert!((object.stealth_update.pulse_phase - 1.45).abs() < 1e-5);
         restored.frame += 1;
         restored.update_stealth_and_detection().unwrap();
         let object = restored.host_object(granted).unwrap();
         assert_eq!(object.stealth_update.frames_granted, 0);
-        assert!(!object.innate_stealth);
+        assert!(!object.concealment.innate_stealth);
     }
 
     #[test]

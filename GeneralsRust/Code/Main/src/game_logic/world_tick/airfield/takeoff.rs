@@ -292,7 +292,7 @@ impl GameLogic {
                 runway_end,
                 runway_dist,
                 waited,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             );
         }
         if horiz_dist_sq(jet_pos, dest) <= 12.0 * 12.0 {
@@ -312,10 +312,10 @@ impl GameLogic {
         self.note_move_to_request_path(id);
         let Some(jet) = self.objects.get_mut(&id) else { return };
         let start = jet.get_position();
-        jet.requested_destination = Some(goal);
-        jet.pending_quick_path_goal = false;
-        jet.retry_path = false;
-        jet.try_one_more_repath = false;
+        jet.navigation.requested_destination = Some(goal);
+        jet.navigation.pending_quick_path_goal = false;
+        jet.blocking.retry_path = false;
+        jet.blocking.try_one_more_repath = false;
         // apply_computed_unit_path expects node zero to be the origin.
         points.insert(0, start);
         points.dedup();
@@ -430,7 +430,7 @@ impl GameLogic {
             // Bind first — apply_host_locomotor_binding clears both flags.
             jet.apply_taxiing_locomotor_set_for_surfaces_in(
                 taxi_surfaces,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             );
             jet.set_precise_z_and_ultra_accurate(true);
         }

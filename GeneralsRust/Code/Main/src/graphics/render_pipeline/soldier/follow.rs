@@ -37,7 +37,7 @@ impl Soldiers {
         };
         let below = ground(root.x, root.y).unwrap_or(root.z);
         let scale = world.y_axis.truncate().length();
-        let target = object.and_then(|o| o.attack_target)
+        let target = object.and_then(|o| o.orders.attack_target)
             .and_then(|id| frame?.objects.by_id(id))
             .map(|o| upright_z(o.position) + Vec3::Z * if o.is_structure { 12. } else { 8. });
         use crate::game_logic::AIState;

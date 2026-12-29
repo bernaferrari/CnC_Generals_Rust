@@ -627,7 +627,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     let peer = GameLogic::new();
     let mut interpreter = ScriptEngine::new_with_services(&peer.world_services).unwrap();
     interpreter.set_action_handler(Some(std::sync::Arc::new(MissionScriptActionHandler::new(
-        peer.mission_scripts.clone(),
+        peer.scripting.mission_scripts.clone(),
     ))));
     use ScriptActionType::*;
     let mut text = action(DisplayText, "SCRIPT:Text");
@@ -672,9 +672,9 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
             "victorious",
         ]
     );
-    assert_eq!(owner.new_script_messages, ["Localized text", "Briefing"]);
+    assert_eq!(owner.scripting.new_script_messages, ["Localized text", "Briefing"]);
     assert_eq!(
-        owner.cinematic_text.as_ref().map(|(text, _)| text.as_str()),
+        owner.cinematics.cinematic_text.as_ref().map(|(text, _)| text.as_str()),
         Some("Localized cinematic")
     );
     assert_eq!(
@@ -688,12 +688,12 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     assert!(!owner.script_input_enabled());
     assert!(peer.script_input_enabled());
     assert!(
-        peer.mission_scripts
+        peer.scripting.mission_scripts
             .drain_named_timer_mutations()
             .is_empty()
     );
     assert!(
-        peer.mission_scripts
+        peer.scripting.mission_scripts
             .drain_popup_message_requests()
             .is_empty()
     );
@@ -761,7 +761,7 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
     let topple = owner
         .host_object(id)
         .unwrap()
-        .structure_topple_data
+        .collapse.structure_topple_data
         .as_ref()
         .unwrap();
     assert_eq!(topple.dir_x, 0.0);

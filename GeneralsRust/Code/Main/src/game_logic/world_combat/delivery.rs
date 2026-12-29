@@ -85,7 +85,7 @@ mod tests {
         world.objects.insert(ObjectId(1), unit(1));
         assert_eq!(world.objects.active_mask() & mask, 0);
         let mut plane = unit(2);
-        plane.cargo_delivery = Some(Box::new(CargoDelivery::start(
+        plane.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
             Vec3::X * 90.,
             Vec3::X * 100.,
             Vec3::ZERO,

@@ -134,7 +134,7 @@ End
 }
 
 fn create(world: &mut GameLogic, object_rules: &str, position: Vec3) -> ObjectId {
-    if world.receiving_module_content.is_none() {
+    if world.object_content.receiving_module_content.is_none() {
         // Authored Object admission requires the paired projections from the
         // same ordered source, not a manually inserted host-only template.
         let content = crate::assets::ReceivingObjectContent::from_sources([(
@@ -155,7 +155,7 @@ fn create(world: &mut GameLogic, object_rules: &str, position: Vec3) -> ObjectId
         .create_object(TEMPLATE, Team::USA, position)
         .expect("actual authored ambient admission");
     assert!(
-        world.host_object(id).unwrap().ambient_audio.is_none(),
+        world.host_object(id).unwrap().sounds.ambient_audio.is_none(),
         "headless Object birth must not duplicate native Drawable ambient ownership"
     );
     // Exercise the existing receiving script-audio residual explicitly. These
@@ -167,8 +167,8 @@ fn create(world: &mut GameLogic, object_rules: &str, position: Vec3) -> ObjectId
         "authored live body is prerequisite for pristine ambient"
     );
     assert!(object.is_alive());
-    assert_eq!(object.ambient_audio.as_deref(), Some(EVENT));
-    assert!(object.ambient_sound_enabled_from_script);
+    assert_eq!(object.sounds.ambient_audio.as_deref(), Some(EVENT));
+    assert!(object.sounds.ambient_sound_enabled_from_script);
     assert_eq!(object.get_position(), position);
     assert_requests(
         world,

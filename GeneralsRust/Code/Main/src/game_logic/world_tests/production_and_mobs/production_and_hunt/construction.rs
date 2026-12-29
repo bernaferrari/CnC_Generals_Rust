@@ -370,7 +370,7 @@ fn arrived_moving_dozer_builds_at_the_dock() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         obj.movement.clear_path();
-        obj.waiting_for_path = false;
+        obj.navigation.waiting_for_path = false;
     }
     let _ = logic.update_construction(&[pad_id], 1.0);
     let progress = logic.host_object(pad_id).unwrap().construction.percent;
@@ -436,7 +436,7 @@ fn simulation_step_builds_when_dozer_is_at_the_pad() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         obj.movement.clear_path();
-        obj.waiting_for_path = false;
+        obj.navigation.waiting_for_path = false;
     }
     for _ in 0..30 {
         logic.update();
@@ -521,7 +521,7 @@ fn simulation_step_finishes_a_short_build() {
         unit.get_position(),
         unit.ai_state(),
         unit.movement.velocity,
-        unit.ignored_obstacle_id,
+        unit.blocking.ignored_obstacle_id,
         unit.movement.target_position,
         unit.movement.path
     );
@@ -545,7 +545,7 @@ fn owned_construction_completion_walks_the_dozer_off_the_pad() {
         unit.get_position(),
         unit.ai_state(),
         unit.movement.velocity,
-        unit.ignored_obstacle_id,
+        unit.blocking.ignored_obstacle_id,
         unit.movement.target_position,
         unit.movement.path
     );

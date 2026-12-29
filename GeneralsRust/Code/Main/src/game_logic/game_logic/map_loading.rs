@@ -20,33 +20,33 @@ impl MapAttemptKind {
 impl super::GameLogic {
     #[cfg(feature = "game_client")]
     pub(crate) fn require_native_drawable_owner(&mut self) {
-        self.native_drawable_owner_required = true;
+        self.map_load.native_drawable_owner_required = true;
     }
     pub(crate) fn requires_native_drawable_owner(&self) -> bool {
-        self.native_drawable_owner_required
+        self.map_load.native_drawable_owner_required
     }
 
     pub(crate) fn begin_saved_snapshot_admission(&mut self) -> Result<(), String> {
-        if self.map_loading_phase != MapLoadingPhase::Runtime {
+        if self.map_load.map_loading_phase != MapLoadingPhase::Runtime {
             return Err("saved snapshot admission is already active".into());
         }
-        self.map_loading_phase = MapLoadingPhase::SavedSnapshot;
+        self.map_load.map_loading_phase = MapLoadingPhase::SavedSnapshot;
         Ok(())
     }
     pub(crate) fn finish_saved_snapshot_admission(&mut self) -> Result<(), String> {
-        if self.map_loading_phase != MapLoadingPhase::SavedSnapshot {
+        if self.map_load.map_loading_phase != MapLoadingPhase::SavedSnapshot {
             return Err("saved snapshot admission has not completed its map foundation".into());
         }
-        self.map_loading_phase = MapLoadingPhase::Runtime;
+        self.map_load.map_loading_phase = MapLoadingPhase::Runtime;
         Ok(())
     }
     pub(crate) fn begin_map_admission_attempt(&mut self) -> Result<MapAttemptKind, String> {
-        let (next, kind) = match self.map_loading_phase {
+        let (next, kind) = match self.map_load.map_loading_phase {
             MapLoadingPhase::Runtime => (MapLoadingPhase::NewMap, MapAttemptKind::New),
             MapLoadingPhase::SavedSnapshot => (MapLoadingPhase::SavedMap, MapAttemptKind::Saved),
             _ => return Err("receiving map admission is already active".into()),
         };
-        self.map_loading_phase = next;
+        self.map_load.map_loading_phase = next;
         Ok(kind)
     }
     /// Called only after the receiving roster finished onLevelStart (new map),
@@ -59,10 +59,10 @@ impl super::GameLogic {
             MapAttemptKind::New => MapLoadingPhase::NewMap,
             MapAttemptKind::Saved => MapLoadingPhase::SavedMap,
         };
-        if self.map_loading_phase != expected {
+        if self.map_load.map_loading_phase != expected {
             return Err("receiving map admission phase changed during its callbacks".into());
         }
-        self.map_loading_phase = match kind {
+        self.map_load.map_loading_phase = match kind {
             MapAttemptKind::New => MapLoadingPhase::Runtime,
             MapAttemptKind::Saved => MapLoadingPhase::SavedSnapshot,
         };
@@ -70,13 +70,13 @@ impl super::GameLogic {
     }
     pub(crate) fn is_loading_map(&self) -> bool {
         matches!(
-            self.map_loading_phase,
+            self.map_load.map_loading_phase,
             MapLoadingPhase::NewMap | MapLoadingPhase::SavedMap
         )
     }
     pub(crate) fn is_loading_saved_snapshot(&self) -> bool {
         matches!(
-            self.map_loading_phase,
+            self.map_load.map_loading_phase,
             MapLoadingPhase::SavedMap | MapLoadingPhase::SavedSnapshot
         )
     }

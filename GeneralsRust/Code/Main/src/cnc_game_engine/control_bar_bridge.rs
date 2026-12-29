@@ -937,7 +937,7 @@ impl CnCGameEngine {
         }
         let queue_len = self
             .presentation_ro(producer)
-            .map(|object| object.production_queue.len())
+            .map(|object| object.production.queue.len())
             .unwrap_or(0);
         // C++ ControlBarCommandProcessing.cpp:466-479 uses
         // `m_queueData[i].productionID`. Host ProductionItem has no stored
@@ -950,7 +950,7 @@ impl CnCGameEngine {
         };
         let Some(item) = self
             .presentation_ro(producer)
-            .and_then(|object| object.production_queue.get(cancel_index).cloned())
+            .and_then(|object| object.production.queue.get(cancel_index).cloned())
         else {
             self.host_reject_control_bar_request("production cancellation queue entry is stale");
             return;

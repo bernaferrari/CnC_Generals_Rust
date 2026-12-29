@@ -95,7 +95,7 @@ fn batch(world: &mut GameLogic, shooter: ObjectId) -> (Vec<DamageEvent>, Vec<Obj
         None,
         world.frame,
         None,
-        &mut world.ownership_events,
+        &mut world.events.ownership_events,
     )
 }
 

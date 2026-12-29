@@ -57,10 +57,10 @@ fn selection_and_construction_progress_freeze_with_the_receiving_body() {
 
     let selected = publish(&mut world);
     let row = actor(&selected, id);
-    assert!(row.selected && row.under_construction);
+    assert!(row.selected && row.construction.under_construction);
     assert!(!row.destroyed);
     assert_eq!(row.health_max, 150.0);
-    assert_eq!(row.construction_percent, 0.4);
+    assert_eq!(row.construction.construction_percent, 0.4);
 
     world.select_objects_no_sound(0, vec![]);
     assert!(!actor(&publish(&mut world), id).selected);
@@ -93,22 +93,22 @@ fn combat_flags_publish_and_clear_without_rewriting_the_previous_frame() {
 
     let active = publish(&mut world);
     let row = actor(&active, id);
-    assert!(row.stealthed && !row.detected);
-    assert!(row.attacking && row.is_firing_weapon && row.masked && row.disguised);
-    assert!(row.force_attack && row.using_ability && row.is_deployed);
-    assert!(row.airborne_target && row.captured && row.parachuting);
-    assert!(row.disabled_underpowered && row.disabled_hacked);
-    assert!(!row.disabled_emp);
-    assert!(!row.disabled_unmanned);
-    assert_eq!(row.stored_supplies, 1500);
+    assert!(row.stealth.stealthed && !row.stealth.detected);
+    assert!(row.weapon.attacking && row.weapon.is_firing_weapon && row.masked && row.stealth.disguised);
+    assert!(row.orders.force_attack && row.orders.using_ability && row.is_deployed);
+    assert!(row.orders.airborne_target && row.capture.captured && row.motion.parachuting);
+    assert!(row.disables.underpowered && row.disables.hacked);
+    assert!(!row.disables.emp);
+    assert!(!row.disables.unmanned);
+    assert_eq!(row.supply.stored_supplies, 1500);
 
     let (object, health) = world.host_object_and_health_events_mut(id).unwrap();
     object.apply_disabled_emp(300, health, &mut ObjectAudio::record(&mut Vec::new()));
     assert_eq!(object.status.disabled_emp_until_frame, 300);
     let disabled = publish(&mut world);
     let row = actor(&disabled, id);
-    assert!(row.disabled_emp);
-    assert!(!row.attacking && !row.force_attack);
+    assert!(row.disables.emp);
+    assert!(!row.weapon.attacking && !row.orders.force_attack);
 
     let object = world.host_object_mut(id).unwrap();
     object.set_status_stealthed(false);
@@ -118,12 +118,12 @@ fn combat_flags_publish_and_clear_without_rewriting_the_previous_frame() {
     object.set_force_attack(false);
     let row = actor(&active, id);
     assert!(
-        row.stealthed && !row.detected && row.attacking && row.is_firing_weapon && row.force_attack
+        row.stealth.stealthed && !row.stealth.detected && row.weapon.attacking && row.weapon.is_firing_weapon && row.orders.force_attack
     );
     let cleared = publish(&mut world);
     let row = actor(&cleared, id);
-    assert!(!row.stealthed && row.detected);
-    assert!(!row.attacking && !row.is_firing_weapon && !row.force_attack);
+    assert!(!row.stealth.stealthed && row.stealth.detected);
+    assert!(!row.weapon.attacking && !row.weapon.is_firing_weapon && !row.orders.force_attack);
 }
 
 #[test]
@@ -144,27 +144,27 @@ fn command_set_and_geometry_follow_the_receiving_vehicle() {
     object.set_command_set_override(Some("Command_DemoSuicide".into()));
     object.set_selection_radius(14.5);
     object.set_ground_height_residual(12.5, true);
-    object.crusher_level = 2;
-    object.crushable_level = 1;
-    object.vision_range = 175.0;
-    object.shroud_clearing_range = 200.0;
+    object.collision.crusher_level = 2;
+    object.collision.crushable_level = 1;
+    object.vision.vision_range = 175.0;
+    object.vision.shroud_clearing_range = 200.0;
     assert_eq!(
-        (object.ground_height, object.ground_height_from_terrain),
+        (object.surface.ground_height, object.surface.ground_height_from_terrain),
         (12.5, true)
     );
     restore_flat_heightmap(&world, 20);
 
     let modified = publish(&mut world);
     let row = actor(&modified, id);
-    assert_eq!(row.command_set_override, "Command_DemoSuicide");
-    assert_eq!(row.selection_radius, 14.5);
+    assert_eq!(row.commands.command_set_override, "Command_DemoSuicide");
+    assert_eq!(row.bounds.selection_radius, 14.5);
     assert_eq!(
-        (row.ground_height, row.ground_height_from_terrain),
+        (row.terrain.ground_height, row.terrain.ground_height_from_terrain),
         (12.5, true)
     );
     assert_eq!((row.crusher_level, row.crushable_level), (2, 1));
     assert_eq!(
-        (row.vision_range, row.shroud_clearing_range),
+        (row.vision.vision_range, row.vision.shroud_clearing_range),
         (175.0, 200.0)
     );
 
@@ -172,18 +172,18 @@ fn command_set_and_geometry_follow_the_receiving_vehicle() {
     object.set_command_set_override(None);
     object.set_selection_radius(2.0);
     object.set_ground_height_residual(6.0, true);
-    assert_eq!(object.ground_height, 6.0);
+    assert_eq!(object.surface.ground_height, 6.0);
     restore_flat_heightmap(&world, 16);
     let updated = publish(&mut world);
     let row = actor(&updated, id);
-    assert!(row.command_set_override.is_empty());
-    assert_eq!(row.selection_radius, 5.0);
+    assert!(row.commands.command_set_override.is_empty());
+    assert_eq!(row.bounds.selection_radius, 5.0);
     assert_eq!(
-        (row.ground_height, row.ground_height_from_terrain),
+        (row.terrain.ground_height, row.terrain.ground_height_from_terrain),
         (10.0, true)
     );
-    assert_eq!(actor(&modified, id).selection_radius, 14.5);
-    assert_eq!(actor(&modified, id).ground_height, 12.5);
+    assert_eq!(actor(&modified, id).bounds.selection_radius, 14.5);
+    assert_eq!(actor(&modified, id).terrain.ground_height, 12.5);
 }
 
 #[test]
@@ -231,7 +231,7 @@ fn unowned_building_publishes_its_type_name_color_and_power() {
     object.object_type = crate::game_logic::ObjectType::Building;
     object.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     object.name = "ScriptBarracks".into();
-    object.team_color = [0.1, 0.2, 0.3, 0.9];
+    object.appearance.team_color = [0.1, 0.2, 0.3, 0.9];
     object.set_entity_power(50, 5);
 
     let initial = publish(&mut world);
@@ -242,13 +242,13 @@ fn unowned_building_publishes_its_type_name_color_and_power() {
     assert!(row.is_structure && !row.is_unit);
     assert_eq!(row.display_name, "ScriptBarracks");
     assert_eq!(row.team_color, [0.1, 0.2, 0.3, 0.9]);
-    assert_eq!((row.power_provided, row.power_consumed), (50, 5));
+    assert_eq!((row.power.provided, row.power.consumed), (50, 5));
 
     world.host_object_mut(id).unwrap().set_entity_power(15, 7);
     let updated = publish(&mut world);
     let row = actor(&updated, id);
-    assert_eq!((row.power_provided, row.power_consumed), (15, 7));
-    assert_eq!(actor(&initial, id).power_provided, 50);
+    assert_eq!((row.power.provided, row.power.consumed), (15, 7));
+    assert_eq!(actor(&initial, id).power.provided, 50);
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn model_conditions_use_current_movement_and_attack_flags() {
 
     let prior = publish(&mut world);
     let row = actor(&prior, id);
-    assert!(row.moving && row.attacking);
+    assert!(row.motion.moving && row.weapon.attacking);
     assert_eq!(
         row.model_condition_bits & (moving | attacking),
         moving | attacking
@@ -404,24 +404,24 @@ fn mine_and_cheer_presentation_keeps_the_object_values() {
     let mut world = world_with_player();
     let id = spawn(&mut world, "INFANTRY SELECTABLE");
     let object = world.host_object_mut(id).unwrap();
-    object.demo_suicided_detonating = true;
-    object.cheer_timer = 2.5;
+    object.demise.demo_suicided_detonating = true;
+    object.appearance.cheer_timer = 2.5;
     object.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
 
     let prior = publish(&mut world);
     let row = actor(&prior, id);
-    assert!(row.demo_suicided_detonating && row.has_mine);
-    assert_eq!(row.cheer_timer, 2.5);
+    assert!(row.explosives.demo_suicided_detonating && row.explosives.has_mine);
+    assert_eq!(row.indicators.cheer_timer, 2.5);
 
     let object = world.host_object_mut(id).unwrap();
-    object.demo_suicided_detonating = false;
-    object.cheer_timer = 0.0;
+    object.demise.demo_suicided_detonating = false;
+    object.appearance.cheer_timer = 0.0;
     object.mine_data = None;
     let after = publish(&mut world);
     let row = actor(&after, id);
-    assert!(!row.demo_suicided_detonating && !row.has_mine);
-    assert_eq!(row.cheer_timer, 0.0);
-    assert!(actor(&prior, id).has_mine);
+    assert!(!row.explosives.demo_suicided_detonating && !row.explosives.has_mine);
+    assert_eq!(row.indicators.cheer_timer, 0.0);
+    assert!(actor(&prior, id).explosives.has_mine);
 }
 
 #[test]
@@ -431,37 +431,37 @@ fn camouflage_and_disguise_use_the_receiving_actor() {
     let (object, partition) = world.host_object_and_partition_mut(id).unwrap();
     object.set_vision_spied_by_player_with_partition_owner(0, true, partition);
     object.set_vision_spied_by_player_with_partition_owner(2, true, partition);
-    object.camo_friendly_opacity = 0.35;
-    object.camo_stealth_look = 2;
+    object.appearance.camo_friendly_opacity = 0.35;
+    object.appearance.camo_stealth_look = 2;
     object.disguise.shown_template = Some("AmericaVehicleHumvee".into());
     object.disguise.shown_team = Some(Team::USA);
-    object.innate_stealth = true;
-    object.is_tunnel_network = true;
-    object.passengers_allowed_to_fire = true;
+    object.concealment.innate_stealth = true;
+    object.passengers.is_tunnel_network = true;
+    object.passengers.passengers_allowed_to_fire = true;
 
     let camouflaged = publish(&mut world);
     let row = actor(&camouflaged, id);
-    assert_eq!(row.vision_spied_mask, 0b101);
+    assert_eq!(row.vision.vision_spied_mask, 0b101);
     assert_eq!(
-        (row.friendly_stealth_opacity, row.camo_stealth_look),
+        (row.stealth.friendly_stealth_opacity, row.stealth.camo_stealth_look),
         (0.35, 2)
     );
     assert_eq!(
-        row.disguise_as_template.as_deref(),
+        row.stealth.disguise_as_template.as_deref(),
         Some("AmericaVehicleHumvee")
     );
-    assert_eq!(row.disguise_as_team, Some(Team::USA));
-    assert!(row.innate_stealth && row.is_tunnel_network && row.passengers_allowed_to_fire);
+    assert_eq!(row.stealth.disguise_as_team, Some(Team::USA));
+    assert!(row.stealth.innate_stealth && row.transport.is_tunnel_network && row.transport.passengers_allowed_to_fire);
 
     let object = world.host_object_mut(id).unwrap();
     object.disguise.shown_template = None;
     object.disguise.shown_team = None;
     assert!(
         actor(&publish(&mut world), id)
-            .disguise_as_template
+            .stealth.disguise_as_template
             .is_none()
     );
-    assert_eq!(actor(&camouflaged, id).disguise_as_team, Some(Team::USA));
+    assert_eq!(actor(&camouflaged, id).stealth.disguise_as_team, Some(Team::USA));
 }
 
 #[test]
@@ -470,16 +470,16 @@ fn faerie_fire_repaint_resets_the_deadline_until_cleared() {
     let id = spawn(&mut world, "INFANTRY SELECTABLE");
     world.host_object_mut(id).unwrap().apply_faerie_fire(1234);
     let initial = publish(&mut world);
-    assert_eq!(actor(&initial, id).faerie_fire_until_frame, 1234);
+    assert_eq!(actor(&initial, id).bonuses.faerie_fire_until_frame, 1234);
 
     let object = world.host_object_mut(id).unwrap();
     object.apply_faerie_fire(99);
-    assert_eq!(object.faerie_fire_until_frame, 99);
+    assert_eq!(object.damage.faerie_fire_until_frame, 99);
     assert!(object.is_faerie_fire());
     object.clear_faerie_fire();
     object.apply_faerie_fire(99);
-    assert_eq!(actor(&publish(&mut world), id).faerie_fire_until_frame, 99);
-    assert_eq!(actor(&initial, id).faerie_fire_until_frame, 1234);
+    assert_eq!(actor(&publish(&mut world), id).bonuses.faerie_fire_until_frame, 99);
+    assert_eq!(actor(&initial, id).bonuses.faerie_fire_until_frame, 1234);
 }
 
 #[test]
@@ -504,7 +504,7 @@ fn experience_and_veterancy_publish_from_trainable_objects() {
     let elite = publish(&mut world);
     let row = actor(&elite, id);
     assert_eq!(
-        (row.experience_points, row.veterancy),
+        (row.experience.points, row.experience.veterancy),
         (25.0, PresentationVeterancy::Elite)
     );
     world.award_experience(id, 5.0);
@@ -515,10 +515,10 @@ fn experience_and_veterancy_publish_from_trainable_objects() {
     let latest = publish(&mut world);
     let row = actor(&latest, id);
     assert_eq!(
-        (row.experience_points, row.veterancy),
+        (row.experience.points, row.experience.veterancy),
         (30.0, PresentationVeterancy::Heroic)
     );
-    assert_eq!(actor(&elite, id).experience_points, 25.0);
+    assert_eq!(actor(&elite, id).experience.points, 25.0);
 }
 
 #[test]
@@ -546,8 +546,8 @@ fn isolated_experience_writes_and_restore_keep_frozen_frames() {
     peer.award_experience(peer_id, 7.0);
     let before_restore = publish(&mut world);
     let foreign = publish(&mut peer);
-    assert_eq!(actor(&before_restore, id).experience_points, 42.0);
-    assert_eq!(actor(&foreign, id).experience_points, 7.0);
+    assert_eq!(actor(&before_restore, id).experience.points, 42.0);
+    assert_eq!(actor(&foreign, id).experience.points, 7.0);
     world.award_experience(id, 1.0);
     assert_eq!(world.host_object(id).unwrap().experience.current, 43.0);
 
@@ -558,14 +558,14 @@ fn isolated_experience_writes_and_restore_keep_frozen_frames() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert_eq!(actor(&publish(&mut restored), id).experience_points, 43.0);
+    assert_eq!(actor(&publish(&mut restored), id).experience.points, 43.0);
     world.award_experience(id, 1.0);
     restored.award_experience(id, 1.0);
     peer.reset();
     drop(peer);
-    assert_eq!(actor(&publish(&mut world), id).experience_points, 44.0);
-    assert_eq!(actor(&publish(&mut restored), id).experience_points, 44.0);
-    assert_eq!(actor(&initial, id).experience_points, 0.0);
-    assert_eq!(actor(&before_restore, id).experience_points, 42.0);
-    assert_eq!(actor(&foreign, id).experience_points, 7.0);
+    assert_eq!(actor(&publish(&mut world), id).experience.points, 44.0);
+    assert_eq!(actor(&publish(&mut restored), id).experience.points, 44.0);
+    assert_eq!(actor(&initial, id).experience.points, 0.0);
+    assert_eq!(actor(&before_restore, id).experience.points, 42.0);
+    assert_eq!(actor(&foreign, id).experience.points, 7.0);
 }

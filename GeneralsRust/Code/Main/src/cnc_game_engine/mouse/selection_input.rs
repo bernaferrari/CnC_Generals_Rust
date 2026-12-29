@@ -386,7 +386,7 @@ impl CnCGameEngine {
         let Some(object) = self.presentation_ro(id) else {
             return !self.presentation_or_boot_object_alive(id);
         };
-        object.destroyed || object.health_current <= 0.0 || object.sold
+        object.destroyed || object.health_current <= 0.0 || object.construction.sold
     }
 
     pub(in crate::cnc_game_engine) fn build_grid_mode(&self) -> i32 {

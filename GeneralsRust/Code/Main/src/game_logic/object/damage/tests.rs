@@ -139,7 +139,7 @@ fn kill_pilot_splits_rider_change_bike() {
 
     // C++ ActiveBody.cpp:365-418 DAMAGE_KILLPILOT RiderChangeContain split.
     let mut moving = vehicle("CombatBike", 21, 150.0);
-    moving.is_combat_cycle_transport = true;
+    moving.passengers.is_combat_cycle_transport = true;
     moving.thing.template.contain_module.kind =
         crate::game_logic::ContainModuleKind::RiderChange;
     moving.set_status_moving(true);
@@ -156,7 +156,7 @@ fn kill_pilot_splits_rider_change_bike() {
     assert!(!moving.is_unmanned());
 
     let mut parked = vehicle("CombatBike", 22, 150.0);
-    parked.is_combat_cycle_transport = true;
+    parked.passengers.is_combat_cycle_transport = true;
     parked.thing.template.contain_module.kind =
         crate::game_logic::ContainModuleKind::RiderChange;
     parked.set_status_moving(false);
@@ -427,7 +427,7 @@ fn status_duration_applies_armor_coefficient() {
     ));
     assert!((o.health.current - 100.0).abs() < 1e-3);
     assert!(o.is_faerie_fire());
-    assert_eq!(o.faerie_fire_until_frame, frame.saturating_add(30));
+    assert_eq!(o.damage.faerie_fire_until_frame, frame.saturating_add(30));
 }
 
 #[test]
@@ -437,9 +437,9 @@ fn faerie_fire_repaint_resets_deadline_even_when_shorter() {
     // preserve the longer deadline.
     let mut o = vehicle("FaerieRepaint", 47, 100.0);
     o.do_status_damage("FAERIE_FIRE", 100, 10);
-    assert_eq!(o.faerie_fire_until_frame, 110);
+    assert_eq!(o.damage.faerie_fire_until_frame, 110);
     o.do_status_damage("FAERIE_FIRE", 5, 20);
-    assert_eq!(o.faerie_fire_until_frame, 25);
+    assert_eq!(o.damage.faerie_fire_until_frame, 25);
     assert!(o.is_faerie_fire());
 }
 
@@ -450,12 +450,12 @@ fn non_faerie_status_applies_bit_and_expires_on_timer() {
     let mut o = vehicle("StatusImmobile", 48, 100.0);
     o.do_status_damage("IMMOBILE", 30, 10);
     assert!(o.has_object_status_bit("IMMOBILE"));
-    assert_eq!(o.status_damage_heal_frame, 40);
+    assert_eq!(o.damage.status_damage_heal_frame, 40);
     o.tick_status_damage(39);
     assert!(o.has_object_status_bit("IMMOBILE"));
     o.tick_status_damage(40);
     assert!(!o.has_object_status_bit("IMMOBILE"));
-    assert!(o.status_damage_tracked.is_empty());
+    assert!(o.damage.status_damage_tracked.is_empty());
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn different_status_clears_previous_tracked_bit() {
     o.do_status_damage("REPULSOR", 60, 10);
     assert!(!o.has_object_status_bit("IMMOBILE"));
     assert!(o.status.repulsor);
-    assert_eq!(o.status_damage_tracked, "REPULSOR");
+    assert_eq!(o.damage.status_damage_tracked, "REPULSOR");
     o.tick_status_damage(70);
     assert!(!o.status.repulsor);
 }
@@ -823,7 +823,7 @@ fn poison_field_tick_infects_and_unresistable_does_not() {
     );
     unit.health.current = 100.0;
     unit.health.maximum = 100.0;
-    unit.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
+    unit.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
     assert!(!unit.take_damage_from_immediate_typed_death(
         10.0,
         None,
@@ -833,7 +833,7 @@ fn poison_field_tick_infects_and_unresistable_does_not() {
         &mut health_events
     ));
     let p = unit
-        .poisoned_behavior
+        .damage.poisoned_behavior
         .as_ref()
         .expect("field tick must infect");
     assert!(p.is_active());
@@ -847,7 +847,7 @@ fn poison_field_tick_infects_and_unresistable_does_not() {
     bare.health.current = 100.0;
     bare.health.maximum = 100.0;
     bare.take_damage_from_immediate(10.0, None, 0, &mut health_events);
-    assert!(bare.poisoned_behavior.is_none());
+    assert!(bare.damage.poisoned_behavior.is_none());
 }
 
 #[test]
@@ -858,7 +858,7 @@ fn poison_dot_unresistable_does_not_reinfect() {
     let mut unit = Object::new(ThingTemplate::new("DotInfantry"), ObjectId(33), Team::USA);
     unit.health.current = 100.0;
     unit.health.maximum = 100.0;
-    unit.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
+    unit.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
     unit.take_damage_from_immediate_typed_death(
         8.0,
         None,
@@ -868,7 +868,7 @@ fn poison_dot_unresistable_does_not_reinfect() {
         &mut health_events,
     );
     let amount = unit
-        .poisoned_behavior
+        .damage.poisoned_behavior
         .as_ref()
         .unwrap()
         .poison_damage_amount;
@@ -881,7 +881,7 @@ fn poison_dot_unresistable_does_not_reinfect() {
         0,
         &mut health_events,
     );
-    let p = unit.poisoned_behavior.as_ref().unwrap();
+    let p = unit.damage.poisoned_behavior.as_ref().unwrap();
     assert!(p.is_active());
     assert!(
         (p.poison_damage_amount - amount).abs() < 0.01,
@@ -894,9 +894,9 @@ fn dead_keeps_poison_tint_after_duration_elapses() {
     // C++ PoisonedBehavior.cpp:110-117 — stopPoisonedEffects only when
     // duration elapsed AND !isEffectivelyDead(); corpses keep the tint.
     let mut unit = Object::new(ThingTemplate::new("DeadTint"), ObjectId(34), Team::USA);
-    unit.poisoned_behavior =
+    unit.damage.poisoned_behavior =
         Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
-    unit.poisoned_behavior
+    unit.damage.poisoned_behavior
         .as_mut()
         .unwrap()
         .start_poisoned_effects(
@@ -905,7 +905,7 @@ fn dead_keeps_poison_tint_after_duration_elapses() {
             crate::game_logic::host_usa_pilot::HostDeathType::Poisoned,
         );
     let stop = unit
-        .poisoned_behavior
+        .damage.poisoned_behavior
         .as_ref()
         .unwrap()
         .poison_overall_stop_frame;
@@ -941,11 +941,11 @@ fn last_damage_skips_zero_and_retains_preferred_source_over_projectile() {
             None,
         ));
         if amount == 0.0 {
-            assert!(unit.last_damage_source.is_none());
+            assert!(unit.damage.last_damage_source.is_none());
             assert!(unit.last_damage_timestamp.is_none());
         }
     }
-    assert_eq!(unit.last_damage_source, Some(first.id));
+    assert_eq!(unit.damage.last_damage_source, Some(first.id));
     assert_eq!(unit.last_damage_timestamp, Some(123));
     let projectile_context =
         DamageHitContext::new(Some(&projectile), None, DamageType::Unresistable)
@@ -962,7 +962,7 @@ fn last_damage_skips_zero_and_retains_preferred_source_over_projectile() {
         None,
     ));
     assert_eq!(
-        unit.last_damage_source,
+        unit.damage.last_damage_source,
         Some(first.id),
         "CPP retains the preferred attacker over this same-frame projectile"
     );
@@ -986,7 +986,7 @@ fn healing_copies_last_damage_info_including_source() {
         0,
         &mut health_events
     ));
-    assert_eq!(unit.last_damage_source, Some(ObjectId(9)));
+    assert_eq!(unit.damage.last_damage_source, Some(ObjectId(9)));
     assert!(unit.last_damage_timestamp.is_some());
     assert!(unit.last_healing_timestamp.is_some());
 }
@@ -1002,7 +1002,7 @@ fn inactive_body_fire_field_ignores_hp_unresistable_dies_once() {
     );
     field.health.current = 50.0;
     field.health.maximum = 50.0;
-    field.uses_inactive_body = true;
+    field.damage.uses_inactive_body = true;
     field.status.effectively_dead = true;
     assert!(!field.take_damage_from_typed(
         20.0,
@@ -1131,7 +1131,7 @@ fn undead_second_life_restores_final_pristine_body_and_model_state() {
         0,
         &mut health_events
     ));
-    assert!(bus.armor_set_second_life);
+    assert!(bus.upgrades.armor_set_second_life);
     assert_eq!(bus.health.maximum, BATTLE_BUS_SECOND_LIFE_MAX_HEALTH);
     assert_eq!(bus.health.current, BATTLE_BUS_SECOND_LIFE_MAX_HEALTH);
     assert_eq!(bus.body_damage_state, BodyDamageType::Pristine);
@@ -1177,7 +1177,7 @@ fn battle_bus_start_undeath_fx_precedes_ai_idle_and_throw() {
         "FX must run before physics scrub/throw"
     );
     assert!(bus.target.is_none());
-    assert!(bus.armor_set_second_life);
+    assert!(bus.upgrades.armor_set_second_life);
 }
 
 #[test]
@@ -1206,7 +1206,7 @@ fn undead_body_intercepts_on_raw_amount_not_post_armor() {
         });
     assert!(!bus.take_damage_from_typed(200.0, None, DamageType::Flame, 0, &mut health_events));
     assert!(
-        bus.armor_set_second_life,
+        bus.upgrades.armor_set_second_life,
         "raw 200 >= 50 must start second life despite 0.1 flame armor"
     );
     assert!(bus.is_alive());
@@ -1241,7 +1241,7 @@ fn undead_body_does_not_intercept_when_raw_below_health() {
         killed,
         "raw 40 < health must not intercept; 2.0 armor should kill"
     );
-    assert!(!bus.armor_set_second_life);
+    assert!(!bus.upgrades.armor_set_second_life);
 }
 
 #[test]

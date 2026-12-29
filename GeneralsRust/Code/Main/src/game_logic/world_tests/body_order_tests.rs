@@ -31,7 +31,7 @@ fn fixed_frame_auto_heal_commits_before_publication() {
     let (mut world, id) = injured_world();
     // Pre-activated as an elite/heroic promotion would leave it: the retail
     // module is inactive until the TriggeredBy veterancy upgrade fires.
-    world.host_object_mut(id).unwrap().default_auto_heal =
+    world.host_object_mut(id).unwrap().healing.default_auto_heal =
         Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
             upgrade_active: true,
             ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
@@ -45,7 +45,7 @@ fn fixed_frame_auto_heal_commits_before_publication() {
         (object.health.current, object.previous_health),
         (50.0, 40.0)
     );
-    assert_eq!(world.health_events.snapshot_heal()[0].health, 50.0);
+    assert_eq!(world.feedback.health_events.snapshot_heal()[0].health, 50.0);
     world.complete_presentation_observations();
     world.complete_presentation_observations();
     let after = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
@@ -85,7 +85,7 @@ fn health_receipts_preserve_the_order_of_completed_body_operations() {
         } else {
             (80.0, 30.0, 30.0)
         };
-        let receipts = world.health_events.snapshot_ordered();
+        let receipts = world.feedback.health_events.snapshot_ordered();
         let [first, second] = receipts.as_slice() else {
             panic!("expected two body operations: {receipts:?}");
         };
@@ -111,8 +111,8 @@ fn health_receipts_preserve_the_order_of_completed_body_operations() {
                 (expected, previous)
             );
         }
-        assert_eq!(world.health_events.snapshot_last_damage(), [*hit]);
-        assert_eq!(world.health_events.snapshot_last_heal(), [*heal]);
+        assert_eq!(world.feedback.health_events.snapshot_last_damage(), [*hit]);
+        assert_eq!(world.feedback.health_events.snapshot_last_heal(), [*heal]);
         let published = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         assert_eq!(published.objects[0].health_current, expected);
     }
@@ -147,7 +147,7 @@ fn successive_body_loans_see_each_heal_and_the_damage_state_change() {
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert_eq!(frame.objects[0].health_current, 100.0);
     assert_eq!(
-        frame.objects[0].body_damage_state,
+        frame.objects[0].damage.body_damage_state,
         BodyDamageType::Pristine as u8
     );
 }
@@ -218,7 +218,7 @@ fn first_frame_for_a_new_body_keeps_its_own_effects() {
 fn damage_receipt_retains_the_cap_at_the_damage_point() {
     let (mut world, id) = injured_world();
     apply_fixture_damage(&mut world, id, 1.0);
-    let hits = world.health_events.snapshot_damage();
+    let hits = world.feedback.health_events.snapshot_damage();
     let [hit] = hits.as_slice() else {
         panic!("expected one completed damage receipt");
     };
@@ -231,7 +231,7 @@ fn damage_receipt_retains_the_cap_at_the_damage_point() {
     );
     world.host_object_mut(id).unwrap().set_body_max_health(50.0);
     world.complete_presentation_observations();
-    assert_eq!(world.health_events.snapshot_last_damage(), [*hit]);
+    assert_eq!(world.feedback.health_events.snapshot_last_damage(), [*hit]);
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert_eq!(
         (frame.objects[0].health_current, frame.objects[0].health_max),
@@ -270,7 +270,7 @@ fn body_damage_marks_lethal_health_before_frame_completion() {
     assert!(object.status.destroyed && !object.is_alive());
     assert_eq!(object.health.current, 0.0);
     assert_eq!(object.previous_health, 40.0);
-    let receipt = world.health_events.snapshot_damage();
+    let receipt = world.feedback.health_events.snapshot_damage();
     assert_eq!(receipt.len(), 1);
     assert!(receipt[0].destroyed);
     assert_eq!(receipt[0].body_observation().current, 0.0);
@@ -382,12 +382,12 @@ fn formation_speed_uses_damage_applied_by_the_same_step() {
         "named damage applied on host"
     );
     assert_eq!(
-        fast_object.group_speed_factor, 1.0,
+        fast_object.locomotor.group_speed_factor, 1.0,
         "the really-damaged 10-speed member is excluded; healthy group speed is 20"
     );
     assert!(
         logic
-            .health_events
+            .feedback.health_events
             .snapshot_damage()
             .iter()
             .any(|event| event.target == slow),

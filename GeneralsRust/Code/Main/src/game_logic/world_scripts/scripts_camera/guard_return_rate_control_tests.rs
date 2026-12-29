@@ -16,7 +16,7 @@ pub(super) fn authored_rates(world: &mut GameLogic, return_rate: u32, idle_rate:
 pub(super) fn unfinished_return() -> (GameLogic, ObjectId) {
     let (mut world, id, _) = world();
     authored_rates(&mut world, 60, 7);
-    world.host_object_mut(id).unwrap().vision_range = 100.0;
+    world.host_object_mut(id).unwrap().vision.vision_range = 100.0;
     assert_eq!(
         execute(
             &mut world,
@@ -30,7 +30,7 @@ pub(super) fn unfinished_return() -> (GameLogic, ObjectId) {
         .active_guard_position()
         .unwrap();
     world.set_fixture_object_position(id, post + Vec3::new(20.0, 0.0, 0.0));
-    world.host_object_mut(id).unwrap().close_enough_dist = Some(1.0);
+    world.host_object_mut(id).unwrap().navigation.close_enough_dist = Some(1.0);
     world.return_guard_to_post(id);
     let unit = world.host_object(id).unwrap();
     let inner = world.host_std_guard_ranges(id).0;
@@ -43,7 +43,7 @@ pub(super) fn unfinished_return() -> (GameLogic, ObjectId) {
         "return must admit a real path"
     );
     assert!(
-        !unit.waiting_for_path,
+        !unit.navigation.waiting_for_path,
         "witness requires the admitted route, not a pending request"
     );
     let last = *unit.movement.path.last().unwrap();

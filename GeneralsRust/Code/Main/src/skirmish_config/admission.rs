@@ -210,7 +210,7 @@ pub(crate) fn apply_skirmish_config_for_mode(
     config: &SkirmishMatchConfig,
     mode: GameMode,
 ) -> Result<(), String> {
-    let settings = logic.multiplayer_definitions.clone();
+    let settings = logic.player_setup.multiplayer_definitions.clone();
     apply_skirmish_config_for_mode_with_settings(logic, config, mode, settings.as_deref(), None)
 }
 
@@ -220,7 +220,7 @@ pub(crate) fn apply_skirmish_config_for_mode_with_effects(
     mode: GameMode,
     effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
 ) -> Result<(), String> {
-    let settings = logic.multiplayer_definitions.clone();
+    let settings = logic.player_setup.multiplayer_definitions.clone();
     apply_skirmish_config_for_mode_with_settings(
         logic,
         config,
@@ -264,7 +264,7 @@ fn apply_skirmish_config_for_mode_with_settings(
         selection.seed_random(config.random_seed);
         let resolved_slots = resolve_skirmish_slots_for_owner_with_settings(
             config,
-            logic.player_template_definitions.as_ref(),
+            logic.player_setup.player_template_definitions.as_ref(),
             &mut selection,
             multiplayer,
         )?;
@@ -306,8 +306,8 @@ fn apply_skirmish_config_for_mode_with_settings(
             )?;
             admit_resolved_slots(logic, config, &assigned, resolved_slots, multiplayer)?;
             admission.admit_local_selection(logic);
-            logic.initial_skirmish_admission = Some(Box::new(admission));
-            logic.multiplayer_definitions =
+            logic.player_setup.initial_skirmish_admission = Some(Box::new(admission));
+            logic.player_setup.multiplayer_definitions =
                 multiplayer.map(|settings| std::sync::Arc::new(settings.clone()));
             if mode == GameMode::Replay {
                 logic.apply_replay_observer_as_local_player();

@@ -168,32 +168,32 @@ fn map_authored_named_move_uses_each_receiving_world_and_missing_waypoint_is_noo
     // its receiving HostScriptExecutionDriver.
     owner.update();
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().requested_destination,
+        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0))
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().requested_destination,
+        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
         None
     );
-    assert_eq!(owner.host_object(owner_unit).unwrap().formation_id, 17);
+    assert_eq!(owner.host_object(owner_unit).unwrap().navigation.formation_id, 17);
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().formation_offset,
+        owner.host_object(owner_unit).unwrap().navigation.formation_offset,
         glam::Vec2::new(5.0, -7.0)
     );
-    assert_eq!(peer.host_object(peer_unit).unwrap().formation_id, 29);
+    assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 29);
 
     peer.update();
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().requested_destination,
+        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
         Some(glam::Vec3::new(160.0, 0.0, 170.0))
     );
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().requested_destination,
+        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0))
     );
-    assert_eq!(peer.host_object(peer_unit).unwrap().formation_id, 29);
+    assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 29);
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().formation_offset,
+        peer.host_object(peer_unit).unwrap().navigation.formation_offset,
         glam::Vec2::new(-9.0, 3.0)
     );
 
@@ -203,6 +203,6 @@ fn map_authored_named_move_uses_each_receiving_world_and_missing_waypoint_is_noo
         .set_formation(31, glam::Vec2::ZERO);
     missing.update();
     let failed = missing.host_object(missing_unit).unwrap();
-    assert_eq!(failed.formation_id, 31);
-    assert_eq!(failed.requested_destination, None);
+    assert_eq!(failed.navigation.formation_id, 31);
+    assert_eq!(failed.navigation.requested_destination, None);
 }

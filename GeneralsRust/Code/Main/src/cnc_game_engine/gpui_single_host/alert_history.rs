@@ -121,7 +121,7 @@ impl GeneralsGpuiHostView {
                 && entry.lost
                 && !frame.objects.iter().any(|o| {
                     o.is_structure
-                        && !o.sold
+                        && !o.construction.sold
                         && !o.destroyed
                         && frame.is_owned_by_local(o)
                         && o.template_name == entry.template

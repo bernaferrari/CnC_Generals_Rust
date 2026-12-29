@@ -975,7 +975,7 @@ impl crate::game_logic::GameLogic {
         &self,
         object: &crate::game_logic::Object,
     ) -> [f32; 3] {
-        let rgb = if let Some(raw) = object.custom_indicator_color {
+        let rgb = if let Some(raw) = object.appearance.custom_indicator_color {
             [(raw >> 16) as u8, (raw >> 8) as u8, raw as u8]
         } else {
             object

@@ -275,7 +275,7 @@ fn known_receiving_garrison_child_is_validated_without_a_host_template_cache_ent
             assert!(!world.templates.contains_key("CheckedBad"));
             assert!(
                 world
-                    .receiving_module_content
+                    .object_content.receiving_module_content
                     .as_ref()
                     .unwrap()
                     .admitted_template("CheckedBad")
@@ -463,7 +463,7 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                     )
                     .expect("nested Body rejection completes its map cleanup")
             );
-            assert!(!world.map_loaded);
+            assert!(!world.map_load.map_loaded);
             assert_eq!(
                 world.next_object_id_for_snapshot(),
                 ObjectId(parent_id.0.wrapping_add(1)),

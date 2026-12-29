@@ -55,7 +55,7 @@ fn garrison_exit_uses_the_receiving_world_frame_for_movement_entry() {
             object.ai_state(),
             generals_main::game_logic::AIState::Moving
         );
-        assert_eq!(object.donut_timer, frame.wrapping_add(75));
+        assert_eq!(object.locomotor.donut_timer, frame.wrapping_add(75));
         assert!(object.movement.target_position.is_some());
     }
 }

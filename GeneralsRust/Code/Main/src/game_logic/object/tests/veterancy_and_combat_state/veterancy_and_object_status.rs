@@ -22,26 +22,26 @@ fn veterancy_increases_weapon_damage() {
 #[test]
 fn level_up_sets_weaponset_and_weaponbonus_flags() {
     let mut object = make_test_object();
-    assert!(!object.test_weapon_condition(0) && !object.weapon_bonus_veteran);
+    assert!(!object.test_weapon_condition(0) && !object.upgrades.weapon_bonus_veteran);
     object.gain_experience(
         60.0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
     assert!(object.test_weapon_condition(0));
-    assert!(object.weapon_bonus_veteran);
+    assert!(object.upgrades.weapon_bonus_veteran);
     assert!(!object.test_weapon_condition(1) && !object.test_weapon_condition(2));
-    assert!(!object.weapon_bonus_elite && !object.weapon_bonus_hero);
+    assert!(!object.upgrades.weapon_bonus_elite && !object.upgrades.weapon_bonus_hero);
 
     object.gain_experience(
         90.0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     ); // 150 total → Elite
-    assert!(!object.test_weapon_condition(0) && !object.weapon_bonus_veteran);
+    assert!(!object.test_weapon_condition(0) && !object.upgrades.weapon_bonus_veteran);
     assert!(object.test_weapon_condition(1));
-    assert!(object.weapon_bonus_elite);
-    assert!(!object.test_weapon_condition(2) && !object.weapon_bonus_hero);
+    assert!(object.upgrades.weapon_bonus_elite);
+    assert!(!object.test_weapon_condition(2) && !object.upgrades.weapon_bonus_hero);
 
     object.gain_experience(
         150.0,
@@ -50,8 +50,8 @@ fn level_up_sets_weaponset_and_weaponbonus_flags() {
     ); // 300 total → Heroic
     assert!(!object.test_weapon_condition(0) && !object.test_weapon_condition(1));
     assert!(object.test_weapon_condition(2));
-    assert!(object.weapon_bonus_hero);
-    assert!(!object.weapon_bonus_veteran && !object.weapon_bonus_elite);
+    assert!(object.upgrades.weapon_bonus_hero);
+    assert!(!object.upgrades.weapon_bonus_veteran && !object.upgrades.weapon_bonus_elite);
 }
 
 #[test]
@@ -75,20 +75,20 @@ fn weaponset_flag_and_salvage_unlock_unless_shared_across_sets() {
     assert!(object.set_weapon_lock(1, WeaponLockType::LockedPermanently));
     object.set_weapon_condition_at_frame(3, true, 0);
     assert!(!object.is_weapon_locked());
-    assert_eq!(object.active_weapon_slot, 0);
+    assert_eq!(object.firing.active_weapon_slot, 0);
 
     object.thing.template.weapon_lock_shared_across_sets = true;
     assert!(object.set_weapon_lock(1, WeaponLockType::LockedPermanently));
     object.set_weapon_condition_at_frame(8, true, 0);
     assert!(object.test_weapon_condition(8));
     assert!(object.is_weapon_locked());
-    assert_eq!(object.weapon_lock_slot, 1);
+    assert_eq!(object.firing.weapon_lock_slot, 1);
 
     object.thing.template.weapon_lock_shared_across_sets = false;
     assert!(object.set_weapon_lock(1, WeaponLockType::LockedPermanently));
     object.apply_salvage_weapon_upgrade(0);
     assert!(!object.is_weapon_locked());
-    assert_eq!(object.active_weapon_slot, 0);
+    assert_eq!(object.firing.active_weapon_slot, 0);
 }
 
 /// Retail GameData.ini HealthBonus_Regular/Veteran/Elite/Heroic. A detached
@@ -400,7 +400,7 @@ fn prone_and_cheer_timers_do_not_rewrite_ai_machine() {
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    obj.cheer_timer = 0.1;
+    obj.appearance.cheer_timer = 0.1;
     obj.tick_timers(
         0.2,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
@@ -483,13 +483,13 @@ fn unmanned_enter_wipes_veterancy_and_auto_heal() {
     vehicle.experience.current = 200.0;
     // Elite rank implies the TriggeredBy veterancy upgrade already activated
     // the module (retail AutoHealBehavior is inactive until promoted).
-    vehicle.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+    vehicle.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
         upgrade_active: true,
         ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
     });
     assert!(
         vehicle
-            .default_auto_heal
+            .healing.default_auto_heal
             .as_ref()
             .is_some_and(|h| h.upgrade_active)
     );
@@ -501,7 +501,7 @@ fn unmanned_enter_wipes_veterancy_and_auto_heal() {
     assert_eq!(vehicle.experience.current, 0.0);
     assert!(
         vehicle
-            .default_auto_heal
+            .healing.default_auto_heal
             .as_ref()
             .is_some_and(|h| !h.upgrade_active)
     );

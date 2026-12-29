@@ -28,7 +28,7 @@ fn launch(world: &mut GameLogic, source: ObjectId) -> Vec<u32> {
         .registered_values()
         .filter_map(|object| {
             object
-                .artillery_barrage_transport
+                .flights.artillery_barrage_transport
                 .as_ref()
                 .map(|transport| transport.delay_until_frame)
         })

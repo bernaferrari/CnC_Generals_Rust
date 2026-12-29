@@ -169,7 +169,7 @@ impl GameLogic {
                 } else if target.is_subdued() {
                     refresh_ticks = refresh_ticks.saturating_add(1);
                 }
-                self.microwaves.record_disable_weapon_pulse();
+                self.warheads.microwaves.record_disable_weapon_pulse();
             }
         }
 
@@ -181,12 +181,12 @@ impl GameLogic {
             .count() as u32;
 
         for _ in 0..new_grants {
-            self.microwaves.record_disable_grant();
+            self.warheads.microwaves.record_disable_grant();
         }
         for _ in 0..refresh_ticks {
-            self.microwaves.record_disable_refresh();
+            self.warheads.microwaves.record_disable_refresh();
         }
-        self.microwaves.set_currently_disabled(still_disabled);
+        self.warheads.microwaves.set_currently_disabled(still_disabled);
 
         // C++ LaserName MicrowaveDisableStream residual attach (bone WEAPON02).
         // Spawn short-lived beam Things + presentation WeaponLaserBeam per cook link.
@@ -231,7 +231,7 @@ impl GameLogic {
                     to_aim,
                     presentation_effects,
                 );
-                self.weapon_lasers.push(WeaponLaserBeam::with_bone(
+                self.weapon_fire.weapon_lasers.push(WeaponLaserBeam::with_bone(
                     HOST_MICROWAVE_LASER_NAME,
                     HOST_MICROWAVE_LASER_BONE,
                     from_id,
@@ -240,7 +240,7 @@ impl GameLogic {
                     (to_aim.x, to_aim.y, to_aim.z),
                     self.frame,
                 ));
-                self.microwaves.record_laser_beam();
+                self.warheads.microwaves.record_laser_beam();
             }
         }
 
@@ -401,7 +401,7 @@ impl GameLogic {
             }
         }
         if applications > 0 {
-            self.microwaves.record_emitter_damage(applications);
+            self.warheads.microwaves.record_emitter_damage(applications);
             let _ = HOST_MICROWAVE_EMITTER_FX;
             if let Some(pos) = any_pos {
                 self.queue_audio_event(

@@ -312,7 +312,7 @@ fn track_lod_clears_the_live_ring_before_committing_its_receiving_level() {
 
     assert!(
         world
-            .lighting_definitions
+            .combat_rules.lighting_definitions
             .apply_static_lod(High, preset, |owner| {
                 assert_eq!(owner.static_lod_level, Some(Low));
                 render.set_native_terrain_track_detail(&owner.effective.terrain_tracks);
@@ -337,7 +337,7 @@ fn track_lod_clears_the_live_ring_before_committing_its_receiving_level() {
     for unchanged in [High, Unknown] {
         assert!(
             !world
-                .lighting_definitions
+                .combat_rules.lighting_definitions
                 .apply_static_lod(unchanged, base, |_| {
                     panic!("unapplied LOD must leave the receiving track ring intact");
                 })
@@ -349,7 +349,7 @@ fn track_lod_clears_the_live_ring_before_committing_its_receiving_level() {
     for previous in [High, Custom] {
         assert!(
             world
-                .lighting_definitions
+                .combat_rules.lighting_definitions
                 .apply_static_lod(Custom, base, |owner| {
                     assert_eq!(owner.static_lod_level, Some(previous));
                     render.set_native_terrain_track_detail(&owner.effective.terrain_tracks);
@@ -365,7 +365,7 @@ fn track_lod_clears_the_live_ring_before_committing_its_receiving_level() {
     assert_eq!(count(&peer, peer_slot), 2);
 
     render.clear_native_terrain();
-    assert!(world.lighting_definitions.apply_static_lod(
+    assert!(world.combat_rules.lighting_definitions.apply_static_lod(
         Low,
         TerrainTrackRules::default(),
         |owner| {

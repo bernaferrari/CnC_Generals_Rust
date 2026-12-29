@@ -26,7 +26,7 @@ End"
             .into(),
         )])
         .unwrap();
-    world.helix_napalm.record_drop_and_spawn_firestorm(
+    world.bombs.helix_napalm.record_drop_and_spawn_firestorm(
         ObjectId(1),
         Team::China,
         Vec3::new(2.0, 91.0, 8.0),
@@ -41,7 +41,7 @@ End"
         particles.register_template(Arc::new(ParticleSystemTemplate::new(name.into())));
     }
     let mut other_world = GameLogic::new();
-    other_world.helix_napalm.record_drop_and_spawn_firestorm(
+    other_world.bombs.helix_napalm.record_drop_and_spawn_firestorm(
         ObjectId(1),
         Team::China,
         Vec3::new(51.0, 0.0, 33.0),
@@ -64,7 +64,7 @@ End"
             ..Default::default()
         })
         .unwrap();
-    let zone = &world.helix_napalm.active_zones()[0];
+    let zone = &world.bombs.helix_napalm.active_zones()[0];
     assert!(zone.leftover_effects_fired);
     assert_eq!(zone.leftover_particle_system_ids[0], peer_id);
     let flare = zone.leftover_particle_system_ids[15];
@@ -81,7 +81,7 @@ End"
             .get_emission_volume_type(),
         EmissionVolumeType::Point,
     );
-    assert!(!other_world.helix_napalm.active_zones()[0].leftover_effects_fired);
+    assert!(!other_world.bombs.helix_napalm.active_zones()[0].leftover_effects_fired);
 
     world.frame = HELIX_FIRESTORM_TRANSITION_FRAMES;
     world
@@ -91,7 +91,7 @@ End"
         })
         .unwrap();
     assert_eq!(
-        world.helix_napalm.active_zones()[0].leftover_particle_system_ids[15],
+        world.bombs.helix_napalm.active_zones()[0].leftover_particle_system_ids[15],
         flare
     );
     assert_eq!(

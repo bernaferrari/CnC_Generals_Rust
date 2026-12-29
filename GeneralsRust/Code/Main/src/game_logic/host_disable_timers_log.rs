@@ -90,7 +90,7 @@ mod owned_audio_tests {
             assert!(!object.is_power_style_disabled());
         }
         // A health boundary must not consume audio produced by those bodies.
-        owner.health_events.drain_for_host_boundary();
+        owner.feedback.health_events.drain_for_host_boundary();
         let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
         assert!(peer_frame.disable_audio_receipts.is_empty());
         peer.reset();

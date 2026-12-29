@@ -36,7 +36,7 @@ impl PresentationFrame {
         &self,
         target: &RenderableObject,
     ) -> Option<usize> {
-        if target.destroyed || target.sold || target.under_construction || target.disabled_subdued {
+        if target.destroyed || target.construction.sold || target.construction.under_construction || target.disables.subdued {
             return None;
         }
         if !target.supports_normal_enter() {
@@ -44,15 +44,15 @@ impl PresentationFrame {
         }
         // Hidden UI counts cannot establish actual occupancy. A hostless or
         // deserialized frame must not manufacture a containment decision.
-        let authoritative_count = target.normal_enter_authoritative_occupant_count?;
+        let authoritative_count = target.occupants.normal_enter_authoritative_occupant_count?;
         let Some(capacity) = target.normal_enter_capacity() else {
             return None;
         };
 
         let same_controller = self.normal_enter_controller_matches_local(target);
-        let shared_tracker = target.is_tunnel_network
+        let shared_tracker = target.transport.is_tunnel_network
             || matches!(
-                target.contain_module_kind,
+                target.transport.contain_module_kind,
                 crate::game_logic::ContainModuleKind::Cave
                     | crate::game_logic::ContainModuleKind::Tunnel
             );
@@ -73,11 +73,11 @@ impl PresentationFrame {
             return None;
         }
 
-        if target.contain_module_kind == crate::game_logic::ContainModuleKind::RiderChange {
+        if target.transport.contain_module_kind == crate::game_logic::ContainModuleKind::RiderChange {
             // The selected source is checked against the frozen roster by the
             // input translator.  Do not use the occupied one-seat count here:
             // a legal RiderChange command replaces that payload atomically.
-            return (!target.rider_change_allowed_templates.is_empty()).then_some(usize::MAX);
+            return (!target.transport.rider_change_allowed_templates.is_empty()).then_some(usize::MAX);
         }
 
         // C++ ActionManager.cpp:656-675: non-owner may Enter a non-faction
@@ -87,7 +87,7 @@ impl PresentationFrame {
             if target.is_faction_structure {
                 return None;
             }
-            let stealth = target.stealth_garrison_occupant_count as usize;
+            let stealth = target.occupants.stealth_garrison_occupant_count as usize;
             let contain_count = authoritative_count.max(stealth);
             let non_stealth = contain_count.saturating_sub(stealth);
             if non_stealth > 0 {
@@ -106,14 +106,14 @@ impl PresentationFrame {
         // be complete enough to price every current passenger; old sparse
         // presentation records fail closed rather than charging one body per
         // vehicle.
-        if target.normal_enter_occupant_count() != target.garrisoned_units.len() {
+        if target.normal_enter_occupant_count() != target.occupants.garrisoned_units.len() {
             return None;
         }
         let mut slots_in_use = 0usize;
-        for occupant_id in &target.garrisoned_units {
+        for occupant_id in &target.occupants.garrisoned_units {
             let occupant = self
                 .objects.by_id(*occupant_id)?;
-            let slots = occupant.transport_slot_count;
+            let slots = occupant.transport.transport_slot_count;
             if slots == 0 {
                 return None;
             }
@@ -220,7 +220,7 @@ impl PresentationFrame {
         // Alive count residual excludes sold.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold)
+            .filter(|o| !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -317,7 +317,7 @@ impl PresentationFrame {
                 {
                     // Leftover setEffectiveOpacity result lives on the host
                     // (SetVisionCamo / camo_friendly_opacity), including mines.
-                    input.presentation_opacity = object.camo_friendly_opacity.clamp(0.0, 1.0);
+                    input.presentation_opacity = object.stealth.camo_friendly_opacity.clamp(0.0, 1.0);
                 }
                 // The receiving Drawable owns the mutable second-material
                 // residual. RenderPipeline joins its completed full-keyed value
@@ -327,8 +327,8 @@ impl PresentationFrame {
                 // resident direct Drawable identity. The normal direct-host
                 // path applies `visual_template_name` below regardless of
                 // viewer relation, matching C++ changeVisualDisguise.
-                if object.disguised && !self.is_allied_with_local(object) {
-                    if let Some(ref disguise_template) = object.disguise_as_template {
+                if object.stealth.disguised && !self.is_allied_with_local(object) {
+                    if let Some(ref disguise_template) = object.stealth.disguise_as_template {
                         if !disguise_template.is_empty() {
                             let fallback_model_key =
                                 crate::assets::mesh_asset_resolve::model_key_from_presentation(
@@ -467,7 +467,7 @@ impl PresentationFrame {
                 // unless they are the C++ OverlordContain friend_getRider()
                 // (W3DOverlordTankDraw.cpp:45-78 draws the rider after the hull)
                 // or the container leaves its riders visible.
-                && (object.contained_by.is_none()
+                && (object.occupants.contained_by.is_none()
                     || self.overlord_rider_should_draw(object)
                     || self.non_enclosing_occupant_should_draw(object))
                 && !self.local_viewer_hides_stealthed(object)
@@ -542,8 +542,8 @@ impl PresentationFrame {
                 let Some(base) = self
                     .objects
                     .iter()
-                    .find(|o| o.selected && o.rally_point.is_some())
-                    .or_else(|| self.objects.iter().find(|o| o.rally_point.is_some()))
+                    .find(|o| o.selected && o.production.rally_point.is_some())
+                    .or_else(|| self.objects.iter().find(|o| o.production.rally_point.is_some()))
                 else {
                     continue;
                 };
@@ -560,9 +560,9 @@ impl PresentationFrame {
                     1.0,
                 ];
                 marker.selected = false;
-                marker.rally_point = None;
+                marker.production.rally_point = None;
                 marker.destroyed = false;
-                marker.contained_by = None;
+                marker.occupants.contained_by = None;
                 marker.draw_playback_identity = None;
                 marker.receiving_draw_models = None;
                 marker.drawable_shroud = Default::default();
@@ -595,7 +595,7 @@ impl PresentationFrame {
             if object.destroyed || !object.selected {
                 continue;
             }
-            let Some(rp) = object.rally_point else {
+            let Some(rp) = object.production.rally_point else {
                 continue;
             };
             if !object.is_structure
@@ -608,8 +608,8 @@ impl PresentationFrame {
             marker.template_name = "RallyPointMarker".to_string();
             marker.position = rp;
             marker.selected = false;
-            marker.rally_point = None;
-            marker.contained_by = None;
+            marker.production.rally_point = None;
+            marker.occupants.contained_by = None;
             marker.draw_playback_identity = None;
             marker.receiving_draw_models = None;
             marker.drawable_shroud = Default::default();
@@ -641,7 +641,7 @@ impl PresentationFrame {
     /// structure. `W3DOverlordTankDraw::doDrawModule` draws that rider after
     /// the hull even though contain hides it from the normal Drawable walk.
     fn overlord_rider_should_draw(&self, object: &RenderableObject) -> bool {
-        let Some(container_id) = object.contained_by else {
+        let Some(container_id) = object.occupants.contained_by else {
             return false;
         };
         let container = self
@@ -674,12 +674,12 @@ impl PresentationFrame {
         if !uses_overlord_draw {
             return false;
         }
-        container.garrisoned_units.first().copied() == Some(object.id)
+        container.occupants.garrisoned_units.first().copied() == Some(object.id)
     }
 
     /// C++ Fire Base GarrisonContain and ParachuteContain leave riders visible.
     fn non_enclosing_occupant_should_draw(&self, object: &RenderableObject) -> bool {
-        let Some(container_id) = object.contained_by else {
+        let Some(container_id) = object.occupants.contained_by else {
             return false;
         };
         let container = self
@@ -691,7 +691,7 @@ impl PresentationFrame {
                     .map(|direct| &direct.object)
             });
         container.is_some_and(|c| {
-            c.contain_module_kind == crate::game_logic::ContainModuleKind::Parachute
+            c.transport.contain_module_kind == crate::game_logic::ContainModuleKind::Parachute
                 || crate::game_logic::host_fire_base::is_fire_base_template(&c.template_name)
         })
     }
@@ -741,9 +741,9 @@ impl PresentationFrame {
             .filter(|o| {
                 o.is_structure
                     && !o.destroyed
-                    && !o.sold
-                    && !o.disabled
-                    && !o.production_queue.is_empty()
+                    && !o.construction.sold
+                    && !o.disables.disabled
+                    && !o.production.queue.is_empty()
             })
             .collect()
     }
@@ -753,7 +753,7 @@ impl PresentationFrame {
         // Fail-closed on sold garrison residual feed.
         self.objects
             .iter()
-            .filter(|o| o.is_structure && !o.destroyed && !o.sold && !o.garrisoned_units.is_empty())
+            .filter(|o| o.is_structure && !o.destroyed && !o.construction.sold && !o.occupants.garrisoned_units.is_empty())
             .collect()
     }
 
@@ -763,7 +763,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.turret_idle_scanning && !o.destroyed && !o.sold)
+            .filter(|o| o.turret.idle_scanning && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -776,7 +776,7 @@ impl PresentationFrame {
         // masked/disabled (not only destroyed) so ControlBar does not show a
         // command set for unusable selected objects.
         let usable = |o: &&RenderableObject| {
-            o.selected && !o.destroyed && !o.sold && !o.unselectable && !o.masked && !o.disabled
+            o.selected && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked && !o.disables.disabled
         };
         let primary = self
             .selected
@@ -784,32 +784,32 @@ impl PresentationFrame {
             .copied()
             .or_else(|| self.objects.iter().find(usable).map(|o| o.id))?;
         let o = self.objects.by_id(primary)?;
-        if o.destroyed || o.sold || o.unselectable || o.masked || o.disabled {
+        if o.destroyed || o.construction.sold || o.selection.unselectable || o.masked || o.disables.disabled {
             return None;
         }
-        if !o.command_set_name.is_empty() {
-            return Some(o.command_set_name.as_str());
+        if !o.commands.command_set_name.is_empty() {
+            return Some(o.commands.command_set_name.as_str());
         }
-        if o.command_set_override.is_empty() {
+        if o.commands.command_set_override.is_empty() {
             None
         } else {
-            Some(o.command_set_override.as_str())
+            Some(o.commands.command_set_override.as_str())
         }
     }
 
     /// Each selected object's frozen command set, including empty sets.
     /// A missing set must clear the multi-selection intersection.
     pub fn selected_command_set_names(&self) -> Vec<String> {
-        let usable = |o: &RenderableObject| !o.destroyed && !o.sold && !o.unselectable && !o.masked;
+        let usable = |o: &RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked;
         let mut names = Vec::with_capacity(self.selected.len());
         let mut append = |id| {
             let Some(ro) = self.objects.matching(id, usable) else {
                 return;
             };
-            names.push(if ro.command_set_name.is_empty() {
-                ro.command_set_override.clone()
+            names.push(if ro.commands.command_set_name.is_empty() {
+                ro.commands.command_set_override.clone()
             } else {
-                ro.command_set_name.clone()
+                ro.commands.command_set_name.clone()
             });
         };
         if self.selected.is_empty() {
@@ -826,7 +826,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.is_detector && !o.destroyed && !o.sold)
+            .filter(|o| o.stealth.is_detector && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -835,7 +835,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| !o.command_set_override.is_empty() && !o.destroyed && !o.sold)
+            .filter(|o| !o.commands.command_set_override.is_empty() && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -847,7 +847,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.innate_stealth && !o.destroyed && !o.sold)
+            .filter(|o| o.stealth.innate_stealth && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -856,7 +856,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.detection_rate_frames > 0 && !o.destroyed && !o.sold)
+            .filter(|o| o.stealth.detection_rate_frames > 0 && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -864,7 +864,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.is_humvee_transport && !o.destroyed && !o.sold)
+            .filter(|o| o.transport.is_humvee_transport && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -873,7 +873,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.continuous_fire_level > 0 && !o.destroyed && !o.sold)
+            .filter(|o| o.bonuses.continuous_fire_level > 0 && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -883,10 +883,10 @@ impl PresentationFrame {
             .iter()
             .filter(|o| {
                 !o.destroyed
-                    && !o.sold
-                    && (o.weapon_bonus_battle_plan_bombardment
-                        || o.weapon_bonus_battle_plan_hold_the_line
-                        || o.weapon_bonus_battle_plan_search_and_destroy)
+                    && !o.construction.sold
+                    && (o.bonuses.battle_plan_bombardment
+                        || o.bonuses.battle_plan_hold_the_line
+                        || o.bonuses.battle_plan_search_and_destroy)
             })
             .count()
     }
@@ -895,7 +895,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.weapon_bonus_horde && !o.destroyed && !o.sold)
+            .filter(|o| o.bonuses.horde && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -904,8 +904,8 @@ impl PresentationFrame {
         // power contribution from the residual power bar feed).
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold)
-            .map(|o| o.power_provided - o.power_consumed)
+            .filter(|o| !o.destroyed && !o.construction.sold)
+            .map(|o| o.power.provided - o.power.consumed)
             .sum()
     }
 
@@ -914,7 +914,7 @@ impl PresentationFrame {
         // UC residual excludes sold.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && o.under_construction)
+            .filter(|o| !o.destroyed && !o.construction.sold && o.construction.under_construction)
             .collect()
     }
 
@@ -925,9 +925,9 @@ impl PresentationFrame {
             .iter()
             .filter(|o| {
                 !o.destroyed
-                    && !o.sold
+                    && !o.construction.sold
                     && o.is_unit
-                    && !matches!(o.veterancy, PresentationVeterancy::Rookie)
+                    && !matches!(o.experience.veterancy, PresentationVeterancy::Rookie)
             })
             .collect()
     }
@@ -937,7 +937,7 @@ impl PresentationFrame {
         // Attacking residual excludes sold.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && o.attacking)
+            .filter(|o| !o.destroyed && !o.construction.sold && o.weapon.attacking)
             .collect()
     }
 
@@ -946,7 +946,7 @@ impl PresentationFrame {
         // Stealth residual excludes sold.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && o.effectively_stealthed)
+            .filter(|o| !o.destroyed && !o.construction.sold && o.stealth.effectively_stealthed)
             .collect()
     }
 
@@ -955,7 +955,7 @@ impl PresentationFrame {
         // Contained residual excludes sold containers/occupants.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && o.contained_by.is_some())
+            .filter(|o| !o.destroyed && !o.construction.sold && o.occupants.contained_by.is_some())
             .collect()
     }
 
@@ -1004,16 +1004,16 @@ impl PresentationFrame {
         // Fail-closed on sold/disabled SP-ready residual feed.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && !o.disabled && o.special_power_ready)
+            .filter(|o| !o.destroyed && !o.construction.sold && !o.disables.disabled && o.special_power.ready)
             .collect()
     }
 
     /// Special-power cooldown fraction remaining in 0..1 (0 = ready).
     pub fn special_power_cooldown_fraction(obj: &RenderableObject) -> f32 {
-        if obj.special_power_cooldown <= 0.0 {
+        if obj.special_power.cooldown <= 0.0 {
             return 0.0;
         }
-        (obj.special_power_cooldown_remaining / obj.special_power_cooldown).clamp(0.0, 1.0)
+        (obj.special_power.cooldown_remaining / obj.special_power.cooldown).clamp(0.0, 1.0)
     }
 
     /// Objects that have applied at least one upgrade residual.
@@ -1021,7 +1021,7 @@ impl PresentationFrame {
         // Upgrade residual feed excludes sold.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && !o.applied_upgrades.is_empty())
+            .filter(|o| !o.destroyed && !o.construction.sold && !o.applied_upgrades.is_empty())
             .collect()
     }
 
@@ -1035,7 +1035,7 @@ impl PresentationFrame {
         // Mine residual feed excludes sold.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && o.has_mine)
+            .filter(|o| !o.destroyed && !o.construction.sold && o.explosives.has_mine)
             .collect()
     }
 
@@ -1043,8 +1043,8 @@ impl PresentationFrame {
     pub fn object_has_kind(obj: &RenderableObject, kind: crate::game_logic::KindOf) -> bool {
         match kind {
             crate::game_logic::KindOf::ForceAttackable => obj.is_force_attackable,
-            crate::game_logic::KindOf::AlwaysSelectable => obj.always_selectable,
-            crate::game_logic::KindOf::RejectUnmanned => obj.reject_unmanned,
+            crate::game_logic::KindOf::AlwaysSelectable => obj.selection.always_selectable,
+            crate::game_logic::KindOf::RejectUnmanned => obj.capture.reject_unmanned,
             _ => obj.kind_of.iter().any(|k| *k == kind),
         }
     }
@@ -1094,18 +1094,18 @@ impl PresentationFrame {
         let Some(clicked) = self.objects.by_id(clicked_id) else {
             return Vec::new();
         };
-        if clicked.contained_by.is_some()
+        if clicked.occupants.contained_by.is_some()
             || !self.is_owned_by_local(clicked)
             || !Self::presentation_is_mass_selectable(clicked)
         {
             return Vec::new();
         }
-        let clicked_is_carbomb = clicked.is_carbomb;
+        let clicked_is_carbomb = clicked.explosives.is_carbomb;
         let template = clicked.template_name.as_str();
         self.objects
             .iter()
             .filter(|o| {
-                o.contained_by.is_none()
+                o.occupants.contained_by.is_none()
                     && self.is_owned_by_local(o)
                     && Self::presentation_is_mass_selectable(o)
                     && !self.presentation_is_off_map(o)
@@ -1113,7 +1113,7 @@ impl PresentationFrame {
                     && (Self::templates_equivalent_for_type_select(
                         template,
                         o.template_name.as_str(),
-                    ) || (clicked_is_carbomb && o.is_carbomb))
+                    ) || (clicked_is_carbomb && o.explosives.is_carbomb))
             })
             .map(|o| o.id)
             .collect()
@@ -1243,10 +1243,10 @@ impl PresentationFrame {
         let usable = |o: &&RenderableObject| {
             o.team == player_team
                 && !o.destroyed
-                && !o.sold
-                && !o.under_construction
-                && !o.disabled
-                && o.can_produce
+                && !o.construction.sold
+                && !o.construction.under_construction
+                && !o.disables.disabled
+                && o.production.can_produce
         };
         self.objects
             .iter()
@@ -1267,10 +1267,10 @@ impl PresentationFrame {
             .iter()
             .filter(|o| {
                 !o.destroyed
-                    && !o.sold
-                    && !o.under_construction
-                    && !o.disabled
-                    && o.can_produce
+                    && !o.construction.sold
+                    && !o.construction.under_construction
+                    && !o.disables.disabled
+                    && o.production.can_produce
                     && o.building_type
                         .map(PresentationBuildingType::is_unit_producer)
                         .unwrap_or(false)
@@ -1313,8 +1313,8 @@ impl PresentationFrame {
             .iter()
             .filter(|o| {
                 !o.destroyed
-                    && !o.sold
-                    && (o.authored_warehouse_boxes > 0 || o.stored_supplies > 0)
+                    && !o.construction.sold
+                    && (o.supply.authored_warehouse_boxes > 0 || o.supply.stored_supplies > 0)
                     && (o.is_structure
                         || o.building_type.is_some()
                         || o.object_type == PresentationObjectType::Building
@@ -1333,8 +1333,8 @@ impl PresentationFrame {
             .filter(|o| {
                 self.is_owned_by_local(o)
                     && !o.destroyed
-                    && !o.sold
-                    && !o.disabled
+                    && !o.construction.sold
+                    && !o.disables.disabled
                     && (Self::object_has_kind(o, KindOf::Worker)
                         || Self::object_has_kind(o, KindOf::Dozer))
             })

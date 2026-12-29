@@ -294,8 +294,8 @@ fn missile_kill_self_retires_the_published_projectile_at_its_deadline() {
             &mut owner.objects,
             None,
             frame,
-            &mut owner.health_events,
-            &mut owner.ownership_events,
+            &mut owner.feedback.health_events,
+            &mut owner.events.ownership_events,
         );
         assert!(removed.is_empty());
         assert!(owner.combat_system.take_impact_fx().is_empty());
@@ -312,8 +312,8 @@ fn missile_kill_self_retires_the_published_projectile_at_its_deadline() {
         &mut owner.objects,
         None,
         owner.frame,
-        &mut owner.health_events,
-        &mut owner.ownership_events,
+        &mut owner.feedback.health_events,
+        &mut owner.events.ownership_events,
     );
     assert_eq!(removed, vec![id]);
     assert_eq!(owner.combat_system.projectile_count(), 0);

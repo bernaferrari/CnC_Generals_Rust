@@ -112,12 +112,12 @@ impl GameLogic {
                 // even when the command keeps the same goal (TurretAI.cpp:565-566).
                 u.turret_ai.turret_mood_target = false;
                 u.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
-                if u.max_shots_to_fire == 0 {
-                    u.max_shots_to_fire = -1;
+                if u.firing.max_shots_to_fire == 0 {
+                    u.firing.max_shots_to_fire = -1;
                 }
                 u.note_attack_target_with_operation(
                     victim_id,
-                    &mut self.attack_events,
+                    &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     self.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -153,7 +153,7 @@ impl GameLogic {
         let ignored = self
             .objects
             .get(&unit_id)
-            .and_then(|u| u.ignored_obstacle_id);
+            .and_then(|u| u.blocking.ignored_obstacle_id);
         let drop_ignore = ignored.is_some_and(|id| {
             self.objects
                 .get(&id)
@@ -161,7 +161,7 @@ impl GameLogic {
         });
         if let Some(u) = self.objects.get_mut(&unit_id) {
             if u.attack_substate() == crate::game_logic::AttackSubState::ChaseTarget {
-                u.desired_speed = 999_999.0;
+                u.locomotor.desired_speed = 999_999.0;
             }
             u.unit_ai_runtime.clear_attack_original_victim_pos();
             u.release_weapon_lock(WeaponLockType::LockedTemporarily);
@@ -171,7 +171,7 @@ impl GameLogic {
             u.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
             u.sync_weapon_model_conditions_from_status();
             if drop_ignore {
-                u.ignored_obstacle_id = None;
+                u.blocking.ignored_obstacle_id = None;
             }
         }
     }
@@ -239,7 +239,7 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.note_attack_target_with_operation(
                 victim_id,
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -264,7 +264,7 @@ impl GameLogic {
                 return Ok(self.keep_up_with(id, victim_id));
             }
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.desired_speed = 999_999.0;
+                unit.locomotor.desired_speed = 999_999.0;
                 unit.set_attack_substate(AttackSubState::ApproachTarget);
                 unit.set_prev_victim_pos(None);
                 unit.set_approach_timestamp(self.frame.wrapping_sub(crate::game_logic::MIN_RECOMPUTE_TIME_RESIDUAL));
@@ -331,12 +331,12 @@ impl GameLogic {
             && !victim.is_significantly_above_terrain()
             && self.attack_view_blocked(id, Some(victim_id), victim.get_position());
         let can_shoot = !covered
-            && unit.is_within_attack_range_for_slot_with_solo_set(slot, victim, &self.solo_weapon_bonus_set);
+            && unit.is_within_attack_range_for_slot_with_solo_set(slot, victim, &self.combat_rules.solo_weapon_bonus_set);
         let speed = if can_shoot && !run_over {
             let comfortable = crate::game_logic::weapon_bootstrap::is_goal_pos_within_attack_range(
                 unit.get_position(),
                 victim.get_position(),
-                unit.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.solo_weapon_bonus_set),
+                unit.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.combat_rules.solo_weapon_bonus_set),
                 weapon.min_range,
                 unit.geometry_info().bounding_circle_radius(),
                 victim.geometry_info().bounding_circle_radius(),
@@ -351,10 +351,10 @@ impl GameLogic {
         }
         if let Some(unit) = self.objects.get_mut(&id) {
             if run_over {
-                unit.group_speed_factor = 1.0;
-                unit.bump_speed_limit = 999_999.0;
+                unit.locomotor.group_speed_factor = 1.0;
+                unit.blocking.bump_speed_limit = 999_999.0;
             }
-            unit.desired_speed = speed;
+            unit.locomotor.desired_speed = speed;
             unit.set_status_moving(true);
         }
         AttackMachineResult::Continue
@@ -375,7 +375,7 @@ impl GameLogic {
             return;
         }
         if unit.airborne_flier() {
-            unit.requested_destination = None;
+            unit.navigation.requested_destination = None;
         }
         if !unit.movement.path.is_empty() || unit.movement.velocity.x != 0.0 || unit.movement.velocity.z != 0.0 {
             unit.movement.clear_path();

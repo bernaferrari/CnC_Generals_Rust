@@ -44,7 +44,7 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         let mut ini = game_engine::common::ini::INI::new();
         ini.with_inline_source(&format!("Upgrade {name}\nType = {scope}\nEnd\n"), |ini| {
             ini.read_line()?;
-            world.upgrade_definitions.parse_upgrade_definition(ini)
+            world.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         })
         .unwrap();
     }

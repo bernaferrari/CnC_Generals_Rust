@@ -23,9 +23,9 @@ fn reject_and_compare(world: &mut GameLogic, peer: &GameLogic, bad: CameraMoveTo
     let peer_before = peer.capture_camera_continuation().unwrap();
     let expected = world.session_view.movement_finished();
     // Actual ingress marks false before the driving world consumes the request.
-    world.mission_scripts.push_camera_move_to(bad);
-    assert!(!world.mission_scripts.is_camera_movement_finished());
-    let pending = world.mission_scripts.drain_camera_move_to();
+    world.scripting.mission_scripts.push_camera_move_to(bad);
+    assert!(!world.scripting.mission_scripts.is_camera_movement_finished());
+    let pending = world.scripting.mission_scripts.drain_camera_move_to();
     assert_eq!(pending.len(), 1);
     world.start_camera_move_to(pending.into_iter().next().unwrap());
     compare_rejection(world, peer, before, peer_before, expected);
@@ -38,7 +38,7 @@ fn compare_rejection(
     expected: bool,
 ) {
     assert_eq!(
-        world.mission_scripts.is_camera_movement_finished(),
+        world.scripting.mission_scripts.is_camera_movement_finished(),
         expected
     );
     assert_eq!(world.capture_camera_continuation().unwrap(), before);
@@ -50,7 +50,7 @@ fn compare_rejection(
     assert_eq!(restored.capture_camera_continuation().unwrap(), before);
     assert_eq!(restored.session_view.movement_finished(), expected);
     assert_eq!(
-        restored.mission_scripts.is_camera_movement_finished(),
+        restored.scripting.mission_scripts.is_camera_movement_finished(),
         expected
     );
     for _ in 0..3 {
@@ -64,12 +64,12 @@ fn compare_rejection(
         world.session_view.advance_camera_movements(
             admission,
             33,
-            &mut world.visual_speed_multiplier,
+            &mut world.script_view.visual_speed_multiplier,
         );
         restored.session_view.advance_camera_movements(
             admission,
             33,
-            &mut restored.visual_speed_multiplier,
+            &mut restored.script_view.visual_speed_multiplier,
         );
         assert_eq!(
             world.capture_camera_continuation().unwrap(),
@@ -169,7 +169,7 @@ fn rejected_nonfinite_named_path_preserves_idle_active_save_and_peer_completion(
                 .basis()
                 .ground_level(),
             chain.final_ground,
-            world.visual_speed_multiplier as i32,
+            world.script_view.visual_speed_multiplier as i32,
             1000,
             0,
             CAMERA_FRAME_MS,
@@ -185,9 +185,9 @@ fn rejected_nonfinite_named_path_preserves_idle_active_save_and_peer_completion(
         let before = world.capture_camera_continuation().unwrap();
         let peer_before = peer.capture_camera_continuation().unwrap();
         let expected = world.session_view.movement_finished();
-        world.mission_scripts.push_camera_path_move(bad);
-        assert!(!world.mission_scripts.is_camera_movement_finished());
-        let pending = world.mission_scripts.drain_camera_path_moves();
+        world.scripting.mission_scripts.push_camera_path_move(bad);
+        assert!(!world.scripting.mission_scripts.is_camera_movement_finished());
+        let pending = world.scripting.mission_scripts.drain_camera_path_moves();
         assert_eq!(pending.len(), 1);
         world.start_camera_path_move(pending.into_iter().next().unwrap());
         compare_rejection(&mut world, &peer, before, peer_before, expected);

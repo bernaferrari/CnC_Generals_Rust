@@ -61,13 +61,13 @@ fn my_inner_perimeter_qualification_uses_owned_player_start_and_polygon() {
     );
     issue(&mut owner, team, &order);
     assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
-    assert_eq!(owner.host_object(unit).unwrap().formation_id, 19);
+    assert_eq!(owner.host_object(unit).unwrap().navigation.formation_id, 19);
     assert_eq!(
-        owner.host_object(unit).unwrap().last_command_source,
+        owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(peer.host_object(peer_unit).unwrap().target, None);
-    assert_eq!(peer.host_object(peer_unit).unwrap().formation_id, 19);
+    assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 19);
 }
 #[test]
 fn team_waypoint_orders_choose_owned_path_and_preserve_or_clear_formation() {
@@ -112,11 +112,11 @@ fn team_waypoint_orders_choose_owned_path_and_preserve_or_clear_formation() {
             "team follow forms its AI group before looking up the path"
         );
         assert_eq!(
-            owner.host_object(unit).unwrap().requested_destination,
+            owner.host_object(unit).unwrap().navigation.requested_destination,
             None,
             "missing owned path never borrows a matching foreign path"
         );
-        assert_eq!(owner.host_object(unit).unwrap().formation_id, 19);
+        assert_eq!(owner.host_object(unit).unwrap().navigation.formation_id, 19);
         owner
             .world_services
             .terrain()
@@ -125,7 +125,7 @@ fn team_waypoint_orders_choose_owned_path_and_preserve_or_clear_formation() {
             .load_map_data(map);
         issue(&mut owner, team, &order);
         let object = owner.host_object(unit).unwrap();
-        assert_eq!(object.formation_id, if flag == 0 { 0 } else { 19 });
+        assert_eq!(object.navigation.formation_id, if flag == 0 { 0 } else { 19 });
         // C++ AIFollowWaypointPathState::onEnter (AIStates.cpp:3988-4007)
         // derives as-team offsets as current position minus the live group
         // center, never the stored formation slot. This single-unit team's
@@ -135,21 +135,21 @@ fn team_waypoint_orders_choose_owned_path_and_preserve_or_clear_formation() {
         if kind == ScriptActionType::TeamFollowWaypointsExact {
             // Exact installs the authored path immediately; ordinary Follow
             // queues its pathfinding request at the original request phase.
-            assert!(object.is_exact_path);
+            assert!(object.navigation.is_exact_path);
             assert_eq!(object.movement.path.last().copied(), Some(destination));
             assert_eq!(object.movement.target_position, Some(destination));
         } else {
-            assert_eq!(object.requested_destination, Some(destination));
+            assert_eq!(object.navigation.requested_destination, Some(destination));
         }
         assert_eq!(
-            object.last_command_source,
+            object.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
         assert_eq!(
-            peer.host_object(peer_unit).unwrap().requested_destination,
+            peer.host_object(peer_unit).unwrap().navigation.requested_destination,
             None
         );
-        assert_eq!(peer.host_object(peer_unit).unwrap().formation_id, 19);
+        assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 19);
     }
 }
 
@@ -193,7 +193,7 @@ fn team_face_waypoint_leaves_the_calling_group_and_uses_its_map() {
     assert_eq!(actor.ai_state(), AIState::FacingPosition);
     assert_eq!(actor.face_goal_pos(), Some(Vec3::new(90.0, 0.0, 60.0)));
     assert_eq!(
-        actor.last_command_source,
+        actor.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(

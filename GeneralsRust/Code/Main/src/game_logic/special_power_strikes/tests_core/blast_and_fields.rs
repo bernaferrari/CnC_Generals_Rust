@@ -306,7 +306,7 @@ fn friendly_fire_allies_and_source_excluded() {
         owner
             .objects
             .registered_values()
-            .any(|object| object.a10_strike_transport.is_some()
+            .any(|object| object.flights.a10_strike_transport.is_some()
                 && object.producer_id == Some(source))
     );
     let objects = vec![

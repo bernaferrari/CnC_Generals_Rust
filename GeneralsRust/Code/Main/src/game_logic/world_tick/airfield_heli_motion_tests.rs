@@ -163,13 +163,13 @@ End
     object.producer_id = Some(pad);
     assert_eq!(object.owner_player_id, Some(0));
     assert!(GameLogic::object_is_produced_at_helipad(object));
-    assert_eq!(object.loco_appearance, LocomotorAppearance::Hover);
+    assert_eq!(object.locomotor.loco_appearance, LocomotorAppearance::Hover);
     assert!((object.movement.max_speed - 30.0).abs() < 0.001);
-    assert!((object.speed_limit_z - 3.0 / 30.0).abs() < 0.0001);
+    assert!((object.locomotor.speed_limit_z - 3.0 / 30.0).abs() < 0.0001);
     // C++ defaults this targeting classification to INT_MAX; the takeoff
     // fixture must author an air target height rather than rely on AI's
     // temporary launch flag surviving actual locomotor updates.
-    assert_eq!(object.airborne_targeting_height, 20);
+    assert_eq!(object.vision.airborne_targeting_height, 20);
     let command = GameCommand {
         command_type: CommandType::ReturnToBase,
         player_id: 0,
@@ -210,8 +210,8 @@ fn authored_helipad_callback_issues_goal_without_integrating_pose() {
                 "AI callback must not move its owner"
             );
             assert_eq!(object.movement.target_position, Some(goal));
-            assert!(object.precise_z_pos && object.ultra_accurate);
-            assert_eq!(object.locomotor_goal_type, LocoGoalType::PositionExplicit);
+            assert!(object.locomotor.precise_z_pos && object.locomotor.ultra_accurate);
+            assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
             assert!(object.contained_by.is_none());
         },
     );
@@ -256,7 +256,7 @@ fn authored_helipad_leg_threshold_is_inclusive_3d_without_pose_snap() {
                 settled,
                 "landing completion preserves observed pose"
             );
-            assert!(!logic.objects[&heli].precise_z_pos);
+            assert!(!logic.objects[&heli].locomotor.precise_z_pos);
         },
     );
 }
@@ -287,9 +287,9 @@ fn authored_helipad_takeoff_completion_enters_owned_idle() {
 
             let jet = logic.host_object(heli).unwrap();
             assert_eq!(jet.ai_state(), AIState::Idle);
-            assert!(!jet.idle_mood_reset_pending);
+            assert!(!jet.orders.idle_mood_reset_pending);
             assert!(jet.status.airborne_target);
-            assert!(!jet.precise_z_pos);
+            assert!(!jet.locomotor.precise_z_pos);
         },
     );
 }
@@ -310,12 +310,12 @@ fn authored_helipad_full_frame_has_only_the_driving_locomotor_motion() {
                 .objects
                 .get_mut(&heli)
                 .unwrap()
-                .return_to_base_requested = false;
+                .flights.return_to_base_requested = false;
             control
                 .objects
                 .get_mut(&heli)
                 .unwrap()
-                .return_to_base_requested = false;
+                .flights.return_to_base_requested = false;
             control.airfields.helipad_motion.remove(heli);
             let before = actual.objects[&heli].get_position();
             for _ in 0..2 {
@@ -439,7 +439,7 @@ fn helipad_save_continues_landing_and_takeoff_from_the_saved_leg() {
                 source
                     .host_object_mut(heli)
                     .unwrap()
-                    .return_to_base_requested = false;
+                    .flights.return_to_base_requested = false;
                 let motion = source.airfields.helipad_motion.motion(heli).unwrap();
                 let builder = SnapshotBuilder::new();
                 let bytes = builder

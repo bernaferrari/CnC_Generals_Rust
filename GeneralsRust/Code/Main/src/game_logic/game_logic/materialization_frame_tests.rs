@@ -243,8 +243,8 @@ fn apply(world: &mut GameLogic, frame: u32) {
         &mut world.objects,
         frame,
         Some(&world.players),
-        &mut world.health_events,
-        &mut world.ownership_events,
+        &mut world.feedback.health_events,
+        &mut world.events.ownership_events,
     );
 }
 

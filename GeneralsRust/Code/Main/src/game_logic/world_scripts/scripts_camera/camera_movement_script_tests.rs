@@ -15,8 +15,8 @@ fn authored_camera_actions_use_receiving_movement_rule_under_foreign_global_publ
                     ..Default::default()
                 },
             );
-            let first_engine = authored(0.75, second.mission_scripts.clone());
-            let second_engine = authored(1.25, first.mission_scripts.clone());
+            let first_engine = authored(0.75, second.scripting.mission_scripts.clone());
+            let second_engine = authored(1.25, first.scripting.mission_scripts.clone());
             let first_engine = walk(&mut first, first_engine);
             let second_engine = walk(&mut second, second_engine);
             first.install_owned_script_engine(first_engine);

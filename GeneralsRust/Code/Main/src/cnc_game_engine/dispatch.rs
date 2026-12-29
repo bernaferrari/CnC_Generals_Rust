@@ -639,7 +639,7 @@ impl CnCGameEngine {
         let campaign_launch_overrides = match Self::campaign_launch_start_overrides_in(
             dispatch.game_mode,
             campaign_launch,
-            self.game_logic.player_template_definitions.as_ref(),
+            self.game_logic.player_setup.player_template_definitions.as_ref(),
         ) {
             Ok(overrides) => overrides,
             Err(reason) => {
@@ -695,8 +695,8 @@ impl CnCGameEngine {
                 crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
                     &lock_or_recover(&self.game_client.skirmish_setup()),
                     Some(map.as_str()),
-                    self.game_logic.player_template_definitions.as_ref(),
-                    self.game_logic.multiplayer_definitions.as_deref()?,
+                    self.game_logic.player_setup.player_template_definitions.as_ref(),
+                    self.game_logic.player_setup.multiplayer_definitions.as_deref()?,
                 )
             }
             #[cfg(not(feature = "game_client"))]
@@ -707,13 +707,13 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             {
                 self.game_logic
-                    .multiplayer_definitions
+                    .player_setup.multiplayer_definitions
                     .as_deref()
                     .and_then(|mp| {
                         crate::skirmish_config::config_from_client_lan_setup_with_definitions(
                             &lock_or_recover(&self.game_client.lan_setup()),
                             Some(map.as_str()),
-                            self.game_logic.player_template_definitions.as_ref(),
+                            self.game_logic.player_setup.player_template_definitions.as_ref(),
                             mp,
                         )
                     })
@@ -783,8 +783,8 @@ impl CnCGameEngine {
         {
             let config = crate::skirmish_config::config_from_skirmish_launch_with_definitions(
                 descriptor,
-                self.game_logic.player_template_definitions.as_ref(),
-                self.game_logic.multiplayer_definitions.as_deref()
+                self.game_logic.player_setup.player_template_definitions.as_ref(),
+                self.game_logic.player_setup.multiplayer_definitions.as_deref()
                     .ok_or("receiving world has no multiplayer settings")?,
             )
             .ok_or_else(|| "owned offline lobby contains no valid active players".to_string())?;
@@ -1113,7 +1113,7 @@ impl CnCGameEngine {
 
     pub(super) fn capture_runtime_world_status(&self) -> RuntimeWorldStatus {
         let logic = self.game_logic.host();
-        let (damage, kills) = logic.health_events.cumulative_totals();
+        let (damage, kills) = logic.feedback.health_events.cumulative_totals();
         let radar_pixels = logic.radar().get_terrain_texture().chunks_exact(4)
             .filter(|px| px[0] | px[1] | px[2] != 0)
             .count() as u32;
@@ -1215,7 +1215,7 @@ impl CnCGameEngine {
         // The diagnostic can distinguish a slowly building scaffold from one
         // whose builder never reaches its BUILD action.
         let build_position = self.last_presentation_frame.as_ref().and_then(|frame| {
-            frame.objects.iter().find(|o| o.under_construction && !o.destroyed && !o.sold && frame.is_owned_by_local(o))
+            frame.objects.iter().find(|o| o.construction.under_construction && !o.destroyed && !o.construction.sold && frame.is_owned_by_local(o))
                 .map(|o| format!("{:.2},{:.2}", o.position.x, o.position.z))
         }).unwrap_or_else(|| "-".into());
         let preview = self.game_hud().construction_panel.placement_preview();
@@ -1233,13 +1233,13 @@ impl CnCGameEngine {
                     .find(|object| {
                         object.team == team
                             && !object.destroyed
-                            && !object.sold
-                            && object.under_construction
+                            && !object.construction.sold
+                            && object.construction.under_construction
                     })
                     .map(|object| {
                         format!(
                             "{}:{:.6}",
-                            object.template_name, object.construction_percent
+                            object.template_name, object.construction.construction_percent
                         )
                     })
             })

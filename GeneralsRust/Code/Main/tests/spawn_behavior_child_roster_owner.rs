@@ -528,7 +528,7 @@ fn spawn_weapon_stealth_checks_child_eligibility_and_reveals_the_pack() {
     assert_eq!(children, peer_children);
     let first = ObjectId(children[0]);
     let second = ObjectId(children[1]);
-    owner.host_object_mut(second).unwrap().innate_stealth = false;
+    owner.host_object_mut(second).unwrap().concealment.innate_stealth = false;
     owner.update_stealth_and_detection().unwrap();
     assert!(!owner.host_object(parent).unwrap().status.stealthed);
     assert_eq!(owner.host_object(first).unwrap().stealth_update.detection_expires_frame, owner.get_current_frame() as u32 + 60);
@@ -536,7 +536,7 @@ fn spawn_weapon_stealth_checks_child_eligibility_and_reveals_the_pack() {
     assert!(!peer.host_object(first).unwrap().status.detected);
 
     // Eligibility, not the current cloak or detection bit, controls the nest.
-    owner.host_object_mut(second).unwrap().innate_stealth = true;
+    owner.host_object_mut(second).unwrap().concealment.innate_stealth = true;
     owner.host_object_mut(first).unwrap().set_status_stealthed(false);
     owner.update_stealth_and_detection().unwrap();
     assert!(owner.host_object(parent).unwrap().status.stealthed);
@@ -559,20 +559,20 @@ fn temporary_stealth_grant_expires_after_awake_updates() {
 
     world.update_stealth_and_detection().unwrap();
     assert_eq!(world.host_object(id).unwrap().stealth_update.frames_granted, 2);
-    assert!(world.host_object(id).unwrap().innate_stealth);
+    assert!(world.host_object(id).unwrap().concealment.innate_stealth);
     world.host_object_mut(id).unwrap().set_status_disabled_emp(false);
 
     world.update_stealth_and_detection().unwrap();
     assert_eq!(world.host_object(id).unwrap().stealth_update.frames_granted, 1);
-    assert!(world.host_object(id).unwrap().innate_stealth);
+    assert!(world.host_object(id).unwrap().concealment.innate_stealth);
     world.update_stealth_and_detection().unwrap();
     let object = world.host_object(id).unwrap();
     assert_eq!(object.stealth_update.frames_granted, 0);
-    assert!(!object.innate_stealth);
+    assert!(!object.concealment.innate_stealth);
     assert!(!object.status.stealthed);
-    assert!(object.stealth_update_awake);
+    assert!(object.concealment.stealth_update_awake);
     world.update_stealth_and_detection().unwrap();
-    assert!(!world.host_object(id).unwrap().stealth_update_awake);
+    assert!(!world.host_object(id).unwrap().concealment.stealth_update_awake);
 
     let commanded = world.create_object_for_player("TemporaryCloakUnit", 1, Vec3::ZERO).unwrap();
     let frame = world.get_frame();
@@ -580,11 +580,11 @@ fn temporary_stealth_grant_expires_after_awake_updates() {
     assert!(object.has_ai_update_interface());
     object.apply_grant_stealth(frame);
     object.stealth_update.frames_granted = 10;
-    object.last_command_source = 0; // CMD_FROM_PLAYER
+    object.orders.last_command_source = 0; // CMD_FROM_PLAYER
     world.update_stealth_and_detection().unwrap();
     let object = world.host_object(commanded).unwrap();
     assert_eq!(object.stealth_update.frames_granted, 0);
-    assert!(!object.innate_stealth);
+    assert!(!object.concealment.innate_stealth);
     assert!(!object.status.stealthed);
 }
 
@@ -623,7 +623,7 @@ fn spawner_damage_prone_notification_visits_exact_roster_in_each_world() {
         let child = ObjectId(*child);
         let prone = owner
             .host_object(child)
-            .and_then(|object| object.prone_update.as_ref())
+            .and_then(|object| object.collapse.prone_update.as_ref())
             .expect("spawned infantry child owns ProneUpdate");
         assert!(
             prone.prone_frames > 0,
@@ -632,7 +632,7 @@ fn spawner_damage_prone_notification_visits_exact_roster_in_each_world() {
         assert!(prone.no_attack);
         let peer_prone = peer
             .host_object(child)
-            .and_then(|object| object.prone_update.as_ref())
+            .and_then(|object| object.collapse.prone_update.as_ref())
             .expect("peer child owns ProneUpdate");
         assert_eq!(
             peer_prone.prone_frames, 0,
@@ -642,7 +642,7 @@ fn spawner_damage_prone_notification_visits_exact_roster_in_each_world() {
     }
     let outsider_prone = owner
         .host_object(outsider)
-        .and_then(|object| object.prone_update.as_ref())
+        .and_then(|object| object.collapse.prone_update.as_ref())
         .expect("same-template outsider owns ProneUpdate");
     assert_eq!(
         outsider_prone.prone_frames, 0,

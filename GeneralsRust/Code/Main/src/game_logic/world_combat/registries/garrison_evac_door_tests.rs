@@ -36,8 +36,8 @@ fn rappel_garrison_holds_rider_before_center_pose_in_each_world() {
             "RappelPositionRider", Team::USA, Vec3::new(30.0, 0.0, 100.0),
         ).unwrap();
         let actor = world.host_object_mut(rider).unwrap();
-        actor.cur_locomotor_name = Some("ground".into());
-        actor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
+        actor.locomotor.cur_locomotor_name = Some("ground".into());
+        actor.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
         assert!(world.set_registered_object_position(rider, Vec3::new(40.0, 0.0, 100.0)));
         (world, building, rider)
     };
@@ -108,7 +108,7 @@ fn garrison_exit_occupant_via_door_bursts_from_center() {
     );
     assert!((p.get_position() - origin).length() < 2.0);
     assert_eq!(
-            p.safe_occlusion_frame,
+            p.appearance.safe_occlusion_frame,
             logic.frame
                 + crate::game_logic::host_gamedata_lobby::DEFAULT_OCCLUSION_DELAY_FRAMES
                     as u32,

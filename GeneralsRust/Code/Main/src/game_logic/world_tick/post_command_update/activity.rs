@@ -69,10 +69,10 @@ impl GameLogic {
         if obj.is_kind_of(crate::game_logic::KindOf::Aircraft) {
             mask |= Self::AIRCRAFT_WAKE;
         }
-        if obj.shock.stun_frames > 0 || obj.landing_bounce.audio_pending > 0 {
+        if obj.shock.stun_frames > 0 || obj.collision.landing_bounce.audio_pending > 0 {
             mask |= Self::STUN_OR_LANDING;
         }
-        if obj.debris_draw.is_some() {
+        if obj.appearance.debris_draw.is_some() {
             mask |= Self::DEBRIS;
         }
         if super::super::super::contact_geometry::TrafficShape::has_gun(obj) {
@@ -90,10 +90,10 @@ impl GameLogic {
         let rare_bool = u8::from(obj.area_effect.nuke_radiation_field)
             | u8::from(obj.area_effect.anthrax_toxin_field)
             | u8::from(obj.area_effect.inferno_fire_field)
-            | u8::from(obj.overcharge_enabled)
+            | u8::from(obj.production.overcharge_enabled)
             | u8::from(obj.payload.carpet_bomb_payload)
             | u8::from(obj.payload.anthrax_bomb_payload)
-            | u8::from(obj.angry_mob_member)
+            | u8::from(obj.squad.angry_mob_member)
             | u8::from(obj.payload.helix_napalm_bomb_projectile)
             | u8::from(obj.payload.aurora_bomb_projectile)
             | u8::from(obj.area_effect.firewall_segment)
@@ -119,7 +119,7 @@ impl GameLogic {
             if obj.area_effect.inferno_fire_field {
                 mask |= Self::FIRE_FIELD;
             }
-            if obj.overcharge_enabled {
+            if obj.production.overcharge_enabled {
                 mask |= Self::BIT_OVERCHARGE;
             }
             if obj.payload.carpet_bomb_payload {
@@ -128,7 +128,7 @@ impl GameLogic {
             if obj.payload.anthrax_bomb_payload {
                 mask |= Self::BIT_ANTHRAX_BOMB;
             }
-            if obj.angry_mob_member {
+            if obj.squad.angry_mob_member {
                 mask |= Self::BIT_ANGRY_MOB;
             }
             if obj.payload.helix_napalm_bomb_projectile {
@@ -173,24 +173,24 @@ impl GameLogic {
             }
         }
         // Fast branchless precheck for rare dynamic Option modules.
-        let rare_opt = u8::from(obj.fire_spread.is_some())
-            | u8::from(obj.base_regenerate.is_some())
-            | u8::from(obj.animation_steering.is_some())
-            | u8::from(obj.float_update.is_some())
-            | u8::from(obj.prone_update.is_some())
-            | u8::from(obj.radius_decal_update.is_some())
-            | u8::from(obj.smart_bomb_target_homing.is_some())
-            | u8::from(obj.spectre_gunship_update.is_some())
-            | u8::from(obj.fuel_air_gas_slow_death.is_some())
-            | u8::from(obj.default_auto_heal.is_some())
+        let rare_opt = u8::from(obj.damage.fire_spread.is_some())
+            | u8::from(obj.healing.base_regenerate.is_some())
+            | u8::from(obj.collapse.animation_steering.is_some())
+            | u8::from(obj.collapse.float_update.is_some())
+            | u8::from(obj.collapse.prone_update.is_some())
+            | u8::from(obj.appearance.radius_decal_update.is_some())
+            | u8::from(obj.flights.smart_bomb_target_homing.is_some())
+            | u8::from(obj.powers.spectre_gunship_update.is_some())
+            | u8::from(obj.demise.fuel_air_gas_slow_death.is_some())
+            | u8::from(obj.healing.default_auto_heal.is_some())
             | u8::from(obj.mine_data.is_some())
-            | u8::from(obj.scud_storm_missile_flight.is_some())
-            | u8::from(obj.artillery_barrage_transport.is_some())
-            | u8::from(obj.a10_strike_transport.is_some())
+            | u8::from(obj.flights.scud_storm_missile_flight.is_some())
+            | u8::from(obj.flights.artillery_barrage_transport.is_some())
+            | u8::from(obj.flights.a10_strike_transport.is_some())
             | u8::from(obj.payload.leaflet_transport_target.is_some())
             | u8::from(obj.payload.paradrop_transport_target.is_some());
         if rare_opt != 0 {
-            if let Some(fire) = obj.fire_spread.as_ref().filter(|_| !obj.status.destroyed) {
+            if let Some(fire) = obj.damage.fire_spread.as_ref().filter(|_| !obj.status.destroyed) {
                 // Keep the broad gate: an initially cold tree can be ignited
                 // after the mask snapshot but before this tick's fire pass.
                 mask |= Self::BIT_FIRE_SPREAD;
@@ -198,43 +198,43 @@ impl GameLogic {
                     mask |= Self::FIRE_CLOCK;
                 }
             }
-            if obj.base_regenerate.is_some() {
+            if obj.healing.base_regenerate.is_some() {
                 mask |= Self::BIT_BASE_REGEN;
             }
-            if obj.animation_steering.is_some() {
+            if obj.collapse.animation_steering.is_some() {
                 mask |= Self::BIT_ANIM_STEER;
             }
-            if obj.float_update.is_some() {
+            if obj.collapse.float_update.is_some() {
                 mask |= Self::BIT_FLOAT;
             }
-            if obj.prone_update.is_some() {
+            if obj.collapse.prone_update.is_some() {
                 mask |= Self::BIT_PRONE;
             }
-            if obj.radius_decal_update.is_some() {
+            if obj.appearance.radius_decal_update.is_some() {
                 mask |= Self::BIT_RADIUS_DECAL;
             }
-            if obj.smart_bomb_target_homing.is_some() {
+            if obj.flights.smart_bomb_target_homing.is_some() {
                 mask |= Self::BIT_SMART_BOMB;
             }
-            if obj.spectre_gunship_update.is_some() {
+            if obj.powers.spectre_gunship_update.is_some() {
                 mask |= Self::BIT_SPECTRE;
             }
-            if obj.fuel_air_gas_slow_death.is_some() {
+            if obj.demise.fuel_air_gas_slow_death.is_some() {
                 mask |= Self::BIT_FUEL_AIR;
             }
-            if !obj.status.effectively_dead && obj.default_auto_heal.is_some() {
+            if !obj.status.effectively_dead && obj.healing.default_auto_heal.is_some() {
                 mask |= Self::BIT_DEFAULT_AUTO_HEAL;
             }
             if obj.mine_data.is_some() {
                 mask |= Self::BIT_MINES_AND_TRAPS;
             }
-            if obj.scud_storm_missile_flight.is_some() {
+            if obj.flights.scud_storm_missile_flight.is_some() {
                 mask |= Self::BIT_SCUD_FLIGHT;
             }
-            if obj.artillery_barrage_transport.is_some() {
+            if obj.flights.artillery_barrage_transport.is_some() {
                 mask |= Self::BIT_ARTILLERY_FLIGHT;
             }
-            if obj.a10_strike_transport.is_some() {
+            if obj.flights.a10_strike_transport.is_some() {
                 mask |= Self::BIT_A10_FLIGHT;
             }
             if obj.payload.leaflet_transport_target.is_some() {
@@ -244,9 +244,9 @@ impl GameLogic {
                 mask |= Self::BIT_PARADROP_FLIGHT;
             }
         }
-        if !obj.initial_transport_payload_created
-            && (obj.is_listening_outpost_transport
-                || obj.is_troop_crawler_transport
+        if !obj.passengers.initial_transport_payload_created
+            && (obj.passengers.is_listening_outpost_transport
+                || obj.passengers.is_troop_crawler_transport
                 || tmpl.contain_module.kind == crate::game_logic::ContainModuleKind::RiderChange)
         {
             mask |= Self::BIT_INITIAL_TRANSPORT_PAYLOAD;
@@ -257,7 +257,7 @@ impl GameLogic {
         if obj.has_tensile_formation() {
             mask |= Self::BIT_TENSILE;
         }
-        if obj.cargo_delivery.is_some() {
+        if obj.flights.cargo_delivery.is_some() {
             match obj.cargo_payload() {
                 Some(CargoPayload::CarpetBombs) => mask |= Self::BIT_CARPET_BOMB,
                 Some(CargoPayload::Anthrax(_)) => mask |= Self::BIT_ANTHRAX_BOMB,

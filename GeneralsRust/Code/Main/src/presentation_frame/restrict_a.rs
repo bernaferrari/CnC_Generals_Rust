@@ -103,9 +103,9 @@ impl PresentationFrame {
         residual.battle_plan_hold_the_line = self.restrict_a.desired_hold_the_line;
         residual.battle_plan_search_and_destroy = self.restrict_a.desired_search_and_destroy;
         if let Some(ro) = primary {
-            residual.overcharge_active = ro.overcharge_enabled;
+            residual.overcharge_active = ro.power.overcharge_enabled;
             residual.special_power_in_use =
-                ro.using_ability && !self.restrict_a.has_battle_plan_update;
+                ro.orders.using_ability && !self.restrict_a.has_battle_plan_update;
         }
     }
 }
@@ -131,7 +131,7 @@ fn host_restrict_a_command_state(
         };
     }
     if n.contains("toggleovercharge") {
-        return if ro.overcharge_enabled {
+        return if ro.power.overcharge_enabled {
             HostRestrictAState::Active
         } else {
             HostRestrictAState::Available
@@ -167,7 +167,7 @@ fn host_restrict_a_command_state(
             HostRestrictAState::Restricted
         };
     }
-    if ro.using_ability && host_restrict_a_is_special_command(&n) {
+    if ro.orders.using_ability && host_restrict_a_is_special_command(&n) {
         return HostRestrictAState::Restricted;
     }
     HostRestrictAState::Available
@@ -237,7 +237,7 @@ mod restrict_a_tests {
     #[test]
     fn special_in_use_and_overcharge_active() {
         let mut ro = sample_ro("AmericaInfantryColonelBurton");
-        ro.using_ability = true;
+        ro.orders.using_ability = true;
         let restrict = PresentationRestrictA::default();
         let mut cmds = vec![
             button("Command_PlantTimedDemoCharge", true),
@@ -247,8 +247,8 @@ mod restrict_a_tests {
         assert!(!cmds[0].enabled);
         assert!(cmds[1].enabled);
 
-        ro.using_ability = false;
-        ro.overcharge_enabled = true;
+        ro.orders.using_ability = false;
+        ro.power.overcharge_enabled = true;
         cmds[0].enabled = true;
         apply_strip(&restrict, &ro, &mut cmds);
         assert!(cmds[0].enabled);
@@ -337,8 +337,8 @@ mod restrict_a_tests {
             .cloned()
             .unwrap_or_else(|| panic_empty_ro());
         ro.template_name = name.into();
-        ro.using_ability = false;
-        ro.overcharge_enabled = false;
+        ro.orders.using_ability = false;
+        ro.power.overcharge_enabled = false;
         ro
     }
 

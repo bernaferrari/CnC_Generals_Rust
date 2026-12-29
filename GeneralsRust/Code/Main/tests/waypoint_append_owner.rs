@@ -224,7 +224,7 @@ fn append_while_waiting_survives_the_pending_path_result() {
     let second = Vec3::new(150.0, 0.0, 150.0);
     let third = Vec3::new(150.0, 0.0, 200.0);
     assert!(world.assign_unit_path(id, first, &[intermediate]));
-    assert!(world.host_object(id).unwrap().waiting_for_path);
+    assert!(world.host_object(id).unwrap().navigation.waiting_for_path);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     assert!(world.append_unit_waypoint(id, second));
     assert!(world.append_unit_waypoint(id, third));
@@ -249,7 +249,7 @@ fn append_while_waiting_survives_the_pending_path_result() {
         unit.movement.path, peer.movement.path,
         "pending append survives restore"
     );
-    assert!(!unit.waiting_for_path, "the queued search must run");
+    assert!(!unit.navigation.waiting_for_path, "the queued search must run");
     assert_eq!(unit.movement.path.last().copied(), Some(third));
     assert!(
         unit.movement
@@ -298,7 +298,7 @@ fn append_while_waiting_survives_the_pending_path_result() {
         )
         .unwrap();
     assert!(stopped.assign_unit_path(stopped_id, first, &[intermediate]));
-    assert!(stopped.host_object(stopped_id).unwrap().waiting_for_path);
+    assert!(stopped.host_object(stopped_id).unwrap().navigation.waiting_for_path);
     assert!(stopped.append_unit_waypoint(stopped_id, second));
     let other_id = stopped
         .create_object_for_player(
@@ -321,7 +321,7 @@ fn append_while_waiting_survives_the_pending_path_result() {
     for receiver in [&mut stopped, &mut stopped_restored] {
         receiver.update_with_dt(1.0 / 30.0);
         let unit = receiver.host_object(stopped_id).unwrap();
-        assert!(!unit.waiting_for_path);
+        assert!(!unit.navigation.waiting_for_path);
         assert!(
             unit.movement.target_position.is_none(),
             "stopped order resumed"

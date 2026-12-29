@@ -14,7 +14,7 @@ fn guard_retaliate_chase_gives_up_on_timer() {
     let id = ObjectId(6130);
     let mut o = guard_test_object(t, id, Team::USA);
     o.set_position(glam::Vec3::ZERO);
-    o.vision_range = 100.0;
+    o.vision.vision_range = 100.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -82,7 +82,7 @@ fn guard_retaliate_inner_scan_allows_base_defense() {
     let mut o = guard_test_object(t, id, Team::USA);
     o.set_position(glam::Vec3::ZERO);
     o.owner_player_id = Some(0);
-    o.vision_range = 200.0;
+    o.vision.vision_range = 200.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -148,7 +148,7 @@ fn guard_retaliate_computer_scan_allows_any_enemy_structure() {
     let mut o = guard_test_object(t, id, Team::China);
     o.set_position(glam::Vec3::ZERO);
     o.owner_player_id = Some(1);
-    o.vision_range = 200.0;
+    o.vision.vision_range = 200.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -205,11 +205,11 @@ fn host_guardee_follow_is_per_axis_two_cells_not_inner_radius() {
     let gid = ObjectId(6201);
     let mut g = guard_test_object(gt, gid, Team::USA);
     g.set_position(glam::Vec3::ZERO);
-    g.vision_range = 200.0;
+    g.vision.vision_range = 200.0;
     // C++ AIGuardReturnState::onEnter pre-adjusts only when
     // isDoingGroundMovement, which needs a current locomotor (AIUpdate.cpp:2352).
-    g.cur_locomotor_name = Some(crate::game_logic::BASIC_HUMAN_LOCOMOTOR.to_string());
-    g.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    g.locomotor.cur_locomotor_name = Some(crate::game_logic::BASIC_HUMAN_LOCOMOTOR.to_string());
+    g.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingObject,
@@ -274,8 +274,8 @@ fn inner_guard_attack_switches_to_new_last_attacker() {
     let mut g = guard_test_object(gt, gid, Team::USA);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.guard_radius = 200.0;
-    g.vision_range = 200.0;
+    g.orders.guard_radius = 200.0;
+    g.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::Attacking,
@@ -303,7 +303,7 @@ fn inner_guard_attack_switches_to_new_last_attacker() {
     b.set_position(glam::Vec3::new(25.0, 0.0, 0.0));
     logic.objects.insert(bid, b);
 
-    logic.objects.get_mut(&gid).unwrap().last_damage_source = Some(bid);
+    logic.objects.get_mut(&gid).unwrap().damage.last_damage_source = Some(bid);
     let _ = logic.update_support_states(&[gid, aid, bid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     assert_eq!(
@@ -330,7 +330,7 @@ fn guard_idle_acquire_uses_scan_rate_cadence() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.vision_range = 200.0;
+    g.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingArea,
@@ -379,7 +379,7 @@ fn guard_idle_acquire_uses_scan_rate_cadence() {
             logic.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        g.last_damage_source = None;
+        g.damage.last_damage_source = None;
     }
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert!(
@@ -406,7 +406,7 @@ fn end_guard_chase_attack_clears_team_attack_common_target() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.vision_range = 200.0;
+    g.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::Attacking,
@@ -457,7 +457,7 @@ fn retaliate_chase_exit_clears_team_attack_common_target() {
     let gid = ObjectId(6310);
     let mut g = guard_test_object(gt, gid, Team::USA);
     g.set_position(glam::Vec3::ZERO);
-    g.vision_range = 200.0;
+    g.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.owner_player_id = Some(1);
     g.team_instance_name = "USA_RetSquad".into();
@@ -478,7 +478,7 @@ fn retaliate_chase_exit_clears_team_attack_common_target() {
             Some(glam::Vec3::ZERO),
             None,
             logic.frame,
-            &mut logic.attack_events,
+            &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_guard_chase_phase(GUARD_CHASE_PHASE_RETALIATE);
@@ -513,7 +513,7 @@ fn guarding_object_prefers_team_attack_common_target() {
     let gid = ObjectId(6320);
     let mut g = guard_test_object(gt, gid, Team::USA);
     g.set_position(glam::Vec3::ZERO);
-    g.vision_range = 200.0;
+    g.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingObject,
@@ -583,7 +583,7 @@ fn enter_guard_inner_scan_requires_can_enter_object() {
     let hid = ObjectId(6330);
     let mut h = guard_test_object(ht, hid, Team::GLA);
     h.set_position(glam::Vec3::ZERO);
-    h.vision_range = 200.0;
+    h.vision.vision_range = 200.0;
     logic.objects.insert(hid, h);
 
     let mut civ_t = ThingTemplate::new("W26Civilian");
@@ -676,7 +676,7 @@ fn area_guard_outer_chase_uses_polygon_radius() {
     g.set_position(center);
     g.set_guard_position_data(Some(center));
     g.set_guard_area_trigger(Some("Wave26GuardOuterPoly".into()));
-    g.vision_range = 100.0;
+    g.vision.vision_range = 100.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::Attacking,
@@ -725,7 +725,7 @@ fn guard_retaliate_scan_victim_uses_inner_1_5x_not_aggressor() {
     let id = ObjectId(6310);
     let mut o = guard_test_object(t, id, Team::USA);
     o.set_position(glam::Vec3::ZERO);
-    o.vision_range = 180.0;
+    o.vision.vision_range = 180.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -832,7 +832,7 @@ fn guard_walks_back_to_post_after_chase() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::new(50.0, 0.0, 0.0));
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.vision_range = 200.0;
+    g.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::Attacking,
@@ -890,8 +890,8 @@ fn without_pursuit_acquires_while_guarder_outside_ring() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::new(250.0, 0.0, 0.0));
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.guard_mode = GuardMode::WithoutPursuit;
-    g.vision_range = 180.0;
+    g.orders.guard_mode = GuardMode::WithoutPursuit;
+    g.vision.vision_range = 180.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingArea,
@@ -932,7 +932,7 @@ fn guard_retaliate_outer_refreshes_timer_while_victim_in_std_guard() {
     let id = ObjectId(6401);
     let mut o = guard_test_object(t, id, Team::USA);
     o.set_position(glam::Vec3::ZERO);
-    o.vision_range = 180.0;
+    o.vision.vision_range = 180.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -953,7 +953,7 @@ fn guard_retaliate_outer_refreshes_timer_while_victim_in_std_guard() {
             Some(glam::Vec3::ZERO),
             None,
             logic.frame,
-            &mut logic.attack_events,
+            &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_guard_chase_phase(GuardChasePhase::Outer);

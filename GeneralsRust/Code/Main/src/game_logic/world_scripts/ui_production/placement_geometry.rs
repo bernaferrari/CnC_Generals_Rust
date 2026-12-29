@@ -26,7 +26,7 @@ impl GameLogic {
             }
         }
         if let Some(plan) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
         {
@@ -57,7 +57,7 @@ impl GameLogic {
             }
         }
         if let Some(plan) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
         {
@@ -77,7 +77,7 @@ impl GameLogic {
                 return widths;
             }
         }
-        self.receiving_module_content
+        self.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
             .map(|plan| {

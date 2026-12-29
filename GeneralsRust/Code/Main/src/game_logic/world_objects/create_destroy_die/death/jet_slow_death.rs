@@ -15,7 +15,7 @@ impl GameLogic {
         let position = object.get_position();
         let ground = self
             .terrain_ground_height_at(position)
-            .unwrap_or(object.ground_height);
+            .unwrap_or(object.surface.ground_height);
         !object.height_treats_as_airborne(position.y - ground)
     }
 
@@ -59,7 +59,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        object.jet_slow_death = Some(Box::new(HostJetSlowDeathData {
+        object.demise.jet_slow_death = Some(Box::new(HostJetSlowDeathData {
             active: true,
             death_frame: self.frame,
             roll_rate: jet.roll_rate,
@@ -80,7 +80,7 @@ impl GameLogic {
             return Ok(());
         };
         let position = object.get_position();
-        object.max_lift = -object.gravity_per_tick_squared() * (1.0 - jet.fall_how_fast);
+        object.locomotor.max_lift = -object.gravity_per_tick_squared() * (1.0 - jet.fall_how_fast);
         object.movement.turn_rate = 0.0;
         if let Some(name) = &jet.effects.death_loop_sound {
             self.queue_audio_event(
@@ -100,7 +100,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         let object = &self.objects[&id];
         let birth = (object.visual_object_generation, self.visual_world_epoch);
-        let Some(state) = object.jet_slow_death.as_ref() else {
+        let Some(state) = object.demise.jet_slow_death.as_ref() else {
             return Ok(false);
         };
         if !state.is_active() {
@@ -126,7 +126,7 @@ impl GameLogic {
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
             return Ok(base_done);
         }
-        if self.objects[&id].jet_slow_death.as_ref().is_some_and(|s| s.hit_ground) {
+        if self.objects[&id].demise.jet_slow_death.as_ref().is_some_and(|s| s.hit_ground) {
             // Enhanced: the wreck ploughs on until friction stops it.
             self.tick_crash_skid(id, effects)?;
             if !self.spawn_identity_matches(id, birth.0, birth.1) {
@@ -136,7 +136,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(base_done);
         };
-        let Some(state) = object.jet_slow_death.as_mut() else {
+        let Some(state) = object.demise.jet_slow_death.as_mut() else {
             return Ok(base_done);
         };
         object.shock.roll_rate = state.roll_rate;
@@ -147,7 +147,7 @@ impl GameLogic {
             if self.frame.wrapping_sub(state.hit_ground_frame) >= fx.delay_final_frames {
                 state.done = true;
                 state.active = false;
-                let credit = object.deferred_destruction_credit;
+                let credit = object.demise.deferred_destruction_credit;
                 if self.run_authored_death_fx_and_ocl(
                     id,
                     fx.fx_final_blow_up.as_deref(),
@@ -165,8 +165,8 @@ impl GameLogic {
         let secondary_due = state.death_frame != 0
             && self.frame.wrapping_sub(state.death_frame) >= fx.delay_secondary_frames;
         let position = object.get_position();
-        let collidee = object.collision_interaction.last_collidee;
-        let ground_height = object.ground_height;
+        let collidee = object.collision.collision_interaction.last_collidee;
+        let ground_height = object.surface.ground_height;
         let (layer, height) = {
             let owner = self.world_services.terrain();
             let terrain = crate::read_or_recover(owner);
@@ -218,7 +218,7 @@ impl GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return Ok(base_done);
             };
-            let Some(state) = object.jet_slow_death.as_mut() else {
+            let Some(state) = object.demise.jet_slow_death.as_mut() else {
                 return Ok(base_done);
             };
             state.hit_ground = true;
@@ -240,7 +240,7 @@ impl GameLogic {
             if let Some(state) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.jet_slow_death.as_mut())
+                .and_then(|object| object.demise.jet_slow_death.as_mut())
             {
                 state.death_frame = 0;
                 state.secondary_fired = true;

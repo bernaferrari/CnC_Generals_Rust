@@ -55,11 +55,11 @@ mod tests {
             entry.receiving_visual_draw_models = Some(models.clone());
             entry.visual_mesh_scale = visual_scale;
             entry.object.mesh_scale = base_scale;
-            entry.object.under_construction = true;
-            entry.object.construction_percent = 0.37;
-            entry.object.max_height_above_position = 23.0;
-            entry.object.float_yaw = 0.55;
-            entry.object.float_pitch = 0.66;
+            entry.object.construction.under_construction = true;
+            entry.object.construction.construction_percent = 0.37;
+            entry.object.bounds.max_height_above_position = 23.0;
+            entry.object.buoyancy.yaw = 0.55;
+            entry.object.buoyancy.pitch = 0.66;
 
             let old = frame
                 .native_resident_drawable_inputs()
@@ -187,11 +187,11 @@ impl<'a> NativeDrawSource<'a> {
             receiving,
             template,
             mesh_scale,
-            float_yaw: object.float_yaw,
-            float_pitch: object.float_pitch,
-            under_construction: object.under_construction,
-            construction_percent: object.construction_percent,
-            max_height_above_position: object.max_height_above_position,
+            float_yaw: object.buoyancy.yaw,
+            float_pitch: object.buoyancy.pitch,
+            under_construction: object.construction.under_construction,
+            construction_percent: object.construction.construction_percent,
+            max_height_above_position: object.bounds.max_height_above_position,
         }
     }
 

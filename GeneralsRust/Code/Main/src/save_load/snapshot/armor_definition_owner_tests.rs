@@ -7,7 +7,7 @@ fn receiving_world(coefficient: f32) -> GameLogic {
     row.set_default(coefficient);
     catalog.register_template("SharedArmor", row);
     let mut world = GameLogic::new();
-    world.armor_definitions = Some(std::sync::Arc::new(catalog));
+    world.combat_rules.armor_definitions = Some(std::sync::Arc::new(catalog));
     let mut template = ThingTemplate::new("ReceivingArmor");
     template.set_health(100.0);
     template.armor_sets.push(HostArmorSet {

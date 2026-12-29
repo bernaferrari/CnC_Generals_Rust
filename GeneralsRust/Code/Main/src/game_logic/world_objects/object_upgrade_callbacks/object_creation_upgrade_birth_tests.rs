@@ -9,7 +9,7 @@ fn admit_upgrade(world: &mut GameLogic, name: &str) {
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&format!("Upgrade {name}\nEnd\n"), |ini| {
         ini.read_line()?;
-        world.upgrade_definitions.parse_upgrade_definition(ini)
+        world.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
     })
     .expect("upgrade definition should admit");
 }
@@ -18,7 +18,7 @@ fn admit_object_upgrade(world: &mut GameLogic, name: &str) {
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&format!("Upgrade {name}\nType = OBJECT\nEnd\n"), |ini| {
         ini.read_line()?;
-        world.upgrade_definitions.parse_upgrade_definition(ini)
+        world.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
     })
     .expect("object upgrade definition should admit");
 }
@@ -84,18 +84,18 @@ fn authored_passenger_fire_upgrade_requires_its_combined_trigger_mask() {
         !world
             .host_object(source)
             .unwrap()
-            .passengers_allowed_to_fire
+            .passengers.passengers_allowed_to_fire
     );
     world.apply_upgrade_to_object(source, "Upgrade_TestFireB");
     assert!(
         world
             .host_object(source)
             .unwrap()
-            .passengers_allowed_to_fire
+            .passengers.passengers_allowed_to_fire
     );
     world.apply_upgrade_to_object(peer, "Upgrade_TestFireA");
     world.apply_upgrade_to_object(peer, "Upgrade_TestFireB");
-    assert!(!world.host_object(peer).unwrap().passengers_allowed_to_fire);
+    assert!(!world.host_object(peer).unwrap().passengers.passengers_allowed_to_fire);
 }
 
 #[test]
@@ -130,11 +130,11 @@ fn passenger_fire_upgrade_follows_ocl_declaration_order() {
         world.apply_upgrade_to_object(hull, "Upgrade_TestOrdered");
         let object = world.host_object(hull).unwrap();
         let rider = object
-            .overlord_portable_occupant
+            .passengers.overlord_portable_occupant
             .expect("authored OCL rider");
-        assert_eq!(object.passengers_allowed_to_fire, fire_first);
+        assert_eq!(object.passengers.passengers_allowed_to_fire, fire_first);
         assert_eq!(
-            world.host_object(rider).unwrap().passengers_allowed_to_fire,
+            world.host_object(rider).unwrap().passengers.passengers_allowed_to_fire,
             !fire_first
         );
     }
@@ -428,14 +428,14 @@ fn object_creation_upgrade_or_triggers_execute_once_and_reset_on_trigger_removal
         world
             .host_object(source)
             .unwrap()
-            .applied_modules.object_creation_upgrade_executed,
+            .upgrades.applied_modules.object_creation_upgrade_executed,
         [true]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .applied_modules.status_bits_upgrade_executed,
+            .upgrades.applied_modules.status_bits_upgrade_executed,
         [true]
     );
 
@@ -444,7 +444,7 @@ fn object_creation_upgrade_or_triggers_execute_once_and_reset_on_trigger_removal
         world
             .host_object(source)
             .unwrap()
-            .applied_modules.status_bits_upgrade_executed,
+            .upgrades.applied_modules.status_bits_upgrade_executed,
         [false]
     );
     apply(&mut world, source, SECOND_UPGRADE);
@@ -480,14 +480,14 @@ fn both_upgrade_families_honor_conflict_masks_before_latching() {
         world
             .host_object(source)
             .unwrap()
-            .applied_modules.object_creation_upgrade_executed,
+            .upgrades.applied_modules.object_creation_upgrade_executed,
         [false]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .applied_modules.status_bits_upgrade_executed,
+            .upgrades.applied_modules.status_bits_upgrade_executed,
         [false]
     );
 
@@ -507,14 +507,14 @@ fn both_upgrade_families_honor_conflict_masks_before_latching() {
         world
             .host_object(source)
             .unwrap()
-            .applied_modules.object_creation_upgrade_executed,
+            .upgrades.applied_modules.object_creation_upgrade_executed,
         [true]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .applied_modules.status_bits_upgrade_executed,
+            .upgrades.applied_modules.status_bits_upgrade_executed,
         [true]
     );
 }
@@ -546,14 +546,14 @@ fn typed_upgrade_dispatch_accepts_either_authored_module_order() {
             world
                 .host_object(source)
                 .unwrap()
-                .applied_modules.object_creation_upgrade_executed,
+                .upgrades.applied_modules.object_creation_upgrade_executed,
             [true]
         );
         assert_eq!(
             world
                 .host_object(source)
                 .unwrap()
-                .applied_modules.status_bits_upgrade_executed,
+                .upgrades.applied_modules.status_bits_upgrade_executed,
             [!status_first],
             "the later ObjectCreationUpgrade removal must reset an earlier StatusBitsUpgrade latch"
         );
@@ -692,7 +692,7 @@ fn authored_ocl_enslaves_slaved_child_without_drone_name_sniff() {
     let child = children[0];
     assert_eq!(child.producer_id, Some(source));
     assert_eq!(
-        child.slaved_update.as_ref().and_then(|state| state.master),
+        child.squad.slaved_update.as_ref().and_then(|state| state.master),
         Some(source),
         "OCL nugget must onEnslave the SlavedUpdate child to the receiving source"
     );

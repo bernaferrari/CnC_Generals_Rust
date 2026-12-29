@@ -75,8 +75,8 @@ impl GameLogic {
             unit.get_position(),
             unit.active_guard_position(),
             unit.active_guard_target(),
-            unit.guard_radius,
-            unit.guard_mode,
+            unit.orders.guard_radius,
+            unit.orders.guard_mode,
             unit.can_attack(),
         );
         if self
@@ -118,7 +118,7 @@ impl GameLogic {
                 let mood = self
                     .objects
                     .get(&object_id)
-                    .map(|o| o.ai_attitude)
+                    .map(|o| o.orders.ai_attitude)
                     .unwrap_or(0);
                 // C++ AIGuard.cpp:185-284, AI.cpp:786-815, 888: use getStdGuardRange
                 // directly without fabricating an 80-unit floor when configured 0.
@@ -229,7 +229,7 @@ impl GameLogic {
                 let mood = self
                     .objects
                     .get(&object_id)
-                    .map(|o| o.ai_attitude)
+                    .map(|o| o.orders.ai_attitude)
                     .unwrap_or(0);
                 let inner = if mood <= -2 {
                     0.0
@@ -247,7 +247,7 @@ impl GameLogic {
                 let picking_crate = self
                     .objects
                     .get(&object_id)
-                    .and_then(|o| o.requested_victim_id)
+                    .and_then(|o| o.navigation.requested_victim_id)
                     .is_some();
                 let enter_guard = self
                     .objects

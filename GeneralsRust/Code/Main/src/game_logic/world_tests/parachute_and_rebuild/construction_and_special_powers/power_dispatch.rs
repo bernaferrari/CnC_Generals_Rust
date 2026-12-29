@@ -558,11 +558,11 @@ fn special_power_reload_seconds_uses_retail_table() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert!(!o.special_power_ready);
+        assert!(!o.powers.special_power_ready);
         assert!(
-            (o.special_power_cooldown_remaining - 240.0).abs() < 0.01,
+            (o.powers.special_power_cooldown_remaining - 240.0).abs() < 0.01,
             "remaining={}",
-            o.special_power_cooldown_remaining
+            o.powers.special_power_cooldown_remaining
         );
     }
 }

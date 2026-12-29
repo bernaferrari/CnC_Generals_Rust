@@ -8,7 +8,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .awake()
-            .filter(|(_, o)| o.deploy_style.is_some())
+            .filter(|(_, o)| o.squad.deploy_style.is_some())
             .map(|(id, _)| *id)
             .collect();
 
@@ -27,7 +27,7 @@ impl GameLogic {
                 };
                 if obj.ai_state() != AIState::Attacking
                     || !obj
-                        .deploy_style
+                        .squad.deploy_style
                         .as_ref()
                         .is_some_and(|deploy| deploy.is_busy())
                 {
@@ -52,7 +52,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(ds) = obj.deploy_style.as_mut() else {
+            let Some(ds) = obj.squad.deploy_style.as_mut() else {
                 continue;
             };
             let (ready_atk, ready_mv) = ds.tick(frame);
@@ -89,7 +89,7 @@ impl GameLogic {
                     return false;
                 }
                 let trying_to_move =
-                    obj.waiting_for_path || !obj.movement.path.is_empty() || obj.status.moving;
+                    obj.navigation.waiting_for_path || !obj.movement.path.is_empty() || obj.status.moving;
                 let is_in_guard_idle = matches!(
                     obj.ai_state(),
                     AIState::GuardingArea | AIState::GuardingObject
@@ -112,14 +112,14 @@ impl GameLogic {
                             && obj.is_within_attack_range_for_slot_with_solo_set(
                                 slot,
                                 target,
-                                &self.solo_weapon_bonus_set,
+                                &self.combat_rules.solo_weapon_bonus_set,
                             )
                     }),
                     (None, Some(target_location)) => obj
                         .is_within_attack_range_pos_for_slot_with_solo_set(
                             slot,
                             target_location,
-                            &self.solo_weapon_bonus_set,
+                            &self.combat_rules.solo_weapon_bonus_set,
                         ),
                     (None, None) => false,
                 }
@@ -130,7 +130,7 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
                 };
-                let Some(deploy) = obj.deploy_style.as_mut() else {
+                let Some(deploy) = obj.squad.deploy_style.as_mut() else {
                     continue;
                 };
                 if deploy.begin_deploy(frame) {
@@ -144,7 +144,7 @@ impl GameLogic {
                 }
             };
             if started {
-                self.deploy_style_reg.record_deploy();
+                self.behavior_modules.deploy_style_reg.record_deploy();
                 self.queue_resolved_per_unit_sound(
                     id,
                     crate::game_logic::host_deploy_style::DEPLOY_STYLE_DEPLOY_AUDIO,
@@ -161,7 +161,7 @@ impl GameLogic {
             .copied()
             .filter(|id| {
                 self.objects.get(id).is_some_and(|obj| {
-                    obj.deploy_style
+                    obj.squad.deploy_style
                         .as_ref()
                         .is_some_and(|ds| ds.is_aligning_turrets())
                 })
@@ -179,7 +179,7 @@ impl GameLogic {
                     obj.turret_ai.turret_natural_angle_deg,
                     obj.turret_ai.turret_natural_pitch_deg,
                 );
-                let Some(ds) = obj.deploy_style.as_mut() else {
+                let Some(ds) = obj.squad.deploy_style.as_mut() else {
                     continue;
                 };
                 if ds.finish_aligning_turrets(frame, natural) {
@@ -197,7 +197,7 @@ impl GameLogic {
                 }
             };
             if started_pack {
-                self.deploy_style_reg.record_undeploy();
+                self.behavior_modules.deploy_style_reg.record_undeploy();
                 self.queue_resolved_per_unit_sound(
                     id,
                     crate::game_logic::host_deploy_style::DEPLOY_STYLE_UNDEPLOY_AUDIO,
@@ -213,7 +213,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(state) = obj.deploy_style.as_ref().map(|d| d.state) else {
+            let Some(state) = obj.squad.deploy_style.as_ref().map(|d| d.state) else {
                 continue;
             };
             crate::game_logic::host_deploy_style::stamp_deploy_style_conditions(
@@ -246,7 +246,7 @@ impl GameLogic {
                 // A stale runtime block without source metadata is also an
                 // invalid restore. It must not become an implicit name-based
                 // deploy policy or a free fire permission.
-                if obj.deploy_style.is_some() {
+                if obj.squad.deploy_style.is_some() {
                     blocked = true;
                     obj.set_status_firing_weapon(false);
                     false
@@ -254,16 +254,16 @@ impl GameLogic {
                     true
                 }
             } else {
-                let ready_to_attack = obj.deploy_style.as_ref().map(|ds| ds.is_ready_to_attack());
+                let ready_to_attack = obj.squad.deploy_style.as_ref().map(|ds| ds.is_ready_to_attack());
                 let ready = match ready_to_attack {
                     Some(true) => true,
                     Some(false) => {
                         let started_now = obj
-                            .deploy_style
+                            .squad.deploy_style
                             .as_mut()
                             .map(|ds| ds.begin_deploy(frame))
                             .unwrap_or(false);
-                        let state = obj.deploy_style.as_ref().map(|ds| ds.state);
+                        let state = obj.squad.deploy_style.as_ref().map(|ds| ds.state);
                         if started_now {
                             started = true;
                             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
@@ -299,7 +299,7 @@ impl GameLogic {
             }
         };
         if started {
-            self.deploy_style_reg.record_deploy();
+            self.behavior_modules.deploy_style_reg.record_deploy();
             self.queue_resolved_per_unit_sound(
                 id,
                 crate::game_logic::host_deploy_style::DEPLOY_STYLE_DEPLOY_AUDIO,
@@ -310,7 +310,7 @@ impl GameLogic {
             );
         }
         if blocked {
-            self.deploy_style_reg.record_blocked_fire();
+            self.behavior_modules.deploy_style_reg.record_blocked_fire();
         }
         ready
     }

@@ -334,7 +334,7 @@ fn pilot_auto_find_healing_hospital_path() {
         "HealContain residual must restore pilot HP after entry (after={hp_after})"
     );
     assert!(
-        game_logic.tunnel_network.heal_ticks > 0,
+        game_logic.infrastructure.tunnel_network.heal_ticks > 0,
         "heal honesty must record HealContain occupant ticks"
     );
 
@@ -815,7 +815,7 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage() {
     }
     // Record fudge honesty (create_object path records via process_destroy;
     // direct apply needs explicit honesty for residual test).
-    game_logic.usa_pilot.record_parachute_open_fudge();
+    game_logic.unit_abilities.usa_pilot.record_parachute_open_fudge();
     {
         let p = game_logic.host_object(pilot_id).expect("pilot");
         assert!(p.is_parachuting());
@@ -924,7 +924,7 @@ fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
     let expected = {
         let object = logic.host_object_mut(rider).unwrap();
         object.apply_eject_parachuting();
-        assert_eq!(object.body_damage_scalar, HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR);
+        assert_eq!(object.upgrades.body_damage_scalar, HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR);
         free_fall_damage_amount(object.health.maximum) * HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR
     };
     logic.frame = 2;

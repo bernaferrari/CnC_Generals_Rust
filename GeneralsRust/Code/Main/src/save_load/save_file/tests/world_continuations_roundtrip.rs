@@ -4,7 +4,7 @@ use super::*;
 fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
     let mut source = GameLogic::new();
     source
-        .radar_scans
+        .recon.radar_scans
         .record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
             id: 1,
             player_id: 1,
@@ -19,7 +19,7 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
             stealth_detector_applied: true,
             last_applied_radius: 150.0,
         });
-    source.spy_satellites.record_activation(
+    source.recon.spy_satellites.record_activation(
         crate::game_logic::host_spy_satellite::HostSpySatellite {
             id: 2,
             player_id: 1,
@@ -36,7 +36,7 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
         },
     );
     source
-        .spy_drones
+        .recon.spy_drones
         .record_activation(crate::game_logic::host_spy_drone::HostSpyDrone {
             id: 3,
             player_id: 1,
@@ -74,19 +74,19 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    assert_eq!(receiving.radar_scans.active_count(), 1);
-    let scan = &receiving.radar_scans.active_scans()[0];
+    assert_eq!(receiving.recon.radar_scans.active_count(), 1);
+    let scan = &receiving.recon.radar_scans.active_scans()[0];
     assert_eq!(scan.activate_frame, 50);
     assert_eq!(scan.expires_frame, 350);
     assert_eq!(scan.last_applied_radius.to_bits(), 150.0f32.to_bits());
-    assert_eq!(receiving.spy_satellites.active_count(), 1);
+    assert_eq!(receiving.recon.spy_satellites.active_count(), 1);
     assert_eq!(
-        receiving.spy_satellites.active_scans()[0]
+        receiving.recon.spy_satellites.active_scans()[0]
             .last_applied_radius
             .to_bits(),
         250.0f32.to_bits()
     );
-    let drone = receiving.spy_drones.last().unwrap();
+    let drone = receiving.recon.spy_drones.last().unwrap();
     assert_eq!(drone.grow_index, 7);
     assert!(drone.growing);
     assert_eq!(drone.spawned_id, Some(ObjectId(8)));
@@ -111,7 +111,7 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
     {
         let tank = source.host_object_mut(tank_id).expect("tank");
         tank.bonuses.battle_plan_bombardment = true;
-        tank.battle_plan_sight_scalar_applied = 1.25;
+        tank.upgrades.battle_plan_sight_scalar_applied = 1.25;
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -142,7 +142,7 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
     let tank = receiving.host_object(tank_id).expect("restored tank");
     assert!(tank.bonuses.battle_plan_bombardment);
     assert_eq!(
-        tank.battle_plan_sight_scalar_applied.to_bits(),
+        tank.upgrades.battle_plan_sight_scalar_applied.to_bits(),
         1.25f32.to_bits()
     );
 }
@@ -305,14 +305,14 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         chinook.preferred_height = -0.0;
         chinook.combat_drop_target = Some(object_id.0);
         object.chinook_ai = Some(Box::new(chinook));
-        object.is_combat_chinook_transport = true;
+        object.passengers.is_combat_chinook_transport = true;
     }
-    source.hacker_income.start_hacking(object_id, 10, 3, 7);
-    source.oil_derricks.set_next_deposit(object_id, 0);
-    source.oil_derricks.try_deposit(object_id, 0, 3570, 0, 0);
-    assert_eq!(source.oil_derricks.try_capture_bonus(object_id, 1000), 1000);
-    source.black_markets.set_next_deposit(object_id, 48);
-    source.projectile_streams.add_projectile(
+    source.income.hacker_income.start_hacking(object_id, 10, 3, 7);
+    source.income.oil_derricks.set_next_deposit(object_id, 0);
+    source.income.oil_derricks.try_deposit(object_id, 0, 3570, 0, 0);
+    assert_eq!(source.income.oil_derricks.try_capture_bonus(object_id, 1000), 1000);
+    source.income.black_markets.set_next_deposit(object_id, 48);
+    source.weapon_fire.projectile_streams.add_projectile(
         object_id,
         0,
         "LifecycleArchiveStream",
@@ -375,17 +375,17 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         game_engine::common::game_common::FOREVER
     );
     assert_eq!(
-        receiving.oil_derricks.peek_next_deposit(object_id),
+        receiving.income.oil_derricks.peek_next_deposit(object_id),
         Some(3570)
     );
-    assert!(receiving.oil_derricks.has_capture_bonus_awarded(object_id));
+    assert!(receiving.income.oil_derricks.has_capture_bonus_awarded(object_id));
     let _ = object;
-    assert_eq!(receiving.oil_derricks.try_capture_bonus(object_id, 1000), 0);
+    assert_eq!(receiving.income.oil_derricks.try_capture_bonus(object_id, 1000), 0);
     assert_eq!(
-        receiving.black_markets.peek_next_deposit(object_id),
+        receiving.income.black_markets.peek_next_deposit(object_id),
         Some(48)
     );
-    let streams = receiving.projectile_streams.snapshot();
+    let streams = receiving.weapon_fire.projectile_streams.snapshot();
     assert_eq!(streams.len(), 1);
     assert_eq!(streams[0].0.shooter, object_id);
     assert_eq!(streams[0].1.stream_name, "LifecycleArchiveStream");
@@ -409,14 +409,14 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
     );
     assert_eq!(chinook.preferred_height.to_bits(), (-0.0f32).to_bits());
     assert_eq!(chinook.combat_drop_target, Some(object_id.0));
-    assert!(object.is_combat_chinook_transport);
-    assert!(receiving.hacker_income.is_hacking(object_id));
+    assert!(object.passengers.is_combat_chinook_transport);
+    assert!(receiving.income.hacker_income.is_hacking(object_id));
     assert_eq!(
-        receiving.hacker_income.peek_next_deposit(object_id),
+        receiving.income.hacker_income.peek_next_deposit(object_id),
         Some(21)
     );
     assert_eq!(
-        receiving.hacker_income.pack_phase(object_id),
+        receiving.income.hacker_income.pack_phase(object_id),
         Some(crate::game_logic::host_hacker_income::HackerInternetPhase::Unpacking)
     );
 }

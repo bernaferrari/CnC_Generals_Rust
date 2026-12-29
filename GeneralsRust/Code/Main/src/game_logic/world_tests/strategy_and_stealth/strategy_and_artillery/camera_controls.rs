@@ -5,7 +5,7 @@ fn visual_speed_multiplier_scales_script_camera_update_rate() {
     let mut baseline = GameLogic::new();
     baseline.scripts_loaded = true;
     baseline
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(300.0, 0.0, 200.0),
             seconds: 6.0,
@@ -20,11 +20,11 @@ fn visual_speed_multiplier_scales_script_camera_update_rate() {
     let mut accelerated = GameLogic::new();
     accelerated.scripts_loaded = true;
     accelerated
-        .mission_scripts
+        .scripting.mission_scripts
         .push_visual_speed_multiplier(VisualSpeedMultiplierRequest { multiplier: 3 });
     accelerated.evaluate_and_execute_scripts(0.0);
     accelerated
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(300.0, 0.0, 200.0),
             seconds: 6.0,
@@ -55,14 +55,14 @@ fn freeze_and_unfreeze_time_toggle_script_freeze_state() {
     let mut game_logic = GameLogic::new();
     game_logic.scripts_loaded = true;
 
-    game_logic.mission_scripts.push_script_freeze_time(true);
+    game_logic.scripting.mission_scripts.push_script_freeze_time(true);
     game_logic.evaluate_and_execute_scripts(0.0);
-    assert!(game_logic.script_time_frozen_by_script);
+    assert!(game_logic.script_view.script_time_frozen_by_script);
     assert!(game_logic.is_script_time_frozen());
 
-    game_logic.mission_scripts.push_script_freeze_time(false);
+    game_logic.scripting.mission_scripts.push_script_freeze_time(false);
     game_logic.evaluate_and_execute_scripts(0.0);
-    assert!(!game_logic.script_time_frozen_by_script);
+    assert!(!game_logic.script_view.script_time_frozen_by_script);
     assert!(!game_logic.is_script_time_frozen());
 }
 
@@ -72,7 +72,7 @@ fn set_fps_limit_request_is_forwarded_to_engine() {
     game_logic.scripts_loaded = true;
 
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_set_fps_limit(SetFpsLimitRequest { fps: 90 });
     game_logic.evaluate_and_execute_scripts(0.0);
 
@@ -95,7 +95,7 @@ fn move_camera_to_selection_without_path_is_not_lookat() {
         .expect("second selected object should exist");
     game_logic.select_objects(0, vec![first, second]);
 
-    game_logic.mission_scripts.push_camera_move_to_selection();
+    game_logic.scripting.mission_scripts.push_camera_move_to_selection();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(
@@ -129,7 +129,7 @@ fn move_camera_to_selection_retargets_in_flight_move() {
         ease_out_seconds: 0.0,
     });
 
-    game_logic.mission_scripts.push_camera_move_to_selection();
+    game_logic.scripting.mission_scripts.push_camera_move_to_selection();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     // The retarget itself never queues a lookAt (W3DView.cpp:2637-2655).
@@ -156,7 +156,7 @@ fn move_camera_to_selection_with_empty_selection_is_noop() {
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
     game_logic.select_objects(0, Vec::new());
-    game_logic.mission_scripts.push_camera_move_to_selection();
+    game_logic.scripting.mission_scripts.push_camera_move_to_selection();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(
@@ -171,7 +171,7 @@ fn camera_set_default_updates_script_camera_defaults() {
     game_logic.scripts_loaded = true;
 
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_set_default(CameraSetDefaultRequest {
             pitch: 0.8,
             angle: 35.0,
@@ -208,7 +208,7 @@ fn camera_set_default_sanitizes_non_finite_max_height() {
     game_logic.scripts_loaded = true;
 
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_set_default(CameraSetDefaultRequest {
             pitch: 0.9,
             angle: 0.0,
@@ -233,7 +233,7 @@ fn camera_set_default_allows_zero_max_height_scale_like_cpp() {
     game_logic.scripts_loaded = true;
 
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_set_default(CameraSetDefaultRequest {
             pitch: 1.0,
             angle: 15.0,
@@ -264,7 +264,7 @@ fn script_screen_shake_hook_fallback_applies_once_before_engine_intake() {
     let mut game_logic = GameLogic::new();
     game_logic.scripts_loaded = true;
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_screen_shake(ScreenShakeRequest { intensity: 2 });
     game_logic.evaluate_and_execute_scripts(0.0);
     assert_eq!(
@@ -272,7 +272,7 @@ fn script_screen_shake_hook_fallback_applies_once_before_engine_intake() {
         "source Strong category"
     );
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_screen_shake(ScreenShakeRequest { intensity: 5 });
     game_logic.evaluate_and_execute_scripts(0.0);
     assert_eq!(
@@ -296,7 +296,7 @@ fn camera_add_shaker_requests_are_drained_for_engine() {
     game_logic.scripts_loaded = true;
 
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_add_shaker(CameraAddShakerRequest {
             position: Vec3::new(10.0, 4.0, 20.0),
             amplitude: 3.5,
@@ -323,7 +323,7 @@ fn camera_slave_mode_enable_and_disable_requests_are_drained_for_engine() {
     game_logic.scripts_loaded = true;
 
     game_logic
-        .mission_scripts
+        .scripting.mission_scripts
         .push_camera_slave_mode_enable(CameraSlaveModeRequest {
             thing_template_name: "CineRig".to_string(),
             bone_name: "Bone01".to_string(),
@@ -340,7 +340,7 @@ fn camera_slave_mode_enable_and_disable_requests_are_drained_for_engine() {
         "enable should not set disable flag"
     );
 
-    game_logic.mission_scripts.push_camera_slave_mode_disable();
+    game_logic.scripting.mission_scripts.push_camera_slave_mode_disable();
     game_logic.evaluate_and_execute_scripts(0.0);
     assert!(
         game_logic.take_camera_slave_mode_disable_request(),
@@ -386,7 +386,7 @@ fn camera_move_home_prefers_local_command_center() {
         .create_object("TestCommandCenter", Team::USA, Vec3::new(320.0, 0.0, 410.0))
         .expect("command center should exist");
 
-    game_logic.mission_scripts.push_camera_move_home();
+    game_logic.scripting.mission_scripts.push_camera_move_home();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     let focus = game_logic
@@ -412,7 +412,7 @@ fn camera_move_home_falls_back_to_local_team_base() {
         .create_object("TestBuilding", Team::USA, Vec3::new(190.0, 0.0, 260.0))
         .expect("team base structure should exist");
 
-    game_logic.mission_scripts.push_camera_move_home();
+    game_logic.scripting.mission_scripts.push_camera_move_home();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     let focus = game_logic
@@ -428,7 +428,7 @@ fn camera_move_home_without_local_player_is_noop() {
     game_logic.scripts_loaded = true;
     game_logic.players.clear();
 
-    game_logic.mission_scripts.push_camera_move_home();
+    game_logic.scripting.mission_scripts.push_camera_move_home();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(

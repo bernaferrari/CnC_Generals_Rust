@@ -260,7 +260,7 @@ mod tests {
         let mut obj = Object::new(template, ObjectId(id), team);
         obj.object_type = object_type;
         obj.set_position(pos);
-        obj.ground_height = 0.0;
+        obj.surface.ground_height = 0.0;
         obj.health.current = 100.0;
         obj.health.maximum = 100.0;
         obj.max_health = 100.0;
@@ -287,7 +287,7 @@ mod tests {
         obj.object_type = ObjectType::Building;
         obj.set_position(pos);
         obj.set_orientation(orientation);
-        obj.ground_height = 0.0;
+        obj.surface.ground_height = 0.0;
         obj.health.current = 500.0;
         obj.health.maximum = 500.0;
         obj.max_health = 500.0;

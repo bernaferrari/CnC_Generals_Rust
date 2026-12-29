@@ -35,7 +35,7 @@ pub(crate) fn apply_world_lifecycle(
     validate_overlord_containment_candidates(game_logic, &candidates)?;
     let restored: Vec<_> = candidates.iter().map(|(id, _)| *id).collect();
     commit_lifecycle_candidates(game_logic, candidates)?;
-    game_logic.railroad = railroad;
+    game_logic.infrastructure.railroad = railroad;
     rebind_helix_portable_structures(game_logic);
     for id in restored {
         game_logic.railed_dock_rebind_after_load(id);
@@ -106,8 +106,8 @@ fn validate_overlord_containment_candidates(
     let mut helix_portables = std::collections::HashSet::new();
     for id in game_logic.host_objects().registered_keys().copied() {
         let owner = object(id).expect("existing candidate owner");
-        if owner.is_helix_transport {
-            if let Some(child_id) = owner.overlord_portable_occupant {
+        if owner.passengers.is_helix_transport {
+            if let Some(child_id) = owner.passengers.overlord_portable_occupant {
                 let valid = child_id != id && helix_portables.insert(child_id)
                     && object(child_id).is_some_and(|child| {
                         child.is_kind_of(crate::game_logic::KindOf::PortableStructure)
@@ -121,12 +121,12 @@ fn validate_overlord_containment_candidates(
             }
             continue;
         }
-        if !owner.overlord_redirection_active {
+        if !owner.passengers.overlord_redirection_active {
             // Inactive-but-installed payload is an original onDie phase.
             continue;
         }
         let valid = owner
-            .overlord_portable_occupant
+            .passengers.overlord_portable_occupant
             .filter(|child_id| *child_id != id)
             .and_then(|child_id| object(child_id).map(|child| (child_id, child)))
             .is_some_and(|(child_id, child)| {
@@ -147,8 +147,8 @@ fn rebind_helix_portable_structures(game_logic: &mut GameLogic) {
     // TransportContain list. Restore only friend_setContainedBy; this is not
     // an OpenContain insertion and must not affect the passenger roster.
     let portable_links: Vec<_> = game_logic.host_objects().registered_values()
-        .filter(|host| host.is_helix_transport)
-        .filter_map(|host| host.overlord_portable_occupant.map(|child| (host.id, child)))
+        .filter(|host| host.passengers.is_helix_transport)
+        .filter_map(|host| host.passengers.overlord_portable_occupant.map(|child| (host.id, child)))
         .collect();
     for (host, child) in portable_links {
         if let Some(object) = game_logic.host_object_mut(child) {
@@ -303,7 +303,7 @@ mod tests {
         owner.objects.insert(ObjectId(7), object);
         owner.restore_railroad_car(car);
         let saved = WorldSnapshot {
-            railroad_cars: owner.railroad.capture_continuations_in_order(
+            railroad_cars: owner.infrastructure.railroad.capture_continuations_in_order(
                 owner.host_objects().registered_values().map(|object| object.id),
             ),
             ..WorldSnapshot::default()
@@ -438,7 +438,7 @@ mod tests {
         {
             let installed = owner.objects.get_mut(&ObjectId(7)).unwrap();
             installed.kill_experience_awarded = true;
-            installed.kill_score_phase = crate::game_logic::kill_credit::KillScorePhase::Complete;
+            installed.demise.kill_score_phase = crate::game_logic::kill_credit::KillScorePhase::Complete;
             installed.experience.current = 173.25;
             installed.experience_sink = Some(ObjectId(8));
             installed.experience_scalar = 1.75;
@@ -466,7 +466,7 @@ mod tests {
         assert_eq!(restored.producer_id, Some(ObjectId(82)));
         assert!(restored.kill_experience_awarded);
         assert_eq!(
-            restored.kill_score_phase,
+            restored.demise.kill_score_phase,
             crate::game_logic::kill_credit::KillScorePhase::Complete
         );
         assert_eq!(restored.experience.current, 173.25);

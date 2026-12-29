@@ -43,7 +43,7 @@ fn guard_command_publishes_the_receiving_units_guard_position() {
     let owner = logic.host_object(unit).unwrap();
     assert_eq!(owner.active_guard_position(), Some(dest));
     assert_eq!(owner.active_guard_target(), None);
-    assert!(owner.guard_radius > 0.0);
+    assert!(owner.orders.guard_radius > 0.0);
 
     let presentation = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = presentation
@@ -51,6 +51,6 @@ fn guard_command_publishes_the_receiving_units_guard_position() {
         .iter()
         .find(|row| row.id == unit)
         .unwrap();
-    assert_eq!(row.guard_position, Some(dest));
-    assert_eq!(row.guard_target, None);
+    assert_eq!(row.orders.guard_position, Some(dest));
+    assert_eq!(row.orders.guard_target, None);
 }

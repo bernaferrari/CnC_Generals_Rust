@@ -15,10 +15,10 @@ pub fn is_tree(o: &RenderableObject) -> bool {
 }
 
 fn topple_direction(o: &RenderableObject) -> Option<[f32; 2]> {
-    if o.topple_lean_radians.abs() < 0.0001 && o.ash == 0. {
+    if o.collapse.lean_radians.abs() < 0.0001 && o.collapse.ash == 0. {
         return None;
     }
-    Vec2::new(o.topple_dir_x, o.topple_dir_y)
+    Vec2::new(o.collapse.dir_x, o.collapse.dir_y)
         .try_normalize()
         .map(|d| d.to_array())
 }
@@ -65,12 +65,12 @@ impl DestructionHistory {
             let tree = is_tree(o);
             if o.destroyed
                 || (!tree && !o.is_structure && !o.is_unit)
-                || o.contained_by.is_some()
-                || o.sold
+                || o.occupants.contained_by.is_some()
+                || o.construction.sold
                 || o.drawable_hidden
-                || o.effectively_stealthed
-                || o.disguised
-                || o.drawable_explicit_opacity <= 0.
+                || o.stealth.effectively_stealthed
+                || o.stealth.disguised
+                || o.opacity.explicit_opacity <= 0.
                 || (!frame.fow_shell_bypass && o.fow_visibility.visibility_alpha <= 0.)
                 || !seen(o.position)
                 || self.recent.iter().any(|d| d.id == id.0)
@@ -78,7 +78,7 @@ impl DestructionHistory {
                 continue;
             }
             let last = frame.objects.by_id(id);
-            if last.is_some_and(|v| v.sold || !seen(v.position)) {
+            if last.is_some_and(|v| v.construction.sold || !seen(v.position)) {
                 continue;
             }
             self.recent.push(WireDestruction {
@@ -93,14 +93,14 @@ impl DestructionHistory {
                 model_key: o.model_key.clone().unwrap_or_default(),
                 is_structure: o.is_structure,
                 is_tree: tree,
-                radius: o.selection_radius,
-                height: o.max_height_above_position,
+                radius: o.bounds.selection_radius,
+                height: o.bounds.max_height_above_position,
                 direction: last
                     .and_then(topple_direction)
                     .or_else(|| topple_direction(o)),
                 death_type: last
-                    .filter(|v| !v.death_type_name.is_empty())
-                    .map(|v| v.death_type_name.clone()),
+                    .filter(|v| !v.damage.death_type_name.is_empty())
+                    .map(|v| v.damage.death_type_name.clone()),
             });
         }
         self.previous = frame.objects.clone();
@@ -131,7 +131,7 @@ mod tests {
                 let o = frame
                     .objects
                     .iter()
-                    .find(|o| o.is_structure && !o.destroyed && !o.drawable_hidden && !o.sold)
+                    .find(|o| o.is_structure && !o.destroyed && !o.drawable_hidden && !o.construction.sold)
                     .unwrap()
                     .clone();
                 frame.objects.retain(|v| v.id != o.id);
@@ -154,7 +154,7 @@ mod tests {
                 assert_eq!(deaths[0].position, o.position.to_array());
                 assert_eq!(deaths[0].orientation, Some(o.orientation));
                 assert_eq!(deaths[0].mesh_scale, Some(o.mesh_scale));
-                assert_eq!(deaths[0].height, o.max_height_above_position);
+                assert_eq!(deaths[0].height, o.bounds.max_height_above_position);
                 assert!(deaths[0].direction.is_none());
                 frame.frame.0 += 12;
                 assert!(history.observe(1, &frame, &|_| false).is_empty());

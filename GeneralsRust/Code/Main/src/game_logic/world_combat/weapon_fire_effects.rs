@@ -186,7 +186,7 @@ impl GameLogic {
             .max(slot_weapon.map_or(0.0, |w| w.min_range));
 
         let range_multiplier = source
-            .weapon_bonus_fields_for_slot_with_solo_set(slot, &self.solo_weapon_bonus_set)
+            .weapon_bonus_fields_for_slot_with_solo_set(slot, &self.combat_rules.solo_weapon_bonus_set)
             .1;
         let attack_range =
             generals_sim::weapon::attack_range_with_multiplier(raw_attack_range, range_multiplier);
@@ -319,7 +319,7 @@ impl GameLogic {
         let play_when_stealthed = native.as_ref().is_some_and(|rule| rule.play_fx_when_stealthed);
         let Some(object) = self.objects.get_mut(&source) else { return Ok(None) };
         if let Some(capture) = prepared_capture {
-            object.pending_weapon_visual_capture = Some(Box::new(capture));
+            object.visuals.pending_weapon_visual_capture = Some(Box::new(capture));
         } else {
             object.capture_pending_weapon_visual_dispatch(
                 slot,
@@ -328,7 +328,7 @@ impl GameLogic {
                 target_position,
             );
         }
-        if let Some(capture) = object.pending_weapon_visual_capture.as_mut() {
+        if let Some(capture) = object.visuals.pending_weapon_visual_capture.as_mut() {
             capture.source_pos = [origin.x, origin.y, origin.z];
             capture.selected_fx_is_present =
                 !fx.trim().is_empty() && !fx.eq_ignore_ascii_case("None");
@@ -424,8 +424,8 @@ End
                 30,
                 Vec3::ZERO,
                 &mut world.combat_system.fire_sound_loop_events,
-                &mut world.attack_events,
-                Some(&world.projectile_definitions),
+                &mut world.events.attack_events,
+                Some(&world.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             )
             .unwrap();

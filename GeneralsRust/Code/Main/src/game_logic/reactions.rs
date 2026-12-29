@@ -72,7 +72,7 @@ impl GameLogic {
                 (share > 0.05).then_some((id, damage * share))
             })
             .collect();
-        self.atmosphere.release_pressure(at + Vec3::Y, source.0, radius, damage * 0.4, false);
+        self.environment.atmosphere.release_pressure(at + Vec3::Y, source.0, radius, damage * 0.4, false);
         self.push_loose_bodies(at, radius, damage);
         self.heat_surface(at, radius * 0.6, 0.5 * damage, source);
         for (id, amount) in hits {
@@ -96,7 +96,7 @@ impl GameLogic {
         if !self.motion_rules.enhanced() {
             return Ok(());
         }
-        let flashes = self.landscape.ground.take_flashes();
+        let flashes = self.environment.landscape.ground.take_flashes();
         self.show_flashes(&flashes, ui);
         for flash in flashes {
             let (at, energy) = (flash.at + Vec3::Y, flash.energy.min(3.));
@@ -187,8 +187,8 @@ impl GameLogic {
             // It vents to one side and leaps the other way.
             let side = Vec2::from_angle(id.0 as f32 * 2.399);
             o.throw_loose(Vec3::new(side.x, 0., side.y), 34. + 18. * fuel);
-            self.landscape.ground.deposit(at.xz(), Deposit::Fuel, 0.35 * fuel);
-            self.landscape.ground.deposit(at.xz(), Deposit::Embers, 0.3 * fuel);
+            self.environment.landscape.ground.deposit(at.xz(), Deposit::Fuel, 0.35 * fuel);
+            self.environment.landscape.ground.deposit(at.xz(), Deposit::Embers, 0.3 * fuel);
             self.dispatch_fx_list_at_host_position_with_effects(
                 "FX_GenericTankDeathExplosion", at + Vec3::Y * 3., ui,
             );
@@ -200,7 +200,7 @@ impl GameLogic {
     /// Ground on the move takes the trees with it.
     fn sweep_slides(&mut self, ui: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
         let fronts: Vec<(Vec3, Vec2, f32, Material)> = self
-            .landscape
+            .environment.landscape
             .ground
             .iter()
             .filter(|(_, c)| c.slide > 0.5 && c.impulse.length_squared() > 1.)
@@ -212,7 +212,7 @@ impl GameLogic {
             for side in [-1., 1.] {
                 let phase = (self.frame / EXCHANGE) as f32 * 1.7 + i as f32 * 2.399 + side;
                 let spot = dir.perp() * (side * (4. + 3. * phase.p_sin())) + dir * (6. * phase.p_cos());
-                self.landscape.transport.tumble(
+                self.environment.landscape.transport.tumble(
                     at + Vec3::new(spot.x, 0.5, spot.y),
                     dir * (22. + 6. * phase.p_cos()) + dir.perp() * (5. * phase.p_sin()),
                     material,
@@ -234,7 +234,7 @@ impl GameLogic {
                 if self.objects.get(&id).is_some_and(|o| {
                     o.is_kind_of(KindOf::Shrubbery)
                         && !o.is_kind_of(KindOf::Structure)
-                        && o.topple_data.as_ref().is_some_and(|t| t.is_able_to_be_toppled())
+                        && o.collapse.topple_data.as_ref().is_some_and(|t| t.is_able_to_be_toppled())
                 }) {
                     self.topple_away_from_with_effects(id, behind, 0.25 + 0.05 * mass, ui)?;
                 }
@@ -252,14 +252,14 @@ impl GameLogic {
         {
             return false;
         }
-        let skin = self.landscape.carried.get(&o.id.0).copied().unwrap_or_default();
+        let skin = self.environment.landscape.carried.get(&o.id.0).copied().unwrap_or_default();
         if skin.burning() || skin.mud > 0.06 || skin.fallout > 0.05 || skin.toxin > 0.05
-            || o.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
+            || o.damage.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
         {
             return true;
         }
         let moving = o.movement.velocity.xz().length_squared() > 0.04;
-        moving && self.landscape.ground.sample(o.get_position().xz()).water > 0.2
+        moving && self.environment.landscape.ground.sample(o.get_position().xz()).water > 0.2
     }
 }
 
@@ -297,10 +297,10 @@ mod tests {
             let far = CENTER + Vec3::X * 48.;
             let soldier = spawn(&mut w, "Rifleman", Vec3::X * 50.);
             for i in 0..4 {
-                w.landscape.ground.deposit((CENTER + Vec3::X * 16. * i as f32).xz(), Deposit::Gas, 1.4);
+                w.environment.landscape.ground.deposit((CENTER + Vec3::X * 16. * i as f32).xz(), Deposit::Gas, 1.4);
             }
             if flame {
-                w.landscape.ground.burn(CENTER.xz(), 1.5);
+                w.environment.landscape.ground.burn(CENTER.xz(), 1.5);
             }
             let mut early = None;
             for i in 0..24 {
@@ -309,7 +309,7 @@ mod tests {
                     early = Some(health(&w, soldier));
                 }
             }
-            (early.unwrap(), w.landscape.ground.sample(far.xz()).gas)
+            (early.unwrap(), w.environment.landscape.ground.sample(far.xz()).gas)
         };
         let (poisoned, cloud) = run(false);
         let (burned, left) = run(true);
@@ -397,10 +397,10 @@ mod tests {
         let id = spawn(&mut w, "Rifleman", Vec3::ZERO);
         w.objects.get_mut(&id).unwrap().status.stealthed = true;
         assert!(!w.gives_itself_away(&w.objects[&id]));
-        w.landscape.carried.entry(id.0).or_default().mud = 0.1;
+        w.environment.landscape.carried.entry(id.0).or_default().mud = 0.1;
         assert!(w.gives_itself_away(&w.objects[&id]));
-        w.landscape.carried.clear();
-        w.landscape.ground.wet(CENTER.xz(), 0.5);
+        w.environment.landscape.carried.clear();
+        w.environment.landscape.ground.wet(CENTER.xz(), 0.5);
         assert!(!w.gives_itself_away(&w.objects[&id]), "still water hides a still unit");
         w.objects.get_mut(&id).unwrap().movement.velocity = Vec3::X;
         assert!(w.gives_itself_away(&w.objects[&id]));
@@ -410,8 +410,8 @@ mod tests {
     fn a_saved_fuse_and_flash_finish_the_same_after_reload() {
         let mut w = world(MotionRules::Enhanced);
         let id = wreck(&mut w, Vec3::ZERO, 1.);
-        w.landscape.ground.deposit(CENTER.xz() + Vec2::X * 32., Deposit::Gas, 1.);
-        w.landscape.ground.burn(CENTER.xz() + Vec2::X * 32., 1.5);
+        w.environment.landscape.ground.deposit(CENTER.xz() + Vec2::X * 32., Deposit::Gas, 1.);
+        w.environment.landscape.ground.burn(CENTER.xz() + Vec2::X * 32., 1.5);
         w.push_loose_bodies(CENTER - Vec3::X * 4., 20., 60.);
         w.advance_landscape(3, 0.);
         let mut restored = world(MotionRules::Enhanced);
@@ -419,8 +419,8 @@ mod tests {
         let bytes = generals_save::codec::encode(&builder.create_world_snapshot(&w).unwrap()).unwrap();
         let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
-        assert_eq!(restored.landscape, w.landscape);
+        assert_eq!(restored.environment.landscape, w.environment.landscape);
         assert!(body(&restored, id).fuse > 0);
-        assert_eq!(restored.landscape.ground.take_flashes().len(), 1);
+        assert_eq!(restored.environment.landscape.ground.take_flashes().len(), 1);
     }
 }

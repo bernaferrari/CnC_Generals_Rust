@@ -7,8 +7,8 @@ fn downhill_only_blocks_uphill() {
     let mut t = ThingTemplate::new("Ski");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(1002), Team::USA);
-    o.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
-    o.downhill_only = true;
+    o.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
+    o.locomotor.downhill_only = true;
     o.set_position(Vec3::new(0.0, 10.0, 0.0));
     o.movement.max_speed = 30.0;
     o.movement.acceleration = 100.0;
@@ -30,8 +30,8 @@ fn physics_keeps_upward_speed_when_downhill_only() {
     let mut t = ThingTemplate::new("Truck");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(1003), Team::USA);
-    o.loco_appearance = LocomotorAppearance::WheelsFour;
-    o.downhill_only = true;
+    o.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    o.locomotor.downhill_only = true;
     o.physics_motion.stick_to_ground = false;
     o.physics_motion.allow_to_fall = true;
     o.set_position(Vec3::new(0.0, 5.0, 0.0));
@@ -62,7 +62,7 @@ fn group_speed_factor_scales_desired() {
     o.set_position(Vec3::ZERO);
     o.movement.max_speed = 40.0;
     o.movement.acceleration = 1000.0;
-    o.group_speed_factor = 0.5;
+    o.locomotor.group_speed_factor = 0.5;
     o.movement.target_position = Some(Vec3::new(100.0, 0.0, 0.0));
     o.update_movement(
         1.0 / 30.0,
@@ -113,7 +113,7 @@ fn pivot_offset_moves_center() {
     o.set_position(Vec3::ZERO);
     o.set_orientation(0.0);
     o.selection_radius = 10.0;
-    o.turn_pivot_offset = -1.0;
+    o.locomotor.turn_pivot_offset = -1.0;
     let p0 = o.get_position();
     let _ = o.rotate_obj_around_loco_pivot(Vec3::new(0.0, 0.0, 100.0), 0.2);
     let p1 = o.get_position();
@@ -130,7 +130,7 @@ fn move_towards_angle_with_min_speed() {
     // C++ movement and facing run only through the AI's current Locomotor.
     crate::fixture_content::locomote(&mut o, &["Surfaces = GROUND", "Speed = 30", "Acceleration = 100", "TurnRate = 180"]);
     o.set_position(Vec3::ZERO);
-    o.min_speed = 10.0;
+    o.locomotor.min_speed = 10.0;
     o.movement.max_speed = 30.0;
     o.movement.acceleration = 100.0;
     o.set_locomotor_goal_orientation(0.0);
@@ -140,7 +140,7 @@ fn move_towards_angle_with_min_speed() {
     let object = world.objects.get(&ObjectId(992)).unwrap();
     assert!(object.get_position().x > 0.0 || object.movement.velocity.x > 0.0);
     assert_eq!(
-        object.locomotor_goal_type,
+        object.locomotor.locomotor_goal_type,
         crate::game_logic::LocoGoalType::Angle
     );
     assert!(object.movement.target_position.is_none());
@@ -152,8 +152,8 @@ fn wander_offset_oscillates() {
     let mut t = ThingTemplate::new("Wan");
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(993), Team::USA);
-    o.wander_width_factor = 1.0;
-    o.wander_offset_increment = 0.1;
+    o.locomotor.wander_width_factor = 1.0;
+    o.locomotor.wander_offset_increment = 0.1;
     let mut saw_pos = false;
     let mut saw_neg = false;
     for _ in 0..200 {
@@ -175,15 +175,15 @@ fn wings_maintain_circles() {
     let mut t = ThingTemplate::new("Wing");
     t.add_kind_of(KindOf::Aircraft);
     let mut o = Object::new(t, ObjectId(981), Team::USA);
-    o.loco_appearance = LocomotorAppearance::Wings;
+    o.locomotor.loco_appearance = LocomotorAppearance::Wings;
     o.set_position(Vec3::new(100.0, 50.0, 0.0));
     o.movement.velocity = Vec3::new(10.0, 0.0, 0.0);
-    o.motive_force_expires = 5;
+    o.physics.motive_force_expires = 5;
     o.status.airborne_target = true;
-    o.min_speed = 20.0;
-    o.circling_radius = 40.0;
-    o.maintain_pos = Some(Vec3::new(0.0, 50.0, 0.0));
-    o.maintain_pos_valid = true;
+    o.locomotor.min_speed = 20.0;
+    o.locomotor.circling_radius = 40.0;
+    o.locomotor.maintain_pos = Some(Vec3::new(0.0, 50.0, 0.0));
+    o.locomotor.maintain_pos_valid = true;
     let p0 = o.get_position();
     o.maintain_position_wings(1.0 / 30.0, 0);
     let p1 = o.get_position();
@@ -201,7 +201,7 @@ fn fix_invalid_position_pushes_off_cliff() {
     let mut t = ThingTemplate::new("Fix");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(982), Team::USA);
-    o.cell_is_cliff = true;
+    o.surface.cell_is_cliff = true;
     o.movement.velocity = Vec3::new(5.0, 0.0, 0.0);
     o.set_orientation(0.0);
     assert!(o.fix_invalid_position(0));
@@ -219,7 +219,7 @@ fn idle_object_on_invalid_terrain_is_not_nudged_by_fix_invalid_position() {
     let mut t = ThingTemplate::new("IdleInvalid");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(984), Team::USA);
-    o.on_invalid_movement_terrain = true;
+    o.surface.on_invalid_movement_terrain = true;
     o.set_position(Vec3::new(10.0, 0.0, 10.0));
     o.set_orientation(0.0);
     assert!(o.movement.target_position.is_none());
@@ -242,18 +242,18 @@ fn thrust_moves_toward_goal() {
     let mut o = Object::new(t, ObjectId(983), Team::USA);
     // C++ movement and facing run only through the AI's current Locomotor.
     crate::fixture_content::locomote(&mut o, &["Surfaces = AIR", "Speed = 50", "Acceleration = 100", "TurnRate = 180", "Appearance = THRUST"]);
-    o.loco_appearance = LocomotorAppearance::Thrust;
+    o.locomotor.loco_appearance = LocomotorAppearance::Thrust;
     o.set_position(Vec3::ZERO);
     o.movement.max_speed = 50.0;
     o.movement.acceleration = 100.0;
-    o.min_speed = 5.0;
+    o.locomotor.min_speed = 5.0;
     o.move_towards_thrust(Vec3::new(100.0, 20.0, 0.0), 100.0, 40.0, 1.0 / 30.0, 0);
     // C++ Locomotor::moveTowardsPosition (Thrust) only applyForce()s; the
     // PhysicsUpdate of the next frame integrates it into velocity/position.
     assert!(
-        o.pending_velocity_change.length() > 1e-3,
+        o.physics.pending_velocity_change.length() > 1e-3,
         "thrust must apply a motive force toward the goal, accel={:?}",
-        o.pending_velocity_change
+        o.physics.pending_velocity_change
     );
 }
 
@@ -264,12 +264,12 @@ fn wheels_cap_speed_while_turning() {
     let mut t = ThingTemplate::new("Wheel");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(971), Team::USA);
-    o.loco_appearance = LocomotorAppearance::WheelsFour;
+    o.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
     o.set_orientation(0.0);
     o.movement.max_speed = 60.0;
     o.movement.acceleration = 1000.0;
     o.movement.turn_rate = 0.5;
-    o.min_turn_speed = 15.0;
+    o.locomotor.min_turn_speed = 15.0;
     o.movement.target_position = Some(Vec3::new(0.0, 0.0, 100.0));
     o.update_movement(
         1.0 / 30.0,
@@ -286,7 +286,7 @@ fn calc_min_turn_radius_finite() {
     let mut t = ThingTemplate::new("R");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(972), Team::USA);
-    o.min_speed = 30.0;
+    o.locomotor.min_speed = 30.0;
     o.movement.turn_rate = std::f32::consts::PI; // rad/sec
     let r = o.calc_min_turn_radius();
     assert!(r.is_finite() && r > 0.0 && r < 1000.0, "r={r}");
@@ -299,7 +299,7 @@ fn ultra_accurate_adds_extra_friction() {
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(973), Team::USA);
     crate::fixture_content::locomote(&mut o, &["Surfaces = GROUND", "Extra2DFriction = 0.1"]);
-    o.ultra_accurate = true;
+    o.locomotor.ultra_accurate = true;
     o.set_locomotor_physics_options();
     assert!((o.physics_motion.extra_friction - 0.6).abs() < 1e-5);
 }
@@ -316,7 +316,7 @@ fn rotate_towards_position_sets_turning() {
     let (turning, rel) = o.rotate_towards_position(Vec3::new(0.0, 0.0, 10.0), 1.0 / 30.0);
     assert!(rel.abs() > 0.1);
     assert_ne!(turning, PhysicsTurningType::TurnNone);
-    assert_eq!(o.physics_turning, turning);
+    assert_eq!(o.physics.physics_turning, turning);
 }
 
 #[test]
@@ -333,7 +333,7 @@ fn maintain_position_scrubs_ground_velocity() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         0,
     );
-    assert!(o.maintain_pos_valid);
+    assert!(o.locomotor.maintain_pos_valid);
     assert!(
         o.movement.velocity.x.abs() < 1e-3 && o.movement.velocity.z.abs() < 1e-3,
         "ground maintain should scrub 2D vel"
@@ -347,7 +347,7 @@ fn handle_behavior_z_sea_level_snaps() {
     let mut t = ThingTemplate::new("Sea");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(963), Team::USA);
-    o.loco_behavior_z = LocomotorBehaviorZ::SeaLevel;
+    o.locomotor.loco_behavior_z = LocomotorBehaviorZ::SeaLevel;
     o.set_position(Vec3::new(0.0, 12.0, 0.0));
     assert!(o.handle_behavior_z(3.0, None, 0));
     assert!((o.get_position().y - 3.0).abs() < 1e-4);

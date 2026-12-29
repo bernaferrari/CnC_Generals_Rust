@@ -23,9 +23,9 @@ impl GameLogic {
             return;
         };
         unit.clear_pending_waypoint_labels();
-        unit.requested_destination = None;
-        unit.waiting_for_path = false;
-        unit.pending_move = None;
+        unit.navigation.requested_destination = None;
+        unit.navigation.waiting_for_path = false;
+        unit.navigation.pending_move = None;
         self.host_object_leave_group(id);
         self.apply_unit_locomotor_set(id, "normal");
         let Some(unit) = self.host_object_mut(id) else {
@@ -34,9 +34,9 @@ impl GameLogic {
         if !unit.is_mobile_for_ai_command() {
             return;
         }
-        unit.last_command_source =
+        unit.orders.last_command_source =
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
-        unit.num_frames_blocked = 0;
+        unit.blocking.num_frames_blocked = 0;
         match goal {
             ScriptFacingGoal::Object(target) => self.private_face_object(id, target),
             ScriptFacingGoal::Position(position) => self.private_face_position(id, position),
@@ -87,7 +87,7 @@ impl GameLogic {
             frame,
             &mut crate::game_logic::ObjectAudio::queue(audio_events),
         );
-        unit.last_command_source =
+        unit.orders.last_command_source =
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
         unit.set_auto_acquire_when_idle(true);
         unit.set_hunting(true);
@@ -150,9 +150,9 @@ impl GameLogic {
             unit.set_turret_target_object(None, false);
         }
         unit.clear_pending_waypoint_labels();
-        unit.requested_destination = None;
-        unit.waiting_for_path = false;
-        unit.pending_move = None;
+        unit.navigation.requested_destination = None;
+        unit.navigation.waiting_for_path = false;
+        unit.navigation.pending_move = None;
         unit.clear_target(audio);
         unit.set_target_location(None, frame, audio);
         unit.set_force_attack(false);
@@ -209,7 +209,7 @@ impl GameLogic {
             || unit.status.effectively_dead
             || sleeping_ai
             || unit.is_kind_of(KindOf::Projectile)
-            || unit.is_surrendered
+            || unit.orders.is_surrendered
         {
             return;
         }
@@ -234,7 +234,7 @@ impl GameLogic {
             frame,
             &mut crate::game_logic::ObjectAudio::queue(audio_events),
         );
-        unit.last_command_source = source;
+        unit.orders.last_command_source = source;
         unit.mark_jet_command_for_reload_interrupt(true);
         // CPP privateIdle3094 and AIGroup2069 also idle garrisoned AI.
         for occupant in occupants {
@@ -352,7 +352,7 @@ impl GameLogic {
         unit.unit_ai_runtime.clear_hunt();
         unit.set_hunting(false);
         unit.set_guard_mode(GuardMode::Normal);
-        unit.last_command_source =
+        unit.orders.last_command_source =
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
         if let Some(area) = area {
             // privateGuardArea installs both its polygon and center before
@@ -445,7 +445,7 @@ impl GameLogic {
             return false;
         };
         let passengers = if container.is_cave_style_container() {
-            self.cave_system.contained_for_index(container.cave_index)
+            self.infrastructure.cave_system.contained_for_index(container.passengers.cave_index)
         } else if container.is_tunnel_network_style_container() {
             let mut passengers = self.tunnel_network_contained_for_player(container.tunnel_system_key());
             for passenger in container.contained_units() {
@@ -487,7 +487,7 @@ impl GameLogic {
         if reject_subdued && container.is_subdued_disabled() {
             return false;
         }
-        let cave_index = container.is_cave_style_container().then_some(container.cave_index);
+        let cave_index = container.is_cave_style_container().then_some(container.passengers.cave_index);
         let tunnel_member = container.is_tunnel_network_style_container()
             && self
                 .tunnel_network_registry()
@@ -499,7 +499,7 @@ impl GameLogic {
                     && p.is_alive()
                     && !p.status.effectively_dead
                     && if let Some(index) = cave_index {
-                        self.cave_system.is_in_network(index, passenger)
+                        self.infrastructure.cave_system.is_in_network(index, passenger)
                     } else if tunnel_member {
                         true
                     } else {
@@ -530,7 +530,7 @@ impl GameLogic {
             operation_frame,
             &mut effects.reborrow_for_object(partition),
         );
-        object.last_command_source = source;
+        object.orders.last_command_source = source;
         object.set_ai_state(
             AIState::Exiting,
             operation_frame,
@@ -577,7 +577,7 @@ impl GameLogic {
         // garrison no longer accepts entry, but that entry rule must not trap
         // occupants already inside: AI_EXIT validates roster membership only.
         let valid_membership = if container.is_cave_style_container() {
-            self.cave_system.is_in_network(container.cave_index, passenger)
+            self.infrastructure.cave_system.is_in_network(container.passengers.cave_index, passenger)
         } else if container.is_tunnel_network_style_container() {
             self.tunnel_network_registry()
                 .player_holding_unit(passenger)
@@ -655,7 +655,7 @@ impl GameLogic {
             || container.contained_by.is_some_and(|outer| {
                 self.host_object(outer).is_some_and(|hull| {
                     hull.is_overlord_style_container()
-                        && hull.overlord_portable_occupant == Some(container_id)
+                        && hull.passengers.overlord_portable_occupant == Some(container_id)
                         && self.redirected_containment_owner(outer) == container_id
                 })
             });
@@ -725,7 +725,7 @@ impl GameLogic {
                 let Some(object) = self.host_object_mut(id) else {
                     return Ok(());
                 };
-                object.last_command_source =
+                object.orders.last_command_source =
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
                 self.unit_command_stop_moving_order_target(id, Some(target))?;
                 if !self.unit_command_path_with_state_ignoring(
@@ -739,7 +739,7 @@ impl GameLogic {
                     let frame = self.frame;
                     if let Some((object, audio_events)) = self.host_object_and_audio_events_mut(id)
                     {
-                        object.ignored_obstacle_id = Some(target);
+                        object.blocking.ignored_obstacle_id = Some(target);
                         object.set_ai_state(
                             AIState::Entering,
                             frame,

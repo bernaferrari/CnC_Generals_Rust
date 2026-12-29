@@ -679,7 +679,7 @@ impl GameLogic {
         let unit = self.objects.get(&body.id)?;
         // Dock traffic has its own queue. A redirected vehicle still
         // occupies the road but cannot reserve it for the old heading.
-        if unit.on_supply_run || self.fieldcraft.room.awaiting_route(unit) {
+        if unit.on_supply_run || self.field_operations.fieldcraft.room.awaiting_route(unit) {
             return None;
         }
         let next = unit
@@ -773,7 +773,7 @@ impl GameLogic {
     pub(super) fn mind_doorways(&mut self, crowd: &mut Crowd) {
         let now = self.frame;
         let grid = &self.pathfinding_system.grid;
-        let mut doors: Vec<_> = std::mem::take(&mut self.fieldcraft.room.gaps)
+        let mut doors: Vec<_> = std::mem::take(&mut self.field_operations.fieldcraft.room.gaps)
             .into_iter()
             .filter(|gap| {
                 now.wrapping_sub(gap.seen) <= GAP_MEMORY_TICKS
@@ -792,7 +792,7 @@ impl GameLogic {
             passage.guide_vehicles(grid, crowd, &headings, now);
         }
         self.guide_walkers_at_passages(crowd, &doors);
-        self.fieldcraft.room.gaps = doors.into_iter().map(|door| door.gap).collect();
+        self.field_operations.fieldcraft.room.gaps = doors.into_iter().map(|door| door.gap).collect();
     }
 }
 
@@ -810,20 +810,20 @@ mod tests {
         let mut tank = Object::new(template, id, Team::USA);
         let at = Vec3::new(200., 0., 200.);
         tank.set_position(at);
-        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
         tank.owner_player_id = Some(1);
         tank.set_ai_state(AIState::Moving, 1, &mut ObjectAudio::record(&mut Vec::new()));
         tank.movement.target_position = Some(at + Vec3::X * 80.);
-        tank.requested_destination = Some(at - Vec3::X * 80.);
-        tank.waiting_for_path = true;
+        tank.navigation.requested_destination = Some(at - Vec3::X * 80.);
+        tank.navigation.waiting_for_path = true;
         world.objects.insert(id, tank);
         world.share_berths(&[id]);
         let crowd = Crowd::survey(&world);
         let body = &crowd.bodies[0];
         assert_eq!(world.doorway_heading(body), None);
         let tank = world.objects.get_mut(&id).unwrap();
-        tank.waiting_for_path = false;
-        tank.movement.target_position = tank.requested_destination;
+        tank.navigation.waiting_for_path = false;
+        tank.movement.target_position = tank.navigation.requested_destination;
         assert_eq!(world.doorway_heading(body), Some(-Vec2::X));
     }
 
@@ -837,7 +837,7 @@ mod tests {
         template.geometry_info.minor_radius = 10.;
         template.geometry_info.height = 10.;
         let mut tank = Object::new(template, ObjectId(1), Team::USA);
-        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
         for (flow, yaw) in [(1., 0.), (-1., std::f32::consts::PI)] {
             let mut gap = Gap {
                 at: Vec2::splat(200.),
@@ -906,7 +906,7 @@ mod tests {
             world.objects.insert(unit.id, unit);
         }
         let run = |world: &mut GameLogic, full: bool| {
-            world.fieldcraft.room.gaps = vec![Gap {
+            world.field_operations.fieldcraft.room.gaps = vec![Gap {
                 at: Vec2::new(200., 100.),
                 axis: Vec2::X,
                 half: 10.,
@@ -931,7 +931,7 @@ mod tests {
             assert_eq!(eligible, PARALLEL_SEARCH_THRESHOLD - usize::from(!full));
             world.mind_doorways(&mut crowd);
             (
-                world.fieldcraft.room.gaps.clone(),
+                world.field_operations.fieldcraft.room.gaps.clone(),
                 crowd.queue,
                 crowd.bays,
                 crowd.leads,
@@ -1130,7 +1130,7 @@ mod tests {
         template.add_kind_of(KindOf::Infantry).set_health(100.);
         let id = ObjectId(1);
         let mut unit = Object::new(template, id, Team::Neutral);
-        unit.loco_appearance = LocomotorAppearance::LegsTwo;
+        unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
         unit.pathfind_layer = GROUND;
         world.objects.insert(id, unit);
         for direction in [-1., 1.] {

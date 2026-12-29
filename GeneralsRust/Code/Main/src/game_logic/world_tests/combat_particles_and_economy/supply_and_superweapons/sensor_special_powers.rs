@@ -51,7 +51,7 @@ fn radar_scan_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert_eq!(
         game_logic.radar_scans().activations(),
@@ -156,7 +156,7 @@ fn radar_scan_special_power_reveals_fow() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert_eq!(game_logic.special_power_strikes().strike_count(), 0);
 
@@ -241,7 +241,7 @@ fn spy_satellite_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert_eq!(
         game_logic.spy_satellites().activations(),
@@ -382,7 +382,7 @@ fn spy_satellite_special_power_reveals_fow() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert_eq!(game_logic.special_power_strikes().strike_count(), 0);
 
@@ -438,7 +438,7 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
@@ -471,7 +471,7 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert_eq!(
         game_logic.cia_intelligence().activations(),
@@ -570,7 +570,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
@@ -679,7 +679,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert_eq!(game_logic.special_power_strikes().strike_count(), 0);
 
@@ -851,7 +851,7 @@ fn cia_intelligence_expiry_clears_only_expiring_spy_player_bit() {
         "expired gla spy bit must clear"
     );
     assert!(
-        logic.host_object(enemy).unwrap().vision_spies.is_empty(),
+        logic.host_object(enemy).unwrap().concealment.vision_spies.is_empty(),
         "no spy bits remain after both expiries"
     );
 

@@ -33,7 +33,7 @@ impl CnCGameEngine {
         // header as the source.
         let admitted_game_info = self
             .game_logic
-            .initial_skirmish_admission
+            .player_setup.initial_skirmish_admission
             .as_deref()
             .map(crate::skirmish_config::replay_admission::observer_game_info);
         let game_info = admitted_game_info
@@ -62,9 +62,9 @@ impl CnCGameEngine {
         let game_ending = self.game_logic.owned_script_game_ending();
         self.control_bar.set_shared_unit_production(self.modern_production_enabled());
         self.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.upgrade_definitions,
+            &self.game_logic.map_definitions.upgrade_definitions,
             self.game_logic
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions_shared()),
         );
@@ -242,9 +242,9 @@ impl CnCGameEngine {
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
         self.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.upgrade_definitions,
+            &self.game_logic.map_definitions.upgrade_definitions,
             self.game_logic
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions_shared()),
         );
@@ -323,9 +323,9 @@ impl CnCGameEngine {
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
         self.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.upgrade_definitions,
+            &self.game_logic.map_definitions.upgrade_definitions,
             self.game_logic
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions_shared()),
         );
@@ -779,14 +779,14 @@ fn receiving_observer_roster_from_world(
                     .find(|p| p.map_side.map_player_name == name)
             })
             .collect();
-    } else if world.prepared_map_sides.get_num_sides() > 0 {
+    } else if world.player_setup.prepared_map_sides.get_num_sides() > 0 {
         // C++ getNthPlayer order is SidesList admission order. Main's player
         // map is keyed by host id, so recover that sequence from the admitted
         // side dicts before appending any non-side runtime players.
         let mut ordered = Vec::with_capacity(players.len());
         let mut admitted = std::collections::HashSet::new();
-        for side_index in 0..world.prepared_map_sides.get_num_sides() {
-            let Some(side) = world.prepared_map_sides.get_side_info(side_index) else {
+        for side_index in 0..world.player_setup.prepared_map_sides.get_num_sides() {
+            let Some(side) = world.player_setup.prepared_map_sides.get_side_info(side_index) else {
                 continue;
             };
             let name = side
@@ -1004,8 +1004,8 @@ mod receiving_observer_roster_tests {
         second_side.set_ascii_string(key_player_name(), "SecondSide");
         let mut first_side = Dict::new();
         first_side.set_ascii_string(key_player_name(), "FirstSide");
-        world.prepared_map_sides.add_side(&second_side);
-        world.prepared_map_sides.add_side(&first_side);
+        world.player_setup.prepared_map_sides.add_side(&second_side);
+        world.player_setup.prepared_map_sides.add_side(&first_side);
         let single_player = receiving_observer_roster_from_world(&world, false, None).unwrap();
         assert_eq!(
             single_player

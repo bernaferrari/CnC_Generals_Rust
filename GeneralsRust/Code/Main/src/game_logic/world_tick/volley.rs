@@ -45,7 +45,7 @@ impl Volley {
         if !unit.is_within_attack_range_for_slot_with_solo_set(
             slot,
             victim,
-            &world.solo_weapon_bonus_set,
+            &world.combat_rules.solo_weapon_bonus_set,
         ) {
             return;
         }

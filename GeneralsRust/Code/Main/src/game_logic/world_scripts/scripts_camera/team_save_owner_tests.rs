@@ -49,7 +49,7 @@ fn assert_guarded(world: &GameLogic, selected: ObjectId, untouched: ObjectId) {
     assert_eq!(unit.active_guard_position(), Some(unit.get_position()));
     assert_eq!(unit.ai_state(), AIState::GuardingArea);
     assert_eq!(
-        unit.last_command_source,
+        unit.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(

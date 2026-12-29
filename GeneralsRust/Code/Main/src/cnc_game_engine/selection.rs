@@ -53,7 +53,7 @@ pub(super) fn host_context_pick_profile(
 
 fn presentation_is_mine_pick(o: &crate::presentation_frame::RenderableObject) -> bool {
     use crate::game_logic::KindOf;
-    o.has_mine
+    o.explosives.has_mine
         || crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::Mine)
         || crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::DemoTrap)
 }
@@ -110,7 +110,7 @@ pub(super) fn pick_widened_context_target(
         }
 
         let distance = o.position.distance(position);
-        let radius = base_selection_radius.max(o.selection_radius);
+        let radius = base_selection_radius.max(o.bounds.selection_radius);
         if distance > radius {
             continue;
         }
@@ -271,7 +271,7 @@ pub(super) fn can_edit_actor(
         if frame.local_player_id != player
             || !frame.is_owned_by_local(shown)
             || shown.destroyed
-            || shown.sold
+            || shown.construction.sold
             || shown.drawable_hidden
             || shown.draw_playback_identity.as_ref()
                 .is_none_or(|birth| *birth != world.live_draw_playback_identity(actor))
@@ -345,7 +345,7 @@ pub(super) fn extend_local_selection(
             frame.objects.by_id(*id).is_some_and(super::ui_commands::object_is_construct_builder)
         });
         result.retain(|id| {
-            mobile(id) || (has_builder && frame.objects.by_id(*id).is_some_and(|o| o.under_construction))
+            mobile(id) || (has_builder && frame.objects.by_id(*id).is_some_and(|o| o.construction.under_construction))
         });
     }
     (result != current).then_some(result)
@@ -410,9 +410,9 @@ fn modern_combat_unit(unit: &crate::presentation_frame::RenderableObject) -> boo
     use crate::presentation_frame::PresentationFrame;
 
     unit.is_mobile
-        && (unit.has_weapon || unit.has_secondary_weapon || unit.armed)
-        && !unit.under_construction
-        && !unit.disabled_unmanned
+        && (unit.weapon.present || unit.weapon_set.has_secondary_weapon || unit.weapon.armed)
+        && !unit.construction.under_construction
+        && !unit.disables.unmanned
         && unit.position.is_finite()
         && !PresentationFrame::is_select_all_disqualified(unit)
         && !PresentationFrame::object_has_kind(unit, KindOf::Worker)
@@ -423,15 +423,15 @@ fn modern_combat_unit(unit: &crate::presentation_frame::RenderableObject) -> boo
 /// Both idle shortcuts must leave those orders alone.
 fn modern_idle_combat_unit(unit: &crate::presentation_frame::RenderableObject) -> bool {
     modern_combat_unit(unit)
-        && unit.ai_state_ordinal == AIState::Idle.to_ordinal()
-        && !unit.disabled
-        && !unit.parachuting
-        && !unit.moving
-        && !unit.attacking
-        && unit.move_destination.is_none()
-        && unit.attack_target.is_none()
-        && unit.guard_target.is_none()
-        && unit.guard_position.is_none()
+        && unit.orders.ai_state_ordinal == AIState::Idle.to_ordinal()
+        && !unit.disables.disabled
+        && !unit.motion.parachuting
+        && !unit.motion.moving
+        && !unit.weapon.attacking
+        && unit.orders.move_destination.is_none()
+        && unit.orders.attack_target.is_none()
+        && unit.orders.guard_target.is_none()
+        && unit.orders.guard_position.is_none()
 }
 
 /// Both the Modern badge and the cycle command use this predicate. Retail
@@ -441,18 +441,18 @@ pub(super) fn modern_idle_builder(
     worker: &crate::presentation_frame::RenderableObject,
 ) -> bool {
     worker.is_mobile
-        && worker.contained_by.is_none()
+        && worker.occupants.contained_by.is_none()
         && !worker.drawable_hidden
         && worker.position.is_finite()
         && !worker.destroyed
-        && !worker.sold
-        && !worker.disabled
-        && !worker.idle_worker_removed
-        && !worker.is_dozer_task_pending
-        && !worker.under_construction
-        && worker.move_destination.is_none()
-        && worker.attack_target.is_none()
-        && worker.ai_state_ordinal == 0
+        && !worker.construction.sold
+        && !worker.disables.disabled
+        && !worker.selection.idle_worker_removed
+        && !worker.construction.is_dozer_task_pending
+        && !worker.construction.under_construction
+        && worker.orders.move_destination.is_none()
+        && worker.orders.attack_target.is_none()
+        && worker.orders.ai_state_ordinal == 0
         && frame.is_owned_by_local(worker)
         && crate::unit_control::UnitControlSystem::presentation_is_selectable(worker)
         && super::ui_commands::object_is_construct_builder(worker)
@@ -555,14 +555,14 @@ fn idle_worker_query<'a>(
         // Classic mode selects the transport of a contained idle worker.
         let idle = frame.is_owned_by_local(worker)
             && !worker.destroyed
-            && !worker.sold
+            && !worker.construction.sold
             && PresentationFrame::presentation_is_worker_like(worker)
-            && worker.move_destination.is_none()
-            && worker.attack_target.is_none()
-            && !worker.under_construction
-            && worker.ai_state_ordinal == AIState::Idle.to_ordinal();
+            && worker.orders.move_destination.is_none()
+            && worker.orders.attack_target.is_none()
+            && !worker.construction.under_construction
+            && worker.orders.ai_state_ordinal == AIState::Idle.to_ordinal();
         idle.then_some(())?;
-        let target = match worker.contained_by {
+        let target = match worker.occupants.contained_by {
             Some(container_id) => frame.objects.by_id(container_id)?,
             None => worker,
         };
@@ -631,7 +631,7 @@ impl CnCGameEngine {
         };
         let selected = self.ui_selected_ids(self.current_player_id);
         selected.iter().any(|&id| {
-            frame.objects.matching(id, |object| object.has_flame_weapon).is_some()
+            frame.objects.matching(id, |object| object.weapon.has_flame_weapon).is_some()
         })
     }
 
@@ -730,7 +730,7 @@ impl CnCGameEngine {
                 ray_start,
                 ray_dir,
             )?;
-            if object.pick_box_half_extents.is_some() {
+            if object.bounds.pick_box_half_extents.is_some() {
                 return self
                     .render_pipeline
                     .building_pick(object.id, ray_start, ray_end, t);
@@ -767,7 +767,7 @@ impl CnCGameEngine {
         // C++ InGameUI.cpp:2265-2278 — IGNORED_IN_GUI remaps to slaver/nexus.
         frame.objects.by_id(id)
             .filter(|o| crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::IgnoredInGui))
-            .and_then(|o| o.producer_id)
+            .and_then(|o| o.production.producer_id)
             .unwrap_or(id)
     }
 
@@ -914,7 +914,7 @@ impl CnCGameEngine {
                 !o.destroyed
                     && frame.is_owned_by_local(o)
                     && o.is_mobile
-                    && o.contained_by.is_none()
+                    && o.occupants.contained_by.is_none()
                     && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
             })
             .map(|o| o.id)
@@ -964,7 +964,7 @@ impl CnCGameEngine {
             .filter(|o| {
                 !o.destroyed
                     && frame.is_owned_by_local(o)
-                    && o.contained_by.is_none()
+                    && o.occupants.contained_by.is_none()
                     && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
                     && crate::presentation_frame::PresentationFrame::object_has_kind(
                         o,
@@ -1072,7 +1072,7 @@ impl CnCGameEngine {
                 delta,
                 |o| {
                     o.is_structure
-                        && !o.under_construction
+                        && !o.construction.under_construction
                         && o.health_max > 0.
                         && o.health_current + 1e-3 < o.health_max
                 },
@@ -1339,7 +1339,7 @@ impl CnCGameEngine {
     pub(super) fn select_all_garrisoned_structures(&mut self) {
         self.select_category("No garrisoned structures.", |frame, team| {
             frame.alive_selectable_friendly_filtered_ids(team, |o| {
-                o.is_structure && !o.garrisoned_units.is_empty()
+                o.is_structure && !o.occupants.garrisoned_units.is_empty()
             })
         });
     }
@@ -1389,7 +1389,7 @@ impl CnCGameEngine {
         if self.modern_production_enabled() {
             return self.modern_cycle_selection(
                 delta,
-                |o| o.is_structure && !o.production_queue.is_empty(),
+                |o| o.is_structure && !o.production.queue.is_empty(),
                 "No buildings with queued production.",
             );
         }
@@ -1421,7 +1421,7 @@ impl CnCGameEngine {
         if self.modern_production_enabled() {
             return self.modern_cycle_selection(
                 delta,
-                |o| o.is_structure && o.special_power_ready && !o.disabled && !o.under_construction,
+                |o| o.is_structure && o.special_power.ready && !o.disables.disabled && !o.construction.under_construction,
                 "No structures with a ready special power.",
             );
         }
@@ -1677,7 +1677,7 @@ fn matching_units_for_frame(
         };
         had_local_template = true;
         if !PresentationFrame::presentation_is_mass_selectable(unit)
-            || !queried.insert((unit.template_name.as_str(), unit.is_carbomb))
+            || !queried.insert((unit.template_name.as_str(), unit.explosives.is_carbomb))
         {
             continue;
         }
@@ -1745,7 +1745,7 @@ fn select_hero_from_frame(
                 crate::game_logic::KindOf::Hero,
             )
     })?;
-    let target_id = hero.contained_by.unwrap_or(hero.id);
+    let target_id = hero.occupants.contained_by.unwrap_or(hero.id);
     let look = frame.objects.by_id(target_id)
         .map(|object| object.position)
         .unwrap_or(hero.position);

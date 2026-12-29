@@ -199,13 +199,13 @@ impl GameLogic {
     #[cfg(test)]
     /// Host America Paradrop / Airborne mission registry (queue + drop residual).
     pub fn host_paradrops(&self) -> &crate::game_logic::host_paradrop::HostParadropRegistry {
-        &self.host_paradrops
+        &self.deployments.host_paradrops
     }
 
     #[cfg(test)]
     /// Host GLA Rebel Ambush mission registry (queue + spawn residual).
     pub fn host_ambushes(&self) -> &crate::game_logic::host_ambush::HostAmbushRegistry {
-        &self.host_ambushes
+        &self.deployments.host_ambushes
     }
 
     #[cfg(test)]
@@ -213,7 +213,7 @@ impl GameLogic {
     pub fn host_leaflet_drops(
         &self,
     ) -> &crate::game_logic::host_leaflet_drop::HostLeafletDropRegistry {
-        &self.host_leaflet_drops
+        &self.deployments.host_leaflet_drops
     }
 
     #[cfg(test)]
@@ -221,19 +221,19 @@ impl GameLogic {
     pub fn host_sneak_attacks(
         &self,
     ) -> &generals_sim::sneak_attack::HostSneakAttackRegistry {
-        &self.host_sneak_attacks
+        &self.deployments.host_sneak_attacks
     }
 
     /// Host upgrade research registry (queue + complete residual).
     pub fn host_upgrades(&self) -> &crate::game_logic::host_upgrades::HostUpgradeRegistry {
-        &self.host_upgrades
+        &self.upgrade_effects.host_upgrades
     }
 
     /// Mutable host upgrade research registry (tests / honesty drain).
     pub fn host_upgrades_mut(
         &mut self,
     ) -> &mut crate::game_logic::host_upgrades::HostUpgradeRegistry {
-        &mut self.host_upgrades
+        &mut self.upgrade_effects.host_upgrades
     }
 
     #[cfg(test)]
@@ -245,74 +245,74 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual Black Market deposit count (observability).
     pub fn black_market_deposits(&self) -> u32 {
-        self.black_markets.deposits()
+        self.income.black_markets.deposits()
     }
 
     #[cfg(test)]
     /// Total residual cash credited via Black Market AutoDeposit (observability).
     pub fn black_market_cash_total(&self) -> u32 {
-        self.black_markets.cash_total()
+        self.income.black_markets.cash_total()
     }
 
     #[cfg(test)]
     /// Total residual cash from Oil Derrick periodic AutoDeposit (observability).
     pub fn oil_derrick_cash_total(&self) -> u32 {
-        self.oil_derricks.cash_total()
+        self.income.oil_derricks.cash_total()
     }
 
     #[cfg(test)]
     /// Total residual cash from Oil Derrick InitialCaptureBonus (observability).
     pub fn oil_derrick_capture_bonus_cash_total(&self) -> u32 {
-        self.oil_derricks.capture_bonus_cash_total()
+        self.income.oil_derricks.capture_bonus_cash_total()
     }
 
     #[cfg(test)]
     /// Total residual SupplyLines boost cash on oil derrick deposits (observability).
     pub fn oil_derrick_supply_lines_boost_cash_total(&self) -> u32 {
-        self.oil_derricks.supply_lines_boost_cash_total()
+        self.income.oil_derricks.supply_lines_boost_cash_total()
     }
 
     #[cfg(test)]
     /// Residual Hacker deposit count (observability).
     pub fn hacker_deposits(&self) -> u32 {
-        self.hacker_income.deposits()
+        self.income.hacker_income.deposits()
     }
 
     #[cfg(test)]
     /// Total residual cash from Hacker income (observability).
     pub fn hacker_cash_total(&self) -> u32 {
-        self.hacker_income.cash_total()
+        self.income.hacker_income.cash_total()
     }
 
     /// Host MoneyCrateCollide registry (observability / tests).
     pub fn host_money_crates(
         &self,
     ) -> &crate::game_logic::host_money_crate::HostMoneyCrateRegistry {
-        &self.host_money_crates
+        &self.income.host_money_crates
     }
 
     #[cfg(test)]
     /// Residual Supply Drop Zone drop count (observability).
     pub fn supply_drop_zone_drops(&self) -> u32 {
-        self.supply_drop_zones.drops()
+        self.income.supply_drop_zones.drops()
     }
 
     #[cfg(test)]
     /// Residual Supply Drop Zone cargo flights started (observability).
     pub fn supply_drop_zone_flights(&self) -> u32 {
-        self.supply_drop_zones.flights_started()
+        self.income.supply_drop_zones.flights_started()
     }
 
     #[cfg(test)]
     /// Total residual cash credited via Supply Drop Zone OCL residual (observability).
     pub fn supply_drop_zone_cash_total(&self) -> u32 {
-        self.supply_drop_zones.cash_total()
+        self.income.supply_drop_zones.cash_total()
     }
 
     #[cfg(test)]
     /// Residual SupplyLines boost cash from Supply Drop Zone crates (observability).
     pub fn supply_drop_zone_supply_lines_boost_cash_total(&self) -> u32 {
-        self.supply_drop_zones.supply_lines_boost_cash_total()
+        self.income.supply_drop_zones.supply_lines_boost_cash_total()
     }
 
     #[cfg(test)]
@@ -320,7 +320,7 @@ impl GameLogic {
     pub fn host_deliver_payloads(
         &self,
     ) -> &crate::game_logic::host_deliver_payload::HostDeliverPayloadRegistry {
-        &self.host_deliver_payloads
+        &self.income.host_deliver_payloads
     }
 
     #[cfg(test)]
@@ -395,23 +395,23 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual Battle Bus honesty: successful infantry load count.
     pub fn battle_bus_loads(&self) -> u32 {
-        self.battle_bus.loads
+        self.transports.battle_bus.loads
     }
 
     #[cfg(test)]
     /// Residual Battle Bus honesty: successful unload/evacuate count.
     pub fn battle_bus_unloads(&self) -> u32 {
-        self.battle_bus.unloads
+        self.transports.battle_bus.unloads
     }
 
     /// Record a residual Battle Bus load (tests / host path).
     pub fn record_battle_bus_load(&mut self) {
-        self.battle_bus.record_load();
+        self.transports.battle_bus.record_load();
     }
 
     /// Record a residual Battle Bus unload/evacuate (tests / host path).
     pub fn record_battle_bus_unload(&mut self) {
-        self.battle_bus.record_unload();
+        self.transports.battle_bus.record_unload();
     }
 
     #[cfg(test)]
@@ -490,7 +490,7 @@ impl crate::game_logic::GameLogic {
             },
             attached_object_lost: &mut lost,
         };
-        let physics = &mut self.host_physics_visuals;
+        let physics = &mut self.draw_effects.host_physics_visuals;
         let client_random = &mut self.session_view.client_random;
         let mut advance_physics =
             |binding: game_client::core::PresentationDirectDrawableBindingKey,
@@ -506,7 +506,7 @@ impl crate::game_logic::GameLogic {
         operation(
             &mut lifecycle,
             &mut self.replay_pending,
-            self.receiving_module_content
+            self.object_content.receiving_module_content
                 .as_mut()
                 .map(|content| content.module_factory_mut()),
             &mut advance_physics,

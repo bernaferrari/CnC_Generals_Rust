@@ -172,7 +172,7 @@ fn quick_category(kinds: &[KindOf]) -> Option<usize> {
 fn quick_candidates(frame: &PresentationFrame) -> impl Iterator<Item = (usize, &RenderableObject)> {
     frame.objects.iter().filter_map(|o| {
         if o.is_structure
-            || o.sold
+            || o.construction.sold
             || o.destroyed
             || o.health_current <= 0.
             || !frame.is_owned_by_local(o)
@@ -350,7 +350,7 @@ impl CnCGameEngine {
             } else if frame.selected.len() == 1
                 && self.presentation_ro(frame.selected[0]).is_some_and(|o| {
                     !frame.is_owned_by_local(o)
-                        || (o.production_queue.is_empty() && o.dozer_build_target.is_none())
+                        || (o.production.queue.is_empty() && o.construction.dozer_build_target.is_none())
                 })
             {
                 side.portrait_w = (side.width * 0.82).max(144.).min(side.width).round();

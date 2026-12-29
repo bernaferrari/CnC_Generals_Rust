@@ -82,7 +82,7 @@ fn shipped_blob_shadows_use_the_frozen_presentation_pose() {
             .iter()
             .find(|o| o.id == unit.id)
             .unwrap()
-            .ground_height;
+            .terrain.ground_height;
         assert!(
             (blob.position.y - ground).abs() < 0.01,
             "blob Y must drape frozen ground_height, not unit altitude: blob={} ground={} unit={}",
@@ -157,8 +157,8 @@ fn airborne_blob_discs_project_to_terrain() {
     for o in &mut snap.objects {
         if o.id == id {
             o.position.y = 80.0;
-            o.ground_height = 3.5;
-            o.ground_height_from_terrain = true;
+            o.terrain.ground_height = 3.5;
+            o.terrain.ground_height_from_terrain = true;
         }
     }
     let blobs = collect_blob_shadows_from_presentation(&snap);
@@ -467,15 +467,15 @@ fn health_bar_disabled_colors_follow_cpp_held_mask() {
         object.status.disabled_emp = emp;
         object.status.under_construction = construction;
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        assert_eq!(frame.objects[0].disabled_held, held);
+        assert_eq!(frame.objects[0].disables.held, held);
         let mut encoded = serde_json::to_value(&frame.objects[0]).expect("encode frame object");
         let restored: crate::presentation_frame::RenderableObject =
             serde_json::from_value(encoded.clone()).expect("decode held fact");
-        assert_eq!(restored.disabled_held, held);
+        assert_eq!(restored.disables.held, held);
         encoded.as_object_mut().unwrap().remove("disabled_held");
         let older: crate::presentation_frame::RenderableObject =
             serde_json::from_value(encoded).expect("older JSON frame object");
-        assert!(!older.disabled_held, "missing held fact defaults inactive");
+        assert!(!older.disables.held, "missing held fact defaults inactive");
         let (packed, selected_bars) = pack_health_bar_quads(
             &frame,
             &view,
@@ -594,7 +594,7 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     }
     // C++ Object::getHealthBoxPosition uses authored height, never bar width.
     let object = snap.objects.iter().find(|object| object.id == id).unwrap();
-    let anchor = object.position + Vec3::Y * object.health_box_z_offset;
+    let anchor = object.position + Vec3::Y * object.bounds.health_box_z_offset;
     let clip = proj * view * anchor.extend(1.0);
     let expected_top = (1.0 - (clip.y / clip.w * 0.5 + 0.5)) * 384.0 - 1.5;
     let actual_top = (1.0 - verts[3]) * 0.5 * 480.0;
@@ -624,7 +624,7 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
         );
         assert_eq!(selected_bars, 1);
         let width = (packed[2] - packed[0]) * 0.5 * 640.0;
-        assert!((width - object.health_box_width / zoom).abs() < 0.01);
+        assert!((width - object.bounds.health_box_width / zoom).abs() < 0.01);
         let top = (1.0 - packed[3]) * 0.5 * 480.0;
         assert!((top - expected_top).abs() < 0.01);
     }
@@ -636,7 +636,7 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
         .iter_mut()
         .find(|o| o.id == id)
         .unwrap()
-        .health_box_width = 0.0;
+        .bounds.health_box_width = 0.0;
     assert!(pack(&no_bar, None).0.is_empty());
     let mut offscreen = snap.clone();
     offscreen

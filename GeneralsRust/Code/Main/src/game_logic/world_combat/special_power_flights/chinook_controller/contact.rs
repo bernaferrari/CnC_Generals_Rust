@@ -40,7 +40,7 @@ impl GameLogic {
         // Scrub drift and choose NORMAL before searching. The locomotor alone
         // performs movement; entry contributes only properties and a goal.
         object.scrub_velocity_2d(0.0);
-        if let Some(locomotors) = self.locomotor_definitions.receiving() {
+        if let Some(locomotors) = self.combat_rules.locomotor_definitions.receiving() {
             use crate::game_logic::host_upgrade_module::{
                 HostLocomotorSetKind, apply_locomotor_set_kind_for_surfaces_in,
             };
@@ -107,7 +107,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let object = &self.objects[&id];
         let from = object.get_position();
-        let fallback_ground = object.ground_height;
+        let fallback_ground = object.surface.ground_height;
         let radius = object.geometry_info().bounding_circle_radius();
 
         let landing_surface = |pos: Vec3| {
@@ -134,7 +134,7 @@ impl GameLogic {
             let ground = crate::read_or_recover(ground_owner);
             let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );

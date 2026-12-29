@@ -51,14 +51,14 @@ fn crate_vision_uses_shroud_clearing_range_and_unlooks_on_move() {
     }
 
     logic.update_main_crate_vision();
-    let first = *logic.sightings.look.get(&id).expect("looker");
+    let first = *logic.vision.sightings.look.get(&id).expect("looker");
     assert!((first.range - 240.0).abs() < 0.01, "look radius {}", first.range);
     logic.update_main_crate_vision();
-    assert_eq!(logic.sightings.look.len(), 1);
+    assert_eq!(logic.vision.sightings.look.len(), 1);
 
     logic.set_fixture_object_position(id, Vec3::new(80.0, 0.0, 90.0));
     logic.update_main_crate_vision();
-    let moved = *logic.sightings.look.get(&id).expect("moved looker");
+    let moved = *logic.vision.sightings.look.get(&id).expect("moved looker");
     assert!((moved.center.x - 80.0).abs() < 0.01);
     assert!((moved.center.y - 90.0).abs() < 0.01);
     assert!((moved.range - 240.0).abs() < 0.01);
@@ -68,7 +68,7 @@ fn crate_vision_uses_shroud_clearing_range_and_unlooks_on_move() {
     }
     logic.update_main_crate_vision();
     assert!(
-        logic.sightings.look.get(&id).is_none(),
+        logic.vision.sightings.look.get(&id).is_none(),
         "death must unlook"
     );
 }
@@ -371,7 +371,7 @@ fn looker_mask_uses_player_relationship_and_unlook_persist_150() {
         .create_object_for_player("AllyLooker", 0, Vec3::new(10.0, 0.0, 10.0))
         .expect("spawn");
     logic.update_main_crate_vision();
-    let look = *logic.sightings.look.get(&id).expect("looker");
+    let look = *logic.vision.sightings.look.get(&id).expect("looker");
     assert_ne!(look.mask & (1u32 << 0), 0, "owner bit");
     assert_ne!(
         look.mask & (1u32 << 1),
@@ -386,7 +386,7 @@ fn looker_mask_uses_player_relationship_and_unlook_persist_150() {
         .set_map_relationship(1, Relationship::Enemies);
     assert_eq!(logic.player_relationship(1, 0), Relationship::Allies);
     logic.update_main_crate_vision();
-    assert_eq!(logic.sightings.look.get(&id).unwrap().mask, 1);
+    assert_eq!(logic.vision.sightings.look.get(&id).unwrap().mask, 1);
 }
 
 #[test]
@@ -425,11 +425,11 @@ fn transport_passengers_stop_looking() {
     logic.set_fixture_object_contained_by(rider, Some(bird));
     logic.update_main_crate_vision();
     assert!(
-        logic.sightings.look.get(&bird).is_some(),
+        logic.vision.sightings.look.get(&bird).is_some(),
         "container still looks"
     );
     assert!(
-        logic.sightings.look.get(&rider).is_none(),
+        logic.vision.sightings.look.get(&rider).is_none(),
         "transport passenger must not look"
     );
 }
@@ -457,7 +457,7 @@ fn shroud_reveal_to_all_range_looks_for_enemies() {
         .create_object_for_player("StratCenter", 0, Vec3::new(20.0, 0.0, 20.0))
         .expect("center");
     logic.update_main_crate_vision();
-    let reveal = *logic.sightings.reveal_all.get(&id).expect("reveal-all");
+    let reveal = *logic.vision.sightings.reveal_all.get(&id).expect("reveal-all");
     assert!((reveal.range - 50.0).abs() < 0.01);
     assert_ne!(reveal.mask & (1u32 << 1), 0, "enemy bit in reveal-all mask");
     assert_eq!(reveal.mask & (1u32 << 0), 0, "owner is not enemies/neutral");
@@ -469,7 +469,7 @@ fn shroud_reveal_to_all_range_looks_for_enemies() {
     }
     logic.update_main_crate_vision();
     assert!(
-        logic.sightings.reveal_all.get(&id).is_none(),
+        logic.vision.sightings.reveal_all.get(&id).is_none(),
         "stealthed-not-detected skips reveal-to-all"
     );
 }
@@ -501,7 +501,7 @@ fn crate_vision_spied_mask_makes_moving_looker() {
         obj.set_vision_spied_by_player_with_partition_owner(0, true, partition);
     }
     logic.update_main_crate_vision();
-    let look = *logic.sightings.look.get(&id).expect("looker");
+    let look = *logic.vision.sightings.look.get(&id).expect("looker");
     assert_ne!(look.mask & (1u32 << 1), 0, "owner still looks for self");
     assert_ne!(
         look.mask & (1u32 << 0),
@@ -512,7 +512,7 @@ fn crate_vision_spied_mask_makes_moving_looker() {
 
     logic.set_fixture_object_position(id, Vec3::new(90.0, 0.0, 110.0));
     logic.update_main_crate_vision();
-    let moved = *logic.sightings.look.get(&id).expect("moved looker");
+    let moved = *logic.vision.sightings.look.get(&id).expect("moved looker");
     assert!((moved.center.x - 90.0).abs() < 0.01);
     assert!((moved.center.y - 110.0).abs() < 0.01);
     assert_ne!(moved.mask & (1u32 << 0), 0, "spy look follows the unit");
@@ -552,10 +552,10 @@ fn crate_vision_under_construction_uses_bounding_circle() {
     let expected_circle = (10.0_f32 * 10.0 + 10.0 * 10.0).sqrt();
     if let Some(obj) = logic.host_object_mut(id) {
         obj.status.under_construction = true;
-        obj.shroud_clearing_range = 240.0;
+        obj.vision.shroud_clearing_range = 240.0;
     }
     logic.update_main_crate_vision();
-    let uc = *logic.sightings.look.get(&id).expect("uc looker");
+    let uc = *logic.vision.sightings.look.get(&id).expect("uc looker");
     assert!(
         (uc.range - expected_circle).abs() < 0.01,
         "UC look must be bounding circle {}, got {}",
@@ -567,7 +567,7 @@ fn crate_vision_under_construction_uses_bounding_circle() {
         obj.status.under_construction = false;
     }
     logic.update_main_crate_vision();
-    let done = *logic.sightings.look.get(&id).expect("complete looker");
+    let done = *logic.vision.sightings.look.get(&id).expect("complete looker");
     assert!(
         (done.range - 240.0).abs() < 0.01,
         "completed look uses stored ShroudClearingRange, got {}",
@@ -606,13 +606,13 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
         .expect("spawn");
     logic.update_main_crate_vision();
     assert!(
-        logic.sightings.cover.get(&id).is_none(),
+        logic.vision.sightings.cover.get(&id).is_none(),
         "default ShroudRange 0 must not cover"
     );
 
     assert!(logic.apply_active_shroud_upgrade(id, 175.0));
     let cover = *logic
-        .sightings.cover
+        .vision.sightings.cover
         .get(&id)
         .expect("upgrade must restamp cover immediately");
     assert!((cover.center.x - 30.0).abs() < 0.01);
@@ -628,7 +628,7 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
 
     logic.set_fixture_object_position(id, Vec3::new(90.0, 0.0, 110.0));
     logic.update_main_crate_vision();
-    let moved = *logic.sightings.cover.get(&id).expect("moved cover");
+    let moved = *logic.vision.sightings.cover.get(&id).expect("moved cover");
     assert!((moved.center.x - 90.0).abs() < 0.01);
     assert!((moved.center.y - 110.0).abs() < 0.01);
     assert!((moved.range - 175.0).abs() < 0.01);
@@ -639,7 +639,7 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
     }
     logic.update_main_crate_vision();
     assert!(
-        logic.sightings.cover.get(&id).is_none(),
+        logic.vision.sightings.cover.get(&id).is_none(),
         "UNDER_CONSTRUCTION must unshroud"
     );
 
@@ -647,14 +647,14 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
         obj.status.under_construction = false;
     }
     logic.update_main_crate_vision();
-    assert!(logic.sightings.cover.get(&id).is_some());
+    assert!(logic.vision.sightings.cover.get(&id).is_some());
 
     if let Some(obj) = logic.host_object_mut(id) {
         obj.health.current = 0.0;
     }
     logic.update_main_crate_vision();
     assert!(
-        logic.sightings.cover.get(&id).is_none(),
+        logic.vision.sightings.cover.get(&id).is_none(),
         "death must unshroud"
     );
 }
@@ -709,7 +709,7 @@ fn one_scout_only_refreshes_targets_in_changed_cells() {
     logic.update_main_crate_vision();
     assert_eq!(logic.vision_targets_visited(), 0);
     let local = logic.continuation_crc();
-    logic.vision_pass_cache.clear();
+    logic.vision.vision_pass_cache.clear();
     logic.update_main_crate_vision();
     assert_eq!(logic.vision_targets_visited(), 102);
     assert_eq!(status(), Some(ObjectShroudStatus::Clear));

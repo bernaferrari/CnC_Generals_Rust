@@ -225,7 +225,7 @@ fn kill(world: &mut GameLogic, id: ObjectId) {
     let object = world.host_object(id).unwrap();
     assert_eq!(object.health.current, 0.0);
     assert!(object.status.on_die_started);
-    assert!(object.structure_topple_data.is_some());
+    assert!(object.collapse.structure_topple_data.is_some());
 }
 fn foreign_core(
     id: ObjectId,
@@ -302,7 +302,7 @@ fn structure_topple_real_on_die_and_first_update_use_owned_visibility_pose_and_c
                 crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(old)
             );
             let object = left.host_object(id).unwrap();
-            let data = object.structure_topple_data.as_ref().unwrap();
+            let data = object.collapse.structure_topple_data.as_ref().unwrap();
             let velocity = 0.02_f32 * 0.001_f32.sin() * (1.0_f32 - 0.1_f32);
             assert_eq!(
                 data.topple_velocity.to_bits(),
@@ -411,8 +411,8 @@ fn structure_topple_saved_future_preserves_actual_phase_fx_and_incremental_matri
                     source_object.get_transform_matrix(),
                     restored_object.get_transform_matrix()
                 );
-                let a = source_object.structure_topple_data.as_ref().unwrap();
-                let b = restored_object.structure_topple_data.as_ref().unwrap();
+                let a = source_object.collapse.structure_topple_data.as_ref().unwrap();
+                let b = restored_object.collapse.structure_topple_data.as_ref().unwrap();
                 assert_eq!(a.accumulated_angle.to_bits(), b.accumulated_angle.to_bits());
                 assert_eq!(a.next_burst_frame, b.next_burst_frame);
             }
@@ -449,7 +449,7 @@ fn structure_topple_done_fx_observes_pre_rotation_pose_and_finishes_once_this_fr
                         crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(before)
                     );
                     let object = owner.host_object(id).unwrap();
-                    let data = object.structure_topple_data.as_ref().unwrap();
+                    let data = object.collapse.structure_topple_data.as_ref().unwrap();
                     assert_eq!(data.done_frame, frame);
                     assert_eq!(
                         data.state,
@@ -535,7 +535,7 @@ fn same_id_structure_topple_captures_each_receiving_crush_weapon() {
             kill(&mut first, first_id);
 
             let runtime = |world: &GameLogic, id| {
-                let state = world.host_object(id).unwrap().structure_topple_data.as_ref().unwrap();
+                let state = world.host_object(id).unwrap().collapse.structure_topple_data.as_ref().unwrap();
                 (state.crush_damage, state.crush_radius)
             };
             assert_eq!(runtime(&first, first_id), (17.0, 23.0));
@@ -709,7 +709,7 @@ fn crushing_completes_actual_victim_on_die_before_point_fx_and_next_shot() {
             assert!(victim.status.on_die_started);
             assert!(
                 victim
-                    .structure_topple_data
+                    .collapse.structure_topple_data
                     .as_ref()
                     .unwrap()
                     .start_fx_played
@@ -735,7 +735,7 @@ fn unsupported_crushing_template_rejects_before_owned_phase_cursor_or_fx() {
                 owner
                     .host_object(source)
                     .unwrap()
-                    .structure_topple_data
+                    .collapse.structure_topple_data
                     .as_ref()
                     .unwrap(),
             )
@@ -748,7 +748,7 @@ fn unsupported_crushing_template_rejects_before_owned_phase_cursor_or_fx() {
                     owner
                         .host_object(source)
                         .unwrap()
-                        .structure_topple_data
+                        .collapse.structure_topple_data
                         .as_ref()
                         .unwrap()
                 )

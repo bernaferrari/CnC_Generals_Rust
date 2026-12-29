@@ -75,7 +75,7 @@ fn move_receipts_include_orders_for_newly_admitted_actors_case() {
     let b = logic
         .create_object("MovementBoundaryUnit", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
-    logic.movement_events.clear();
+    logic.feedback.movement_events.clear();
     for (id, x) in [(a, 20.0), (b, 30.0), (a, 40.0)] {
         order_move(&mut logic, id, Vec3::new(x, 0.0, 0.0));
     }
@@ -86,7 +86,7 @@ fn move_receipts_include_orders_for_newly_admitted_actors_case() {
             .iter()
             .find(|row| row.id == a)
             .unwrap()
-            .move_destination,
+            .orders.move_destination,
         None
     );
     assert_eq!(
@@ -97,11 +97,11 @@ fn move_receipts_include_orders_for_newly_admitted_actors_case() {
         logic.host_authoritative_move_dest(b),
         Some([30.0, 0.0, 0.0])
     );
-    assert!(logic.movement_events.has_pending(a));
-    assert!(logic.movement_events.has_pending(b));
+    assert!(logic.feedback.movement_events.has_pending(a));
+    assert!(logic.feedback.movement_events.has_pending(b));
 
     logic.complete_presentation_observations();
-    let receipts = logic.movement_events.snapshot_completed().to_vec();
+    let receipts = logic.feedback.movement_events.snapshot_completed().to_vec();
     assert_eq!(receipts.len(), 3);
     assert!(
         receipts
@@ -109,12 +109,12 @@ fn move_receipts_include_orders_for_newly_admitted_actors_case() {
             .all(|pair| pair[0].sequence < pair[1].sequence)
     );
     logic.complete_presentation_observations();
-    assert_eq!(logic.movement_events.snapshot_completed(), receipts);
+    assert_eq!(logic.feedback.movement_events.snapshot_completed(), receipts);
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     for (id, x) in [(a, 40.0), (b, 30.0)] {
         let actor = frame.objects.iter().find(|row| row.id == id).unwrap();
-        assert_eq!(actor.move_destination, Some(Vec3::new(x, 0.0, 0.0)));
+        assert_eq!(actor.orders.move_destination, Some(Vec3::new(x, 0.0, 0.0)));
     }
     assert_eq!(
         moves(&frame),
@@ -124,7 +124,7 @@ fn move_receipts_include_orders_for_newly_admitted_actors_case() {
             (a, [40.0, 0.0, 0.0])
         ]
     );
-    assert!(logic.movement_events.take_completed().is_empty());
+    assert!(logic.feedback.movement_events.take_completed().is_empty());
 }
 
 #[test]
@@ -143,11 +143,11 @@ fn move_receipts_stay_ordered_across_boundaries_and_same_id_worlds_case() {
         .unwrap();
     let (mut peer, peer_a) = admitted_world();
     assert_eq!(a, peer_a);
-    let owner_session = owner.movement_events.session().clone();
-    let peer_session = peer.movement_events.session().clone();
+    let owner_session = owner.feedback.movement_events.session().clone();
+    let peer_session = peer.feedback.movement_events.session().clone();
     assert_ne!(owner_session, peer_session);
-    owner.movement_events.clear();
-    peer.movement_events.clear();
+    owner.feedback.movement_events.clear();
+    peer.feedback.movement_events.clear();
 
     order_move(&mut owner, a, Vec3::new(20.0, 0.0, 0.0));
     owner.complete_presentation_observations();
@@ -157,15 +157,15 @@ fn move_receipts_stay_ordered_across_boundaries_and_same_id_worlds_case() {
     order_move(&mut peer, peer_a, Vec3::new(80.0, 0.0, 0.0));
     peer.complete_presentation_observations();
     peer.complete_presentation_observations();
-    assert!(owner.movement_events.has_pending(b));
+    assert!(owner.feedback.movement_events.has_pending(b));
     owner.complete_presentation_observations();
 
-    let receipts = owner.movement_events.snapshot_completed();
+    let receipts = owner.feedback.movement_events.snapshot_completed();
     assert_eq!(receipts.len(), 2);
     assert_eq!(receipts[0].unit, a);
     assert_eq!(receipts[1].unit, b);
     assert!(receipts.iter().all(|event| event.session == owner_session));
-    let peer_receipts = peer.movement_events.snapshot_completed();
+    let peer_receipts = peer.feedback.movement_events.snapshot_completed();
     assert_eq!(peer_receipts.len(), 1);
     assert_eq!(peer_receipts[0].session, peer_session);
 
@@ -176,10 +176,10 @@ fn move_receipts_stay_ordered_across_boundaries_and_same_id_worlds_case() {
     );
     for (id, x) in [(a, 99.0), (b, 30.0)] {
         let actor = frame.objects.iter().find(|row| row.id == id).unwrap();
-        assert_eq!(actor.move_destination, Some(Vec3::new(x, 0.0, 0.0)));
+        assert_eq!(actor.orders.move_destination, Some(Vec3::new(x, 0.0, 0.0)));
     }
-    assert!(owner.movement_events.take_completed().is_empty());
-    assert_eq!(peer.movement_events.snapshot_completed().len(), 1);
+    assert!(owner.feedback.movement_events.take_completed().is_empty());
+    assert_eq!(peer.feedback.movement_events.snapshot_completed().len(), 1);
     let foreign = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
     assert_eq!(moves(&foreign), [(peer_a, [80.0, 0.0, 0.0])]);
     assert_eq!(
@@ -188,7 +188,7 @@ fn move_receipts_stay_ordered_across_boundaries_and_same_id_worlds_case() {
             .iter()
             .find(|row| row.id == peer_a)
             .unwrap()
-            .move_destination,
+            .orders.move_destination,
         Some(Vec3::new(80.0, 0.0, 0.0))
     );
 }
@@ -212,7 +212,7 @@ fn restoring_a_snapshot_baselines_only_the_receiving_world_output_case() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     owner.complete_presentation_observations();
-    let completed = owner.movement_events.snapshot_completed().to_vec();
+    let completed = owner.feedback.movement_events.snapshot_completed().to_vec();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let mut saved = builder.create_world_snapshot(&owner).unwrap();
     let (mut receiver, receiver_id) = admitted_ai_world();
@@ -224,8 +224,8 @@ fn restoring_a_snapshot_baselines_only_the_receiving_world_output_case() {
         &mut writer,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    let pending = receiver.movement_events.snapshot_pending().to_vec();
-    let receiver_session = receiver.movement_events.session().clone();
+    let pending = receiver.feedback.movement_events.snapshot_pending().to_vec();
+    let receiver_session = receiver.feedback.movement_events.session().clone();
     let sound_vol = saved.audio_policy.policy.volumes.sound;
     saved.audio_policy.policy.volumes.sound = f32::NAN;
     assert!(
@@ -233,21 +233,21 @@ fn restoring_a_snapshot_baselines_only_the_receiving_world_output_case() {
             .restore_from_snapshot(&saved, &mut receiver)
             .is_err()
     );
-    assert_eq!(receiver.movement_events.snapshot_pending(), pending);
-    assert_eq!(receiver.movement_events.session(), &receiver_session);
+    assert_eq!(receiver.feedback.movement_events.snapshot_pending(), pending);
+    assert_eq!(receiver.feedback.movement_events.session(), &receiver_session);
     saved.audio_policy.policy.volumes.sound = sound_vol;
     builder
         .restore_from_snapshot(&saved, &mut receiver)
         .unwrap();
-    assert_eq!(owner.movement_events.snapshot_completed(), completed);
+    assert_eq!(owner.feedback.movement_events.snapshot_completed(), completed);
     assert_eq!(
         receiver.host_object(id).unwrap().movement.target_position,
         Some(Vec3::new(20.0, 0.0, 30.0))
     );
-    assert_ne!(receiver.movement_events.session(), &receiver_session);
-    assert!(receiver.movement_events.snapshot_pending().is_empty());
-    assert!(receiver.movement_events.snapshot_completed().is_empty());
-    let restored_session = receiver.movement_events.session().clone();
+    assert_ne!(receiver.feedback.movement_events.session(), &receiver_session);
+    assert!(receiver.feedback.movement_events.snapshot_pending().is_empty());
+    assert!(receiver.feedback.movement_events.snapshot_completed().is_empty());
+    let restored_session = receiver.feedback.movement_events.session().clone();
     let frame = receiver.get_frame();
     let (object, mut writer) = receiver.host_object_and_movement_events_mut(id).unwrap();
     object.set_destination(
@@ -257,12 +257,12 @@ fn restoring_a_snapshot_baselines_only_the_receiving_world_output_case() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     receiver.complete_presentation_observations();
-    assert_eq!(receiver.movement_events.snapshot_completed().len(), 1);
+    assert_eq!(receiver.feedback.movement_events.snapshot_completed().len(), 1);
     assert_eq!(
-        receiver.movement_events.snapshot_completed()[0].session,
+        receiver.feedback.movement_events.snapshot_completed()[0].session,
         restored_session
     );
-    assert_eq!(owner.movement_events.snapshot_completed(), completed);
+    assert_eq!(owner.feedback.movement_events.snapshot_completed(), completed);
 }
 
 #[test]

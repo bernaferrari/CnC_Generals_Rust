@@ -17,7 +17,7 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let object = &self.objects[&id];
-        if object.has_drawable {
+        if object.visuals.has_drawable {
             self.stop_native_drawable_ambient_playback(id, effects)?;
         }
         let position = object.get_position();
@@ -53,8 +53,8 @@ impl GameLogic {
         if !object.has_ai_update_interface() {
             return Ok(());
         }
-        object.max_lift = -object.gravity_per_tick_squared() * (1.0 - definition.fall_how_fast);
-        object.braking = definition.braking;
+        object.locomotor.max_lift = -object.gravity_per_tick_squared() * (1.0 - definition.fall_how_fast);
+        object.locomotor.braking = definition.braking;
         if let Some(particle) = &definition.effects.attach_particle {
             let object = &self.objects[&id];
             let offset = if let Some(bone) = &definition.particle_bone {
@@ -274,7 +274,7 @@ impl GameLogic {
         let position = object.get_position();
         let birth = (object.visual_object_generation, self.visual_world_epoch);
         let hit_tree = object
-            .collision_interaction.last_collidee
+            .collision.collision_interaction.last_collidee
             .and_then(|other| self.objects.get(&other))
             .is_some_and(|object| object.is_kind_of(KindOf::Shrubbery));
         let (layer, support) = self.fall_support(object, position, position.y);
@@ -309,7 +309,7 @@ impl GameLogic {
             return Ok(());
         }
         // HELD bypasses the entire physics step, including wall sweeps.
-        if self.objects[&id].crash_skid.is_none() {
+        if self.objects[&id].physics.crash_skid.is_none() {
             self.set_owned_passenger_held(id, true, effects);
         }
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
@@ -318,7 +318,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        if object.has_drawable {
+        if object.visuals.has_drawable {
             let bit = crate::game_logic::host_enum_table_residual::special_damaged_model_bit();
             object.model_condition_bits |= 1 << bit;
         }
@@ -386,7 +386,7 @@ impl GameLogic {
             }
         }
         if self.spawn_identity_matches(id, birth.0, birth.1) {
-            let credit = self.objects[&id].deferred_destruction_credit;
+            let credit = self.objects[&id].demise.deferred_destruction_credit;
             self.request_object_destruction_with_effects(id, credit, effects)?;
         }
         Ok(())

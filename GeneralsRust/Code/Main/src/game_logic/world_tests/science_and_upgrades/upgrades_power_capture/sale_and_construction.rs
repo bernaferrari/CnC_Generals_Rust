@@ -34,11 +34,11 @@ fn sell_last_tunnel_ejects_shared_pool() {
         .host_object(tid)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    assert!(logic.tunnel_network.record_enter(gla_key, uid, tid));
-    assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
+    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tid));
+    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 1);
     assert!(logic.start_sell_object(tid).unwrap());
     assert!(logic.observations.construction.sell_tunnel_last_ejects > 0);
-    assert_eq!(logic.tunnel_network.contain_count(gla_key), 0);
+    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 0);
     let u = logic.host_object(uid).expect("ejected");
     assert!(u.contained_by.is_none());
     assert_eq!(u.ai_state(), AIState::Idle);
@@ -618,7 +618,7 @@ fn construction_complete_radar_and_production_door_cycle() {
         b.model_condition_bits,
         door_1_opening_model_bit()
     ));
-    assert_eq!(b.production_doors.phases[0], 1);
+    assert_eq!(b.production.production_doors.phases[0], 1);
     let _ = did;
 }
 

@@ -33,7 +33,7 @@ fn stop_attack_clears_force_attack_and_targets() {
     assert!(object.target_location.is_none());
     assert!(!object.force_attack);
     assert!(!object.status.attacking);
-    assert_eq!(object.weapon_lock_type, WeaponLockType::NotLocked);
+    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::NotLocked);
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn temporary_tertiary_lock_releases_after_its_auto_clip_reloads() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
 
-    assert_eq!(object.last_fire_slot, 2);
+    assert_eq!(object.firing.last_fire_slot, 2);
     assert_eq!(
         object
             .tertiary_weapon
@@ -76,9 +76,9 @@ fn temporary_tertiary_lock_releases_after_its_auto_clip_reloads() {
         Some(1),
         "Weapon::reloadWithBonus refills the auto-reloading clip at once; ClipReloadTime holds the next shot"
     );
-    assert_eq!(object.weapon_lock_type, WeaponLockType::NotLocked);
+    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::NotLocked);
     assert_eq!(
-        object.active_weapon_slot, 0,
+        object.firing.active_weapon_slot, 0,
         "expired temporary tertiary selection must not turn into an automatic tertiary choice"
     );
 }
@@ -148,7 +148,7 @@ fn fire_at_reveals_on_the_stealth_update_when_attacking_is_forbidden() {
     let mut combat = crate::game_logic::combat::CombatSystem::new();
     let mut object = make_test_object();
     object.apply_grant_stealth(0);
-    assert!(object.status.stealthed && object.innate_stealth);
+    assert!(object.status.stealthed && object.concealment.innate_stealth);
     crate::fixture_content::arm_slot_with_stats(
         &mut object,
         0,
@@ -170,7 +170,7 @@ fn fire_at_reveals_on_the_stealth_update_when_attacking_is_forbidden() {
     let allowed = object.allowed_to_stealth(&data, facts, 1);
     object.apply_stealth_allowed(1, allowed, 30);
     assert!(!object.status.stealthed);
-    assert!(object.innate_stealth);
+    assert!(object.concealment.innate_stealth);
     assert!(!object.status.detected);
     assert_eq!(object.stealth_update.allowed_frame, 31);
     object.set_status_firing_weapon(false);
@@ -306,8 +306,8 @@ fn pre_attack_delay_blocks_first_shot() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.pre_attack_target, Some(tgt_id));
-    assert!((atk.pre_attack_ready_at - 11.0).abs() < 1e-4);
+    assert_eq!(atk.firing.pre_attack_target, Some(tgt_id));
+    assert!((atk.firing.pre_attack_ready_at - 11.0).abs() < 1e-4);
     assert_eq!(atk.weapon.as_ref().unwrap().ammo, Some(5));
 
     // Still winding up.
@@ -363,7 +363,7 @@ fn pre_attack_resets_on_new_target() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert!((atk.pre_attack_ready_at - 7.0).abs() < 1e-4);
+    assert!((atk.firing.pre_attack_ready_at - 7.0).abs() < 1e-4);
     // Switch target restarts delay.
     assert!(!atk.fire_at(
         ObjectId(11),
@@ -373,8 +373,8 @@ fn pre_attack_resets_on_new_target() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.pre_attack_target, Some(ObjectId(11)));
-    assert!((atk.pre_attack_ready_at - 8.0).abs() < 1e-4);
+    assert_eq!(atk.firing.pre_attack_target, Some(ObjectId(11)));
+    assert!((atk.firing.pre_attack_ready_at - 8.0).abs() < 1e-4);
 }
 
 #[test]
@@ -546,7 +546,7 @@ fn fire_at_scales_secondary_damage_with_damage_bonus() {
     template.bind_native_weapon_row([Some(&native), None, None]);
     let mut attacker = Object::new_with_logic_frame(template, ObjectId(1), Team::GLA, 0);
     attacker.weapon = ThingTemplate::weapon_from_template_at(&native, 0);
-    attacker.weapon_bonus_veteran = true;
+    attacker.upgrades.weapon_bonus_veteran = true;
     let mut shot_combat = crate::game_logic::combat::CombatSystem::new();
     let mut attack_output = crate::game_logic::host_attack_log::AttackEvents::default();
     // Wait through the actual authored one-second reload window, instead of
@@ -579,7 +579,7 @@ fn barrel_advances_after_shots_per_barrel() {
     let vt = ThingTemplate::new("QuadCannon");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
     o.weapon = Some(Weapon::default());
-    o.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
+    o.firing.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
     o.advance_weapon_barrel_after_shot(0);
     let primary = o
         .weapon_barrel_state_for_slot(0)
@@ -616,8 +616,8 @@ fn barrel_cursor_resets_on_next_fire_after_current_draw_topology_shrinks() {
     let template = ThingTemplate::new("TopologyShrinkTank");
     let mut object = Object::new(template, ObjectId(1), Team::USA);
     object.weapon = Some(Weapon::default());
-    object.weapon_instances[0] = WeaponInstanceState::new(1, 5, None);
-    object.weapon_instances[0].current_barrel = 4;
+    object.firing.weapon_instances[0] = WeaponInstanceState::new(1, 5, None);
+    object.firing.weapon_instances[0].current_barrel = 4;
 
     // A new ModelCondition state has fewer valid WeaponBarrelInfo entries.
     // C++ does not modulo the old cursor when that state is selected.
@@ -638,8 +638,8 @@ fn barrel_cursors_are_independent_per_weapon_set_slot() {
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
     o.weapon = Some(Weapon::default());
     o.secondary_weapon = Some(Weapon::default());
-    o.weapon_instances[0] = WeaponInstanceState::new(2, 3, None);
-    o.weapon_instances[1] = WeaponInstanceState::new(3, 2, None);
+    o.firing.weapon_instances[0] = WeaponInstanceState::new(2, 3, None);
+    o.firing.weapon_instances[1] = WeaponInstanceState::new(3, 2, None);
 
     o.advance_weapon_barrel_after_shot(0);
     o.advance_weapon_barrel_after_shot(0);
@@ -690,17 +690,17 @@ fn direct_weapon_set_replacement_resets_only_its_own_barrel_cursor() {
         2,
         Weapon::default(),
     );
-    o.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
-    o.weapon_instances[1] = WeaponInstanceState::new(3, 3, None);
-    o.weapon_instances[2] = WeaponInstanceState::new(4, 2, None);
-    o.weapon_instances[0].current_barrel = 3;
-    o.weapon_instances[1].current_barrel = 2;
-    o.weapon_instances[2].current_barrel = 1;
+    o.firing.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
+    o.firing.weapon_instances[1] = WeaponInstanceState::new(3, 3, None);
+    o.firing.weapon_instances[2] = WeaponInstanceState::new(4, 2, None);
+    o.firing.weapon_instances[0].current_barrel = 3;
+    o.firing.weapon_instances[1].current_barrel = 2;
+    o.firing.weapon_instances[2].current_barrel = 1;
 
     assert!(o.replace_weapon_set_slot(1, Some(Weapon::default())));
-    assert_eq!(o.weapon_instances[0].current_barrel, 3);
-    assert_eq!(o.weapon_instances[1].current_barrel, 0);
-    assert_eq!(o.weapon_instances[2].current_barrel, 1);
+    assert_eq!(o.firing.weapon_instances[0].current_barrel, 3);
+    assert_eq!(o.firing.weapon_instances[1].current_barrel, 0);
+    assert_eq!(o.firing.weapon_instances[2].current_barrel, 1);
     assert!(!o.replace_weapon_set_slot(3, Some(Weapon::default())));
 }
 
@@ -730,7 +730,7 @@ fn authored_shots_per_barrel_configures_the_exact_active_slot() {
 fn restored_multi_barrel_cursor_waits_for_validated_topology() {
     let vt = ThingTemplate::new("DeferredBarrelTopology");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
-    o.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
+    o.firing.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
 
     assert!(o.restore_weapon_barrel_runtime_for_slot(0, 2, 2));
     let before_topology = o.weapon_barrel_state_for_slot(0).expect("barrel state");
@@ -760,7 +760,7 @@ fn live_fire_before_topology_never_replays_a_stale_restored_cursor() {
     let vt = ThingTemplate::new("DeferredBarrelTopologyLiveFire");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
     o.weapon = Some(Weapon::default());
-    o.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
+    o.firing.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
 
     assert!(o.restore_weapon_barrel_runtime_for_slot(0, 2, 2));
     o.advance_weapon_barrel_after_shot(0);
@@ -853,10 +853,10 @@ fn mine_clearing_weapon_set_swap_resets_primary_barrel_cursor() {
 
     // Model a partially consumed old PRIMARY cursor.  The next conditional
     // WeaponSet bind must replace it even before the first detail shot.
-    o.weapon_instances[0] =
+    o.firing.weapon_instances[0] =
         WeaponInstanceState::new(2, 4, Some("OrdinaryMineDetailTestWeapon".to_string()));
-    o.weapon_instances[0].current_barrel = 1;
-    o.weapon_instances[0].shots_left_on_barrel = 1;
+    o.firing.weapon_instances[0].current_barrel = 1;
+    o.firing.weapon_instances[0].shots_left_on_barrel = 1;
     assert_eq!(
         o.weapon_barrel_state_for_slot(0)
             .expect("primary state")

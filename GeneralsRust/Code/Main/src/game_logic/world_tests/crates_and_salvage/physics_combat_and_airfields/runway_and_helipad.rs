@@ -362,7 +362,7 @@ fn airfield_takeoff_releases_parking_slot() {
         let jet = logic.objects.get_mut(&jet_id).unwrap();
         jet.attack_target_with_operation(
             ObjectId(777),
-            &mut logic.attack_events,
+            &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             0,
             &mut crate::game_logic::ScriptPresentationEffects::default()
@@ -435,7 +435,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
                 heli.status.airborne_target = false;
-                heli.return_to_base_requested = false;
+                heli.flights.return_to_base_requested = false;
                 heli.movement.clear_path();
                 heli.movement.target_position = None;
                 heli.set_locomotor_goal_none();

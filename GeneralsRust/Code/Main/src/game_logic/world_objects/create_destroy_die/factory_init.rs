@@ -53,7 +53,7 @@ impl GameLogic {
                 has_chain_guns_upgrade,
             };
             let chain = has_chain_guns_upgrade(if allow_upgrades {
-                &object.applied_upgrades
+                &object.upgrades.applied_upgrades
             } else {
                 &no_upgrade_mask
             });
@@ -74,7 +74,7 @@ impl GameLogic {
             };
             use crate::game_logic::host_gattling_tank::GattlingFireLevel;
             let chain = gattling_building_has_chain_guns(if allow_upgrades {
-                &object.applied_upgrades
+                &object.upgrades.applied_upgrades
             } else {
                 &no_upgrade_mask
             });
@@ -110,12 +110,12 @@ impl GameLogic {
             };
             let tier = salvage_tier_from_weapon_crate(object.weapon_crate_upgrade());
             if has_scorpion_rocket_upgrade(if allow_upgrades {
-                &object.applied_upgrades
+                &object.upgrades.applied_upgrades
             } else {
                 &no_upgrade_mask
             }) {
                 let ap = has_ap_rockets_upgrade(if allow_upgrades {
-                    &object.applied_upgrades
+                    &object.upgrades.applied_upgrades
                 } else {
                     &no_upgrade_mask
                 });
@@ -179,7 +179,7 @@ impl GameLogic {
         }) {
             use crate::game_logic::host_gla_rebel::{has_ap_bullets_upgrade, rebel_weapon};
             let ap = has_ap_bullets_upgrade(if allow_upgrades {
-                &object.applied_upgrades
+                &object.upgrades.applied_upgrades
             } else {
                 &no_upgrade_mask
             });
@@ -205,7 +205,7 @@ impl GameLogic {
             let has_flashbang = has_flashbang_equipped(
                 false,
                 if allow_upgrades {
-                    &object.applied_upgrades
+                    &object.upgrades.applied_upgrades
                 } else {
                     &no_upgrade_mask
                 },
@@ -264,7 +264,7 @@ impl GameLogic {
             // LocomotorSetUpgrade (Worker Shoes, Nuclear Tanks, ...).
             object.apply_authored_locomotor_set_upgrade_for_mask(
                 |name| player.has_unlocked_upgrade(name),
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             );
         }
         if let Some((bonus, executed)) = power_plant_bonus {

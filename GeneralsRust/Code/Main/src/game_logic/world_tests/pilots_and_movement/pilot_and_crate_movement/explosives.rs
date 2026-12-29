@@ -43,7 +43,7 @@ fn booby_trap_plant_spawns_special_object() {
         .unwrap();
     {
         let o = logic.host_object_mut(planter).unwrap();
-        o.applied_upgrades
+        o.upgrades.applied_upgrades
             .insert(UPGRADE_GLA_REBEL_BOOBY_TRAP.to_string());
     }
     let structure = logic
@@ -52,14 +52,14 @@ fn booby_trap_plant_spawns_special_object() {
 
     // Direct plant (special ability completion path).
     let geom = 10.0;
-    assert!(logic.booby_trap.can_place_special_object(planter));
+    assert!(logic.bombs.booby_trap.can_place_special_object(planter));
     logic
-        .booby_trap
+        .bombs.booby_trap
         .install(structure, planter, Team::GLA, logic.frame, geom, None);
     let cid = logic
         .spawn_booby_trap_special_object(planter, Team::GLA, structure)
         .expect("BoobyTrap object");
-    logic.booby_trap.set_charge_object(structure, cid);
+    logic.bombs.booby_trap.set_charge_object(structure, cid);
 
     assert_eq!(logic.booby_trap_objects_spawned(), 1);
     let charge = logic.host_object(cid).unwrap();
@@ -112,7 +112,7 @@ fn booby_trap_plant_spawns_special_object() {
             .map(|o| !o.is_alive() || o.status.destroyed)
             .unwrap_or(true)
     );
-    assert!(!logic.booby_trap.is_booby_trapped(structure));
+    assert!(!logic.bombs.booby_trap.is_booby_trapped(structure));
     let _ = BOOBY_MAX_SPECIAL_OBJECTS;
 }
 
@@ -322,12 +322,12 @@ fn booby_trap_registry_does_not_override_cpp_status_gate() {
         .create_object_for_player("TrapTarget", 1, Vec3::new(2.0, 0.0, 0.0))
         .expect("target");
     logic
-        .booby_trap
+        .bombs.booby_trap
         .install(target, planter, Team::GLA, logic.frame, 8.0, None);
     let charge = logic
         .spawn_booby_trap_special_object(planter, Team::GLA, target)
         .expect("actual booby-trap producer");
-    logic.booby_trap.set_charge_object(target, charge);
+    logic.bombs.booby_trap.set_charge_object(target, charge);
 
     // Deliberately create inconsistent state: metadata and real producer exist,
     // but the canonical C++ Object status gate is clear.
@@ -344,7 +344,7 @@ fn booby_trap_registry_does_not_override_cpp_status_gate() {
         health_before,
         "a rejected trigger must not apply trap damage"
     );
-    assert!(logic.booby_trap.is_booby_trapped(target));
+    assert!(logic.bombs.booby_trap.is_booby_trapped(target));
     assert!(logic.host_object(charge).unwrap().is_alive());
 
     // Once the actual object status is set, the retained registry metadata
@@ -359,7 +359,7 @@ fn booby_trap_registry_does_not_override_cpp_status_gate() {
     logic
         .detonate_booby_trap_at(target, Vec3::ZERO, None, false, true)
         .expect("booby trap detonation");
-    assert!(!logic.booby_trap.is_booby_trapped(target));
+    assert!(!logic.bombs.booby_trap.is_booby_trapped(target));
     assert!(
         logic
             .host_object(charge)
@@ -388,7 +388,7 @@ fn booby_trap_detonation_rejects_missing_wrong_and_reused_charge_ids() {
             .spawn_booby_trap_special_object(planter, Team::GLA, target)
             .expect("actual StickyBombUpdate charge");
         logic
-            .booby_trap
+            .bombs.booby_trap
             .install(target, planter, Team::GLA, logic.frame, 8.0, Some(charge));
         logic
             .host_object_mut(target)
@@ -397,7 +397,7 @@ fn booby_trap_detonation_rejects_missing_wrong_and_reused_charge_ids() {
 
         match case {
             "missing" => {
-                logic.booby_trap.plant_mut(target).unwrap().charge_object_id =
+                logic.bombs.booby_trap.plant_mut(target).unwrap().charge_object_id =
                     Some(ObjectId(u32::MAX));
             }
             "wrong-producer" => {
@@ -419,7 +419,7 @@ fn booby_trap_detonation_rejects_missing_wrong_and_reused_charge_ids() {
             .detonate_booby_trap_at(target, Vec3::ZERO, None, false, true)
             .expect("booby trap detonation");
         assert_eq!(hits, 0, "{case} charge metadata cannot trigger damage");
-        assert!(logic.booby_trap.is_booby_trapped(target), "{case}");
+        assert!(logic.bombs.booby_trap.is_booby_trapped(target), "{case}");
         assert!(
             logic
                 .host_object(target)

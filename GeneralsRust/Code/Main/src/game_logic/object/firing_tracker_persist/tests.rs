@@ -4,20 +4,20 @@ use crate::game_logic::{ObjectId, Team, ThingTemplate};
 #[test]
 fn typed_tracker_restores_continuation_without_idle_reload() {
     let mut source = Object::new(ThingTemplate::new("TrackerOwner"), ObjectId(1), Team::USA);
-    source.consecutive_shots_at_target = 5;
-    source.consecutive_shot_target = Some(ObjectId(9));
-    source.continuous_fire_level = 1;
-    source.continuous_fire_coast_until_frame = 200;
-    source.frame_to_force_reload = 150;
+    source.firing.consecutive_shots_at_target = 5;
+    source.firing.consecutive_shot_target = Some(ObjectId(9));
+    source.discharge.continuous_fire_level = 1;
+    source.discharge.continuous_fire_coast_until_frame = 200;
+    source.discharge.frame_to_force_reload = 150;
     let bytes = generals_save::codec::encode(&source.capture_object_lifecycle().unwrap()).unwrap();
     let saved = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut owner = Object::new(ThingTemplate::new("TrackerOwner"), ObjectId(1), Team::USA);
     owner.apply_object_lifecycle(&saved).unwrap();
-    assert_eq!(owner.consecutive_shots_at_target, 5);
-    assert_eq!(owner.consecutive_shot_target, Some(ObjectId(9)));
-    assert_eq!(owner.continuous_fire_coast_until_frame, 200);
-    assert_eq!(owner.continuous_fire_level, 1);
-    assert_eq!(owner.frame_to_force_reload, 0);
+    assert_eq!(owner.firing.consecutive_shots_at_target, 5);
+    assert_eq!(owner.firing.consecutive_shot_target, Some(ObjectId(9)));
+    assert_eq!(owner.discharge.continuous_fire_coast_until_frame, 200);
+    assert_eq!(owner.discharge.continuous_fire_level, 1);
+    assert_eq!(owner.discharge.frame_to_force_reload, 0);
 }
 
 #[test]
@@ -28,8 +28,8 @@ fn malformed_tracker_preflight_does_not_apply_earlier_modules() {
         ObjectId(1),
         Team::USA,
     );
-    owner.path_extra_distance = 7.0;
-    owner.consecutive_shots_at_target = 2;
+    owner.navigation.path_extra_distance = 7.0;
+    owner.firing.consecutive_shots_at_target = 2;
     for bad in [
         FiringTrackerPersist {
             consecutive_shots: u32::MAX,
@@ -58,7 +58,7 @@ fn malformed_tracker_preflight_does_not_apply_earlier_modules() {
         });
         envelope.behaviors.firing_tracker = Some(bad);
         assert!(owner.apply_object_lifecycle(&envelope).is_err());
-        assert_eq!(owner.path_extra_distance, 7.0);
-        assert_eq!(owner.consecutive_shots_at_target, 2);
+        assert_eq!(owner.navigation.path_extra_distance, 7.0);
+        assert_eq!(owner.firing.consecutive_shots_at_target, 2);
     }
 }

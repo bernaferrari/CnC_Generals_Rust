@@ -139,11 +139,11 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         // The building breaks into its own pieces, so nobody needs a stock of
         // pieces of somebody else's power plant.
-        if config.ocl_name.contains("StructureDebris") && self.falls.iter().any(|f| f.id == id) {
+        if config.ocl_name.contains("StructureDebris") && self.gunnery.falls.iter().any(|f| f.id == id) {
             return Ok(());
         }
         // Nor soldiers who appear in the middle of the fire. They walk out of the ruins.
-        if config.ocl_name.contains("RangerDebris") && self.falls.iter().any(|f| f.id == id) {
+        if config.ocl_name.contains("RangerDebris") && self.gunnery.falls.iter().any(|f| f.id == id) {
             let digits = config.ocl_name.trim_start_matches(|c: char| !c.is_ascii_digit());
             self.dig_out(id, "AmericaInfantryRanger", digits.parse().unwrap_or(1));
             return Ok(());
@@ -175,7 +175,7 @@ impl GameLogic {
                         object.health.maximum.max(object.max_health).max(1.0),
                         object.previous_health,
                         object.subdual_damage.max(0.0),
-                        object.last_damage_source,
+                        object.damage.last_damage_source,
                     )
                 });
                 let Some((maximum, previous, subdual, source)) = transfer else {
@@ -233,7 +233,7 @@ impl GameLogic {
         if let Some(object) = self.objects.get_mut(&id) {
             // Partition scalar retirement belongs to the later sim-owned onDie
             // partition maintenance phase.
-            if let Some(bone_fx) = object.bone_fx_damage.as_mut() {
+            if let Some(bone_fx) = object.damage.bone_fx_damage.as_mut() {
                 bone_fx.stop_all_bone_fx_with_owner(presentation_effects);
             }
         }
@@ -478,7 +478,7 @@ impl GameLogic {
                     let redirected = self.redirected_containment_owner(id);
                     if redirected != id {
                         if let Some(object) = self.objects.get_mut(&id) {
-                            object.overlord_redirection_active = false;
+                            object.passengers.overlord_redirection_active = false;
                         }
                         self.apply_owned_kill_with_effects(
                             redirected,

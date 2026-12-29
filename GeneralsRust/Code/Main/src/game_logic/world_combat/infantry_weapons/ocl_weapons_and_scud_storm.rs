@@ -124,7 +124,7 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let plan = fire_weapon_plan_for_ocl(ocl_or_weapon)?;
-        self.ocl_fire_weapon_attack_reg
+        self.warheads.ocl_fire_weapon_attack_reg
             .record_fire_weapon(&plan.weapon_name);
         let team = self
             .objects
@@ -187,7 +187,7 @@ impl GameLogic {
             let yaw = (secondary.z - primary.z).p_atan2(secondary.x - primary.x);
             o.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
             if has_flight {
-                self.neutron_missile_update_reg.record_launch();
+                self.warheads.neutron_missile_update_reg.record_launch();
                 // C++ NeutronMissileUpdate DeliveryDecal residual on the missile itself.
                 let created = o.create_delivery_radius_decal_with_player_view_and_effects(
                     secondary,
@@ -199,10 +199,10 @@ impl GameLogic {
                 if created {
                     // NeutronMissileUpdate owns its delivery decal directly; it is
                     // not RadiusDecalUpdate's killWhenNoLongerAttacking decal.
-                    if let Some(rd) = o.radius_decal_update.as_mut() {
+                    if let Some(rd) = o.appearance.radius_decal_update.as_mut() {
                         rd.set_kill_when_no_longer_attacking(false);
                     }
-                    self.radius_decal_update_reg.record_create();
+                    self.behavior_modules.radius_decal_update_reg.record_create();
                 }
             } else {
                 // Non-neutron projectiles: smart-bomb course residual.
@@ -220,7 +220,7 @@ impl GameLogic {
                 o.set_velocity_per_tick(glam::Vec3::new(dx / dist * 25.0, 5.0, dz / dist * 25.0));
             }
         }
-        self.ocl_fire_weapon_attack_reg.record_projectile();
+        self.warheads.ocl_fire_weapon_attack_reg.record_projectile();
         Some(id)
     }
 
@@ -243,7 +243,7 @@ impl GameLogic {
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             let shots = o
-                .fire_weapon_power
+                .powers.fire_weapon_power
                 .as_ref()
                 .map(|r| r.shots_remaining as i32)
                 .unwrap_or(1);
@@ -274,14 +274,14 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&source_id) {
             o.set_target_with_operation(
                 Some(target_id),
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             let shots = o
-                .fire_weapon_power
+                .powers.fire_weapon_power
                 .as_ref()
                 .map(|r| r.shots_remaining as i32)
                 .unwrap_or(1);
@@ -314,12 +314,12 @@ impl GameLogic {
             Some(p) => p,
             None => return false,
         };
-        self.ocl_fire_weapon_attack_reg
+        self.warheads.ocl_fire_weapon_attack_reg
             .record_attack(plan.number_of_shots);
         // FireWeaponPower-style multi-shot attack residual on source.
         if let Some(o) = self.objects.get_mut(&source_id) {
             let _ = o.activate_fire_weapon_power(Some((target.x, target.z)), self.frame);
-            if let Some(req) = o.fire_weapon_power.as_mut() {
+            if let Some(req) = o.powers.fire_weapon_power.as_mut() {
                 req.shots_remaining = plan.number_of_shots.max(1);
                 req.target_x = target.x;
                 req.target_z = target.z;
@@ -336,7 +336,7 @@ impl GameLogic {
                 0.0,
                 presentation_effects,
             );
-            self.ocl_fire_weapon_attack_reg.record_decal();
+            self.warheads.ocl_fire_weapon_attack_reg.record_decal();
         }
         // Retail ScudStorm ownership is the pad weapon attack created by
         // AttackNugget (ObjectCreationList.cpp:180-187), not a parallel spawn
@@ -367,9 +367,9 @@ impl GameLogic {
             .map(|o| o.get_position())
             .unwrap_or(target);
         let points = scud_storm_points(target);
-        let before = self.scud_storm_missile_flight_reg.scheduled;
+        let before = self.warheads.scud_storm_missile_flight_reg.scheduled;
         let _ = team;
-        self.scud_storm_missile_flight_reg.schedule_wave(
+        self.warheads.scud_storm_missile_flight_reg.schedule_wave(
             self.frame,
             source_id.0,
             0,
@@ -377,7 +377,7 @@ impl GameLogic {
             &points,
             &self.logic_random,
         );
-        self.scud_storm_missile_flight_reg
+        self.warheads.scud_storm_missile_flight_reg
             .scheduled
             .saturating_sub(before)
     }
@@ -407,7 +407,7 @@ impl GameLogic {
         self.cancel_unlaunched_scud_storm_for_dead_pads();
 
         let due = self
-            .scud_storm_missile_flight_reg
+            .warheads.scud_storm_missile_flight_reg
             .take_due_spawns(self.frame);
         if due.is_empty() {
             return;
@@ -433,7 +433,7 @@ impl GameLogic {
                 o.producer_id = Some(ObjectId(p.source_id));
                 // C++ Weapon.cpp:1109-1112 / ObjectCreationList.cpp:386-393 setCreator.
                 o.bind_special_power_completion_creator(p.source_id);
-                o.scud_storm_missile_flight = Some(Box::new(HostScudStormMissileFlightData::start(
+                o.flights.scud_storm_missile_flight = Some(Box::new(HostScudStormMissileFlightData::start(
                     p.launch,
                     p.target,
                     p.missile_index,
@@ -443,19 +443,19 @@ impl GameLogic {
 
             n = n.saturating_add(1);
         }
-        self.scud_storm_missile_flight_reg.record_launch(n);
+        self.warheads.scud_storm_missile_flight_reg.record_launch(n);
     }
 
     /// C++ AttackNugget fires via the pad weapon; dead pad stops the remaining salvo.
     fn cancel_unlaunched_scud_storm_for_dead_pads(&mut self) {
         let mut dead = Vec::new();
-        for p in &self.scud_storm_missile_flight_reg.pending {
+        for p in &self.warheads.scud_storm_missile_flight_reg.pending {
             if !dead.contains(&p.source_id) && !self.scud_storm_pad_can_fire(p.source_id) {
                 dead.push(p.source_id);
             }
         }
         for id in dead {
-            self.scud_storm_missile_flight_reg
+            self.warheads.scud_storm_missile_flight_reg
                 .cancel_unlaunched_for_source(id);
         }
     }

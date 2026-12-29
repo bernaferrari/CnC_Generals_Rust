@@ -107,7 +107,7 @@ fn replay_info_num_teams(info: &game_engine::common::recorder::ReplayGameInfo) -
 /// Return the resolved human start from this world's initial GameInfo, not
 /// the synthetic ReplayObserver installed as the current local player.
 pub(super) fn admitted_human_camera_start(world: &GameLogic) -> Option<i32> {
-    let admission = world.initial_skirmish_admission.as_ref()?;
+    let admission = world.player_setup.initial_skirmish_admission.as_ref()?;
     let local_slot = admission.local_slot? as usize;
     admission
         .config
@@ -137,7 +137,7 @@ pub(super) fn admit_challenge_player_fields(
         };
         Some((unpack(color.get_color()), unpack(color.night_color)))
     };
-    let (day, night) = match world.multiplayer_definitions.as_deref() {
+    let (day, night) = match world.player_setup.multiplayer_definitions.as_deref() {
         Some(settings) => lookup(settings),
         None => game_engine::common::ini::ini_multiplayer::with_multiplayer_settings(lookup),
     }
@@ -303,7 +303,7 @@ pub(in crate::cnc_game_engine) fn restore_restart_local_slot(world: &mut GameLog
         return Err("Restart lost the selected skirmish player".into());
     }
     let initial = world
-        .initial_skirmish_admission
+        .player_setup.initial_skirmish_admission
         .as_deref_mut()
         .ok_or("Restart lost the initial skirmish setup")?;
     initial.local_slot = Some(local);
@@ -583,7 +583,7 @@ impl CnCGameEngine {
             .ok_or("Challenge start has no receiving GameInfo")?;
         let count = self
             .game_logic
-            .multiplayer_definitions
+            .player_setup.multiplayer_definitions
             .as_ref()
             .map(|settings| settings.get_num_colors())
             .unwrap_or_else(|| {
@@ -670,7 +670,7 @@ impl CnCGameEngine {
             .and_then(|dispatch| dispatch.max_fps)
             .unwrap_or(30);
         let recordable = if let Some(admission) =
-            self.game_logic.initial_skirmish_admission.as_ref()
+            self.game_logic.player_setup.initial_skirmish_admission.as_ref()
         {
             let lobby = skirmish.filter(|_| mode == GameMode::Skirmish);
             match crate::skirmish_config::replay_admission::recording_info_for_start(

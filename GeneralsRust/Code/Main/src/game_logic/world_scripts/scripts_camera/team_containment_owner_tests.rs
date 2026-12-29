@@ -48,8 +48,8 @@ Object OwnedScriptCave
 End
 "#;
     let mut world = GameLogic::new();
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     world
         .admit_locomotor_definitions(
             crate::game_logic::locomotor_bootstrap::default_host_locomotor_store(),
@@ -79,13 +79,13 @@ fn spawn_named_pair(world: &mut GameLogic) -> (ObjectId, ObjectId) {
     world.host_object_mut(target).unwrap().name = "NamedTarget".into();
     let object = world.host_object_mut(unit).unwrap();
     object.set_formation(19, glam::Vec2::new(4.0, 6.0));
-    object.max_shots_to_fire = 3;
+    object.firing.max_shots_to_fire = 3;
     assert!(world.apply_unit_locomotor_set(unit, "panic"));
     assert_eq!(
         world
             .host_object(unit)
             .unwrap()
-            .cur_locomotor_name
+            .locomotor.cur_locomotor_name
             .as_deref(),
         Some("RedguardLocomotor")
     );
@@ -93,7 +93,7 @@ fn spawn_named_pair(world: &mut GameLogic) -> (ObjectId, ObjectId) {
         world
             .host_object(unit)
             .unwrap()
-            .cur_locomotor_set
+            .locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );
@@ -206,12 +206,12 @@ fn authored_cave_index_driver_updates_exact_owner_network_and_rejects_occupied_s
             .set_named_cave_index("CaveB", 3, None),
         Some(())
     );
-    assert_eq!(owner.cave_system.index_of(cave), Some(3));
-    assert_eq!(peer.cave_system.index_of(cave), Some(0));
-    assert!(owner.cave_system.record_enter(3, unit, cave, Team::USA).0);
+    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(3));
+    assert_eq!(peer.infrastructure.cave_system.index_of(cave), Some(0));
+    assert!(owner.infrastructure.cave_system.record_enter(3, unit, cave, Team::USA).0);
     HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)
         .set_named_cave_index("CaveB", 4, None);
-    assert_eq!(owner.cave_system.index_of(cave), Some(3));
+    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(3));
 }
 
 #[test]
@@ -253,17 +253,17 @@ fn authored_cave_index_uses_cached_name_or_calling_object() {
 
     run(&mut owner, "OwnedScriptCave", 1);
     run(&mut owner, "FieldOnlyCave", 1);
-    assert_eq!(owner.cave_system.index_of(cave), Some(0));
+    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(0));
     run(&mut owner, "CachedCave", 2);
-    assert_eq!(owner.cave_system.index_of(cave), Some(2));
+    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(2));
 
     let _invocation = engine.interpreter().enter_object_call(cave.0);
     run(&mut owner, THIS_OBJECT, 3);
-    assert_eq!(owner.cave_system.index_of(cave), Some(3));
-    assert_eq!(peer.cave_system.index_of(peer_cave), Some(0));
+    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(3));
+    assert_eq!(peer.infrastructure.cave_system.index_of(peer_cave), Some(0));
     run(&mut peer, THIS_OBJECT, 4);
-    assert_eq!(peer.cave_system.index_of(peer_cave), Some(4));
-    assert_eq!(owner.cave_system.index_of(cave), Some(3));
+    assert_eq!(peer.infrastructure.cave_system.index_of(peer_cave), Some(4));
+    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(3));
 }
 
 #[test]

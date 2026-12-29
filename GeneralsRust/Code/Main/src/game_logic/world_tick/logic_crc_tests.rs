@@ -93,7 +93,7 @@ fn logic_crc_detects_cpp_object_core_and_main_simulation_mutations() {
         let (mut w, id) = make_crc_world();
         w.get_object_mut(id)
             .unwrap()
-            .completed_object_upgrades
+            .upgrades.completed_object_upgrades
             .insert("Upgrade_AmericaCompositeArmor".into());
         assert_ne!(w.logic_crc(), base_crc, "completed upgrades must affect CRC");
     }
@@ -104,12 +104,12 @@ fn logic_crc_detects_cpp_object_core_and_main_simulation_mutations() {
     }
     {
         let (mut w, id) = make_crc_world();
-        w.get_object_mut(id).unwrap().weapon_bonus_veteran = true;
+        w.get_object_mut(id).unwrap().upgrades.weapon_bonus_veteran = true;
         assert_ne!(w.logic_crc(), base_crc, "weapon bonus condition must affect CRC");
     }
     {
         let (mut w, id) = make_crc_world();
-        w.get_object_mut(id).unwrap().body_damage_scalar = 0.75;
+        w.get_object_mut(id).unwrap().upgrades.body_damage_scalar = 0.75;
         assert_ne!(w.logic_crc(), base_crc, "body_damage_scalar must affect CRC");
     }
     // 4. Weapon slot ammo/cooldown/barrel
@@ -191,7 +191,7 @@ fn logic_crc_detects_rng_shroud_player_battle_plan_and_ai_group_mutations() {
     // 3. Player battle-plan bonuses & unlocked sciences
     {
         let (mut w, _) = make_crc_world();
-        w.battle_plans.set_active_plan(0, HostBattlePlan::HoldTheLine);
+        w.tactical_powers.battle_plans.set_active_plan(0, HostBattlePlan::HoldTheLine);
         assert_ne!(
             w.logic_crc(),
             base_crc,
@@ -219,7 +219,7 @@ fn logic_crc_detects_rng_shroud_player_battle_plan_and_ai_group_mutations() {
     // 5. AI definitions override layer
     {
         let (mut w, _) = make_crc_world();
-        let mut draft = w.ai_definitions.map_override_draft();
+        let mut draft = w.map_definitions.ai_definitions.map_override_draft();
         draft.push_override();
         draft.get_active_mut().unwrap().guard_enemy_scan_rate = 1234;
         w.admit_ai_map_overrides(draft).unwrap();
@@ -299,7 +299,7 @@ fn logic_crc_tracks_live_momentum_and_pending_impulses() {
     actor.apply_physics_force(Vec3::X, 0);
     assert_ne!(world.logic_crc(), idle);
     let actor = world.objects.get_mut(&id).unwrap();
-    actor.pending_velocity_change = Vec3::ZERO;
+    actor.physics.pending_velocity_change = Vec3::ZERO;
     actor.set_loose(Vec3::ONE);
     let at_rest = world.logic_crc();
     let actor = world.objects.get_mut(&id).unwrap();

@@ -9,14 +9,14 @@ impl Object {
     pub(crate) fn body_damage_policy(
         &self,
     ) -> crate::game_logic::body_damage_rules::BodyDamagePolicy {
-        self.body_damage_policy
+        self.damage.body_damage_policy
     }
     pub(crate) fn classify_body_damage(
         &self,
         health: f32,
         maximum: f32,
     ) -> generals_sim::object::BodyDamageType {
-        self.body_damage_policy.classify(health, maximum)
+        self.damage.body_damage_policy.classify(health, maximum)
     }
     /// A detached query clone is not a receiving lifetime. Admission rebinds
     /// immutable definitions before any runtime Body callback can run.
@@ -24,8 +24,8 @@ impl Object {
         &mut self,
         policy: crate::game_logic::body_damage_rules::BodyDamagePolicy,
     ) {
-        if self.body_damage_policy != policy {
-            self.body_damage_policy = policy;
+        if self.damage.body_damage_policy != policy {
+            self.damage.body_damage_policy = policy;
             self.restore_body_observation(None);
         }
     }
@@ -61,7 +61,7 @@ impl Object {
                 delta,
                 delta_health_floor: self.uses_immortal_body().then_some(1.0),
                 current_state: old_state,
-                damage_thresholds: Some(self.body_damage_policy.thresholds()),
+                damage_thresholds: Some(self.damage.body_damage_policy.thresholds()),
                 force_rubble: self.status.destroyed,
                 under_construction: self.status.under_construction,
                 is_structure: self.is_kind_of(crate::game_logic::KindOf::Structure),
@@ -156,7 +156,7 @@ impl Object {
         let state = generals_sim::object::body_damage::evaluate_body_damage_state(
             health,
             max_h,
-            Some(self.body_damage_policy.thresholds()),
+            Some(self.damage.body_damage_policy.thresholds()),
             self.status.destroyed,
         );
         self.body_damage_state = state;
@@ -304,7 +304,7 @@ impl Object {
         let mut yielded = None;
         if old_state != state && show_health_visuals {
             let retired = self
-                .bone_fx_damage
+                .damage.bone_fx_damage
                 .as_mut()
                 .map(|bfx| bfx.prepare_body_state_retirement(state))
                 .unwrap_or_else(
@@ -314,7 +314,7 @@ impl Object {
                 body_fx(self, BodyStateFx::BoneParticleRetirement(retired), source);
             }
             let last_damage_info_type = self.last_damage_info_type;
-            if let Some(bfx) = self.bone_fx_damage.as_mut() {
+            if let Some(bfx) = self.damage.bone_fx_damage.as_mut() {
                 bfx.stamp_last_damage_type(last_damage_info_type);
             }
             body_fx(
@@ -328,7 +328,7 @@ impl Object {
         }
         if old_state != state && show_health_visuals {
             self.ensure_transition_damage_fx();
-            if let Some(cfg) = self.transition_damage_fx.as_ref() {
+            if let Some(cfg) = self.damage.transition_damage_fx.as_ref() {
                 if let Some(ev) =
                     crate::game_logic::host_transition_damage_fx::on_body_damage_state_change_for_damage(
                         cfg,
@@ -374,8 +374,8 @@ mod tests {
             delay_max: 0.0,
             name: "BodyCommitRubbleFx".into(),
         });
-        object.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
-        object.create_object_die = Some(Box::new(HostCreateObjectDieData {
+        object.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
+        object.demise.create_object_die = Some(Box::new(HostCreateObjectDieData {
             ocl_name: "NeverAnOrdinaryHealthDeath".into(),
             spawn_templates: vec!["NeverAnOrdinaryHealthDeath".into()],
             transfer_previous_health: true,
@@ -426,8 +426,8 @@ mod tests {
         );
         assert_eq!(object.body_damage_state, BodyDamageType::Rubble);
         assert!(object.status.effectively_dead);
-        assert_eq!(object.bone_fx_damage.as_ref().unwrap().transitions, 0);
-        assert!(!object.create_object_die.as_ref().unwrap().fired);
+        assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+        assert!(!object.demise.create_object_die.as_ref().unwrap().fired);
         assert!(object.death_effects.pending_create_object_die_spawns.is_empty());
         assert_eq!(object.last_damage_timestamp, Some(9));
         assert_eq!(object.last_healing_timestamp, Some(11));
@@ -448,16 +448,16 @@ mod tests {
         assert_eq!(object.body_damage_state, BodyDamageType::Rubble);
         assert!(object.status.effectively_dead);
         assert_eq!(object.previous_health, 100.0);
-        assert_eq!(object.bone_fx_damage.as_ref().unwrap().transitions, 0);
-        assert!(!object.create_object_die.as_ref().unwrap().fired);
+        assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+        assert!(!object.demise.create_object_die.as_ref().unwrap().fired);
         object.react_to_body_damage_state_change(old_state, None, 123);
-        assert!(object.bone_fx_damage.as_ref().unwrap().transitions > 0);
+        assert!(object.damage.bone_fx_damage.as_ref().unwrap().transitions > 0);
         // ActiveBody585-614 dispatches DamageModule state callbacks only.
         // Object::onDie4548-4566 owns CreateObjectDie after kill credit.
-        assert!(!object.create_object_die.as_ref().unwrap().fired);
+        assert!(!object.demise.create_object_die.as_ref().unwrap().fired);
         assert!(object.death_effects.pending_create_object_die_spawns.is_empty());
         object.complete_standalone_die_with_body_fx(None, &mut Object::standalone_body_fx);
-        assert!(object.create_object_die.as_ref().unwrap().fired);
+        assert!(object.demise.create_object_die.as_ref().unwrap().fired);
         assert!(!object.death_effects.pending_create_object_die_spawns.is_empty());
     }
 
@@ -525,7 +525,7 @@ mod tests {
                 ),
                 (200.0, 200.0, 200.0)
             );
-            assert_eq!(object.bone_fx_damage.as_ref().unwrap().transitions, 0);
+            assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
             assert_eq!(object.last_healing_timestamp, Some(11));
         }
         let mut object = body();
@@ -542,12 +542,12 @@ mod tests {
         object.set_status_under_construction(true);
         object.internal_change_health(-99.0);
         assert_eq!(object.body_damage_state, BodyDamageType::ReallyDamaged);
-        assert_eq!(object.bone_fx_damage.as_ref().unwrap().transitions, 0);
+        assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
         object.internal_change_health(79.0);
         assert_eq!((object.previous_health, object.health.current), (1.0, 80.0));
         assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
         object.set_status_under_construction(false);
-        assert_eq!(object.bone_fx_damage.as_ref().unwrap().transitions, 0);
+        assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
     }
     #[test]
     fn early_visual_observation_precedes_effectively_dead_and_is_not_damage_module_completion() {
@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(old, BodyDamageType::Pristine);
         assert_eq!(calls, vec![BodyDamageType::Rubble]);
         assert!(object.status.effectively_dead);
-        assert!(!object.create_object_die.as_ref().unwrap().fired);
+        assert!(!object.demise.create_object_die.as_ref().unwrap().fired);
         object.internal_change_health_with_body_fx(0.0, &mut |_, _, _| {
             panic!("unchanged state must not replay native visual")
         });

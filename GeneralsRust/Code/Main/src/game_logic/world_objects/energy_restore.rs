@@ -34,10 +34,10 @@ impl GameLogic {
                 continue;
             }
             let saved_status = std::mem::take(&mut object.status);
-            let radar_upgrades = std::mem::take(&mut object.applied_modules.radar_upgrade_executed);
+            let radar_upgrades = std::mem::take(&mut object.upgrades.applied_modules.radar_upgrade_executed);
             let power_timers = std::mem::take(&mut object.special_powers.authored_special_power_timers);
-            let output = object.power_provided;
-            object.power_provided = energy.max(0);
+            let output = object.production.power_provided;
+            object.production.power_provided = energy.max(0);
             // The temporary neutral binding must skip unfinished structures.
             // Restoring UNDER_CONSTRUCTION after this binding would credit
             // Neutral and then suppress the matching debit on transfer.
@@ -59,9 +59,9 @@ impl GameLogic {
                 .get_mut(&id)
                 .ok_or("saved Team member is absent")?;
             object.status = saved_status;
-            object.applied_modules.radar_upgrade_executed = radar_upgrades;
+            object.upgrades.applied_modules.radar_upgrade_executed = radar_upgrades;
             object.special_powers.authored_special_power_timers = power_timers;
-            object.power_provided = output;
+            object.production.power_provided = output;
         }
 
         // C++ XferLoad registers module post-processing in Object record

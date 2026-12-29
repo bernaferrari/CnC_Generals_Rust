@@ -37,7 +37,7 @@ fn is_selectable_keeps_contained_masked_and_hijacker_like_cpp() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     obj.status.masked = true;
-    obj.hijacker.in_vehicle = true;
+    obj.interactions.hijacker.in_vehicle = true;
     assert!(
         obj.is_selectable(),
         "garrisoned/transported/masked squad members stay isSelectable"
@@ -203,9 +203,9 @@ fn raw_auto_acquire_flags_follow_the_ai_update_bit_order() {
 #[test]
 fn construct_defaults_auto_acquire_idle_bits_off() {
     let obj = Object::new(ThingTemplate::new("NoAcquireUnit"), ObjectId(9), Team::USA);
-    assert_eq!(obj.auto_acquire_idle_bits, 0);
+    assert_eq!(obj.orders.auto_acquire_idle_bits, 0);
     assert!(!obj.auto_acquire_when_idle());
-    assert!(!obj.forbid_player_commands);
+    assert!(!obj.orders.forbid_player_commands);
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn construct_stamps_authored_auto_acquire_when_empty() {
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
     let obj = Object::new(tpl, ObjectId(10), Team::USA);
     assert_eq!(
-        obj.auto_acquire_idle_bits,
+        obj.orders.auto_acquire_idle_bits,
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE
     );
     assert!(obj.auto_acquire_when_idle());
@@ -327,35 +327,35 @@ mod defection_timer_owner_tests {
         let mut obj = object();
         obj.begin_undetected_defection(40, 60, true);
         let _ = obj.tick_defection_helper(41, true);
-        let previous = obj.defection_helper.as_ref().unwrap().clone();
+        let previous = obj.interactions.defection_helper.as_ref().unwrap().clone();
         obj.begin_undetected_defection(50, 0, true);
         assert!(!obj.is_undetected_defector());
-        let timer = obj.defection_helper.as_ref().unwrap();
+        let timer = obj.interactions.defection_helper.as_ref().unwrap();
         assert_eq!(timer.detection_start, previous.detection_start);
         assert_eq!(timer.detection_end, previous.detection_end);
         assert_eq!(timer.flash_phase.to_bits(), previous.flash_phase.to_bits());
         assert_eq!(timer.do_defector_fx, previous.do_defector_fx);
         let _ = obj.tick_defection_helper(100, true);
-        assert!(!obj.defection_helper.as_ref().unwrap().final_white_flash);
+        assert!(!obj.interactions.defection_helper.as_ref().unwrap().final_white_flash);
 
         let mut fresh = object();
         fresh.begin_undetected_defection(90, 0, false);
         assert!(!fresh.is_undetected_defector());
-        assert_eq!(fresh.defection_helper.as_ref().unwrap().detection_end, 0);
+        assert_eq!(fresh.interactions.defection_helper.as_ref().unwrap().detection_end, 0);
     }
 
     #[test]
     fn requested_duration_is_not_clamped_to_flash_curve_window() {
         let mut obj = object();
         obj.begin_undetected_defection(20, 600, true);
-        assert_eq!(obj.defection_helper.as_ref().unwrap().detection_end, 620);
+        assert_eq!(obj.interactions.defection_helper.as_ref().unwrap().detection_end, 620);
         let _ = obj.tick_defection_helper(320, true);
         assert!(obj.is_undetected_defector());
         let _ = obj.tick_defection_helper(619, true);
         assert!(obj.is_undetected_defector());
         let _ = obj.tick_defection_helper(620, true);
         assert!(!obj.is_undetected_defector());
-        let timer = obj.defection_helper.as_ref().unwrap();
+        let timer = obj.interactions.defection_helper.as_ref().unwrap();
         assert_eq!(timer.detection_end, 620);
         assert!(timer.final_white_flash);
     }
@@ -366,11 +366,11 @@ mod defection_timer_owner_tests {
         let now = u32::MAX - 4;
         obj.begin_undetected_defection(now, 5, true);
         assert!(obj.is_undetected_defector());
-        assert_eq!(obj.defection_helper.as_ref().unwrap().detection_end, 0);
+        assert_eq!(obj.interactions.defection_helper.as_ref().unwrap().detection_end, 0);
         // C++ compares now >= end, rather than using wrapping elapsed time.
         let _ = obj.tick_defection_helper(now, true);
         assert!(!obj.is_undetected_defector());
-        assert!(obj.defection_helper.as_ref().unwrap().final_white_flash);
+        assert!(obj.interactions.defection_helper.as_ref().unwrap().final_white_flash);
     }
 
     #[test]
@@ -381,7 +381,7 @@ mod defection_timer_owner_tests {
             obj.status.is_firing_weapon = true;
             obj.status.effectively_dead = dead;
             let flash = obj.tick_defection_helper(40, true);
-            let timer = obj.defection_helper.as_ref().unwrap();
+            let timer = obj.interactions.defection_helper.as_ref().unwrap();
             assert!(!timer.undetected_defector);
             assert!(timer.final_white_flash);
             assert_eq!(
@@ -393,7 +393,7 @@ mod defection_timer_owner_tests {
         early.begin_undetected_defection(10, 30, true);
         early.status.effectively_dead = true;
         let _ = early.tick_defection_helper(39, true);
-        let timer = early.defection_helper.as_ref().unwrap();
+        let timer = early.interactions.defection_helper.as_ref().unwrap();
         assert!(!timer.undetected_defector);
         assert!(!timer.final_white_flash);
         assert_eq!((timer.detection_start, timer.detection_end), (10, 40));
@@ -408,9 +408,9 @@ mod defection_timer_owner_tests {
             let _ = original.tick_defection_helper(frame, true);
         }
         let mut restored = object();
-        restored.defection_helper = Some(
+        restored.interactions.defection_helper = Some(
             serde_json::from_str(
-                &serde_json::to_string(original.defection_helper.as_ref().unwrap()).unwrap(),
+                &serde_json::to_string(original.interactions.defection_helper.as_ref().unwrap()).unwrap(),
             )
             .unwrap(),
         );
@@ -420,12 +420,12 @@ mod defection_timer_owner_tests {
                 restored.tick_defection_helper(frame, true),
             );
             assert_eq!(
-                serde_json::to_value(original.defection_helper.as_ref().unwrap()).unwrap(),
-                serde_json::to_value(restored.defection_helper.as_ref().unwrap()).unwrap(),
+                serde_json::to_value(original.interactions.defection_helper.as_ref().unwrap()).unwrap(),
+                serde_json::to_value(restored.interactions.defection_helper.as_ref().unwrap()).unwrap(),
             );
         }
         assert!(!restored.is_undetected_defector());
-        let timer = restored.defection_helper.as_ref().unwrap();
+        let timer = restored.interactions.defection_helper.as_ref().unwrap();
         assert_eq!((timer.detection_start, timer.detection_end), (10, 70));
     }
 }
@@ -457,7 +457,7 @@ fn fixture_category_preserves_template_state_and_authored_buildings_use_ini() {
     assert_eq!(simple.object_type, ObjectType::Building);
     assert!(simple.building_data.is_none());
     assert!(simple.get_template().selected_weapon_sets.is_some());
-    assert_eq!((simple.power_provided, simple.power_consumed), (0, 10));
+    assert_eq!((simple.production.power_provided, simple.production.power_consumed), (0, 10));
     assert_eq!(simple.health.current, 100.);
     assert_eq!(simple.construction.percent, 1.);
 
@@ -470,12 +470,12 @@ fn fixture_category_preserves_template_state_and_authored_buildings_use_ini() {
     assert_eq!(authored.object_type, ObjectType::Building);
     assert!(authored.building_data.is_some());
     assert!(authored.get_template().selected_weapon_sets.is_some());
-    assert_eq!((authored.power_provided, authored.power_consumed), (0, 12));
+    assert_eq!((authored.production.power_provided, authored.production.power_consumed), (0, 12));
     assert_eq!(authored.health.current, 175.);
     assert_eq!(authored.health.maximum, 500.);
     assert_eq!(
-        authored.safe_occlusion_frame,
-        simple.safe_occlusion_frame + 41
+        authored.appearance.safe_occlusion_frame,
+        simple.appearance.safe_occlusion_frame + 41
     );
 }
 

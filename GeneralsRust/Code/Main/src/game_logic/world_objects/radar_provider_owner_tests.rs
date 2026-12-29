@@ -110,7 +110,7 @@ fn same_id_sessions_keep_provider_capture_deletion_and_snapshots_local() {
 fn restoring_admission_does_not_regrant_saved_counts() {
     let (mut world, _) = radar_world();
     let before = published_radar(&mut world);
-    world.host_radar.providers.clear();
+    world.recon.host_radar.providers.clear();
     world.rebuild_host_radar_provider_admission();
     world.update_player_radar();
     assert_eq!(published_radar(&mut world), before);
@@ -122,7 +122,7 @@ fn radar_audio_checks_owned_frame_logic_quiet_dead_and_live_victory_facts() {
     world.frame = 9;
     world.host_logic_step_active = true;
     world
-        .victory_conditions
+        .victory.victory_conditions
         .set_victory_conditions(crate::game_logic::victory_conditions::VictoryType::empty());
     world.set_radar_client_quiet(true);
     world.record_host_radar_transition(1, 1, false, true);
@@ -213,7 +213,7 @@ fn capture_emits_remove_then_add_at_the_actual_logic_boundary() {
     let (mut world, id) = radar_world();
     world.frame = 12;
     world
-        .victory_conditions
+        .victory.victory_conditions
         .set_victory_conditions(crate::game_logic::victory_conditions::VictoryType::empty());
     world.with_host_logic_step(|world| {
         set_radar_fixture_owner(world, id, Team::GLA, Some(2), &mut _ownership_output);
@@ -240,7 +240,7 @@ fn radar_capture_uses_the_receiving_ini_cues_and_attaches_both_players() {
     ] {
         world.frame = 12;
         world
-            .victory_conditions
+            .victory.victory_conditions
             .set_victory_conditions(crate::game_logic::victory_conditions::VictoryType::empty());
         world.with_host_logic_step(|world| {
             set_radar_fixture_owner(world, id, Team::GLA, Some(2), &mut ownership);
@@ -327,12 +327,12 @@ fn arbitrary_authored_radar_uses_real_grant_module_and_own_duration() {
     assert_eq!(world.players[&1].radar_count, 1);
     assert_eq!(world.players[&1].disable_proof_radar_count, 1);
     assert_eq!(world.players[&2].radar_count, 0);
-    assert_eq!(world.objects[&id].applied_modules.radar_upgrade_executed, [true]);
+    assert_eq!(world.objects[&id].upgrades.applied_modules.radar_upgrade_executed, [true]);
     assert_eq!(
-        world.objects[&id].radar_extension.deadline(), 1,
+        world.objects[&id].vision.radar_extension.deadline(), 1,
         "CPP Real frame duration truncates at assignment"
     );
-    assert!(world.objects[&id].radar_extension.is_active());
+    assert!(world.objects[&id].vision.radar_extension.is_active());
 }
 
 #[test]
@@ -396,7 +396,7 @@ fn owned_disabled_operations_are_observable_before_the_next_operation() {
     assert_eq!(id, peer_id);
     world.frame = 10;
     world
-        .victory_conditions
+        .victory.victory_conditions
         .set_victory_conditions(crate::game_logic::victory_conditions::VictoryType::empty());
     world.with_host_logic_step(|world| {
         world.with_owned_radar_disabled_operation(id, |object| {
@@ -409,7 +409,7 @@ fn owned_disabled_operations_are_observable_before_the_next_operation() {
             object.set_status_disabled_held(false)
         });
         assert_eq!(world.players[&1].radar_count, 1);
-        assert_eq!(world.objects[&id].applied_modules.radar_upgrade_executed, [true]);
+        assert_eq!(world.objects[&id].upgrades.applied_modules.radar_upgrade_executed, [true]);
     });
     let edges: Vec<_> = world
         .queued_audio_events
@@ -434,7 +434,7 @@ fn authored_executed_save_survives_removed_trigger_and_capture() {
     builder
         .restore_from_snapshot(&snapshot, &mut world)
         .unwrap();
-    assert_eq!(world.objects[&id].applied_modules.radar_upgrade_executed, [true]);
+    assert_eq!(world.objects[&id].upgrades.applied_modules.radar_upgrade_executed, [true]);
     world.update_player_radar();
     assert_eq!(
         world.players[&1].radar_count, 1,
@@ -469,14 +469,14 @@ fn authored_module_order_preserves_all_conflict_and_removal_observation() {
         .unwrap();
     world.apply_upgrade_to_object(id, "Upgrade_Blocked");
     world.apply_upgrade_to_object(id, "Upgrade_First");
-    assert_eq!(world.objects[&id].applied_modules.radar_upgrade_executed, [false, true]);
+    assert_eq!(world.objects[&id].upgrades.applied_modules.radar_upgrade_executed, [false, true]);
     world.apply_upgrade_to_object(id, "Upgrade_Second");
-    assert_eq!(world.objects[&id].applied_modules.radar_upgrade_executed, [false, true]);
+    assert_eq!(world.objects[&id].upgrades.applied_modules.radar_upgrade_executed, [false, true]);
     assert!(world.remove_object_upgrade_with_receiving_rules(id, "Upgrade_Blocked"));
     world.update_player_radar();
     assert_eq!(world.players[&1].radar_count, 1, "radar polling does not run UpgradeMux");
     world.update_authored_upgrade_modules_with_effects(id, None, &mut Default::default()).unwrap();
-    assert_eq!(world.objects[&id].applied_modules.radar_upgrade_executed, [true, true]);
+    assert_eq!(world.objects[&id].upgrades.applied_modules.radar_upgrade_executed, [true, true]);
     assert!(!world.objects[&id].has_upgrade_tag("Upgrade_First"));
     // The first module resets the second, which can run again using the
     // captured combined mask. Reset does not remove its previous grant.
@@ -529,11 +529,11 @@ fn disabled_grant_capture_and_future_callbacks_preserve_exact_contributors() {
     builder
         .restore_from_snapshot(&snapshot, &mut world)
         .unwrap();
-    assert_eq!(world.objects[&id].applied_modules.radar_upgrade_contributors, [vec![1]]);
+    assert_eq!(world.objects[&id].upgrades.applied_modules.radar_upgrade_contributors, [vec![1]]);
     world.with_owned_radar_disabled_operation(id, |object| object.set_status_disabled_held(false));
     assert_eq!(world.players[&1].radar_count, 1);
     assert_eq!(world.players[&2].radar_count, 1);
-    assert_eq!(world.objects[&id].applied_modules.radar_upgrade_contributors, [vec![1, 2]]);
+    assert_eq!(world.objects[&id].upgrades.applied_modules.radar_upgrade_contributors, [vec![1, 2]]);
     let _ = world.destroy_live_object(id);
     assert_eq!(
         world.players[&1].radar_count, 1,
@@ -603,7 +603,7 @@ fn actual_emp_field_admits_radar_before_impact_presentation_and_next_operation()
     assert!(world.objects[&id].is_faction_structure());
     world.frame = 20;
     world
-        .victory_conditions
+        .victory.victory_conditions
         .set_victory_conditions(crate::game_logic::victory_conditions::VictoryType::empty());
     world.with_host_logic_step(|world| {
         assert!(world.apply_emp_pulse_disable_field_at(1, glam::Vec3::ZERO, None));
@@ -657,7 +657,7 @@ mod bulk_retirement_order_tests {
         assert_eq!(incoming_prototypes, ["teamRadarRestoreSlot"]);
         assert_eq!(outgoing_prototypes, incoming_prototypes);
         outgoing
-            .victory_conditions
+            .victory.victory_conditions
             .set_victory_conditions(crate::game_logic::victory_conditions::VictoryType::empty());
         crate::game_logic::host_upgrade_rules::register_test_upgrade(
             &mut outgoing,
@@ -752,7 +752,7 @@ fn authored_radar_removal_resets_only_siblings_that_already_ran() {
     receiver.apply_upgrade_to_object(id, UPGRADE);
     assert_eq!(receiver.players[&1].radar_count, 1);
     assert_eq!(
-        receiver.objects[&id].applied_modules.cost_modifier_upgrade_executed,
+        receiver.objects[&id].upgrades.applied_modules.cost_modifier_upgrade_executed,
         [true],
         "RadarUpgrade removes the trigger before CostModifierUpgrade runs with the captured mask"
     );
@@ -761,7 +761,7 @@ fn authored_radar_removal_resets_only_siblings_that_already_ran() {
 
     peer.apply_upgrade_to_object(id, UPGRADE);
     assert_eq!(peer.players[&1].radar_count, 1);
-    assert_eq!(peer.objects[&id].applied_modules.cost_modifier_upgrade_executed, [false]);
+    assert_eq!(peer.objects[&id].upgrades.applied_modules.cost_modifier_upgrade_executed, [false]);
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiver).unwrap();
     let mut restored = world(true);
@@ -822,12 +822,12 @@ End
         .create_object_for_player("PowerAndRadar", 1, Vec3::ZERO)
         .unwrap();
     receiver.apply_upgrade_to_object(id, UPGRADE);
-    assert_eq!(receiver.objects[&id].power_provided, 7);
+    assert_eq!(receiver.objects[&id].production.power_provided, 7);
     assert_eq!(receiver.players[&1].radar_count, 1);
     assert!(receiver.remove_object_upgrade_with_receiving_rules(id, UPGRADE));
-    assert_eq!(receiver.objects[&id].power_provided, 7);
+    assert_eq!(receiver.objects[&id].production.power_provided, 7);
     assert_eq!(receiver.players[&1].radar_count, 1);
-    assert_eq!(receiver.objects[&id].applied_modules.radar_upgrade_executed, [false]);
+    assert_eq!(receiver.objects[&id].upgrades.applied_modules.radar_upgrade_executed, [false]);
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiver).unwrap();
@@ -844,10 +844,10 @@ End
             "polling leaves reset modules idle"
         );
         world.apply_upgrade_to_object(id, UPGRADE);
-        assert_eq!(world.objects[&id].power_provided, 9);
+        assert_eq!(world.objects[&id].production.power_provided, 9);
         assert_eq!(world.players[&1].radar_count, 2);
         world.destroy_object(id).unwrap();
-        assert_eq!(world.objects[&id].power_provided, 7);
+        assert_eq!(world.objects[&id].production.power_provided, 7);
         assert_eq!(
             world.players[&1].radar_count, 1,
             "each executed callback removes one contribution"

@@ -7,11 +7,11 @@ fn completed_scalar_end_survives_v8_save_before_missing_replacement_tracking() {
     let (mut restored, _, restored_b) = fixture();
     let (peer, _, _) = fixture();
     let peer_before = peer.capture_camera_continuation().unwrap();
-    track(&mut source, &peer.mission_scripts, "FocusScout", 0.132, 0.);
+    track(&mut source, &peer.scripting.mission_scripts, "FocusScout", 0.132, 0.);
     offer(&mut source);
     actions(
         &mut source,
-        &peer.mission_scripts,
+        &peer.scripting.mission_scripts,
         vec![reals(
             ScriptActionType::RotateCamera,
             &[0.25, 0.033, 0., 0.],
@@ -35,12 +35,12 @@ fn completed_scalar_end_survives_v8_save_before_missing_replacement_tracking() {
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
         .unwrap();
     restored
-        .install_owned_script_engine(engine(restored.mission_scripts.clone(), ScriptList::new()));
+        .install_owned_script_engine(engine(restored.scripting.mission_scripts.clone(), ScriptList::new()));
     assert_eq!(restored.capture_camera_continuation().unwrap(), saved);
     for owner in [&mut source, &mut restored] {
         track(
             owner,
-            &peer.mission_scripts,
+            &peer.scripting.mission_scripts,
             "ReplacementScout",
             0.132,
             0.066,
@@ -74,7 +74,7 @@ fn completed_scalar_end_survives_v8_save_before_missing_replacement_tracking() {
 fn actual_same_instance_reset_retains_initialized_payload_and_v8_scalar_future() {
     let (mut source, _, _) = fixture();
     let (peer, _, _) = fixture();
-    track(&mut source, &peer.mission_scripts, "FocusScout", 0.132, 0.);
+    track(&mut source, &peer.scripting.mission_scripts, "FocusScout", 0.132, 0.);
     offer(&mut source);
     let words = source
         .session_view
@@ -105,7 +105,7 @@ fn actual_same_instance_reset_retains_initialized_payload_and_v8_scalar_future()
     for owner in [&mut source, &mut restored] {
         owner
             .session_view
-            .install_rotate(0.25, 0.132, 0., 0., owner.visual_speed_multiplier);
+            .install_rotate(0.25, 0.132, 0., 0., owner.script_view.visual_speed_multiplier);
     }
     for _ in 0..4 {
         offer(&mut source);

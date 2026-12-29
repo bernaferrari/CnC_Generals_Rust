@@ -14,7 +14,7 @@ impl PathfindingSystem {
     ) -> Option<PathRoute> {
         let surfaces = mover
             .and_then(|id| objects.lookup(&id))
-            .map(|obj| obj.locomotor_surfaces)
+            .map(|obj| obj.locomotor.locomotor_surfaces)
             .filter(|mask| *mask != 0)
             .unwrap_or(if aircraft {
                 SURFACE_AIR
@@ -269,8 +269,8 @@ impl PathfindingSystem {
         dest: &mut Vec3,
         ground_source: &PathfindingGround<'_>,
     ) -> bool {
-        let surfaces = if obj.locomotor_surfaces != 0 {
-            obj.locomotor_surfaces
+        let surfaces = if obj.locomotor.locomotor_surfaces != 0 {
+            obj.locomotor.locomotor_surfaces
         } else {
             SURFACE_GROUND
         };

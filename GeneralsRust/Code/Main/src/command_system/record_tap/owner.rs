@@ -5,7 +5,7 @@ use game_engine::common::recorder::{RecorderOwnerEffects, RecorderOwnerInputs, R
 impl GameLogic {
     pub(crate) fn record_input_command(&mut self, command: &GameCommand) {
         if let Some(message) =
-            game_command_to_message_in(command, self.receiving_module_content.as_ref())
+            game_command_to_message_in(command, self.object_content.receiving_module_content.as_ref())
         {
             self.replay_pending.recorded_messages.push(message);
         }
@@ -26,7 +26,7 @@ impl GameLogic {
         apply_replay_messages_in(
             &mut self.replay_pending,
             std::slice::from_ref(message),
-            self.receiving_module_content.as_ref(),
+            self.object_content.receiving_module_content.as_ref(),
         );
         let mut commands = std::mem::take(&mut self.replay_pending.commands);
         // GameLogicDispatch.cpp resolves the issuing player's selected AI group

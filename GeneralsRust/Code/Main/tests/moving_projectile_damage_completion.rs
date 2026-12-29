@@ -698,7 +698,7 @@ impl Fixture {
             )]
         );
         if let Some(victim) = self.world.host_object(self.victim) {
-            assert_eq!(victim.last_damage_source, source);
+            assert_eq!(victim.damage.last_damage_source, source);
         }
     }
 
@@ -1537,7 +1537,7 @@ fn moving_area_shock_final_state() {
     advance_to_impact(&mut f, 200.0);
     let victim = &f.world.host_objects()[&f.victim];
     assert_eq!(victim.health.current, 100.0);
-    assert_eq!(victim.last_damage_source, Some(f.shooters[0]));
+    assert_eq!(victim.damage.last_damage_source, Some(f.shooters[0]));
     assert_eq!(
         victim.last_damage_timestamp,
         Some((f.world.get_current_frame() - 1) as u32)
@@ -1545,8 +1545,8 @@ fn moving_area_shock_final_state() {
     // PhysicsBehavior::applyShock queues force when the projectile hits.
     // PhysicsUpdate consumes that acceleration on the next Object update.
     assert_eq!(victim.movement.velocity, Vec3::ZERO);
-    assert!(victim.pending_velocity_change.x > 0.0);
-    assert!(victim.pending_velocity_change.y > 0.0);
+    assert!(victim.physics.pending_velocity_change.x > 0.0);
+    assert!(victim.physics.pending_velocity_change.y > 0.0);
     assert!(victim.is_shock_stunned());
     f.expect_fx("Regular", Some(f.shooters[0]));
 
@@ -1554,5 +1554,5 @@ fn moving_area_shock_final_state() {
     let victim = f.world.host_object(f.victim).unwrap();
     assert!(victim.movement.velocity.x > 0.0);
     assert!(victim.movement.velocity.y > 0.0);
-    assert_eq!(victim.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(victim.physics.pending_velocity_change, Vec3::ZERO);
 }

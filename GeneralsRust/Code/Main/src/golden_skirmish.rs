@@ -365,7 +365,7 @@ fn find_human_harvester(logic: &GameLogic) -> Option<ObjectId> {
 fn first_present_template(logic: &GameLogic, candidates: &[&str]) -> Option<String> {
     candidates
         .iter()
-        .find(|name| match &logic.receiving_module_content {
+        .find(|name| match &logic.object_content.receiving_module_content {
             Some(content) => content.admitted_template(name).is_some(),
             None => logic.templates.contains_key(**name),
         })
@@ -671,7 +671,7 @@ impl CombatTally {
 
     /// Count receipts still pending before a caller clears them.
     fn observe_pending(&mut self, logic: &GameLogic) {
-        let events = logic.health_events.snapshot_damage();
+        let events = logic.feedback.health_events.snapshot_damage();
         self.observe(logic, &events);
     }
 }
@@ -749,7 +749,7 @@ impl AiProbe {
 }
 
 fn materialize_host_damage_log(logic: &mut GameLogic, tally: &mut CombatTally) {
-    let events = logic.health_events.drain_damage();
+    let events = logic.feedback.health_events.drain_damage();
     tally.observe(logic, &events);
     if events.is_empty() {
         return;
@@ -811,7 +811,7 @@ fn fight_with_assault_force(
         .and_then(|id| logic.host_object(id).map(|o| o.health.current))
         .unwrap_or(0.0);
     tally.observe_pending(logic);
-    logic.health_events.clear_damage();
+    logic.feedback.health_events.clear_damage();
     let mut any_damage = false;
     let mut combat_destroyed = false;
     let mut focus_target: Option<ObjectId> = None;
@@ -942,7 +942,7 @@ fn fight_with_assault_force(
 
         // Damage-authority honesty: host HP may not drop mid-frame; observe
         // host_damage_log residual (same pattern as superweapon host-path tests).
-        let dmg_events = logic.health_events.snapshot_damage();
+        let dmg_events = logic.feedback.health_events.snapshot_damage();
         let enemy_damage_logged = dmg_events.iter().any(|e| {
             logic
                 .host_object(e.target)
@@ -1021,7 +1021,7 @@ fn fight_with_assault_force(
             combat_destroyed = true;
             any_damage = true;
         }
-        let dmg = logic.health_events.snapshot_damage();
+        let dmg = logic.feedback.health_events.snapshot_damage();
         if dmg
             .iter()
             .any(|e| e.target == pid && (e.amount > 0.0 || e.destroyed))
@@ -1033,7 +1033,7 @@ fn fight_with_assault_force(
         }
     }
     // Any logged enemy damage counts as fought under damage authority.
-    let dmg_all = logic.health_events.snapshot_damage();
+    let dmg_all = logic.feedback.health_events.snapshot_damage();
     if dmg_all.iter().any(|e| {
         e.amount > 0.0
             && logic

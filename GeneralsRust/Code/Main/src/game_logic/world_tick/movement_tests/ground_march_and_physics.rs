@@ -10,8 +10,8 @@ fn short_ground_orders_stop_at_the_click_in_both_path_queues() {
     let start = Vec3::new(321., 0., 321.);
     let goal = Vec3::new(319., 0., 319.);
     let mut unit = ranger_at(id.0, start);
-    unit.is_final_goal = true;
-    let surfaces = unit.locomotor_surfaces;
+    unit.navigation.is_final_goal = true;
+    let surfaces = unit.locomotor.locomotor_surfaces;
     world.objects.insert(id, unit);
     let (queued, _) = world
         .compute_assigned_unit_path(id, start, goal, &[], false, surfaces, false, None)
@@ -36,8 +36,8 @@ fn moving_within_a_cell_from_its_center_still_has_an_active_leg() {
     let start = Vec3::new(315., 0., 315.);
     let goal = Vec3::new(319., 0., 319.);
     let mut unit = ranger_at(id.0, start);
-    unit.is_final_goal = true;
-    let surfaces = unit.locomotor_surfaces;
+    unit.navigation.is_final_goal = true;
+    let surfaces = unit.locomotor.locomotor_surfaces;
     world.objects.insert(id, unit);
     let (route, ground) = world
         .compute_assigned_unit_path(id, start, goal, &[], false, surfaces, false, None)
@@ -72,7 +72,7 @@ fn exact_parking_never_undoes_a_reroute_or_cuts_a_sealed_corner() {
     let mut unit = ranger_at(id.0, start);
     bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
     unit.set_ultra_accurate(true);
-    let surfaces = unit.locomotor_surfaces;
+    let surfaces = unit.locomotor.locomotor_surfaces;
     world.objects.insert(id, unit);
     let mut path = PathRoute::from_coords(vec![start, approved]);
     let adjacent = approved + Vec3::X * 10.;
@@ -209,7 +209,7 @@ fn right_click_move_uses_unit_locomotor_surfaces() {
 
     let ground_id = ObjectId(9101);
     let mut ranger = ranger_at(9101, start);
-    ranger.locomotor_surfaces = LOCO_SURFACE_GROUND;
+    ranger.locomotor.locomotor_surfaces = LOCO_SURFACE_GROUND;
     logic.objects.insert(ground_id, ranger);
     logic.move_object_with_pathfinding_for_test(ground_id, goal, None);
     let ground = logic.objects.get(&ground_id).expect("ranger");
@@ -220,7 +220,7 @@ fn right_click_move_uses_unit_locomotor_surfaces() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut hover = Object::new(tmpl, amph_id, Team::USA);
     hover.set_position(start);
-    hover.locomotor_surfaces = LOCO_SURFACE_GROUND | LOCO_SURFACE_WATER;
+    hover.locomotor.locomotor_surfaces = LOCO_SURFACE_GROUND | LOCO_SURFACE_WATER;
     logic.objects.insert(amph_id, hover);
     logic.move_object_with_pathfinding_for_test(amph_id, goal, None);
     let hover = logic.objects.get(&amph_id).expect("hover");
@@ -253,8 +253,8 @@ fn rubble_capable_unit_paths_rubble_that_blocks_ground_only_unit() {
 
     let inf_id = ObjectId(9201);
     let mut ranger = ranger_at(9201, start);
-    ranger.locomotor_surfaces = LOCO_SURFACE_GROUND;
-    ranger.crusher_level = 0;
+    ranger.locomotor.locomotor_surfaces = LOCO_SURFACE_GROUND;
+    ranger.collision.crusher_level = 0;
     logic.objects.insert(inf_id, ranger);
     logic.move_object_with_pathfinding_for_test(inf_id, goal, None);
     let inf = logic.objects.get(&inf_id).expect("ranger");
@@ -265,8 +265,8 @@ fn rubble_capable_unit_paths_rubble_that_blocks_ground_only_unit() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(tmpl, tank_id, Team::USA);
     tank.set_position(start);
-    tank.locomotor_surfaces = LOCO_SURFACE_GROUND | LOCO_SURFACE_RUBBLE;
-    tank.crusher_level = 1;
+    tank.locomotor.locomotor_surfaces = LOCO_SURFACE_GROUND | LOCO_SURFACE_RUBBLE;
+    tank.collision.crusher_level = 1;
     logic.objects.insert(tank_id, tank);
     logic.move_object_with_pathfinding_for_test(tank_id, goal, None);
     let tank = logic.objects.get(&tank_id).expect("overlord");
@@ -377,11 +377,11 @@ fn legs_wander_offsets_heading() {
         unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
         unit.set_locomotor_goal_position_on_path();
         unit.set_orientation(0.0);
-        unit.loco_appearance = LocomotorAppearance::LegsTwo;
-        unit.wander_width_factor = 1.0;
-        unit.wander_angle_offset = 0.0;
-        unit.wander_offset_increment = inc;
-        unit.wander_offset_increasing = increasing;
+        unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+        unit.locomotor.wander_width_factor = 1.0;
+        unit.locomotor.wander_angle_offset = 0.0;
+        unit.locomotor.wander_offset_increment = inc;
+        unit.locomotor.wander_offset_increasing = increasing;
         unit
     };
     logic.objects.insert(ObjectId(9021), make(9021, 0.2, true));
@@ -408,7 +408,7 @@ fn legs_wander_offsets_heading() {
 fn object_default_braking_is_bignum() {
     let unit = ranger_at(9023, Vec3::ZERO);
     assert_eq!(
-        unit.braking.to_bits(),
+        unit.locomotor.braking.to_bits(),
         crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_BRAKING.to_bits(),
         "C++ BIGNUM default in host sec²"
     );
@@ -456,7 +456,7 @@ fn unit_move_notifies_tree_buffer_topple() {
     tank_tmpl.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(tank_tmpl, ObjectId(9100), Team::USA);
     tank.set_position(Vec3::ZERO);
-    tank.crusher_level = 2;
+    tank.collision.crusher_level = 2;
     tank.selection_radius = 8.0;
     // Integer XY change from (0,0) → (10,10) must notify trees.
     tank.set_position_with_effects(
@@ -506,10 +506,10 @@ fn hover_surface_relative_follows_preferred_height() {
         ],
     );
     heli.set_position(Vec3::new(0.0, 20.0, 0.0));
-    heli.ground_height = 20.0;
+    heli.surface.ground_height = 20.0;
     // C++ Locomotor::setMaxLift: the mutable runtime cap under the template.
-    heli.max_lift = 5.0;
-    heli.physics_mass = 1.0;
+    heli.locomotor.max_lift = 5.0;
+    heli.physics.physics_mass = 1.0;
     heli.movement.target_position = Some(Vec3::new(40.0, 0.0, 0.0));
     heli.set_locomotor_goal_position_on_path();
     logic.objects.insert(id, heli);
@@ -541,10 +541,10 @@ fn idle_hover_maintain_holds_preferred_height() {
         ],
     );
     heli.set_position(Vec3::new(0.0, 4.0, 0.0));
-    heli.ground_height = 8.0;
+    heli.surface.ground_height = 8.0;
     // C++ Locomotor::setMaxLift: the mutable runtime cap under the template.
-    heli.max_lift = 5.0;
-    heli.physics_mass = 1.0;
+    heli.locomotor.max_lift = 5.0;
+    heli.physics.physics_mass = 1.0;
     logic.objects.insert(id, heli);
     locomote_then_integrate(&mut logic, &[id]);
     let obj = logic.objects.get(&id).expect("heli");
@@ -562,8 +562,8 @@ fn ground_march_does_not_dive_to_path_y() {
     let mut logic = GameLogic::new();
     let id = ObjectId(9303);
     let mut unit = ranger_at(9303, Vec3::new(0.0, 5.0, 0.0));
-    unit.ground_height = 5.0;
-    unit.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
+    unit.surface.ground_height = 5.0;
+    unit.locomotor.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
     unit.movement.max_speed = 30.0;
     unit.movement.acceleration = 10_000.0;
     unit.movement.target_position = Some(Vec3::new(40.0, 0.0, 0.0));
@@ -587,8 +587,8 @@ fn wheeled_truck_does_not_spin_in_place() {
     let mut truck = Object::new(tmpl, id, Team::USA);
     truck.set_position(Vec3::ZERO);
     truck.set_orientation(0.0);
-    truck.loco_appearance = LocomotorAppearance::WheelsFour;
-    truck.min_turn_speed = 15.0;
+    truck.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    truck.locomotor.min_turn_speed = 15.0;
     truck.movement.turn_rate = std::f32::consts::PI;
     truck.movement.max_speed = 40.0;
     truck.movement.acceleration = 10_000.0;
@@ -619,7 +619,7 @@ fn ultra_accurate_doubles_turn_rate() {
         0,
         &mut ObjectAudio::record(&mut Vec::new()),
     );
-    assert!(dozer.ultra_accurate);
+    assert!(dozer.locomotor.ultra_accurate);
 }
 
 #[test]
@@ -629,8 +629,8 @@ fn downhill_only_refuses_uphill_goal() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9501), Team::USA);
     unit.set_position(Vec3::new(0.0, 0.0, 0.0));
-    unit.loco_appearance = LocomotorAppearance::LegsTwo;
-    unit.downhill_only = true;
+    unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    unit.locomotor.downhill_only = true;
     unit.movement.max_speed = 30.0;
     unit.movement.target_position = Some(Vec3::new(20.0, 10.0, 0.0));
     unit.set_status_moving(true);
@@ -655,10 +655,10 @@ fn stick_to_ground_pulls_a_walker_down_to_the_layer() {
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9510), Team::USA);
-    unit.loco_appearance = LocomotorAppearance::LegsTwo;
+    unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     unit.physics_motion.stick_to_ground = true;
     unit.physics_motion.allow_to_fall = false;
-    unit.ground_height = 0.0;
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::new(0.0, 5.0, 0.0));
     unit.movement.max_speed = 30.0;
     unit.movement.target_position = Some(Vec3::new(10.0, 5.0, 0.0));
@@ -701,11 +701,11 @@ fn ground_slam_lifts_a_vehicle_onto_the_cell_just_entered() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9511), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
-    unit.loco_appearance = LocomotorAppearance::WheelsFour;
+    unit.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
     unit.physics_motion.stick_to_ground = false;
     unit.physics_motion.allow_to_fall = true;
-    unit.allow_invalid_position = true;
-    unit.ground_height = 0.0;
+    unit.navigation.allow_invalid_position = true;
+    unit.surface.ground_height = 0.0;
     unit.set_position(start);
     unit.movement.max_speed = 900.0;
     unit.movement.acceleration = 1.0e6;
@@ -740,9 +740,9 @@ fn ground_slam_marks_a_stunned_unit_already_on_its_cell() {
     let mut tmpl = ThingTemplate::new("Truck");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9512), Team::USA);
-    unit.loco_appearance = LocomotorAppearance::WheelsFour;
+    unit.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
     unit.physics_motion.stick_to_ground = false;
-    unit.ground_height = 20.0;
+    unit.surface.ground_height = 20.0;
     unit.physics_motion.allow_to_fall = true;
     unit.physics_motion.is_in_freefall = true;
     unit.set_status_disabled_freefall(true);
@@ -770,7 +770,7 @@ fn airborne_freefall_is_disabled_without_parachuting() {
     wreck.physics_motion.is_in_freefall = true;
     wreck.physics_motion.stick_to_ground = false;
     wreck.physics_motion.allow_to_fall = true;
-    wreck.ground_height = 0.0;
+    wreck.surface.ground_height = 0.0;
     wreck.set_position(Vec3::new(0.0, 30.0, 0.0));
     logic.objects.insert(ObjectId(9513), wreck);
     let mut chute_t = ThingTemplate::new("AmericaParachute");
@@ -780,7 +780,7 @@ fn airborne_freefall_is_disabled_without_parachuting() {
     chute.set_status_parachuting(true);
     chute.physics_motion.is_in_freefall = false;
     chute.physics_motion.stick_to_ground = false;
-    chute.ground_height = 0.0;
+    chute.surface.ground_height = 0.0;
     chute.set_position(Vec3::new(10.0, 30.0, 0.0));
     logic.objects.insert(ObjectId(9514), chute);
     locomote_then_integrate(&mut logic, &[ObjectId(9513), ObjectId(9514)]);
@@ -807,9 +807,9 @@ fn landing_from_last_frame_air_deals_falling_damage() {
     let mut unit = Object::new(tmpl, ObjectId(9515), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::Other);
     unit.physics_motion.was_airborne_last_frame = true;
-    unit.immune_to_falling_damage = false;
+    unit.collision.immune_to_falling_damage = false;
     unit.physics_motion.stick_to_ground = false;
-    unit.ground_height = 0.0;
+    unit.surface.ground_height = 0.0;
     // Already on the layer. The bounce correction is zero; damage uses vy.
     unit.set_position(Vec3::ZERO);
     unit.set_velocity_per_tick(Vec3::new(0.0, -40.0, 0.0));
@@ -826,8 +826,8 @@ fn landing_from_last_frame_air_deals_falling_damage() {
     // The landing's onCollide(NULL) runs inside the same Physics update
     // (PhysicsUpdate.cpp:822-831), so the ground contact is already consumed.
     assert!(!obj.physics_motion.pending_ground_collide);
-    assert!(obj.landing_bounce.events > 0);
-    assert!(obj.landing_bounce.fall_dy.abs() < 0.05);
+    assert!(obj.collision.landing_bounce.events > 0);
+    assert!(obj.collision.landing_bounce.fall_dy.abs() < 0.05);
 }
 
 #[test]
@@ -838,9 +838,9 @@ fn unit_still_above_the_layer_does_not_bounce() {
     tmpl.set_health(200.0);
     let mut unit = Object::new(tmpl, ObjectId(9518), Team::USA);
     unit.physics_motion.was_airborne_last_frame = true;
-    unit.immune_to_falling_damage = false;
+    unit.collision.immune_to_falling_damage = false;
     unit.physics_motion.stick_to_ground = false;
-    unit.ground_height = 0.0;
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::new(0.0, 30.0, 0.0));
     unit.set_velocity_per_tick(Vec3::new(0.0, -40.0, 0.0));
     unit.health.current = 200.0;
@@ -852,7 +852,7 @@ fn unit_still_above_the_layer_does_not_bounce() {
         "an XZ march must not invent a landing, y={}",
         obj.get_position().y
     );
-    assert_eq!(obj.landing_bounce.events, 0);
+    assert_eq!(obj.collision.landing_bounce.events, 0);
     assert!(!obj.physics_motion.pending_ground_collide);
     assert!((obj.health.current - 200.0).abs() < 0.01);
 }
@@ -868,9 +868,9 @@ fn march_applies_locomotor_physics_options() {
         LocomotorAppearance::Other,
         &["Extra2DFriction = 0.1"],
     );
-    unit.ultra_accurate = true;
+    unit.locomotor.ultra_accurate = true;
     unit.physics_motion.stick_to_ground = false;
-    unit.ground_height = 0.0;
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.max_speed = 10.0;
     unit.movement.target_position = Some(Vec3::new(20.0, 0.0, 0.0));
@@ -895,9 +895,9 @@ fn desired_speed_caps_the_march() {
         &mut unit,
         &["Surfaces = GROUND", "Speed = 40", "Acceleration = 1000000", "Braking = 1000000", "TurnRate = 360", "Appearance = FOUR_WHEELS"],
     );
-    unit.desired_speed = 5.0;
+    unit.locomotor.desired_speed = 5.0;
     unit.set_attack_substate(crate::game_logic::AttackSubState::ChaseTarget);
-    unit.ground_height = 0.0;
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
     unit.set_status_moving(true);
@@ -918,11 +918,11 @@ fn unblocked_move_keeps_one_blocked_frame() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9524), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
-    unit.loco_appearance = LocomotorAppearance::WheelsFour;
-    unit.allow_invalid_position = true;
-    unit.is_blocked = true;
-    unit.num_frames_blocked = 5;
-    unit.ground_height = 0.0;
+    unit.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    unit.navigation.allow_invalid_position = true;
+    unit.blocking.is_blocked = true;
+    unit.blocking.num_frames_blocked = 5;
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.max_speed = 20.0;
     unit.movement.target_position = Some(Vec3::new(40.0, 0.0, 0.0));
@@ -930,8 +930,8 @@ fn unblocked_move_keeps_one_blocked_frame() {
     logic.objects.insert(ObjectId(9524), unit);
     logic.update_movement_for_test(&[ObjectId(9524)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9524)).expect("truck");
-    assert_eq!(obj.num_frames_blocked, 1);
-    assert!(!obj.is_blocked);
+    assert_eq!(obj.blocking.num_frames_blocked, 1);
+    assert!(!obj.blocking.is_blocked);
 }
 
 #[test]
@@ -943,9 +943,9 @@ fn released_tread_brake_moves_only_one_velocity_step() {
     let id = ObjectId(9529);
     let mut tank = Object::new(template, id, Team::USA);
     hand_locomotor(&mut tank, LocomotorAppearance::Treads);
-    tank.allow_invalid_position = true;
-    tank.is_braking = true;
-    tank.braking = 30.;
+    tank.navigation.allow_invalid_position = true;
+    tank.locomotor.is_braking = true;
+    tank.locomotor.braking = 30.;
     tank.movement.max_speed = 30.;
     let start = Vec3::new(100., 0., 100.);
     tank.set_position(start);
@@ -956,7 +956,7 @@ fn released_tread_brake_moves_only_one_velocity_step() {
     let dt = 1. / 30.;
     world.update_movement_for_test(&[id], dt);
     let tank = &world.objects[&id];
-    assert!(!tank.is_braking);
+    assert!(!tank.locomotor.is_braking);
     let drive = tank.physical_velocity().with_y(0.) * dt;
     assert!(drive.x > 0.1);
     let travel = (tank.get_position() - start).with_y(0.);
@@ -970,14 +970,14 @@ fn path_extra_distance_unlatches_braking_before_the_raise() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9528), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::Treads);
-    unit.loco_appearance = LocomotorAppearance::Treads;
-    unit.allow_invalid_position = true;
-    unit.is_braking = true;
-    unit.braking = 10.0;
-    unit.braking_factor = 2.0;
-    unit.path_extra_distance = 100.0;
+    unit.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    unit.navigation.allow_invalid_position = true;
+    unit.locomotor.is_braking = true;
+    unit.locomotor.braking = 10.0;
+    unit.locomotor.braking_factor = 2.0;
+    unit.navigation.path_extra_distance = 100.0;
     unit.movement.max_speed = 20.0;
-    unit.ground_height = 0.0;
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     // Straight distance is ~5, below dist-to-stop (~20). Extra makes it far.
     unit.movement.target_position = Some(Vec3::new(5.0, 0.0, 0.0));
@@ -986,10 +986,10 @@ fn path_extra_distance_unlatches_braking_before_the_raise() {
     logic.update_movement_for_test(&[ObjectId(9528)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9528)).expect("tank");
     assert!(
-        !obj.is_braking,
+        !obj.locomotor.is_braking,
         "path extra distance must count in the far-from-goal unlatch"
     );
-    assert!((obj.braking_factor - 1.0).abs() < 1e-4);
+    assert!((obj.locomotor.braking_factor - 1.0).abs() < 1e-4);
 }
 
 #[test]
@@ -1005,15 +1005,15 @@ fn ground_surface_limits_drive_force_only_in_enhanced_motion() {
         let start = |material: Material, rules| {
             let mut logic = GameLogic::new();
             logic.motion_rules = rules;
-            logic.ground_surface = Some(GroundSurface::new(32, 0, vec![material as u8; 1024].into()));
+            logic.environment.ground_surface = Some(GroundSurface::new(32, 0, vec![material as u8; 1024].into()));
             let id = ObjectId(9401);
             let mut template = ThingTemplate::new("Driver");
             template.add_kind_of(KindOf::Vehicle);
             let mut driver = Object::new(template, id, Team::USA);
             hand_locomotor(&mut driver, appearance);
             driver.set_status_moving(true);
-            driver.ground_height = 0.;
-            driver.braking = 30.;
+            driver.surface.ground_height = 0.;
+            driver.locomotor.braking = 30.;
             driver.set_position(Vec3::new(80., 0., 80.));
             driver.set_orientation(0.);
             driver.movement.max_speed = 40.;
@@ -1047,8 +1047,8 @@ fn ground_surface_controls_side_slip_only_at_contact() {
         hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
         unit.set_position(Vec3::new(10., height, 10.));
         unit.set_orientation(0.);
-        unit.lateral_friction = 0.5;
-        unit.physics_mass = 1.;
+        unit.physics.lateral_friction = 0.5;
+        unit.physics.physics_mass = 1.;
         unit.movement.velocity = Vec3::Z * 12.;
         let grip = unit.ground_grip(rules, Some(&map), 0.);
         unit.integrate_force_with_grip(1, grip);
@@ -1072,8 +1072,8 @@ fn loose_ground_keeps_a_breaking_slide_and_classic_keeps_authored_friction() {
         hand_locomotor(&mut unit, appearance);
         unit.set_position(Vec3::new(10., 0., 10.));
         unit.set_orientation(0.);
-        unit.lateral_friction = 0.3;
-        unit.physics_mass = 1.;
+        unit.physics.lateral_friction = 0.3;
+        unit.physics.physics_mass = 1.;
         unit.movement.velocity = Vec3::Z * slip;
         for frame in 1..=4 {
             let grip = unit.ground_grip(rules, Some(&map), 0.);
@@ -1116,14 +1116,14 @@ fn ground_steps_and_sideways_corrections_respect_the_locomotor_surface() {
     let from = Vec3::new(109.5, 0., 105.);
     let end = from + Vec3::new(1., 0., 1.);
     let mut person = ranger_at(9082, from);
-    person.loco_appearance = LocomotorAppearance::LegsTwo;
+    person.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     person.movement.velocity = (end - from) * 30.;
     for (terrain, permission) in [
         (PathfindCellType::Water, SURFACE_WATER),
         (PathfindCellType::Cliff, SURFACE_CLIFF),
     ] {
         grid.set_cell_type(grid.world_to_grid(end), terrain);
-        person.locomotor_surfaces = SURFACE_GROUND;
+        person.locomotor.locomotor_surfaces = SURFACE_GROUND;
         assert!(!grid.ground_step_clear(&person, from, end));
         // A bridge waypoint cannot authorize an unrelated stretch of water.
         person.movement.set_path_coords(vec![from, end + Vec3::X * 50.]);
@@ -1134,7 +1134,7 @@ fn ground_steps_and_sideways_corrections_respect_the_locomotor_surface() {
         assert!(stop.x < 110. && stop.z == end.z);
         assert_eq!(velocity, Vec3::Z * 30.);
         assert!(grid.ground_step_clear(&person, end, from), "can escape an invalid spawn");
-        person.locomotor_surfaces |= permission;
+        person.locomotor.locomotor_surfaces |= permission;
         assert!(grid.ground_step_clear(&person, from, end));
     }
 }
@@ -1156,14 +1156,14 @@ fn formation_size_cannot_change_acceleration_or_distance_per_tick() {
         tank.set_position(start);
         tank.movement.max_speed = 40.;
         tank.movement.acceleration = 60.;
-        tank.braking = 70.;
+        tank.locomotor.braking = 70.;
         tank.set_physical_velocity(Vec3::X * 12.);
-        tank.requested_destination = Some(end);
+        tank.navigation.requested_destination = Some(end);
         tank.movement.target_position = Some(end);
         tank.set_status_moving(true);
         tank.set_ai_state(AIState::Moving, 0, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         world.objects.insert(id, tank);
-        world.fieldcraft.room.assign((0..count).map(|i| {
+        world.field_operations.fieldcraft.room.assign((0..count).map(|i| {
             (ObjectId(i as u32 + 1), glam::Vec2::new(end.x, end.z + i as f32))
         }));
         world.update_movement_for_test(&[id], LOGIC_FRAME_TIMESTEP);

@@ -45,7 +45,7 @@ fn nuke_cannon_medium_radiation_admits_bounding_sphere_edge_and_sources_field_ob
         .unwrap();
     logic.objects.get_mut(&admitted).unwrap().health.current = 1.0;
 
-    logic.nuke_cannon_registry.spawn_radiation_zone(
+    logic.contamination.nuke_cannon_registry.spawn_radiation_zone(
         source,
         Team::China,
         Vec3::ZERO,
@@ -53,7 +53,7 @@ fn nuke_cannon_medium_radiation_admits_bounding_sphere_edge_and_sources_field_ob
     );
     logic.update_nuke_cannon_radiation_zones().unwrap();
 
-    let field_object = logic.nuke_cannon_registry.active_zones()[0]
+    let field_object = logic.contamination.nuke_cannon_registry.active_zones()[0]
         .object_id
         .expect("field object bound before first tick");
     assert_eq!(
@@ -65,7 +65,7 @@ fn nuke_cannon_medium_radiation_admits_bounding_sphere_edge_and_sources_field_ob
         "center distance 64 > radius 50 is admitted by the 15-unit bounding sphere"
     );
     assert_eq!(
-        logic.objects[&admitted].last_damage_source,
+        logic.objects[&admitted].damage.last_damage_source,
         Some(field_object),
         "kill/damage attribution is the live field object, not the launcher"
     );
@@ -90,7 +90,7 @@ fn nuclear_tanks_small_radiation_admits_bounding_sphere_edge_and_sources_field_o
         .unwrap();
     logic.objects.get_mut(&admitted).unwrap().health.current = 1.0;
 
-    logic.nuclear_tanks.spawn_radiation_zone(
+    logic.bombs.nuclear_tanks.spawn_radiation_zone(
         source,
         Team::China,
         Vec3::ZERO,
@@ -98,7 +98,7 @@ fn nuclear_tanks_small_radiation_admits_bounding_sphere_edge_and_sources_field_o
     );
     logic.update_nuclear_tanks_radiation_zones().unwrap();
 
-    let field_object = logic.nuclear_tanks.active_zones()[0]
+    let field_object = logic.bombs.nuclear_tanks.active_zones()[0]
         .object_id
         .expect("field object bound before first tick");
     assert_eq!(
@@ -110,7 +110,7 @@ fn nuclear_tanks_small_radiation_admits_bounding_sphere_edge_and_sources_field_o
         "center distance 24 > radius 15 is admitted by the 10-unit bounding sphere"
     );
     assert_eq!(
-        logic.objects[&admitted].last_damage_source,
+        logic.objects[&admitted].damage.last_damage_source,
         Some(field_object),
         "kill/damage attribution is the live field object, not the dead tank"
     );
@@ -140,7 +140,7 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
         .unwrap();
     logic.objects.get_mut(&landed).unwrap().health.current = 0.0001;
 
-    logic.toxin_tractor.spawn_medium_field(
+    logic.contamination.toxin_tractor.spawn_medium_field(
         source,
         Team::GLA,
         Vec3::ZERO,
@@ -153,7 +153,7 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
         )
         .unwrap();
 
-    let field_object = logic.toxin_tractor.active_zones()[0]
+    let field_object = logic.contamination.toxin_tractor.active_zones()[0]
         .object_id
         .expect("field object bound before first tick");
     assert_eq!(
@@ -165,7 +165,7 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
         "AIRCRAFT KindOf alone must not immune a landed aircraft; center distance 94 > radius 80 is admitted by geometry"
     );
     assert_eq!(
-        logic.objects[&landed].last_damage_source,
+        logic.objects[&landed].damage.last_damage_source,
         Some(field_object),
         "kill/damage attribution is the live poison field object"
     );

@@ -6,10 +6,10 @@ impl Object {
     #[inline]
     pub fn weapon_discharge_marker(&self) -> WeaponDischargeMarker {
         WeaponDischargeMarker {
-            sequence: self.last_weapon_discharge_sequence,
-            weapon_slot: self.last_weapon_discharge_slot,
-            fired_barrel: self.last_weapon_discharge_barrel,
-            logic_frame: self.last_weapon_discharge_frame,
+            sequence: self.discharge.last_weapon_discharge_sequence,
+            weapon_slot: self.discharge.last_weapon_discharge_slot,
+            fired_barrel: self.discharge.last_weapon_discharge_barrel,
+            logic_frame: self.discharge.last_weapon_discharge_frame,
         }
     }
 
@@ -24,16 +24,16 @@ impl Object {
         logic_frame: u32,
     ) -> bool {
         if sequence == 0 || weapon_slot >= 3 {
-            self.last_weapon_discharge_sequence = 0;
-            self.last_weapon_discharge_slot = 0;
-            self.last_weapon_discharge_barrel = 0;
-            self.last_weapon_discharge_frame = 0;
+            self.discharge.last_weapon_discharge_sequence = 0;
+            self.discharge.last_weapon_discharge_slot = 0;
+            self.discharge.last_weapon_discharge_barrel = 0;
+            self.discharge.last_weapon_discharge_frame = 0;
             return false;
         }
-        self.last_weapon_discharge_sequence = sequence;
-        self.last_weapon_discharge_slot = weapon_slot;
-        self.last_weapon_discharge_barrel = fired_barrel;
-        self.last_weapon_discharge_frame = logic_frame;
+        self.discharge.last_weapon_discharge_sequence = sequence;
+        self.discharge.last_weapon_discharge_slot = weapon_slot;
+        self.discharge.last_weapon_discharge_barrel = fired_barrel;
+        self.discharge.last_weapon_discharge_frame = logic_frame;
         true
     }
 
@@ -48,13 +48,13 @@ impl Object {
     }
 
     pub fn set_ground_height_residual(&mut self, height: f32, from_terrain: bool) {
-        let changed = (self.ground_height - height).abs() > f32::EPSILON
-            || self.ground_height_from_terrain != from_terrain;
+        let changed = (self.surface.ground_height - height).abs() > f32::EPSILON
+            || self.surface.ground_height_from_terrain != from_terrain;
         if !changed {
             return;
         }
-        self.ground_height = height;
-        self.ground_height_from_terrain = from_terrain;
+        self.surface.ground_height = height;
+        self.surface.ground_height_from_terrain = from_terrain;
     }
 
     /// Compact KindOf bits in the historical presentation order.
@@ -79,8 +79,8 @@ impl Object {
     }
 
     pub fn set_formation(&mut self, formation_id: u32, formation_offset: glam::Vec2) {
-        self.formation_id = formation_id;
-        self.formation_offset = formation_offset;
+        self.navigation.formation_id = formation_id;
+        self.navigation.formation_offset = formation_offset;
     }
 
     pub fn begin_cheer(
@@ -91,7 +91,7 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
         self.set_ai_state(AIState::SpecialAbility, frame, audio);
-        self.cheer_timer = duration_secs.max(0.0);
+        self.appearance.cheer_timer = duration_secs.max(0.0);
         if let Some(bit) = cheer_bit {
             if bit < 128 {
                 self.model_condition_bits |= 1u128 << bit;
@@ -106,14 +106,14 @@ impl Object {
     }
 
     pub fn set_command_set_override(&mut self, command_set: Option<String>) {
-        if self.command_set_override != command_set {
-            self.command_set_override = command_set;
+        if self.orders.command_set_override != command_set {
+            self.orders.command_set_override = command_set;
         }
     }
 
     pub fn set_overcharge_enabled(&mut self, enabled: bool) {
-        if self.overcharge_enabled != enabled {
-            self.overcharge_enabled = enabled;
+        if self.production.overcharge_enabled != enabled {
+            self.production.overcharge_enabled = enabled;
         }
     }
 
@@ -135,8 +135,8 @@ impl Object {
     ) {
         // C++ AIUpdateInterface::privateGoProne only forwards the damage to
         // ProneUpdate::goProne; the AI state and order remain untouched.
-        self.prone_timer = duration_secs.max(0.1);
-        if let Some(pu) = self.prone_update.as_mut() {
+        self.appearance.prone_timer = duration_secs.max(0.1);
+        if let Some(pu) = self.collapse.prone_update.as_mut() {
             // Approximate seconds → frames at 30 Hz for module residual.
             let frames = (duration_secs.max(0.1) * 30.0).round() as i32;
             let was = pu.prone_frames > 0;
@@ -156,8 +156,8 @@ impl Object {
 
     pub fn set_ai_attitude_i8(&mut self, attitude: i8) {
         let a = attitude.clamp(-2, 2);
-        if self.ai_attitude != a {
-            self.ai_attitude = a;
+        if self.orders.ai_attitude != a {
+            self.orders.ai_attitude = a;
         }
     }
 

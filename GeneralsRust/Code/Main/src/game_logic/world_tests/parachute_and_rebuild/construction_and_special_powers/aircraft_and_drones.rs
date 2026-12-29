@@ -58,7 +58,7 @@ fn airfield_dock_reloads_countermeasures() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_contained_by_with_partition_owner(Some(af_id), true, fixture_partition_o);
-        assert!(aircraft_has_countermeasures_upgrade(&o.applied_upgrades));
+        assert!(aircraft_has_countermeasures_upgrade(&o.upgrades.applied_upgrades));
     }
     // Exhaust flares.
     {
@@ -182,8 +182,8 @@ fn countermeasures_diverts_projectile_direct_hits() {
             &mut logic.objects,
             Some(&mut logic.countermeasures),
             1000 + i,
-            &mut logic.health_events,
-            &mut logic.ownership_events,
+            &mut logic.feedback.health_events,
+            &mut logic.events.ownership_events,
         );
     }
     assert_eq!(

@@ -468,10 +468,10 @@ fn mixed_unit_and_research_completion_receipts_follow_each_actual_producer_visit
             }
             owner.host_object_mut(id).unwrap().building_data = Some(Box::new(building));
         }
-        owner.production_events.clear();
+        owner.events.production_events.clear();
         owner.update_production(1.0 / 30.0);
-        owner.production_events.complete_boundary();
-        let receipts = owner.production_events.snapshot_completed();
+        owner.events.production_events.complete_boundary();
+        let receipts = owner.events.production_events.snapshot_completed();
         assert_eq!(receipts.len(), 2);
         let names: Vec<_> = receipts
             .iter()

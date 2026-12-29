@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) fn direct_attack_member(actor: &crate::game_logic::Object) -> bool {
     actor.is_alive()
         && !actor.status.disabled_held
-        && !actor.forbid_player_commands
+        && !actor.orders.forbid_player_commands
         && !actor.refuses_ai_orders()
 }
 
@@ -122,7 +122,7 @@ impl<'a> CommandExecutor<'a> {
             if let Some(unit) = self.game_logic.host_object_mut(unit_id) {
                 unit.set_max_shots_to_fire(max_shots);
                 unit.set_auto_acquire_when_idle(true);
-                unit.attack_priority_set = Some(tag.clone());
+                unit.orders.attack_priority_set = Some(tag.clone());
             }
             any = true;
             if let Some(tid) = victim {
@@ -130,7 +130,7 @@ impl<'a> CommandExecutor<'a> {
                 if let Some(unit) = self.game_logic.host_object_mut(unit_id) {
                     unit.set_max_shots_to_fire(max_shots);
                     unit.set_auto_acquire_when_idle(true);
-                    unit.attack_priority_set = Some(tag.clone());
+                    unit.orders.attack_priority_set = Some(tag.clone());
                 }
                 let tpos = self.game_logic.host_object(tid).map(|o| o.get_position());
                 if let Some(pos) = tpos {
@@ -252,17 +252,17 @@ impl<'a> CommandExecutor<'a> {
         for (unit_id, _) in ordered {
             let contain_owner = self.game_logic.redirected_containment_owner(unit_id);
             let (may_fire, helix_rider) = self.game_logic.host_object(contain_owner).map(|owner| {
-                let nested = ((owner.is_overlord_style_container() || owner.is_helix_transport)
+                let nested = ((owner.is_overlord_style_container() || owner.passengers.is_helix_transport)
                     && owner.contained_by.is_some())
                     || owner.contained_by.and_then(|id| self.game_logic.host_object(id))
                         .is_some_and(|outer| outer.is_overlord_style_container() && outer.contained_by.is_some());
                 let ordinary = !nested && if owner.is_garrison_contain() {
                     !owner.is_subdued_disabled()
                 } else {
-                    owner.passengers_allowed_to_fire
+                    owner.passengers.passengers_allowed_to_fire
                 };
-                let rider = if owner.is_helix_transport && owner.contained_by.is_none() {
-                    owner.overlord_portable_occupant
+                let rider = if owner.passengers.is_helix_transport && owner.contained_by.is_none() {
+                    owner.passengers.overlord_portable_occupant
                 } else {
                     None
                 };
@@ -472,17 +472,17 @@ impl<'a> CommandExecutor<'a> {
             let contain_owner = self.game_logic.redirected_containment_owner(unit_id);
             let (may_fire, helix_rider) = self.game_logic.host_object(contain_owner)
                 .map(|owner| {
-                    let nested = ((owner.is_overlord_style_container() || owner.is_helix_transport)
+                    let nested = ((owner.is_overlord_style_container() || owner.passengers.is_helix_transport)
                         && owner.contained_by.is_some())
                         || owner.contained_by.and_then(|id| self.game_logic.host_object(id))
                             .is_some_and(|outer| outer.is_overlord_style_container() && outer.contained_by.is_some());
                     let ordinary = !nested && if owner.is_garrison_contain() {
                         !owner.is_subdued_disabled()
                     } else {
-                        owner.passengers_allowed_to_fire
+                        owner.passengers.passengers_allowed_to_fire
                     };
-                    let rider = if owner.is_helix_transport && owner.contained_by.is_none() {
-                        owner.overlord_portable_occupant
+                    let rider = if owner.passengers.is_helix_transport && owner.contained_by.is_none() {
+                        owner.passengers.overlord_portable_occupant
                     } else {
                         None
                     };
@@ -642,7 +642,7 @@ impl<'a> CommandExecutor<'a> {
                         .map(|w| w.range)
                         .or_else(|| unit.secondary_weapon.as_ref().map(|w| w.range))
                         .unwrap_or(0.0);
-                    (true, unit.vision_range, wr, unit.can_move())
+                    (true, unit.vision.vision_range, wr, unit.can_move())
                 }
                 _ => (false, 0.0, 0.0, false),
             };
@@ -652,7 +652,7 @@ impl<'a> CommandExecutor<'a> {
             if self
                 .game_logic
                 .host_object(unit_id)
-                .is_some_and(|u| u.forbid_player_commands)
+                .is_some_and(|u| u.orders.forbid_player_commands)
             {
                 continue;
             }
@@ -819,7 +819,7 @@ impl<'a> CommandExecutor<'a> {
             }
             if let Some(u) = self.game_logic.host_object_mut(unit_id) {
                 u.set_auto_acquire_when_idle(true);
-                u.attack_priority_set = Some(tag.clone());
+                u.orders.attack_priority_set = Some(tag.clone());
             }
             any = true;
             if let Some(enemy_id) =
@@ -829,7 +829,7 @@ impl<'a> CommandExecutor<'a> {
             {
                 self.execute_attack_object(&[unit_id], enemy_id)?;
                 if let Some(u) = self.game_logic.host_object_mut(unit_id) {
-                    u.attack_priority_set = Some(tag.clone());
+                    u.orders.attack_priority_set = Some(tag.clone());
                     u.set_auto_acquire_when_idle(true);
                 }
             } else if can_move {
@@ -837,7 +837,7 @@ impl<'a> CommandExecutor<'a> {
                     unit_id, center, &mut self.ui,
                 )?;
                 if let Some(u) = self.game_logic.host_object_mut(unit_id) {
-                    u.attack_priority_set = Some(tag.clone());
+                    u.orders.attack_priority_set = Some(tag.clone());
                 }
             }
         }
@@ -856,10 +856,10 @@ impl crate::game_logic::Object {
     /// Area and team orders reserve these tags in the shared priority field.
     /// Ordinary authored target priorities survive even an explicit Stop.
     pub(crate) fn clear_persistent_attack_order(&mut self) {
-        if self.attack_priority_set.as_deref().is_some_and(|tag| {
+        if self.orders.attack_priority_set.as_deref().is_some_and(|tag| {
             tag.starts_with(ATTACK_AREA_PERSIST_PREFIX) || tag.starts_with(ATTACK_TEAM_PERSIST_PREFIX)
         }) {
-            self.attack_priority_set = None;
+            self.orders.attack_priority_set = None;
         }
     }
 }
@@ -1035,7 +1035,7 @@ impl crate::game_logic::GameLogic {
         let origin = me.get_position();
         let owner_pid = me.owner_player_id;
         let attitude = me.ai_attitude();
-        let last_dmg = me.last_damage_source;
+        let last_dmg = me.damage.last_damage_source;
 
         let is_ai_controller = owner_pid
             .map(|pid| !self.is_local_player(pid))
@@ -1106,7 +1106,7 @@ impl crate::game_logic::GameLogic {
             if !o.is_alive() {
                 continue;
             }
-            let Some(raw_team_name) = parse_attack_team_persist(o.attack_priority_set.as_deref())
+            let Some(raw_team_name) = parse_attack_team_persist(o.orders.attack_priority_set.as_deref())
             else {
                 continue;
             };
@@ -1121,10 +1121,10 @@ impl crate::game_logic::GameLogic {
             if o.target.is_some_and(|id| roster.contains(id)) {
                 continue;
             }
-            let shots = o.max_shots_to_fire;
+            let shots = o.firing.max_shots_to_fire;
             let from_player = self.attack_team_cmd_from_player(id);
             if let Some(tid) = self.pick_squad_member(id, roster, from_player, force_normal) {
-                let tag = o.attack_priority_set.clone().unwrap_or_default();
+                let tag = o.orders.attack_priority_set.clone().unwrap_or_default();
                 jobs.push((id, tid, shots, tag));
             } else if raw_team_name.starts_with("owned:") {
                 // CPP AttackSquad completes after the inner attack has idled
@@ -1140,7 +1140,7 @@ impl crate::game_logic::GameLogic {
                         self.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
-                    unit.attack_priority_set = None;
+                    unit.orders.attack_priority_set = None;
                 }
             }
         }
@@ -1149,7 +1149,7 @@ impl crate::game_logic::GameLogic {
             if let Some(unit) = self.host_object_mut(id) {
                 unit.set_max_shots_to_fire(shots);
                 unit.set_auto_acquire_when_idle(true);
-                unit.attack_priority_set = Some(tag);
+                unit.orders.attack_priority_set = Some(tag);
             }
         }
     }
@@ -1235,11 +1235,11 @@ impl crate::game_logic::GameLogic {
             ) {
                 continue;
             }
-            let Some(tag) = o.attack_priority_set.as_deref() else { continue };
+            let Some(tag) = o.orders.attack_priority_set.as_deref() else { continue };
             let Some((center, radius, polygon)) = parse_attack_area_persist(self, tag) else {
                 continue;
             };
-            let from_player = o.last_command_source == HUNT_CMD_FROM_PLAYER;
+            let from_player = o.orders.last_command_source == HUNT_CMD_FROM_PLAYER;
             let victim = self.find_attack_area_victim(
                 id, center, radius, polygon.as_ref(), from_player, o.target,
             );
@@ -1262,7 +1262,7 @@ impl crate::game_logic::GameLogic {
                     ));
                 }
                 unit.set_auto_acquire_when_idle(true);
-                unit.attack_priority_set = Some(tag);
+                unit.orders.attack_priority_set = Some(tag);
             }
         }
     }

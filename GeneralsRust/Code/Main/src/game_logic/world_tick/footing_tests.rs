@@ -13,7 +13,7 @@ fn walk(rules: MotionRules, material: Material, appearance: &str) -> f32 {
     world.motion_rules = rules;
     world.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut tmpl = ThingTemplate::new("Rifleman");
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, WALKER, Team::USA);
@@ -22,7 +22,7 @@ fn walk(rules: MotionRules, material: Material, appearance: &str) -> f32 {
         &["Surfaces = GROUND", "Speed = 20", "Acceleration = 1000000", "Braking = 1000000",
           "TurnRate = 360", appearance],
     );
-    unit.ground_height = 0.;
+    unit.surface.ground_height = 0.;
     unit.set_position(Vec3::new(200., 0., 200.));
     unit.set_orientation(0.);
     unit.movement.target_position = Some(Vec3::new(500., 0., 200.));

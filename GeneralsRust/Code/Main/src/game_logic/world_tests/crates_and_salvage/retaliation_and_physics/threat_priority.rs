@@ -23,11 +23,11 @@ fn apply_attack_priority_set_to_team_members() {
     assert_eq!(n, 3);
     assert_eq!(
         logic.objects[&ObjectId(2910)]
-            .attack_priority_set
+            .orders.attack_priority_set
             .as_deref(),
         Some("TeamHunt")
     );
-    assert!(logic.objects[&ObjectId(2999)].attack_priority_set.is_none());
+    assert!(logic.objects[&ObjectId(2999)].orders.attack_priority_set.is_none());
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn script_priority_set_applies_to_unit_via_host_api() {
     // C++ NamedApplyAttackPrioritySet residual via host setter.
     logic.set_unit_attack_priority_set(aid, Some("ScriptHunt"));
     assert_eq!(
-        logic.objects[&aid].attack_priority_set.as_deref(),
+        logic.objects[&aid].orders.attack_priority_set.as_deref(),
         Some("ScriptHunt")
     );
 
@@ -178,7 +178,7 @@ fn find_closest_enemy_uses_attack_priority() {
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::China);
         o.set_position(Vec3::ZERO);
-        o.attack_priority_set = Some("Hunt".into());
+        o.orders.attack_priority_set = Some("Hunt".into());
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -235,7 +235,7 @@ fn find_closest_enemy_skips_zero_priority() {
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::China);
         o.set_position(Vec3::ZERO);
-        o.attack_priority_set = Some("Zero".into());
+        o.orders.attack_priority_set = Some("Zero".into());
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {

@@ -130,7 +130,7 @@ impl GameLogic {
         let camera = SessionCameraState::capture(&self.session_view.camera);
         let registers = &self.session_view.camera.rotation_registers;
         let state = LogicCameraContinuation {
-            pending_camera_focus: self.pending_camera_focus.clone(),
+            pending_camera_focus: self.script_view.pending_camera_focus.clone(),
             camera_follow_target: self.session_view.scripted.camera_follow_target.clone(),
             camera_tether_play: self.session_view.scripted.camera_tether_play.clone(),
             script_default_camera_pitch: self
@@ -149,28 +149,28 @@ impl GameLogic {
                 .script_default_camera_max_height
                 .clone(),
             script_camera_freeze_time: self.session_view.scripted.script_camera_freeze_time,
-            visual_speed_multiplier: self.visual_speed_multiplier.clone(),
-            script_time_frozen_by_script: self.script_time_frozen_by_script.clone(),
-            pending_script_fps_limit: self.pending_script_fps_limit.clone(),
-            pending_camera_zoom_reset: self.pending_camera_zoom_reset.clone(),
-            pending_camera_zoom_reset_duration: self.pending_camera_zoom_reset_duration.clone(),
-            pending_camera_zoom_reset_ease_in: self.pending_camera_zoom_reset_ease_in.clone(),
-            pending_camera_zoom_reset_ease_out: self.pending_camera_zoom_reset_ease_out.clone(),
-            pending_camera_zoom: self.pending_camera_zoom.clone(),
-            pending_camera_pitch: self.pending_camera_pitch.clone(),
-            pending_camera_rotate: self.pending_camera_rotate.clone(),
-            pending_camera_look_toward: self.pending_camera_look_toward.clone(),
-            pending_camera_slave_mode_enable: self.pending_camera_slave_mode_enable.clone(),
-            pending_camera_slave_mode_disable: self.pending_camera_slave_mode_disable.clone(),
-            pending_screen_shakes: self.pending_screen_shakes.clone(),
-            pending_camera_add_shakers: self.pending_camera_add_shakers.clone(),
-            pending_view_guardband: self.pending_view_guardband.clone(),
-            native_view_guardband: self.native_view_guardband.clone(),
-            pending_camera_bw_mode: self.pending_camera_bw_mode.clone(),
-            pending_camera_motion_blur: self.pending_camera_motion_blur.clone(),
-            script_skybox_enabled: self.script_skybox_enabled.clone(),
-            cinematic_letterbox: self.cinematic_letterbox.clone(),
-            hooks: self.mission_scripts.capture_camera_continuation()?,
+            visual_speed_multiplier: self.script_view.visual_speed_multiplier.clone(),
+            script_time_frozen_by_script: self.script_view.script_time_frozen_by_script.clone(),
+            pending_script_fps_limit: self.script_view.pending_script_fps_limit.clone(),
+            pending_camera_zoom_reset: self.script_view.pending_camera_zoom_reset.clone(),
+            pending_camera_zoom_reset_duration: self.script_view.pending_camera_zoom_reset_duration.clone(),
+            pending_camera_zoom_reset_ease_in: self.script_view.pending_camera_zoom_reset_ease_in.clone(),
+            pending_camera_zoom_reset_ease_out: self.script_view.pending_camera_zoom_reset_ease_out.clone(),
+            pending_camera_zoom: self.script_view.pending_camera_zoom.clone(),
+            pending_camera_pitch: self.script_view.pending_camera_pitch.clone(),
+            pending_camera_rotate: self.script_view.pending_camera_rotate.clone(),
+            pending_camera_look_toward: self.script_view.pending_camera_look_toward.clone(),
+            pending_camera_slave_mode_enable: self.script_view.pending_camera_slave_mode_enable.clone(),
+            pending_camera_slave_mode_disable: self.script_view.pending_camera_slave_mode_disable.clone(),
+            pending_screen_shakes: self.script_view.pending_screen_shakes.clone(),
+            pending_camera_add_shakers: self.script_view.pending_camera_add_shakers.clone(),
+            pending_view_guardband: self.script_view.pending_view_guardband.clone(),
+            native_view_guardband: self.script_view.native_view_guardband.clone(),
+            pending_camera_bw_mode: self.script_view.pending_camera_bw_mode.clone(),
+            pending_camera_motion_blur: self.script_view.pending_camera_motion_blur.clone(),
+            script_skybox_enabled: self.script_hud.script_skybox_enabled.clone(),
+            cinematic_letterbox: self.cinematics.cinematic_letterbox.clone(),
+            hooks: self.scripting.mission_scripts.capture_camera_continuation()?,
             owned_extras: CameraOwnedExtras {
                 #[cfg(feature = "game_client")]
                 filter: Some(self.session_view.filter.capture_continuation()),
@@ -229,7 +229,7 @@ impl GameLogic {
         }
         self.session_view.pending_focus_previous_target =
             state.owned_extras.pending_focus_previous_target;
-        self.pending_camera_focus = state.pending_camera_focus;
+        self.script_view.pending_camera_focus = state.pending_camera_focus;
         self.session_view.scripted.motion = state.owned_extras.motion;
         self.session_view.scripted.path_arrived = state.owned_extras.path_arrived;
         self.session_view.target = state.owned_extras.target;
@@ -255,28 +255,28 @@ impl GameLogic {
         self.session_view.scripted.script_default_camera_max_height =
             state.script_default_camera_max_height;
         self.session_view.scripted.script_camera_freeze_time = state.script_camera_freeze_time;
-        self.visual_speed_multiplier = state.visual_speed_multiplier;
-        self.script_time_frozen_by_script = state.script_time_frozen_by_script;
-        self.pending_script_fps_limit = state.pending_script_fps_limit;
-        self.pending_camera_zoom_reset = state.pending_camera_zoom_reset;
-        self.pending_camera_zoom_reset_duration = state.pending_camera_zoom_reset_duration;
-        self.pending_camera_zoom_reset_ease_in = state.pending_camera_zoom_reset_ease_in;
-        self.pending_camera_zoom_reset_ease_out = state.pending_camera_zoom_reset_ease_out;
-        self.pending_camera_zoom = state.pending_camera_zoom;
-        self.pending_camera_pitch = state.pending_camera_pitch;
-        self.pending_camera_rotate = state.pending_camera_rotate;
-        self.pending_camera_look_toward = state.pending_camera_look_toward;
-        self.pending_camera_slave_mode_enable = state.pending_camera_slave_mode_enable;
-        self.pending_camera_slave_mode_disable = state.pending_camera_slave_mode_disable;
-        self.pending_screen_shakes = state.pending_screen_shakes;
-        self.pending_camera_add_shakers = state.pending_camera_add_shakers;
-        self.pending_view_guardband = state.pending_view_guardband;
-        self.native_view_guardband = state.native_view_guardband;
-        self.pending_camera_bw_mode = state.pending_camera_bw_mode;
-        self.pending_camera_motion_blur = state.pending_camera_motion_blur;
-        self.script_skybox_enabled = state.script_skybox_enabled;
-        self.cinematic_letterbox = state.cinematic_letterbox;
-        self.mission_scripts.admit_camera_continuation(state.hooks);
+        self.script_view.visual_speed_multiplier = state.visual_speed_multiplier;
+        self.script_view.script_time_frozen_by_script = state.script_time_frozen_by_script;
+        self.script_view.pending_script_fps_limit = state.pending_script_fps_limit;
+        self.script_view.pending_camera_zoom_reset = state.pending_camera_zoom_reset;
+        self.script_view.pending_camera_zoom_reset_duration = state.pending_camera_zoom_reset_duration;
+        self.script_view.pending_camera_zoom_reset_ease_in = state.pending_camera_zoom_reset_ease_in;
+        self.script_view.pending_camera_zoom_reset_ease_out = state.pending_camera_zoom_reset_ease_out;
+        self.script_view.pending_camera_zoom = state.pending_camera_zoom;
+        self.script_view.pending_camera_pitch = state.pending_camera_pitch;
+        self.script_view.pending_camera_rotate = state.pending_camera_rotate;
+        self.script_view.pending_camera_look_toward = state.pending_camera_look_toward;
+        self.script_view.pending_camera_slave_mode_enable = state.pending_camera_slave_mode_enable;
+        self.script_view.pending_camera_slave_mode_disable = state.pending_camera_slave_mode_disable;
+        self.script_view.pending_screen_shakes = state.pending_screen_shakes;
+        self.script_view.pending_camera_add_shakers = state.pending_camera_add_shakers;
+        self.script_view.pending_view_guardband = state.pending_view_guardband;
+        self.script_view.native_view_guardband = state.native_view_guardband;
+        self.script_view.pending_camera_bw_mode = state.pending_camera_bw_mode;
+        self.script_view.pending_camera_motion_blur = state.pending_camera_motion_blur;
+        self.script_hud.script_skybox_enabled = state.script_skybox_enabled;
+        self.cinematics.cinematic_letterbox = state.cinematic_letterbox;
+        self.scripting.mission_scripts.admit_camera_continuation(state.hooks);
         Ok(())
     }
 }

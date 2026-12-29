@@ -169,8 +169,8 @@ impl ObjectLifecycleSnapshot {
 
     pub(super) fn apply_armor_and_upgrades(&self, object: &mut crate::game_logic::Object) {
         if self.armor_set_second_life || self.behaviors.battle_bus_body.is_some() {
-            object.armor_set_second_life = self.armor_set_second_life;
-            object.battle_bus_body = self.behaviors.battle_bus_body.clone();
+            object.upgrades.armor_set_second_life = self.armor_set_second_life;
+            object.damage.battle_bus_body = self.behaviors.battle_bus_body.clone();
             super::object_upgrades::apply_second_life_bits(object);
         }
         self.upgrades.apply(object);
@@ -225,8 +225,8 @@ impl ObjectLifecycleSnapshot {
             || behavior.helicopter_slow_death.is_some()
         {
             object.slow_death = behavior.slow_death.clone().map(Box::new);
-            object.jet_slow_death = behavior.jet_slow_death.clone().map(Box::new);
-            object.helicopter_slow_death = behavior.helicopter_slow_death.clone().map(Box::new);
+            object.demise.jet_slow_death = behavior.jet_slow_death.clone().map(Box::new);
+            object.demise.helicopter_slow_death = behavior.helicopter_slow_death.clone().map(Box::new);
         }
     }
 

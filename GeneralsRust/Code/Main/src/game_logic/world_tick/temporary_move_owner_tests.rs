@@ -71,7 +71,7 @@ fn actual_ai_diversion_retains_base_body_through_strict_deadline_and_peer_reset(
     );
     let saved = world
         .host_object(id)
-        .map(|a| (a.requested_destination, a.path_goal_position))
+        .map(|a| (a.navigation.requested_destination, a.navigation.path_goal_position))
         .unwrap();
     let normal_goal = world
         .host_object(id)
@@ -108,7 +108,7 @@ fn actual_ai_diversion_retains_base_body_through_strict_deadline_and_peer_reset(
         normal_goal
     );
     assert_eq!(
-        (actor.requested_destination, actor.path_goal_position),
+        (actor.navigation.requested_destination, actor.navigation.path_goal_position),
         saved
     );
     assert_eq!(
@@ -129,7 +129,7 @@ fn actual_attack_diversion_restores_absent_physical_goals() {
     );
     let saved = world
         .host_object(id)
-        .map(|a| (a.requested_destination, a.path_goal_position))
+        .map(|a| (a.navigation.requested_destination, a.navigation.path_goal_position))
         .unwrap();
     assert_eq!(saved, (None, None));
     assert!(world.unit_command_ai_move_to(id, Vec3::new(700., 0., 600.)));
@@ -140,7 +140,7 @@ fn actual_attack_diversion_restores_absent_physical_goals() {
     let actor = world.host_object(id).unwrap();
     assert!(!actor.has_temporary_ai_move());
     assert_eq!(
-        (actor.requested_destination, actor.path_goal_position),
+        (actor.navigation.requested_destination, actor.navigation.path_goal_position),
         (None, None)
     );
     assert_eq!(actor.ai_state(), AIState::Attacking);
@@ -157,7 +157,7 @@ fn replacement_and_native_restore_keep_original_base_receipt() {
     assert!(source.unit_command_ai_move_to(id, Vec3::new(100., 0., 50.)));
     let saved = source
         .host_object(id)
-        .map(|a| (a.requested_destination, a.path_goal_position))
+        .map(|a| (a.navigation.requested_destination, a.navigation.path_goal_position))
         .unwrap();
     source.frame = 20;
     assert!(source.unit_command_ai_move_to(id, Vec3::new(900., 0., 800.)));
@@ -183,7 +183,7 @@ fn replacement_and_native_restore_keep_original_base_receipt() {
     observe(&mut receiving, rid, 641);
     let actor = receiving.host_object(rid).unwrap();
     assert_eq!(
-        (actor.requested_destination, actor.path_goal_position),
+        (actor.navigation.requested_destination, actor.navigation.path_goal_position),
         saved
     );
     assert!(!actor.has_temporary_ai_move());

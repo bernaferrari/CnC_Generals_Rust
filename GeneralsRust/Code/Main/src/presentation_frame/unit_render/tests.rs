@@ -59,15 +59,15 @@ fn owned_tint_frozen_frame_conversion_does_not_advance_envelope() {
 fn owned_tint_removed_objects_and_reset_do_not_retain_envelopes() {
     let (mut logic, id) = owned_tint_world(true);
     let _ = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(logic.drawable_tint_envelopes.capture(id.0).is_some());
+    assert!(logic.draw_effects.drawable_tint_envelopes.capture(id.0).is_some());
     logic.objects.remove(&id);
     let _ = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(logic.drawable_tint_envelopes.capture(id.0).is_none());
+    assert!(logic.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
     logic
-        .drawable_tint_envelopes
+        .draw_effects.drawable_tint_envelopes
         .sample(id.0, 30, true, false, false, false);
     logic.reset();
-    assert!(logic.drawable_tint_envelopes.capture(id.0).is_none());
+    assert!(logic.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn owned_tint_samples_stay_frozen_through_peer_publication_and_retirement() {
     first.process_destroy_list();
     let retired = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     assert!(retired.objects.is_empty());
-    assert!(first.drawable_tint_envelopes.capture(id.0).is_none());
+    assert!(first.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
     assert_eq!(dark.unit_render_inputs()[0].status_tint, tint);
 }
 
@@ -466,7 +466,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
             .expect("unmanned input");
     assert_eq!(unmanned.status_tint, [0.0, 0.0, 0.0]);
 
-    logic.drawable_tint_envelopes.clear();
+    logic.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
         o.status.disabled_unmanned = false;
@@ -482,7 +482,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     assert!(underpowered.status_tint[0] < -0.01);
     assert!(underpowered.status_tint[0] > -0.5);
 
-    logic.drawable_tint_envelopes.clear();
+    logic.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
         o.status.disabled_underpowered = false;
@@ -500,7 +500,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     );
     assert!(subdued.status_tint[2] < 0.0);
 
-    logic.drawable_tint_envelopes.clear();
+    logic.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
         o.status.disabled_subdued = false;
@@ -515,7 +515,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     // C++ TintEnvelope::setAttackFrames: one update adds peak * reciprocal frames.
     assert_eq!(subdual.status_tint[2], 0.8 * (1.0 / 150.0));
 
-    logic.drawable_tint_envelopes.clear();
+    logic.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
         o.subdual_damage = 0.0;
@@ -553,7 +553,7 @@ fn detected_stealth_drops_blob_shadow() {
         o.status.stealthed = true;
         o.status.detected = true;
         o.queue_second_material_pass(1.0);
-        o.camo_stealth_look = HostCamoStealthLook::VisibleDetected as u8;
+        o.appearance.camo_stealth_look = HostCamoStealthLook::VisibleDetected as u8;
     }
     let input = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
         .unwrap()
@@ -606,7 +606,7 @@ fn own_mines_freeze_zero_friendly_opacity() {
         .iter()
         .find(|o| o.id == id)
         .expect("mine object");
-    assert!(object.friendly_stealth_opacity.abs() < 1e-5);
+    assert!(object.stealth.friendly_stealth_opacity.abs() < 1e-5);
     let input = frame
         .unit_render_inputs()
         .into_iter()
@@ -638,7 +638,7 @@ End
             glam::Vec3::new(10.0, 0.0, 20.0),
         )
         .expect("create debris");
-    world.host_object_mut(id).unwrap().debris_draw = Some(
+    world.host_object_mut(id).unwrap().appearance.debris_draw = Some(
         crate::game_logic::object::visual::DebrisDrawState {
             model_name: "CVGeneric_X01".to_string(),
             anim_initial: String::new(),
@@ -728,10 +728,10 @@ fn sticky_and_carbomb_overlay_follow_cpp_gates() {
     let enemy = frame.objects.iter().find(|o| o.id == enemy_car).unwrap();
     let timed_o = frame.objects.iter().find(|o| o.id == timed).unwrap();
     let remote_o = frame.objects.iter().find(|o| o.id == remote).unwrap();
-    assert!(local.weapon_set_carbomb);
-    assert!(enemy.weapon_set_carbomb);
-    assert_eq!(timed_o.bomb_type, 1);
-    assert!(timed_o.bomb_timer_seconds > 0);
-    assert_eq!(remote_o.bomb_type, 2);
-    assert_eq!(remote_o.bomb_timer_seconds, 0);
+    assert!(local.weapon_set.carbomb);
+    assert!(enemy.weapon_set.carbomb);
+    assert_eq!(timed_o.explosives.bomb_type, 1);
+    assert!(timed_o.explosives.bomb_timer_seconds > 0);
+    assert_eq!(remote_o.explosives.bomb_type, 2);
+    assert_eq!(remote_o.explosives.bomb_timer_seconds, 0);
 }

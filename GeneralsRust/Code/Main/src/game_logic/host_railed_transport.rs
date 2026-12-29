@@ -24,18 +24,18 @@ use generals_sim::railed_transport::{
 impl GameLogic {
     pub fn inject_railed_waypoint(&mut self, waypoint: HostWaypointSnap) {
         if let Some(existing) = self
-            .railed_waypoints
+            .infrastructure.railed_waypoints
             .iter_mut()
             .find(|item| item.name.eq_ignore_ascii_case(&waypoint.name))
         {
             *existing = waypoint;
         } else {
-            self.railed_waypoints.push(waypoint);
+            self.infrastructure.railed_waypoints.push(waypoint);
         }
     }
     fn all_railed_waypoints(&self) -> Vec<HostWaypointSnap> {
         let mut waypoints = self.owned_railroad_waypoints();
-        waypoints.extend(self.railed_waypoints.iter().cloned());
+        waypoints.extend(self.infrastructure.railed_waypoints.iter().cloned());
         waypoints
     }
 }
@@ -120,13 +120,13 @@ impl GameLogic {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
         };
-        unit.waiting_for_path = false;
+        unit.navigation.waiting_for_path = false;
         unit.movement.path = route;
         unit.movement.path_cursor = unit.movement.path.cursor_start();
         unit.movement.target_position = unit.movement.path.first().copied();
-        unit.is_exact_path = true;
-        unit.is_attack_path = false;
-        unit.path_extra_distance = unit.waypoint_link_extra_distance();
+        unit.navigation.is_exact_path = true;
+        unit.navigation.is_attack_path = false;
+        unit.navigation.path_extra_distance = unit.waypoint_link_extra_distance();
         unit.set_ultra_accurate(true);
         unit.set_ai_state(
             AIState::Moving,
@@ -389,7 +389,7 @@ impl GameLogic {
         &self, ferry: ObjectId, name: &str,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<Option<Vec3>, String> {
-        if self.objects.get(&ferry).is_some_and(|object| !object.has_drawable) {
+        if self.objects.get(&ferry).is_some_and(|object| !object.visuals.has_drawable) {
             return Ok(None);
         }
         let source = self.current_native_slave_source(ferry, self.local_player_id().unwrap_or(0))
@@ -438,7 +438,7 @@ impl GameLogic {
         if let Some(positions) = dock.railed_dock.positions.clone() {
             return Ok(positions);
         }
-        if !dock.has_drawable {
+        if !dock.visuals.has_drawable {
             return Ok(RailedDockPositions::empty());
         }
         let ignore = dock.kind_of_cpp_mask() & (1u128 << crate::game_logic::host_enum_table_residual::KINDOF_IGNORE_DOCKING_BONES) != 0;
@@ -588,7 +588,7 @@ impl GameLogic {
         &self, ferry: ObjectId, name: &str, start: i32, limit: usize,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<Vec<glam::Mat4>, String> {
-        if self.objects.get(&ferry).is_some_and(|object| !object.has_drawable) {
+        if self.objects.get(&ferry).is_some_and(|object| !object.visuals.has_drawable) {
             return Ok(Vec::new());
         }
         let source = self.current_native_slave_source(ferry, self.local_player_id().unwrap_or(0))
@@ -722,7 +722,7 @@ impl GameLogic {
         if !container.contained_unit_ids().contains(&passenger)
             || rider.contained_by.is_some() { return Ok(true); }
         if let Some(container) = self.objects.get_mut(&ferry) {
-            if container.contained_unit_ids().len() == 1 && container.has_drawable {
+            if container.contained_unit_ids().len() == 1 && container.visuals.has_drawable {
                 container.model_condition_bits |= 1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit();
             }
         }
@@ -823,7 +823,7 @@ impl GameLogic {
         let pitch_rate = contain.exit_pitch_rate;
         let Some(container) = self.objects.get_mut(&ferry) else { return Ok(false) };
         if !container.remove_occupant_with_partition_owner(
-            passenger, &mut self.ownership_events, &mut self.partition_manager,
+            passenger, &mut self.events.ownership_events, &mut self.partition_manager,
         ) { return Ok(false); }
         if killing {
             self.play_container_on_removing_template_sounds(ferry, passenger, effects);
@@ -845,7 +845,7 @@ impl GameLogic {
             if orient_on_exit { object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager); }
             if let Some(velocity) = velocity {
                 object.apply_motive_force(velocity * object.physics_get_mass(), self.frame);
-                object.shock.pitch_rate = object.center_of_mass_offset * pitch_rate;
+                object.shock.pitch_rate = object.physics.center_of_mass_offset * pitch_rate;
             }
         }
         if let Some(container) = self.objects.get_mut(&ferry) {
@@ -863,7 +863,7 @@ impl GameLogic {
         if !self.railed_birth_alive(birth) || !self.railed_birth_alive(ferry_birth) { return Ok(true); }
         if reset_mood { self.reset_rider_mood_check_on_exit(ferry, passenger); }
         if let Some(container) = self.objects.get_mut(&ferry) {
-            container.frame_exit_not_busy = self.frame.wrapping_add(exit_delay);
+            container.passengers.frame_exit_not_busy = self.frame.wrapping_add(exit_delay);
         }
         if armed_riders { self.refresh_battle_bus_armed_riders_weapon_set(ferry); }
         self.transfer_kell_snipe_reload_from_bike(ferry, passenger);
@@ -999,7 +999,7 @@ impl GameLogic {
                 if !self.railed_birth_alive(unloader) || !self.railed_birth_alive(ferry_birth) { return Ok(()); }
                 let Some(object) = self.objects.get_mut(&unloader.id) else { return Ok(()) };
                 object.set_status_unselectable(false);
-                if has_ai && self.objects.get(&ferry).is_some_and(|object| object.has_drawable) {
+                if has_ai && self.objects.get(&ferry).is_some_and(|object| object.visuals.has_drawable) {
                     let waiting = self.containment_pristine_bone_local_optional(ferry, "DOCKWAITING07", effects)?
                         .ok_or("rail dock exit requires DOCKWAITING07")?;
                     if let Some(ferry_object) = self.objects.get(&ferry) {
@@ -1156,7 +1156,7 @@ End
         let ferry = world.create_object("ferry", Team::USA, Vec3::ZERO).unwrap();
         let first = world.create_object("rider", Team::USA, Vec3::new(30.0, 0.0, 0.0)).unwrap();
         let second = world.create_object("rider", Team::USA, Vec3::new(6.0, 0.0, 0.0)).unwrap();
-        world.objects.get_mut(&ferry).unwrap().has_drawable = false;
+        world.objects.get_mut(&ferry).unwrap().visuals.has_drawable = false;
         assert!(world.objects.get_mut(&ferry).unwrap().add_occupant(first));
         GameLogic::set_owned_containment_in_parts(&mut world.objects, &mut world.partition_manager,
             &mut world.ai_groups, &mut world.pathfinding_system, first, Some(ferry), true);
@@ -1185,7 +1185,7 @@ Object rider\nKindOf = INFANTRY SELECTABLE\nTransportSlotCount = 1\nBody = Activ
         let ferry = world.create_object_for_player("ferry", 1, Vec3::ZERO).unwrap();
         let planter = world.create_object_for_player("rider", 0, Vec3::new(30., 0., 0.)).unwrap();
         let rider = world.create_object_for_player("rider", 1, Vec3::new(6., 0., 0.)).unwrap();
-        world.objects.get_mut(&ferry).unwrap().has_drawable = false;
+        world.objects.get_mut(&ferry).unwrap().visuals.has_drawable = false;
         let charge = world.spawn_booby_trap_special_object(planter, Team::GLA, ferry).unwrap();
         assert_eq!(world.objects[&charge].producer_id, Some(ferry));
         assert_eq!(world.objects[&charge].owner_player_id, Some(0));
@@ -1267,7 +1267,7 @@ End
         let mut world = GameLogic::new();
         world.templates.insert("ferry".into(), ferry_template("ferry", "f"));
         let ferry = world.create_object("ferry", Team::USA, Vec3::ZERO).unwrap();
-        world.objects.get_mut(&ferry).unwrap().frame_exit_not_busy = 100;
+        world.objects.get_mut(&ferry).unwrap().passengers.frame_exit_not_busy = 100;
         assert!(world.railed_dock_reserve_exit(ferry));
         world.set_railed_in_transit(ferry, true);
         assert!(!world.railed_dock_reserve_exit(ferry));
@@ -1539,7 +1539,7 @@ End
         assert!(!world.objects[&ferry].railed_dock.busy());
         assert!(!world.objects[&first].status.disabled_held);
         assert_eq!(world.get_player(1).unwrap().power_produced, 20, "only the released passenger produces power");
-        assert_eq!(world.objects[&first].last_command_source,
+        assert_eq!(world.objects[&first].orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI);
         assert_eq!(world.objects[&ferry].contained_unit_ids(), &[second]);
     }
@@ -1578,7 +1578,7 @@ End
             ferry.movement.path.coords(),
             vec![Vec3::new(100.0, 0.0, 0.0), Vec3::new(200.0, 0.0, 0.0)]
         );
-        assert!(ferry.ultra_accurate);
+        assert!(ferry.locomotor.ultra_accurate);
     }
 
     #[test]

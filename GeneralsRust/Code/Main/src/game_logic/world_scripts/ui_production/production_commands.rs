@@ -604,7 +604,7 @@ impl GameLogic {
                 && can_make
                     == crate::game_logic::host_production_buildable_command_residual::CANMAKE_NO_PREREQ
             {
-                self.stealth_fighter_science.record_production_denied();
+                self.upgrade_effects.stealth_fighter_science.record_production_denied();
             }
             return false;
         }
@@ -662,7 +662,7 @@ impl GameLogic {
             .expect("validated production queue")
             .push_authorized_unit(template_name, quantity, total_time, charged_cost);
         if science_gated {
-            self.stealth_fighter_science.record_production_enqueue();
+            self.upgrade_effects.stealth_fighter_science.record_production_enqueue();
         }
         true
     }
@@ -685,10 +685,10 @@ impl GameLogic {
             player.id
         };
         if is_stealth_fighter_science(science_name) {
-            self.stealth_fighter_science.record_science_unlock();
+            self.upgrade_effects.stealth_fighter_science.record_science_unlock();
         }
         if is_unit_training_science(science_name) {
-            self.unit_training.record_science_unlock();
+            self.upgrade_effects.unit_training.record_science_unlock();
         }
         self.on_special_power_science_creation(player_id, science_name);
         true
@@ -696,13 +696,13 @@ impl GameLogic {
 
     /// Record a SCIENCE_StealthFighter unlock.
     pub fn record_stealth_fighter_science_unlock(&mut self) {
-        self.stealth_fighter_science.record_science_unlock();
+        self.upgrade_effects.stealth_fighter_science.record_science_unlock();
     }
 
     /// Host SCIENCE_StealthFighter registry.
     pub fn stealth_fighter_science(
         &self,
     ) -> &crate::game_logic::host_stealth_fighter::HostStealthFighterRegistry {
-        &self.stealth_fighter_science
+        &self.upgrade_effects.stealth_fighter_science
     }
 }

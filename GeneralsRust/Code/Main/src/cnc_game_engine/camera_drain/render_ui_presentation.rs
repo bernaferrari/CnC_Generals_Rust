@@ -224,7 +224,7 @@ impl CnCGameEngine {
             if let Some(map) = self.render_pipeline.native_terrain() {
                 self.world_environment.observe(frame, &self.game_logic, |p| {
                     self.game_logic
-                        .ground_surface
+                        .environment.ground_surface
                         .as_ref()
                         .and_then(|surface| surface.at(p.x, p.y))
                         .unwrap_or_else(|| {
@@ -289,7 +289,7 @@ impl CnCGameEngine {
         // Match-start presentation seed.
         self.match_damage_applied = 0.0;
         self.match_kills = 0;
-        self.game_logic.health_events.reset_cumulative();
+        self.game_logic.feedback.health_events.reset_cumulative();
 
         let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
         let mut pres =
@@ -460,7 +460,7 @@ impl CnCGameEngine {
         let draw_policy =
             super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
         let cache = &mut self.settled_drawables;
-        let can_retain = self.game_logic.receiving_module_content.is_some()
+        let can_retain = self.game_logic.object_content.receiving_module_content.is_some()
             && cache.viewer == pres.local_player_id
             && cache.time == draw_policy.time_of_day
             && cache.sciences == pres.receiving_science_player
@@ -489,7 +489,7 @@ impl CnCGameEngine {
                 // A partly visible footprint or a retained building mesh
                 // does not reveal progress at a hidden construction site.
                 // Only filter the HUD facts, never the model condition bits.
-                let show_progress = o.under_construction
+                let show_progress = o.construction.under_construction
                     && (pres.is_owned_by_local(o)
                         || (!pres.box_pick_hides_non_local(o)
                             && pres.fow_grid().state_at_world_xy(o.position.x, o.position.z)
@@ -510,15 +510,15 @@ impl CnCGameEngine {
                     template_name: o.template_name.clone(),
                     position: [o.position.x, o.position.y, o.position.z],
                     orientation: o.orientation,
-                    float_yaw: o.float_yaw,
-                    float_pitch: o.float_pitch,
+                    float_yaw: o.buoyancy.yaw,
+                    float_pitch: o.buoyancy.pitch,
                     destroyed: o.destroyed,
                     model_condition_bits: o.model_condition_bits,
-                    body_damage_state: o.body_damage_state,
+                    body_damage_state: o.damage.body_damage_state,
                     // Overlay residual (vet/construct) on Wave 965 kind/stealth/color/health.
                     kind_names: Self::presentation_kind_names(&self.kind_name_cache, &o.kind_of),
                     team_color: o.team_color,
-                    effectively_stealthed: o.effectively_stealthed,
+                    effectively_stealthed: o.stealth.effectively_stealthed,
                     // C++ StealthUpdate resolves the look for this viewer:
                     // undetected enemy stealth is invisible, while allied
                     // stealth remains a translucent visible look. Dead
@@ -528,48 +528,48 @@ impl CnCGameEngine {
                     health_current: o.health_current,
                     health_max: o.health_max,
                     selected: o.selected,
-                    veterancy_level: match o.veterancy {
+                    veterancy_level: match o.experience.veterancy {
                         crate::presentation_frame::PresentationVeterancy::Rookie => 0,
                         crate::presentation_frame::PresentationVeterancy::Veteran => 1,
                         crate::presentation_frame::PresentationVeterancy::Elite => 2,
                         crate::presentation_frame::PresentationVeterancy::Heroic => 3,
                     },
                     under_construction: show_progress,
-                    construction_percent: if o.under_construction && !show_progress {
+                    construction_percent: if o.construction.under_construction && !show_progress {
                         0.0
                     } else {
-                        o.construction_percent.clamp(0.0, 1.0)
+                        o.construction.construction_percent.clamp(0.0, 1.0)
                     },
                     // Sold residual for construct-percent fail-closed.
-                    sold: o.sold,
+                    sold: o.construction.sold,
                     // Icon-pip residual.
-                    ammo_pip_total: o.ammo_pip_total.min(255) as u8,
-                    ammo_pip_full: o.ammo_pip_full.min(255) as u8,
-                    occupant_count: (o.occupant_count as u32).min(255) as u8,
-                    max_garrison: (o.max_garrison as u32).min(255) as u8,
+                    ammo_pip_total: o.weapon.ammo_pip_total.min(255) as u8,
+                    ammo_pip_full: o.weapon.ammo_pip_full.min(255) as u8,
+                    occupant_count: (o.occupants.occupant_count as u32).min(255) as u8,
+                    max_garrison: (o.occupants.max_garrison as u32).min(255) as u8,
                     // C++ Drawable.cpp:3614-3629 drawDisabled checks only these five types
                     // (not under_construction or DISABLED_HELD).
-                    disabled: o.disabled_hacked
-                        || o.disabled_paralyzed
-                        || o.disabled_emp
-                        || o.disabled_subdued
-                        || o.disabled_underpowered,
+                    disabled: o.disables.hacked
+                        || o.disables.paralyzed
+                        || o.disables.emp
+                        || o.disables.subdued
+                        || o.disables.underpowered,
                     // C++ ICON_CARBOMB only when WEAPONSET_CARBOMB && local owner.
-                    is_carbomb: o.weapon_set_carbomb
+                    is_carbomb: o.weapon_set.carbomb
                         && o.owner_player_id == Some(pres.local_player_id),
-                    bomb_type: o.bomb_type,
-                    bomb_timer_seconds: o.bomb_timer_seconds,
-                    weapon_bonus_enthusiastic: o.weapon_bonus_enthusiastic,
+                    bomb_type: o.explosives.bomb_type,
+                    bomb_timer_seconds: o.explosives.bomb_timer_seconds,
+                    weapon_bonus_enthusiastic: o.bonuses.enthusiastic,
                     // Healing icon.
-                    show_healing: o.show_healing,
-                    healing_icon_type: o.healing_icon_type,
+                    show_healing: o.indicators.show_healing,
+                    healing_icon_type: o.indicators.healing_icon_type,
                     // Garrisoned unit ids for contained-flash.
-                    garrisoned_ids: o.garrisoned_units.iter().map(|id| id.0).collect(),
+                    garrisoned_ids: o.occupants.garrisoned_units.iter().map(|id| id.0).collect(),
                     // Emoticon residual for dual icon UI.
-                    emoticon_name: o.emoticon_name.clone(),
-                    emoticon_frames_left: o.emoticon_frames_left,
+                    emoticon_name: o.indicators.emoticon_name.clone(),
+                    emoticon_frames_left: o.indicators.emoticon_frames_left,
                     // Formation residual for dual formation letter.
-                    formation_id: o.formation_id,
+                    formation_id: o.motion.formation_id,
                     // C++ Drawable captions are explicit beacon text; authored
                     // Object names are not captions.
                     caption: o.beacon_caption.clone().unwrap_or_default(),
@@ -592,8 +592,8 @@ impl CnCGameEngine {
                         direct.receiving_visual_draw_models.as_deref(),
                         Some(self.application_assets.as_ref()),
                     ),
-                    health_box_width: o.health_box_width,
-                    health_box_z_offset: o.health_box_z_offset,
+                    health_box_width: o.bounds.health_box_width,
+                    health_box_z_offset: o.bounds.health_box_z_offset,
                 }
             });
         let mut native_sources: game_engine::common::fast_hash::FxHashMap<_, _> = dirty.iter().copied()
@@ -608,7 +608,7 @@ impl CnCGameEngine {
         native_owner.bind_native_prop_epoch(host_epoch);
         let graphics = &mut self.graphics_system;
         let (created, updated, pruned) = if let Some(content) =
-            &mut self.game_logic.receiving_module_content
+            &mut self.game_logic.object_content.receiving_module_content
         {
             self.game_client
                 .sync_presentation_delta(

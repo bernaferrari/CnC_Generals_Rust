@@ -60,8 +60,8 @@ fn same_name_same_id_car_capability_and_kind_are_owned_and_frozen_without_catalo
         .iter()
         .find(|object| object.id == pid)
         .unwrap();
-    assert!(a.authors_carbomb_weapon_set);
-    assert!(!b.authors_carbomb_weapon_set);
+    assert!(a.weapon_set.authors_carbomb_weapon_set);
+    assert!(!b.weapon_set.authors_carbomb_weapon_set);
     assert!(
         crate::presentation_frame::PresentationFrame::object_has_kind(a, KindOf::ForceAttackable)
     );
@@ -116,7 +116,7 @@ fn same_name_same_id_car_capability_and_kind_are_owned_and_frozen_without_catalo
     }
     assert!(!peer.host_object(pid).unwrap().authors_carbomb_weapon_set());
     assert!(
-        a.authors_carbomb_weapon_set,
+        a.weapon_set.authors_carbomb_weapon_set,
         "completed frame owns capability after reset"
     );
 }
@@ -257,8 +257,8 @@ fn authored_reject_unmanned_controls_live_recrew_frozen_facts_and_native_restore
         .iter()
         .find(|object| object.id == peer_crew)
         .unwrap();
-    assert!(frozen.reject_unmanned);
-    assert!(!peer_frozen.reject_unmanned);
+    assert!(frozen.capture.reject_unmanned);
+    assert!(!peer_frozen.capture.reject_unmanned);
     assert!(
         crate::presentation_frame::PresentationFrame::object_has_kind(
             frozen,
@@ -291,7 +291,7 @@ fn authored_reject_unmanned_controls_live_recrew_frozen_facts_and_native_restore
         .clear_all_objects_with_effects_checked(&mut Default::default())
         .unwrap();
     assert!(
-        frozen.reject_unmanned,
+        frozen.capture.reject_unmanned,
         "completed facts survive source reset"
     );
 }

@@ -564,9 +564,9 @@ impl GameLogic {
                     let position = transform.w_axis.truncate();
                     let object = source_id.and_then(|id| self.objects.get(&id));
                     let ground = self.terrain_ground_height_at(position)
-                        .unwrap_or_else(|| object.map_or(position.y, |object| object.ground_height));
+                        .unwrap_or_else(|| object.map_or(position.y, |object| object.surface.ground_height));
                     object.map_or_else(
-                        || position.y - ground > -9.0 * self.physics_definitions.effective.gravity,
+                        || position.y - ground > -9.0 * self.combat_rules.physics_definitions.effective.gravity,
                         |object| object.height_treats_as_airborne(position.y - ground),
                     )
                 } else {
@@ -735,10 +735,10 @@ impl GameLogic {
         };
         let offmap = crate::game_logic::host_deliver_payload::is_off_map_residual(
             position,
-            self.world_min.x,
-            self.world_min.z,
-            self.world_max.x,
-            self.world_max.z,
+            self.bounds.world_min.x,
+            self.bounds.world_min.z,
+            self.bounds.world_max.x,
+            self.bounds.world_max.z,
         );
         let grid = &self.pathfinding_system.grid;
         let cell = grid.world_to_grid(position);
@@ -800,7 +800,7 @@ impl GameLogic {
                             return false;
                         }
                         let capacity = container
-                            .max_transport
+                            .passengers.max_transport
                             .max(data.slots.unwrap_or(0) as usize);
                         capacity == 0 || container.occupants.len() < capacity
                     },
@@ -925,8 +925,8 @@ impl GameLogic {
                 } else {
                     generals_game_domain::primitives::INVALID_ID
                 });
-                let wing_physics = object.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
-                    && object.selected_locomotor_definition.is_some()
+                let wing_physics = object.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
+                    && object.locomotor.selected_locomotor_definition.is_some()
                     && object.authors_behavior_module("PhysicsBehavior")
                     && object.authors_behavior_module("DeliverPayloadAIUpdate");
                 let orient = if wing_physics { -pose.orient } else { pose.orient };
@@ -950,7 +950,7 @@ impl GameLogic {
                 (
                     wing_physics,
                     door_delay,
-                    object.loco_preferred_height,
+                    object.locomotor.loco_preferred_height,
                     speed_per_frame,
                 )
             };
@@ -981,8 +981,8 @@ impl GameLogic {
             flight.pre_open_distance = delivery.data.pre_open_distance;
             flight.speed_per_frame = speed_per_frame;
             flight.self_destruct_on_departure = delivery.data.self_destruct_object;
-            flight.map_min = self.world_min;
-            flight.map_max = self.world_max;
+            flight.map_min = self.bounds.world_min;
+            flight.map_max = self.bounds.world_max;
             flight.reinforcement_drop_offset = Vec3::new(
                 delivery.data.drop_offset.x,
                 delivery.data.drop_offset.z,
@@ -1018,7 +1018,7 @@ impl GameLogic {
                 flight.enable_wing_physics();
             }
             if let Some(object) = self.objects.get_mut(&tid) {
-                object.artillery_barrage_transport = Some(Box::new(flight));
+                object.flights.artillery_barrage_transport = Some(Box::new(flight));
             }
             if wing_physics {
                 self.issue_artillery_aircraft_move(tid, move_to_pos);
@@ -1254,7 +1254,7 @@ impl GameLogic {
                     let pick = usize::try_from(self.logic_random.next_int(0, upper))
                         .unwrap_or_default()
                         .min(generic.names.len() - 1);
-                    if self.debris_lod.is_debris_skipped() {
+                    if self.warheads.debris_lod.is_debris_skipped() {
                         continue;
                     }
                     let model_name = generic.names[pick].trim();
@@ -1392,7 +1392,7 @@ impl GameLogic {
                     } else {
                         (String::new(), String::new(), String::new())
                     };
-                    object.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
+                    object.appearance.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
                         model_name,
                         anim_initial,
                         anim_flying,
@@ -1491,10 +1491,10 @@ impl GameLogic {
                 let heavy_wreckage = self.motion_rules.enhanced();
                 if let Some(object) = self.objects.get_mut(&id) {
                     if generic.mass > 0.0 {
-                        object.physics_mass = generic.mass;
+                        object.physics.physics_mass = generic.mass;
                     }
                     if heavy_wreckage && generic.mass >= HEAVY_WRECKAGE_MASS {
-                        object.kill_when_resting_on_ground = false;
+                        object.collision.kill_when_resting_on_ground = false;
                     }
                     object.set_extra_friction(generic.extra_friction);
                     let horiz = 4.0 * generic.disposition_intensity;
@@ -1523,15 +1523,15 @@ impl GameLogic {
                 let heavy_wreckage = self.motion_rules.enhanced();
                 if let Some(object) = self.objects.get_mut(&id) {
                     if generic.mass > 0.0 {
-                        object.physics_mass = generic.mass;
+                        object.physics.physics_mass = generic.mass;
                     }
                     if heavy_wreckage && generic.mass >= HEAVY_WRECKAGE_MASS {
-                        object.kill_when_resting_on_ground = false;
+                        object.collision.kill_when_resting_on_ground = false;
                     }
                     object.set_extra_bounciness(generic.extra_bounciness);
                     object.set_extra_friction(generic.extra_friction);
                     object.set_allow_bouncing(true);
-                    object.landing_bounce.sound_name = generic.bounce_sound.clone();
+                    object.collision.landing_bounce.sound_name = generic.bounce_sound.clone();
                     let (force, [yaw, roll, pitch]) =
                         generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
                     object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.frame);
@@ -1559,7 +1559,7 @@ impl GameLogic {
                     object.shock.pitch_rate = self.logic_random.next_real(-intensity, intensity);
                 }
                 if generic.disposition.has(D::FLOATING)
-                    && let Some(float_update) = object.float_update.as_mut()
+                    && let Some(float_update) = object.collapse.float_update.as_mut()
                 {
                     float_update.enabled = true;
                 }
@@ -1618,7 +1618,7 @@ impl GameLogic {
             let source_has_drawable = self
                 .objects
                 .get(&fire.shooter_id)
-                .is_some_and(|o| o.has_drawable);
+                .is_some_and(|o| o.visuals.has_drawable);
             if source_has_drawable
                 && !fire.fire_fx_name.trim().is_empty()
                 && !fire.fire_fx_name.trim().eq_ignore_ascii_case("None")
@@ -1698,7 +1698,7 @@ impl GameLogic {
                     if !self.spawn_identity_matches(*id, *generation, *epoch) {
                         continue;
                     }
-                    self.weapon_definitions.as_ref()
+                    self.combat_rules.weapon_definitions.as_ref()
                         .and_then(|definitions| definitions.get(weapon_key))
                         .map(|rule| (rule.clone(), self.objects[id].experience.level))
                 }
@@ -1852,7 +1852,7 @@ impl GameLogic {
                 // The caller has validated the live projectile's birth.
                 let actor = &self.objects[id];
                 let gate = FrozenWeaponVisualSourceGate {
-                    source_has_drawable: actor.has_drawable,
+                    source_has_drawable: actor.visuals.has_drawable,
                     source_is_locally_controlled: super::weapon_visual_capture::source_is_locally_controlled(
                         actor.owner_player_id, self.local_player_id(),
                     ),

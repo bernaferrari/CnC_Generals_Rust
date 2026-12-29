@@ -271,7 +271,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         .host_object_mut(id)
         .unwrap()
         .set_body_max_health_with_mode(200.0, MaxHealthChange::KeepCurrent);
-    let health_events = owner.health_events.snapshot_ordered().len();
+    let health_events = owner.feedback.health_events.snapshot_ordered().len();
     let mut action = ScriptAction::new(ScriptActionType::ObjectAllowBonuses);
     action
         .add_parameter(Parameter::with_int(ParameterType::Int, 1))
@@ -299,7 +299,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
     );
     assert!(object.bonuses.is_receiving_difficulty_bonus);
     assert_eq!(
-        owner.health_events.snapshot_ordered().len(),
+        owner.feedback.health_events.snapshot_ordered().len(),
         health_events,
         "setMaxHealth never emits attemptHealing/onHealing events"
     );
@@ -372,7 +372,7 @@ fn native_bridge_death_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         glam::Vec3::new(80., 5., 60.),
     ];
     world
-        .bridge_behavior
+        .infrastructure.bridge_behavior
         .register_span(span, corners[0], corners[1], corners[2], corners[3]);
     let coord = |p: glam::Vec3| glam::Vec3::new(p.x, p.z, p.y);
     let mut info = generals_sim::terrain::BridgeInfo::new();
@@ -395,7 +395,7 @@ fn native_bridge_death_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     for id in [physics, no_physics] {
         let object = world.host_object_mut(id).unwrap();
         object.pathfind_layer = layer;
-        object.ground_height = 5.;
+        object.surface.ground_height = 5.;
     }
     world
         .host_object_mut(physics)
@@ -405,7 +405,7 @@ fn native_bridge_death_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     for id in [physics, no_physics] {
         let position = world.host_object(id).unwrap().get_position();
         world.set_fixture_object_position(id, glam::Vec3::new(position.x, 5., position.z));
-        world.host_object_mut(id).unwrap().ground_height = 5.;
+        world.host_object_mut(id).unwrap().surface.ground_height = 5.;
     }
     world
         .update_owned_partition_with_effects(&mut Default::default())
@@ -430,7 +430,7 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         (
             id,
             object.get_position(),
-            object.ground_height,
+            object.surface.ground_height,
             object.pathfind_layer,
             object.is_above_terrain(),
             object.is_mobile(),

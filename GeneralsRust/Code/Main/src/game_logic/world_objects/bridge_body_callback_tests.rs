@@ -39,10 +39,10 @@ fn bridge(world: &mut GameLogic, position: Vec3) -> (ObjectId, ObjectId, ObjectI
         position + Vec3::new(30.0, 0.0, 10.0),
     ];
     world
-        .bridge_behavior
+        .infrastructure.bridge_behavior
         .register_span(span, corners[0], corners[1], corners[2], corners[3]);
     world
-        .bridge_behavior
+        .infrastructure.bridge_behavior
         .bind_towers(span, [first, second, ObjectId(0), ObjectId(0)]);
     let coord = |p: Vec3| Coord3D::new(p.x, p.z, p.y);
     let mut info = BridgeInfo::new();
@@ -104,7 +104,7 @@ fn tower_mirrors_input_fraction_in_slot_order_before_damage_fx() {
                     |owner, victim| {
                         assert_eq!(victim, first);
                         let targets: Vec<_> = owner
-                            .health_events
+                            .feedback.health_events
                             .snapshot_damage()
                             .iter()
                             .map(|e| e.target)
@@ -246,7 +246,7 @@ fn rubble_splats_only_matching_layer_and_height_before_fx_with_self_source() {
                         assert_eq!(victim.status.death_type, HostDeathType::Splatted);
                         assert!(victim.status.on_die_started);
                         let fall = owner
-                            .health_events
+                            .feedback.health_events
                             .snapshot_damage()
                             .into_iter()
                             .find(|e| e.target == deck)
@@ -273,7 +273,7 @@ fn bridge_healing_finishes_mirrors_and_keeps_scaffold_layer_closed() {
             let mut world = GameLogic::new();
             let (span, first, second, layer) = bridge(&mut world, Vec3::new(50.0, 5.0, 50.0));
             hit(&mut world, span, 200.0, DamageType::Unresistable);
-            assert!(world.bridge_behavior.create_scaffolding(span));
+            assert!(world.infrastructure.bridge_behavior.create_scaffolding(span));
             hit(&mut world, first, 25.0, DamageType::Healing);
             assert_eq!(world.objects[&span].health.current, 50.0);
             assert_eq!(world.objects[&second].health.current, 25.0);
@@ -294,14 +294,14 @@ fn bridge_healing_finishes_mirrors_and_keeps_scaffold_layer_closed() {
                 Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
             );
             let motion = world
-                .bridge_behavior
+                .infrastructure.bridge_behavior
                 .span(span)
                 .unwrap()
                 .scaffold_motion_frames;
             hit(&mut world, first, 25.0, DamageType::Healing);
             assert_eq!(
                 world
-                    .bridge_behavior
+                    .infrastructure.bridge_behavior
                     .span(span)
                     .unwrap()
                     .scaffold_motion_frames,
@@ -339,8 +339,8 @@ fn repaired_bridge_can_run_its_death_callbacks_again() {
             assert!(world.objects[&id].health.current > 0.0);
             assert!(!world.objects[&id].status.effectively_dead);
         }
-        assert_eq!(world.objects[&span].last_damage_source, Some(first));
-        assert_eq!(world.objects[&second].last_damage_source, Some(first));
+        assert_eq!(world.objects[&span].damage.last_damage_source, Some(first));
+        assert_eq!(world.objects[&second].damage.last_damage_source, Some(first));
         for id in [span, second] {
             world
                 .objects
@@ -353,7 +353,7 @@ fn repaired_bridge_can_run_its_death_callbacks_again() {
         for id in [span, first, second] {
             assert!(world.objects[&id].status.on_die_started);
         }
-        assert_eq!(world.bridge_behavior.span(span).unwrap().death_frame, 50);
+        assert_eq!(world.infrastructure.bridge_behavior.span(span).unwrap().death_frame, 50);
     });
 }
 
@@ -569,7 +569,7 @@ fn fuel_air_final_phase_finishes_linked_bridge_callbacks_before_returning() {
             let mut data = HostFuelAirGasSlowDeathData::start(0, true);
             data.phase = FuelAirGasPhase::MidpointDone;
             data.initial_fx_queued = true;
-            world.objects.get_mut(&gas).unwrap().fuel_air_gas_slow_death = Some(data);
+            world.objects.get_mut(&gas).unwrap().demise.fuel_air_gas_slow_death = Some(data);
             world.frame = 30;
             let admitted_die = world.objects[&gas].status.on_die_started;
             world.update_fuel_air_gas_slow_death().unwrap();
@@ -577,7 +577,7 @@ fn fuel_air_final_phase_finishes_linked_bridge_callbacks_before_returning() {
                 world.objects[&gas].status.on_die_started, admitted_die,
                 "FINAL destruction must not admit Object::onDie again"
             );
-            assert_eq!(world.fuel_air_gas_reg.final_detonations, 1);
+            assert_eq!(world.warheads.fuel_air_gas_reg.final_detonations, 1);
             for id in [span, first, second] {
                 assert_eq!(world.objects[&id].health.current, 0.0);
                 assert!(world.objects[&id].status.on_die_started);
@@ -708,7 +708,7 @@ fn receiving_bridge_damage_fx_observes_slot_order_and_restore_healing_is_immedia
                         observed = true;
                         assert_eq!(victim, first);
                         let targets = world
-                            .health_events
+                            .feedback.health_events
                             .snapshot_damage()
                             .iter()
                             .map(|event| event.target)
@@ -735,7 +735,7 @@ fn receiving_bridge_damage_fx_observes_slot_order_and_restore_healing_is_immedia
                 .restore_from_snapshot(&decoded, &mut receiving)
                 .unwrap();
             assert_eq!(
-                receiving.bridge_behavior.span_id_for(first),
+                receiving.infrastructure.bridge_behavior.span_id_for(first),
                 Some(span),
                 "restore retains actual linked bridge topology"
             );
@@ -777,7 +777,7 @@ fn live_mirror_delivery_case(kind: DamageType) {
         .create_object("OwnerTower", Team::USA, Vec3::ZERO)
         .unwrap();
     owner
-        .bridge_behavior
+        .infrastructure.bridge_behavior
         .bind_towers(span, [origin, first, old, ObjectId(0)]);
     // This is the actual module callback entry, after an earlier bounded body
     // callback changed maximum. Fraction must use 200 now, not admission's100.
@@ -823,10 +823,10 @@ fn live_mirror_delivery_case(kind: DamageType) {
                     150.0
                 };
             world
-                .bridge_behavior
+                .infrastructure.bridge_behavior
                 .bind_towers(span, [origin, first, replacement, ObjectId(0)]);
             world
-                .bridge_behavior
+                .infrastructure.bridge_behavior
                 .bind_towers(other_span, [origin, ObjectId(0), ObjectId(0), ObjectId(0)]);
         }
         Ok(())
@@ -836,7 +836,7 @@ fn live_mirror_delivery_case(kind: DamageType) {
         [(first, 20.0), (replacement, 30.0), (span, 40.0)],
         "entry fraction is fixed, later slots/maxima live, original span retained"
     );
-    assert_eq!(owner.bridge_behavior.span_id_for(origin), Some(other_span));
+    assert_eq!(owner.infrastructure.bridge_behavior.span_id_for(origin), Some(other_span));
     if kind == DamageType::Healing {
         assert_eq!(owner.objects[&first].health.current, 70.0);
         assert_eq!(owner.objects[&replacement].health.current, 105.0);
@@ -889,7 +889,7 @@ fn bridge_death_callback_reads_later_slot_after_real_preceding_kill() {
                 );
                 if target == first {
                     world
-                        .bridge_behavior
+                        .infrastructure.bridge_behavior
                         .bind_towers(span, [first, replacement, ObjectId(0), ObjectId(0)]);
                 }
             });
@@ -927,8 +927,8 @@ fn actual_residual_damage_finishes_linked_bridge_callbacks_before_return() {
             assert_eq!(owner.objects[&a.2].health.current, 75.0);
             assert_eq!(owner.objects[&a.0].health.current, 150.0);
             assert_eq!(peer.objects[&b.0].health.current, 200.0);
-            assert_eq!(owner.bridge_behavior.mirrors, 1);
-            assert_eq!(peer.bridge_behavior.mirrors, 0);
+            assert_eq!(owner.infrastructure.bridge_behavior.mirrors, 1);
+            assert_eq!(peer.infrastructure.bridge_behavior.mirrors, 0);
             assert!(!owner.apply_settled_damage_owned_with_effects(
                 a.0,
                 1000.0,
@@ -941,8 +941,8 @@ fn actual_residual_damage_finishes_linked_bridge_callbacks_before_return() {
             for id in [a.0, a.1, a.2] {
                 assert!(owner.objects[&id].status.on_die_started);
             }
-            assert!(owner.bridge_behavior.death_links > 0);
-            assert_eq!(peer.bridge_behavior.death_links, 0);
+            assert!(owner.infrastructure.bridge_behavior.death_links > 0);
+            assert_eq!(peer.infrastructure.bridge_behavior.death_links, 0);
             assert!(!owner.apply_settled_damage_owned_with_effects(
                 ObjectId(u32::MAX),
                 1.0,
@@ -1009,7 +1009,7 @@ fn repaired_bridge_begins_new_owned_score_episode_and_preserves_saved_future() {
                     )
                     .unwrap();
                 assert_eq!(
-                    world.objects[&span].kill_score_phase,
+                    world.objects[&span].demise.kill_score_phase,
                     crate::game_logic::kill_credit::KillScorePhase::Complete
                 );
                 assert!(world.objects[&span].kill_experience_awarded);
@@ -1020,7 +1020,7 @@ fn repaired_bridge_begins_new_owned_score_episode_and_preserves_saved_future() {
                     world.apply_owned_healing(span, 200., None).unwrap();
                     assert_eq!(world.objects[&span].health.current, 200.);
                     assert_eq!(
-                        world.objects[&span].kill_score_phase,
+                        world.objects[&span].demise.kill_score_phase,
                         crate::game_logic::kill_credit::KillScorePhase::Ready
                     );
                     assert!(!world.objects[&span].kill_experience_awarded);
@@ -1039,7 +1039,7 @@ fn repaired_bridge_begins_new_owned_score_episode_and_preserves_saved_future() {
                         .restore_from_snapshot(&decoded, &mut restored)
                         .unwrap();
                     assert_eq!(
-                        restored.objects[&span].kill_score_phase,
+                        restored.objects[&span].demise.kill_score_phase,
                         crate::game_logic::kill_credit::KillScorePhase::Ready
                     );
                     assert!(!restored.objects[&span].kill_experience_awarded);
@@ -1136,7 +1136,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
             for id in [physics, no_physics] {
                 let object = world.objects.get_mut(&id).unwrap();
                 object.pathfind_layer = layer;
-                object.ground_height = 5.;
+                object.surface.ground_height = 5.;
             }
             world
                 .objects
@@ -1154,7 +1154,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
                     &mut Default::default(),
                     partition,
                 );
-                object.ground_height = 5.;
+                object.surface.ground_height = 5.;
             }
             world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
             let mut recipients = Vec::new();
@@ -1166,7 +1166,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
                 (
                     id,
                     object.get_position(),
-                    object.ground_height,
+                    object.surface.ground_height,
                     object.pathfind_layer,
                     object.is_above_terrain(),
                 )
@@ -1178,7 +1178,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
                 observe(physics),
                 observe(no_physics)
             );
-            world.bridge_behavior.bind_towers(span, [ObjectId(0); 4]);
+            world.infrastructure.bridge_behavior.bind_towers(span, [ObjectId(0); 4]);
             // Execute the same actual span onDie continuation used by authored and
             // fallback paths, retaining its installed admission latch during towers.
             world.objects.get_mut(&span).unwrap().status.on_die_started = true;
@@ -1194,7 +1194,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
                 generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             );
             assert!(world.objects[&no_physics].status.on_die_started);
-            assert_eq!(world.objects[&no_physics].last_damage_source, None);
+            assert_eq!(world.objects[&no_physics].damage.last_damage_source, None);
         },
     );
 }
@@ -1218,7 +1218,7 @@ fn bridge_on_die_rechecks_later_live_filter_but_does_not_admit_new_range_members
             for id in [first, later] {
                 let object = world.objects.get_mut(&id).unwrap();
                 object.pathfind_layer = layer;
-                object.ground_height = 5.;
+                object.surface.ground_height = 5.;
             }
             world.tick_physics_collisions_all();
             for id in [first, later] {
@@ -1230,7 +1230,7 @@ fn bridge_on_die_rechecks_later_live_filter_but_does_not_admit_new_range_members
                     &mut Default::default(),
                     partition,
                 );
-                object.ground_height = 5.;
+                object.surface.ground_height = 5.;
             }
             // Deliberately derive first from the actual owned iterator, not ID sort.
             let mut visits = Vec::new();

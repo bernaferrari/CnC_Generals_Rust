@@ -606,13 +606,13 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
     cell_surfaces: u32,
     store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
 ) -> bool {
-    let kind = if kind == HostLocomotorSetKind::Normal && obj.locomotor_upgrade {
+    let kind = if kind == HostLocomotorSetKind::Normal && obj.upgrades.locomotor_upgrade {
         HostLocomotorSetKind::NormalUpgraded
     } else {
         kind
     };
     let token = locomotor_set_kind_token(kind);
-    if obj.cur_locomotor_set.as_deref() == Some(token) {
+    if obj.locomotor.cur_locomotor_set.as_deref() == Some(token) {
         return true;
     }
     if let Some(sets) = &obj.thing().template.authored_locomotor_sets {
@@ -637,14 +637,14 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
             .or_else(|| {
                 crate::game_logic::locomotor_bootstrap::choose_best_locomotor_name_for_surfaces_in(
                     &names,
-                    obj.locomotor_surfaces | crate::game_logic::object::LOCO_SURFACE_AIR,
+                    obj.locomotor.locomotor_surfaces | crate::game_logic::object::LOCO_SURFACE_AIR,
                     store,
                 )
             })
         } else {
             crate::game_logic::locomotor_bootstrap::choose_best_locomotor_name_for_surfaces_in(
                 &names,
-                obj.locomotor_surfaces | crate::game_logic::object::LOCO_SURFACE_AIR,
+                obj.locomotor.locomotor_surfaces | crate::game_logic::object::LOCO_SURFACE_AIR,
                 store,
             )
             .or_else(|| {
@@ -656,10 +656,10 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
             })
         };
         let member_count = names.len();
-        obj.locomotor_set_names = names;
-        obj.selected_locomotor_definition = None;
-        obj.cur_locomotor_name = selected.clone();
-        obj.cur_locomotor_set = Some(token.to_string());
+        obj.locomotor.locomotor_set_names = names;
+        obj.locomotor.selected_locomotor_definition = None;
+        obj.locomotor.cur_locomotor_name = selected.clone();
+        obj.locomotor.cur_locomotor_set = Some(token.to_string());
         // C++ chooseLocomotorSetExplicit constructs a Locomotor for every
         // member in declaration order (3 logic-stream draws each) before the
         // active pick; seed the full set, not just the active member.
@@ -672,7 +672,7 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
             {
                 crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(obj, &binding);
                 let index = obj
-                    .locomotor_set_names
+                    .locomotor.locomotor_set_names
                     .iter()
                     .position(|member| *member == name)
                     .unwrap_or(0);
@@ -684,15 +684,15 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
             member_count,
             active_wander,
         );
-        obj.precise_z_pos = false;
-        obj.no_slow_down_as_approaching_dest = false;
-        obj.ultra_accurate = false;
+        obj.locomotor.precise_z_pos = false;
+        obj.locomotor.no_slow_down_as_approaching_dest = false;
+        obj.locomotor.ultra_accurate = false;
         return true;
     }
     let selection = locomotor_binding_for_set(&obj.template_name, kind, store).or_else(|| {
         if obj.is_kind_of(crate::game_logic::KindOf::Infantry)
             || obj.is_kind_of(crate::game_logic::KindOf::CanBeRepulsed)
-            || obj.angry_mob_member
+            || obj.squad.angry_mob_member
         {
             locomotor_binding_for_set("CivilianInfantry", kind, store)
         } else if kind == HostLocomotorSetKind::Taxiing
@@ -708,9 +708,9 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
         return false;
     };
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(obj, &binding);
-    obj.locomotor_set_names = vec![name.to_owned()];
-    obj.cur_locomotor_name = Some(name.to_owned());
-    obj.cur_locomotor_set = Some(token.to_string());
+    obj.locomotor.locomotor_set_names = vec![name.to_owned()];
+    obj.locomotor.cur_locomotor_name = Some(name.to_owned());
+    obj.locomotor.cur_locomotor_set = Some(token.to_string());
     true
 }
 
@@ -721,7 +721,7 @@ pub(crate) fn apply_choose_locomotor_set_in(
     store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
 ) -> bool {
     let applied = apply_locomotor_set_kind_for_surfaces_in(obj, kind, 0, store);
-    obj.is_panicking = panicking;
+    obj.orders.is_panicking = panicking;
     let bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
     if panicking {
         obj.model_condition_bits |= 1u128 << bit;
@@ -742,9 +742,9 @@ pub(crate) fn apply_choose_locomotor_set_for_cell(
     cell_surfaces: u32,
     store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
 ) -> bool {
-    let prev = obj.cur_locomotor_name.clone();
+    let prev = obj.locomotor.cur_locomotor_name.clone();
     let applied = apply_locomotor_set_for_cell_change(obj, kind, cell_surfaces, &prev, store);
-    obj.is_panicking = panicking;
+    obj.orders.is_panicking = panicking;
     let bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
     if panicking {
         obj.model_condition_bits |= 1u128 << bit;
@@ -761,13 +761,13 @@ fn apply_locomotor_set_for_cell_change(
     prev: &Option<String>,
     store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
 ) -> bool {
-    let kind = if kind == HostLocomotorSetKind::Normal && obj.locomotor_upgrade {
+    let kind = if kind == HostLocomotorSetKind::Normal && obj.upgrades.locomotor_upgrade {
         HostLocomotorSetKind::NormalUpgraded
     } else {
         kind
     };
     let token = locomotor_set_kind_token(kind);
-    if obj.cur_locomotor_set.as_deref() == Some(token) {
+    if obj.locomotor.cur_locomotor_set.as_deref() == Some(token) {
         return true;
     }
     let Some(sets) = obj.thing().template.authored_locomotor_sets.clone() else {
@@ -802,10 +802,10 @@ fn apply_locomotor_set_for_cell_change(
         _ => true,
     };
     let member_count = names.len();
-    obj.locomotor_set_names = names;
-    obj.selected_locomotor_definition = None;
-    obj.cur_locomotor_name = selected.clone();
-    obj.cur_locomotor_set = Some(token.to_string());
+    obj.locomotor.locomotor_set_names = names;
+    obj.locomotor.selected_locomotor_definition = None;
+    obj.locomotor.cur_locomotor_name = selected.clone();
+    obj.locomotor.cur_locomotor_set = Some(token.to_string());
     // C++ chooseLocomotorSetExplicit constructs a Locomotor for every member
     // in declaration order (3 logic-stream draws each) before the active
     // pick; seed the full set, not just the active member.
@@ -816,7 +816,7 @@ fn apply_locomotor_set_for_cell_change(
         {
             crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(obj, &binding);
             let index = obj
-                .locomotor_set_names
+                .locomotor.locomotor_set_names
                 .iter()
                 .position(|member| *member == name)
                 .unwrap_or(0);
@@ -829,9 +829,9 @@ fn apply_locomotor_set_for_cell_change(
         active_wander,
     );
     if changed {
-        obj.precise_z_pos = false;
-        obj.no_slow_down_as_approaching_dest = false;
-        obj.ultra_accurate = false;
+        obj.locomotor.precise_z_pos = false;
+        obj.locomotor.no_slow_down_as_approaching_dest = false;
+        obj.locomotor.ultra_accurate = false;
     }
     true
 }
@@ -986,11 +986,11 @@ mod tests {
             HostLocomotorSetKind::Taxiing
         ));
         assert_eq!(
-            first.cur_locomotor_name.as_deref(),
+            first.locomotor.cur_locomotor_name.as_deref(),
             Some("BasicJetTaxiLocomotor")
         );
         assert_eq!(
-            second.cur_locomotor_name.as_deref(),
+            second.locomotor.cur_locomotor_name.as_deref(),
             Some("BasicHelicopterTaxiLocomotor")
         );
         assert!((first.movement.max_speed - 50.0).abs() < 0.01);
@@ -1000,20 +1000,20 @@ mod tests {
             HostLocomotorSetKind::Supersonic
         ));
         assert_eq!(
-            first.cur_locomotor_set.as_deref(),
+            first.locomotor.cur_locomotor_set.as_deref(),
             Some("SET_TAXIING")
         );
         assert_eq!(
-            first.cur_locomotor_name.as_deref(),
+            first.locomotor.cur_locomotor_name.as_deref(),
             Some("BasicJetTaxiLocomotor")
         );
-        first.precise_z_pos = true;
+        first.locomotor.precise_z_pos = true;
         assert!(apply_locomotor_set_kind(
             &mut first,
             HostLocomotorSetKind::Taxiing
         ));
         assert!(
-            first.precise_z_pos,
+            first.locomotor.precise_z_pos,
             "same-set selection must not reinitialize the locomotor"
         );
         assert!(apply_locomotor_set_kind(
@@ -1021,7 +1021,7 @@ mod tests {
             HostLocomotorSetKind::Normal
         ));
         assert_eq!(
-            first.cur_locomotor_name.as_deref(),
+            first.locomotor.cur_locomotor_name.as_deref(),
             Some("RaptorJetLocomotor")
         );
     }
@@ -1044,7 +1044,7 @@ mod tests {
             LOCO_SURFACE_GROUND,
         ));
         assert_eq!(
-            obj.cur_locomotor_name.as_deref(),
+            obj.locomotor.cur_locomotor_name.as_deref(),
             Some("CombatBikeGroundLocomotor")
         );
     }
@@ -1074,7 +1074,7 @@ mod tests {
         ));
         worker.set_locomotor_upgrade(true);
         assert_eq!(
-            worker.cur_locomotor_set.as_deref(),
+            worker.locomotor.cur_locomotor_set.as_deref(),
             Some("SET_PANIC")
         );
         assert!(apply_locomotor_set_kind(
@@ -1082,20 +1082,20 @@ mod tests {
             HostLocomotorSetKind::Normal
         ));
         assert_eq!(
-            worker.cur_locomotor_set.as_deref(),
+            worker.locomotor.cur_locomotor_set.as_deref(),
             Some("SET_NORMAL_UPGRADED")
         );
         assert_eq!(
-            worker.cur_locomotor_name.as_deref(),
+            worker.locomotor.cur_locomotor_name.as_deref(),
             Some("WorkerShoesLocomotor")
         );
         worker.set_locomotor_upgrade(false);
         assert_eq!(
-            worker.cur_locomotor_set.as_deref(),
+            worker.locomotor.cur_locomotor_set.as_deref(),
             Some("SET_NORMAL")
         );
         assert_eq!(
-            worker.cur_locomotor_name.as_deref(),
+            worker.locomotor.cur_locomotor_name.as_deref(),
             Some("FastHumanLocomotor")
         );
     }
@@ -1303,13 +1303,13 @@ mod tests {
         obj.movement.max_speed = 10.0;
         obj.movement.acceleration = 5.0;
         obj.movement.turn_rate = 1.0;
-        obj.braking = 50.0;
-        obj.locomotor_surfaces = 0;
+        obj.locomotor.braking = 50.0;
+        obj.locomotor.locomotor_surfaces = 0;
         assert!(apply_locomotor_set_upgrade(
             &mut obj,
             "Upgrade_GLAWorkerShoes"
         ));
-        assert!(obj.locomotor_upgrade);
+        assert!(obj.upgrades.locomotor_upgrade);
         assert!(
             (obj.movement.max_speed - 30.0).abs() < 0.05,
             "WorkerShoes speed, got {}",
@@ -1325,7 +1325,7 @@ mod tests {
             "must swap turn, got {}",
             obj.movement.turn_rate
         );
-        assert_ne!(obj.locomotor_surfaces, 0, "must swap surfaces");
+        assert_ne!(obj.locomotor.locomotor_surfaces, 0, "must swap surfaces");
     }
 
     /// C++ giveUpgrade(HEROIC) / AutoLoader WeaponSetUpgrade must not install
@@ -1338,18 +1338,18 @@ mod tests {
         let mut obj = Object::new(t, ObjectId(2), Team::China);
         obj.movement.max_speed = 25.0;
         obj.movement.acceleration = 10.0;
-        obj.locomotor_upgrade = false;
+        obj.upgrades.locomotor_upgrade = false;
         assert!(!apply_locomotor_set_upgrade(
             &mut obj,
             "Upgrade_Veterancy_HEROIC"
         ));
-        assert!(!obj.locomotor_upgrade);
+        assert!(!obj.upgrades.locomotor_upgrade);
         assert!((obj.movement.max_speed - 25.0).abs() < 0.05);
         assert!(!apply_locomotor_set_upgrade(
             &mut obj,
             "Tank_Upgrade_ChinaTankAutoLoader"
         ));
-        assert!(!obj.locomotor_upgrade);
+        assert!(!obj.upgrades.locomotor_upgrade);
         assert!((obj.movement.max_speed - 25.0).abs() < 0.05);
     }
 
@@ -1362,7 +1362,7 @@ mod tests {
         obj.movement.max_speed = 25.0;
         obj.movement.acceleration = 100.0;
         obj.movement.turn_rate = 500.0 * std::f32::consts::PI / 180.0;
-        obj.braking = 99999.0;
+        obj.locomotor.braking = 99999.0;
         assert!(apply_locomotor_set_kind(
             &mut obj,
             HostLocomotorSetKind::Panic
@@ -1371,7 +1371,7 @@ mod tests {
         assert!((obj.movement.turn_rate - 350.0 * DEG_TO_RAD).abs() < 0.001);
         assert!((obj.movement.max_speed_damaged - 10.0).abs() < 0.01);
         assert!(
-            (obj.movement.acceleration - 100.0).abs() > 1.0 || (obj.braking - 99999.0).abs() > 1.0,
+            (obj.movement.acceleration - 100.0).abs() > 1.0 || (obj.locomotor.braking - 99999.0).abs() > 1.0,
             "panic must swap accel or brake, not speed only"
         );
     }
@@ -1417,13 +1417,13 @@ mod tests {
             &mut jet,
             HostLocomotorSetKind::Taxiing
         ));
-        assert_eq!(jet.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
+        assert_eq!(jet.locomotor.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
         assert!((jet.movement.max_speed - 50.0).abs() < 0.05);
         assert!(!apply_locomotor_set_kind(
             &mut jet,
             HostLocomotorSetKind::Supersonic
         ));
-        assert_eq!(jet.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
+        assert_eq!(jet.locomotor.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
         assert!((jet.movement.max_speed - 50.0).abs() < 0.01);
         assert!(
             fixture_locomotor_set("ChinaJetMIG", HostLocomotorSetKind::Supersonic).is_none()
@@ -1482,7 +1482,7 @@ mod tests {
         let (mut peer, peer_id) = world(41.0, "GROUND");
         assert_eq!(owner_id, peer_id);
         owner.apply_upgrade_to_object(owner_id, "Upgrade_GLAWorkerShoes");
-        assert!(!peer.host_object(peer_id).unwrap().locomotor_upgrade);
+        assert!(!peer.host_object(peer_id).unwrap().upgrades.locomotor_upgrade);
         peer.apply_upgrade_to_object(peer_id, "Upgrade_GLAWorkerShoes");
 
         for (world, id, speed, surfaces) in [
@@ -1490,10 +1490,10 @@ mod tests {
             (&peer, peer_id, 41.0, LOCO_SURFACE_GROUND),
         ] {
             let worker = world.host_object(id).unwrap();
-            assert_eq!(worker.cur_locomotor_name.as_deref(), Some("WorkerShoesLocomotor"));
+            assert_eq!(worker.locomotor.cur_locomotor_name.as_deref(), Some("WorkerShoesLocomotor"));
             assert!((worker.movement.max_speed - speed).abs() < 0.01);
-            assert_eq!(worker.locomotor_surfaces, surfaces);
-            assert_eq!(worker.selected_locomotor_definition.unwrap().locomotor_surfaces, surfaces);
+            assert_eq!(worker.locomotor.locomotor_surfaces, surfaces);
+            assert_eq!(worker.locomotor.selected_locomotor_definition.unwrap().locomotor_surfaces, surfaces);
         }
     }
 

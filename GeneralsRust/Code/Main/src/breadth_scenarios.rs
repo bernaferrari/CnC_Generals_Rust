@@ -568,7 +568,7 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
             u.set_status_stealthed(true);
             u.set_status_detected(false);
             // GPS-style grant: the inherited StealthUpdate forbids FIRING_*.
-            u.innate_stealth = true;
+            u.concealment.innate_stealth = true;
         }
         // host_object_mut above synchronized and marked this exact host row.
         // Release that facade borrow before borrowing its disjoint combat owner.
@@ -578,7 +578,7 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
                 0.0,
                 logic.frame,
                 &mut logic.combat_system,
-                &mut logic.attack_events,
+                &mut logic.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut logic.queued_audio_events),
             );
             u.set_status_firing_weapon(true);
@@ -787,7 +787,7 @@ pub fn breadth_saveload_multipoint() -> BreadthCategoryResult {
     // The real skirmish menu flow establishes the initial SkirmishGameInfo
     // admission before start; this bare headless boot must seed it explicitly
     // or restore validation rejects the skirmish-mode snapshot.
-    logic.initial_skirmish_admission = Some(Box::new(
+    logic.player_setup.initial_skirmish_admission = Some(Box::new(
         crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
             config: crate::skirmish_config::golden_skirmish_config("BreadthSaveload"),
             source: None,
@@ -836,12 +836,12 @@ pub fn breadth_saveload_multipoint() -> BreadthCategoryResult {
         .expect("boot breadth restore target");
     r1.add_player(crate::game_logic::Player::new(0, Team::USA, "USA Commander", true));
     r1.templates = logic.templates.clone();
-    r1.receiving_module_content = logic.receiving_module_content.clone();
-    r1.receiving_object_definitions = logic.receiving_object_definitions.clone();
-    r1.receiving_template_baseline = logic.receiving_template_baseline.clone();
-    r1.weapon_definition_base = logic.weapon_definition_base.clone();
-    r1.weapon_definitions = logic.weapon_definitions.clone();
-    r1.projectile_definitions = logic.projectile_definitions.clone();
+    r1.object_content.receiving_module_content = logic.object_content.receiving_module_content.clone();
+    r1.object_content.receiving_object_definitions = logic.object_content.receiving_object_definitions.clone();
+    r1.object_content.receiving_template_baseline = logic.object_content.receiving_template_baseline.clone();
+    r1.combat_rules.weapon_definition_base = logic.combat_rules.weapon_definition_base.clone();
+    r1.combat_rules.weapon_definitions = logic.combat_rules.weapon_definitions.clone();
+    r1.combat_rules.projectile_definitions = logic.combat_rules.projectile_definitions.clone();
     let restore1 = builder.restore_from_snapshot(&snap1, &mut r1);
     let restore1_ok = restore1.is_ok() && r1.host_object(unit_id).is_some();
 
@@ -850,12 +850,12 @@ pub fn breadth_saveload_multipoint() -> BreadthCategoryResult {
         .expect("boot breadth restore target");
     r2.add_player(crate::game_logic::Player::new(0, Team::USA, "USA Commander", true));
     r2.templates = logic.templates.clone();
-    r2.receiving_module_content = logic.receiving_module_content.clone();
-    r2.receiving_object_definitions = logic.receiving_object_definitions.clone();
-    r2.receiving_template_baseline = logic.receiving_template_baseline.clone();
-    r2.weapon_definition_base = logic.weapon_definition_base.clone();
-    r2.weapon_definitions = logic.weapon_definitions.clone();
-    r2.projectile_definitions = logic.projectile_definitions.clone();
+    r2.object_content.receiving_module_content = logic.object_content.receiving_module_content.clone();
+    r2.object_content.receiving_object_definitions = logic.object_content.receiving_object_definitions.clone();
+    r2.object_content.receiving_template_baseline = logic.object_content.receiving_template_baseline.clone();
+    r2.combat_rules.weapon_definition_base = logic.combat_rules.weapon_definition_base.clone();
+    r2.combat_rules.weapon_definitions = logic.combat_rules.weapon_definitions.clone();
+    r2.combat_rules.projectile_definitions = logic.combat_rules.projectile_definitions.clone();
     let restore2 = builder.restore_from_snapshot(&snap2, &mut r2);
     let restore2_ok = restore2.is_ok()
         && r2.host_object(unit_id).is_some()

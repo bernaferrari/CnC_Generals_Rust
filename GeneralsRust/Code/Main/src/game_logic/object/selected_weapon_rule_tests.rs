@@ -147,8 +147,8 @@ fn receiving_reload_policy_and_idle_deadline_do_not_adopt_same_name_peer() {
     a.stamp_auto_reload_when_idle_from_slot(0, 100);
     b.weapon.as_mut().unwrap().ammo = Some(2);
     b.stamp_auto_reload_when_idle_from_slot(0, 100);
-    assert_eq!(a.frame_to_force_reload, 0);
-    assert_eq!(b.frame_to_force_reload, 107);
+    assert_eq!(a.discharge.frame_to_force_reload, 0);
+    assert_eq!(b.discharge.frame_to_force_reload, 107);
 }
 #[test]
 fn selected_pitch_limits_override_same_name_contact_inference() {
@@ -222,10 +222,10 @@ fn factory_binds_firing_tracker_from_each_receiving_catalog() {
         let object = world.host_object(id).unwrap();
         assert_eq!(
             (
-                object.continuous_fire_one_shots,
-                object.continuous_fire_two_shots,
-                object.continuous_fire_coast_frames,
-                object.auto_reload_when_idle_frames,
+                object.discharge.continuous_fire_one_shots,
+                object.discharge.continuous_fire_two_shots,
+                object.discharge.continuous_fire_coast_frames,
+                object.discharge.auto_reload_when_idle_frames,
             ),
             expected,
         );

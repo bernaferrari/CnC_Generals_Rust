@@ -20,7 +20,7 @@ impl GameLogic {
     pub fn tensile_formation_registry(
         &self,
     ) -> &crate::game_logic::host_tensile_formation::HostTensileFormationRegistry {
-        &self.tensile_formation_reg
+        &self.behavior_modules.tensile_formation_reg
     }
 
     /// Record a residual Overlord BattleBunker enter (tests / host path).
@@ -56,9 +56,9 @@ impl GameLogic {
             .registered()
             .filter_map(|(id, object)| {
                 (!object.has_disabled_type()
-                    && !object.initial_transport_payload_created
-                    && (object.is_listening_outpost_transport
-                        || object.is_troop_crawler_transport
+                    && !object.passengers.initial_transport_payload_created
+                    && (object.passengers.is_listening_outpost_transport
+                        || object.passengers.is_troop_crawler_transport
                         || object.thing().template.contain_module.kind
                             == crate::game_logic::ContainModuleKind::RiderChange))
                     .then_some((*id, object.visual_object_generation))
@@ -71,14 +71,14 @@ impl GameLogic {
                 .filter(|object| {
                     !object.has_disabled_type()
                         && object.visual_object_generation == generation
-                        && !object.initial_transport_payload_created
+                        && !object.passengers.initial_transport_payload_created
                 })
                 .map(|object| {
                     (
                         object.team,
                         object.get_position(),
-                        object.is_listening_outpost_transport,
-                        object.is_troop_crawler_transport,
+                        object.passengers.is_listening_outpost_transport,
+                        object.passengers.is_troop_crawler_transport,
                         object.thing().template.contain_module.initial_transport_payload.clone(),
                         object.owner_player_id,
                     )
@@ -130,7 +130,7 @@ impl GameLogic {
                 if let Some(object) = self.objects.get_mut(&id)
                     .filter(|object| object.visual_object_generation == generation)
                 {
-                    object.initial_transport_payload_created = true;
+                    object.passengers.initial_transport_payload_created = true;
                 }
                 result?;
                 continue;
@@ -142,7 +142,7 @@ impl GameLogic {
                 .get_mut(&id)
                 .filter(|object| object.visual_object_generation == generation)
             {
-                object.initial_transport_payload_created = true;
+                object.passengers.initial_transport_payload_created = true;
             }
         }
         Ok(())

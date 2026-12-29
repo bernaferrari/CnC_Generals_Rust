@@ -32,7 +32,7 @@ impl GameLogic {
             unit.set_status_moving(false);
         }
         if unit.airborne_flier() && unit.ai_state() != AIState::AttackMoving {
-            unit.requested_destination = None;
+            unit.navigation.requested_destination = None;
         }
         // A unit that has to unpack does so once it is in range, not on the way.
         if !self.ensure_deploy_style_ready_to_fire(id) {
@@ -76,12 +76,12 @@ impl GameLogic {
         let in_range = unit.weapon_slot(slot).is_some_and(|weapon| {
             unit.has_max_shots_remaining()
                 && unit.weapon_allows_target_anti_mask_with_catalog(
-                    self.weapon_definitions.as_ref(),
+                    self.combat_rules.weapon_definitions.as_ref(),
                     weapon,
                     Some(slot),
                     generals_sim::weapon::WeaponAntiMask::GROUND,
                 )
-                && unit.is_within_attack_range_pos_for_slot_with_solo_set(slot, spot, &self.solo_weapon_bonus_set)
+                && unit.is_within_attack_range_pos_for_slot_with_solo_set(slot, spot, &self.combat_rules.solo_weapon_bonus_set)
         });
         if !in_range {
             return false;
@@ -99,13 +99,13 @@ impl GameLogic {
         let Some(rates) = self
             .objects
             .get(&id)
-            .filter(|unit| unit.pre_attack_target.is_none() && unit.pre_attack_ready_at > 0.0)
+            .filter(|unit| unit.firing.pre_attack_target.is_none() && unit.firing.pre_attack_ready_at > 0.0)
             .map(|unit| self.receiving_weapon_rates_of_fire(unit))
         else {
             return;
         };
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.pre_attack_ready_at = 0.0;
+            unit.firing.pre_attack_ready_at = 0.0;
             unit.clear_leech_range_mode_for_all_weapons();
             unit.refresh_weapon_fire_status_at_frame(self.frame, &rates);
         }
@@ -124,7 +124,7 @@ impl GameLogic {
                 return;
             };
             goal.y = unit.get_position().y;
-            unit.requested_destination = Some(goal);
+            unit.navigation.requested_destination = Some(goal);
             let stale = unit.movement.path.last().is_some_and(|point| {
                 (*point - goal).with_y(0.).length_squared() > 0.25
             });
@@ -137,13 +137,13 @@ impl GameLogic {
             let free = unit.can_attack()
                 && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
                 && unit.movement.path.is_empty()
-                && !unit.waiting_for_path;
+                && !unit.navigation.waiting_for_path;
             let goal = self.ground_attack_post(id, spot, slot);
             if !free || !self.assign_unit_path(id, goal, &[]) {
                 return;
             }
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.ignored_obstacle_id = None;
+                unit.blocking.ignored_obstacle_id = None;
             }
             self.set_turret_target_position(id, Some(spot));
         }
@@ -182,15 +182,15 @@ impl GameLogic {
             let applies = full_clip || rule.prefire_type != generals_sim::weapon::WeaponPrefireType::PrefirePerClip;
             let delay = ((rule.pre_attack_delay.max(0) as f32 * wind_up) as u32) as f32 / 30.0;
             if applies && delay > 0.0 {
-                if unit.pre_attack_target.is_some() || unit.pre_attack_ready_at <= 0.0 {
-                    unit.pre_attack_target = None;
-                    unit.pre_attack_ready_at = now + delay;
-                    unit.weapon_fire_status = crate::game_logic::object::WeaponFireStatus::PreAttack;
+                if unit.firing.pre_attack_target.is_some() || unit.firing.pre_attack_ready_at <= 0.0 {
+                    unit.firing.pre_attack_target = None;
+                    unit.firing.pre_attack_ready_at = now + delay;
+                    unit.firing.weapon_fire_status = crate::game_logic::object::WeaponFireStatus::PreAttack;
                     unit.sync_weapon_model_conditions_from_status();
                     unit.activate_leech_range_for_slot(slot);
                     unit.blow_defector_cover();
                 }
-                if now + 1e-6 < unit.pre_attack_ready_at {
+                if now + 1e-6 < unit.firing.pre_attack_ready_at {
                     return Ok(false);
                 }
             }
@@ -208,7 +208,7 @@ impl GameLogic {
         let attacker = &self.objects[&attacker_id];
         let (min_range, max_range) = attacker.weapon_slot(slot).map_or((0., 0.), |w| (
             minimum_attack_range(w.min_range),
-            attacker.attack_range_for_slot_with_solo_set(slot, w.range, &self.solo_weapon_bonus_set),
+            attacker.attack_range_for_slot_with_solo_set(slot, w.range, &self.combat_rules.solo_weapon_bonus_set),
         ));
         if minimum_range_backup_required(attacker.distance_to_pos(target), min_range) {
             return world_pos_from_weapon_approach(minimum_range_backup_position(

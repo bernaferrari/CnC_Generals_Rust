@@ -156,8 +156,8 @@ fn saved_transport_exit_deadline_replaces_the_receiving_clock() {
     assert_eq!(id, peer);
     let builder = SnapshotBuilder::new();
     for deadline in [88, 0] {
-        receiving.host_object_mut(id).unwrap().frame_exit_not_busy = 117;
-        source.host_object_mut(id).unwrap().frame_exit_not_busy = deadline;
+        receiving.host_object_mut(id).unwrap().passengers.frame_exit_not_busy = 117;
+        source.host_object_mut(id).unwrap().passengers.frame_exit_not_busy = deadline;
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let bytes = snapshot.to_bytes().unwrap();
         let decoded = super::WorldSnapshot::from_bytes(&bytes).unwrap();
@@ -165,7 +165,7 @@ fn saved_transport_exit_deadline_replaces_the_receiving_clock() {
             .restore_from_snapshot(&decoded, &mut receiving)
             .unwrap();
         let object = receiving.host_object(id).unwrap();
-        assert_eq!(object.frame_exit_not_busy, deadline);
+        assert_eq!(object.passengers.frame_exit_not_busy, deadline);
         assert_eq!(object.is_transport_exit_busy(87), deadline == 88);
         assert!(!object.is_transport_exit_busy(88));
     }

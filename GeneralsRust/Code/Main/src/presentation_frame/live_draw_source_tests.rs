@@ -15,22 +15,22 @@ fn receiving_world(case: u8) -> GameLogic {
         1 => {
             obj.status.moving = true;
             obj.status.attacking = true;
-            obj.is_panicking = true;
-            obj.active_weapon_slot = 2;
-            obj.weapon_fire_status = WeaponFireStatus::ReloadingClip;
-            obj.continuous_fire_coast_until_frame = 100;
+            obj.orders.is_panicking = true;
+            obj.firing.active_weapon_slot = 2;
+            obj.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+            obj.discharge.continuous_fire_coast_until_frame = 100;
         }
         2 => {
             obj.status.under_construction = true;
             obj.construction.percent = 0.375;
-            obj.production_doors.phases[0] = 2;
+            obj.production.production_doors.phases[0] = 2;
             obj.health.current = 40.0;
         }
         3 => {
             obj.owner_player_id = Some(1);
-            obj.passengers_allowed_to_fire = true;
+            obj.passengers.passengers_allowed_to_fire = true;
             obj.stored_resources.supplies = 12;
-            obj.combat_cycle_rider = 2;
+            obj.passengers.combat_cycle_rider = 2;
             let mut building =
                 crate::game_logic::BuildingData::new(crate::game_logic::BuildingType::Bunker);
             building.hide_garrisoned_state = true;
@@ -45,17 +45,17 @@ fn receiving_world(case: u8) -> GameLogic {
             obj.health.current = 0.0;
             obj.front_crushed = true;
             obj.back_crushed = true;
-            obj.armor_set_second_life = true;
+            obj.upgrades.armor_set_second_life = true;
         }
         5 => {
             obj.status.airborne_target = true;
-            obj.cell_is_cliff = true;
-            obj.cell_is_underwater = true;
-            obj.over_water = true;
+            obj.surface.cell_is_cliff = true;
+            obj.surface.cell_is_underwater = true;
+            obj.surface.over_water = true;
             obj.set_weapon_condition_at_frame(3, true, 0);
             obj.set_weapon_condition_at_frame(5, true, 0);
-            obj.armor_crate_upgrade = 1;
-            obj.is_surrendered = true;
+            obj.upgrades.armor_crate_upgrade = 1;
+            obj.orders.is_surrendered = true;
         }
         _ => unreachable!(),
     }
@@ -78,9 +78,9 @@ fn live_camera_conditions_match_actual_frozen_draw_route_without_consuming_audio
         let mut world = receiving_world(case);
         let mut peer = receiving_world((case + 1) % 6);
         world
-            .economy_events
+            .events.economy_events
             .record_money_audio(0, HostMoneyAudio::Deposit);
-        peer.economy_events
+        peer.events.economy_events
             .record_money_audio(0, HostMoneyAudio::Withdraw);
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         let peer_live = peer.current_native_slave_source(ObjectId(42), 0).unwrap();
@@ -112,7 +112,7 @@ fn live_camera_conditions_match_actual_frozen_draw_route_without_consuming_audio
         );
         assert_eq!(frame.money_audio_receipts[0].kind, HostMoneyAudio::Deposit);
         assert_eq!(
-            peer.economy_events.take_money_audio()[0].kind,
+            peer.events.economy_events.take_money_audio()[0].kind,
             HostMoneyAudio::Withdraw
         );
         assert_eq!(
@@ -214,14 +214,14 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
     {
         let mut world = receiving_world(0);
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.is_surrendered = false;
+        obj.orders.is_surrendered = false;
         obj.model_condition_bits |= 1u128 << raising_flag_model_bit();
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_ne!(live.condition_bits & (1u128 << raising_flag_model_bit()), 0);
 
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
         obj.model_condition_bits &= !(1u128 << raising_flag_model_bit());
-        obj.is_surrendered = true;
+        obj.orders.is_surrendered = true;
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_eq!(live.condition_bits & (1u128 << raising_flag_model_bit()), 0);
     }
@@ -230,13 +230,13 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
     {
         let mut world = receiving_world(0);
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.cell_is_underwater = true;
+        obj.surface.cell_is_underwater = true;
         obj.model_condition_bits &= !(1u128 << flooded_model_bit());
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_eq!(live.condition_bits & (1u128 << flooded_model_bit()), 0);
 
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.cell_is_underwater = false;
+        obj.surface.cell_is_underwater = false;
         obj.model_condition_bits |= 1u128 << flooded_model_bit();
         assert!(!obj.presentation_shadows_enabled_for(1));
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
@@ -263,7 +263,7 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
         obj.status.attacking = true;
         obj.status.is_firing_weapon = false;
         obj.status.is_aiming_weapon = false;
-        obj.weapon_fire_status = WeaponFireStatus::ReadyToFire;
+        obj.firing.weapon_fire_status = WeaponFireStatus::ReadyToFire;
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_eq!(
             live.condition_bits & (1u128 << using_weapon_a_model_bit()),
@@ -309,7 +309,7 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
     {
         let mut world = receiving_world(0);
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.cell_is_cliff = true;
+        obj.surface.cell_is_cliff = true;
         obj.status.airborne_target = true;
         obj.model_condition_bits &=
             !((1u128 << climbing_model_bit()) | (1u128 << rappelling_model_bit()));
@@ -322,7 +322,7 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
     {
         let mut world = receiving_world(0);
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.armed_riders_upgrade_weapon_set = true;
+        obj.passengers.armed_riders_upgrade_weapon_set = true;
         obj.model_condition_bits &= !(1u128 << armed_model_bit());
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_eq!(live.condition_bits & (1u128 << armed_model_bit()), 0);
@@ -332,7 +332,7 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
     {
         let mut world = receiving_world(0);
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.object_time = 2; // force NIGHT even on daytime map
+        obj.appearance.object_time = 2; // force NIGHT even on daytime map
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let input = frame
@@ -347,7 +347,7 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
         );
 
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.object_time = 1; // force DAY
+        obj.appearance.object_time = 1; // force DAY
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_eq!(live.condition_bits & (1u128 << night_model_bit()), 0);
         let _ = AIState::Idle;
@@ -361,7 +361,7 @@ fn active_slot_shot_pose_overrides_reload_then_holds_through_ready_tick() {
     };
     let mut world = receiving_world(0);
     let obj = world.host_object_mut(ObjectId(42)).unwrap();
-    obj.active_weapon_slot = 1;
+    obj.firing.active_weapon_slot = 1;
     obj.secondary_weapon = Some(crate::game_logic::Weapon {
         last_fire_frame: 15,
         ..Default::default()
@@ -380,7 +380,7 @@ fn active_slot_shot_pose_overrides_reload_then_holds_through_ready_tick() {
     ] {
         world.frame = frame;
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.weapon_fire_status = status;
+        obj.firing.weapon_fire_status = status;
         obj.sync_weapon_model_conditions_from_status();
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_eq!(live.condition_bits & phases, expected, "live frame {frame}");
@@ -412,7 +412,7 @@ fn infantry_crowd_shot_interrupts_stride_for_one_frame() {
         last_fire_frame: 15,
         ..Default::default()
     });
-    soldier.active_weapon_slot = 0;
+    soldier.firing.active_weapon_slot = 0;
     let stale = (1u128 << MC_BIT_RELOADING_A)
         | (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_B)
         | (1u128 << using_weapon_b_model_bit());
@@ -452,10 +452,10 @@ fn infantry_discharge_marker_interrupts_stride_on_the_following_frame() {
             last_fire_frame: 15,
             ..Default::default()
         });
-        soldier.active_weapon_slot = 0;
-        soldier.last_weapon_discharge_sequence = 1;
-        soldier.last_weapon_discharge_slot = 0;
-        soldier.last_weapon_discharge_frame = discharge_frame;
+        soldier.firing.active_weapon_slot = 0;
+        soldier.discharge.last_weapon_discharge_sequence = 1;
+        soldier.discharge.last_weapon_discharge_slot = 0;
+        soldier.discharge.last_weapon_discharge_frame = discharge_frame;
         let moving = 1u128 << MC_BIT_MOVING;
         let firing = 1u128 << MC_BIT_FIRING_A;
         let using = 1u128 << using_weapon_a_model_bit();
@@ -498,8 +498,8 @@ fn dying_infantry_cannot_reenter_a_weapon_clip_during_reload_coast() {
     soldier.status.attacking = true;
     soldier.status.moving = true;
     soldier.status.is_aiming_weapon = true;
-    soldier.weapon_fire_status = WeaponFireStatus::ReloadingClip;
-    soldier.continuous_fire_coast_until_frame = 100;
+    soldier.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+    soldier.discharge.continuous_fire_coast_until_frame = 100;
     let stale = [MC_BIT_MOVING, MC_BIT_ATTACKING, MC_BIT_FIRING_A, MC_BIT_PREATTACK_B,
         MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_RELOADING_A, using_weapon_a_model_bit(),
         using_weapon_b_model_bit(), using_weapon_c_model_bit()]

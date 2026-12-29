@@ -711,8 +711,8 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         } else if let Some(target) = p.target_id.and_then(|tid| objects.lookup(&tid)) {
             // Detached fixture fallback: no admitted height map, so the
             // victim's cached terrain height is the only terrain evidence.
-            if target.ground_height_from_terrain {
-                target_pos.y = target.ground_height;
+            if target.surface.ground_height_from_terrain {
+                target_pos.y = target.surface.ground_height;
             }
         }
         // The ScatterTarget pick makes the victim a coordinate before
@@ -754,8 +754,8 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         } else if let Some(target) = fire_target_id.and_then(|tid| objects.lookup(&tid)) {
             // Detached fixture fallback: no admitted height map, so the
             // victim's cached terrain height is the only terrain evidence.
-            if target.ground_height_from_terrain {
-                target_pos.y = target.ground_height;
+            if target.surface.ground_height_from_terrain {
+                target_pos.y = target.surface.ground_height;
             }
         }
         // Weapon.cpp:1127 checks the sampled radius at launch. A zero
@@ -1010,7 +1010,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
             objects.lookup(&victim_id).map(|target| {
                 let has_active_countermeasures =
                     generals_sim::combat::countermeasures::aircraft_has_countermeasures_upgrade(
-                        &target.applied_upgrades,
+                        &target.upgrades.applied_upgrades,
                     );
                 (
                     victim_id,

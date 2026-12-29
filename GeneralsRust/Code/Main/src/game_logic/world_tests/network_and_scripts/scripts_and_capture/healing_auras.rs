@@ -346,12 +346,12 @@ fn propaganda_two_towers_heal_through_sole_benefactor_claim() {
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = game_logic.host_object(unit_id).unwrap();
-    let claimant = unit.sole_healing_benefactor;
+    let claimant = unit.healing.sole_healing_benefactor;
     assert!(
         claimant == Some(a) || claimant == Some(b),
         "propaganda heal must claim a tower as sole benefactor, got {claimant:?}"
     );
-    assert!(unit.sole_healing_benefactor_expiration_frame > 0);
+    assert!(unit.healing.sole_healing_benefactor_expiration_frame > 0);
     let one_frame = unit.health.current - before;
     let max_hp = unit.health.maximum.max(unit.max_health);
     let single = crate::game_logic::host_propaganda::propaganda_heal_amount(

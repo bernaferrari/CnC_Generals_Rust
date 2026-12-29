@@ -50,8 +50,8 @@ fn setup_rider(
         frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.next_mood_check_time = 9999;
-    unit.randomly_offset_mood_check = jitter;
+    unit.orders.next_mood_check_time = 9999;
+    unit.orders.randomly_offset_mood_check = jitter;
     assert!(
         world
             .host_object_mut(transport)
@@ -87,8 +87,8 @@ fn idle_transport_exit_wakes_and_requests_jitter_before_follow_path() {
         world.walk_unit_via_open_contain_exit(rider, transport);
         let unit = world.host_object(rider).unwrap();
         assert_eq!(unit.ai_state(), AIState::Moving);
-        assert_eq!(unit.next_mood_check_time, 77);
-        assert!(unit.randomly_offset_mood_check);
+        assert_eq!(unit.orders.next_mood_check_time, 77);
+        assert!(unit.orders.randomly_offset_mood_check);
         assert!(unit.contained_by.is_none());
         assert!(
             !world
@@ -107,8 +107,8 @@ fn authored_false_transport_exit_preserves_both_mood_fields() {
         world.walk_unit_via_open_contain_exit(rider, transport);
         let unit = world.host_object(rider).unwrap();
         assert_eq!(unit.ai_state(), AIState::Moving);
-        assert_eq!(unit.next_mood_check_time, 9999);
-        assert_eq!(unit.randomly_offset_mood_check, jitter);
+        assert_eq!(unit.orders.next_mood_check_time, 9999);
+        assert_eq!(unit.orders.randomly_offset_mood_check, jitter);
     }
 }
 
@@ -119,8 +119,8 @@ fn active_transport_exit_preserves_both_mood_fields() {
             let (mut world, transport, rider) = setup_rider(Some(true), state.clone(), jitter);
             world.walk_unit_via_open_contain_exit(rider, transport);
             let unit = world.host_object(rider).unwrap();
-            assert_eq!(unit.next_mood_check_time, 9999);
-            assert_eq!(unit.randomly_offset_mood_check, jitter);
+            assert_eq!(unit.orders.next_mood_check_time, 9999);
+            assert_eq!(unit.orders.randomly_offset_mood_check, jitter);
         }
     }
 }
@@ -136,8 +136,8 @@ fn garrison_exit_does_not_inherit_transport_mood_wake() {
         .kind = ContainModuleKind::Garrison;
     world.walk_unit_via_open_contain_exit(rider, container);
     let unit = world.host_object(rider).unwrap();
-    assert_eq!(unit.next_mood_check_time, 9999);
-    assert!(!unit.randomly_offset_mood_check);
+    assert_eq!(unit.orders.next_mood_check_time, 9999);
+    assert!(!unit.orders.randomly_offset_mood_check);
 }
 
 #[test]

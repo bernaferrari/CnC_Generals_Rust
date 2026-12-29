@@ -127,7 +127,7 @@ fn contained_hero_query_uses_driving_main_roster_and_survives_save() {
             // The same public Main roster used by normal containment owns
             // these identities. Hero classification does not replay entry.
             let carrier = main.host_object_mut(carrier_id).unwrap();
-            assert_eq!(carrier.max_transport, 2);
+            assert_eq!(carrier.passengers.max_transport, 2);
             assert!(carrier.add_occupant(hero_id));
             main.set_fixture_object_contained_by(hero_id, Some(carrier_id));
             assert!(main.host_object(hero_id).unwrap().is_hero());
@@ -150,7 +150,7 @@ fn contained_hero_query_uses_driving_main_roster_and_survives_save() {
                     .unwrap()
                     .remove_occupant_with_partition_owner(
                         hero_id,
-                        &mut receiving.ownership_events,
+                        &mut receiving.events.ownership_events,
                         &mut receiving.partition_manager,
                     )
             );

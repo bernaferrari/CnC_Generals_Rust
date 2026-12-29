@@ -166,7 +166,7 @@ impl GameLogic {
 
         let Some(tid) = transport_id else { return 0 };
         let source_id = caster_id.unwrap_or(ObjectId(0));
-        let mission_id = self.host_deliver_payloads.queue_for_owner(
+        let mission_id = self.income.host_deliver_payloads.queue_for_owner(
             HostDeliverPayloadKind::SuperweaponCrateDrop,
             source_id,
             team,
@@ -286,7 +286,7 @@ impl GameLogic {
             if let Some(p) = caster_owner_player_id.and_then(|id| self.get_player_mut(id)) {
                 p.add_money_earned(stolen);
             }
-            self.hero_abilities.record_cash_steal(stolen);
+            self.unit_abilities.hero_abilities.record_cash_steal(stolen);
         }
         if let Some(cid) = caster_id {
             let pos = self

@@ -270,7 +270,7 @@ fn native_garrison_hit_uses_building_pose_and_suppresses_normal_detonation() {
                     crate::game_logic::buildings::BuildingBehavior::sweep_dead_garrison_occupants(
                         &mut owner.objects,
                         owner.frame,
-                        &mut owner.ownership_events,
+                        &mut owner.events.ownership_events,
                     );
                     assert!(owner.objects[&building].contained_units().is_empty());
                     assert_eq!(owner.objects[&building].health.current, bunker_health);

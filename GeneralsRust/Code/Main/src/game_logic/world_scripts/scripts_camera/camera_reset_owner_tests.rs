@@ -135,7 +135,7 @@ fn authored_reset_intake_and_direct_reset_share_motion_and_do_not_clear_follow()
         ease_out_seconds: 0.4,
     };
     direct.admit_camera_reset_motion(request.clone());
-    authored.mission_scripts.push_camera_reset(request);
+    authored.scripting.mission_scripts.push_camera_reset(request);
     authored.apply_script_action_requests();
     assert_eq!(
         direct.capture_camera_continuation().unwrap(),

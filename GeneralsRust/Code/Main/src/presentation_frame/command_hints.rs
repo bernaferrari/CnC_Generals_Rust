@@ -17,11 +17,11 @@ impl PresentationFrame {
             };
             if o.destroyed
                 || o.health_current <= 0.0
-                || o.sold
-                || o.under_construction
+                || o.construction.sold
+                || o.construction.under_construction
                 || o.masked
-                || o.disabled
-                || o.unselectable
+                || o.disables.disabled
+                || o.selection.unselectable
             {
                 continue;
             }
@@ -33,10 +33,10 @@ impl PresentationFrame {
             // naming convention.  C++ marks Chinooks, Supply Trucks, and GLA
             // Workers with KINDOF_HARVESTER.
             let is_resource_collector = Self::object_has_kind(o, KindOf::Harvester);
-            let can_attack = o.has_weapon;
+            let can_attack = o.weapon.present;
             let can_move = o.is_mobile;
-            let capture_power = o.capture_power;
-            let capture_power_ready = o.capture_power_ready;
+            let capture_power = o.capture.capture_power;
+            let capture_power_ready = o.capture.capture_power_ready;
             let can_capture =
                 capture_power != crate::game_logic::CapturePowerKind::None && capture_power_ready;
             let can_repair = is_worker;
@@ -44,8 +44,8 @@ impl PresentationFrame {
             let is_vehicle = Self::object_has_kind(o, KindOf::Vehicle);
             let is_aircraft = Self::object_has_kind(o, KindOf::Aircraft);
             let is_infantry = Self::object_has_kind(o, KindOf::Infantry);
-            let is_above_terrain = o.airborne_target
-                || (o.ground_height_from_terrain && o.position.y > o.ground_height + 0.01);
+            let is_above_terrain = o.orders.airborne_target
+                || (o.terrain.ground_height_from_terrain && o.position.y > o.terrain.ground_height + 0.01);
             out.push(PresentationSelectedUnitHint {
                 id,
                 is_alive: true,
@@ -53,10 +53,10 @@ impl PresentationFrame {
                 is_worker,
                 can_attack,
                 can_move,
-                can_request_service: o.contained_by.is_none(),
+                can_request_service: o.occupants.contained_by.is_none(),
                 can_capture,
                 template_name: o.template_name.clone(),
-                pilot_promotion_source_owner: o.pilot_promotion_source_owner,
+                pilot_promotion_source_owner: o.experience.pilot_promotion_source_owner,
                 reject_unmanned: Self::object_has_kind(o, KindOf::RejectUnmanned),
                 can_repair,
                 is_damaged,
@@ -64,16 +64,16 @@ impl PresentationFrame {
                 is_aircraft,
                 is_above_terrain,
                 is_infantry,
-                transport_slot_count: o.transport_slot_count,
-                stored_supplies: o.stored_supplies,
-                has_authored_supply: o.authored_carried_boxes.is_some_and(|boxes| boxes != 0),
+                transport_slot_count: o.transport.transport_slot_count,
+                stored_supplies: o.supply.stored_supplies,
+                has_authored_supply: o.supply.authored_carried_boxes.is_some_and(|boxes| boxes != 0),
                 is_controlled_by_local: self.is_owned_by_local(o),
-                authors_hijacked_vehicle_crate_collide: o.authors_hijacked_vehicle_crate_collide,
+                authors_hijacked_vehicle_crate_collide: o.capture.authors_hijacked_vehicle_crate_collide,
                 capture_power,
                 capture_power_ready,
                 is_salvager: Self::object_has_kind(o, KindOf::Salvager),
                 can_override_special_power_destination: o
-                    .special_power_override_destination
+                    .special_power.override_destination
                     .is_some(),
             });
         }
@@ -82,7 +82,7 @@ impl PresentationFrame {
 
     pub(crate) fn target_hint(&self, id: ObjectId) -> Option<PresentationTargetHint> {
         let o = self.objects.by_id(id)?;
-        if o.destroyed || o.sold || o.masked || self.box_pick_hides_non_local(o) {
+        if o.destroyed || o.construction.sold || o.masked || self.box_pick_hides_non_local(o) {
             return None;
         }
         let is_neutral = o.team == crate::game_logic::Team::Neutral;
@@ -107,19 +107,19 @@ impl PresentationFrame {
         // checks friendly contained occupants separately for every target.
         // Freeze both, including stale references which must fail closed.
         let (capture_nonstealthed_garrison_count, capture_friendly_garrison_count) = o
-            .garrisoned_units
+            .occupants.garrisoned_units
             .iter()
             .fold((0u16, 0u16), |counts, occupant_id| {
                 let Some(occupant) = self.objects.by_id(*occupant_id) else {
                     return (
-                        counts.0.saturating_add(o.capture_garrisonable as u16),
+                        counts.0.saturating_add(o.capture.capture_garrisonable as u16),
                         counts.1.saturating_add(1),
                     );
                 };
                 (
                     counts
                         .0
-                        .saturating_add((o.capture_garrisonable && !occupant.stealthed) as u16),
+                        .saturating_add((o.capture.capture_garrisonable && !occupant.stealth.stealthed) as u16),
                     counts
                         .1
                         .saturating_add(self.is_allied_with_local(occupant) as u16),
@@ -130,8 +130,8 @@ impl PresentationFrame {
             is_alive: o.health_current > 0.0,
             is_structure,
             is_resource,
-            under_construction: o.under_construction,
-            sold: o.sold,
+            under_construction: o.construction.under_construction,
+            sold: o.construction.sold,
             team: o.team,
             is_enemy_of_local: is_enemy,
             is_neutral,
@@ -141,37 +141,37 @@ impl PresentationFrame {
             enter_uses_transport_slots: o.normal_enter_uses_transport_slots(),
             enter_requires_infantry: o.normal_enter_requires_infantry(),
             enter_forbids_aircraft: o.normal_enter_forbids_aircraft(),
-            pilot_promotion_target_owner: o.pilot_promotion_target_owner,
-            enter_disabled_subdued: o.disabled_subdued,
-            enter_is_rider_change: o.contain_module_kind
+            pilot_promotion_target_owner: o.experience.pilot_promotion_target_owner,
+            enter_disabled_subdued: o.disables.subdued,
+            enter_is_rider_change: o.transport.contain_module_kind
                 == crate::game_logic::ContainModuleKind::RiderChange,
-            rider_change_allowed_templates: o.rider_change_allowed_templates.clone(),
+            rider_change_allowed_templates: o.transport.rider_change_allowed_templates.clone(),
             is_damaged,
             is_friendly_of_local: is_friendly,
             // ActionManager keys service on KindOf, not ObjectType::Building.
             provides_vehicle_repair,
             provides_aircraft_repair,
             provides_heal,
-            can_provide_service: o.contained_by.is_none(),
-            dock_kind: o.dock_kind,
+            can_provide_service: o.occupants.contained_by.is_none(),
+            dock_kind: o.supply.dock_kind,
             dock_controller_is_local: self.is_owned_by_local(o),
-            stored_supplies: o.stored_supplies,
-            has_authored_supply: o.authored_warehouse_boxes != 0,
-            capturable: o.capturable,
-            immune_to_capture: o.immune_to_capture,
-            capture_garrisonable: o.capture_garrisonable,
+            stored_supplies: o.supply.stored_supplies,
+            has_authored_supply: o.supply.authored_warehouse_boxes != 0,
+            capturable: o.capture.capturable,
+            immune_to_capture: o.capture.immune_to_capture,
+            capture_garrisonable: o.capture.capture_garrisonable,
             capture_nonstealthed_garrison_count,
             capture_friendly_garrison_count,
-            capture_target_effectively_stealthed: o.effectively_stealthed,
+            capture_target_effectively_stealthed: o.stealth.effectively_stealthed,
             is_crate: o.is_crate,
             is_salvage_crate: o.is_salvage_crate,
             is_vehicle: Self::object_has_kind(o, KindOf::Vehicle),
             is_aircraft: Self::object_has_kind(o, KindOf::Aircraft),
             is_drone: Self::object_has_kind(o, KindOf::Drone),
-            is_carbomb: o.is_carbomb,
-            authors_carbomb_weapon_set: o.authors_carbomb_weapon_set,
-            is_unmanned: o.disabled_unmanned,
-            is_mine: o.has_mine
+            is_carbomb: o.explosives.is_carbomb,
+            authors_carbomb_weapon_set: o.weapon_set.authors_carbomb_weapon_set,
+            is_unmanned: o.disables.unmanned,
+            is_mine: o.explosives.has_mine
                 || Self::object_has_kind(o, KindOf::Mine)
                 || Self::object_has_kind(o, KindOf::DemoTrap),
         })
@@ -239,7 +239,7 @@ mod tests {
             let mut hidden = frame.clone();
             let mut rows = hidden.objects.to_vec();
             let row = rows.iter_mut().find(|row| row.id == humvee_id).unwrap();
-            row.sold = sold;
+            row.construction.sold = sold;
             row.masked = masked;
             hidden.objects = rows.into();
             assert!(hidden.target_hint(humvee_id).is_none());
@@ -402,7 +402,7 @@ End
         bike.set_position(bike_position);
         bike.experience.level = VeterancyLevel::Veteran;
         bike.occupants.push(old_rider_id);
-        bike.initial_transport_payload_created = true;
+        bike.passengers.initial_transport_payload_created = true;
 
         let mut old_rider =
             Object::new(rider_template("GLAInfantryWorker"), old_rider_id, Team::GLA);
@@ -598,10 +598,10 @@ End
         );
         assert_eq!(bike_after.movement.max_speed, 120.0);
         assert_eq!(
-            bike_after.command_set_override.as_deref(),
+            bike_after.orders.command_set_override.as_deref(),
             Some("GLAVehicleCombatBikeDefaultCommandSet")
         );
-        assert_eq!(bike_after.combat_cycle_rider, 2);
+        assert_eq!(bike_after.passengers.combat_cycle_rider, 2);
         assert!(
             bike_after.weapon.is_none(),
             "a RiderN without an authored WeaponSet does not invent a weapon"
@@ -636,7 +636,7 @@ End
         game_logic.refresh_combat_cycle_rider_weapon(bike_id);
         let bike_after_refresh = game_logic.host_object(bike_id).expect("bike after refresh");
         assert_eq!(bike_after_refresh.rider_change.active_slot, Some(2));
-        assert_eq!(bike_after_refresh.combat_cycle_rider, 2);
+        assert_eq!(bike_after_refresh.passengers.combat_cycle_rider, 2);
         assert_eq!(
             bike_after_refresh.rider_change.weapon_set.as_deref(),
             Some("WEAPON_RIDER2")

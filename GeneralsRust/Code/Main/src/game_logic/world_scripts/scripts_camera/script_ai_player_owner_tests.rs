@@ -113,7 +113,7 @@ fn enemy_alias_world() -> GameLogic {
     use game_engine::common::game_common::Relationship;
 
     let (mut world, _) = owner_world();
-    world.game_mode = GameMode::Skirmish;
+    world.match_rules.game_mode = GameMode::Skirmish;
     world.add_player(
         Player::new(2, Team::GLA, "Script enemy", false).with_script_identity("ScriptEnemy"),
     );

@@ -53,7 +53,7 @@ fn ranged_world(damage: f32, damage_type: &str, delay: u32, prefire: &str, range
             &[],
         )
         .unwrap();
-    assert!(world.weapon_definitions.is_some());
+    assert!(world.combat_rules.weapon_definitions.is_some());
     world.frame = 10;
     let source = world
         .create_object_for_player("ReceivingOrdinaryShooter", 1, Vec3::ZERO)
@@ -178,7 +178,7 @@ fn ground_prefire_continues_for_same_order_but_restarts_after_replacement_or_sto
     order(&mut game, first, 110);
     game.frame = 110;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert!((game.host_object(source).unwrap().pre_attack_ready_at - 130.0 / 30.0).abs() < 1e-5);
+    assert!((game.host_object(source).unwrap().firing.pre_attack_ready_at - 130.0 / 30.0).abs() < 1e-5);
     order(&mut game, replacement, 120);
     game.frame = 120;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
@@ -215,7 +215,7 @@ fn ground_prefire_does_not_transfer_between_weapon_slots() {
     {
         let actor = game.host_object_mut(source).unwrap();
         actor.set_active_weapon_slot(0);
-        assert!((actor.pre_attack_ready_at - 130.0 / 30.0).abs() < 1e-5);
+        assert!((actor.firing.pre_attack_ready_at - 130.0 / 30.0).abs() < 1e-5);
         actor.set_active_weapon_slot(1);
         actor.set_active_weapon_slot(0);
     }
@@ -378,8 +378,8 @@ Weapon IdleDeadlineSecondary\n PrimaryDamage = 2\n DamageType = UNRESISTABLE\n A
     game.frame = 100;
     game.update_combat(&[a], LOGIC_FRAME_TIMESTEP).unwrap();
     assert_eq!(game.host_object(victim).unwrap().health.current, 999.0);
-    assert_eq!(game.host_object(a).unwrap().frame_to_force_reload, 110);
-    assert_eq!(game.host_object(b).unwrap().frame_to_force_reload, 0);
+    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 110);
+    assert_eq!(game.host_object(b).unwrap().discharge.frame_to_force_reload, 0);
     for id in [a, b] {
         game.host_object_mut(id).unwrap().set_active_weapon_slot(1);
     }
@@ -394,8 +394,8 @@ Weapon IdleDeadlineSecondary\n PrimaryDamage = 2\n DamageType = UNRESISTABLE\n A
         // Prevent autonomous reacquisition from adding shots during host ticks.
         actor.status.weapons_jammed = true;
     }
-    assert_eq!(game.host_object(a).unwrap().frame_to_force_reload, 110);
-    assert_eq!(game.host_object(b).unwrap().frame_to_force_reload, 0);
+    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 110);
+    assert_eq!(game.host_object(b).unwrap().discharge.frame_to_force_reload, 0);
     game.frame = 109;
     game.update_simulation(LOGIC_FRAME_TIMESTEP);
     assert_eq!(game.host_object(a).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
@@ -403,7 +403,7 @@ Weapon IdleDeadlineSecondary\n PrimaryDamage = 2\n DamageType = UNRESISTABLE\n A
     game.update_simulation(LOGIC_FRAME_TIMESTEP);
     assert_eq!(game.host_object(a).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(4));
     assert_eq!(game.host_object(b).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
-    assert_eq!(game.host_object(a).unwrap().frame_to_force_reload, 0);
+    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 0);
     {
         let actor = game.host_object_mut(a).unwrap();
         actor.restore_ai_state(AIState::Attacking);
@@ -413,16 +413,16 @@ Weapon IdleDeadlineSecondary\n PrimaryDamage = 2\n DamageType = UNRESISTABLE\n A
     }
     game.frame = 120;
     game.update_combat(&[a], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(a).unwrap().frame_to_force_reload, 130);
+    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 130);
     game.host_object_mut(a).unwrap().set_active_weapon_slot(1);
     game.frame = 123;
     game.update_combat(&[a], LOGIC_FRAME_TIMESTEP).unwrap();
     assert_eq!(game.host_object(a).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
-    assert_eq!(game.host_object(a).unwrap().frame_to_force_reload, 130);
+    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 130);
     game.host_object_mut(a).unwrap().set_active_weapon_slot(0);
     game.frame = 125;
     game.update_combat(&[a], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(a).unwrap().frame_to_force_reload, 135);
+    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 135);
     {
         let actor = game.host_object_mut(a).unwrap();
         actor.restore_ai_state(AIState::Idle);
@@ -1377,7 +1377,7 @@ fn vapor_screen_holds_a_live_order_but_allows_ground_fire_and_reacquisition() {
         let (mut game, source, target) = world(20.);
         game.motion_rules = mode;
         game.frame = 100;
-        game.atmosphere.emit(Parcel {
+        game.environment.atmosphere.emit(Parcel {
             smoke: 0.,
             center: Vec3::new(20., 3., 0.), radius: 16., heat: 1., vapor: 1.,
             velocity: Vec3::ZERO, ceiling: None,
@@ -1414,16 +1414,16 @@ fn ground_smoke_alone_holds_a_live_order_until_the_sightline_clears() {
         game.frame = 100;
         game.host_object_mut(source).unwrap().set_force_attack(true);
         for x in (0..=40).step_by(4) {
-            game.landscape.ground.deposit(glam::Vec2::new(x as f32, 0.), Deposit::Smoke, 3.);
+            game.environment.landscape.ground.deposit(glam::Vec2::new(x as f32, 0.), Deposit::Smoke, 3.);
         }
-        assert!(game.atmosphere.parcels().is_empty());
+        assert!(game.environment.atmosphere.parcels().is_empty());
         assert_eq!(game.screened(&game.objects[&source], &game.objects[&target]), mode.enhanced());
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         if mode.enhanced() {
             assert_eq!(game.objects[&target].health.current, 1000.);
             assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(4));
             assert_eq!(game.objects[&source].target, Some(target));
-            game.landscape.ground = Default::default();
+            game.environment.landscape.ground = Default::default();
             game.frame += 1;
             game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         }
@@ -1444,12 +1444,12 @@ fn sandstorm_holds_a_distant_shot_independent_of_unrelated_airborne_parcels() {
         assert!(game.set_registered_object_position(target, Vec3::new(300., 0., 0.)));
         game.host_object_mut(source).unwrap().set_force_attack(true);
         if distant_cloud {
-            game.atmosphere.emit(Parcel {
+            game.environment.atmosphere.emit(Parcel {
                 smoke: 0., center: Vec3::new(200., 3., 500.), radius: 16.,
                 heat: 1., vapor: 1., velocity: Vec3::ZERO, ceiling: None,
             });
         }
-        assert_eq!(!game.atmosphere.parcels().is_empty(), distant_cloud);
+        assert_eq!(!game.environment.atmosphere.parcels().is_empty(), distant_cloud);
         game.set_weather_state("Sandstorm", 1., 60., 60.);
         assert!(game.screened(&game.objects[&source], &game.objects[&target]));
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();

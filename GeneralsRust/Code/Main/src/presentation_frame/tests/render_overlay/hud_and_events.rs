@@ -16,23 +16,23 @@ fn presentation_freezes_detector_stealth_timing() {
         obj.detector.enabled = true;
         obj.detector.range = 250.0;
         obj.detector.rate_frames = 15;
-        obj.innate_stealth = true;
+        obj.concealment.innate_stealth = true;
         obj.bonuses.frenzy_until_frame = 120;
-        obj.consecutive_shots_at_target = 9;
-        obj.continuous_fire_coast_until_frame = 40;
-        obj.battle_plan_sight_scalar_applied = 1.25;
+        obj.firing.consecutive_shots_at_target = 9;
+        obj.discharge.continuous_fire_coast_until_frame = 40;
+        obj.upgrades.battle_plan_sight_scalar_applied = 1.25;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.innate_stealth_object_count(), 1);
     assert_eq!(frame.timed_detector_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert!((ro.detection_range - 250.0).abs() < 0.01);
-    assert_eq!(ro.detection_rate_frames, 15);
-    assert!(ro.innate_stealth);
-    assert_eq!(ro.weapon_bonus_frenzy_until_frame, 120);
-    assert_eq!(ro.continuous_fire_consecutive, 9);
-    assert_eq!(ro.continuous_fire_coast_until_frame, 40);
-    assert!((ro.battle_plan_sight_scalar_applied - 1.25).abs() < 0.01);
+    assert!((ro.stealth.detection_range - 250.0).abs() < 0.01);
+    assert_eq!(ro.stealth.detection_rate_frames, 15);
+    assert!(ro.stealth.innate_stealth);
+    assert_eq!(ro.bonuses.frenzy_until_frame, 120);
+    assert_eq!(ro.bonuses.continuous_fire_consecutive, 9);
+    assert_eq!(ro.bonuses.continuous_fire_coast_until_frame, 40);
+    assert!((ro.vision.battle_plan_sight_scalar_applied - 1.25).abs() < 0.01);
 }
 
 #[test]
@@ -57,21 +57,21 @@ fn presentation_freezes_transport_kind_damage() {
     logic.attach_overlord_portable_occupant(id, payload);
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.is_humvee_transport = true;
-        obj.is_listening_outpost_transport = true;
-        obj.is_troop_crawler_transport = true;
-        obj.is_helix_transport = true;
-        obj.demo_suicided_detonating = true;
+        obj.passengers.is_humvee_transport = true;
+        obj.passengers.is_listening_outpost_transport = true;
+        obj.passengers.is_troop_crawler_transport = true;
+        obj.passengers.is_helix_transport = true;
+        obj.demise.demo_suicided_detonating = true;
         obj.turret_ai.turret_holding = true;
-        obj.last_damage_source = Some(src_id);
+        obj.damage.last_damage_source = Some(src_id);
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.humvee_transport_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert!(ro.is_humvee_transport && ro.is_helix_transport);
-    assert_eq!(ro.overlord_bunker_capacity, 4);
-    assert!(ro.demo_suicided_detonating && ro.turret_holding);
-    assert_eq!(ro.last_damage_source_host, src_id.0);
+    assert!(ro.transport.is_humvee_transport && ro.transport.is_helix_transport);
+    assert_eq!(ro.transport.overlord_bunker_capacity, 4);
+    assert!(ro.explosives.demo_suicided_detonating && ro.turret.holding);
+    assert_eq!(ro.damage.last_damage_source_host, src_id.0);
 }
 
 #[test]
@@ -87,23 +87,23 @@ fn presentation_freezes_continuous_fire_and_camo() {
         .expect("id");
     {
         let (obj, partition) = logic.host_object_and_partition_mut(id).unwrap();
-        obj.continuous_fire_level = 2;
-        obj.faerie_fire_until_frame = 77;
-        obj.ai_attitude = 1;
-        obj.camo_friendly_opacity = 0.55;
+        obj.discharge.continuous_fire_level = 2;
+        obj.damage.faerie_fire_until_frame = 77;
+        obj.orders.ai_attitude = 1;
+        obj.appearance.camo_friendly_opacity = 0.55;
         obj.set_vision_spied_by_player_with_partition_owner(1, true, partition);
         obj.set_vision_spied_by_player_with_partition_owner(2, true, partition);
-        obj.cheer_timer = 1.25;
+        obj.appearance.cheer_timer = 1.25;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.continuous_fire_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert_eq!(ro.continuous_fire_level, 2);
-    assert_eq!(ro.faerie_fire_until_frame, 77);
-    assert_eq!(ro.ai_attitude, 1);
-    assert!((ro.camo_friendly_opacity - 0.55).abs() < 0.01);
-    assert_eq!(ro.vision_spied_mask, 0b110);
-    assert!((ro.cheer_timer - 1.25).abs() < 0.01);
+    assert_eq!(ro.bonuses.continuous_fire_level, 2);
+    assert_eq!(ro.bonuses.faerie_fire_until_frame, 77);
+    assert_eq!(ro.orders.ai_attitude, 1);
+    assert!((ro.stealth.camo_friendly_opacity - 0.55).abs() < 0.01);
+    assert_eq!(ro.vision.vision_spied_mask, 0b110);
+    assert!((ro.indicators.cheer_timer - 1.25).abs() < 0.01);
 }
 
 #[test]
@@ -126,9 +126,9 @@ fn presentation_freezes_battle_plan_weapon_bonus() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.battle_plan_bonus_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert!(ro.weapon_bonus_battle_plan_bombardment);
-    assert!(ro.weapon_bonus_battle_plan_hold_the_line);
-    assert!(ro.weapon_bonus_battle_plan_search_and_destroy);
+    assert!(ro.bonuses.battle_plan_bombardment);
+    assert!(ro.bonuses.battle_plan_hold_the_line);
+    assert!(ro.bonuses.battle_plan_search_and_destroy);
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn apply_to_control_bar_syncs_command_set_from_presentation() {
     {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.status.selected = true;
-        obj.command_set_override = Some("CommandSetAmericaDozer".into());
+        obj.orders.command_set_override = Some("CommandSetAmericaDozer".into());
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
@@ -167,23 +167,23 @@ fn presentation_freezes_command_set_detector() {
         .expect("id");
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.command_set_override = Some("Command_AmericaDozer".into());
+        obj.orders.command_set_override = Some("Command_AmericaDozer".into());
         obj.detector.enabled = true;
-        obj.active_weapon_slot = 1;
-        obj.overcharge_enabled = true;
-        obj.show_health_bar = false;
-        obj.guard_radius = 175.0;
+        obj.firing.active_weapon_slot = 1;
+        obj.production.overcharge_enabled = true;
+        obj.appearance.show_health_bar = false;
+        obj.orders.guard_radius = 175.0;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.detector_object_count(), 1);
     assert_eq!(frame.command_set_override_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert_eq!(ro.command_set_override, "Command_AmericaDozer");
-    assert!(ro.is_detector);
-    assert_eq!(ro.active_weapon_slot, 1);
-    assert!(ro.overcharge_enabled);
-    assert!(!ro.show_health_bar);
-    assert!((ro.guard_radius - 175.0).abs() < 0.01);
+    assert_eq!(ro.commands.command_set_override, "Command_AmericaDozer");
+    assert!(ro.stealth.is_detector);
+    assert_eq!(ro.weapon.active_weapon_slot, 1);
+    assert!(ro.power.overcharge_enabled);
+    assert!(!ro.indicators.show_health_bar);
+    assert!((ro.orders.guard_radius - 175.0).abs() < 0.01);
 }
 
 #[test]
@@ -213,11 +213,11 @@ fn presentation_freezes_turret_and_weapon_bonus() {
     assert_eq!(frame.turret_idle_scan_count(), 1);
     assert_eq!(frame.horde_bonus_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert!((ro.turret_angle_deg - 33.0).abs() < 0.01);
-    assert!((ro.turret_pitch_deg - 12.0).abs() < 0.01);
-    assert!(ro.turret_idle_scanning);
-    assert!(ro.weapon_bonus_enthusiastic && ro.weapon_bonus_horde);
-    assert_eq!(ro.weapon_bonus_frenzy_level, 2);
+    assert!((ro.turret.angle_deg - 33.0).abs() < 0.01);
+    assert!((ro.turret.pitch_deg - 12.0).abs() < 0.01);
+    assert!(ro.turret.idle_scanning);
+    assert!(ro.bonuses.enthusiastic && ro.bonuses.horde);
+    assert_eq!(ro.bonuses.frenzy_level, 2);
 }
 
 #[test]
@@ -283,12 +283,12 @@ fn apply_events_routes_upgrade_and_owner_to_hud() {
     let _ = logic
         .host_upgrades_mut()
         .record_complete("CaptureBuilding", 0, 1, 1);
-    logic.ownership_events.record(
+    logic.events.ownership_events.record(
         crate::game_logic::ObjectId(3),
         crate::game_logic::Team::GLA,
         None,
     );
-    logic.ownership_events.complete_boundary();
+    logic.events.ownership_events.complete_boundary();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let mut hud = crate::ui::GameHUD::new();
     let before = hud.message_count_for_test();
@@ -378,14 +378,14 @@ fn apply_events_queues_authored_fire_audio_without_inventing_attack_or_death_sou
 #[test]
 fn heal_applied_freezes_from_last_drain() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.health_events.clear_heal();
+    logic.feedback.health_events.clear_heal();
     let target = super::super::admit_health_fixture_objects(&mut logic, 3);
     let body_frame = logic.frame;
     let (object, events) = logic.host_object_and_health_events_mut(target).unwrap();
     object.health.current = 40.0;
     object.heal(48.0, events, body_frame);
     assert_eq!(object.health.current, 88.0);
-    let _ = logic.health_events.drain_heal();
+    let _ = logic.feedback.health_events.drain_heal();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame.events.iter().any(|e| {
@@ -403,8 +403,8 @@ fn heal_applied_freezes_from_last_drain() {
 #[test]
 fn economy_changed_freezes_from_last_drain() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.economy_events.record(0, 12345, 7);
-    logic.economy_events.complete_boundary();
+    logic.events.economy_events.record(0, 12345, 7);
+    logic.events.economy_events.complete_boundary();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame.events.iter().any(|e| {
@@ -457,7 +457,7 @@ fn supply_and_model_keys_freeze_from_host() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let s = frame.objects.iter().find(|o| o.id == sc).unwrap();
-    assert_eq!(s.stored_supplies, 1500);
+    assert_eq!(s.supply.stored_supplies, 1500);
     assert_eq!(s.model_key.as_deref(), Some("SCModel"));
     let d = frame.objects.iter().find(|o| o.id == dz).unwrap();
     assert_eq!(d.model_key.as_deref(), Some("DozerModel"));
@@ -503,14 +503,14 @@ fn building_type_freeze_from_host() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let w = frame.objects.iter().find(|o| o.id == wf).unwrap();
     assert_eq!(w.building_type, Some(PresentationBuildingType::WarFactory));
-    assert!(w.can_produce);
+    assert!(w.production.can_produce);
     assert!(w.building_type.unwrap().is_unit_producer());
     let c = frame.objects.iter().find(|o| o.id == cc).unwrap();
     assert_eq!(
         c.building_type,
         Some(PresentationBuildingType::CommandCenter)
     );
-    assert!(c.can_produce);
+    assert!(c.production.can_produce);
     assert!(!c.building_type.unwrap().is_unit_producer());
     // Prefer war factory over command center for unit production.
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(wf));
@@ -561,13 +561,13 @@ fn mobile_and_producer_freeze_from_host() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let hu = frame.objects.iter().find(|o| o.id == u).unwrap();
     assert!(hu.is_mobile);
-    assert!(!hu.can_produce);
+    assert!(!hu.production.can_produce);
     let hb = frame.objects.iter().find(|o| o.id == b).unwrap();
     assert!(!hb.is_mobile);
-    assert!(hb.can_produce);
+    assert!(hb.production.can_produce);
     let hw = frame.objects.iter().find(|o| o.id == w).unwrap();
     assert!(hw.is_structure);
-    assert!(!hw.can_produce);
+    assert!(!hw.production.can_produce);
     assert_eq!(frame.first_mobile_friendly_id(Team::USA), Some(u));
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(b));
     assert_eq!(frame.count_mobile_friendlies(Team::USA), 1);

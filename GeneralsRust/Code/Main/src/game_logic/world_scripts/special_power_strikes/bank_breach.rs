@@ -152,7 +152,7 @@ impl GameLogic {
         // solver. A higher bank downstream can still stop that sheet.
         for change in &changes {
             let p = glam::Vec2::new(change.playable_x as f32, change.playable_y as f32) * STEP;
-            self.landscape.ground.wet(p, 0.75);
+            self.environment.landscape.ground.wet(p, 0.75);
         }
         drop(terrain);
         if changed {
@@ -201,7 +201,7 @@ mod tests {
         assert!(world.is_underwater_at(bank));
         assert!(
             world
-                .landscape
+                .environment.landscape
                 .ground
                 .iter()
                 .any(|(_, cell)| cell.water > 0.)

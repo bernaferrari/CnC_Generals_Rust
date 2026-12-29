@@ -135,7 +135,7 @@ fn microwave_clearer_delay_is_100ms_one_occupant_per_shot() {
         logic.host_object(bunker).unwrap().contained_units().len(),
         1
     );
-    logic.microwaves.record_clear_shot();
+    logic.warheads.microwaves.record_clear_shot();
     assert!(logic.microwave_registry().clear_shots > 0);
 }
 

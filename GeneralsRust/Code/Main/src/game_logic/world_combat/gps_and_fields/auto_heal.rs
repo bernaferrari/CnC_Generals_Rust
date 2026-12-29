@@ -72,13 +72,13 @@ impl GameLogic {
             if self
                 .objects
                 .get(&healer_id)
-                .is_some_and(|obj| obj.ambulance_auto_heal.is_none())
+                .is_some_and(|obj| obj.healing.ambulance_auto_heal.is_none())
             {
                 let hi = AMBULANCE_HEAL_DELAY_FRAMES as i32;
                 let infantry_frames = self.logic_random.next_int(1, hi);
                 let vehicle_frames = self.logic_random.next_int(1, hi);
                 if let Some(obj) = self.objects.get_mut(&healer_id) {
-                    obj.ambulance_auto_heal =
+                    obj.healing.ambulance_auto_heal =
                         Some(HostAmbulanceAutoHealData::new_randomized(
                             infantry_frames,
                             vehicle_frames,
@@ -88,7 +88,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&healer_id) else {
                 continue;
             };
-            let (infantry_due, vehicle_due) = match obj.ambulance_auto_heal.as_mut() {
+            let (infantry_due, vehicle_due) = match obj.healing.ambulance_auto_heal.as_mut() {
                 Some(clocks) => clocks.tick(dt),
                 None => (false, false),
             };
@@ -258,7 +258,7 @@ impl GameLogic {
             // an inferred health predicate (construction can start at zero HP).
             .filter(|(_, o)| {
                 !o.status.effectively_dead
-                    && o.default_auto_heal.as_ref().is_some_and(|module| module.upgrade_active
+                    && o.healing.default_auto_heal.as_ref().is_some_and(|module| module.upgrade_active
                         || matches!(o.experience.level, crate::game_logic::VeterancyLevel::Elite
                             | crate::game_logic::VeterancyLevel::Heroic))
                     // C++ GameLogic.cpp:3678 + AutoHealBehavior.h:115: the module
@@ -290,7 +290,7 @@ impl GameLogic {
                 // the whole object through Deref.
                 let health_current = obj.health.current;
                 let health_maximum = obj.health.maximum;
-                let Some(ah) = obj.default_auto_heal.as_mut() else {
+                let Some(ah) = obj.healing.default_auto_heal.as_mut() else {
                     continue;
                 };
                 if !ah.upgrade_active
@@ -316,7 +316,7 @@ impl GameLogic {
                 if let Some(ah) = self
                     .objects
                     .get_mut(&id)
-                    .and_then(|o| o.default_auto_heal.as_mut())
+                    .and_then(|o| o.healing.default_auto_heal.as_mut())
                 {
                     ah.complete_heal_pulse(self.frame);
                 }

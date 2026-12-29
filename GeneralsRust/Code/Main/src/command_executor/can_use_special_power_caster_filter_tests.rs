@@ -248,7 +248,7 @@ fn microwave_disable_building_starts_hdb_channel() {
     assert_eq!(issued.target, Some(building_id));
     assert_eq!(
         issued
-            .hacker_disable_channel
+            .interactions.hacker_disable_channel
             .expect("microwave must start the disable-building channel")
             .phase,
         HackerDisableChannelPhase::Approaching
@@ -395,7 +395,7 @@ fn battleship_object_target_locks_object_not_position() {
     assert!(ship.target_location.is_none());
     assert_eq!(ship.turret_ai.turret_target_id, Some(tgt_id));
     assert!(
-        ship.fire_weapon_power
+        ship.powers.fire_weapon_power
             .as_ref()
             .is_some_and(|r| r.target_object_id == Some(tgt_id) && !r.has_location)
     );
@@ -991,7 +991,7 @@ fn battleship_object_click_rejects_allies_without_consuming() {
             ).unwrap(), CommandResult::InvalidCommand, "C++ ActionManager refuses allied battleship object clicks");
     }
     let ship = logic.host_object(ship_id).expect("ship");
-    assert!(ship.fire_weapon_power.is_none());
+    assert!(ship.powers.fire_weapon_power.is_none());
     assert!(
         logic.is_special_power_ready_for(ship_id, &SpecialPowerType::BattleshipBombardment),
         "illegal ally click must not start recharge"

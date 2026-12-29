@@ -231,7 +231,7 @@ fn projectile_without_ai_is_created_but_receives_no_waypoint_order() {
         })
         .expect("the projectile exists even when it has no AI interface");
     assert!(!projectile.has_ai_update_interface());
-    assert!(projectile.requested_destination.is_none());
+    assert!(projectile.navigation.requested_destination.is_none());
     assert!(projectile.movement.target_position.is_none());
     assert!(projectile.movement.path.is_empty());
 }
@@ -392,7 +392,7 @@ fn fired_endpoint(game: &GameLogic, shooter: ObjectId, template: &str) -> f32 {
         .find(|object| object.template_name == template && object.producer_id == Some(shooter))
         .expect("receiving script action creates the projectile definition from its world");
     projectile
-        .requested_destination
+        .navigation.requested_destination
         .or(projectile.movement.target_position)
         .or_else(|| projectile.movement.path.last().copied())
         .expect("projectile receives a waypoint destination")

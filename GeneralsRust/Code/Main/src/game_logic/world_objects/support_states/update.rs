@@ -58,8 +58,8 @@ impl GameLogic {
         self.update_laser_guided_channels_with_effects(dt, effects);
         self.expire_disable_fx(effects);
 
-        let has_any_ability_channels = self.hero_abilities.has_any_ability_channels();
-        let has_any_pending_special = !self.pending_special_abilities.is_empty();
+        let has_any_ability_channels = self.unit_abilities.hero_abilities.has_any_ability_channels();
+        let has_any_pending_special = !self.tactical_powers.pending_special_abilities.is_empty();
         for &object_id in object_ids {
             let Some(object) = self.objects.get(&object_id).filter(|object| object.is_alive()) else {
                 continue;
@@ -71,7 +71,7 @@ impl GameLogic {
             if state == AIState::Idle
                 && !has_any_ability_channels
                 && !has_any_pending_special
-                && object.hacker_disable_channel.is_none()
+                && object.interactions.hacker_disable_channel.is_none()
                 && !object.has_guard_quick_exit_overlay()
                 && object.unit_ai_runtime.quick_exit_deadline().is_none()
                 && object.thing().template.supply_truck_metadata.is_none()
@@ -95,7 +95,7 @@ impl GameLogic {
             let has_quick_exit = object.unit_ai_runtime.quick_exit_deadline().is_some();
             let has_ability_channel = has_any_ability_channels
                 || has_any_pending_special
-                || object.hacker_disable_channel.is_some();
+                || object.interactions.hacker_disable_channel.is_some();
             let snapshot = (
                 state,
                 object.team,

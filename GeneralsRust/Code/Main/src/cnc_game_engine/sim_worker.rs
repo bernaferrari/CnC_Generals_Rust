@@ -435,7 +435,7 @@ fn execute_tick_and_publish_job(
             let mut batch_steps = 0;
             // A resumed job still draws against the original collection.
             if advanced == 0 {
-                logic.worker_pose_changes = displayed.map(|_| Default::default());
+                logic.snapshot_cache.worker_pose_changes = displayed.map(|_| Default::default());
             }
             let progress = loop {
                 let started = Instant::now();
@@ -504,8 +504,8 @@ fn execute_tick_and_publish_job(
                         sight, cells,
                         paths: logic.pathfinding_system.pending_path_count(),
                         fields: logic.pathfinding_system.crowd_routes(),
-                        fronts: logic.atmosphere.fronts().len(),
-                        parcels: logic.atmosphere.parcels().len(),
+                        fronts: logic.environment.atmosphere.fronts().len(),
+                        parcels: logic.environment.atmosphere.parcels().len(),
                     };
                     let mut exchange = steps.lock();
                     exchange.sample = sample;
@@ -1196,7 +1196,7 @@ impl super::CnCGameEngine {
             self.interactive_playability = job.playability;
             self.needs_scene_recollect = true;
             self.apply_deferred_camera_resize();
-            self.game_logic.worker_pose_changes = None;
+            self.game_logic.snapshot_cache.worker_pose_changes = None;
         } else if action == TickReturn::Rejected {
             for event in job.pending_feedback.into_iter().rev() {
                 self.sim_feedback.push_front(event);

@@ -50,7 +50,7 @@ fn structure_topple_crush_sweep_kills_nearby_infantry() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             &mut game_engine::common::random_value::RandomState::default(),
         ));
-        if let Some(st) = b.structure_topple_data.as_mut() {
+        if let Some(st) = b.collapse.structure_topple_data.as_mut() {
             st.state = HostStructureToppleState::Toppling;
             st.accumulated_angle = std::f32::consts::FRAC_PI_2 - 0.05;
             st.building_height = 50.0;
@@ -122,7 +122,7 @@ fn structure_topple_height_from_geometry_not_maxhp() {
         )
         .unwrap();
     assert!(logic.try_begin_structure_topple_instead_of_destroy(bid));
-    let st = logic.host_object(bid).unwrap().structure_topple_data.as_ref().unwrap();
+    let st = logic.host_object(bid).unwrap().collapse.structure_topple_data.as_ref().unwrap();
     assert!(
         (st.building_height - 33.0).abs() < 1e-3,
         "height must come from geometry, got {}",
@@ -150,7 +150,7 @@ fn height_die_kills_bomb_via_object_tick() {
         .unwrap();
     {
         let (o, fixture_partition_o) = logic.host_object_and_partition_mut(id).unwrap();
-        o.height_die = Some(HostHeightDieData::with_target(5.0, true, 0));
+        o.demise.height_die = Some(HostHeightDieData::with_target(5.0, true, 0));
         o.set_position_with_partition_owner(
             glam::Vec3::new(0.0, 80.0, 0.0),
             0,
@@ -362,7 +362,7 @@ fn jet_slow_death_defers_destroy() {
             .objects
             .get(&id)
             .unwrap()
-            .jet_slow_death
+            .demise.jet_slow_death
             .as_ref()
             .map(|j| j.is_active())
             .unwrap_or(false)
@@ -389,7 +389,7 @@ fn helicopter_ground_hold_updates_power_during_its_live_crash_tick() {
     world.update_ai(&[id], 1.0 / 30.0).unwrap();
     let object = world.host_object(id).unwrap();
     assert!(object.is_held_disabled());
-    assert!(object.helicopter_slow_death.as_ref().unwrap().hit_ground);
+    assert!(object.demise.helicopter_slow_death.as_ref().unwrap().hit_ground);
     assert_eq!(world.get_player(1).unwrap().power_produced, 0, "ground contact disables power before the next resource tick");
 }
 
@@ -414,7 +414,7 @@ fn helicopter_slow_death_defers_destroy() {
             .objects
             .get(&id)
             .unwrap()
-            .helicopter_slow_death
+            .demise.helicopter_slow_death
             .as_ref()
             .map(|h| h.is_active())
             .unwrap_or(false)
@@ -553,8 +553,8 @@ fn create_object_die_spawns_on_lifetime_expiry() {
         .unwrap();
     {
         let o = logic.objects.get_mut(&id).unwrap();
-        o.lifetime_update = Some(LifetimeTimer::from_delay_frames(0, 2));
-        o.create_object_die = Some(Box::new(HostCreateObjectDieData {
+        o.demise.lifetime_update = Some(LifetimeTimer::from_delay_frames(0, 2));
+        o.demise.create_object_die = Some(Box::new(HostCreateObjectDieData {
             ocl_name: "OCL_CreateSneakAttackTunnel".into(),
             spawn_templates: vec!["GLASneakAttackTunnelNetwork".into()],
             transfer_previous_health: true,
@@ -579,7 +579,7 @@ fn create_object_die_spawns_on_lifetime_expiry() {
         !logic
             .host_object(id)
             .unwrap()
-            .lifetime_update
+            .demise.lifetime_update
             .as_ref()
             .unwrap()
             .active
@@ -608,7 +608,7 @@ fn structure_collapse_defers_destruction() {
             .objects
             .get(&id)
             .unwrap()
-            .structure_collapse_data
+            .collapse.structure_collapse_data
             .is_some(),
         "civilian should collapse"
     );
@@ -656,7 +656,7 @@ fn structure_topple_defers_destruction() {
             .objects
             .get(&id)
             .unwrap()
-            .structure_topple_data
+            .collapse.structure_topple_data
             .is_some(),
         "structure topple should start"
     );
@@ -702,16 +702,16 @@ fn water_edge_damage_on_dry_to_wet_transition() {
     {
         let o = logic.objects.get_mut(&id).unwrap();
         o.health.current = 100.0;
-        o.cell_is_underwater = false;
+        o.surface.cell_is_underwater = false;
     }
     // Simulate terrain reporting underwater on next refresh by forcing sample path:
     // call internal edge path with manual pre/post.
     // Direct residual: mark wet + apply Water damage as rise residual.
     {
-        let (objects, health_events) = (&mut logic.objects, &mut logic.health_events);
+        let (objects, health_events) = (&mut logic.objects, &mut logic.feedback.health_events);
         let o = objects.get_mut(&id).unwrap();
-        let was = o.cell_is_underwater;
-        o.cell_is_underwater = true;
+        let was = o.surface.cell_is_underwater;
+        o.surface.cell_is_underwater = true;
         assert!(!was);
         let _ = o.take_damage_from_typed(
             25.0,

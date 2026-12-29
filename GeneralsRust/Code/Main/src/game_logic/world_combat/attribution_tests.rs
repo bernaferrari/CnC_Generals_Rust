@@ -48,9 +48,9 @@ fn plan(world: &mut GameLogic, source: Option<ObjectId>, victim: ObjectId) {
         world.apply_scud_area_at(Vec3::ZERO, source, Team::USA, true).unwrap(),
         (0, false)
     );
-    assert_eq!(world.scud_poison_zones.active_count(), 1);
+    assert_eq!(world.contamination.scud_poison_zones.active_count(), 1);
     assert_eq!(
-        world.scud_poison_zones.active_zones()[0].source_team,
+        world.contamination.scud_poison_zones.active_zones()[0].source_team,
         Team::USA
     );
     world.set_fixture_object_position(victim, Vec3::ZERO);
@@ -134,7 +134,7 @@ fn planned_scud_poison_uses_current_owner_not_captured_team() {
         tick(&mut world, victim);
         credited(&world, source, owner); // before physical removal, as C++.
         assert_eq!(
-            world.objects[&victim].kill_score_phase,
+            world.objects[&victim].demise.kill_score_phase,
             KillScorePhase::Complete
         );
         assert_eq!(
@@ -146,9 +146,9 @@ fn planned_scud_poison_uses_current_owner_not_captured_team() {
                 .killer,
             Some(world.players[&owner].team)
         );
-        assert_eq!(world.cash_bounty.floating_texts.len(), 1);
-        assert_eq!(world.cash_bounty.floating_texts[0].killer_id, source);
-        assert_eq!(world.cash_bounty.floating_texts[0].victim_id, victim);
+        assert_eq!(world.income.cash_bounty.floating_texts.len(), 1);
+        assert_eq!(world.income.cash_bounty.floating_texts[0].killer_id, source);
+        assert_eq!(world.income.cash_bounty.floating_texts[0].victim_id, victim);
         let _ = world.mark_object_for_destruction(victim, Some(Team::USA));
         world.update_scud_poison_zones().unwrap();
         credited(&world, source, owner);
@@ -221,7 +221,7 @@ fn transferring_source_after_lethal_return_cannot_move_admitted_score() {
     transfer(&mut world, source, 1);
     world.process_destroy_list();
     credited(&world, source, 0);
-    assert_eq!(world.cash_bounty.floating_texts.len(), 1);
+    assert_eq!(world.income.cash_bounty.floating_texts.len(), 1);
 }
 #[test]
 fn immediate_comanche_and_scud_blasts_share_source_aware_score_order() {
@@ -325,7 +325,7 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
         [(victim, true), (source, false)]
     );
     assert_eq!(
-        restored.objects[&victim].kill_score_phase,
+        restored.objects[&victim].demise.kill_score_phase,
         KillScorePhase::Complete
     );
     credited(&restored, source, 0);
@@ -333,9 +333,9 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
     assert_eq!((source, victim), (peer_source, peer_victim));
     let before_queue =
         generals_save::codec::encode(&restored.pending_object_removal_snapshot()).unwrap();
-    let before_bounty = generals_save::codec::encode(&restored.cash_bounty).unwrap();
-    let before_health = restored.health_events.snapshot_ordered();
-    let before_economy = format!("{:?}", restored.economy_events);
+    let before_bounty = generals_save::codec::encode(&restored.income.cash_bounty).unwrap();
+    let before_health = restored.feedback.health_events.snapshot_ordered();
+    let before_economy = format!("{:?}", restored.events.economy_events);
     let before_audio = restored.queued_audio_events.len();
     let before_generation = restored.objects[&victim].visual_object_generation;
     let replacement = Object::new(
@@ -350,7 +350,7 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
         before_generation
     );
     assert_eq!(
-        restored.objects[&victim].kill_score_phase,
+        restored.objects[&victim].demise.kill_score_phase,
         KillScorePhase::Complete
     );
     assert!(restored.objects[&victim].kill_experience_awarded);
@@ -359,11 +359,11 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
         before_queue
     );
     assert_eq!(
-        generals_save::codec::encode(&restored.cash_bounty).unwrap(),
+        generals_save::codec::encode(&restored.income.cash_bounty).unwrap(),
         before_bounty
     );
-    assert_eq!(restored.health_events.snapshot_ordered(), before_health);
-    assert_eq!(format!("{:?}", restored.economy_events), before_economy);
+    assert_eq!(restored.feedback.health_events.snapshot_ordered(), before_health);
+    assert_eq!(format!("{:?}", restored.events.economy_events), before_economy);
     assert_eq!(restored.queued_audio_events.len(), before_audio);
     credited(&restored, source, 0);
     // Both real saved and uninterrupted owners complete the identical drain.
@@ -394,7 +394,7 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
             "constructor begins a new source lifetime"
         );
         assert_eq!(
-            world.objects[&victim].kill_score_phase,
+            world.objects[&victim].demise.kill_score_phase,
             KillScorePhase::Ready
         );
         assert!(!world.objects[&victim].kill_experience_awarded);
@@ -416,7 +416,7 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
             assert_eq!(world.players[&0].skill_points, 2 * SKILL_POINTS);
             assert_eq!(world.objects[&source].experience.current, 25.);
             assert_eq!(
-                world.objects[&victim].kill_score_phase,
+                world.objects[&victim].demise.kill_score_phase,
                 KillScorePhase::Complete
             );
             assert!(world.objects[&victim].kill_experience_awarded);

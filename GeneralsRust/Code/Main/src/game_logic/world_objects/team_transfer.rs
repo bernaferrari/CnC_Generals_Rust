@@ -160,7 +160,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         object.team_instance_id = Some(destination.team);
         object.team_instance_name = destination.name.clone();
         object.team = destination.faction;
-        object.team_color = destination.faction.get_color();
+        object.appearance.team_color = destination.faction.get_color();
         object.owner_player_id = Some(destination.owner);
     }
 
@@ -188,7 +188,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         if object.has_ai_update_interface() {
             object.set_ai_attitude_i8(profile.attitude as i8);
             if let Some(priority) = profile.attack_priority.as_ref() {
-                object.attack_priority_set = Some(priority.clone());
+                object.orders.attack_priority_set = Some(priority.clone());
             }
         }
     }
@@ -251,7 +251,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         object_id: u32,
         destination: &generals_sim::team_membership::TeamMembershipDestination,
     ) {
-        self.world.ownership_events.record(
+        self.world.events.ownership_events.record(
             ObjectId(object_id),
             destination.faction,
             Some(destination.owner),
@@ -433,7 +433,7 @@ impl GameLogic {
             // Detached fixtures can run before map-side Teams are admitted.
             object.set_team_with_partition_owner(
                 Team::Neutral,
-                &mut self.ownership_events,
+                &mut self.events.ownership_events,
                 &mut self.partition_manager,
             );
         }

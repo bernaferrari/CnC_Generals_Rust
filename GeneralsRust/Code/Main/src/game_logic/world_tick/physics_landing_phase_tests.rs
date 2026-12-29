@@ -126,7 +126,7 @@ fn resting(world: &mut GameLogic, id: ObjectId) {
     let object = world.objects.get_mut(&id).unwrap();
     object.health.current = 40.;
     assert!(
-        object.kill_when_resting_on_ground,
+        object.collision.kill_when_resting_on_ground,
         "receiving authored PhysicsBehavior, not snapshot-only fixture mutation"
     );
     object.physics_motion.is_in_freefall = true;
@@ -242,9 +242,9 @@ fn actual_shock_stun_fall_completes_installed_die_before_self_source_armor() {
             object.shock.was_airborne = true;
             object.physics_motion.was_airborne_last_frame = true;
             object.set_velocity_per_tick(Vec3::new(0., -10., 0.));
-            object.physics_mass = 1.;
-            object.min_fall_speed_for_damage = 0.;
-            object.fall_height_damage_factor = 100.;
+            object.physics.physics_mass = 1.;
+            object.collision.min_fall_speed_for_damage = 0.;
+            object.collision.fall_height_damage_factor = 100.;
             owner.tick_shock_stun_all();
             assert_dead_owner(&owner, id);
             assert!(owner.session_view.impulse.intensity > 0.);
@@ -297,14 +297,14 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
 
     // A rejected/dead falling attempt can return nonlethal while current Body
     // is still effectively dead. CPP865 observes the Body after that return.
-    object.kill_when_resting_on_ground = false;
+    object.collision.kill_when_resting_on_ground = false;
     object.health.current = 0.;
     object.status.effectively_dead = true;
     object.status.destroyed = false;
     object.physics_motion.was_airborne_last_frame = true;
     object.set_velocity_per_tick(Vec3::new(0., -10., 0.));
-    object.min_fall_speed_for_damage = 0.;
-    object.fall_height_damage_factor = 100.;
+    object.collision.min_fall_speed_for_damage = 0.;
+    object.collision.fall_height_damage_factor = 100.;
     object.set_status_disabled_freefall(true);
     owner.stamp_airborne_targets_from_locomotor(&[id]);
     assert_ne!(

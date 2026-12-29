@@ -141,7 +141,7 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
             script.condition = Some(Box::new(branch));
             let mut list = ScriptList::new();
             list.append_script(Box::new(script));
-            let sides = &mut owner.prepared_map_sides;
+            let sides = &mut owner.player_setup.prepared_map_sides;
             let row = sides.find_side_info(side, key_player_name).unwrap();
             sides
                 .get_side_info_mut(row)
@@ -169,7 +169,7 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
             expected.next_int(0, 60) as u32
         );
         assert_eq!(
-            owner.loaded_script_lists[slot]
+            owner.scripting.loaded_script_lists[slot]
                 .get_script()
                 .unwrap()
                 .script_name,
@@ -404,13 +404,13 @@ fn empty_map_bootstrap_is_not_mistaken_for_an_admitted_lobby() {
         || {
             crate::skirmish_config::lobby_definition_tests::admit_slot_definitions();
             let mut world = GameLogic::new();
-            world.game_mode = GameMode::Skirmish;
+            world.match_rules.game_mode = GameMode::Skirmish;
             prepare(&mut world, "PlyrCivilian", false);
             assert!(
                 world.players.is_empty(),
                 "empty bootstrap must reach its later map-player admission"
             );
-            world.game_mode = GameMode::SinglePlayer;
+            world.match_rules.game_mode = GameMode::SinglePlayer;
             prepare(&mut world, "PlyrCivilian", false);
             assert!(
                 world.players.is_empty(),

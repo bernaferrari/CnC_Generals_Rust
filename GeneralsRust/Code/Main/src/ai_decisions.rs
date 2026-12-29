@@ -328,7 +328,7 @@ impl AIDecisionSystem {
             .weapon
             .as_ref()
             .map(|w| {
-                attacker.attack_range_for_slot_with_solo_set(0, w.range, &game_logic.solo_weapon_bonus_set)
+                attacker.attack_range_for_slot_with_solo_set(0, w.range, &game_logic.combat_rules.solo_weapon_bonus_set)
             })
             .unwrap_or(0.0);
 

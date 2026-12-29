@@ -65,7 +65,7 @@ impl GameLogic {
                     let reload = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
                         &power,
                     )
-                    .unwrap_or(target.special_power_cooldown)
+                    .unwrap_or(target.powers.special_power_cooldown)
                     .max(0.0);
                     shared_resets.push((power.clone(), reload));
                 }
@@ -74,10 +74,10 @@ impl GameLogic {
             if recharged.is_empty() && modules.is_empty() {
                 // Host residual single-slot when no modules / map entries exist.
                 target.set_special_power_ready(false);
-                if target.special_power_cooldown <= 0.0 {
-                    target.special_power_cooldown = 10.0;
+                if target.powers.special_power_cooldown <= 0.0 {
+                    target.powers.special_power_cooldown = 10.0;
                 }
-                target.special_power_cooldown_remaining = target.special_power_cooldown;
+                target.powers.special_power_cooldown_remaining = target.powers.special_power_cooldown;
             }
         }
         if let Some(pid) = owner_id {
@@ -211,7 +211,7 @@ impl GameLogic {
                 if let Some(chute) = self.objects.get_mut(&id) {
                     let _ = chute.exit_transport_with_partition_owner(
                         rid,
-                        &mut self.ownership_events,
+                        &mut self.events.ownership_events,
                         &mut self.partition_manager,
                     );
                 }
@@ -235,7 +235,7 @@ impl GameLogic {
                 }
             }
             if any {
-                self.car_bomb.record_airborne_parachute_free_fall();
+                self.bombs.car_bomb.record_airborne_parachute_free_fall();
             }
             return Ok(any);
         }
@@ -325,7 +325,7 @@ impl GameLogic {
             return Ok(false);
         };
 
-        self.usa_pilot.record_free_fall_damage();
+        self.unit_abilities.usa_pilot.record_free_fall_damage();
         self.queue_audio_event(
             AudioEventRequest::new(PILOT_FREE_FALL_DAMAGE_AUDIO)
                 .with_object(rider_id)

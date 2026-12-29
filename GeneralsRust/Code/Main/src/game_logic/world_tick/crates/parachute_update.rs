@@ -87,7 +87,7 @@ impl GameLogic {
         };
         if object.status.parachute_start_height == 1e10 {
             let position = object.get_position();
-            let ground = self.parachute_raw_ground(position, object.ground_height);
+            let ground = self.parachute_raw_ground(position, object.surface.ground_height);
             let start = if position.y - ground < 2. * data.open_distance {
                 ground + 2. * data.open_distance
             } else {
@@ -113,7 +113,7 @@ impl GameLogic {
                 self.objects
                     .get_mut(&id)
                     .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
-                    .parachute_attachments
+                    .flights.parachute_attachments
                     .as_mut()
                     .ok_or_else(|| {
                         generals_sim::GameLogicError::Configuration(
@@ -126,7 +126,7 @@ impl GameLogic {
                     self.objects
                         .get_mut(&id)
                         .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
-                        .parachute_attachments
+                        .flights.parachute_attachments
                         .as_mut()
                         .ok_or_else(|| {
                             generals_sim::GameLogicError::Configuration(
@@ -145,7 +145,7 @@ impl GameLogic {
                 };
                 if object.has_ai_update_interface() {
                     let landing_override = object.parachute_landing_override();
-                    let has_locomotor = object.selected_locomotor_definition.is_some();
+                    let has_locomotor = object.locomotor.selected_locomotor_definition.is_some();
                     let position = object.get_position();
                     let target = if let Some(target) = landing_override {
                         // Source modifies the currently selected FreeFall locomotor,
@@ -194,7 +194,7 @@ impl GameLogic {
             } else {
                 HostLocomotorSetKind::Freefall
             };
-            let requested_kind = if kind == HostLocomotorSetKind::Normal && object.locomotor_upgrade
+            let requested_kind = if kind == HostLocomotorSetKind::Normal && object.upgrades.locomotor_upgrade
             {
                 HostLocomotorSetKind::NormalUpgraded
             } else {
@@ -216,7 +216,7 @@ impl GameLogic {
                 object_mut,
                 kind,
                 0,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             ) && requested_exists
             {
                 return Err(generals_sim::GameLogicError::Configuration(
@@ -226,13 +226,13 @@ impl GameLogic {
             let Some(object) = self.objects.get(&id) else {
                 return Ok(true);
             };
-            if let Some(definition) = object.selected_locomotor_definition {
+            if let Some(definition) = object.locomotor.selected_locomotor_definition {
                 let current_rider = object.occupants.first().copied();
                 let altitude_damping = current_rider
                     .and_then(|rider| self.objects.get(&rider))
                     .map(|rider| {
                         let position = rider.get_position();
-                        if position.y - self.parachute_raw_ground(position, rider.ground_height)
+                        if position.y - self.parachute_raw_ground(position, rider.surface.ground_height)
                             <= 20.
                         {
                             data.low_altitude_damping
@@ -252,8 +252,8 @@ impl GameLogic {
                         state.parachute_pitch += state.parachute_pitch_rate;
                         state.parachute_roll += state.parachute_roll_rate;
                         if object.has_parachute_landing_override() {
-                            object.close_enough_dist = Some(10.);
-                            object.close_enough_dist_3d = false;
+                            object.navigation.close_enough_dist = Some(10.);
+                            object.navigation.close_enough_dist_3d = false;
                         }
                     }
                 }
@@ -265,7 +265,7 @@ impl GameLogic {
                         .get(&id)
                         .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
                     let pivot = object
-                        .parachute_attachments
+                        .flights.parachute_attachments
                         .as_ref()
                         .ok_or_else(|| {
                             generals_sim::GameLogicError::Configuration(
@@ -311,7 +311,7 @@ impl GameLogic {
             return Ok(true);
         };
         let position = object.get_position();
-        let ground = self.parachute_raw_ground(position, object.ground_height);
+        let ground = self.parachute_raw_ground(position, object.surface.ground_height);
         let layer = super::super::super::FlightTerrainView {
             grid: &self.pathfinding_system.grid,
             logical: Some(self.world_services.terrain().as_ref()),
@@ -394,7 +394,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        object.player_who_entered = None;
+        object.passengers.player_who_entered = None;
         let bits = if let Some(local_player_id) =
             effects.view.as_ref().map(|view| view.local_player_id())
         {
@@ -414,7 +414,7 @@ impl GameLogic {
             return Ok(());
         };
         let previous = object
-            .parachute_attachments
+            .flights.parachute_attachments
             .as_ref()
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
@@ -477,7 +477,7 @@ impl GameLogic {
             self.objects
                 .get_mut(&id)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
-                .parachute_attachments
+                .flights.parachute_attachments
                 .as_mut()
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(

@@ -133,15 +133,15 @@ fn has_script_order(o: &Object) -> bool {
     use crate::game_logic::{HUNT_CMD_FROM_AI, HUNT_CMD_FROM_SCRIPT};
     let root = o.retained_ai_root_state();
     root != AIState::Idle
-        && (o.last_command_source == HUNT_CMD_FROM_SCRIPT
+        && (o.orders.last_command_source == HUNT_CMD_FROM_SCRIPT
             || (root == AIState::AttackMoving
-                && o.last_command_source == HUNT_CMD_FROM_AI
-                && o.attack_move_command_src == Some(HUNT_CMD_FROM_SCRIPT)))
+                && o.orders.last_command_source == HUNT_CMD_FROM_AI
+                && o.orders.attack_move_command_src == Some(HUNT_CMD_FROM_SCRIPT)))
 }
 
 /// Recruitment and orders to the existing army use the same availability check.
 fn can_take_orders(o: &Object) -> bool {
-    !o.forbid_player_commands && !has_script_order(o) && o.can_move() && !o.is_contained()
+    !o.orders.forbid_player_commands && !has_script_order(o) && o.can_move() && !o.is_contained()
         && (o.is_kind_of(KindOf::Aircraft)
             || ((o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
                 && !o.is_parachuting() && !o.is_rappelling() && !o.is_significantly_above_terrain()))
@@ -467,7 +467,7 @@ impl AIPlayer {
             } else if (f.fighting && distance < FIGHT)
                 || world.host_object(f.id).is_some_and(|o| {
                     o.ai_state() == AIState::AttackMoving
-                        && o.requested_destination.is_some_and(|goal| flat(goal, at) < FIGHT)
+                        && o.navigation.requested_destination.is_some_and(|goal| flat(goal, at) < FIGHT)
                 })
             {
                 ready += f.power;
@@ -659,7 +659,7 @@ impl AIPlayer {
         let idle: Vec<_> = army.iter().filter(|f| f.idle && f.can_depart()
             && !self.general.scouts(f.id) && !self.general.marches_on(f.id)
             && (!self.general.posted.contains(&f.id) || world.host_object(f.id).is_some_and(|o| {
-                o.ai_state() == AIState::Idle && !o.waiting_for_path
+                o.ai_state() == AIState::Idle && !o.navigation.waiting_for_path
             }))).collect();
         if idle.len() <= HOME_GUARD { return; }
         // Places not in sight already, as an even net over the whole map.

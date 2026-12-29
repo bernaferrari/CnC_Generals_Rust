@@ -165,7 +165,7 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
         .expect("chute");
     {
         let c = logic.objects.get_mut(&chute_id).unwrap();
-        c.max_transport = 1;
+        c.passengers.max_transport = 1;
         let _ = c.enter_transport(hid);
         c.apply_eject_parachuting();
         c.set_status_parachute_open(true);
@@ -208,7 +208,7 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
         h.health.current
     );
     assert!(
-        logic.car_bomb.airborne_parachute_free_falls >= 1,
+        logic.bombs.car_bomb.airborne_parachute_free_falls >= 1,
         "container FreeFallDamage counter"
     );
 }
@@ -242,7 +242,7 @@ fn america_parachute_land_releases_hijacker() {
         );
         v.set_team_with_partition_owner(
             Team::GLA,
-            &mut logic.ownership_events,
+            &mut logic.events.ownership_events,
             &mut logic.partition_manager,
         );
     }
@@ -306,7 +306,7 @@ fn america_parachute_land_releases_hijacker() {
         h.get_position().y
     );
     assert!(
-        logic.car_bomb.airborne_parachute_lands >= 1,
+        logic.bombs.car_bomb.airborne_parachute_lands >= 1,
         "ParachuteContain onCollide land counter"
     );
     // Chute destroyed after land.
@@ -375,7 +375,7 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
         .expect("rider");
     {
         let chute = logic.objects.get_mut(&chute_id).unwrap();
-        chute.max_transport = 1;
+        chute.passengers.max_transport = 1;
         chute.producer_id = Some(factory_id);
         chute.apply_eject_parachuting();
         if !chute.enter_transport(rider_id) && !chute.occupants.contains(&rider_id) {
@@ -494,7 +494,7 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
         .expect("rider");
     {
         let chute = logic.objects.get_mut(&chute_id).unwrap();
-        chute.max_transport = 1;
+        chute.passengers.max_transport = 1;
         chute.producer_id = Some(factory_id);
         chute.apply_eject_parachuting();
         if !chute.enter_transport(rider_id) && !chute.occupants.contains(&rider_id) {
@@ -563,7 +563,7 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
     logic.objects.insert(hid, Object::new(rt, hid, Team::USA));
     {
         let c = logic.objects.get_mut(&chute_id).unwrap();
-        c.max_transport = 1;
+        c.passengers.max_transport = 1;
         c.apply_eject_parachuting();
         if !c.enter_transport(hid) {
             if !c.occupants.contains(&hid) {

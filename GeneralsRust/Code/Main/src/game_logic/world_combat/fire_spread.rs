@@ -11,7 +11,7 @@ impl GameLogic {
             return false;
         }
         let at = object.get_position();
-        let film = self.landscape.ground.sample(at.xz());
+        let film = self.environment.landscape.ground.sample(at.xz());
         film.water > 0.6 && at.y <= film.height + 1.
     }
 
@@ -62,7 +62,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         {
             let victim = self.objects.get(&id)?;
-            let source = victim.last_damage_source;
+            let source = victim.damage.last_damage_source;
             let secondary = source
                 .and_then(|source| self.objects.get(&source))
                 .map(|object| {
@@ -135,7 +135,7 @@ impl GameLogic {
                                 shroud,
                                 &mut self.combat_particles,
                                 frame,
-                                &self.damage_fx_definitions,
+                                &self.combat_rules.damage_fx_definitions,
                                 view,
                             );
                         }
@@ -213,7 +213,7 @@ impl GameLogic {
             .candidates(Self::FIRE_CLOCK)
             .filter(|(_, o)| {
                 !o.status.destroyed
-                    && o.fire_spread.as_ref().is_some_and(|fire| {
+                    && o.damage.fire_spread.as_ref().is_some_and(|fire| {
                         fire.flammable_due(frame) || fire.spread_due(frame)
                     })
             })
@@ -232,7 +232,7 @@ impl GameLogic {
             // object; recheck the due predicate before taking a mutable loan.
             let due = self.objects.get(&id).is_some_and(|object| {
                 !object.status.destroyed
-                    && object.fire_spread.as_ref().is_some_and(|fire| {
+                    && object.damage.fire_spread.as_ref().is_some_and(|fire| {
                         fire.flammable_due(frame) || fire.spread_due(frame)
                     })
             });
@@ -249,7 +249,7 @@ impl GameLogic {
                     continue;
                 };
                 let position = object.get_position();
-                let Some(fire) = object.fire_spread.as_mut() else {
+                let Some(fire) = object.damage.fire_spread.as_mut() else {
                     continue;
                 };
                 let doused = soaked && fire.is_aflame();
@@ -305,7 +305,7 @@ impl GameLogic {
                     continue;
                 };
                 let object_burned = object.has_object_status_bit("BURNED");
-                let Some(fire) = object.fire_spread.as_mut() else {
+                let Some(fire) = object.damage.fire_spread.as_mut() else {
                     continue;
                 };
                 let tail = if flammable_due {
@@ -342,7 +342,7 @@ impl GameLogic {
                 }) else {
                     continue;
                 };
-                let Some(fire) = object.fire_spread.as_ref() else {
+                let Some(fire) = object.damage.fire_spread.as_ref() else {
                     continue;
                 };
                 if !fire.spread_due(frame) {
@@ -355,7 +355,7 @@ impl GameLogic {
                     if let Some(fire) = self
                         .objects
                         .get_mut(&id)
-                        .and_then(|object| object.fire_spread.as_mut())
+                        .and_then(|object| object.damage.fire_spread.as_mut())
                     {
                         fire.next_spread_frame = u32::MAX;
                     }
@@ -417,7 +417,7 @@ impl GameLogic {
                             return None;
                         }
                         let object = self.objects.lookup(&candidate)?;
-                        if object.status.destroyed || !object.fire_spread.as_ref().is_some_and(|fire| fire.would_ignite()) {
+                        if object.status.destroyed || !object.damage.fire_spread.as_ref().is_some_and(|fire| fire.would_ignite()) {
                             return None;
                         }
                         let destination = object.get_position();
@@ -438,7 +438,7 @@ impl GameLogic {
                         let (heat, vapor) = self.ignition_air(destination + STEM, candidate)?;
                         // Authored fire eligibility and radius remain hard limits.
                         // Only bias the rank inside the current partition ring.
-                        let body = object.physical_profile(self.ground_surface.as_ref(), self.frame);
+                        let body = object.physical_profile(self.environment.ground_surface.as_ref(), self.frame);
                         let along = glam::Vec2::new(offset.x, offset.z).dot(air);
                         let wind = 0.45 * along.max(0.) / distance.sqrt().max(0.01);
                         let warmth = body.heat * body.ignition_readiness();
@@ -462,7 +462,7 @@ impl GameLogic {
             if let Some(object) = self.objects.get_mut(&id).filter(|object| {
                 std::sync::Arc::ptr_eq(&object.visual_draw_identity_token, &incarnation)
             }) {
-                if let Some(fire) = object.fire_spread.as_mut() {
+                if let Some(fire) = object.damage.fire_spread.as_mut() {
                     fire.schedule_next_spread_with_random(frame, &self.logic_random);
                 }
             }
@@ -568,7 +568,7 @@ End
             chute.physics_motion.allow_to_fall = true;
             chute.movement.velocity = Vec3::new(wind.x, 0., wind.y) * 0.5;
             world.add_object(chute);
-            assert!(world.atmosphere.fronts().is_empty() && world.atmosphere.parcels().is_empty());
+            assert!(world.environment.atmosphere.fronts().is_empty() && world.environment.atmosphere.parcels().is_empty());
             world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
             let kick = world.objects[&id].previous_velocity_change();
             let expected = if open && rules.enhanced() {
@@ -600,10 +600,10 @@ End
                 world.apply_air_impact(at, 18., kind, 80., 0., ObjectId(44));
             }
             let health = world.objects[&tree].health.current;
-            world.frame = world.objects[&tree].fire_spread.as_ref().unwrap().damage_end_frame;
+            world.frame = world.objects[&tree].damage.fire_spread.as_ref().unwrap().damage_end_frame;
             world.update_fire_spread().unwrap();
             let victim = &world.objects[&tree];
-            let fire = victim.fire_spread.as_ref().unwrap();
+            let fire = victim.damage.fire_spread.as_ref().unwrap();
             assert_eq!(!fire.is_aflame(), doused, "height={height} flame={flame}");
             assert_eq!(!victim.has_object_status_bit("AFLAME"), doused);
             assert_eq!(victim.health.current == health, doused);
@@ -642,11 +642,11 @@ End
             assert!(world.ignite_object_fire_spread(tree, &mut Default::default()));
             world.frame = 6;
             world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
-            let fire = world.objects[&tree].fire_spread.as_ref().unwrap();
+            let fire = world.objects[&tree].damage.fire_spread.as_ref().unwrap();
             world.frame = fire.damage_end_frame;
             world.update_fire_spread().unwrap();
-            assert_eq!(!world.objects[&tree].fire_spread.as_ref().unwrap().is_aflame(), saved,
-                "speed={speed}, wall={wall}, {rules:?}, {:?}", world.atmosphere);
+            assert_eq!(!world.objects[&tree].damage.fire_spread.as_ref().unwrap().is_aflame(), saved,
+                "speed={speed}, wall={wall}, {rules:?}, {:?}", world.environment.atmosphere);
         }
     }
 
@@ -661,7 +661,7 @@ End
                 .create_object(name, Team::Neutral, center + Vec3::new(70., 32., 0.))
                 .unwrap();
             let hp = w.objects[&id].health.current;
-            let goal = w.objects[&id].requested_destination;
+            let goal = w.objects[&id].navigation.requested_destination;
             w.deliver_air_impact(
                 center,
                 18.,
@@ -671,7 +671,7 @@ End
                 40.,
                 ObjectId(77),
             );
-            assert!(w.atmosphere.parcels().is_empty());
+            assert!(w.environment.atmosphere.parcels().is_empty());
             for tick in 1..=5 {
                 w.advance_atmosphere(tick, 0.);
                 assert_eq!(w.aircraft_air_acceleration(&w.objects[&id], 0.), Vec3::ZERO);
@@ -684,18 +684,18 @@ End
                 "{name} {expected:?}"
             );
             assert_eq!(w.aircraft_air_acceleration(&w.objects[&id], 31.), Vec3::ZERO);
-            let before = w.objects[&id].pending_velocity_change;
+            let before = w.objects[&id].physics.pending_velocity_change;
             w.integrate_owned_physics_motion_with_stun_hint(&mut Default::default())
                 .unwrap();
             let o = &w.objects[&id];
             assert!(
-                (o.last_velocity_change - before - expected).length() < 0.0001,
+                (o.physics.last_velocity_change - before - expected).length() < 0.0001,
                 "{name} {:?}",
-                o.last_velocity_change
+                o.physics.last_velocity_change
             );
             assert_eq!(o.health.current, hp);
             assert_eq!(o.shock.stun_frames, 0);
-            assert_eq!(o.requested_destination, goal);
+            assert_eq!(o.navigation.requested_destination, goal);
         }
     }
 
@@ -713,12 +713,12 @@ End
                     world.create_object("Shelter", Team::Neutral, Vec3::new(100., 0., 100.)).unwrap();
                 }
                 world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
-                world.atmosphere.emit(Parcel {
+                world.environment.atmosphere.emit(Parcel {
                     center, velocity: Vec3::Y, radius: 36., heat: 0.5, vapor: 1., smoke: 0., ceiling: None,
                 });
-                let before = world.objects[&id].pending_velocity_change;
+                let before = world.objects[&id].physics.pending_velocity_change;
                 world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
-                let kick = world.objects[&id].last_velocity_change - before;
+                let kick = world.objects[&id].physics.last_velocity_change - before;
                 assert_eq!(kick == Vec3::ZERO, sheltered, "{name} {height} {wall} {kick:?}");
             }
         }
@@ -736,7 +736,7 @@ End
         plane.owner_player_id = Some(1);
         plane.movement.velocity = Vec3::Z * 30.;
         // Outside the cloud now. The projected position is inside its radius.
-        world.atmosphere.emit(Parcel {
+        world.environment.atmosphere.emit(Parcel {
             center: Vec3::new(90., 11., 100.), velocity: Vec3::Y, radius: 32.,
             heat: 0.5, vapor: 1., smoke: 0., ceiling: None,
         });
@@ -759,14 +759,14 @@ End
         for frame in 1..=45 {
             world.advance_atmosphere(frame, 0.);
         }
-        let p = world.atmosphere.parcels()[0];
+        let p = world.environment.atmosphere.parcels()[0];
         assert!(p.center.y > 50. && p.vapor > 0.);
         let id = world.create_object("WINGSCraft", Team::Neutral, p.center).unwrap();
         let aircraft = &world.objects[&id];
-        let before = aircraft.pending_velocity_change;
+        let before = aircraft.physics.pending_velocity_change;
         assert_eq!(world.aircraft_air_acceleration(aircraft, p.center.y - 1.), Vec3::ZERO);
         world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
-        let delta = world.host_object(id).unwrap().last_velocity_change - before;
+        let delta = world.host_object(id).unwrap().physics.last_velocity_change - before;
         let gust = delta.with_y(delta.y / 30.);
         assert!(gust.length() > 0.01 && gust.length() <= 0.151, "{delta:?}");
     }
@@ -783,20 +783,20 @@ End
             crate::game_logic::atmosphere::river(&mut world);
             let at = Vec3::new(105., 20., 105.);
             let id = world.create_object("Ferry", Team::Neutral, at).unwrap();
-            world.game_mode = crate::game_logic::GameMode::Shell;
+            world.match_rules.game_mode = crate::game_logic::GameMode::Shell;
             let mut env = crate::presentation_frame::WorldEnvironment::default();
             let mut scene = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
             scene.world_env.world_min = [0.; 3];
             scene.world_env.world_max = [320.; 3];
             env.observe(&scene, &world, |_| generals_sim::material::Material::Water);
             assert!(world.apply_host_damage(id, 1000.).unwrap().0);
-            let count = world.landscape.transport.patches().len();
+            let count = world.environment.landscape.transport.patches().len();
             assert_eq!(count > 0, mode.enhanced());
             world.update();
             env.observe_travel_tick(&world, 0);
             env.observe_travel_tick(&world, 0);
             assert_eq!(env.surface_fx.patches.len(), count);
-            assert_eq!(world.landscape.transport.patches().len(), count);
+            assert_eq!(world.environment.landscape.transport.patches().len(), count);
         }
     }
 
@@ -810,14 +810,14 @@ End
         crate::game_logic::atmosphere::river(&mut world);
         let at = Vec3::new(105.,20.,105.);
         let id = world.create_object("Ferry", Team::Neutral, at).unwrap();
-        world.objects.get_mut(&id).unwrap().drawable_hidden = true;
+        world.objects.get_mut(&id).unwrap().appearance.drawable_hidden = true;
         assert!(world.apply_host_damage(id,1000.).unwrap().0);
-        world.landscape.ground.burn(at.xz(),3.);
+        world.environment.landscape.ground.burn(at.xz(),3.);
         world.advance_landscape(3,0.);
-        assert!(world.landscape.transport.patches().iter().any(|p| p.load==Load::Fuel && p.burning));
+        assert!(world.environment.landscape.transport.patches().iter().any(|p| p.load==Load::Fuel && p.burning));
         world.advance_landscape(6,0.);
         world.advance_landscape(9,0.);
-        assert!(world.atmosphere.parcels().iter().any(|p| p.vapor>0.));
+        assert!(world.environment.atmosphere.parcels().iter().any(|p| p.vapor>0.));
         let dam = Vec3::new(24., 22., 72.);
         world.release_structure(
             ObjectId(1),
@@ -831,12 +831,12 @@ End
             18.,
             true,
         );
-        let released = world.landscape.ground.sample(dam.xz()).water;
+        let released = world.environment.landscape.ground.sample(dam.xz()).water;
         assert!(released>0.);
         world.advance_landscape(12,0.);
-        let remaining = world.landscape.ground.sample(dam.xz()).water;
+        let remaining = world.environment.landscape.ground.sample(dam.xz()).water;
         assert!(remaining<released);
-        assert!(world.landscape.ground.iter().any(|(p,c)|p!=dam.xz() && p.x<64. && c.water>0.));
+        assert!(world.environment.landscape.ground.iter().any(|(p,c)|p!=dam.xz() && p.x<64. && c.water>0.));
     }
 
     #[test]
@@ -850,7 +850,7 @@ End
         let deck=world.create_object("Ferry",Team::Neutral,at).unwrap();
         world.objects.get_mut(&deck).unwrap().pathfind_layer =
             generals_sim::pathfinding::PathfindLayerEnum::Bridge1 as u8;
-        world.landscape.ground.deposit(at.xz(),Deposit::Heat,2.);
+        world.environment.landscape.ground.deposit(at.xz(),Deposit::Heat,2.);
         world.frame=6;
         world.exchange_with_bodies(&mut Default::default()).unwrap();
         assert!(world.objects.get(&exposed).unwrap().health.current<100.);
@@ -945,10 +945,10 @@ End
                 let mut effects = crate::game_logic::ScriptPresentationEffects::default();
                 assert!(world.ignite_object_fire_spread(source, &mut effects));
                 world.update_owned_partition_with_effects(&mut effects).unwrap();
-                world.host_object_mut(source).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 0;
+                world.host_object_mut(source).unwrap().damage.fire_spread.as_mut().unwrap().next_spread_frame = 0;
                 world.set_current_frame(30);
                 world.update_fire_spread().unwrap();
-                assert_eq!(world.host_object(target).unwrap().fire_spread.as_ref().unwrap().is_aflame(),
+                assert_eq!(world.host_object(target).unwrap().damage.fire_spread.as_ref().unwrap().is_aflame(),
                     expected, "{rules:?}, broken={broken}, from={start}");
             }
         }
@@ -978,16 +978,16 @@ End
             let near = tree(-2.);
             let far = tree(2.3);
             if flooded {
-                world.landscape.ground.wet((at - Vec3::X * 2.).xz(), 1.);
+                world.environment.landscape.ground.wet((at - Vec3::X * 2.).xz(), 1.);
             }
             let mut effects = Default::default();
             assert!(world.ignite_object_fire_spread(source, &mut effects));
             world.update_owned_partition_with_effects(&mut effects).unwrap();
             world.host_object_mut(near).unwrap().pathfind_layer = layer as u8;
-            world.host_object_mut(source).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 1;
+            world.host_object_mut(source).unwrap().damage.fire_spread.as_mut().unwrap().next_spread_frame = 1;
             world.set_current_frame(1);
             world.update_fire_spread().unwrap();
-            let lit = [near, far].map(|id| world.objects[&id].fire_spread.as_ref().unwrap().is_aflame());
+            let lit = [near, far].map(|id| world.objects[&id].damage.fire_spread.as_ref().unwrap().is_aflame());
             assert_eq!(lit, [expect_near, !expect_near], "{rules:?} {lean} {flooded} {layer:?}");
         }
     }
@@ -1013,7 +1013,7 @@ End
             let far = spawn("Tree", downwind, 0.);
             let id = spawn("WakeSource", if speed > 0. { 20. } else { -14. }, height);
             let actor = world.host_object_mut(id).unwrap();
-            actor.loco_appearance = appearance;
+            actor.locomotor.loco_appearance = appearance;
             actor.selection_radius = 14.;
             actor.movement.velocity = Vec3::X * speed;
             actor.set_status_disabled_held(held);
@@ -1039,10 +1039,10 @@ End
                     assert_eq!(world.aircraft_airflow(center).x > 0., destroyed);
                 }
             }
-            world.host_object_mut(source).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 0;
+            world.host_object_mut(source).unwrap().damage.fire_spread.as_mut().unwrap().next_spread_frame = 0;
             world.set_current_frame(30);
             world.update_fire_spread().unwrap();
-            [near, far].map(|id| world.host_object(id).unwrap().fire_spread.as_ref().unwrap().is_aflame())
+            [near, far].map(|id| world.host_object(id).unwrap().damage.fire_spread.as_ref().unwrap().is_aflame())
         };
         use LocomotorAppearance::{Hover, Wings};
         let run = |y, held, kind, speed, distance| {
@@ -1087,7 +1087,7 @@ End
         let deadline = world
             .host_object(source)
             .unwrap()
-            .fire_spread
+            .damage.fire_spread
             .as_ref()
             .unwrap()
             .next_spread_frame;
@@ -1108,7 +1108,7 @@ End
         for id in [rotor, wing] {
             let a = world.host_object(id).unwrap();
             let b = loaded.host_object(id).unwrap();
-            assert_eq!(a.loco_appearance, b.loco_appearance);
+            assert_eq!(a.locomotor.loco_appearance, b.locomotor.loco_appearance);
             assert_eq!(a.movement.velocity, b.movement.velocity);
             assert_eq!(a.selection_radius, b.selection_radius);
         }
@@ -1132,7 +1132,7 @@ End
             let states = [near, far].map(|id| {
                 game.host_object(id)
                     .unwrap()
-                    .fire_spread
+                    .damage.fire_spread
                     .as_ref()
                     .unwrap()
                     .is_aflame()
@@ -1141,7 +1141,7 @@ End
             let next = game
                 .host_object(source)
                 .unwrap()
-                .fire_spread
+                .damage.fire_spread
                 .as_ref()
                 .unwrap()
                 .next_spread_frame;
@@ -1172,13 +1172,13 @@ End
         let source = trees[4];
         assert!(world.ignite_object_fire_spread(source, &mut Default::default()));
         let last = trees[7];
-        world.host_object_mut(last).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 1;
+        world.host_object_mut(last).unwrap().damage.fire_spread.as_mut().unwrap().next_spread_frame = 1;
         assert_eq!(count(&world), 2);
         world.objects.active_mask();
         assert_eq!(count(&world), 2);
         world.set_current_frame(1);
         world.update_fire_spread().unwrap();
-        assert_eq!(world.objects[&last].fire_spread.as_ref().unwrap().next_spread_frame, u32::MAX);
+        assert_eq!(world.objects[&last].damage.fire_spread.as_ref().unwrap().next_spread_frame, u32::MAX);
         world.objects.active_mask();
         assert_eq!(count(&world), 1);
         assert_eq!(world.objects.candidates(GameLogic::FIRE_CLOCK).next().unwrap().0, &source);
@@ -1220,7 +1220,7 @@ End
         let damage_frame = logic
             .host_object(a)
             .unwrap()
-            .fire_spread
+            .damage.fire_spread
             .as_ref()
             .map(|fire| fire.damage_end_frame)
             .expect("ignition arms a damage clock");
@@ -1259,14 +1259,14 @@ End
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         ));
         let damage_frame = world.objects[&victim]
-            .fire_spread
+            .damage.fire_spread
             .as_ref()
             .expect("fire data")
             .damage_end_frame;
         world.set_current_frame(damage_frame as u64);
         world.update_fire_spread().expect("burn tick");
 
-        assert_eq!(world.objects[&victim].last_damage_source, Some(victim));
+        assert_eq!(world.objects[&victim].damage.last_damage_source, Some(victim));
         assert!(world.objects[&victim].status.on_die_started);
         assert_eq!(world.players[&2].statistics.units_lost(), 1);
         assert_eq!(world.players[&2].statistics.units_destroyed(), 0);

@@ -146,5 +146,5 @@ fn defector_uses_authored_special_power_detection_time() {
         .create_object("GLATechnical", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
     assert!(logic.activate_defector(caster, victim));
-    assert_eq!(logic.defector_special.last_detection_frames, 123);
+    assert_eq!(logic.tactical_powers.defector_special.last_detection_frames, 123);
 }

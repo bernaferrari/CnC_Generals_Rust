@@ -525,9 +525,9 @@ impl RetailWorldDefinitions {
         logic.world_services.common().ini.gameplay_defs.write().rank = self.ranks.clone();
         logic.admit_startup_content(startup()?)?;
         logic.admit_player_template_definitions(self.player_templates.clone())?;
-        logic.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
-        logic.upgrade_definition_base = self.upgrade_definitions.clone();
-        logic.upgrade_definitions = self.upgrade_definitions.clone();
+        logic.player_setup.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
+        logic.map_definitions.upgrade_definition_base = self.upgrade_definitions.clone();
+        logic.map_definitions.upgrade_definitions = self.upgrade_definitions.clone();
         logic.set_ai_definition_base(self.ai_data.clone());
         logic.world_services.common().ini.gameplay_defs.write().crate_system = self.crates.clone();
         Ok(())
@@ -538,7 +538,7 @@ impl RetailWorldDefinitions {
     /// slot can resolve its retail faction (GameLogic.cpp:1318-1319).
     pub fn admit_lobby_catalogs(&self, logic: &mut GameLogic) -> Result<(), String> {
         logic.admit_player_template_definitions(self.player_templates.clone())?;
-        logic.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
+        logic.player_setup.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
         Ok(())
     }
 }
@@ -746,7 +746,7 @@ impl HeadlessSkirmish {
         if logic.power_bar_baseline() != rules.power_bar {
             wrong.push("power bar");
         }
-        if logic.session_sell_percentage != rules.sell_percentage {
+        if logic.combat_rules.session_sell_percentage != rules.sell_percentage {
             wrong.push("sell percentage");
         }
         if logic.effective_tunnel_capacity() != usize::try_from(rules.tunnel_capacity).unwrap_or(0) {

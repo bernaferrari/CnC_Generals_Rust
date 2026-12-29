@@ -43,8 +43,8 @@ fn save_file_roundtrip_preserves_typed_lifecycle_records() {
     {
         let object = source.host_object_mut(id).expect("object");
         object.death_effects.fire_weapon_when_dead_fired = true;
-        object.emoticon.name = "Cheer".to_string();
-        object.emoticon.frames_left = 18;
+        object.appearance.emoticon.name = "Cheer".to_string();
+        object.appearance.emoticon.frames_left = 18;
         object.payload.carpet_bomb_payload = true;
     }
     let snapshot = SnapshotBuilder::new()
@@ -71,8 +71,8 @@ fn save_file_roundtrip_preserves_typed_lifecycle_records() {
 
     let object = loaded.host_object(id).expect("loaded");
     assert!(object.death_effects.fire_weapon_when_dead_fired);
-    assert_eq!(object.emoticon.name, "Cheer");
-    assert_eq!(object.emoticon.frames_left, 18);
+    assert_eq!(object.appearance.emoticon.name, "Cheer");
+    assert_eq!(object.appearance.emoticon.frames_left, 18);
     assert!(object.payload.carpet_bomb_payload);
 }
 
@@ -165,7 +165,7 @@ fn failed_tracker_encoding_rejects_normal_capture_and_save() {
     let id = owner
         .create_object("InvalidTracker", Team::USA, Vec3::ZERO)
         .unwrap();
-    owner.host_object_mut(id).unwrap().continuous_fire_level = 3;
+    owner.host_object_mut(id).unwrap().discharge.continuous_fire_level = 3;
     assert!(
         SnapshotBuilder::new()
             .create_world_snapshot(&owner)
@@ -176,6 +176,6 @@ fn failed_tracker_encoding_rejects_normal_capture_and_save() {
             .save_game("invalid_tracker", &owner, &save_info("invalid_tracker"))
             .is_err()
     );
-    assert_eq!(owner.host_object(id).unwrap().continuous_fire_level, 3);
+    assert_eq!(owner.host_object(id).unwrap().discharge.continuous_fire_level, 3);
     assert!(!save_dir.path().join("invalid_tracker.gsv").exists());
 }

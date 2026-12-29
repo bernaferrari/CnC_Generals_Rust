@@ -254,7 +254,7 @@ impl<'a> CommandExecutor<'a> {
                     .into_iter()
                     .filter(|&id| {
                         self.game_logic.host_object(id).is_some_and(|o| {
-                            o.spectre_gunship_update
+                            o.powers.spectre_gunship_update
                                 .as_ref()
                                 .is_some_and(|d| d.status.overridable_destination_active())
                         })

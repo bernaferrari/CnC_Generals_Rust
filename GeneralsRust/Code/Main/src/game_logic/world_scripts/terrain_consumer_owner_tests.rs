@@ -109,7 +109,7 @@ fn wave(world: &mut GameLogic) -> ObjectId {
         .create_object("WaveGuide1", Team::Neutral, Vec3::ZERO)
         .unwrap();
     let obj = world.objects.get_mut(&id).unwrap();
-    obj.wave_guide_data = Some(Box::new(crate::game_logic::host_wave_guide::HostWaveGuideData {
+    obj.collapse.wave_guide_data = Some(Box::new(crate::game_logic::host_wave_guide::HostWaveGuideData {
         active_frame: 1,
         ..Default::default()
     }));
@@ -143,11 +143,11 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                 let ap = a.objects.get(&aid).unwrap();
                 let bp = b.objects.get(&bid).unwrap();
                 assert_eq!(
-                    ap.wave_guide_data.as_ref().unwrap().final_destination,
+                    ap.collapse.wave_guide_data.as_ref().unwrap().final_destination,
                     Some((1000., 20.))
                 );
                 assert_eq!(
-                    bp.wave_guide_data.as_ref().unwrap().final_destination,
+                    bp.collapse.wave_guide_data.as_ref().unwrap().final_destination,
                     Some((30., 1000.))
                 );
                 assert_eq!(ap.get_position().z, 20.);
@@ -161,7 +161,7 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                     a.objects
                         .get(&aid)
                         .unwrap()
-                        .wave_guide_data
+                        .collapse.wave_guide_data
                         .as_ref()
                         .unwrap()
                         .final_destination,
@@ -173,7 +173,7 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
             a.objects
                 .get_mut(&aid)
                 .unwrap()
-                .wave_guide_data
+                .collapse.wave_guide_data
                 .as_mut()
                 .unwrap()
                 .initialized = false;
@@ -183,7 +183,7 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                 a.objects
                     .get(&aid)
                     .unwrap()
-                    .wave_guide_data
+                    .collapse.wave_guide_data
                     .as_ref()
                     .unwrap()
                     .final_destination,

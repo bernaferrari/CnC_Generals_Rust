@@ -119,7 +119,7 @@ fn revealed_enemy_path(
                 && world.is_object_locally_controlled(object.id)
         })?;
     let in_vision_range =
-        enemy.get_position().distance(revealer.get_position()) <= revealer.vision_range;
+        enemy.get_position().distance(revealer.get_position()) <= revealer.vision.vision_range;
     if !enemy.has_ai_update_interface()
         || world.object_relationship(enemy, revealer) != Relationship::Enemies
         || !in_vision_range
@@ -163,7 +163,7 @@ mod tests {
         let id = ObjectId(id);
         let mut object = Object::new(template, id, team);
         object.owner_player_id = Some(owner);
-        object.vision_range = 60.0;
+        object.vision.vision_range = 60.0;
         world.add_object(object);
         world.set_fixture_object_position(id, pos);
         id

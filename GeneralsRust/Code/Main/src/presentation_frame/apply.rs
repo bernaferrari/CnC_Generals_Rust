@@ -42,7 +42,7 @@ impl PresentationFrame {
         // masked (not only destroyed). C++ ControlBarCommand.cpp:1048-1078 still
         // shows a disabled completed structure so Sell/Stop/Rally stay reachable.
         // Under-construction is combat-disabled but must keep CancelConstruction.
-        let usable = |o: &RenderableObject| !o.destroyed && !o.sold && !o.unselectable && !o.masked;
+        let usable = |o: &RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked;
         let mut selected_infos = Vec::with_capacity(self.selected.len());
         for &id in &self.selected {
             if let Some(ro) = self.objects.last_by_id(id).filter(|o| usable(o)) {
@@ -59,7 +59,7 @@ impl PresentationFrame {
 
     fn unit_display_info_from_renderable(ro: &RenderableObject) -> crate::ui::UnitDisplayInfo {
         let (production_template, production_progress, production_is_upgrade) = ro
-            .production_queue
+            .production.queue
             .first()
             .map(|p| {
                 (
@@ -81,9 +81,9 @@ impl PresentationFrame {
             } else {
                 "Object".into()
             },
-            current_order: if ro.attacking {
+            current_order: if ro.weapon.attacking {
                 "Attack".into()
-            } else if ro.moving {
+            } else if ro.motion.moving {
                 "Move".into()
             } else if production_template.is_some() {
                 if production_is_upgrade {
@@ -94,13 +94,13 @@ impl PresentationFrame {
             } else {
                 "Idle".into()
             },
-            veterancy_overlay: ro.veterancy.chevron_overlay().map(str::to_string),
+            veterancy_overlay: ro.experience.veterancy.chevron_overlay().map(str::to_string),
             production_progress,
             production_template,
             production_is_upgrade,
-            production_paused: ro.production_paused,
-            command_set_override: ro.command_set_override.clone(),
-            can_produce: ro.can_produce,
+            production_paused: ro.production.paused,
+            command_set_override: ro.commands.command_set_override.clone(),
+            can_produce: ro.production.can_produce,
         }
     }
 
@@ -267,7 +267,7 @@ impl PresentationFrame {
                 let alive: Vec<_> = self
                     .objects
                     .iter()
-                    .filter(|o| !o.destroyed && !o.sold)
+                    .filter(|o| !o.destroyed && !o.construction.sold)
                     .collect();
                 if alive.is_empty() {
                     (-100.0_f32, 100.0_f32, -100.0_f32, 100.0_f32)
@@ -340,15 +340,15 @@ impl PresentationFrame {
         // Structure production + under-construction residual for build-queue HUD strip.
         // Build-queue residual excludes sold producers/structures.
         let mut build_queue = Vec::new();
-        for o in self.objects.iter().filter(|o| !o.destroyed && !o.sold) {
-            if o.under_construction {
+        for o in self.objects.iter().filter(|o| !o.destroyed && !o.construction.sold) {
+            if o.construction.under_construction {
                 build_queue.push(BuildQueueEntry {
                     template_name: o.template_name.clone(),
-                    percent_complete: o.construction_percent.clamp(0.0, 1.0),
-                    time_remaining: (1.0 - o.construction_percent.clamp(0.0, 1.0)) * 30.0,
+                    percent_complete: o.construction.construction_percent.clamp(0.0, 1.0),
+                    time_remaining: (1.0 - o.construction.construction_percent.clamp(0.0, 1.0)) * 30.0,
                 });
             }
-            for item in &o.production_queue {
+            for item in &o.production.queue {
                 build_queue.push(BuildQueueEntry {
                     template_name: item.template_name.clone(),
                     percent_complete: item.progress_ratio.clamp(0.0, 1.0),
@@ -365,7 +365,7 @@ impl PresentationFrame {
         let alive: Vec<&RenderableObject> = self
             .objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && Self::minimap_fow_allows(o))
+            .filter(|o| !o.destroyed && !o.construction.sold && Self::minimap_fow_allows(o))
             .collect();
         let (world_min_x, world_max_x, world_min_z, world_max_z) = if alive.is_empty() {
             (-100.0, 100.0, -100.0, 100.0)
@@ -480,7 +480,7 @@ impl PresentationFrame {
         let span_z = (world_max.z - world_min.z).max(1.0);
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && Self::minimap_fow_allows(o))
+            .filter(|o| !o.destroyed && !o.construction.sold && Self::minimap_fow_allows(o))
             .map(move |o| {
                 let team_idx = match o.team {
                     Team::USA => 1u8,
@@ -568,7 +568,7 @@ impl PresentationFrame {
         {
             let mut queue_items: Vec<(String, f32, i32, f32, bool)> = Vec::new();
             let usable = |o: &&RenderableObject| {
-                o.selected && !o.destroyed && !o.sold && !o.unselectable && !o.masked
+                o.selected && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked
             };
             if let Some(id) = self
                 .selected
@@ -577,10 +577,10 @@ impl PresentationFrame {
                 .or_else(|| self.objects.iter().find(usable).map(|o| o.id))
             {
                 if let Some(ro) = self
-                    .objects.matching(id, |o| !o.destroyed && !o.sold && !o.unselectable && !o.masked)
+                    .objects.matching(id, |o| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked)
                 {
                     if self.is_owned_by_local(ro) {
-                        for p in &ro.production_queue {
+                        for p in &ro.production.queue {
                             queue_items.push((
                                 p.template_name.clone(),
                                 p.progress_ratio,
@@ -1057,10 +1057,10 @@ impl PresentationFrame {
         // selected_unit_display_infos Wave 1106).
         if let Some(id) = panel.primary_object_id {
             if let Some(ro) = self
-                .objects.matching(id, |o| !o.destroyed && !o.sold && !o.unselectable && !o.masked)
+                .objects.matching(id, |o| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked)
             {
                 panel.production_queue = ro
-                    .production_queue
+                    .production.queue
                     .iter()
                     .map(|p| (p.template_name.clone(), p.progress_ratio, p.is_upgrade))
                     .collect();
@@ -1069,27 +1069,27 @@ impl PresentationFrame {
                     panel.production_template =
                         panel.production_queue.first().map(|(t, _, _)| t.clone());
                 }
-                panel.production_paused = ro.production_paused;
-                panel.ocl_timer_seconds = ro.ocl_timer_seconds;
-                panel.sold = ro.sold;
+                panel.production_paused = ro.production.paused;
+                panel.ocl_timer_seconds = ro.indicators.ocl_timer_seconds;
+                panel.sold = ro.construction.sold;
                 panel.production_is_upgrade = panel
                     .production_queue
                     .first()
                     .map(|(_, _, u)| *u)
                     .unwrap_or(false);
                 if panel.veterancy_overlay.is_none() {
-                    panel.veterancy_overlay = ro.veterancy.chevron_overlay().map(str::to_string);
+                    panel.veterancy_overlay = ro.experience.veterancy.chevron_overlay().map(str::to_string);
                 }
-                panel.max_garrison = ro.max_garrison;
-                panel.garrisoned_count = ro.garrisoned_units.len();
-                panel.under_construction = ro.under_construction;
-                panel.construction_percent = ro.construction_percent;
+                panel.max_garrison = ro.occupants.max_garrison;
+                panel.garrisoned_count = ro.occupants.garrisoned_units.len();
+                panel.under_construction = ro.construction.under_construction;
+                panel.construction_percent = ro.construction.construction_percent;
                 panel.applied_upgrades = ro.applied_upgrades.to_vec();
                 panel.upgrade_cameo_names.clone_from(ro.upgrade_cameo_names.as_ref());
-                panel.rally_point = ro.rally_point.map(|p| [p.x, p.y, p.z]);
-                panel.special_power_ready = ro.special_power_ready;
-                panel.special_power_cooldown_remaining = ro.special_power_cooldown_remaining;
-                panel.special_power_cooldown = ro.special_power_cooldown;
+                panel.rally_point = ro.production.rally_point.map(|p| [p.x, p.y, p.z]);
+                panel.special_power_ready = ro.special_power.ready;
+                panel.special_power_cooldown_remaining = ro.special_power.cooldown_remaining;
+                panel.special_power_cooldown = ro.special_power.cooldown;
             }
         }
         panel
@@ -1159,31 +1159,31 @@ impl PresentationFrame {
             ..Default::default()
         };
         if let Some(ro) = object {
-            residual.moving = ro.moving;
-            residual.has_production = !ro.production_queue.is_empty();
-            residual.occupant_count = ro.occupant_count as usize;
+            residual.moving = ro.motion.moving;
+            residual.has_production = !ro.production.queue.is_empty();
+            residual.occupant_count = ro.occupants.occupant_count as usize;
             residual.rappeller_count = self.host_rappeller_count(ro);
             residual.hacking_packing_or_unpacking = ro.hacking_packing_or_unpacking;
-            residual.overcharge_active = ro.overcharge_enabled;
-            residual.special_power_in_use = ro.using_ability;
-            residual.weapon_reload_time = ro.weapon_reload_time;
-            residual.weapon_fire_status = ro.weapon_fire_status;
-            residual.has_primary_weapon = ro.has_weapon;
-            residual.has_secondary_weapon = ro.has_secondary_weapon;
+            residual.overcharge_active = ro.power.overcharge_enabled;
+            residual.special_power_in_use = ro.orders.using_ability;
+            residual.weapon_reload_time = ro.weapon.reload_time;
+            residual.weapon_fire_status = ro.weapon.fire_status;
+            residual.has_primary_weapon = ro.weapon.present;
+            residual.has_secondary_weapon = ro.weapon_set.has_secondary_weapon;
             residual.has_tertiary_weapon =
-                ro.projectile_clip_statuses[2].is_some() || ro.active_weapon_slot == 2;
-            residual.active_weapon_slot = ro.active_weapon_slot;
-            residual.battle_plan_bombardment = ro.weapon_bonus_battle_plan_bombardment;
-            residual.battle_plan_hold_the_line = ro.weapon_bonus_battle_plan_hold_the_line;
+                ro.weapon.projectile_clip_statuses[2].is_some() || ro.weapon.active_weapon_slot == 2;
+            residual.active_weapon_slot = ro.weapon.active_weapon_slot;
+            residual.battle_plan_bombardment = ro.bonuses.battle_plan_bombardment;
+            residual.battle_plan_hold_the_line = ro.bonuses.battle_plan_hold_the_line;
             residual.battle_plan_search_and_destroy =
-                ro.weapon_bonus_battle_plan_search_and_destroy;
-            residual.script_disabled = ro.disabled_script_disabled;
-            residual.script_unpowered = ro.disabled_script_underpowered;
-            residual.unmanned = ro.disabled_unmanned;
-            residual.is_dozer_task_pending = ro.is_dozer_task_pending && !self.builders_queue;
-            residual.script_unsellable = ro.script_unsellable;
-            residual.disabled_subdued = ro.disabled_subdued;
-            residual.single_use_used = ro.single_use_command_used;
+                ro.bonuses.battle_plan_search_and_destroy;
+            residual.script_disabled = ro.disables.script_disabled;
+            residual.script_unpowered = ro.disables.script_underpowered;
+            residual.unmanned = ro.disables.unmanned;
+            residual.is_dozer_task_pending = ro.construction.is_dozer_task_pending && !self.builders_queue;
+            residual.script_unsellable = ro.construction.script_unsellable;
+            residual.disabled_subdued = ro.disables.subdued;
+            residual.single_use_used = ro.commands.single_use_command_used;
         }
         self.stamp_host_restrict_a_availability(&mut residual, object);
         residual
@@ -1253,8 +1253,8 @@ impl PresentationFrame {
         let primary = self.objects.iter().find(|o| {
             Some(o.id) == panel.primary_object_id
                 && !o.destroyed
-                && !o.sold
-                && !o.unselectable
+                && !o.construction.sold
+                && !o.selection.unselectable
                 && !o.masked
         });
         let controllable = primary.is_some_and(|o| self.is_owned_by_local(o));
@@ -1299,7 +1299,7 @@ impl PresentationFrame {
             },
             controllable && panel.production_paused,
         );
-        let garrisonable = primary.is_some_and(|o| o.capture_garrisonable && o.max_garrison > 0);
+        let garrisonable = primary.is_some_and(|o| o.capture.capture_garrisonable && o.occupants.max_garrison > 0);
         let neutral_garrison =
             primary.is_some_and(|o| o.team == crate::game_logic::Team::Neutral && garrisonable);
         let ocl_timer_kind = primary.map(|object| {
@@ -1315,7 +1315,7 @@ impl PresentationFrame {
                 neutral_garrison,
                 garrisonable,
                 ocl_timer_kind,
-                disabled: primary.is_some_and(|object| object.disabled),
+                disabled: primary.is_some_and(|object| object.disables.disabled),
                 disabled_only_underpowered: primary
                     .is_some_and(|object| self.disabled_only_underpowered.contains(&object.id.0)),
             },
@@ -1378,13 +1378,13 @@ impl PresentationFrame {
                     object_id: *id,
                     context: game_client::gui::control_bar::SelectedContextFacts {
                         controllable: self.is_owned_by_local(object),
-                        disabled: object.disabled,
+                        disabled: object.disables.disabled,
                         disabled_only_underpowered: self.disabled_only_underpowered.contains(id),
                         ..Default::default()
                     },
                     availability: self.control_bar_object_availability(Some(object)),
-                    special_power_module_states: object.special_power_module_states.to_vec(),
-                    special_power_ready: object.special_power_ready,
+                    special_power_module_states: object.special_power.module_states.to_vec(),
+                    special_power_ready: object.special_power.ready,
                     ignored_in_gui: Self::object_has_kind(
                         object,
                         crate::game_logic::KindOf::IgnoredInGui,
@@ -1398,7 +1398,7 @@ impl PresentationFrame {
         // Disabled completed structures still own their command set
         // (C++ ControlBarCommand.cpp:1048-1078).
         let usable_selected = |o: &&RenderableObject| {
-            o.selected && !o.destroyed && !o.sold && !o.unselectable && !o.masked
+            o.selected && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked
         };
         let selected_count = if !self.selected.is_empty() {
             self.selected
@@ -1513,7 +1513,7 @@ impl PresentationFrame {
         let usable_id = |id: &ObjectId| {
             self.objects
                 .iter()
-                .any(|o| o.id == *id && !o.destroyed && !o.sold && !o.unselectable && !o.masked)
+                .any(|o| o.id == *id && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked)
         };
         let mut ids: Vec<ObjectId> = self.selected.iter().copied().filter(usable_id).collect();
         if ids.is_empty() {
@@ -1554,7 +1554,7 @@ impl PresentationFrame {
     /// still populate their command set (Sell/Stop/Rally stay evaluable).
     fn command_set_name_including_disabled(&self) -> Option<&str> {
         let usable =
-            |o: &&RenderableObject| !o.destroyed && !o.sold && !o.unselectable && !o.masked;
+            |o: &&RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked;
         let primary = self.selected.first().copied().or_else(|| {
             self.objects
                 .iter()
@@ -1563,20 +1563,20 @@ impl PresentationFrame {
         })?;
         let o = self
             .objects.matching(primary, |o| usable(&o))?;
-        if !o.command_set_name.is_empty() {
-            Some(o.command_set_name.as_str())
-        } else if !o.command_set_override.is_empty() {
-            Some(o.command_set_override.as_str())
+        if !o.commands.command_set_name.is_empty() {
+            Some(o.commands.command_set_name.as_str())
+        } else if !o.commands.command_set_override.is_empty() {
+            Some(o.commands.command_set_override.as_str())
         } else {
             None
         }
     }
 
     fn host_rappeller_count(&self, ro: &RenderableObject) -> usize {
-        if ro.rappeller_count > 0 {
-            return ro.rappeller_count as usize;
+        if ro.occupants.rappeller_count > 0 {
+            return ro.occupants.rappeller_count as usize;
         }
-        ro.garrisoned_units
+        ro.occupants.garrisoned_units
             .iter()
             .filter(|id| {
                 self.objects.by_id(**id).is_some_and(|o| {
@@ -1609,25 +1609,25 @@ impl PresentationFrame {
         cmds: &mut Vec<crate::ui::UnitCommandButton>,
         ro: &RenderableObject,
     ) {
-        if ro.disabled_script_disabled || ro.disabled_script_underpowered || ro.disabled_unmanned {
+        if ro.disables.script_disabled || ro.disables.script_underpowered || ro.disables.unmanned {
             cmds.clear();
             return;
         }
-        if !ro.disabled || ro.under_construction {
+        if !ro.disables.disabled || ro.construction.under_construction {
             return;
         }
         let flag_count = [
-            ro.disabled_underpowered,
-            ro.disabled_emp,
-            ro.disabled_hacked,
-            ro.disabled_unmanned,
-            ro.disabled_paralyzed,
-            ro.disabled_subdued,
+            ro.disables.underpowered,
+            ro.disables.emp,
+            ro.disables.hacked,
+            ro.disables.unmanned,
+            ro.disables.paralyzed,
+            ro.disables.subdued,
         ]
         .into_iter()
         .filter(|f| *f)
         .count();
-        let sole_underpowered = ro.disabled_underpowered && flag_count == 1;
+        let sole_underpowered = ro.disables.underpowered && flag_count == 1;
         for cmd in cmds.iter_mut() {
             let n = cmd.command_name.to_ascii_lowercase();
             let evaluable = n.contains("sell")

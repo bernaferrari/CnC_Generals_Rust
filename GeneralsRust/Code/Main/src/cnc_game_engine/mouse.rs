@@ -1016,8 +1016,8 @@ fn presentation_closest_rider<'a>(
     presentation_nearest_2d(
         frame.objects.iter().filter(|o| {
             !o.destroyed
-                && (o.contained_by == Some(attacker.id)
-                    || attacker.garrisoned_units.iter().any(|id| *id == o.id))
+                && (o.occupants.contained_by == Some(attacker.id)
+                    || attacker.occupants.garrisoned_units.iter().any(|id| *id == o.id))
         }),
         pos,
     )
@@ -1027,15 +1027,15 @@ fn presentation_weapon_reaches(
     attacker: &crate::presentation_frame::RenderableObject,
     pos: Vec3,
 ) -> bool {
-    if !attacker.has_weapon {
+    if !attacker.weapon.present {
         return false;
     }
-    if attacker.weapon_range <= 0.0 {
+    if attacker.weapon.range <= 0.0 {
         return true;
     }
     let dx = attacker.position.x - pos.x;
     let dz = attacker.position.z - pos.z;
-    (dx * dx + dz * dz).sqrt() <= attacker.weapon_range
+    (dx * dx + dz * dz).sqrt() <= attacker.weapon.range
 }
 
 /// C++ `canObjectForceAttack` (CommandXlat.cpp:152-244) on the presentation freeze.
@@ -1054,26 +1054,26 @@ fn presentation_object_can_force_attack(
         let Some(target) = frame.objects.iter().find(|o| o.id == victim_id) else {
             return false;
         };
-        if target.destroyed || target.sold {
+        if target.destroyed || target.construction.sold {
             return false;
         }
         let target_pos = target.position;
-        let mut possible = attacker.has_weapon;
+        let mut possible = attacker.weapon.present;
         if spawns_are_weapons {
             if !possible {
                 // CommandXlat asks SpawnBehavior for the closest slave; only
                 // admitted roster members count.
                 if let Some(slave) = attacker
-                    .spawn_children
+                    .occupants.spawn_children
                     .as_deref()
                     .and_then(|children| presentation_closest_spawn(frame, children, target_pos))
                 {
-                    possible = slave.has_weapon;
+                    possible = slave.weapon.present;
                 }
             } else if let Some(rider) =
                 presentation_closest_rider(frame, attacker, target_pos)
             {
-                if rider.has_weapon {
+                if rider.weapon.present {
                     return true;
                 }
             }
@@ -1085,7 +1085,7 @@ fn presentation_object_can_force_attack(
     if PresentationFrame::object_has_kind(attacker, KindOf::Immobile) || spawns_are_weapons {
         // An admitted roster answers for the interface even when empty; only a
         // missing SpawnBehavior falls back to a contained rider.
-        if let Some(children) = attacker.spawn_children.as_deref() {
+        if let Some(children) = attacker.occupants.spawn_children.as_deref() {
             if let Some(slave) = presentation_closest_spawn(frame, children, pos) {
                 test = slave;
             }

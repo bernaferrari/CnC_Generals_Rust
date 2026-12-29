@@ -115,7 +115,7 @@ impl GameLogic {
         // Instantiate the receiving immutable WeaponSet once, before
         // onCreate. Never replace an admitted local row with an ambient
         // catalog lookup; ordinary unbound templates still resolve here.
-        if let Some(catalog) = self.weapon_definitions.as_ref() {
+        if let Some(catalog) = self.combat_rules.weapon_definitions.as_ref() {
             template.bind_receiving_weapon_sets(catalog);
         }
         let [weapon, secondary_weapon, tertiary_weapon] =
@@ -172,7 +172,7 @@ impl GameLogic {
             initial_status.under_construction = true;
         }
         initial_status.reconstructing = creation_purpose == FactoryCreationPurpose::Reconstruction;
-        if let Some(catalog) = &self.armor_definitions {
+        if let Some(catalog) = &self.combat_rules.armor_definitions {
             template.armor_definitions = Some(std::sync::Arc::clone(catalog));
         }
         let temporary_weapons = self.temporary_weapon_runtime_for_template(&template, self.frame);
@@ -188,12 +188,12 @@ impl GameLogic {
         object.bind_native_lifecycle(
             self.frame,
             &self.logic_random,
-            self.native_hulk_max_lifetime_override,
-            self.weapon_definitions.as_ref(),
+            self.draw_effects.native_hulk_max_lifetime_override,
+            self.combat_rules.weapon_definitions.as_ref(),
         );
         object.bind_physics_rules(
-            self.physics_definitions.effective,
-            self.physics_definitions.base.gravity,
+            self.combat_rules.physics_definitions.effective,
+            self.combat_rules.physics_definitions.base.gravity,
         );
         object.owner_player_id = owner_player_id;
         if let Some((team_name, team_id, _)) = initial_team {
@@ -203,8 +203,8 @@ impl GameLogic {
         if object.team_instance_name.is_empty() {
             object.team_instance_name = self.default_host_team_instance_name(owner_player_id, team);
         }
-        object.partition_cash_value = partition_cash;
-        object.partition_threat_value = partition_threat;
+        object.vision.partition_cash_value = partition_cash;
+        object.vision.partition_threat_value = partition_threat;
         let starts_under_construction = object.status.under_construction;
 
         // Primary weapon from template when defined; kind-based fallback only as last resort.
@@ -299,7 +299,7 @@ impl GameLogic {
         object: &mut Object,
         level: crate::game_logic::VeterancyLevel,
     ) {
-        let health_bonus = self.veterancy_health_bonus;
+        let health_bonus = self.combat_rules.veterancy_health_bonus;
         self.with_veterancy_feedback_and_locomotors(
             object,
             |object, audio, feedback, locomotors| {
@@ -382,7 +382,7 @@ impl GameLogic {
         object.install_deploy_style_if_needed();
         if let Some(data) = object.get_template().slaved_update_metadata.as_ref() {
             let repairs = data.repair_rate > 0.0;
-            object.slaved_update = Some(Default::default());
+            object.squad.slaved_update = Some(Default::default());
             if repairs {
                 object.model_condition_bits |=
                     game_engine::common::model_condition::ModelConditionFlags::PACKING.bits();
@@ -390,37 +390,37 @@ impl GameLogic {
         }
         object.install_tensile_formation_if_needed();
         if object.has_tensile_formation() {
-            self.tensile_formation_reg.record_install();
+            self.behavior_modules.tensile_formation_reg.record_install();
         }
         object.install_fire_spread_if_needed();
         object.install_base_regenerate_if_needed();
-        if object.base_regenerate.is_some() {
-            self.base_regenerate_reg.record_install();
+        if object.healing.base_regenerate.is_some() {
+            self.behavior_modules.base_regenerate_reg.record_install();
         }
         object.install_default_auto_heal_if_needed();
         object.install_animation_steering_if_needed();
-        if object.animation_steering.is_some() {
-            self.animation_steering_reg.record_install();
+        if object.collapse.animation_steering.is_some() {
+            self.behavior_modules.animation_steering_reg.record_install();
         }
         object.install_authored_float_update();
-        if object.float_update.is_some() {
-            self.float_update_reg.record_install();
+        if object.collapse.float_update.is_some() {
+            self.behavior_modules.float_update_reg.record_install();
         }
         object.install_authored_prone_update();
-        if object.prone_update.is_some() {
-            self.prone_update_reg.record_install();
+        if object.collapse.prone_update.is_some() {
+            self.behavior_modules.prone_update_reg.record_install();
         }
         object.install_radius_decal_update_if_needed();
-        if object.radius_decal_update.is_some() {
-            self.radius_decal_update_reg.record_install();
+        if object.appearance.radius_decal_update.is_some() {
+            self.behavior_modules.radius_decal_update_reg.record_install();
         }
         object.install_spectre_gunship_deployment_if_needed();
-        if object.spectre_gunship_deployment.is_some() {
-            self.spectre_gunship_deployment_reg.record_install();
+        if object.powers.spectre_gunship_deployment.is_some() {
+            self.warheads.spectre_gunship_deployment_reg.record_install();
         }
         object.install_smart_bomb_target_homing_if_needed();
-        if object.smart_bomb_target_homing.is_some() {
-            self.smart_bomb_target_homing_reg.record_install();
+        if object.flights.smart_bomb_target_homing.is_some() {
+            self.warheads.smart_bomb_target_homing_reg.record_install();
         }
         // C++ ModuleFactory binds UpgradeDie from the Object's authored
         // module data (UpgradeDieModuleData::m_upgradeName); no name sniff.
@@ -474,7 +474,7 @@ impl GameLogic {
             .kind
             .is_tunnel_contain()
         {
-            let capacity = usize::try_from(self.tunnel_network.capacity()).unwrap_or(0);
+            let capacity = usize::try_from(self.infrastructure.tunnel_network.capacity()).unwrap_or(0);
             object.install_tunnel_network(capacity);
         }
 
@@ -486,7 +486,7 @@ impl GameLogic {
             .is_cave_contain()
         {
             let cave_index = object.thing().template.contain_module.cave_index;
-            let capacity = usize::try_from(self.cave_system.capacity()).unwrap_or(0);
+            let capacity = usize::try_from(self.infrastructure.cave_system.capacity()).unwrap_or(0);
             object.install_cave_contain(cave_index, capacity);
         }
 
@@ -639,7 +639,7 @@ impl GameLogic {
         object.ensure_create_object_die();
         object.ensure_lifetime_update_with_hulk_override(
             self.frame,
-            self.native_hulk_max_lifetime_override,
+            self.draw_effects.native_hulk_max_lifetime_override,
         );
         object.ensure_height_die(self.frame);
         if object.detector.enabled {
@@ -654,7 +654,7 @@ impl GameLogic {
             let roll_max = data.roll_rate_max;
             let pitch = self.logic_random.next_real(-pitch_max, pitch_max);
             let roll = self.logic_random.next_real(-roll_max, roll_max);
-            object.parachute_attachments = Some(Default::default());
+            object.flights.parachute_attachments = Some(Default::default());
             object.set_status_parachuting(true);
             object.set_status_parachute_open(false);
             object.status.parachute_start_height = 1e10;

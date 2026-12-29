@@ -34,39 +34,39 @@ fn eq_bits(actual: f32, expected: &str, context: &str) {
     );
 }
 fn assert_isolated(object: &Object) {
-    assert_eq!(object.loco_appearance, LocomotorAppearance::Other);
+    assert_eq!(object.locomotor.loco_appearance, LocomotorAppearance::Other);
     assert_eq!(object.get_orientation(), 0.0);
-    assert!(!object.is_braking);
-    assert_eq!(object.braking_factor, 1.0);
-    assert!(!object.ultra_accurate);
-    assert!(!object.moving_backwards);
-    assert!(!object.doing_three_point_turn);
-    assert!(!object.waiting_for_path);
-    assert!(!object.is_blocked);
-    assert!(!object.is_blocked_and_stuck);
-    assert_eq!(object.num_frames_blocked, 0);
+    assert!(!object.locomotor.is_braking);
+    assert_eq!(object.locomotor.braking_factor, 1.0);
+    assert!(!object.locomotor.ultra_accurate);
+    assert!(!object.locomotor.moving_backwards);
+    assert!(!object.locomotor.doing_three_point_turn);
+    assert!(!object.navigation.waiting_for_path);
+    assert!(!object.blocking.is_blocked);
+    assert!(!object.blocking.is_blocked_and_stuck);
+    assert_eq!(object.blocking.num_frames_blocked, 0);
     assert!(object.movement.path.is_empty());
-    assert_eq!(object.path_extra_distance, 0.0);
-    assert_eq!(object.group_speed_factor, 1.0);
-    assert!(object.bump_speed_limit >= object.movement.max_speed);
+    assert_eq!(object.navigation.path_extra_distance, 0.0);
+    assert_eq!(object.locomotor.group_speed_factor, 1.0);
+    assert!(object.blocking.bump_speed_limit >= object.movement.max_speed);
     assert_eq!(object.effective_max_speed(), object.movement.max_speed);
-    assert_ne!(object.locomotor_goal_type, LocoGoalType::PositionExplicit);
-    assert!(object.desired_speed >= object.movement.max_speed);
-    assert_eq!(object.wander_width_factor, 0.0);
-    assert_eq!(object.contained_items_mass, 0.0);
-    assert!(!object.worker_ai_update);
+    assert_ne!(object.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
+    assert!(object.locomotor.desired_speed >= object.movement.max_speed);
+    assert_eq!(object.locomotor.wander_width_factor, 0.0);
+    assert_eq!(object.physics.contained_items_mass, 0.0);
+    assert!(!object.orders.worker_ai_update);
     assert!(object.dozer_tasks.requests[0].target.is_none());
     assert!(object.dozer_tasks.requests[1].target.is_none());
     assert!(object.supply.preferred_dock_id.is_none());
     assert_eq!(object.physics_get_mass(), 1.0);
-    assert_eq!(object.pending_velocity_change.x, 0.0);
-    assert_eq!(object.pending_velocity_change.z, 0.0);
+    assert_eq!(object.physics.pending_velocity_change.x, 0.0);
+    assert_eq!(object.physics.pending_velocity_change.z, 0.0);
     assert_eq!(object.movement.velocity.z, 0.0);
-    assert_eq!(object.ground_height, 0.0);
+    assert_eq!(object.surface.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
-    assert!(object.collision_interaction.current_overlap.is_none());
-    assert!(object.collision_interaction.previous_overlap.is_none());
-    assert!(object.collision_interaction.last_collidee.is_none());
+    assert!(object.collision.collision_interaction.current_overlap.is_none());
+    assert!(object.collision.collision_interaction.previous_overlap.is_none());
+    assert!(object.collision.collision_interaction.last_collidee.is_none());
 }
 
 fn run_case(name: &str) {
@@ -116,7 +116,7 @@ fn run_case(name: &str) {
     {
         let object = game.host_object_mut(id).unwrap();
         eq_bits(
-            object.braking,
+            object.locomotor.braking,
             row[5],
             "admitted braking without field repair",
         );
@@ -125,12 +125,12 @@ fn run_case(name: &str) {
             row[4],
             "admitted goal without field repair",
         );
-        assert_eq!(object.min_speed, minimum);
-        assert_eq!(object.loco_appearance, binding.appearance);
+        assert_eq!(object.locomotor.min_speed, minimum);
+        assert_eq!(object.locomotor.loco_appearance, binding.appearance);
         assert!(object.is_mobile());
         assert!(object.can_move());
         assert_eq!(object.movement.velocity, Vec3::ZERO);
-        assert_eq!(object.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(object.physics.pending_velocity_change, Vec3::ZERO);
         object.add_velocity(Vec3::new(scalar(row[3]), 0.0, 0.0));
     }
     assert!(game.move_object_to(id, TARGET));
@@ -140,7 +140,7 @@ fn run_case(name: &str) {
         assert!(object.status.moving);
         assert!(object.is_alive());
         assert_isolated(object);
-        eq_bits(object.braking * DT, row[17], "signed host step");
+        eq_bits(object.locomotor.braking * DT, row[17], "signed host step");
         eq_bits(
             object.movement.max_speed - object.movement.velocity.x,
             row[18],
@@ -148,7 +148,7 @@ fn run_case(name: &str) {
         );
         if name.ends_with("equal") {
             assert_eq!(
-                (object.braking * DT).abs().to_bits(),
+                (object.locomotor.braking * DT).abs().to_bits(),
                 (object.movement.max_speed - object.movement.velocity.x)
                     .abs()
                     .to_bits(),
@@ -176,7 +176,7 @@ fn run_case(name: &str) {
         tick.frame,
         object.movement.velocity.x.to_bits(),
         object.get_position().x.to_bits(),
-        object.braking.to_bits(),
+        object.locomotor.braking.to_bits(),
         object.movement.max_speed.to_bits()
     );
     let initial = scalar(row[3]);

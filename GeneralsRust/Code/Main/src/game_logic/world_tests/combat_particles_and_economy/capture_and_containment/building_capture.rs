@@ -268,7 +268,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
             logic
                 .host_object(captor_id)
                 .unwrap()
-                .capture_channel
+                .interactions.capture_channel
                 .map(|c| c.phase),
             Some(phase),
         );
@@ -278,7 +278,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
     {
         let captor = game_logic.host_object(captor_id).unwrap();
         assert_eq!(
-            captor.capture_channel.unwrap().phase,
+            captor.interactions.capture_channel.unwrap().phase,
             CaptureChannelPhase::Unpacking
         );
         assert!(
@@ -379,7 +379,7 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
     logic.update_with_dt(1.0 / 30.0);
     let captor = logic.host_object(captor_id).unwrap();
     assert_eq!(
-        captor.capture_channel.unwrap().phase,
+        captor.interactions.capture_channel.unwrap().phase,
         CaptureChannelPhase::Preparing
     );
     assert!(!captor.host_ai_is_moving());
@@ -392,7 +392,7 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
         logic
             .host_object(captor_id)
             .unwrap()
-            .capture_channel
+            .interactions.capture_channel
             .unwrap()
             .phase,
         CaptureChannelPhase::Preparing
@@ -403,7 +403,7 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
         logic
             .host_object(captor_id)
             .unwrap()
-            .capture_channel
+            .interactions.capture_channel
             .unwrap()
             .phase,
         CaptureChannelPhase::Packing

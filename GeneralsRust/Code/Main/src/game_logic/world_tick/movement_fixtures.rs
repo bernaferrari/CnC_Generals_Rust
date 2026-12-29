@@ -71,11 +71,11 @@ pub(super) fn bind_fixture_locomotor(unit: &mut Object, name: &str) {
         apply_host_locomotor_binding, fixture_locomotor_binding,
     };
     let binding = fixture_locomotor_binding(name).expect("authored fixture locomotor");
-    unit.locomotor_set_names = vec![name.to_owned()];
-    unit.cur_locomotor_name = Some(name.to_owned());
+    unit.locomotor.locomotor_set_names = vec![name.to_owned()];
+    unit.locomotor.cur_locomotor_name = Some(name.to_owned());
     apply_host_locomotor_binding(unit, &binding);
-    assert_eq!(unit.cur_locomotor_name.as_deref(), Some(name));
-    assert_eq!(unit.locomotor_surfaces, binding.locomotor_surfaces);
+    assert_eq!(unit.locomotor.cur_locomotor_name.as_deref(), Some(name));
+    assert_eq!(unit.locomotor.locomotor_surfaces, binding.locomotor_surfaces);
 }
 
 /// Match C++ getRadiusAndCenter/worldToCell before testing a blocked route.
@@ -91,7 +91,7 @@ pub(super) fn admitted_cell_position(logic: &GameLogic, unit: &Object, point: Ve
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &*grid,
         );
@@ -106,10 +106,10 @@ pub(super) fn assert_reachable_side_of_wall(logic: &GameLogic, unit: &Object, wa
     let grid = &logic.pathfinding_system.grid;
     // The request normalizes an unspecified surface mask to ground. An
     // adjusted goal may be reachable without attempting findClosestPath.
-    let surfaces = if unit.locomotor_surfaces == 0 {
+    let surfaces = if unit.locomotor.locomotor_surfaces == 0 {
         generals_sim::pathfinding::SURFACE_GROUND
     } else {
-        unit.locomotor_surfaces
+        unit.locomotor.locomotor_surfaces
     };
     assert!(
         !unit.movement.path.is_empty(),

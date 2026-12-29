@@ -301,9 +301,9 @@ impl MeshPose {
         if old_pose.is_none()
             && object_pose.is_none()
             && orientation == old.orientation
-            && local_lean == old.local_lean
+            && local_lean == old.collapse.local_lean
             && topple_lean_radians == 0.
-            && old.topple_lean_radians == 0.
+            && old.collapse.lean_radians == 0.
         {
             return glam::Mat4::from_translation(position - old.position);
         }
@@ -320,11 +320,11 @@ impl MeshPose {
         let anchor = Self {
             position: old.position,
             orientation: old.orientation,
-            local_lean: old.local_lean,
+            local_lean: old.collapse.local_lean,
             object_pose: old_pose,
-            topple_lean_radians: old.topple_lean_radians,
-            topple_dir_x: old.topple_dir_x,
-            topple_dir_y: old.topple_dir_y,
+            topple_lean_radians: old.collapse.lean_radians,
+            topple_dir_x: old.collapse.dir_x,
+            topple_dir_y: old.collapse.dir_y,
         };
         now.matrix(1., None, None) * anchor.matrix(1., None, None).inverse()
     }
@@ -341,10 +341,10 @@ impl MeshPose {
         Self {
             position: object.position,
             orientation: object.orientation,
-            topple_lean_radians: object.topple_lean_radians,
-            topple_dir_x: object.topple_dir_x,
-            topple_dir_y: object.topple_dir_y,
-            local_lean: object.local_lean,
+            topple_lean_radians: object.collapse.lean_radians,
+            topple_dir_x: object.collapse.dir_x,
+            topple_dir_y: object.collapse.dir_y,
+            local_lean: object.collapse.local_lean,
             object_pose,
         }
         .matrix(scale, None, None)
@@ -514,7 +514,7 @@ impl UnitRenderInput {
             object_pose: None,
             #[cfg(feature = "game_client")]
             specialized_draw: None,
-            projectile_clip_statuses: ro.projectile_clip_statuses,
+            projectile_clip_statuses: ro.weapon.projectile_clip_statuses,
             mesh_scale: if ro.mesh_scale.is_finite() {
                 ro.mesh_scale
             } else {
@@ -524,63 +524,63 @@ impl UnitRenderInput {
             team_color: ro.team_color,
             position: ro.position,
             orientation: ro.orientation,
-            float_yaw: ro.float_yaw,
-            float_pitch: ro.float_pitch,
-            float_enabled: ro.float_enabled,
+            float_yaw: ro.buoyancy.yaw,
+            float_pitch: ro.buoyancy.pitch,
+            float_enabled: ro.buoyancy.enabled,
             rests_on_ground: relief_grounding::rests_on_ground(
-                ro.ground_height_from_terrain.then_some(ro.ground_height),
+                ro.terrain.ground_height_from_terrain.then_some(ro.terrain.ground_height),
                 ro.position.y,
-                ro.is_structure || ro.airborne_target || ro.parachuting || ro.contained_by.is_some(),
+                ro.is_structure || ro.orders.airborne_target || ro.motion.parachuting || ro.occupants.contained_by.is_some(),
             ),
-            float_sink_since: ro.float_sink_since,
-            float_sink_until: ro.float_sink_until,
-            ash: ro.ash,
-            topple_dir_x: ro.topple_dir_x,
-            topple_dir_y: ro.topple_dir_y,
-            local_lean: ro.local_lean,
-            shadows_enabled: ro.shadows_enabled,
-            shadow_type_bits: ro.shadow_type_bits,
-            shadow_size_x: ro.shadow_size_x,
-            shadow_ground_y: ro.shadow_receiver.layer_height.unwrap_or(ro.ground_height),
+            float_sink_since: ro.buoyancy.sink_since,
+            float_sink_until: ro.buoyancy.sink_until,
+            ash: ro.collapse.ash,
+            topple_dir_x: ro.collapse.dir_x,
+            topple_dir_y: ro.collapse.dir_y,
+            local_lean: ro.collapse.local_lean,
+            shadows_enabled: ro.shadow.enabled,
+            shadow_type_bits: ro.shadow.type_bits,
+            shadow_size_x: ro.shadow.size_x,
+            shadow_ground_y: ro.shadow.receiver.layer_height.unwrap_or(ro.terrain.ground_height),
             shadow: UnitShadow::default(),
-            terrain_decal_type: ro.terrain_decal_type,
-            terrain_decal_size: ro.terrain_decal_size,
-            terrain_decal_opacity: ro.terrain_decal_opacity,
-            turret_angle_deg: ro.turret_angle_deg,
-            turret_pitch_deg: ro.turret_pitch_deg,
-            alt_turret_angle_deg: ro.alt_turret_angle_deg,
-            alt_turret_pitch_deg: ro.alt_turret_pitch_deg,
-            selection_flash_color: ro.selection_flash_color,
+            terrain_decal_type: ro.decal.kind,
+            terrain_decal_size: ro.decal.size,
+            terrain_decal_opacity: ro.decal.opacity,
+            turret_angle_deg: ro.turret.angle_deg,
+            turret_pitch_deg: ro.turret.pitch_deg,
+            alt_turret_angle_deg: ro.turret.alt_turret_angle_deg,
+            alt_turret_pitch_deg: ro.turret.alt_turret_pitch_deg,
+            selection_flash_color: ro.selection.flash_color,
 
             selected: ro.selected,
-            selection_radius: ro.selection_radius.max(5.0),
-            selection_flash_remaining: ro.selection_flash_remaining,
-            shock_was_airborne: ro.shock_was_airborne,
-            shock_allow_bounce: ro.shock_allow_bounce,
-            poison_tinted: ro.poison_tinted,
+            selection_radius: ro.bounds.selection_radius.max(5.0),
+            selection_flash_remaining: ro.selection.flash_remaining,
+            shock_was_airborne: ro.shock.was_airborne,
+            shock_allow_bounce: ro.shock.allow_bounce,
+            poison_tinted: ro.damage.poison_tinted,
             defector_flash: ro.defector_flash,
-            effectively_stealthed: ro.effectively_stealthed,
-            max_height_above_position: ro.max_height_above_position,
+            effectively_stealthed: ro.stealth.effectively_stealthed,
+            max_height_above_position: ro.bounds.max_height_above_position,
 
-            contained_by: ro.contained_by,
-            velocity: ro.velocity,
-            veterancy: ro.veterancy,
+            contained_by: ro.occupants.contained_by,
+            velocity: ro.motion.velocity,
+            veterancy: ro.experience.veterancy,
 
-            death_type_name: ro.death_type_name.clone(),
+            death_type_name: ro.damage.death_type_name.clone(),
             engine_bridged: ro.engine_bridged,
             fow_visibility: ro.fow_visibility,
             presentation_opacity: 1.0,
             second_material_pass_opacity: 0.0,
             status_tint: ro.status_tint,
-            drawable_supply_boxes: if ro.dock_kind == crate::game_logic::DockKind::SupplyWarehouse {
-                ro.drawable_supply_boxes
+            drawable_supply_boxes: if ro.supply.dock_kind == crate::game_logic::DockKind::SupplyWarehouse {
+                ro.supply.drawable_supply_boxes
             } else {
                 0
             },
-            drawable_supply_max_boxes: if ro.dock_kind
+            drawable_supply_max_boxes: if ro.supply.dock_kind
                 == crate::game_logic::DockKind::SupplyWarehouse
             {
-                ro.drawable_supply_max_boxes
+                ro.supply.drawable_supply_max_boxes
             } else {
                 0
             },
@@ -887,7 +887,7 @@ impl UnitRenderInput {
 impl PresentationFrame {
     pub(super) fn freeze_drawable_status_tints_from_logic(&mut self, logic: &mut GameLogic) {
         let objects = &logic.objects;
-        let owner = &mut logic.drawable_tint_envelopes;
+        let owner = &mut logic.draw_effects.drawable_tint_envelopes;
         owner.retain(|id| id & 0x8000_0000 == 0 && objects.lookup(&ObjectId(id)).is_some());
         self.freeze_drawable_status_tints(owner);
     }
@@ -896,7 +896,7 @@ impl PresentationFrame {
     fn freeze_drawable_status_tints(&mut self, owner: &mut crate::game_logic::DrawableTintEnvelopes) {
         for ro in &mut self.objects {
             // A fallen soldier keeps his colours. He is no scorched machine.
-            if ro.destroyed && ro.stride_from_speed && matches!(ro.object_type, PresentationObjectType::Infantry) {
+            if ro.destroyed && ro.motion.stride_from_speed && matches!(ro.object_type, PresentationObjectType::Infantry) {
                 ro.status_tint = [0.; 3];
                 continue;
             }
@@ -904,17 +904,17 @@ impl PresentationFrame {
                 ro.id.0,
                 self.frame.0,
                 crate::game_logic::drawable_disabled_dark_tint(
-                    ro.disabled_emp,
-                    ro.disabled_hacked,
-                    ro.disabled_paralyzed,
-                    ro.disabled_underpowered,
-                    ro.disabled_freefall,
-                    ro.disabled_subdued,
-                    ro.disabled_default,
-                    ro.disabled_script_underpowered,
+                    ro.disables.emp,
+                    ro.disables.hacked,
+                    ro.disables.paralyzed,
+                    ro.disables.underpowered,
+                    ro.disables.freefall,
+                    ro.disables.subdued,
+                    ro.disables.default,
+                    ro.disables.script_underpowered,
                 ),
-                ro.gaining_subdual,
-                ro.weapon_bonus_frenzy,
+                ro.damage.gaining_subdual,
+                ro.bonuses.frenzy,
                 matches!(ro.object_type, PresentationObjectType::Infantry),
             );
             if !self.object_poses.is_empty()

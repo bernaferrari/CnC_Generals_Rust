@@ -18,8 +18,8 @@ fn apply_due(world: &mut GameLogic) {
         &mut world.objects,
         world.frame,
         Some(&world.players),
-        &mut world.health_events,
-        &mut world.ownership_events,
+        &mut world.feedback.health_events,
+        &mut world.events.ownership_events,
     );
 }
 
@@ -55,8 +55,8 @@ fn encoded_pending_missile_keeps_accepted_launch_pose_after_shooter_is_destroyed
         .prepare_passive_weapon_shot(
             0, target, 10.0, false, source_world.frame, target_pos,
             &mut source_world.combat_system.fire_sound_loop_events,
-            &mut source_world.attack_events,
-            Some(&source_world.projectile_definitions),
+            &mut source_world.events.attack_events,
+            Some(&source_world.combat_rules.projectile_definitions),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         ).unwrap();
     let transform = shot.source_context.as_ref().unwrap().launch_transform.unwrap();
@@ -91,8 +91,8 @@ fn nonfinite_queued_launch_is_rejected_before_encoded_or_world_restore() {
         .prepare_passive_weapon_shot(
             0, target, 10.0, false, source_world.frame, target_pos,
             &mut source_world.combat_system.fire_sound_loop_events,
-            &mut source_world.attack_events,
-            Some(&source_world.projectile_definitions),
+            &mut source_world.events.attack_events,
+            Some(&source_world.combat_rules.projectile_definitions),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         ).unwrap();
     let mut captured = SnapshotBuilder::new().create_world_snapshot(&source_world).unwrap();

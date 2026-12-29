@@ -10,7 +10,7 @@ impl GameLogic {
     /// (found through the terrain bridge bound to `span_id`), the draws from
     /// this world's logic stream.
     pub(crate) fn bridge_random_surface_position(&self, span_id: ObjectId) -> Option<glam::Vec3> {
-        let span = self.bridge_behavior.span(span_id)?;
+        let span = self.infrastructure.bridge_behavior.span(span_id)?;
         let mut template_name = None;
         {
             let owner = self.world_services.terrain();
@@ -34,26 +34,26 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual Tunnel Network honesty: enter count.
     pub fn tunnel_network_enters(&self) -> u32 {
-        self.tunnel_network.enters
+        self.infrastructure.tunnel_network.enters
     }
 
     #[cfg(test)]
     /// Residual Tunnel Network honesty: exit count.
     pub fn tunnel_network_exits(&self) -> u32 {
-        self.tunnel_network.exits
+        self.infrastructure.tunnel_network.exits
     }
 
     #[cfg(test)]
     /// Residual Tunnel Network honesty: cross-tunnel exit count (enter A, exit B).
     pub fn tunnel_network_cross_exits(&self) -> u32 {
-        self.tunnel_network.cross_exits
+        self.infrastructure.tunnel_network.cross_exits
     }
 
     /// Shared tunnel pool accessors for command.
     pub fn tunnel_network_registry(
         &self,
     ) -> &crate::game_logic::host_tunnel_network::HostTunnelNetworkRegistry {
-        &self.tunnel_network
+        &self.infrastructure.tunnel_network
     }
 
     /// Exit one unit from the player's tunnel network at `exit_tunnel`.
@@ -69,7 +69,7 @@ impl GameLogic {
         exit_tunnel: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let Some(player_id) = self.tunnel_network.player_holding_unit(unit_id) else {
+        let Some(player_id) = self.infrastructure.tunnel_network.player_holding_unit(unit_id) else {
             return false;
         };
         let Some((position, exit_birth)) = self
@@ -117,14 +117,14 @@ impl GameLogic {
             );
         }
         let entry = self
-            .tunnel_network
+            .infrastructure.tunnel_network
             .record_exit(player_id, unit_id, exit_tunnel);
         // Remove from entry tunnel local list (and exit tunnel if mirrored).
         if let Some(entry_id) = entry {
             if let Some(container) = self.objects.get_mut(&entry_id) {
                 container.remove_occupant_with_partition_owner(
                     unit_id,
-                    &mut self.ownership_events,
+                    &mut self.events.ownership_events,
                     &mut self.partition_manager,
                 );
             }
@@ -133,7 +133,7 @@ impl GameLogic {
             if let Some(container) = self.objects.get_mut(&exit_tunnel) {
                 container.remove_occupant_with_partition_owner(
                     unit_id,
-                    &mut self.ownership_events,
+                    &mut self.events.ownership_events,
                     &mut self.partition_manager,
                 );
             }
@@ -143,7 +143,7 @@ impl GameLogic {
 
     /// List all units in a player's shared tunnel pool (for Evacuate residual).
     pub fn tunnel_network_contained_for_player(&self, player_id: u32) -> Vec<ObjectId> {
-        self.tunnel_network.contained_for_player(player_id)
+        self.infrastructure.tunnel_network.contained_for_player(player_id)
     }
 
     /// TunnelContain and CaveContain share the base sound and HELD callback.
@@ -202,7 +202,7 @@ impl GameLogic {
             CaveCaptureEvent::None => {}
             CaveCaptureEvent::FirstOccupant(_) => {
                 let owner = self
-                    .cave_system
+                    .infrastructure.cave_system
                     .contained_for_index(index)
                     .first()
                     .and_then(|id| self.objects.get(id))
@@ -223,7 +223,7 @@ impl GameLogic {
                         "Cave rider controller has no receiving default Team".into(),
                     )
                 })?;
-                for cid in self.cave_system.cave_ids_for_index(index) {
+                for cid in self.infrastructure.cave_system.cave_ids_for_index(index) {
                     if let Some(cave) = self.objects.get_mut(&cid) {
                         let Some(building) = cave.building_data.as_mut() else {
                             continue;
@@ -243,7 +243,7 @@ impl GameLogic {
                     .objects
                     .get(&entrance)
                     .and_then(|cave| cave.building_data.as_ref()?.original_team_instance_id);
-                for cid in self.cave_system.cave_ids_for_index(index) {
+                for cid in self.infrastructure.cave_system.cave_ids_for_index(index) {
                     if let Some(cave) = self.objects.get_mut(&cid) {
                         if let Some(building) = cave.building_data.as_mut() {
                             building.original_team = None;
@@ -269,11 +269,11 @@ impl GameLogic {
         {
             return false;
         }
-        if !self.cave_system.try_set_cave_index(cave_id, new_index) {
+        if !self.infrastructure.cave_system.try_set_cave_index(cave_id, new_index) {
             return false;
         }
         if let Some(obj) = self.objects.get_mut(&cave_id) {
-            obj.cave_index = new_index;
+            obj.passengers.cave_index = new_index;
         }
         true
     }
@@ -295,11 +295,11 @@ impl GameLogic {
         exit_cave: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let Some(index) = self.cave_system.index_holding_unit(unit_id) else {
+        let Some(index) = self.infrastructure.cave_system.index_holding_unit(unit_id) else {
             return Ok(false);
         };
         let Some((position, cave_birth)) = self.objects.get(&exit_cave)
-            .filter(|cave| cave.is_cave_style_container() && cave.cave_index == index)
+            .filter(|cave| cave.is_cave_style_container() && cave.passengers.cave_index == index)
             .map(|cave| {
             (cave.get_position(), std::sync::Arc::downgrade(&cave.visual_draw_identity_token))
         }) else {
@@ -310,12 +310,12 @@ impl GameLogic {
         else {
             return Ok(false);
         };
-        let (entry, ev) = self.cave_system.record_exit(index, unit_id, exit_cave);
+        let (entry, ev) = self.infrastructure.cave_system.record_exit(index, unit_id, exit_cave);
         if let Some(entry_id) = entry {
             if let Some(container) = self.objects.get_mut(&entry_id) {
                 container.remove_occupant_with_partition_owner(
                     unit_id,
-                    &mut self.ownership_events,
+                    &mut self.events.ownership_events,
                     &mut self.partition_manager,
                 );
             }
@@ -324,7 +324,7 @@ impl GameLogic {
             if let Some(container) = self.objects.get_mut(&exit_cave) {
                 container.remove_occupant_with_partition_owner(
                     unit_id,
-                    &mut self.ownership_events,
+                    &mut self.events.ownership_events,
                     &mut self.partition_manager,
                 );
             }
@@ -366,7 +366,7 @@ impl GameLogic {
     }
 
     pub fn cave_networks(&self) -> &generals_sim::cave::CaveSystem {
-        &self.cave_system
+        &self.infrastructure.cave_system
     }
 
     #[cfg(test)]
@@ -383,7 +383,7 @@ impl GameLogic {
         span_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if !self.bridge_behavior.create_scaffolding(span_id) {
+        if !self.infrastructure.bridge_behavior.create_scaffolding(span_id) {
             return;
         }
         let team = self
@@ -392,11 +392,11 @@ impl GameLogic {
             .map(|o| o.team)
             .unwrap_or(Team::Neutral);
         let center = self
-            .bridge_behavior
+            .infrastructure.bridge_behavior
             .span(span_id)
             .map(|s| (s.from_left + s.from_right + s.to_left + s.to_right) * 0.25)
             .unwrap_or(glam::Vec3::ZERO);
-        let tiles = self.bridge_behavior.tiled_scaffold_sites(span_id);
+        let tiles = self.infrastructure.bridge_behavior.tiled_scaffold_sites(span_id);
         let mut ids = Vec::new();
         let mut anims = Vec::new();
         for tile in tiles {
@@ -426,17 +426,17 @@ impl GameLogic {
                 );
             }
         }
-        if let Some(span) = self.bridge_behavior.span_mut(span_id) {
+        if let Some(span) = self.infrastructure.bridge_behavior.span_mut(span_id) {
             span.scaffold_ids.extend(ids);
         }
-        self.bridge_behavior.bind_scaffold_anims(span_id, anims);
+        self.infrastructure.bridge_behavior.bind_scaffold_anims(span_id, anims);
         if let Some(layer) = self.pathfinding_system.grid.bridge_layer_for_object(span_id.0) {
             ({
                 let ground_owner = self.world_services.terrain();
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -451,7 +451,7 @@ impl GameLogic {
 
     /// C++ `WorkerAIUpdate.cpp:830` / `DozerAIUpdate::removeBridgeScaffolding`.
     pub(crate) fn remove_bridge_scaffolding(&mut self, span_id: ObjectId) {
-        let _ = self.bridge_behavior.remove_scaffolding(span_id);
+        let _ = self.infrastructure.bridge_behavior.remove_scaffolding(span_id);
         let rubble = self.objects.get(&span_id).is_some_and(|o| {
             o.body_damage_state
                 == generals_sim::object::BodyDamageType::Rubble
@@ -465,7 +465,7 @@ impl GameLogic {
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            self.map_loaded,
+                            self.map_load.map_loaded,
                             self.terrain.as_ref(),
                             &self.pathfinding_system.grid,
                         );
@@ -610,7 +610,7 @@ impl GameLogic {
         // Each move belongs to the scaffold birth observed before any of the
         // destruction or pose callbacks below can reuse another scaffold ID.
         let moved: Vec<_> = self
-            .bridge_behavior
+            .infrastructure.bridge_behavior
             .tick_scaffolds()
             .into_iter()
             .filter_map(|(id, position, finished)| {
@@ -671,9 +671,9 @@ impl GameLogic {
         span_ids: &[ObjectId],
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if !self.bridge_behavior.is_empty() {
+        if !self.infrastructure.bridge_behavior.is_empty() {
             let moved: Vec<_> = self
-                .bridge_behavior
+                .infrastructure.bridge_behavior
                 .tick_scaffolds()
                 .into_iter()
                 .filter_map(|(id, position, finished)| {
@@ -732,8 +732,8 @@ impl GameLogic {
             }) else {
                 continue;
             };
-            if self.bridge_behavior.span(id).is_none() {
-                self.bridge_behavior.register_span(
+            if self.infrastructure.bridge_behavior.span(id).is_none() {
+                self.infrastructure.bridge_behavior.register_span(
                     id,
                     glam::Vec3::new(pos.x - radius, 0.0, pos.z - radius),
                     glam::Vec3::new(pos.x + radius, 0.0, pos.z - radius),
@@ -742,12 +742,12 @@ impl GameLogic {
                 );
             }
             let old_state = self
-                .bridge_behavior
+                .infrastructure.bridge_behavior
                 .span(id)
                 .map(|s| s.last_body_state)
                 .unwrap_or(0);
             if self
-                .bridge_behavior
+                .infrastructure.bridge_behavior
                 .note_body_state(id, body_state.ordinal())
             {
                 self.sync_owned_bridge_body_state(id, body_state);
@@ -785,11 +785,11 @@ impl GameLogic {
                     })
                     .map(|(oid, o)| (*oid, o.get_position()))
                     .collect();
-                let occupants = self.bridge_behavior.occupants_on_deck(id, &positions);
+                let occupants = self.infrastructure.bridge_behavior.occupants_on_deck(id, &positions);
                 self.sync_owned_bridge_body_state(id, generals_sim::object::BodyDamageType::Rubble);
 
-                if self.bridge_behavior.on_enter_rubble(id, &occupants) {
-                    self.bridge_behavior.mark_death(id, self.frame);
+                if self.infrastructure.bridge_behavior.on_enter_rubble(id, &occupants) {
+                    self.infrastructure.bridge_behavior.mark_death(id, self.frame);
                     if let Some(layer) = self.pathfinding_system.grid.bridge_layer_for_object(id.0)
                     {
                         ({
@@ -798,7 +798,7 @@ impl GameLogic {
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                     ground_loan.geometry(),
-                                    self.map_loaded,
+                                    self.map_load.map_loaded,
                                     self.terrain.as_ref(),
                                     &self.pathfinding_system.grid,
                                 );
@@ -825,17 +825,17 @@ impl GameLogic {
                     }
                     self.host_radar_queue_terrain_refresh();
                 }
-                let due = self.bridge_behavior.take_due_die_fx(id, self.frame);
+                let due = self.infrastructure.bridge_behavior.take_due_die_fx(id, self.frame);
                 for _ in 0..due {
                     self.play_bridge_die_fx_at_with_effects(id, presentation_effects);
                 }
-                let due_ocl = self.bridge_behavior.take_due_die_ocl(id, self.frame);
+                let due_ocl = self.infrastructure.bridge_behavior.take_due_die_ocl(id, self.frame);
                 for _ in 0..due_ocl {
                     self.play_bridge_die_ocl_at_with_effects(id, presentation_effects)?;
                 }
             } else {
-                self.bridge_behavior.on_leave_rubble(id);
-                if !self.bridge_behavior.is_scaffold_present(id) {
+                self.infrastructure.bridge_behavior.on_leave_rubble(id);
+                if !self.infrastructure.bridge_behavior.is_scaffold_present(id) {
                     let grid = &self.pathfinding_system.grid;
                     if let Some(layer) = grid
                         .bridge_layer_for_object(id.0)
@@ -847,7 +847,7 @@ impl GameLogic {
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                     ground_loan.geometry(),
-                                    self.map_loaded,
+                                    self.map_load.map_loaded,
                                     self.terrain.as_ref(),
                                     &self.pathfinding_system.grid,
                                 );

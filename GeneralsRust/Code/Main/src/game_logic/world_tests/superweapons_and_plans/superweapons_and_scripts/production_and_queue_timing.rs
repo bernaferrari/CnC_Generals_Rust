@@ -156,8 +156,8 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     let first_state = logic
         .host_object(bid)
         .expect("building after first Queue exit");
-    assert_eq!(first_state.production_exit_state.delay_frames, 9);
-    assert_eq!(first_state.production_exit_state.burst_remaining, 0);
+    assert_eq!(first_state.production.production_exit_state.delay_frames, 9);
+    assert_eq!(first_state.production.production_exit_state.burst_remaining, 0);
     assert_eq!(first_state.building_data.as_ref().unwrap().production_queue[0].quantity_produced, 1);
 
     for _ in 0..8 {
@@ -201,7 +201,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     );
     assert!(
         logic.host_objects().registered_values().any(|o| {
-            o.template_name.contains("Redguard") && o.is_alive() && !o.can_path_through_units
+            o.template_name.contains("Redguard") && o.is_alive() && !o.collision.can_path_through_units
         }),
         "the direct exit must restore ordinary unit collision"
     );
@@ -274,12 +274,12 @@ fn queue_factory_exit_follows_snapped_production_path() {
     let (can_path, ai_state, dest, path, index, extra) = {
         let unit = logic.host_object(uid).expect("unit after exit");
         (
-            unit.can_path_through_units,
+            unit.collision.can_path_through_units,
             unit.ai_state().clone(),
             unit.movement.target_position,
             unit.movement.path.clone(),
             unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
-            unit.path_extra_distance,
+            unit.navigation.path_extra_distance,
         )
     };
     assert!(
@@ -291,8 +291,8 @@ fn queue_factory_exit_follows_snapped_production_path() {
     assert_eq!(dest, Some(path[1]));
     assert!(path[1].z < 100.0, "exit must stay on the authored Y:-25 side");
     let unit = logic.host_object(uid).unwrap();
-    assert!(!unit.waiting_for_path && unit.status.moving);
-    assert_eq!(unit.ignored_obstacle_id, Some(bid));
+    assert!(!unit.navigation.waiting_for_path && unit.status.moving);
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(bid));
     assert!(
         matches!(ai_state, AIState::Moving),
         "exit must start AIFollowExitProductionPath / Moving, got {:?}",
@@ -377,9 +377,9 @@ fn factory_exit_dozer_drives_out_immediately_before_rally_on_a_loaded_map() {
     logic.follow_exit_production_path(id, &[door, rally], Some(producer));
 
     let unit = logic.host_object(id).unwrap();
-    assert!(!unit.waiting_for_path && unit.status.moving);
-    assert!(!unit.can_path_through_units);
-    assert_eq!(unit.ignored_obstacle_id, Some(producer));
+    assert!(!unit.navigation.waiting_for_path && unit.status.moving);
+    assert!(!unit.collision.can_path_through_units);
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(producer));
     assert_eq!(unit.movement.target_position, Some(door));
     assert_eq!(unit.movement.path[0], start);
     assert_eq!(unit.movement.path[1], door);
@@ -444,10 +444,10 @@ fn queue_exit_with_a_rally_keeps_the_next_segment() {
         1
     );
     let unit = logic.host_object(uid).expect("unit");
-    assert!(!unit.is_exact_path, "exit production is AIFollowPathState");
+    assert!(!unit.navigation.is_exact_path, "exit production is AIFollowPathState");
     let index = unit.movement.path.cursor_ordinal(&unit.movement.path_cursor);
     let path = unit.movement.path.clone();
-    let extra = unit.path_extra_distance;
+    let extra = unit.navigation.path_extra_distance;
     assert!(
         index + 1 < path.len(),
         "rally must follow the natural exit, path={path:?}"
@@ -622,12 +622,12 @@ fn queue_exit_applies_airborne_motive_and_pitch_after_ground_snap() {
         unit.get_position()
     );
     assert!(
-        (unit.pending_velocity_change - producer_vel).length() < 1e-4,
+        (unit.physics.pending_velocity_change - producer_vel).length() < 1e-4,
         "startingForce = producer vel * mass → accel == vel, accel={:?} vel={:?}",
-        unit.pending_velocity_change,
+        unit.physics.pending_velocity_change,
         producer_vel
     );
-    assert_eq!(unit.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
+    assert_eq!(unit.physics.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
     assert!(
         (unit.shock.pitch_rate - 2.5 * 0.04).abs() < 1e-5,
         "setPitchRate(COM * 0.04), got {}",
@@ -708,8 +708,8 @@ fn queue_exit_airborne_kick_keeps_y_when_allow_airborne() {
         "AllowAirborneCreation keeps transformed Y, pos={:?}",
         unit.get_position()
     );
-    assert!((unit.pending_velocity_change - producer_vel).length() < 1e-4);
-    assert_eq!(unit.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
+    assert!((unit.physics.pending_velocity_change - producer_vel).length() < 1e-4);
+    assert_eq!(unit.physics.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
     assert!((unit.shock.pitch_rate - (-1.25 * 0.04)).abs() < 1e-5);
 }
 
@@ -778,8 +778,8 @@ fn queue_exit_ground_spawn_skips_airborne_kick() {
     );
 
     let unit = logic.host_object(uid).expect("unit after exit");
-    assert_eq!(unit.pending_velocity_change, glam::Vec3::ZERO);
-    assert_eq!(unit.motive_force_expires, 0);
+    assert_eq!(unit.physics.pending_velocity_change, glam::Vec3::ZERO);
+    assert_eq!(unit.physics.motive_force_expires, 0);
     assert_eq!(unit.shock.pitch_rate, 0.0);
 }
 
@@ -846,8 +846,8 @@ fn parsed_queue_exit_runtime_uses_authored_initial_burst_and_delay() {
     let state = logic
         .host_object(bid)
         .expect("Queue runtime state");
-    assert_eq!(state.production_exit_state.delay_frames, 9);
-    assert_eq!(state.production_exit_state.burst_remaining, 0);
+    assert_eq!(state.production.production_exit_state.delay_frames, 9);
+    assert_eq!(state.production.production_exit_state.burst_remaining, 0);
     for _ in 0..8 {
         logic.update();
     }

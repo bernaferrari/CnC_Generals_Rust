@@ -160,7 +160,7 @@ impl GameLogic {
                 continue;
             }
             if self
-                .propaganda_scan
+                .healing.propaganda_scan
                 .should_scan(tower.id, frame, tower.rules.scan_delay_frames)
             {
                 // doScan plays its FX before membership removals.
@@ -176,7 +176,7 @@ impl GameLogic {
                 if tower.scan_suppressed {
                     // doScan returns before FX/membership, but update still
                     // records the scan frame and existing influence persists.
-                    self.propaganda_scan.mark_scanned(tower.id, frame);
+                    self.healing.propaganda_scan.mark_scanned(tower.id, frame);
                 } else {
                     if do_fx {
                         let fx = if tower.upgraded {
@@ -240,21 +240,21 @@ impl GameLogic {
                     }
                     // C++ prepends each partition result to newInsideList.
                     new_inside.reverse();
-                    for index in 0..self.propaganda_scan.inside(tower.id).len() {
-                        let target_id = self.propaganda_scan.inside(tower.id)[index];
+                    for index in 0..self.healing.propaganda_scan.inside(tower.id).len() {
+                        let target_id = self.healing.propaganda_scan.inside(tower.id)[index];
                         if !new_inside.contains(&target_id) {
                             self.set_propaganda_weapon_conditions(target_id, false, false);
                         }
                     }
-                    self.propaganda_scan.set_inside(tower.id, new_inside);
-                    self.propaganda_scan.mark_scanned(tower.id, frame);
+                    self.healing.propaganda_scan.set_inside(tower.id, new_inside);
+                    self.healing.propaganda_scan.mark_scanned(tower.id, frame);
                 }
             }
 
             // effectLogic grants ENTHUSIASTIC, then (only when upgraded)
             // SUBLIMINAL, then heals. A base tower never clears SUBLIMINAL.
-            for index in 0..self.propaganda_scan.inside(tower.id).len() {
-                let target_id = self.propaganda_scan.inside(tower.id)[index];
+            for index in 0..self.healing.propaganda_scan.inside(tower.id).len() {
+                let target_id = self.healing.propaganda_scan.inside(tower.id)[index];
                 let Some(target) = self.objects.get(&target_id) else {
                     continue;
                 };
@@ -339,7 +339,7 @@ impl GameLogic {
 
     /// PropagandaTowerBehavior::onDie/onDelete/removeAllInfluence.
     pub(in crate::game_logic) fn remove_propaganda_tower_influence(&mut self, tower: ObjectId) {
-        for target in self.propaganda_scan.take_tower(tower) {
+        for target in self.healing.propaganda_scan.take_tower(tower) {
             self.set_propaganda_weapon_conditions(target, false, false);
         }
     }

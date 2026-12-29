@@ -110,7 +110,7 @@ impl GameLogic {
     fn projectile_has_physics(&self, shot: &generals_sim::combat::projectile::Projectile) -> bool {
         shot.missile_motion.is_some()
             || self
-                .projectile_definitions
+                .combat_rules.projectile_definitions
                 .get(&shot.projectile_object_name)
                 .is_some_and(|profile| {
                     profile
@@ -285,7 +285,7 @@ impl GameLogic {
                     return None;
                 }
                 let definition = self
-                    .weapon_definitions
+                    .combat_rules.weapon_definitions
                     .as_ref()?
                     .get(&shot.historic_weapon_key.to_ascii_lowercase())?;
                 // Launch/detonation capture already ORed the projectile and launcher
@@ -295,7 +295,7 @@ impl GameLogic {
                 let flags = generals_sim::weapon::WeaponBonusConditionFlags::from_bits(mask);
                 let bonus = generals_sim::weapon::compute_weapon_bonus_from_composed_flags(
                     flags,
-                    Some(&self.solo_weapon_bonus_set),
+                    Some(&self.combat_rules.solo_weapon_bonus_set),
                     definition.extra_bonus.as_ref(),
                 );
                 Some((
@@ -411,7 +411,7 @@ impl GameLogic {
             travel,
             players: &self.players,
             team_factory: &self.team_factory,
-            air: self.motion_rules.enhanced().then_some(&self.atmosphere),
+            air: self.motion_rules.enhanced().then_some(&self.environment.atmosphere),
             has_physics: birth.is_some()
                 && shot.is_some_and(|shot| self.projectile_has_physics(shot)),
         };
@@ -440,9 +440,9 @@ impl GameLogic {
                     frame: self.frame,
                     terrain: Some(&terrain),
                     partition: Some(&mut self.partition_manager),
-                    ownership_events: &mut self.ownership_events,
+                    ownership_events: &mut self.events.ownership_events,
                     historic_damage_limit,
-                    receiving_objects: self.receiving_object_definitions.as_ref(),
+                    receiving_objects: self.object_content.receiving_object_definitions.as_ref(),
                 },
                 Some(scene),
                 view,

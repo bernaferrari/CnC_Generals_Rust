@@ -38,17 +38,17 @@ impl Object {
     #[inline]
     pub fn drawable_is_effectively_hidden(&self) -> bool {
         generals_presentation::draw::drawable_is_hidden(
-            self.drawable_hidden,
-            self.camo_stealth_look == 5,
+            self.appearance.drawable_hidden,
+            self.appearance.camo_stealth_look == 5,
         )
     }
 
     /// C++ `Drawable::setDrawableHidden` → `updateHiddenStatus`.
     pub fn set_drawable_hidden(&mut self, hidden: bool) {
-        if self.drawable_hidden == hidden {
+        if self.appearance.drawable_hidden == hidden {
             return;
         }
-        self.drawable_hidden = hidden;
+        self.appearance.drawable_hidden = hidden;
         self.update_drawable_hidden_status();
     }
 
@@ -176,7 +176,7 @@ impl Object {
         let rappel = 1u128 << crate::game_logic::host_enum_table_residual::rappelling_model_bit();
         let moving = 1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_MOVING;
         let dock = crate::game_logic::host_enum_table_residual::moving_model_bit();
-        if unpinched_cliff && self.moving_backwards {
+        if unpinched_cliff && self.locomotor.moving_backwards {
             self.model_condition_bits &= !climb;
             self.model_condition_bits |= rappel | moving;
         } else if unpinched_cliff {
@@ -197,21 +197,21 @@ impl Object {
         &mut self,
         labels: impl IntoIterator<Item = impl Into<String>>,
     ) {
-        self.pending_waypoint_id = None;
-        self.pending_waypoint_labels = labels.into_iter().map(Into::into).collect();
+        self.navigation.pending_waypoint_id = None;
+        self.navigation.pending_waypoint_labels = labels.into_iter().map(Into::into).collect();
     }
 
     pub(crate) fn stamp_pending_waypoint(&mut self, id: u32, labels: [String; 3]) {
-        self.pending_waypoint_id = Some(id);
-        self.pending_waypoint_labels = labels.into();
+        self.navigation.pending_waypoint_id = Some(id);
+        self.navigation.pending_waypoint_labels = labels.into();
     }
 
     /// Nonexact Follow publishes its terminal; Exact publishes its admitted
     /// start on exit. The producer already selected the correct identity.
     pub fn commit_completed_waypoint_labels(&mut self) {
-        if self.pending_waypoint_id.is_some() || !self.pending_waypoint_labels.is_empty() {
-            self.completed_waypoint_id = self.pending_waypoint_id.take();
-            self.completed_waypoint_labels = std::mem::take(&mut self.pending_waypoint_labels);
+        if self.navigation.pending_waypoint_id.is_some() || !self.navigation.pending_waypoint_labels.is_empty() {
+            self.navigation.completed_waypoint_id = self.navigation.pending_waypoint_id.take();
+            self.navigation.completed_waypoint_labels = std::mem::take(&mut self.navigation.pending_waypoint_labels);
         }
     }
 
@@ -228,18 +228,18 @@ impl Object {
         self.unit_ai_runtime.set_linked_waypoint(None);
         // AIFollowWaypointPathExactState::onExit publishes m_lastWaypoint even
         // for an interrupted command. Ordinary Follow has no such exit effect.
-        if self.is_exact_path && self.pending_waypoint_id.is_some() {
+        if self.navigation.is_exact_path && self.navigation.pending_waypoint_id.is_some() {
             self.commit_completed_waypoint_labels();
         }
-        self.pending_waypoint_id = None;
-        self.pending_waypoint_labels.clear();
+        self.navigation.pending_waypoint_id = None;
+        self.navigation.pending_waypoint_labels.clear();
     }
 
     /// AIUpdate.cpp993/1117: one actual AI-update observation, then next wake
     /// clears it before the new state update. Presentation/query never clears.
     pub(crate) fn begin_waypoint_completion_observation(&mut self) {
-        self.completed_waypoint_id = None;
-        self.completed_waypoint_labels.clear();
+        self.navigation.completed_waypoint_id = None;
+        self.navigation.completed_waypoint_labels.clear();
     }
 
     pub fn set_status_disabled_hacked(&mut self, v: bool) {
@@ -334,8 +334,8 @@ impl Object {
         };
         if next != self.model_condition_bits {
             self.model_condition_bits = next;
-            self.visual_draw_state_revision =
-                self.visual_draw_state_revision.saturating_add(1).max(1);
+            self.visuals.visual_draw_state_revision =
+                self.visuals.visual_draw_state_revision.saturating_add(1).max(1);
         }
     }
 
@@ -345,7 +345,7 @@ impl Object {
         body_fx: &mut BodyStateFxReceiver<'_>,
     ) {
         self.apply_status_bits_upgrade_masks(&["AFLAME"], &[]);
-        if let Some(fire) = self.fire_spread.as_mut() {
+        if let Some(fire) = self.damage.fire_spread.as_mut() {
             fire.body_aflame = true;
         }
         body_fx(self, BodyStateFx::BodyParticleState, source);
@@ -365,7 +365,7 @@ impl Object {
         // FlammableUpdate::tryToIgnite starts sound and spreading before
         // committing the private status and wake timers.
         body_fx(self, BodyStateFx::FlammableIgnition { frame }, source);
-        if let Some(fire) = self.fire_spread.as_mut() {
+        if let Some(fire) = self.damage.fire_spread.as_mut() {
             fire.finish_ignition(frame);
         }
     }
@@ -667,7 +667,7 @@ impl Object {
             ObjectPanelFlag::PlayerTargetable => self.set_script_targetable(value),
             ObjectPanelFlag::AiRecruitable => {
                 if self.has_ai_update_interface() {
-                    self.is_recruitable = value;
+                    self.orders.is_recruitable = value;
                 }
             }
             ObjectPanelFlag::Selectable => {
@@ -784,7 +784,7 @@ impl Object {
 
     /// Arm temporary repulsor helper countdown (C++ ObjectRepulsorHelper residual).
     pub fn arm_repulsor_countdown(&mut self, remaining_frames: u32) {
-        self.repulsor_until_frame = remaining_frames;
+        self.blocking.repulsor_until_frame = remaining_frames;
         self.set_status_repulsor(true);
     }
     pub fn set_status_disabled_underpowered(&mut self, v: bool) {
@@ -883,9 +883,9 @@ impl Object {
     pub fn set_entity_power(&mut self, provided: i32, consumed: i32) {
         let provided = provided.max(0);
         let consumed = consumed.max(0);
-        if self.power_provided != provided || self.power_consumed != consumed {
-            self.power_provided = provided;
-            self.power_consumed = consumed;
+        if self.production.power_provided != provided || self.production.power_consumed != consumed {
+            self.production.power_provided = provided;
+            self.production.power_consumed = consumed;
         }
     }
 
@@ -900,13 +900,13 @@ impl Object {
             return false;
         }
         // Permanent lock cannot be overridden by temporary (C++ WeaponSet residual).
-        if self.weapon_lock_type == WeaponLockType::LockedPermanently
+        if self.firing.weapon_lock_type == WeaponLockType::LockedPermanently
             && lock_type == WeaponLockType::LockedTemporarily
         {
             return true;
         }
-        self.weapon_lock_type = lock_type;
-        self.weapon_lock_slot = slot;
+        self.firing.weapon_lock_type = lock_type;
+        self.firing.weapon_lock_slot = slot;
         self.set_active_weapon_slot(slot);
         true
     }
@@ -916,8 +916,8 @@ impl Object {
         match lock_type {
             WeaponLockType::NotLocked => {}
             WeaponLockType::LockedTemporarily => {
-                if self.weapon_lock_type == WeaponLockType::LockedTemporarily {
-                    self.weapon_lock_type = WeaponLockType::NotLocked;
+                if self.firing.weapon_lock_type == WeaponLockType::LockedTemporarily {
+                    self.firing.weapon_lock_type = WeaponLockType::NotLocked;
                     // `active_weapon_slot == 2` is the host's explicit-manual
                     // marker for a manual-only tertiary weapon.  Once a C++
                     // temporary lock has completed or been cancelled, retain
@@ -931,13 +931,13 @@ impl Object {
             }
             WeaponLockType::LockedPermanently => {
                 // Permanent release clears any lock.
-                self.weapon_lock_type = WeaponLockType::NotLocked;
+                self.firing.weapon_lock_type = WeaponLockType::NotLocked;
             }
         }
     }
 
     pub fn is_weapon_locked(&self) -> bool {
-        self.weapon_lock_type != WeaponLockType::NotLocked
+        self.firing.weapon_lock_type != WeaponLockType::NotLocked
     }
 
     /// C++ Drawable::setEmoticon (duration in logic frames @ 30Hz).
@@ -946,7 +946,7 @@ impl Object {
         surrendered: bool,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
-        self.is_surrendered = surrendered;
+        self.orders.is_surrendered = surrendered;
         if surrendered {
             self.clear_target(audio);
             self.set_force_attack(false);
@@ -957,11 +957,11 @@ impl Object {
     pub fn set_emoticon(&mut self, name: &str, duration_frames: i32) {
         // C++ Drawable::setEmoticon: duration < 0 is FOREVER; 0 clears.
         if name.is_empty() || duration_frames == 0 {
-            self.emoticon = Default::default();
+            self.appearance.emoticon = Default::default();
             return;
         }
-        self.emoticon.name = name.to_string();
-        self.emoticon.frames_left = if duration_frames < 0 {
+        self.appearance.emoticon.name = name.to_string();
+        self.appearance.emoticon.frames_left = if duration_frames < 0 {
             i32::MAX
         } else {
             duration_frames
@@ -977,12 +977,12 @@ impl Object {
 
     /// Team flash writes the signed count even for a nonpositive duration.
     pub(in crate::game_logic) fn set_team_script_flash(&mut self, seconds: i32, color: u32) {
-        self.script_flash.set_flash(seconds, color);
+        self.appearance.script_flash.set_flash(seconds, color);
     }
 
     /// C++ `Object::setCustomIndicatorColor` (`0` removes custom color).
     pub fn set_custom_indicator_color_raw(&mut self, color_raw: u32) {
-        self.custom_indicator_color = if color_raw == 0 {
+        self.appearance.custom_indicator_color = if color_raw == 0 {
             None
         } else {
             Some(color_raw)
@@ -990,25 +990,25 @@ impl Object {
     }
 
     pub fn set_active_weapon_slot(&mut self, slot: u8) {
-        if self.active_weapon_slot != slot {
+        if self.firing.active_weapon_slot != slot {
             // WeaponSet keeps PRE_ATTACK on the selected Weapon (WeaponSet.cpp
             // 1035-1057); FireWeaponState exits when that weapon changes
             // (AIStates.cpp 5182-5207). Do not transfer a ground wind-up to
             // the newly selected slot. Object-target wind-ups retain their
             // existing target-specific handling.
             if self.target_location.is_some()
-                && self.pre_attack_target.is_none()
-                && self.pre_attack_ready_at > 0.0
+                && self.firing.pre_attack_target.is_none()
+                && self.firing.pre_attack_ready_at > 0.0
             {
-                self.pre_attack_ready_at = 0.0;
+                self.firing.pre_attack_ready_at = 0.0;
                 self.clear_leech_range_mode_for_all_weapons();
             }
-            self.active_weapon_slot = slot;
+            self.firing.active_weapon_slot = slot;
         }
     }
 
     pub fn set_special_power_ready(&mut self, ready: bool) {
-        self.special_power_ready = ready;
+        self.powers.special_power_ready = ready;
         if ready {
             if let Some(timers) = self.special_powers.present_mut() {
                 timers.cooldowns.clear();
@@ -1016,7 +1016,7 @@ impl Object {
                     *remaining = 0.0;
                 }
             }
-            self.special_power_cooldown_remaining = 0.0;
+            self.powers.special_power_cooldown_remaining = 0.0;
         }
     }
 
@@ -1118,12 +1118,12 @@ impl Object {
         // path admission, where the outgoing order is still observable.
         if self.ai_state() != state
             && state != AIState::Moving
-            && (self.pending_waypoint_id.is_some() || self.unit_ai_runtime.linked_waypoint().is_some())
+            && (self.navigation.pending_waypoint_id.is_some() || self.unit_ai_runtime.linked_waypoint().is_some())
         {
             self.clear_pending_waypoint_labels();
         }
         if !matches!(state, AIState::Moving) && !self.has_temporary_ai_move() {
-            self.movement_goal_object = None;
+            self.navigation.movement_goal_object = None;
         }
         if matches!(
             self.ai_state(),
@@ -1135,7 +1135,7 @@ impl Object {
             // it; an ordinary move order still exits Guard.
             && !(state == AIState::Moving
                 && self.unit_ai_runtime.quick_exit_deadline().is_some()
-                && self.can_path_through_units
+                && self.collision.can_path_through_units
                 && !self.adjust_destinations())
         {
             self.unit_ai_runtime.clear_guard();
@@ -1160,15 +1160,15 @@ impl Object {
         ) && self.face_active()
         {
             self.set_face_active(false);
-            if self.locomotor_goal_type == LocoGoalType::Angle {
+            if self.locomotor.locomotor_goal_type == LocoGoalType::Angle {
                 self.set_locomotor_goal_none();
             }
         }
         if matches!(state, AIState::Idle) && !matches!(self.ai_state(), AIState::Idle) {
             // C++ AIIdleState::onEnter → resetNextMoodCheckTime.
-            self.idle_mood_reset_pending = true;
+            self.orders.idle_mood_reset_pending = true;
         } else if !matches!(state, AIState::Idle) {
-            self.idle_mood_reset_pending = false;
+            self.orders.idle_mood_reset_pending = false;
         }
         let leaving_move = matches!(
             self.ai_state(),
@@ -1183,15 +1183,15 @@ impl Object {
         if leaving_move {
             self.set_status_moving(false);
             audio.stop_loop(self);
-            if self.ultra_accurate
+            if self.locomotor.ultra_accurate
                 && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self)
             {
-                if let Some(goal) = self.path_goal_position.or(self.requested_destination) {
+                if let Some(goal) = self.navigation.path_goal_position.or(self.navigation.requested_destination) {
                     let dx = goal.x - self.get_position().x;
                     let dz = goal.z - self.get_position().z;
                     let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
                     if dx * dx + dz * dz < cell * cell {
-                        self.final_position = FinalPosition::new(goal, false);
+                        self.navigation.final_position = FinalPosition::new(goal, false);
                     }
                 }
             }
@@ -1199,9 +1199,9 @@ impl Object {
         if matches!(state, AIState::AttackMoving)
             && !matches!(self.ai_state(), AIState::AttackMoving)
         {
-            self.attack_move_retry_count = 5;
-            self.attack_move_sleep_until = 0;
-            self.attack_move_command_src = Some(self.last_command_source);
+            self.navigation.attack_move_retry_count = 5;
+            self.navigation.attack_move_sleep_until = 0;
+            self.orders.attack_move_command_src = Some(self.orders.last_command_source);
         }
         if nested {
             self.unit_ai_runtime.enter_child(state);
@@ -1211,7 +1211,7 @@ impl Object {
             self.unit_ai_runtime.enter_root(state);
         }
         if !nested && state == AIState::AttackMoving {
-            if let Some(goal) = self.requested_destination {
+            if let Some(goal) = self.navigation.requested_destination {
                 self.unit_ai_runtime.set_attack_move_goal(goal);
             }
         }
@@ -1220,8 +1220,8 @@ impl Object {
             self.set_status_moving(false);
         } else if entering_move {
             // C++ friend_startingMove on move-state onEnter, not path install.
-            self.num_frames_blocked = 0;
-            self.is_blocked_and_stuck = false;
+            self.blocking.num_frames_blocked = 0;
+            self.blocking.is_blocked_and_stuck = false;
             self.set_status_moving(true);
             self.start_move_at_frame(frame);
             if self.is_motive(frame)
@@ -1231,8 +1231,8 @@ impl Object {
                 let mc = 1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_MOVING;
                 self.model_condition_bits |= mc;
             }
-            self.try_one_more_repath = true;
-            if self.ultra_accurate {
+            self.blocking.try_one_more_repath = true;
+            if self.locomotor.ultra_accurate {
                 self.set_adjust_destinations(false);
             }
         }
@@ -1248,7 +1248,7 @@ impl Object {
         } else if was_entering {
             self.set_allow_invalid_position(false);
             // C++ AIEnterState::onExit clears ignoreObstacle.
-            self.ignored_obstacle_id = None;
+            self.blocking.ignored_obstacle_id = None;
         }
     }
 }
@@ -1272,8 +1272,8 @@ mod disabled_mask_edge_tests {
         let mut object = Object::new(template, ObjectId(id), Team::USA);
         object.owner_player_id = Some(owner);
         object.status.under_construction = true;
-        object.applied_modules.radar_upgrade_executed = vec![true];
-        object.applied_modules.radar_upgrade_contributors = vec![vec![owner]];
+        object.upgrades.applied_modules.radar_upgrade_executed = vec![true];
+        object.upgrades.applied_modules.radar_upgrade_contributors = vec![vec![owner]];
         object
     }
 
@@ -1302,14 +1302,14 @@ mod disabled_mask_edge_tests {
             assert_eq!(edges.len(), 1);
             assert!(edges[0].becoming_disabled);
             assert_eq!(edges[0].player_id, Some(3));
-            assert!(object.applied_modules.radar_upgrade_contributors[0].is_empty());
+            assert!(object.upgrades.applied_modules.radar_upgrade_contributors[0].is_empty());
             set(&mut object, true);
             assert!(object.take_radar_disabled_edges().is_empty());
             set(&mut object, false);
             let edges = object.take_radar_disabled_edges();
             assert_eq!(edges.len(), 1);
             assert!(!edges[0].becoming_disabled);
-            assert_eq!(object.applied_modules.radar_upgrade_contributors[0], vec![3]);
+            assert_eq!(object.upgrades.applied_modules.radar_upgrade_contributors[0], vec![3]);
             assert!(object.is_disabled());
             assert!(!object.has_disabled_type());
         }
@@ -1326,12 +1326,12 @@ mod disabled_mask_edge_tests {
         assert!(receiving.take_radar_disabled_edges().is_empty());
         assert!(receiving.has_disabled_type());
         assert!(peer.take_radar_disabled_edges().is_empty());
-        assert_eq!(peer.applied_modules.radar_upgrade_contributors[0], vec![9]);
+        assert_eq!(peer.upgrades.applied_modules.radar_upgrade_contributors[0], vec![9]);
         receiving.set_status_disabled_hacked(false);
         let edges = receiving.take_radar_disabled_edges();
         assert_eq!(edges.len(), 1);
         assert!(!edges[0].becoming_disabled);
         assert_eq!(edges[0].player_id, Some(3));
-        assert_eq!(receiving.applied_modules.radar_upgrade_contributors[0], vec![3]);
+        assert_eq!(receiving.upgrades.applied_modules.radar_upgrade_contributors[0], vec![3]);
     }
 }

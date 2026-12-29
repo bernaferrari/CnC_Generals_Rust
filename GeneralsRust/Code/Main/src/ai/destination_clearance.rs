@@ -36,7 +36,7 @@ impl GameLogic {
         let mut nudged = Vec::new();
         for obj in self.objects.registered_values() {
             if obj.id == unit_id
-                || unit.ignored_obstacle_id == Some(obj.id)
+                || unit.blocking.ignored_obstacle_id == Some(obj.id)
                 || unit.pathfind_layer != obj.pathfind_layer
                 || !lane.contains(&grid.world_to_grid(obj.get_position()))
             {
@@ -58,7 +58,7 @@ impl GameLogic {
                 && obj.physical_velocity().length_squared() <= 0.25
                 && !obj.status.attacking
                 && !obj.status.using_ability
-                && !obj.deploy_style.as_ref().is_some_and(|d| d.is_busy())
+                && !obj.squad.deploy_style.as_ref().is_some_and(|d| d.is_busy())
             {
                 nudged.push(obj.id);
             }

@@ -24,7 +24,7 @@ pub type ProjectileStreamRecordSnapshot = (ProjectileStreamKey, ProjectileStream
 pub(crate) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<Vec<ProjectileStreamRecordSnapshot>>> {
-    let registry = &game_logic.projectile_streams;
+    let registry = &game_logic.weapon_fire.projectile_streams;
     if registry.is_empty() {
         return Ok(None);
     }
@@ -38,12 +38,12 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     // Fail-closed: a reused GameLogic must not keep the previous trail.
-    game_logic.projectile_streams.clear();
+    game_logic.weapon_fire.projectile_streams.clear();
     let Some(rows) = saved else {
         return Ok(());
     };
     validate_typed_payload(rows)?;
-    game_logic.projectile_streams.restore(rows_to_streams(rows));
+    game_logic.weapon_fire.projectile_streams.restore(rows_to_streams(rows));
     Ok(())
 }
 
@@ -109,7 +109,7 @@ mod tests {
         // Capture and restore the trail directly so this residual does not depend on
         // the full WorldSnapshot CommonServices/BaseAI capture path.
         let mut source = GameLogic::new();
-        source.projectile_streams.add_projectile(
+        source.weapon_fire.projectile_streams.add_projectile(
             ObjectId(7),
             0,
             "DragonTankFlameStream",
@@ -118,7 +118,7 @@ mod tests {
             None,
             40,
         );
-        source.projectile_streams.add_projectile(
+        source.weapon_fire.projectile_streams.add_projectile(
             ObjectId(7),
             0,
             "DragonTankFlameStream",
@@ -132,7 +132,7 @@ mod tests {
         assert!(record.is_some());
 
         let mut restored = GameLogic::new();
-        restored.projectile_streams.add_projectile(
+        restored.weapon_fire.projectile_streams.add_projectile(
             ObjectId(99),
             0,
             "ToxinStream",
@@ -143,7 +143,7 @@ mod tests {
         );
         apply_record(record, &mut restored).expect("restore");
 
-        let streams = restored.projectile_streams.snapshot();
+        let streams = restored.weapon_fire.projectile_streams.snapshot();
         assert_eq!(streams.len(), 1);
         let (key, state) = streams[0];
         assert_eq!(key.shooter, ObjectId(7));
@@ -157,7 +157,7 @@ mod tests {
         assert!((state.points[2].x - 12.0).abs() < 0.01);
         assert!(
             !restored
-                .projectile_streams
+                .weapon_fire.projectile_streams
                 .snapshot()
                 .iter()
                 .any(|(key, _)| key.shooter == ObjectId(99)),
@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn absent_record_clears_stale_trails() {
         let mut logic = GameLogic::new();
-        logic.projectile_streams.add_projectile(
+        logic.weapon_fire.projectile_streams.add_projectile(
             ObjectId(1),
             0,
             "DragonTankFlameStream",
@@ -178,7 +178,7 @@ mod tests {
             4,
         );
         apply_record(None, &mut logic).expect("apply");
-        assert!(logic.projectile_streams.is_empty());
+        assert!(logic.weapon_fire.projectile_streams.is_empty());
     }
 }
 

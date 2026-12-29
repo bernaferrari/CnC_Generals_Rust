@@ -67,7 +67,7 @@ impl GameLogic {
         let owner = source.owner_player_id?;
         let identity = source.visual_draw_identity_token.clone();
         let authored = source.authors_behavior_module("OCLSpecialPower")
-            || self.receiving_module_content.is_some();
+            || self.object_content.receiving_module_content.is_some();
         let list = if authored {
             Some(self.receiving_special_power_ocl(source, "SuperweaponArtilleryBarrage")?)
         } else {
@@ -123,10 +123,10 @@ impl GameLogic {
         .unwrap_or_else(|| {
             let point = find_farthest_edge_point_residual(
                 target,
-                self.world_min.x,
-                self.world_min.z,
-                self.world_max.x,
-                self.world_max.z,
+                self.bounds.world_min.x,
+                self.bounds.world_min.z,
+                self.bounds.world_max.x,
+                self.bounds.world_max.z,
                 0.0,
             );
             point.with_y(self.raw_terrain_ground_height_at(point))
@@ -199,8 +199,8 @@ impl GameLogic {
                 generals_game_domain::primitives::INVALID_ID
             });
             let wing_physics = definition.is_some()
-                && object.loco_appearance == LocomotorAppearance::Wings
-                && object.selected_locomotor_definition.is_some()
+                && object.locomotor.loco_appearance == LocomotorAppearance::Wings
+                && object.locomotor.selected_locomotor_definition.is_some()
                 && object.authors_behavior_module("PhysicsBehavior")
                 && object.authors_behavior_module("DeliverPayloadAIUpdate");
             let orientation = if wing_physics {
@@ -217,8 +217,8 @@ impl GameLogic {
             data.aim = original_axes(pose.target_pos);
             data.payload = Some(payload.clone());
             data.strike_id = strike;
-            data.map_min = self.world_min;
-            data.map_max = self.world_max;
+            data.map_min = self.bounds.world_min;
+            data.map_max = self.bounds.world_max;
             data.delivery_distance = distance;
             data.pre_open_distance = definition.map_or(0.0, |n| n.data.pre_open_distance);
             if let Some(nugget) = definition {
@@ -234,7 +234,7 @@ impl GameLogic {
                     nugget.data.max_attempts,
                 );
                 data.speed_per_frame =
-                    object.selected_locomotor_definition.map_or(0.0, |binding| {
+                    object.locomotor.selected_locomotor_definition.map_or(0.0, |binding| {
                         binding.movement.max_speed * SECONDS_PER_LOGICFRAME_REAL
                     });
             }
@@ -262,7 +262,7 @@ impl GameLogic {
                 }
             }
             if definition.is_some_and(|n| n.start_at_preferred_height) {
-                let preferred = object.loco_preferred_height;
+                let preferred = object.locomotor.loco_preferred_height;
                 data.launch.y = self.raw_terrain_ground_height_at(launch) + preferred;
                 self.set_owned_object_position_with_effects(id, data.launch, self.frame, effects);
             }
@@ -271,7 +271,7 @@ impl GameLogic {
             }
             let aim = data.aim;
             let approach = data.target;
-            self.objects.get_mut(&id)?.artillery_barrage_transport = Some(Box::new(data));
+            self.objects.get_mut(&id)?.flights.artillery_barrage_transport = Some(Box::new(data));
             if wing_physics {
                 self.issue_artillery_aircraft_move(id, approach);
             }
@@ -306,7 +306,7 @@ impl GameLogic {
         let carriers: Vec<_> = self
             .objects
             .registered()
-            .filter(|(_, object)| object.artillery_barrage_transport.is_some() && object.is_alive())
+            .filter(|(_, object)| object.flights.artillery_barrage_transport.is_some() && object.is_alive())
             .map(|(id, _)| *id)
             .collect();
         let map = if carriers.is_empty() {
@@ -328,13 +328,13 @@ impl GameLogic {
             let epoch = self.visual_world_epoch;
             let orientation = object.get_orientation();
             let forward = object.get_transform_matrix().x_axis.truncate();
-            let turning = object.physics_turning != PhysicsTurningType::TurnNone;
+            let turning = object.physics.physics_turning != PhysicsTurningType::TurnNone;
             let maximum_speed = object.effective_max_speed();
             let maximum_turn_rate = object.effective_turn_rate();
             // DeliverPayload runs before base MoveTo. Both an arrived path and
             // an external Idle count as leaving MoveTo; a pending search does not.
-            let move_finished = !object.waiting_for_path && object.movement.path.is_empty();
-            let Some(data) = object.artillery_barrage_transport.as_mut() else {
+            let move_finished = !object.navigation.waiting_for_path && object.movement.path.is_empty();
+            let Some(data) = object.flights.artillery_barrage_transport.as_mut() else {
                 continue;
             };
             let strike = data.strike_id;
@@ -389,7 +389,7 @@ impl GameLogic {
                         if let Some(data) = self
                             .objects
                             .get_mut(&id)
-                            .and_then(|carrier| carrier.artillery_barrage_transport.as_mut())
+                            .and_then(|carrier| carrier.flights.artillery_barrage_transport.as_mut())
                         {
                             data.payload = Some(ArtilleryPayload::ReinforcementPassengers);
                         }
@@ -425,14 +425,14 @@ impl GameLogic {
                 match event {
                     ArtilleryDeliveryEvent::BeginRecovery { .. } => {
                         object.reset_dynamic_physics();
-                        object.maintain_pos_valid = false;
+                        object.locomotor.maintain_pos_valid = false;
                         if wing_physics {
                             object.set_allow_invalid_position(true);
-                            object.requested_destination = None;
+                            object.navigation.requested_destination = None;
                             finish_artillery_aircraft_move(object);
                         }
                         self.partition_manager.unregister_object(id.0);
-                        if object.has_drawable {
+                        if object.visuals.has_drawable {
                             object.set_drawable_hidden(true);
                             self.admit_object_drawable_deselection(id);
                         }
@@ -486,7 +486,7 @@ impl GameLogic {
             let Some(data) = self
                 .objects
                 .get(&id)
-                .and_then(|object| object.artillery_barrage_transport.as_ref())
+                .and_then(|object| object.flights.artillery_barrage_transport.as_ref())
             else {
                 continue;
             };
@@ -524,7 +524,7 @@ impl GameLogic {
                 }
             }
         }
-        if self.receiving_module_content.is_none() {
+        if self.object_content.receiving_module_content.is_none() {
             self.update_template_only_artillery_shells(effects)?;
         }
         self.special_power_strikes
@@ -544,16 +544,16 @@ impl GameLogic {
             return;
         };
         let object = self.objects.get_mut(&id).expect("artillery aircraft");
-        object.requested_destination = Some(destination);
-        object.waiting_for_path = false;
-        object.queue_for_path_frame = 0;
-        object.pending_quick_path_goal = self.map_loaded;
+        object.navigation.requested_destination = Some(destination);
+        object.navigation.waiting_for_path = false;
+        object.navigation.queue_for_path_frame = 0;
+        object.navigation.pending_quick_path_goal = self.map_load.map_loaded;
         object.movement.path = path;
         object.movement.path_cursor = object.movement.path.cursor_at_ordinal(1);
         object.movement.target_position = object.movement.current_path_position();
         object.set_locomotor_goal_position_on_path();
         object.set_status_moving(true);
-        object.path_timestamp = self.frame;
+        object.navigation.path_timestamp = self.frame;
     }
 
     fn advance_artillery_aircraft_move(
@@ -566,7 +566,7 @@ impl GameLogic {
             self.issue_artillery_aircraft_move(id, destination);
         }
         let object = &self.objects[&id];
-        if object.pending_quick_path_goal && !object.waiting_for_path && !object.is_disabled() {
+        if object.navigation.pending_quick_path_goal && !object.navigation.waiting_for_path && !object.is_disabled() {
             self.on_waited_path_arrived(id);
         }
         let object = self.objects.get_mut(&id).expect("artillery aircraft");
@@ -611,7 +611,7 @@ impl GameLogic {
         let position = object.get_position();
         let ground = if move_goal.is_some() {
             self.terrain_height_at(position)
-                .unwrap_or(object.ground_height)
+                .unwrap_or(object.surface.ground_height)
         } else {
             // Thing::isAboveTerrain compares the pose to raw terrain height.
             self.raw_terrain_ground_height_at(position)
@@ -625,9 +625,9 @@ impl GameLogic {
         object.set_locomotor_physics_options();
         let maximum_speed = object.effective_max_speed();
         let (course, altitude_goal) = if let Some((goal, _)) = move_goal {
-            object.maintain_pos_valid = false;
-            object.is_braking = false;
-            object.physics_turning = crate::game_logic::PhysicsTurningType::TurnNone;
+            object.locomotor.maintain_pos_valid = false;
+            object.locomotor.is_braking = false;
+            object.physics.physics_turning = crate::game_logic::PhysicsTurningType::TurnNone;
             object.apply_motive_force(Vec3::ZERO, frame);
             (
                 can_apply_motive.then_some((goal, maximum_speed)),
@@ -640,7 +640,7 @@ impl GameLogic {
             object.begin_loco_maintain_appearance(frame);
             (
                 object.wings_maintain_course(frame, position.y > ground),
-                object.maintain_pos.map(|position| position.y),
+                object.locomotor.maintain_pos.map(|position| position.y),
             )
         };
         if let Some((goal, speed)) = course {
@@ -651,15 +651,15 @@ impl GameLogic {
             let mut desired = speed.min(maximum_speed);
             let slide = desired * dt * object.ultra_accurate_slide_factor();
             let sliding =
-                object.ultra_accurate && offset.x.abs() <= slide && offset.z.abs() <= slide;
+                object.locomotor.ultra_accurate && offset.x.abs() <= slide && offset.z.abs() <= slide;
             let direction = if sliding {
                 offset.normalize_or_zero()
             } else {
                 Vec3::new(heading.x, 0.0, heading.y)
             };
             let braking = object.braking_rate();
-            let minimum_speed = object.min_speed;
-            if !object.no_slow_down_as_approaching_dest
+            let minimum_speed = object.locomotor.min_speed;
+            if !object.locomotor.no_slow_down_as_approaching_dest
                 && distance
                     < crate::game_logic::object::calc_slow_down_dist(actual, minimum_speed, braking)
             {
@@ -718,7 +718,7 @@ impl GameLogic {
             Vec3::new(point.x, point.z, point.y)
         };
         let flight = object
-            .artillery_barrage_transport
+            .flights.artillery_barrage_transport
             .as_ref()
             .expect("recovering carrier");
         let goal = flight.target;
@@ -732,7 +732,7 @@ impl GameLogic {
 
         let object = self.objects.get_mut(&id).expect("recovering carrier");
         self.partition_manager.attach_receiving_object(object);
-        if object.has_drawable {
+        if object.visuals.has_drawable {
             object.set_drawable_hidden(false);
         }
         if self.set_owned_object_position_with_effects(id, entry, self.frame, effects)
@@ -756,7 +756,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let Some((passenger, offset, variance)) = self.objects.get(&carrier).and_then(|object| {
             let passenger = object.contained_unit_ids().first().copied()?;
-            let flight = object.artillery_barrage_transport.as_ref()?;
+            let flight = object.flights.artillery_barrage_transport.as_ref()?;
             Some((
                 passenger,
                 flight.reinforcement_drop_offset,
@@ -806,18 +806,18 @@ impl GameLogic {
             .objects
             .get_mut(&carrier)
             .expect("validated artillery carrier");
-        if !object.has_drawable {
+        if !object.visuals.has_drawable {
             return Ok(None);
         }
         if !payload.subobject.is_empty() {
             let subobject = format!("{}01", payload.subobject);
             object
-                .sub_object_visibility
+                .appearance.sub_object_visibility
                 .apply_show_hide(&[], &[&subobject]);
         }
         let object = &self.objects[&carrier];
         let Some(weapon) = self
-            .weapon_definitions
+            .combat_rules.weapon_definitions
             .as_ref()
             .and_then(|definitions| definitions.get(&payload.weapon.to_ascii_lowercase()))
         else {

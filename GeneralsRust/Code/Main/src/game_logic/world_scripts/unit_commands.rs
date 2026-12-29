@@ -43,7 +43,7 @@ fn end_hunt_on_player_parent_order(unit: &mut Object) {
 /// C++ AIUpdateInterface last command source. Player/script orders are not
 /// CMD_FROM_AI, so CommandButtonHuntUpdate quits on the next scan.
 fn stamp_last_command_from_player(unit: &mut Object) {
-    unit.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
+    unit.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
 }
 
 impl GameLogic {
@@ -189,19 +189,19 @@ impl GameLogic {
                     meta.map(|meta| meta.pack_time_frames).unwrap_or(0)
                 };
                 let factor = meta.map(|meta| meta.pack_unpack_variation_factor).unwrap_or(0.0);
-                (pack_frames, factor, obj.last_command_source)
+                (pack_frames, factor, obj.orders.last_command_source)
             })
             .unwrap_or((
                 0,
                 0.0,
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
             ));
-        match self.hacker_income.pack_phase(id) {
+        match self.income.hacker_income.pack_phase(id) {
             // C++ HackInternetAIUpdate::aiDoCommand (HackInternetAIUpdate.cpp:113-125):
             // while already PACKING, replace m_pendingCommand without re-entering
             // PackingState (no timer reset, no RNG draw, no duplicate UnitPack audio).
             Some(HackerInternetPhase::Packing) => {
-                self.hacker_income.replace_packing_command(id, pending, source);
+                self.income.hacker_income.replace_packing_command(id, pending, source);
                 return true;
             }
             Some(HackerInternetPhase::Hacking) => {
@@ -211,7 +211,7 @@ impl GameLogic {
                     &self.logic_random,
                 );
                 if self
-                    .hacker_income
+                    .income.hacker_income
                     .request_pack(id, self.frame, pack_frames, pending, source)
                 {
                     self.special_ability_set_pack_model(id, false, true, false);

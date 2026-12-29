@@ -6,7 +6,7 @@ fn authored_scalar_rotation_final_speed_belongs_to_receiving_view() {
     let (mut first, first_id, _) = world(110.0);
     let (mut peer, peer_id, _) = world(210.0);
     assert_eq!(first_id, peer_id);
-    let foreign_hooks = peer.mission_scripts.clone();
+    let foreign_hooks = peer.scripting.mission_scripts.clone();
     let mut list = ScriptList::new();
     list.append_script(script(
         "ScalarSpeed",
@@ -18,20 +18,20 @@ fn authored_scalar_rotation_final_speed_belongs_to_receiving_view() {
     ));
     let interpreter = run(&mut first, engine(foreign_hooks, list));
     assert_eq!(
-        first.visual_speed_multiplier, 1.0,
+        first.script_view.visual_speed_multiplier, 1.0,
         "scalar rotation modifier changes its endpoint, not current view time"
     );
-    assert_eq!(peer.visual_speed_multiplier, 1.0);
+    assert_eq!(peer.script_view.visual_speed_multiplier, 1.0);
     for expected in [2.0, 3.0, 4.0, 5.0] {
         first
             .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
             .unwrap();
         assert_eq!(
-            first.visual_speed_multiplier, expected,
+            first.script_view.visual_speed_multiplier, expected,
             "rotation writes rounded eased time at the admitted scalar phase"
         );
         assert_eq!(
-            peer.visual_speed_multiplier, 1.0,
+            peer.script_view.visual_speed_multiplier, 1.0,
             "same-ID peer is not the camera multiplier owner"
         );
     }
@@ -41,7 +41,7 @@ fn authored_scalar_rotation_final_speed_belongs_to_receiving_view() {
 #[test]
 fn authored_zoom_only_final_speed_is_immediate_and_does_not_ramp() {
     let (mut world, _, _) = world(110.0);
-    let hooks = world.mission_scripts.clone();
+    let hooks = world.scripting.mission_scripts.clone();
     let mut list = ScriptList::new();
     list.append_script(script(
         "ZoomSpeed",
@@ -53,7 +53,7 @@ fn authored_zoom_only_final_speed_is_immediate_and_does_not_ramp() {
     ));
     let interpreter = run(&mut world, engine(hooks, list));
     assert_eq!(
-        world.visual_speed_multiplier, 5.0,
+        world.script_view.visual_speed_multiplier, 5.0,
         "C++ final idle else belongs to rotation/path, not zoom/pitch flags"
     );
     for _ in 0..4 {
@@ -61,7 +61,7 @@ fn authored_zoom_only_final_speed_is_immediate_and_does_not_ramp() {
             .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
             .unwrap();
         assert_eq!(
-            world.visual_speed_multiplier, 5.0,
+            world.script_view.visual_speed_multiplier, 5.0,
             "zoomCameraOneFrame never consumes zcInfo time endpoints"
         );
     }
@@ -81,13 +81,13 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
         ],
         true,
     ));
-    let interpreter = run(&mut source, engine(peer.mission_scripts.clone(), list));
+    let interpreter = run(&mut source, engine(peer.scripting.mission_scripts.clone(), list));
     for _ in 0..2 {
         source
             .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
             .unwrap();
     }
-    assert_eq!(source.visual_speed_multiplier, 3.0);
+    assert_eq!(source.script_view.visual_speed_multiplier, 3.0);
     let saved = source.capture_camera_continuation().unwrap();
     let (mut restored, restored_id, _) = world(110.0);
     assert_eq!(source_id, restored_id);
@@ -96,7 +96,7 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
         .unwrap();
     // This is the camera companion continuation, not a full ScriptEngine save.
     // Each receiving world still supplies its own explicit interpreter loan.
-    let restored_interpreter = engine(restored.mission_scripts.clone(), ScriptList::new());
+    let restored_interpreter = engine(restored.scripting.mission_scripts.clone(), ScriptList::new());
     let mut peer_list = ScriptList::new();
     peer_list.append_script(script(
         "PeerOnly",
@@ -106,7 +106,7 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
         ],
         true,
     ));
-    let peer_interpreter = run(&mut peer, engine(source.mission_scripts.clone(), peer_list));
+    let peer_interpreter = run(&mut peer, engine(source.scripting.mission_scripts.clone(), peer_list));
     for expected in [4.0, 5.0] {
         peer.headless_camera_view_offer_with_interpreter(33, Some(peer_interpreter.interpreter()))
             .unwrap();
@@ -116,8 +116,8 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
         restored
             .headless_camera_view_offer_with_interpreter(33, Some(restored_interpreter.interpreter()))
             .unwrap();
-        assert_eq!(source.visual_speed_multiplier, expected);
-        assert_eq!(restored.visual_speed_multiplier, expected);
+        assert_eq!(source.script_view.visual_speed_multiplier, expected);
+        assert_eq!(restored.script_view.visual_speed_multiplier, expected);
         assert_eq!(
             source.session_view.camera.camera_yaw_radians.to_bits(),
             restored.session_view.camera.camera_yaw_radians.to_bits()
@@ -125,8 +125,8 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
     }
     drop(peer);
     assert_eq!(
-        source.visual_speed_multiplier,
-        restored.visual_speed_multiplier
+        source.script_view.visual_speed_multiplier,
+        restored.script_view.visual_speed_multiplier
     );
     assert_eq!(
         source
@@ -146,7 +146,7 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
 fn authored_waypoint_look_and_freeze_angle_keep_the_same_rotation_time_owner() {
     let (mut world, _, _) = world(110.0);
     *world.world_services.terrain().write().unwrap() = camera_terrain();
-    let hooks = world.mission_scripts.clone();
+    let hooks = world.scripting.mission_scripts.clone();
     let mut list = ScriptList::new();
     list.append_script(script(
         "LookSpeed",
@@ -167,7 +167,7 @@ fn authored_waypoint_look_and_freeze_angle_keep_the_same_rotation_time_owner() {
         true,
     ));
     let interpreter = run(&mut world, engine(hooks, list));
-    assert_eq!(world.visual_speed_multiplier, 1.0);
+    assert_eq!(world.script_view.visual_speed_multiplier, 1.0);
     assert!(world.session_view.camera.rotation_registers.active());
     assert!(!world.session_view.camera.rotation_registers.is_tracking());
     let angle = world.session_view.camera.camera_yaw_radians.to_bits();
@@ -175,7 +175,7 @@ fn authored_waypoint_look_and_freeze_angle_keep_the_same_rotation_time_owner() {
         world
             .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
             .unwrap();
-        assert_eq!(world.visual_speed_multiplier, expected);
+        assert_eq!(world.script_view.visual_speed_multiplier, expected);
         assert_eq!(
             world.session_view.camera.camera_yaw_radians.to_bits(),
             angle
@@ -201,7 +201,7 @@ fn authored_scalar_rotation_replaces_tracking_identity_before_continuation_captu
         )],
         true,
     ));
-    let hooks = world.mission_scripts.clone();
+    let hooks = world.scripting.mission_scripts.clone();
     run(&mut world, engine(hooks, tracking));
     assert!(world.session_view.camera.rotation_registers.is_tracking());
     let mut rotate = ScriptList::new();
@@ -213,7 +213,7 @@ fn authored_scalar_rotation_replaces_tracking_identity_before_continuation_captu
         ],
         true,
     ));
-    let hooks = world.mission_scripts.clone();
+    let hooks = world.scripting.mission_scripts.clone();
     let interpreter = run(&mut world, engine(hooks, rotate));
     assert!(!world.session_view.camera.rotation_registers.is_tracking());
     assert!(
@@ -229,7 +229,7 @@ fn authored_scalar_rotation_replaces_tracking_identity_before_continuation_captu
     world
         .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
         .unwrap();
-    assert_eq!(world.visual_speed_multiplier, 2.0);
+    assert_eq!(world.script_view.visual_speed_multiplier, 2.0);
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn authored_tracking_freeze_then_near_zero_look_retains_common_curve_and_union_p
         ],
         true,
     ));
-    let interpreter = run(&mut owner, engine(peer.mission_scripts.clone(), tracking));
+    let interpreter = run(&mut owner, engine(peer.scripting.mission_scripts.clone(), tracking));
     // Exercise an actual tracking offer before interpreting its target union.
     owner
         .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
@@ -289,7 +289,7 @@ fn authored_tracking_freeze_then_near_zero_look_retains_common_curve_and_union_p
         true,
     ));
     let foreign_before = peer.capture_camera_continuation().unwrap();
-    let owner_interpreter = run(&mut owner, engine(peer.mission_scripts.clone(), near_zero));
+    let owner_interpreter = run(&mut owner, engine(peer.scripting.mission_scripts.clone(), near_zero));
     assert_eq!(peer.capture_camera_continuation().unwrap(), foreign_before);
     assert!(!owner.session_view.camera.rotation_registers.is_tracking());
     assert!(
@@ -341,7 +341,7 @@ fn authored_tracking_freeze_then_near_zero_look_retains_common_curve_and_union_p
     // actual post-action interpreter for the source and give the restored
     // receiving world its own explicit interpreter, as required by the normal
     // checked View admission. No ambient interpreter or debug bypass is used.
-    let receiving_interpreter = engine(receiving.mission_scripts.clone(), ScriptList::new());
+    let receiving_interpreter = engine(receiving.scripting.mission_scripts.clone(), ScriptList::new());
     for _ in 0..3 {
         owner
             .headless_camera_view_offer_with_interpreter(33, Some(owner_interpreter.interpreter()))
@@ -361,7 +361,7 @@ fn authored_tracking_negative_multiplier_uses_original_nearest_rounding_on_live_
     let (mut owner, owner_id, _) = world(110.);
     let (mut peer, peer_id, _) = world(210.);
     assert_eq!(owner_id, peer_id);
-    owner.visual_speed_multiplier = 5.;
+    owner.script_view.visual_speed_multiplier = 5.;
     owner.session_view.target = Vec3::ZERO;
     let peer_before = peer.capture_camera_continuation().unwrap();
     let mut list = ScriptList::new();
@@ -382,9 +382,9 @@ fn authored_tracking_negative_multiplier_uses_original_nearest_rounding_on_live_
         ],
         true,
     ));
-    let interpreter = run(&mut owner, engine(peer.mission_scripts.clone(), list));
+    let interpreter = run(&mut owner, engine(peer.scripting.mission_scripts.clone(), list));
     assert_eq!(
-        owner.visual_speed_multiplier, 5.,
+        owner.script_view.visual_speed_multiplier, 5.,
         "authored modifier changes the tracking endpoint, not current time"
     );
     assert_eq!(owner.session_view.camera.rotation.turn_frames, 2);
@@ -421,7 +421,7 @@ fn authored_tracking_negative_multiplier_uses_original_nearest_rounding_on_live_
     // delta=-3 * 0.5=-1.5; float(0.5+delta)=-1; subtract almost1 rounds
     // to-2, then truncation gives-2, so the first view multiplier is5-2=3.
     // The removed f64 mathematical floor path incorrectly yielded4 here.
-    assert_eq!(owner.visual_speed_multiplier, 3.);
+    assert_eq!(owner.script_view.visual_speed_multiplier, 3.);
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
     let second_target = Vec3::new(0., 15., 100.);
     owner.set_fixture_object_position(owner_id, second_target);
@@ -438,7 +438,7 @@ fn authored_tracking_negative_multiplier_uses_original_nearest_rounding_on_live_
             .unwrap(),
         second_target
     );
-    assert_eq!(owner.visual_speed_multiplier, 2.);
+    assert_eq!(owner.script_view.visual_speed_multiplier, 2.);
     assert!(!owner.session_view.camera.rotation_registers.active());
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
 }
@@ -469,7 +469,7 @@ fn authored_look_retarget_restarts_receiving_curve_and_survives_continuation() {
         vec![authored_waypoint_look("CameraPoint", 0.132)],
         true,
     ));
-    let interpreter = run(&mut owner, engine(peer.mission_scripts.clone(), first));
+    let interpreter = run(&mut owner, engine(peer.scripting.mission_scripts.clone(), first));
     owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
     owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
     assert_eq!(owner.session_view.camera.camera_yaw_frame, 2);
@@ -481,7 +481,7 @@ fn authored_look_retarget_restarts_receiving_curve_and_survives_continuation() {
         true,
     ));
     owner.frame += 1;
-    let interpreter = run(&mut owner, engine(peer.mission_scripts.clone(), second));
+    let interpreter = run(&mut owner, engine(peer.scripting.mission_scripts.clone(), second));
     let camera = &owner.session_view.camera;
     assert_eq!(camera.camera_yaw_frame, 0);
     assert_eq!(camera.rotation_registers.scalar_start().unwrap().to_bits(), start.to_bits());
@@ -491,7 +491,7 @@ fn authored_look_retarget_restarts_receiving_curve_and_survives_continuation() {
     let saved = owner.capture_camera_continuation().unwrap();
     let (mut restored, _, _) = world(110.);
     restored.admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap()).unwrap();
-    let restored_interpreter = engine(restored.mission_scripts.clone(), ScriptList::new());
+    let restored_interpreter = engine(restored.scripting.mission_scripts.clone(), ScriptList::new());
     for frame in 1..=4 {
         peer.headless_camera_view_offer(33).unwrap();
         owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
@@ -513,7 +513,7 @@ fn authored_zero_duration_look_waits_for_first_view_offer() {
     let peer_before = peer.capture_camera_continuation().unwrap();
     let mut list = ScriptList::new();
     list.append_script(script("ImmediateLook", vec![authored_waypoint_look("LookPoint", 0.)], true));
-    let interpreter = run(&mut owner, engine(peer.mission_scripts.clone(), list));
+    let interpreter = run(&mut owner, engine(peer.scripting.mission_scripts.clone(), list));
     let camera = &owner.session_view.camera;
     let end = camera.rotation_registers.scalar_target().unwrap();
     assert_eq!(camera.camera_yaw_frame, 0);
@@ -532,7 +532,7 @@ fn authored_path_look_changes_angles_without_restarting_path_clock() {
     *owner.world_services.terrain().write().unwrap() = camera_terrain();
     let mut first = ScriptList::new();
     first.append_script(script("PathBeforeLook", vec![action_move_for_modifier()], true));
-    let interpreter = run(&mut owner, engine(peer.mission_scripts.clone(), first));
+    let interpreter = run(&mut owner, engine(peer.scripting.mission_scripts.clone(), first));
     for _ in 0..3 {
         owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
     }
@@ -547,7 +547,7 @@ fn authored_path_look_changes_angles_without_restarting_path_clock() {
     let mut second = ScriptList::new();
     second.append_script(script("PathLook", vec![modifier], true));
     owner.frame += 1;
-    let interpreter = run(&mut owner, engine(peer.mission_scripts.clone(), second));
+    let interpreter = run(&mut owner, engine(peer.scripting.mission_scripts.clone(), second));
     let motion = &owner.session_view.scripted.motion;
     assert!(motion.active);
     assert_eq!(motion.elapsed_ms, elapsed);

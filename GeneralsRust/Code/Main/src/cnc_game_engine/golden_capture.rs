@@ -276,7 +276,7 @@ impl super::CnCGameEngine {
                     return Ok(());
                 }
                 if strike.weapon == "ignite" {
-                    world.landscape.ground.burn(strike.at.into(), 1.2);
+                    world.environment.landscape.ground.burn(strike.at.into(), 1.2);
                     return Ok(());
                 }
                 // `drop`, or with a wish: `drop:Soldier*5`, `drop:Tank`, `drop:4000`.

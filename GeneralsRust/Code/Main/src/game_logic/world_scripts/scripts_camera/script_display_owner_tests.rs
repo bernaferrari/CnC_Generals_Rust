@@ -76,39 +76,39 @@ fn actual_main_display_actions_ignore_another_world_retained_handler() {
             second.restore_session_clock(20.0, second.simulation_clock.carried_seconds());
             // Deliberately retain the other world's callbacks, as an engine
             // created before world replacement can. Execution's owner wins.
-            let first_engine = authored_engine("first", second.mission_scripts.clone());
-            let second_engine = authored_engine("second", first.mission_scripts.clone());
-            assert!(first.new_script_messages.is_empty());
-            assert!(second.new_script_messages.is_empty());
+            let first_engine = authored_engine("first", second.scripting.mission_scripts.clone());
+            let second_engine = authored_engine("second", first.scripting.mission_scripts.clone());
+            assert!(first.scripting.new_script_messages.is_empty());
+            assert!(second.scripting.new_script_messages.is_empty());
 
             let first_engine = walk(&mut first, first_engine);
-            assert_eq!(first.new_script_messages, ["first"]);
-            assert_eq!(first.cinematic_text, Some(("first".into(), 10.0)));
-            assert_eq!(first.cinematic_font.as_deref(), Some("Default"));
-            assert_eq!(first.military_caption, Some(("first".into(), 14.0)));
-            assert!(second.new_script_messages.is_empty());
-            assert!(second.cinematic_text.is_none());
-            assert!(second.military_caption.is_none());
-            assert!(second.mission_scripts.drain_messages().is_empty());
-            assert!(second.mission_scripts.drain_cinematic_text().is_empty());
-            assert!(second.mission_scripts.drain_military_captions().is_empty());
+            assert_eq!(first.scripting.new_script_messages, ["first"]);
+            assert_eq!(first.cinematics.cinematic_text, Some(("first".into(), 10.0)));
+            assert_eq!(first.cinematics.cinematic_font.as_deref(), Some("Default"));
+            assert_eq!(first.cinematics.military_caption, Some(("first".into(), 14.0)));
+            assert!(second.scripting.new_script_messages.is_empty());
+            assert!(second.cinematics.cinematic_text.is_none());
+            assert!(second.cinematics.military_caption.is_none());
+            assert!(second.scripting.mission_scripts.drain_messages().is_empty());
+            assert!(second.scripting.mission_scripts.drain_cinematic_text().is_empty());
+            assert!(second.scripting.mission_scripts.drain_military_captions().is_empty());
 
             let second_engine = walk(&mut second, second_engine);
-            assert_eq!(second.new_script_messages, ["second"]);
-            assert_eq!(second.cinematic_text, Some(("second".into(), 20.0)));
-            assert_eq!(second.military_caption, Some(("second".into(), 24.0)));
-            assert!(first.mission_scripts.drain_messages().is_empty());
-            assert!(first.mission_scripts.drain_cinematic_text().is_empty());
-            assert!(first.mission_scripts.drain_military_captions().is_empty());
+            assert_eq!(second.scripting.new_script_messages, ["second"]);
+            assert_eq!(second.cinematics.cinematic_text, Some(("second".into(), 20.0)));
+            assert_eq!(second.cinematics.military_caption, Some(("second".into(), 24.0)));
+            assert!(first.scripting.mission_scripts.drain_messages().is_empty());
+            assert!(first.scripting.mission_scripts.drain_cinematic_text().is_empty());
+            assert!(first.scripting.mission_scripts.drain_military_captions().is_empty());
 
             let _first_engine = walk(&mut first, first_engine);
             let _second_engine = walk(&mut second, second_engine);
             assert_eq!(
-                first.new_script_messages,
+                first.scripting.new_script_messages,
                 ["first", "first"]
             );
             assert_eq!(
-                second.new_script_messages,
+                second.scripting.new_script_messages,
                 ["second", "second"]
             );
             assert_eq!(first.mission_script_counter, 2);
@@ -160,7 +160,7 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
             let mut world = GameLogic::new();
             let context = world.script_context();
             let mut flushed = Vec::new();
-            let mut observer = |world: &GameLogic| flushed.push(world.new_script_messages.clone());
+            let mut observer = |world: &GameLogic| flushed.push(world.scripting.new_script_messages.clone());
             let mut driver = HostScriptExecutionDriver::with_interpreter(&mut world, &engine)
                 .with_after_action_observer(&mut observer);
             engine.update_with_driver(context, &mut driver).unwrap();
@@ -190,7 +190,7 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
                     ],
                 ]
             );
-            assert!(world.mission_scripts.drain_messages().is_empty());
+            assert!(world.scripting.mission_scripts.drain_messages().is_empty());
         },
     );
 }
@@ -232,8 +232,8 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         ScriptContext::at_frame(0),
         &mut HostScriptExecutionDriver::new(&mut first),
     );
-    assert_eq!(first.host_object(id).unwrap().script_flash.count, 4);
-    assert_eq!(second.host_object(peer).unwrap().script_flash.count, 0);
+    assert_eq!(first.host_object(id).unwrap().appearance.script_flash.count, 4);
+    assert_eq!(second.host_object(peer).unwrap().appearance.script_flash.count, 0);
     let mut color = ScriptAction::new(ScriptActionType::NamedCustomColor);
     color
         .add_parameter(Parameter::with_string(
@@ -251,11 +251,11 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         &mut HostScriptExecutionDriver::new(&mut first),
     );
     assert_eq!(
-        first.host_object(id).unwrap().custom_indicator_color,
+        first.host_object(id).unwrap().appearance.custom_indicator_color,
         Some(0xffff0000)
     );
     assert_eq!(
-        second.host_object(peer).unwrap().custom_indicator_color,
+        second.host_object(peer).unwrap().appearance.custom_indicator_color,
         None
     );
     color.parameters[1] = Some(Parameter::with_int(ParameterType::Color, 0));
@@ -265,5 +265,5 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         ScriptContext::at_frame(0),
         &mut HostScriptExecutionDriver::new(&mut first),
     );
-    assert_eq!(first.host_object(id).unwrap().custom_indicator_color, None);
+    assert_eq!(first.host_object(id).unwrap().appearance.custom_indicator_color, None);
 }

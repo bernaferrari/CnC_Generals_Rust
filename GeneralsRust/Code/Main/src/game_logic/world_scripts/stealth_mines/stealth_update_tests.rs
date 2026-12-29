@@ -97,7 +97,7 @@ fn authored_stealth_delay_gates_the_first_cloak() {
     let named = world
         .create_object("GLAInfantryJarmenKell", Team::GLA, Vec3::X)
         .unwrap();
-    assert!(world.host_object(sneaker).unwrap().innate_stealth, "InnateStealth sets CAN_STEALTH");
+    assert!(world.host_object(sneaker).unwrap().concealment.innate_stealth, "InnateStealth sets CAN_STEALTH");
     assert!(!stealthed(&world, sneaker), "the constructor only arms StealthDelay");
     tick_to(&mut world, 29);
     assert!(!stealthed(&world, sneaker));
@@ -105,7 +105,7 @@ fn authored_stealth_delay_gates_the_first_cloak() {
     assert!(stealthed(&world, sneaker), "cloaks once m_stealthAllowedFrame passes");
     tick_to(&mut world, 120);
     assert!(!stealthed(&world, named), "a hero name without a StealthUpdate never cloaks");
-    assert!(!world.host_object(named).unwrap().innate_stealth);
+    assert!(!world.host_object(named).unwrap().concealment.innate_stealth);
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn firing_primary_reveals_and_rearms_the_delay_but_secondary_does_not() {
             ObjectId(999), 61.0 / 30.0, 61, &mut combat, &mut attacks,
             &mut crate::game_logic::ObjectAudio::record(&mut sounds),
         ));
-        assert_eq!(obj.last_fire_slot, 1);
+        assert_eq!(obj.firing.last_fire_slot, 1);
         assert_eq!(obj.secondary_weapon.as_ref().unwrap().last_fire_frame, 61);
         obj.set_status_firing_weapon(true);
     }
@@ -156,7 +156,7 @@ fn firing_primary_reveals_and_rearms_the_delay_but_secondary_does_not() {
             ObjectId(999), 62.0 / 30.0, 62, &mut combat, &mut attacks,
             &mut crate::game_logic::ObjectAudio::record(&mut sounds),
         ));
-        assert_eq!(obj.last_fire_slot, 0);
+        assert_eq!(obj.firing.last_fire_slot, 0);
         assert_eq!(obj.weapon.as_ref().unwrap().last_fire_frame, 62);
     }
     tick_to(&mut world, 62);
@@ -238,8 +238,8 @@ fn detection_reveal_wakes_idle_enemies_only_for_authored_order_idle() {
         .unwrap();
     for id in [guard, quiet_guard] {
         let obj = world.host_object_mut(id).unwrap();
-        obj.vision_range = 100.0;
-        obj.next_mood_check_time = 999;
+        obj.vision.vision_range = 100.0;
+        obj.orders.next_mood_check_time = 999;
     }
     tick_to(&mut world, 30);
     assert!(stealthed(&world, loud) && stealthed(&world, quiet));
@@ -250,9 +250,9 @@ fn detection_reveal_wakes_idle_enemies_only_for_authored_order_idle() {
     let loud_obj = world.host_object(loud).unwrap();
     assert!(!loud_obj.status.detected, "marking only updates the timer");
     assert_eq!(loud_obj.stealth_update.detection_expires_frame, 60);
-    assert_eq!(world.host_object(guard).unwrap().next_mood_check_time, 30);
+    assert_eq!(world.host_object(guard).unwrap().orders.next_mood_check_time, 30);
     assert_eq!(
-        world.host_object(quiet_guard).unwrap().next_mood_check_time,
+        world.host_object(quiet_guard).unwrap().orders.next_mood_check_time,
         999,
         "no OrderIdleEnemiesToAttackMeUponReveal, no wake"
     );
@@ -287,7 +287,7 @@ fn reveal_distance_precedes_temporary_grant_countdown() {
         object.stealth_update.frames_granted, 1,
         "C++ StealthUpdate.cpp:674-715 reveals and returns before m_framesGranted--"
     );
-    assert!(object.innate_stealth && object.status.stealthed);
+    assert!(object.concealment.innate_stealth && object.status.stealthed);
     assert_eq!(object.stealth_update.detection_expires_frame, 31);
     assert!(
         !object.status.detected,
@@ -298,7 +298,7 @@ fn reveal_distance_precedes_temporary_grant_countdown() {
     tick_to(&mut world, 2);
     let object = world.host_object(sneaker).unwrap();
     assert_eq!(object.stealth_update.frames_granted, 0);
-    assert!(!object.innate_stealth && !object.status.stealthed);
+    assert!(!object.concealment.innate_stealth && !object.status.stealthed);
     assert!(
         object.status.detected,
         "the armed expiry is reconciled after the grant countdown on the next update"
@@ -315,7 +315,7 @@ fn stealth_upgrade_grants_can_stealth_to_existing_and_late_built_units() {
     world.add_player(Player::new(0, Team::GLA, "Owner", true));
     let early = world.create_object_for_player("PlainRebel", 0, Vec3::ZERO).unwrap();
     tick_to(&mut world, 5);
-    assert!(!world.host_object(early).unwrap().innate_stealth);
+    assert!(!world.host_object(early).unwrap().concealment.innate_stealth);
     assert!(!stealthed(&world, early), "InnateStealth No waits for the upgrade");
 
     crate::game_logic::host_upgrade_rules::register_test_upgrade(
@@ -326,13 +326,13 @@ fn stealth_upgrade_grants_can_stealth_to_existing_and_late_built_units() {
         1,
     );
     world.add_completed_player_upgrade(0, "Upgrade_TestCamo");
-    assert!(world.host_object(early).unwrap().innate_stealth, "StealthUpgrade sets CAN_STEALTH");
+    assert!(world.host_object(early).unwrap().concealment.innate_stealth, "StealthUpgrade sets CAN_STEALTH");
     tick_to(&mut world, 6);
     assert!(stealthed(&world, early));
 
     // Object::initObject -> updateUpgradeModules replays the completed upgrade.
     let late = world.create_object_for_player("PlainRebel", 0, Vec3::X).unwrap();
-    assert!(world.host_object(late).unwrap().innate_stealth);
+    assert!(world.host_object(late).unwrap().concealment.innate_stealth);
     tick_to(&mut world, 7);
     assert!(stealthed(&world, late));
 }
@@ -385,7 +385,7 @@ fn stealth_upgrade_grants_only_current_weapon_spawn_roster() {
     spawn_pass(&mut world);
     let child = world.host_object(nest).unwrap().spawn_behavior.child_births()[0].0;
     let ordinary_child = world.host_object(ordinary).unwrap().spawn_behavior.child_births()[0].0;
-    assert!(!world.host_object(child).unwrap().innate_stealth);
+    assert!(!world.host_object(child).unwrap().concealment.innate_stealth);
 
     crate::game_logic::host_upgrade_rules::register_test_upgrade(
         &mut world,
@@ -395,18 +395,18 @@ fn stealth_upgrade_grants_only_current_weapon_spawn_roster() {
         1,
     );
     world.add_completed_player_upgrade(0, "Upgrade_TestCamo");
-    assert!(world.host_object(nest).unwrap().innate_stealth);
-    assert!(world.host_object(child).unwrap().innate_stealth);
+    assert!(world.host_object(nest).unwrap().concealment.innate_stealth);
+    assert!(world.host_object(child).unwrap().concealment.innate_stealth);
     assert!(!world.host_object(child).unwrap().status.stealthed, "the upgrade sets CAN_STEALTH only");
-    assert!(!world.host_object(ordinary_child).unwrap().innate_stealth);
+    assert!(!world.host_object(ordinary_child).unwrap().concealment.innate_stealth);
 
     // SpawnBehavior::createSpawn does not copy the parent's CAN_STEALTH:
     // the parent's already-completed upgrade ran before this child existed.
     let late = world.create_object_for_player("UpgradeNest", 0, Vec3::Z).unwrap();
     spawn_pass(&mut world);
     let late_child = world.host_object(late).unwrap().spawn_behavior.child_births()[0].0;
-    assert!(world.host_object(late).unwrap().innate_stealth);
-    assert!(!world.host_object(late_child).unwrap().innate_stealth);
+    assert!(world.host_object(late).unwrap().concealment.innate_stealth);
+    assert!(!world.host_object(late_child).unwrap().concealment.innate_stealth);
 }
 
 fn spawn_behavior_and_stealth_pass(world: &mut GameLogic) {
@@ -460,20 +460,20 @@ fn spawn_stealth_upgrade_propagates_capability_not_cloak_and_is_instance_scoped(
     let (world_b, parent_b, child_b) = spawn_pack_upgrade_world();
     assert_eq!((parent_a, child_a), (parent_b, child_b));
     for world in [&world_a, &world_b] {
-        assert!(!world.host_object(parent_a).unwrap().innate_stealth);
-        assert!(!world.host_object(child_a).unwrap().innate_stealth);
+        assert!(!world.host_object(parent_a).unwrap().concealment.innate_stealth);
+        assert!(!world.host_object(child_a).unwrap().concealment.innate_stealth);
     }
 
     world_a.add_completed_player_upgrade(0, "Upgrade_PackCamo");
-    assert!(world_a.host_object(parent_a).unwrap().innate_stealth);
-    assert!(world_a.host_object(child_a).unwrap().innate_stealth);
+    assert!(world_a.host_object(parent_a).unwrap().concealment.innate_stealth);
+    assert!(world_a.host_object(child_a).unwrap().concealment.innate_stealth);
     assert!(
         !world_a.host_object(parent_a).unwrap().status.stealthed
             && !world_a.host_object(child_a).unwrap().status.stealthed,
         "giveSlavesStealthUpgrade writes CAN_STEALTH, not STEALTHED"
     );
-    assert!(!world_b.host_object(parent_b).unwrap().innate_stealth);
-    assert!(!world_b.host_object(child_b).unwrap().innate_stealth);
+    assert!(!world_b.host_object(parent_b).unwrap().concealment.innate_stealth);
+    assert!(!world_b.host_object(child_b).unwrap().concealment.innate_stealth);
 
     let mut world_b = world_b;
     world_a.update_stealth_and_detection().unwrap();

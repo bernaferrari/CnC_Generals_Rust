@@ -36,7 +36,7 @@ fn guard_retaliate_returns_to_guard_not_idle() {
         Some(glam::Vec3::ZERO),
         None,
         logic.frame,
-        &mut logic.attack_events,
+        &mut logic.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     if let Some(e) = logic.objects.get_mut(&vid) {
@@ -76,8 +76,8 @@ fn guarding_interrupts_to_last_attacker() {
     let mut g = Object::new(gt, gid, Team::USA);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.guard_radius = 80.0;
-    g.vision_range = 100.0;
+    g.orders.guard_radius = 80.0;
+    g.vision.vision_range = 100.0;
     crate::fixture_content::arm_with_stats(
         &mut g,
         crate::game_logic::Weapon {
@@ -107,7 +107,7 @@ fn guarding_interrupts_to_last_attacker() {
     );
     logic.objects.insert(eid, e);
 
-    logic.objects.get_mut(&gid).unwrap().last_damage_source = Some(eid);
+    logic.objects.get_mut(&gid).unwrap().damage.last_damage_source = Some(eid);
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     assert_eq!(
@@ -139,7 +139,7 @@ fn attack_move_picks_up_created_crate() {
     let mut crate_obj = Object::new(ct, cid, Team::Neutral);
     crate_obj.set_position(glam::Vec3::new(60.0, 0.0, 0.0));
     logic.objects.insert(cid, crate_obj);
-    logic.host_money_crates.register_supply_drop_crate(cid);
+    logic.income.host_money_crates.register_supply_drop_crate(cid);
 
     assert!(logic.notify_unit_crate(uid, cid));
     assert!(logic.try_idle_crate_pickup(uid));
@@ -149,7 +149,7 @@ fn attack_move_picks_up_created_crate() {
         AIState::AttackMoving,
         "Attack-Move crate pickup must keep parent AI"
     );
-    assert_eq!(u.requested_victim_id, Some(cid));
+    assert_eq!(u.navigation.requested_victim_id, Some(cid));
 }
 
 /// C++ ExperienceTracker.cpp:65-78 `setMinVeterancyLevel`: no-op when already
@@ -209,12 +209,12 @@ fn death_start_loss_notification_is_not_replayed_at_physical_retirement() {
     logic
         .mark_object_for_destruction(id, Some(Team::GLA))
         .expect("death start");
-    assert_eq!(logic.saboteur.eva_unit_lost, 1);
+    assert_eq!(logic.unit_abilities.saboteur.eva_unit_lost, 1);
     assert!(logic.take_eva_requests().contains(&EvaEvent::UnitLost));
 
     logic.process_destroy_list();
     assert_eq!(
-        logic.saboteur.eva_unit_lost, 1,
+        logic.unit_abilities.saboteur.eva_unit_lost, 1,
         "physical retirement must not replay the synchronous Object::onDie EVA phase"
     );
     assert!(!logic.take_eva_requests().contains(&EvaEvent::UnitLost));
@@ -238,7 +238,7 @@ fn death_start_self_infliction_uses_exact_input_source_not_damage_history() {
     // Mutable preferred history may name another source; C++ selfInflicted is
     // damageInfo->in.m_sourceID at this exact onDie invocation.
     if let Some(object) = logic.objects.get_mut(&id) {
-        object.last_damage_source = Some(ObjectId(9999));
+        object.damage.last_damage_source = Some(ObjectId(9999));
     }
     let input = OnDieInput {
         source: Some(id),
@@ -250,7 +250,7 @@ fn death_start_self_infliction_uses_exact_input_source_not_damage_history() {
     logic
         .mark_object_for_destruction_with_topple(id, None, input, None)
         .expect("self-inflicted death start");
-    assert_eq!(logic.saboteur.eva_unit_lost, 0);
+    assert_eq!(logic.unit_abilities.saboteur.eva_unit_lost, 0);
 }
 
 #[test]

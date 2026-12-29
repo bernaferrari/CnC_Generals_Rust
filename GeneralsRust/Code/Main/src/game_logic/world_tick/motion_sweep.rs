@@ -483,7 +483,7 @@ impl TravelPass {
             // A head-on foot contact can erase the entire forward step.
             // Once progress stalls, feel for an open shoulder. Hold the
             // same hand through the turn and sweep the alternative too.
-            if o.standstill.1 >= 9 && o.ai_state() == AIState::Moving
+            if o.blocking.standstill.1 >= 9 && o.ai_state() == AIState::Moving
                 && GroundRole::of(o) == Some(GroundRole::Walker)
                 && o.pathfind_layer == PathfindLayerEnum::Ground as u8
                 && (step.end - start).with_y(0.).length_squared() < 0.09 * wish.length_squared()
@@ -655,9 +655,9 @@ impl GameLogic {
             // Off-grid navigation (e.g. ChinookAIUpdate.cpp:141) does
             // not make a flying cabin intangible. Explicit collision
             // exemptions and controlled pads still have their own rules.
-            && (!o.allow_invalid_position
+            && (!o.navigation.allow_invalid_position
                 || super::contact_policy::free_flight(o)
-                || (self.motion_rules.enhanced() && o.chinook_ai.is_some() && o.precise_z_pos)
+                || (self.motion_rules.enhanced() && o.chinook_ai.is_some() && o.locomotor.precise_z_pos)
                 || self.flight_owner(o).is_some())
             && !self.authored_paradrop_owns_motion(o.id, o)
     }
@@ -668,10 +668,10 @@ impl GameLogic {
         let mut motion = peer.motion_destination(self.frame) - peer.get_position();
         // Braking still advances along the route, even at zero forward
         // speed. Predict the same minimum step as advance_chassis.
-        if peer.is_braking && let Some(target) = peer.movement.target_position {
+        if peer.locomotor.is_braking && let Some(target) = peer.movement.target_position {
             let from = peer.get_position();
             motion = (peer.braking_cheat_step(from, target, LOGIC_FRAME_TIMESTEP) - from).with_y(motion.y);
-        } else if peer.horizontal_stepped_frame.is_some() {
+        } else if peer.locomotor.horizontal_stepped_frame.is_some() {
             motion = peer.velocity_per_tick().with_y(motion.y);
         }
         motion
@@ -789,8 +789,8 @@ impl GameLogic {
         // or feed a persistent upward impulse into the altitude controller.
         if o.id.0 > id && delta.y >= 0. {
             let mut lift = (speed * 0.35).min(hull.half.y * 0.25);
-            if o.speed_limit_z > 0. {
-                lift = lift.min(o.speed_limit_z);
+            if o.locomotor.speed_limit_z > 0. {
+                lift = lift.min(o.locomotor.speed_limit_z);
             }
             let height = other.center.y + other.half.y - (hull.center.y - hull.half.y) + 0.1;
             let distance = (other.center - hull.center).dot(forward)
@@ -888,7 +888,7 @@ impl GameLogic {
         if !travel.is_finite() || travel == Vec3::ZERO {
             return TravelStep::free(to, velocity);
         }
-        let airborne = from.y > o.ground_height + 0.05;
+        let airborne = from.y > o.surface.ground_height + 0.05;
         let ground = body.role;
         if ground.is_none()
             && owner.is_none()
@@ -914,7 +914,7 @@ impl GameLogic {
             body.span.with_y(0.).length()
         } else { size };
         let size = if body.traffic.is_some() {
-            own + self.max_gun_reach.max(TrafficShape::EXTRA_REACH)
+            own + self.frame_scratch.max_gun_reach.max(TrafficShape::EXTRA_REACH)
         } else { own };
         let mid = from + travel * 0.5;
         let half_step = travel.with_y(0.).length() * 0.5;
@@ -947,7 +947,7 @@ impl GameLogic {
                 return;
             }
             let id = ObjectId(id);
-            if Some(id) == owner || id == o.id || o.ignored_obstacle_id == Some(id) {
+            if Some(id) == owner || id == o.id || o.blocking.ignored_obstacle_id == Some(id) {
                 return;
             }
             let Some(other) = self.objects.get(&id) else {
@@ -993,7 +993,7 @@ impl GameLogic {
             let map = read.height_map();
             // The previous deck height is not terrain on the far bank.
             let fallback = if o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
-                o.ground_height
+                o.surface.ground_height
             } else {
                 0.
             };
@@ -1063,7 +1063,7 @@ impl GameLogic {
             velocity = along.with_y(velocity.y);
         }
         #[cfg(test)]
-        if let Some(steps) = &mut self.observed_flight_steps
+        if let Some(steps) = &mut self.frame_scratch.observed_flight_steps
             && o.is_kind_of(KindOf::Aircraft)
             && (to - o.get_position()).with_y(0.).length_squared() > 0.0001
         {
@@ -1074,7 +1074,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.set_physical_velocity(step.velocity);
                 if step.blocked || to != requested {
-                    o.is_blocked = true;
+                    o.blocking.is_blocked = true;
                 }
             }
         }
@@ -1093,27 +1093,27 @@ impl GameLogic {
             0.25
         } else {
             crate::game_logic::ground_surface::ContactSurface::at(
-                self.ground_surface.as_ref(), &self.landscape.ground, at, deck,
+                self.environment.ground_surface.as_ref(), &self.environment.landscape.ground, at, deck,
             ).rebound()
         };
-        if let Some(material) = o.debris_draw.as_ref().and_then(|chunk| chunk.material) {
+        if let Some(material) = o.appearance.debris_draw.as_ref().and_then(|chunk| chunk.material) {
             rebound *= material.body_rebound();
         }
         let bias = rebound - 1.;
-        if o.ground_rebound_bias.to_bits() != bias.to_bits()
+        if o.collision.ground_rebound_bias.to_bits() != bias.to_bits()
             && let Some(o) = self.objects.get_mut(&id)
         {
-            o.ground_rebound_bias = bias;
+            o.collision.ground_rebound_bias = bias;
         }
     }
 
     /// Every other landing path (scripts, payload drops) keeps the authored
     /// stiffness, and a restored world never inherits a stamped value.
     pub(super) fn clear_ground_rebound(&mut self, id: ObjectId) {
-        if self.objects.get(&id).is_some_and(|o| o.ground_rebound_bias.to_bits() != 0)
+        if self.objects.get(&id).is_some_and(|o| o.collision.ground_rebound_bias.to_bits() != 0)
             && let Some(o) = self.objects.get_mut(&id)
         {
-            o.ground_rebound_bias = 0.;
+            o.collision.ground_rebound_bias = 0.;
         }
     }
 
@@ -1139,7 +1139,7 @@ impl GameLogic {
         // rescan the surrounding crowd for a zero-length physical step.
         if from.y == ground && to.y < ground && from.x == to.x && from.z == to.z
             && self.motion_rules.enhanced() && o.checks_ground_path(self.frame)
-            && o.ground_height == ground && o.shock.stun_frames == 0
+            && o.surface.ground_height == ground && o.shock.stun_frames == 0
             && !o.physics_motion.allow_to_fall && GroundRole::active(o).is_some()
         {
             return MotionContact::Swept(ground, to);

@@ -6,9 +6,9 @@ use super::*;
 use generals_game_domain::math::PortableMath as _;
 
 fn awaiting_first_node(obj: &Object) -> bool {
-    obj.waiting_for_path
+    obj.navigation.waiting_for_path
         && obj.movement.path.is_empty()
-        && obj.locomotor_goal_type == LocoGoalType::PositionOnPath
+        && obj.locomotor.locomotor_goal_type == LocoGoalType::PositionOnPath
 }
 
 /// Skip `Object::set_locomotor_physics_options` when none of the three fields
@@ -24,9 +24,9 @@ fn sync_locomotor_physics_options(obj: &mut Object) {
     };
     let expected_extra = generals_sim::physics_motion::PhysicsMotionState::locomotor_extra_friction(
         extra_2d_friction,
-        obj.ultra_accurate,
+        obj.locomotor.ultra_accurate,
     );
-    if !matches!(obj.loco_appearance, LocomotorAppearance::Other)
+    if !matches!(obj.locomotor.loco_appearance, LocomotorAppearance::Other)
         && obj.physics_motion.apply_friction_2d_when_airborne == apply_airborne_friction
         && obj.physics_motion.extra_friction.to_bits() == expected_extra.to_bits()
     {
@@ -37,7 +37,7 @@ fn sync_locomotor_physics_options(obj: &mut Object) {
 
 impl GameLogic {
     fn climber_ahead_height(&self, obj: &Object, pos: Vec3) -> f32 {
-        if !matches!(obj.loco_appearance, LocomotorAppearance::Climber) {
+        if !matches!(obj.locomotor.loco_appearance, LocomotorAppearance::Climber) {
             return pos.y;
         }
         let Some(goal) = obj.movement.target_position else {
@@ -64,7 +64,7 @@ impl GameLogic {
         }
         let pos = obj.get_position();
         let smooth = matches!(
-            obj.loco_behavior_z,
+            obj.locomotor.loco_behavior_z,
             LocomotorBehaviorZ::SmoothRelativeToHighestLayer
         );
         let (gy, underwater) = if smooth {
@@ -73,11 +73,11 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
                 self.terrain.as_ref(),
             )
-            .raw_ground(pos, obj.ground_height);
+            .raw_ground(pos, obj.surface.ground_height);
             (ground, self.is_underwater_at(pos))
         } else {
             let (land, _, underwater) = self.terrain_surface_and_underwater_at(pos);
-            (land.unwrap_or(obj.ground_height), underwater)
+            (land.unwrap_or(obj.surface.ground_height), underwater)
         };
         let ahead_y = self.climber_ahead_height(obj, pos);
         let layer = obj.pathfind_layer;
@@ -123,7 +123,7 @@ impl GameLogic {
     ) -> bool {
         obj.choose_good_locomotor_from_current_set(cell, store);
         obj.tick_do_locomotor_blocked_frames();
-        if obj.selected_locomotor_definition.is_none() {
+        if obj.locomotor.selected_locomotor_definition.is_none() {
             return false;
         }
         sync_locomotor_physics_options(obj);
@@ -142,20 +142,20 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(None);
         };
-        if !Self::select_march_locomotor(obj, cell, self.locomotor_definitions.receiving()) {
+        if !Self::select_march_locomotor(obj, cell, self.combat_rules.locomotor_definitions.receiving()) {
             return Ok(None);
         }
-        obj.final_position.cancel();
-        obj.maintain_pos_valid = false;
-        let angle = obj.locomotor_goal_angle;
+        obj.navigation.final_position.cancel();
+        obj.locomotor.maintain_pos_valid = false;
+        let angle = obj.locomotor.locomotor_goal_angle;
         let aim = Vec3::new(angle.p_cos(), 0., -angle.p_sin());
-        if obj.min_speed > 0. {
-            let step = obj.min_speed / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+        if obj.locomotor.min_speed > 0. {
+            let step = obj.locomotor.min_speed / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
             let position = obj.get_position() + aim * (2. * step);
             obj.set_face_loco_frame(self.frame);
             return Ok(Some(AnglePositionGoal {
                 position,
-                speed: obj.min_speed,
+                speed: obj.locomotor.min_speed,
             }));
         }
         let goal = obj.get_position() + aim * 1000.;
@@ -195,13 +195,13 @@ impl GameLogic {
             let climb = 1u128 << crate::game_logic::host_enum_table_residual::climbing_model_bit();
             let rappel =
                 1u128 << crate::game_logic::host_enum_table_residual::rappelling_model_bit();
-            if obj.moving_backwards {
+            if obj.locomotor.moving_backwards {
                 obj.model_condition_bits &= !climb;
             } else {
                 obj.model_condition_bits &= !rappel;
             }
         }
-        if obj.num_frames_blocked > 7 {
+        if obj.blocking.num_frames_blocked > 7 {
             // > 1/4 s blocked clears MODELCONDITION_MOVING only.
             obj.clear_moving_model_bits();
         } else if in_move {
@@ -209,8 +209,8 @@ impl GameLogic {
         }
         if in_move
             && !obj.movement.path.is_empty()
-            && obj.locomotor_goal_type != LocoGoalType::PositionExplicit
-            && obj.locomotor_goal_type != LocoGoalType::Angle
+            && obj.locomotor.locomotor_goal_type != LocoGoalType::PositionExplicit
+            && obj.locomotor.locomotor_goal_type != LocoGoalType::Angle
         {
             obj.set_locomotor_goal_position_on_path();
         }
@@ -223,7 +223,7 @@ impl GameLogic {
     ) -> bool {
         let surfaces = obj.ground_surfaces();
         surfaces & generals_sim::pathfinding::SURFACE_AIR == 0
-            && !obj.allow_invalid_position
+            && !obj.navigation.allow_invalid_position
             && !valid_movement_terrain_at(grid, surfaces, obj.get_position(), obj.pathfind_layer)
             && try_fix_invalid_position_3x3(obj, grid, surfaces, frame)
     }
@@ -237,7 +237,7 @@ impl GameLogic {
             return Some(MarchTarget::Angle(goal));
         }
         let obj = self.objects.get(&id)?;
-        if obj.locomotor_goal_type != LocoGoalType::PositionOnPath || obj.movement.path.is_empty() {
+        if obj.locomotor.locomotor_goal_type != LocoGoalType::PositionOnPath || obj.movement.path.is_empty() {
             return Some(MarchTarget::Direct);
         }
         if !obj.host_skip_dead_locomotor()
@@ -281,7 +281,7 @@ impl GameLogic {
             self.stamp_march_contact(id, ground_y, effects)?;
             return Ok(None);
         }
-        let angle_position_goal = if obj.locomotor_goal_type == LocoGoalType::Angle {
+        let angle_position_goal = if obj.locomotor.locomotor_goal_type == LocoGoalType::Angle {
             let Some(goal) = self.face_march_goal(id, tick, cell_type, effects)? else {
                 return Ok(None);
             };
@@ -331,8 +331,8 @@ impl GameLogic {
             || !obj.movement.path.is_empty();
         // C++ POSITION/ANGLE goals clear m_doFinalPosition.
         // NONE is the only case that may keep the slide.
-        if has_move_goal && obj.locomotor_goal_type != LocoGoalType::None {
-            obj.final_position.cancel();
+        if has_move_goal && obj.locomotor.locomotor_goal_type != LocoGoalType::None {
+            obj.navigation.final_position.cancel();
         }
         let skip_loco_move = angle_position_goal.is_none() && awaiting_first_node(obj);
         // Restore the movement bit for the retained march. Both
@@ -358,11 +358,11 @@ impl GameLogic {
         }
 
         if angle_position_goal.is_none()
-            && !Self::select_march_locomotor(obj, cell_type, self.locomotor_definitions.receiving())
+            && !Self::select_march_locomotor(obj, cell_type, self.combat_rules.locomotor_definitions.receiving())
         {
             return Ok(None);
         }
-        obj.is_blocked = false;
+        obj.blocking.is_blocked = false;
         if awaiting_first_node(obj) {
             // C++ returns UPDATE_SLEEP_FOREVER before the airborne
             // stamp and the blocked-speed reset (AIUpdate.cpp:2161).
@@ -370,7 +370,7 @@ impl GameLogic {
         }
         // A redirect can wait behind an entire preceding army.
         // The old route must not finish or steer in the meantime.
-        if enhanced && self.fieldcraft.room.awaiting_route(obj) {
+        if enhanced && self.field_operations.fieldcraft.room.awaiting_route(obj) {
             obj.set_physical_velocity(Vec3::Y * obj.physical_velocity().y);
             self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?;
             return Ok(None);
@@ -388,7 +388,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(None);
         };
-        let blocked = angle_position_goal.is_none() && obj.num_frames_blocked > 0;
+        let blocked = angle_position_goal.is_none() && obj.blocking.num_frames_blocked > 0;
         if has_move_goal && !skip_loco_move {
             obj.apply_motive_force(glam::Vec3::ZERO, self.frame);
         }

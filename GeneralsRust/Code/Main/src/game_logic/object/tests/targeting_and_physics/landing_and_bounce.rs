@@ -13,16 +13,16 @@ fn coast_and_shock_use_the_same_clock_after_a_march() {
     use glam::Vec3;
     let mut body = motion_probe();
     let start = body.get_position();
-    body.horizontal_stepped_frame = Some(8);
+    body.locomotor.horizontal_stepped_frame = Some(8);
     body.movement.velocity = Vec3::new(60., 30., -30.);
     assert_eq!(body.motion_destination(8), start + Vec3::Y);
     assert_eq!(body.motion_destination(9), start + Vec3::new(2., 1., -1.));
 
     // A shock interrupts the old command without losing the sideways hit.
     body.movement.target_position = Some(start + Vec3::X * 80.);
-    body.is_braking = true;
+    body.locomotor.is_braking = true;
     body.shock.resistance = 0.;
-    body.physics_mass = 2.;
+    body.physics.physics_mass = 2.;
     assert!(body.apply_shock_wave_impulse(Vec3::new(0., 2., 4.)));
     body.apply_pending_velocity_change();
     assert_eq!(body.motion_destination(8), start + Vec3::Y * 2.);
@@ -30,7 +30,7 @@ fn coast_and_shock_use_the_same_clock_after_a_march() {
     assert_eq!(body.physical_velocity(), Vec3::new(60., 60., 30.));
 
     let mut thrust = motion_probe();
-    thrust.loco_appearance = LocomotorAppearance::Thrust;
+    thrust.locomotor.loco_appearance = LocomotorAppearance::Thrust;
     body.transfer_velocity_to(&mut thrust);
     assert_eq!(thrust.motion_destination(9), body.motion_destination(9));
 }
@@ -46,7 +46,7 @@ fn wake_and_tracks_sample_the_same_speed_during_a_shock() {
     let (kind, velocity) = body.moving_contact().unwrap();
     assert_eq!(kind, Coupling::Hull);
     assert_eq!(velocity, Vec3::Z * 15.);
-    body.horizontal_stepped_frame = Some(3);
+    body.locomotor.horizontal_stepped_frame = Some(3);
     assert_eq!(body.moving_contact(), Some((kind, velocity)));
     body.movement.velocity = Vec3::Z * 0.5;
     assert!(body.moving_contact().is_none());
@@ -58,9 +58,9 @@ fn fall_damage_is_independent_of_heading_and_motion_controller() {
     let damage = |velocity: Vec3, marched: bool, thrust: bool| {
         let mut body = motion_probe();
         if thrust {
-            body.loco_appearance = LocomotorAppearance::Thrust;
+            body.locomotor.loco_appearance = LocomotorAppearance::Thrust;
         }
-        body.horizontal_stepped_frame = marched.then_some(1);
+        body.locomotor.horizontal_stepped_frame = marched.then_some(1);
         body.movement.velocity = velocity;
         body.apply_shock_fall_damage(2, velocity.y, &mut Default::default())
     };
@@ -84,7 +84,7 @@ fn landing_cancels_descent_even_when_ground_is_crossed_mid_tick() {
             body.physics_motion.was_airborne_last_frame = true;
             body.shock.allow_bounce = false;
             if thrust {
-                body.loco_appearance = LocomotorAppearance::Thrust;
+                body.locomotor.loco_appearance = LocomotorAppearance::Thrust;
             }
             body.movement.velocity.y = -45.;
             assert!(!body.tick_physics_motion_step(2, 0., &mut Default::default()));
@@ -99,10 +99,10 @@ fn landing_cancels_descent_even_when_ground_is_crossed_mid_tick() {
 fn thrust_hands_all_axes_to_a_falling_wreck_once() {
     use glam::Vec3;
     let mut body = motion_probe();
-    body.loco_appearance = LocomotorAppearance::Thrust;
+    body.locomotor.loco_appearance = LocomotorAppearance::Thrust;
     body.health.current = 0.;
     body.movement.velocity = Vec3::new(60., -30., 15.);
-    body.pending_velocity_change = Vec3::new(0., 0., 30.);
+    body.physics.pending_velocity_change = Vec3::new(0., 0., 30.);
     let before = body.motion_destination(2);
     assert!(body.begin_slow_death_from_ini(
         2,
@@ -318,7 +318,7 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
             !s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)),
             "anchored structures cannot consume a toss"
         );
-        assert_eq!(s.pending_velocity_change, glam::Vec3::ZERO);
+        assert_eq!(s.physics.pending_velocity_change, glam::Vec3::ZERO);
         assert!(!s.is_shock_stunned());
         s.physics_motion.allow_to_fall = true;
         assert!(s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)));
@@ -409,7 +409,7 @@ fn bounce_damps_pitch_roll_rates_not_zero() {
     o.shock.pitch_rate = 1.0;
     o.shock.roll_rate = 1.0;
     o.set_velocity_per_tick(glam::Vec3::new(0.0, -4.0, 0.0));
-    o.immune_to_falling_damage = true;
+    o.collision.immune_to_falling_damage = true;
     assert!(o.compute_ground_bounce_force(2.0, -0.1, 0.0).is_some());
     assert!((o.shock.yaw_rate - 0.7).abs() < 1e-5);
     assert!((o.shock.pitch_rate - 0.7).abs() < 1e-5);
@@ -430,7 +430,7 @@ fn bounce_damps_pitch_roll_rates_not_zero() {
     s.shock.pitch_rate = 1.0;
     s.shock.roll_rate = 1.0;
     s.set_velocity_per_tick(glam::Vec3::new(0.0, -4.0, 0.0));
-    s.immune_to_falling_damage = true;
+    s.collision.immune_to_falling_damage = true;
     assert!(
         s.handle_shock_ground_bounce(
             0,

@@ -11,7 +11,7 @@ struct GroundDrive {
 impl Object {
     /// Until the locomotor is bound, a ground order has ordinary land access.
     pub(in crate::game_logic) fn ground_surfaces(&self) -> u32 {
-        match self.locomotor_surfaces {
+        match self.locomotor.locomotor_surfaces {
             0 => generals_sim::pathfinding::SURFACE_GROUND,
             surfaces => surfaces,
         }
@@ -21,9 +21,9 @@ impl Object {
     /// Turning about an axle and driving both move the chassis center.
     pub(in crate::game_logic) fn checks_ground_path(&self, frame: u32) -> bool {
         self.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-            && !self.allow_invalid_position
-            && frame >= self.ignore_collisions_until_frame
-            && (self.road_chassis() || self.loco_appearance == LocomotorAppearance::LegsTwo)
+            && !self.navigation.allow_invalid_position
+            && frame >= self.collision.ignore_collisions_until_frame
+            && (self.road_chassis() || self.locomotor.loco_appearance == LocomotorAppearance::LegsTwo)
     }
 
     /// C++ rotateObjAroundLocoPivot / rotateTowardsPosition.
@@ -52,11 +52,11 @@ impl Object {
             braking: self.braking_rate(),
         };
         let top = self.movement.max_speed;
-        if !rules.enhanced() || self.ultra_accurate || self.contained_by.is_some() || !(top > 0.) {
+        if !rules.enhanced() || self.locomotor.ultra_accurate || self.contained_by.is_some() || !(top > 0.) {
             return authored;
         }
         let size = (self.geometry_info().major_radius / 14.).clamp(0.7, 1.5);
-        let (start, stop) = match self.loco_appearance {
+        let (start, stop) = match self.locomotor.loco_appearance {
             LocomotorAppearance::Treads => (0.75 * size, 0.38 * size),
             LocomotorAppearance::WheelsFour => (0.6 * size, 0.4 * size),
             LocomotorAppearance::Motorcycle => (0.5, 0.35),
@@ -94,7 +94,7 @@ impl Object {
     fn maximum_towards_turn(&self, dt: f32, rules: MotionRules) -> f32 {
         let mut max_turn = self.march_turn_rate(rules) * dt;
         if matches!(
-            self.loco_appearance,
+            self.locomotor.loco_appearance,
             LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
         ) {
             max_turn *= self.wheeled_turn_factor_for(rules);
@@ -105,7 +105,7 @@ impl Object {
     /// Magnitude in world units per second squared. Keep the authored sign
     /// for loading and saving. The speed gap determines the force direction.
     pub(in crate::game_logic) fn braking_rate(&self) -> f32 {
-        self.braking.abs()
+        self.locomotor.braking.abs()
     }
 
     /// Acceleration and braking magnitudes in world units per second squared.
@@ -118,7 +118,7 @@ impl Object {
     /// hull swings slower than its tracks could and settles onto its heading.
     pub(in crate::game_logic) fn swing(&self, rules: MotionRules, left: f32) -> f32 {
         let rate = self.effective_turn_rate();
-        if !rules.enhanced() || self.ultra_accurate || rate <= 0. || self.loco_appearance != LocomotorAppearance::Treads {
+        if !rules.enhanced() || self.locomotor.ultra_accurate || rate <= 0. || self.locomotor.loco_appearance != LocomotorAppearance::Treads {
             return 1.;
         }
         let limit = 2.5f32.min((9. * left.abs()).max(0.6));
@@ -131,37 +131,37 @@ impl Object {
         const GAIN: f32 = 7.;
         let pace = self.ground_drive(rules).pace;
         let rate = self.effective_turn_rate() * pace * self.swing(rules, left);
-        if !rules.enhanced() || self.ultra_accurate || rate <= 0. || self.loco_appearance != LocomotorAppearance::Treads {
+        if !rules.enhanced() || self.locomotor.ultra_accurate || rate <= 0. || self.locomotor.loco_appearance != LocomotorAppearance::Treads {
             return 1.;
         }
-        let was = if frame <= self.spin.0 + 1 { self.spin.1 * left.signum() } else { 0. };
+        let was = if frame <= self.blocking.spin.0 + 1 { self.blocking.spin.1 * left.signum() } else { 0. };
         let gain = GAIN * pace * pace;
         ((was + gain * dt).max(0.3) / rate).min(1.)
     }
 
     /// C++ `Locomotor::setUltraAccurate` + `setPhysicsOptions`.
     pub fn set_ultra_accurate(&mut self, ultra: bool) {
-        if self.ultra_accurate == ultra {
+        if self.locomotor.ultra_accurate == ultra {
             return;
         }
-        self.ultra_accurate = ultra;
+        self.locomotor.ultra_accurate = ultra;
         self.set_locomotor_physics_options();
     }
 
     /// C++ `Locomotor::setUsePreciseZPos` (PRECISE_Z_POS).
     pub fn set_precise_z_pos(&mut self, precise: bool) {
-        if self.precise_z_pos == precise {
+        if self.locomotor.precise_z_pos == precise {
             return;
         }
-        self.precise_z_pos = precise;
+        self.locomotor.precise_z_pos = precise;
     }
 
     /// C++ `Locomotor::setAllowInvalidPosition` (ALLOW_INVALID_POSITION).
     pub fn set_allow_invalid_position(&mut self, allow: bool) {
-        if self.allow_invalid_position == allow {
+        if self.navigation.allow_invalid_position == allow {
             return;
         }
-        self.allow_invalid_position = allow;
+        self.navigation.allow_invalid_position = allow;
     }
 
     /// C++ JetTaxi / JetTakeoffOrLanding / HeliTakeoffOrLanding /
@@ -207,7 +207,7 @@ impl Object {
         if let Some(angle) = plan.orientation {
             self.set_orientation_with_effects(angle, effects);
         }
-        self.physics_turning = plan.turning;
+        self.physics.physics_turning = plan.turning;
         (plan.turning, plan.relative)
     }
     /// C++ moveTowardsPositionTreads rotate-first facts (Locomotor.cpp:1164-1180):
@@ -235,7 +235,7 @@ impl Object {
         (plan.relative, center)
     }
     fn chassis_pivot_arm(&self) -> f32 {
-        if self.is_braking || self.turn_pivot_offset == 0. {
+        if self.locomotor.is_braking || self.locomotor.turn_pivot_offset == 0. {
             return 0.;
         }
         let shape = self.geometry_info();
@@ -244,7 +244,7 @@ impl Object {
         } else {
             self.selection_radius.max(1.)
         };
-        self.turn_pivot_offset * radius
+        self.locomotor.turn_pivot_offset * radius
     }
 
     fn plan_loco_pivot(&self, goal: glam::Vec3, max_turn_rate: f32) -> PivotTurn {
@@ -309,16 +309,16 @@ impl Object {
     pub fn tick_wander_angle_offset(&mut self, actual_speed: f32) -> f32 {
         let decision = generals_sim::object::locomotor::evaluate_wander_angle_tick(
             generals_sim::object::locomotor::WanderAngleFacts {
-                width_factor: self.wander_width_factor,
-                angle_offset: self.wander_angle_offset,
-                offset_increment: self.wander_offset_increment,
-                offset_increasing: self.wander_offset_increasing,
+                width_factor: self.locomotor.wander_width_factor,
+                angle_offset: self.locomotor.wander_angle_offset,
+                offset_increment: self.locomotor.wander_offset_increment,
+                offset_increasing: self.locomotor.wander_offset_increasing,
             },
             actual_speed,
         );
-        self.wander_angle_offset = decision.angle_offset;
-        self.wander_offset_increment = decision.offset_increment;
-        self.wander_offset_increasing = decision.offset_increasing;
+        self.locomotor.wander_angle_offset = decision.angle_offset;
+        self.locomotor.wander_offset_increment = decision.offset_increment;
+        self.locomotor.wander_offset_increasing = decision.offset_increasing;
         decision.applied_offset
     }
 
@@ -370,7 +370,7 @@ impl Object {
         frame: u32,
     ) -> ZBehaviorStep {
         let mut position = None;
-        let requires_constant_calling = match self.loco_behavior_z {
+        let requires_constant_calling = match self.locomotor.loco_behavior_z {
             LocomotorBehaviorZ::NoZMotiveForce => false,
             LocomotorBehaviorZ::SeaLevel => {
                 if !self.is_held_disabled() {
@@ -383,13 +383,13 @@ impl Object {
             LocomotorBehaviorZ::FixedSurfaceRelativeHeight
             | LocomotorBehaviorZ::RelativeToGroundAndBuildings => {
                 let mut p = self.get_position();
-                p.y = self.loco_preferred_height + surface_y;
+                p.y = self.locomotor.loco_preferred_height + surface_y;
                 position = Some(p);
                 true
             }
             LocomotorBehaviorZ::FixedAbsoluteHeight => {
                 let mut p = self.get_position();
-                p.y = self.loco_preferred_height;
+                p.y = self.locomotor.loco_preferred_height;
                 position = Some(p);
                 true
             }
@@ -419,23 +419,23 @@ impl Object {
     ) -> bool {
         // A source AI with no current locomotor has no motive controller.
         // Physics still admits gravity through its ordinary receiving owner.
-        if self.selected_locomotor_definition.is_none() {
+        if self.locomotor.selected_locomotor_definition.is_none() {
             return false;
         }
 
-        if self.loco_preferred_height == 0.0 && !self.precise_z_pos {
+        if self.locomotor.loco_preferred_height == 0.0 && !self.locomotor.precise_z_pos {
             return true;
         }
         let p = self.get_position();
         // C++ Locomotor.cpp:2296-2300 / :2265-2267 — goal Z only when PRECISE_Z_POS.
-        let mut preferred_raw = self.loco_preferred_height + surface_y;
-        if self.precise_z_pos {
+        let mut preferred_raw = self.locomotor.loco_preferred_height + surface_y;
+        if self.locomotor.precise_z_pos {
             if let Some(gy) = goal_y {
                 preferred_raw = gy;
             }
         }
         let mut delta = preferred_raw - p.y;
-        delta *= self.loco_preferred_height_damping;
+        delta *= self.locomotor.loco_preferred_height_damping;
         let preferred = p.y + delta;
         let lift = self.lift_per_tick_squared(p.y, preferred);
         if lift != 0.0 {
@@ -451,20 +451,20 @@ impl Object {
         self.loco_maintain_appearance_with_effects(
             dt,
             frame,
-            self.ground_height,
+            self.surface.ground_height,
             &mut Default::default(),
         )
     }
     pub(in crate::game_logic) fn begin_loco_maintain_appearance(&mut self, frame: u32) {
-        if !self.maintain_pos_valid {
-            self.maintain_pos = Some(self.get_position());
+        if !self.locomotor.maintain_pos_valid {
+            self.locomotor.maintain_pos = Some(self.get_position());
 
-            self.maintain_pos_valid = true;
+            self.locomotor.maintain_pos_valid = true;
         }
         // C++ Locomotor.cpp:2420-2421 — reset donut window and clear IS_BRAKING.
         self.start_move_at_frame(frame);
-        self.is_braking = false;
-        self.physics_turning = PhysicsTurningType::TurnNone;
+        self.locomotor.is_braking = false;
+        self.physics.physics_turning = PhysicsTurningType::TurnNone;
     }
     pub(crate) fn loco_maintain_appearance_with_effects(
         &mut self,
@@ -476,7 +476,7 @@ impl Object {
         self.begin_loco_maintain_appearance(frame);
 
         // Appearance-specific maintain.
-        match self.loco_appearance {
+        match self.locomotor.loco_appearance {
             LocomotorAppearance::Wings => {
                 // 2D circle only. C++ handleBehaviorZ runs after with
                 // getSurfaceHtAtPt — not own altitude.
@@ -484,15 +484,15 @@ impl Object {
                 return true;
             }
             LocomotorAppearance::Thrust => {
-                if let Some(m) = self.maintain_pos {
-                    let spd = self.min_speed;
+                if let Some(m) = self.locomotor.maintain_pos {
+                    let spd = self.locomotor.min_speed;
                     self.move_towards_thrust_with_status_and_effects(
                         m,
                         0.0,
                         spd,
                         dt,
                         frame,
-                        self.is_braking,
+                        self.locomotor.is_braking,
                         surface_y,
                         effects,
                     );
@@ -500,7 +500,7 @@ impl Object {
                 return true;
             }
             LocomotorAppearance::Hover => {
-                self.physics_turning = PhysicsTurningType::TurnNone;
+                self.physics.physics_turning = PhysicsTurningType::TurnNone;
                 if self.is_motive(frame) {
                     // C++ maintainCurrentPositionHover (Locomotor.cpp:2527-2576):
                     // motive force along heading toward minSpeed. No vel scrub.
@@ -518,13 +518,13 @@ impl Object {
         // handleBehaviorZ runs afterwards and handles Z requiresConstantCalling.
         self.scrub_velocity_2d(0.0);
 
-        matches!(self.loco_appearance, LocomotorAppearance::Other)
+        matches!(self.locomotor.loco_appearance, LocomotorAppearance::Other)
     }
 
     /// C++ Locomotor.cpp:2420-2474: appearance, then altitude at maintainPos.
     pub fn loco_maintain_current_position(&mut self, ground_y: f32, dt: f32, frame: u32) -> bool {
         let appearance_needs_update = self.loco_maintain_appearance(dt, frame);
-        let maintain_y = self.maintain_pos.map(|p| p.y);
+        let maintain_y = self.locomotor.maintain_pos.map(|p| p.y);
         let needs_z = self.handle_behavior_z(ground_y, maintain_y, frame);
         appearance_needs_update || needs_z
     }
@@ -535,14 +535,14 @@ impl Object {
         cell_type: generals_sim::pathfinding::PathfindCellType,
         store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) {
-        if self.locomotor_set_names.iter().all(|name| name.is_empty())
+        if self.locomotor.locomotor_set_names.iter().all(|name| name.is_empty())
             && self.thing.template.authored_locomotor_sets.is_none()
         {
             let fallback = crate::game_logic::locomotor_bootstrap::locomotor_set_names_for_unit(
                 &self.thing.template.name,
             );
             if fallback.iter().any(|name| !name.is_empty()) {
-                self.locomotor_set_names = fallback;
+                self.locomotor.locomotor_set_names = fallback;
             }
         }
         let acceptable =
@@ -552,12 +552,12 @@ impl Object {
         // Fast path: the active locomotor is already the first usable entry in
         // this set and supports `acceptable`, so `select_good_locomotor_name`
         // would select it and return unchanged without touching `LocomotorStore`.
-        if self.selected_locomotor_definition.is_some()
-            && (self.locomotor_surfaces & acceptable) != 0
-            && let Some(cur) = self.cur_locomotor_name.as_deref()
+        if self.locomotor.selected_locomotor_definition.is_some()
+            && (self.locomotor.locomotor_surfaces & acceptable) != 0
+            && let Some(cur) = self.locomotor.cur_locomotor_name.as_deref()
             && !cur.is_empty()
             && self
-                .locomotor_set_names
+                .locomotor.locomotor_set_names
                 .iter()
                 .map(|raw| raw.trim())
                 .find(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
@@ -566,9 +566,9 @@ impl Object {
             return;
         }
         let Some(selection) = generals_sim::object::locomotor::select_good_locomotor_name(
-            &self.locomotor_set_names,
+            &self.locomotor.locomotor_set_names,
             acceptable,
-            self.cur_locomotor_name.as_deref(),
+            self.locomotor.cur_locomotor_name.as_deref(),
             crate::game_logic::object::LOCO_SURFACE_GROUND,
             |name| {
                 crate::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_in(
@@ -581,10 +581,10 @@ impl Object {
         };
         let name = selection.name;
         if self
-            .cur_locomotor_name
+            .locomotor.cur_locomotor_name
             .as_deref()
             .is_some_and(|cur| cur.eq_ignore_ascii_case(&name))
-            && self.selected_locomotor_definition.is_some()
+            && self.locomotor.selected_locomotor_definition.is_some()
         {
             return;
         }
@@ -594,10 +594,10 @@ impl Object {
             return;
         };
         crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(self, &binding);
-        self.cur_locomotor_name = Some(name);
-        self.precise_z_pos = false;
-        self.no_slow_down_as_approaching_dest = false;
-        self.ultra_accurate = false;
+        self.locomotor.cur_locomotor_name = Some(name);
+        self.locomotor.precise_z_pos = false;
+        self.locomotor.no_slow_down_as_approaching_dest = false;
+        self.locomotor.ultra_accurate = false;
         // C++ setUltraAccurate(FALSE) only clears the flag (Locomotor.h:333).
         // The owning doLocomotor applies physics options after blocked-frame
         // bookkeeping, and only if this selection left a current member.
@@ -605,25 +605,25 @@ impl Object {
 
     /// C++ `Locomotor::moveTowardsPositionHover` OVER_WATER (Locomotor.cpp:1868-1886).
     pub fn apply_hover_over_water(&mut self, underwater: bool) {
-        if !matches!(self.loco_appearance, LocomotorAppearance::Hover) {
-            if self.over_water {
-                self.over_water = false;
+        if !matches!(self.locomotor.loco_appearance, LocomotorAppearance::Hover) {
+            if self.surface.over_water {
+                self.surface.over_water = false;
                 self.refresh_model_condition_bits();
             }
             return;
         }
-        if self.over_water == underwater {
+        if self.surface.over_water == underwater {
             return;
         }
-        self.over_water = underwater;
+        self.surface.over_water = underwater;
         self.refresh_model_condition_bits();
     }
 
     /// C++ `AIUpdateInterface::needToRotate` (AIUpdate.cpp:1380-1403).
     pub fn need_to_rotate(&self) -> bool {
         generals_sim::object::locomotor::evaluate_need_to_rotate(
-            self.waiting_for_path,
-            self.wander_width_factor,
+            self.navigation.waiting_for_path,
+            self.locomotor.wander_width_factor,
             self.get_position(),
             self.movement.target_position,
             self.get_orientation(),
@@ -635,12 +635,12 @@ impl Object {
         // C++ doLocomotor (AIUpdate.cpp:2116-2125) only increments or zeroes.
         // The rotate reset to 1 lives in the collision scan, not here.
         let decision = generals_sim::object::locomotor::evaluate_blocked_frames(
-            self.is_blocked,
-            self.num_frames_blocked,
+            self.blocking.is_blocked,
+            self.blocking.num_frames_blocked,
         );
-        self.num_frames_blocked = decision.blocked_frames;
+        self.blocking.num_frames_blocked = decision.blocked_frames;
         if decision.clear_blocked {
-            self.is_blocked = false;
+            self.blocking.is_blocked = false;
         }
     }
 
@@ -654,13 +654,13 @@ impl Object {
         let decision = generals_sim::object::locomotor::evaluate_do_locomotor_blocked_speed(
             generals_sim::object::locomotor::BlockedSpeedFacts {
                 speed,
-                group_speed_factor: self.group_speed_factor,
-                blocked_frames: self.num_frames_blocked,
-                cur_max_blocked_speed: self.cur_max_blocked_speed,
-                bump_speed_limit: self.bump_speed_limit,
+                group_speed_factor: self.locomotor.group_speed_factor,
+                blocked_frames: self.blocking.num_frames_blocked,
+                cur_max_blocked_speed: self.blocking.cur_max_blocked_speed,
+                bump_speed_limit: self.blocking.bump_speed_limit,
             },
         );
-        self.bump_speed_limit = decision.bump_speed_limit;
+        self.blocking.bump_speed_limit = decision.bump_speed_limit;
         decision
     }
 
@@ -671,7 +671,7 @@ impl Object {
     /// Wings/thrust hold the last waypoint by circling instead of `stop_moving`.
     pub fn holds_air_position_when_idle(&self) -> bool {
         matches!(
-            self.loco_appearance,
+            self.locomotor.loco_appearance,
             LocomotorAppearance::Wings | LocomotorAppearance::Thrust
         )
     }
@@ -679,7 +679,7 @@ impl Object {
     pub fn locomotor_definition(
         &self,
     ) -> Option<&generals_sim::object::locomotor_definition::LocomotorDefinition> {
-        self.selected_locomotor_definition.as_ref()
+        self.locomotor.selected_locomotor_definition.as_ref()
     }
 
     pub fn allows_airborne_motive_force(&self) -> bool {
@@ -715,7 +715,7 @@ impl Object {
             self.physics_motion.extra_friction =
                 generals_sim::physics_motion::PhysicsMotionState::locomotor_extra_friction(
                     extra_2d_friction,
-                    self.ultra_accurate,
+                    self.locomotor.ultra_accurate,
                 );
         }
         self.physics_motion.apply_friction_2d_when_airborne = self
@@ -724,17 +724,17 @@ impl Object {
         // C++ setStickToGround(getStickToGround()). The binding already wrote
         // the template flag. Do not force every infantry unit on.
         if self.is_kind_of(crate::game_logic::KindOf::Infantry) {
-            if matches!(self.loco_appearance, LocomotorAppearance::Other) {
-                self.loco_appearance = LocomotorAppearance::LegsTwo;
+            if matches!(self.locomotor.loco_appearance, LocomotorAppearance::Other) {
+                self.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
             }
         } else if self.is_kind_of(crate::game_logic::KindOf::Aircraft) {
-            if matches!(self.loco_appearance, LocomotorAppearance::Other) {
-                self.loco_appearance = LocomotorAppearance::Wings;
+            if matches!(self.locomotor.loco_appearance, LocomotorAppearance::Other) {
+                self.locomotor.loco_appearance = LocomotorAppearance::Wings;
             }
         } else if self.is_kind_of(crate::game_logic::KindOf::Vehicle) {
-            if matches!(self.loco_appearance, LocomotorAppearance::Other) {
+            if matches!(self.locomotor.loco_appearance, LocomotorAppearance::Other) {
                 // Fail-closed: vehicles default treads-like (tanks common in host).
-                self.loco_appearance = LocomotorAppearance::Treads;
+                self.locomotor.loco_appearance = LocomotorAppearance::Treads;
             }
         }
     }
@@ -743,7 +743,7 @@ impl Object {
         &mut self,
         frame: u32,
     ) -> Option<(glam::Vec3, f32)> {
-        self.physics_turning = PhysicsTurningType::TurnNone;
+        self.physics.physics_turning = PhysicsTurningType::TurnNone;
         let course = self.wings_maintain_course(frame, self.is_above_terrain())?;
         self.movement.target_position = Some(course.0);
         Some(course)
@@ -759,8 +759,8 @@ impl Object {
         if !self.is_motive(frame) || !above_terrain {
             return None;
         }
-        let maintain = self.maintain_pos?;
-        let mut radius = self.circling_radius;
+        let maintain = self.locomotor.maintain_pos?;
+        let mut radius = self.locomotor.circling_radius;
         if radius == 0.0 {
             radius = self.calc_min_turn_radius();
         }
@@ -775,7 +775,7 @@ impl Object {
         let aim = std::f32::consts::PI - std::f32::consts::PI / 8.0;
         angle += aim.copysign(radius);
         let desired = maintain + glam::Vec3::new(angle.p_cos(), 0.0, angle.p_sin()) * radius.abs();
-        Some((desired, self.min_speed))
+        Some((desired, self.locomotor.min_speed))
     }
 
     /// C++ maintainCurrentPositionWings residual — circle around maintain pos.
@@ -826,8 +826,8 @@ impl Object {
             desired_speed,
             dt,
             frame,
-            self.is_braking,
-            self.ground_height,
+            self.locomotor.is_braking,
+            self.surface.ground_height,
             &mut Default::default(),
         );
     }
@@ -879,7 +879,7 @@ impl Object {
         // admitted host rate here, not in the shared profile binding.
         use generals_sim::time::LOGIC_FRAMES_PER_SECOND as FPS;
         let mut max_speed_frame = self.effective_max_speed() / FPS;
-        let min_speed_frame = self.min_speed / FPS;
+        let min_speed_frame = self.locomotor.min_speed / FPS;
         let desired_speed_frame =
             (desired_speed / FPS).clamp(min_speed_frame, max_speed_frame.max(min_speed_frame));
         let mut desired_speed_frame = desired_speed_frame;
@@ -887,7 +887,7 @@ impl Object {
         let forward = self.get_transform_matrix().x_axis.truncate();
         let actual_frame = velocity_frame.dot(forward);
         let braking_frame = self.braking_rate() / (FPS * FPS);
-        if braking_frame > 0.0 && !self.no_slow_down_as_approaching_dest {
+        if braking_frame > 0.0 && !self.locomotor.no_slow_down_as_approaching_dest {
             let slow = calc_slow_down_dist(actual_frame, min_speed_frame, braking_frame);
             // AIUpdate already admitted getPathExtraDistance into this argument.
             if on_path_dist < slow {
@@ -896,9 +896,9 @@ impl Object {
         }
         let us = self.get_position();
         let mut local_goal = goal;
-        if self.loco_preferred_height != 0.0 && !self.precise_z_pos {
-            let preferred = self.loco_preferred_height + surface_y;
-            local_goal.y = us.y + (preferred - us.y) * self.loco_preferred_height_damping;
+        if self.locomotor.loco_preferred_height != 0.0 && !self.locomotor.precise_z_pos {
+            let preferred = self.locomotor.loco_preferred_height + surface_y;
+            local_goal.y = us.y + (preferred - us.y) * self.locomotor.loco_preferred_height_damping;
         }
         let speed_delta_frame = desired_speed_frame - actual_frame;
         let max_accel_frame = if speed_delta_frame > 0.0 || braking_frame == 0.0 {
@@ -916,7 +916,7 @@ impl Object {
             self.gravity_per_tick_squared(),
         );
         let max_thrust_angle = if max_turn_frame > 0.0 {
-            self.max_thrust_angle
+            self.locomotor.max_thrust_angle
         } else {
             0.0
         };
@@ -991,7 +991,7 @@ impl Object {
     /// Apply motive force along heading to close speedDelta; do not teleport vel.
     fn apply_hover_maintain_brake(&mut self, frame: u32) {
         use generals_sim::time::LOGIC_FRAMES_PER_SECOND as FPS;
-        let min_speed = self.min_speed.max(1.0e-10);
+        let min_speed = self.locomotor.min_speed.max(1.0e-10);
         let actual = self.forward_speed_2d();
         let speed_delta = min_speed - actual;
         if speed_delta.abs() <= min_speed {
@@ -1028,7 +1028,7 @@ impl Object {
     ) {
         let actual = self.forward_speed_2d();
         // When moving backwards residual, treat signed speed.
-        let actual = if self.moving_backwards {
+        let actual = if self.locomotor.moving_backwards {
             -actual.abs()
         } else {
             actual
@@ -1053,7 +1053,7 @@ impl Object {
             accel_force = max_force_needed;
         }
         let dir = self.unit_direction_vector_2d();
-        let sign = if self.moving_backwards { -1.0 } else { 1.0 };
+        let sign = if self.locomotor.moving_backwards { -1.0 } else { 1.0 };
         self.apply_motive_force(
             glam::Vec3::new(accel_force * dir.x * sign, 0.0, accel_force * dir.y * sign),
             frame,
@@ -1301,7 +1301,7 @@ impl crate::game_logic::GameLogic {
                 },
             );
         }
-        object.physics_turning = plan.turning;
+        object.physics.physics_turning = plan.turning;
         Some((plan.turning, plan.relative))
     }
     pub(in crate::game_logic) fn rotate_owned_towards_position_with_effects(
@@ -1331,7 +1331,7 @@ fn turning_in_place_stops_a_corner_at_the_wall_and_allows_a_return_turn() {
     template.geometry_info.major_radius = 13.;
     template.geometry_info.minor_radius = 5.;
     let mut actor = Object::new(template, ObjectId(71), Team::USA);
-    actor.loco_appearance = LocomotorAppearance::Treads;
+    actor.locomotor.loco_appearance = LocomotorAppearance::Treads;
     let at = glam::Vec3::new(105., 0., 103.);
     actor.set_position(at);
     let blocked = world.ground_pivot(&actor, at + glam::Vec3::Z * 50., 0.5, 30);
@@ -1357,12 +1357,12 @@ fn turning_in_place_stops_a_corner_at_the_wall_and_allows_a_return_turn() {
 #[test]
 fn ground_cruise_requires_both_engine_and_braking_headroom() {
     let mut body = Object::new(ThingTemplate::new("GroundDrive"), ObjectId(91), Team::USA);
-    body.loco_appearance = LocomotorAppearance::Treads;
+    body.locomotor.loco_appearance = LocomotorAppearance::Treads;
     body.movement.max_speed = 30.;
     body.movement.turn_rate = 2.;
     for (engine, brake, expected) in [(60., 60., 30.), (5., 1000., 30.), (1000., -1000., 60.)] {
         body.movement.acceleration = engine;
-        body.braking = brake;
+        body.locomotor.braking = brake;
         assert_eq!(body.march_speed(MotionRules::Classic), 30.);
         assert_eq!(body.march_speed(MotionRules::Enhanced), expected);
         assert_eq!(body.march_turn_rate(MotionRules::Enhanced), expected / 15.);
@@ -1381,14 +1381,14 @@ fn signed_braking_respects_chassis_and_walker_stopping_limits() {
         LocomotorAppearance::Motorcycle,
         LocomotorAppearance::LegsTwo,
     ] {
-        body.loco_appearance = appearance;
-        body.braking = 1800.;
+        body.locomotor.loco_appearance = appearance;
+        body.locomotor.braking = 1800.;
         let limit = body.heft(MotionRules::Enhanced).1;
         assert!(limit > 0. && limit < 1800.);
-        body.braking = -1800.;
+        body.locomotor.braking = -1800.;
         assert_eq!(body.heft(MotionRules::Enhanced).1, limit);
-        assert_eq!(body.braking, -1800., "preserve the authored value");
-        body.braking = -15.;
+        assert_eq!(body.locomotor.braking, -1800., "preserve the authored value");
+        body.locomotor.braking = -15.;
         assert_eq!(body.heft(MotionRules::Enhanced).1, 15.);
     }
 }
@@ -1398,8 +1398,8 @@ fn hover_forward_and_thrust_brake_for_either_authored_sign() {
     for rate in [-450., 450.] {
         let mut body = Object::new(ThingTemplate::new("FlightBrake"), ObjectId(93), Team::USA);
         body.movement.max_speed = 120.;
-        body.min_speed = 0.;
-        body.braking = rate;
+        body.locomotor.min_speed = 0.;
+        body.locomotor.braking = rate;
         let start = glam::Vec3::X * 90.;
 
         body.set_physical_velocity(start);
@@ -1423,6 +1423,6 @@ fn hover_forward_and_thrust_brake_for_either_authored_sign() {
         );
         let (_, acceleration_per_tick, _) = step.force.expect("above target speed");
         assert_eq!(acceleration_per_tick, -0.5);
-        assert_eq!(body.braking, rate);
+        assert_eq!(body.locomotor.braking, rate);
     }
 }

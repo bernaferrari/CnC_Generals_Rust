@@ -61,7 +61,7 @@ fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
         ui.minimap_unit_dots.len(),
         snap.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold)
+            .filter(|o| !o.destroyed && !o.construction.sold)
             .count()
     );
     assert!(

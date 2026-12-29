@@ -349,7 +349,7 @@ fn detected_hero_wakes_idle_enemies() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         t.target = None;
-        t.vision_range = 150.0;
+        t.vision.vision_range = 150.0;
         crate::fixture_content::arm_with_stats(
             t,
             crate::game_logic::Weapon {
@@ -376,8 +376,8 @@ fn detected_hero_wakes_idle_enemies() {
         "detector must mark Burton DETECTED"
     );
     assert!(
-        logic.host_object(tank).unwrap().next_mood_check_time == logic.frame
-            && logic.host_object(tank).unwrap().randomly_offset_mood_check,
+        logic.host_object(tank).unwrap().orders.next_mood_check_time == logic.frame
+            && logic.host_object(tank).unwrap().orders.randomly_offset_mood_check,
         "detection must wake the idle tank's mood check rather than force-targeting"
     );
     // Canonical post-command update runs stealth/detection before idle mood
@@ -502,7 +502,7 @@ fn camo_netting_destalths_without_black_market() {
         .expect("tunnel");
     {
         let t = logic.host_object_mut(tunnel_id).unwrap();
-        t.innate_stealth = true;
+        t.concealment.innate_stealth = true;
         t.set_status_stealthed(true);
         t.set_status_attacking(false);
         t.stealth_update.allowed_frame = 0;
@@ -688,8 +688,8 @@ fn stealth_attack_move_does_not_destalth() {
     {
         let b = logic.host_object_mut(burton).unwrap();
         b.set_status_firing_weapon(true);
-        b.last_fire_slot = 0;
-        b.last_fire_frame = 1;
+        b.firing.last_fire_slot = 0;
+        b.firing.last_fire_frame = 1;
     }
     logic.update_stealth_and_detection().unwrap();
     assert!(
@@ -778,8 +778,8 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
     }
     {
         let t = logic.host_object_mut(transport).unwrap();
-        t.passengers_allowed_to_fire = true;
-        t.innate_stealth = true;
+        t.passengers.passengers_allowed_to_fire = true;
+        t.concealment.innate_stealth = true;
         t.stealth_update.allowed_frame = 0;
         t.set_status_stealthed(false);
     }

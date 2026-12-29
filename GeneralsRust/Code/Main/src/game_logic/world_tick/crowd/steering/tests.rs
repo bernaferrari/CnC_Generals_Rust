@@ -8,7 +8,7 @@ fn neutral_walkers_break_a_deadlock_without_replacing_their_orders() {
     template.add_kind_of(KindOf::Infantry).set_health(100.);
     for id in 1..=2 {
         let mut actor = Object::new(template.clone(), ObjectId(id), Team::Neutral);
-        actor.loco_appearance = LocomotorAppearance::LegsTwo;
+        actor.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
         actor.set_position(Vec3::new(100. + id as f32, 0., 100.));
         actor.movement.max_speed = 8.;
         actor.set_physical_velocity(if id == 1 { Vec3::X * 8. } else { -Vec3::X * 8. });
@@ -24,7 +24,7 @@ fn neutral_walkers_break_a_deadlock_without_replacing_their_orders() {
             .map(|c| c.speed_limit)
     };
     assert_eq!(limit(&world, &mut crowd), Some(0.));
-    world.objects.get_mut(&id).unwrap().standstill.1 = Object::IMPATIENT;
+    world.objects.get_mut(&id).unwrap().blocking.standstill.1 = Object::IMPATIENT;
     assert_eq!(limit(&world, &mut crowd), None, "resume the original route");
     assert_eq!(world.objects[&id].movement.target_position, goal);
 
@@ -52,7 +52,7 @@ fn a_stalled_driver_checks_the_nose_before_committing_to_a_turn() {
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     let id = ObjectId(54);
     let mut actor = Object::new(template, id, Team::Neutral);
-    actor.loco_appearance = LocomotorAppearance::Treads;
+    actor.locomotor.loco_appearance = LocomotorAppearance::Treads;
     let mut shape = *actor.geometry_info();
     shape.authored = true;
     shape.geom_type = crate::game_logic::HostGeometryType::Box;
@@ -62,7 +62,7 @@ fn a_stalled_driver_checks_the_nose_before_committing_to_a_turn() {
     let from = Vec3::new(41.9, 0., 46.);
     actor.set_orientation(0.);
     actor.set_position(from);
-    actor.standstill.1 = 15;
+    actor.blocking.standstill.1 = 15;
     world.objects.insert(id, actor);
     let crowd = Crowd::survey(&world);
     let actor = &world.objects[&id];
@@ -113,7 +113,7 @@ fn a_short_final_lead_only_stops_a_driver_at_the_assigned_post() {
     template.geometry_info.minor_radius = 8.;
     let id = ObjectId(1);
     let mut driver = Object::new(template, id, Team::USA);
-    driver.loco_appearance = LocomotorAppearance::Treads;
+    driver.locomotor.loco_appearance = LocomotorAppearance::Treads;
     let at = Vec3::new(200., 0., 200.);
     let lead = at - Vec3::X * 3.;
     driver.set_position(at);
@@ -129,7 +129,7 @@ fn a_short_final_lead_only_stops_a_driver_at_the_assigned_post() {
     world.objects.insert(id, driver);
 
     for (post, stop) in [(at + Vec3::Z * 300., false), (lead, true)] {
-        world.objects.get_mut(&id).unwrap().requested_destination = Some(post);
+        world.objects.get_mut(&id).unwrap().navigation.requested_destination = Some(post);
         world.share_berths(&[id]);
         let mut crowd = Crowd::survey(&world);
         world.find_way(&mut crowd, &world.objects[&id], -Vec3::X, 3.);
@@ -145,7 +145,7 @@ fn special_routes_clear_the_nearest_blocker_without_losing_the_order() {
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     let id = ObjectId(1);
     let mut actor = Object::new(template, id, Team::USA);
-    actor.loco_appearance = LocomotorAppearance::Treads;
+    actor.locomotor.loco_appearance = LocomotorAppearance::Treads;
     actor.set_position(Vec3::new(200., 0., 200.));
     world.objects.insert(id, actor);
     let crowd = Crowd::survey(&world);
@@ -173,9 +173,9 @@ fn special_routes_clear_the_nearest_blocker_without_losing_the_order() {
     };
     for kind in 0..3 {
         let o = world.objects.get_mut(&id).unwrap();
-        o.is_attack_path = kind == 0;
-        o.is_safe_path = kind == 1;
-        o.is_exact_path = kind == 2;
+        o.navigation.is_attack_path = kind == 0;
+        o.navigation.is_safe_path = kind == 1;
+        o.navigation.is_exact_path = kind == 2;
         for queue in [None, Some(0.)] {
             goal.queue = queue;
             let mut plan = Plan::default();
@@ -198,7 +198,7 @@ fn walker_uses_the_far_post_to_pass_a_parked_tank_without_cutting_walls() {
     t.add_kind_of(KindOf::Infantry).set_health(100.);
     let id = ObjectId(1);
     let mut walker = Object::new(t, id, Team::USA);
-    walker.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     let from = Vec3::new(110., 0., 150.);
     let post = from + Vec3::X * 45.;
     walker.set_position(from);
@@ -207,7 +207,7 @@ fn walker_uses_the_far_post_to_pass_a_parked_tank_without_cutting_walls() {
         1,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    walker.requested_destination = Some(post);
+    walker.navigation.requested_destination = Some(post);
     world.objects.insert(id, walker);
     let crowd = Crowd::survey(&world);
     let me = &crowd.bodies[crowd.places[&id] as usize];
@@ -250,15 +250,15 @@ fn pinned_infantry_probe_the_shoulder_without_skipping_doorway_or_exact_orders()
     t.add_kind_of(KindOf::Infantry).set_health(100.);
     let id = ObjectId(1);
     let mut walker = Object::new(t, id, Team::USA);
-    walker.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     walker.set_position(Vec3::new(150., 0., 150.));
     walker.set_ai_state(
         AIState::Moving,
         1,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    walker.requested_destination = Some(Vec3::new(210., 0., 150.));
-    walker.standstill.1 = WALKER_PROBE_TICKS - 1;
+    walker.navigation.requested_destination = Some(Vec3::new(210., 0., 150.));
+    walker.blocking.standstill.1 = WALKER_PROBE_TICKS - 1;
     world.objects.insert(id, walker);
     let crowd = Crowd::survey(&world);
     let me = &crowd.bodies[crowd.places[&id] as usize];
@@ -283,15 +283,15 @@ fn pinned_infantry_probe_the_shoulder_without_skipping_doorway_or_exact_orders()
         result.course
     };
     assert!(plan(&world, &goal).is_none());
-    world.objects.get_mut(&id).unwrap().standstill.1 = WALKER_PROBE_TICKS;
+    world.objects.get_mut(&id).unwrap().blocking.standstill.1 = WALKER_PROBE_TICKS;
     let first = plan(&world, &goal).unwrap().heading;
     assert!(first.z.abs() > 0.9);
-    world.objects.get_mut(&id).unwrap().standstill.1 = WALKER_PROBE_TICKS + WALKER_PROBE_TICKS / 2;
+    world.objects.get_mut(&id).unwrap().blocking.standstill.1 = WALKER_PROBE_TICKS + WALKER_PROBE_TICKS / 2;
     assert!(
         plan(&world, &goal).is_none(),
         "return to the original route after one sidestep"
     );
-    world.objects.get_mut(&id).unwrap().standstill.1 = WALKER_PROBE_TICKS * 2;
+    world.objects.get_mut(&id).unwrap().blocking.standstill.1 = WALKER_PROBE_TICKS * 2;
     assert!(first.z * plan(&world, &goal).unwrap().heading.z < 0.);
     let mut blocked = HeadingSearch::new(&crowd, me, Vec2::X, 20., 30.);
     blocked.candidates = vec![
@@ -324,7 +324,7 @@ fn pinned_infantry_probe_the_shoulder_without_skipping_doorway_or_exact_orders()
     goal.queue = Some(0.);
     assert_eq!(plan(&world, &goal).unwrap().speed_limit, 0.);
     goal.queue = None;
-    world.objects.get_mut(&id).unwrap().is_exact_path = true;
+    world.objects.get_mut(&id).unwrap().navigation.is_exact_path = true;
     assert!(plan(&world, &goal).is_none());
 }
 
@@ -337,7 +337,7 @@ fn steering_commits_a_prediction_only_once_and_only_for_the_same_leg() {
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     let id = ObjectId(1);
     let mut driver = Object::new(template, id, Team::USA);
-    driver.loco_appearance = LocomotorAppearance::Treads;
+    driver.locomotor.loco_appearance = LocomotorAppearance::Treads;
     driver.set_position(Vec3::new(120., 0., 120.));
     world.objects.insert(id, driver);
     let driver = &world.objects[&id];
@@ -371,7 +371,7 @@ fn a_queued_vehicle_only_asks_pedestrians_within_reach() {
     let mut template = ThingTemplate::new("QueuingVehicle");
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     let mut driver = Object::new(template, ObjectId(1), Team::USA);
-    driver.loco_appearance = LocomotorAppearance::Treads;
+    driver.locomotor.loco_appearance = LocomotorAppearance::Treads;
     driver.set_position(Vec3::new(200., 0., 200.));
     driver.set_physical_velocity(Vec3::X * 30.);
     let me = Body::from_object(&world, &driver).unwrap();

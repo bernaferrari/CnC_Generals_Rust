@@ -1322,11 +1322,11 @@ impl super::RenderPipeline {
             if u.conditions.is_structure {
                 if u.conditions.under_construction && !quiet { sites.push((u.position, u.selection_radius)); }
                 if !quiet && !u.conditions.destroyed && !u.conditions.under_construction
-                    && let Some(o) = frame.objects.by_id(u.id) && o.max_height_above_position > 3.
+                    && let Some(o) = frame.objects.by_id(u.id) && o.bounds.max_height_above_position > 3.
                 {
-                    let half = o.pick_box_half_extents.map_or(Vec2::splat(0.7 * u.selection_radius), Vec2::from);
+                    let half = o.bounds.pick_box_half_extents.map_or(Vec2::splat(0.7 * u.selection_radius), Vec2::from);
                     let turn = u.world_matrix_with_drawable_instance(None).to_scale_rotation_translation().1;
-                    blocks.push(Block { id: u.id, at: u.position, turn, half, tall: o.max_height_above_position, velocity: Vec3::ZERO });
+                    blocks.push(Block { id: u.id, at: u.position, turn, half, tall: o.bounds.max_height_above_position, velocity: Vec3::ZERO });
                 }
                 if u.conditions.destroyed || self.ruins.holds(u.id) { continue; }
                 if !u.conditions.under_construction && !self.ruins.marks.contains_key(&u.id)
@@ -1336,7 +1336,7 @@ impl super::RenderPipeline {
                 }
                 let models = || u.draw_models.iter().map(|m| &m.model_key).filter(|m| !m.trim().is_empty());
                 if models().next().is_none() { continue; }
-                let breaks = !u.conditions.under_construction && frame.objects.by_id(u.id).is_some_and(|o| !o.has_weapon);
+                let breaks = !u.conditions.under_construction && frame.objects.by_id(u.id).is_some_and(|o| !o.weapon.present);
                 let site = self.sites.look(u.id);
                 // What is being sold has no walls of its own any more.
                 if site.is_some_and(|s| s.0 == Stage::Selling) { continue; }

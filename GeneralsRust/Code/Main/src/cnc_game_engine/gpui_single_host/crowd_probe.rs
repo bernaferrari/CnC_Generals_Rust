@@ -542,7 +542,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str, probe: &Cro
                                 let building = world.host_objects().registered_values()
                                     .filter(|o| o.is_alive() && o.is_kind_of(crate::game_logic::KindOf::Structure)
                                         && o.team == crate::game_logic::Team::Neutral && o.geometry_info().height >= 12.)
-                                    .min_by_key(|o| (o.structure_collapse_data.is_none(),
+                                    .min_by_key(|o| (o.collapse.structure_collapse_data.is_none(),
                                         (o.get_position().distance(center) / o.geometry_info().height) as u32, o.id.0))
                                     .map(|o| o.get_position());
                                 let Some(at) = building else { return "crowd_no_town".into() };

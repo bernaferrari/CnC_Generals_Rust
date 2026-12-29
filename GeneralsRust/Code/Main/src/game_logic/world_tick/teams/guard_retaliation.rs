@@ -28,7 +28,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
                 };
-                if o.next_mood_check_time > self.frame {
+                if o.orders.next_mood_check_time > self.frame {
                     let Some(team) = o.team_instance_id else { continue };
                     if independent_team == Some(team) {
                         continue;
@@ -41,7 +41,7 @@ impl GameLogic {
                 // C++ attack-move auto-acquire: Idle OR AttackMoving/is_attack_path.
                 let idle = matches!(o.ai_state(), AIState::Idle) && o.target.is_none();
                 let attack_moving =
-                    matches!(o.ai_state(), AIState::AttackMoving) || o.is_attack_path;
+                    matches!(o.ai_state(), AIState::AttackMoving) || o.navigation.is_attack_path;
                 let want = (idle || attack_moving)
                     && o.auto_acquire_when_idle()
                     && o.is_alive()
@@ -108,7 +108,7 @@ impl GameLogic {
         if obj.get_template().authored_ai_update_interface() != Some(true) {
             return 0.0;
         }
-        let data = self.ai_definitions.data();
+        let data = self.map_definitions.ai_definitions.data();
         let controller = obj.owner_player_id.and_then(|id| self.players.get(&id));
         let human = controller.is_some_and(|player| player.is_human);
         let modifier = match (human, inner) {
@@ -117,12 +117,12 @@ impl GameLogic {
             (false, true) => data.guard_inner_modifier_ai,
             (false, false) => data.guard_outer_modifier_ai,
         };
-        let mut range = obj.vision_range * modifier;
+        let mut range = obj.vision.vision_range * modifier;
         if obj.contained_by.is_some() {
             return (0u8..8)
                 .filter_map(|slot| {
                     obj.weapon_slot(slot).map(|weapon| {
-                        obj.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.solo_weapon_bonus_set)
+                        obj.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.combat_rules.solo_weapon_bonus_set)
                     })
                 })
                 .fold(-1.0_f32, f32::max);
@@ -130,7 +130,7 @@ impl GameLogic {
         // C++ getMoodMatrixValue returns zero without a controlling player.
         // That selects AI owner modifiers but introduces no mood bits.
         if !human && controller.is_some() {
-            match obj.ai_attitude {
+            match obj.orders.ai_attitude {
                 -2 => return 0.0,
                 1 => range *= data.alert_range_modifier,
                 2 => range *= data.aggressive_range_modifier,
@@ -142,7 +142,7 @@ impl GameLogic {
 
     /// C++ TAiData::m_guardChaseUnitFrames — leftover AIData, else retail 4s.
     pub fn host_guard_chase_unit_frames(&self) -> u32 {
-        let value = self.ai_definitions.data().guard_chase_unit_frames;
+        let value = self.map_definitions.ai_definitions.data().guard_chase_unit_frames;
         if value > 0 {
             value
         } else {
@@ -152,13 +152,13 @@ impl GameLogic {
 
     /// C++ TAiData::m_guardEnemyScanRate — leftover AIData, else 0.5s (15 frames, AI.cpp:893).
     pub fn host_guard_enemy_scan_rate(&self) -> u32 {
-        let value = self.ai_definitions.data().guard_enemy_scan_rate;
+        let value = self.map_definitions.ai_definitions.data().guard_enemy_scan_rate;
         if value > 0 { value } else { 15 }
     }
 
     /// C++ TAiData::m_guardEnemyReturnScanRate — leftover AIData, else 1s (30 frames, AI.cpp:894).
     pub fn host_guard_enemy_return_scan_rate(&self) -> u32 {
-        let value = self.ai_definitions.data().guard_enemy_return_scan_rate;
+        let value = self.map_definitions.ai_definitions.data().guard_enemy_return_scan_rate;
         if value > 0 { value } else { 30 }
     }
 
@@ -531,7 +531,7 @@ impl GameLogic {
                     Some(anchor),
                     None,
                     self.frame,
-                    &mut self.attack_events,
+                    &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 n += 1;
@@ -639,7 +639,7 @@ impl GameLogic {
                     o.tick_guard_retaliate(
                         false,
                         None,
-                        &mut self.movement_events.writer(self.frame),
+                        &mut self.feedback.movement_events.writer(self.frame),
                     )
                 });
                 if let Some(state) = transition {
@@ -740,7 +740,7 @@ impl GameLogic {
                 }
             }
             let transition = self.objects.get_mut(&id).and_then(|o| {
-                o.tick_guard_retaliate(alive, vpos, &mut self.movement_events.writer(self.frame))
+                o.tick_guard_retaliate(alive, vpos, &mut self.feedback.movement_events.writer(self.frame))
             });
             if let Some(state) = transition {
                 self.set_ai_state_decision_aware_with_effects(id, state, effects)?;

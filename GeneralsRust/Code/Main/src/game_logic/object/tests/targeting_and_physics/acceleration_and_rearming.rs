@@ -13,10 +13,10 @@ fn previous_acceleration_is_owned_even_when_object_ids_match() {
         first.id,
         Team::GLA,
     );
-    first.pending_velocity_change = Vec3::new(1.0, 2.0, 3.0);
+    first.physics.pending_velocity_change = Vec3::new(1.0, 2.0, 3.0);
     first.integrate_physics_force_phase(0);
     assert_eq!(second.previous_velocity_change(), Vec3::ZERO);
-    second.pending_velocity_change = Vec3::new(4.0, 5.0, 6.0);
+    second.physics.pending_velocity_change = Vec3::new(4.0, 5.0, 6.0);
     second.integrate_physics_force_phase(0);
     assert_eq!(first.previous_velocity_change(), Vec3::new(1.0, 2.0, 3.0));
     assert_eq!(second.previous_velocity_change(), Vec3::new(4.0, 5.0, 6.0));
@@ -37,7 +37,7 @@ fn previous_acceleration_clears_with_cpp_dynamic_physics_reset() {
         ObjectId(934102),
         Team::USA,
     );
-    object.pending_velocity_change = Vec3::ONE;
+    object.physics.pending_velocity_change = Vec3::ONE;
     object.integrate_physics_force_phase(0);
     assert_eq!(object.previous_velocity_change(), Vec3::ONE);
     object.reset_dynamic_physics();
@@ -52,9 +52,9 @@ fn previous_acceleration_survives_clone_and_object_serde_round_trip() {
         ObjectId(934103),
         Team::USA,
     );
-    object.pending_velocity_change = Vec3::new(7.0, 8.0, 9.0);
+    object.physics.pending_velocity_change = Vec3::new(7.0, 8.0, 9.0);
     object.integrate_physics_force_phase(0);
-    object.pending_velocity_change = Vec3::new(2., 1., 3.);
+    object.physics.pending_velocity_change = Vec3::new(2., 1., 3.);
     let mut cloned = object.clone();
     let saved = serde_json::to_value(&object).unwrap();
     assert_eq!(saved["pending_velocity_change"], serde_json::json!([2., 1., 3.]));
@@ -62,17 +62,17 @@ fn previous_acceleration_survives_clone_and_object_serde_round_trip() {
         saved["last_velocity_change"],
         serde_json::json!([7.0, 8.0, 9.0])
     );
-    object.pending_velocity_change = Vec3::ZERO;
+    object.physics.pending_velocity_change = Vec3::ZERO;
     object.integrate_physics_force_phase(0);
     assert_eq!(object.previous_velocity_change(), Vec3::ZERO);
     assert_eq!(cloned.previous_velocity_change(), Vec3::new(7.0, 8.0, 9.0));
     let loaded: Object = serde_json::from_value(saved.clone()).unwrap();
     assert_eq!(loaded.previous_velocity_change(), Vec3::new(7.0, 8.0, 9.0));
-    assert_eq!(loaded.pending_velocity_change, Vec3::new(2., 1., 3.));
+    assert_eq!(loaded.physics.pending_velocity_change, Vec3::new(2., 1., 3.));
     let mut incomplete = saved;
     incomplete.as_object_mut().unwrap().remove("last_velocity_change");
     assert!(serde_json::from_value::<Object>(incomplete).is_err());
-    cloned.pending_velocity_change = Vec3::ZERO;
+    cloned.physics.pending_velocity_change = Vec3::ZERO;
     cloned.integrate_physics_force_phase(0);
     assert_eq!(cloned.previous_velocity_change(), Vec3::ZERO);
     assert_eq!(loaded.previous_velocity_change(), Vec3::new(7.0, 8.0, 9.0));

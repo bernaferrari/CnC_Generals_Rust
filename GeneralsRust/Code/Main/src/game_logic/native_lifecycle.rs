@@ -253,7 +253,7 @@ impl Object {
             states,
         });
         if let Some((scale, yaw)) = emp_initial_pose {
-            self.drawable_instance_scale = scale;
+            self.appearance.drawable_instance_scale = scale;
             self.set_orientation(yaw);
         }
     }
@@ -487,7 +487,7 @@ impl GameLogic {
                 .and_then(|pid| self.get_player(pid));
             let has = |name: &str| {
                 object
-                    .applied_upgrades
+                    .upgrades.applied_upgrades
                     .iter()
                     .any(|owned| owned.eq_ignore_ascii_case(name))
                     || player.is_some_and(|player| {
@@ -589,7 +589,7 @@ impl GameLogic {
         let position = object.get_position();
         let ground = self
             .terrain_ground_height_at(position)
-            .unwrap_or(object.ground_height);
+            .unwrap_or(object.surface.ground_height);
         let terrain = if self.motion_rules.enhanced() && self.objects.neutron_missile_flight(id).is_some() {
             self.strike_surface_height(position).unwrap_or(ground).max(ground)
         } else if definition.target_height_includes_structures {

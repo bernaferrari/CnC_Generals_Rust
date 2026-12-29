@@ -323,19 +323,19 @@ impl UnitControlSystem {
         // KINDOF_ALWAYS_SELECTABLE even when effectively dead. Object.cpp:3011
         // returns TRUE first, so KINDOF_SELECTABLE is not required.
         if Self::presentation_is_always_selectable(o) {
-            return !o.sold && !o.unselectable && !o.masked && o.contained_by.is_none();
+            return !o.construction.sold && !o.selection.unselectable && !o.masked && o.occupants.contained_by.is_none();
         }
         !o.destroyed
-            && !o.sold
-            && !o.unselectable
+            && !o.construction.sold
+            && !o.selection.unselectable
             && !o.masked
-            && o.selectable
-            && o.contained_by.is_none()
+            && o.selection.selectable
+            && o.occupants.contained_by.is_none()
     }
 
     /// Packed `always_selectable` bool (32-bit KindOf bank is full) or kind vec.
     pub fn presentation_is_always_selectable(o: &RenderableObject) -> bool {
-        o.always_selectable || PresentationFrame::object_has_kind(o, KindOf::AlwaysSelectable)
+        o.selection.always_selectable || PresentationFrame::object_has_kind(o, KindOf::AlwaysSelectable)
     }
 
     /// C++ `CanSelectDrawable` (`SelectionXlat.cpp:113-116`): drop dead objects
@@ -361,7 +361,7 @@ impl UnitControlSystem {
         // still have lifetime/vision behavior, but C++ never offers them as a
         // weapon victim (WeaponSet::getAbleToAttackSpecificObject).
         !o.destroyed
-            && !o.sold
+            && !o.construction.sold
             && !o.masked
             && !o.unattackable
             && PresentationFrame::object_has_kind(o, KindOf::Attackable)
@@ -396,7 +396,7 @@ impl UnitControlSystem {
                     return None;
                 }
                 let distance = o.position.distance(position);
-                let radius = base_selection_radius.max(o.selection_radius);
+                let radius = base_selection_radius.max(o.bounds.selection_radius);
                 if distance > radius {
                     return None;
                 }
@@ -473,7 +473,7 @@ impl UnitControlSystem {
                 continue;
             }
             let object_position = o.position;
-            let radius = self.selection_radius.max(o.selection_radius);
+            let radius = self.selection_radius.max(o.bounds.selection_radius);
             if let Some(distance) = ray.intersects_sphere(object_position, radius) {
                 if distance < closest_distance {
                     closest_distance = distance;
@@ -1526,8 +1526,8 @@ mod tests {
         let (mut logic, id) = logic_with_selectable_unit();
         let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let obj = frame.objects.iter_mut().find(|o| o.id == id).expect("unit");
-        obj.disabled = true;
-        obj.disabled_emp = true;
+        obj.disables.disabled = true;
+        obj.disables.emp = true;
         assert!(
             UnitControlSystem::presentation_is_selectable(obj),
             "EMP / disabled units must stay clickable"
@@ -1564,7 +1564,7 @@ mod tests {
                 .find(|o| o.id == id)
                 .expect("beacon row");
             assert!(
-                obj.always_selectable,
+                obj.selection.always_selectable,
                 "presentation must freeze KINDOF_ALWAYS_SELECTABLE outside the 32-bit bank"
             );
             obj.destroyed = true;

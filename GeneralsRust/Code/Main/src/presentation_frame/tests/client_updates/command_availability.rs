@@ -164,8 +164,8 @@ fn special_power_buttons_disabled_on_cooldown_or_in_use() {
         o.status.under_construction = false;
         o.construction.percent = 1.0;
         o.status.selected = true;
-        o.special_power_ready = false;
-        o.special_power_cooldown_remaining = 45.0;
+        o.powers.special_power_ready = false;
+        o.powers.special_power_cooldown_remaining = 45.0;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -182,8 +182,8 @@ fn special_power_buttons_disabled_on_cooldown_or_in_use() {
     assert!(!fire.enabled, "cooldown PUC must be gray: {:?}", cold);
 
     if let Some(o) = logic.host_object_mut(id) {
-        o.special_power_ready = true;
-        o.special_power_cooldown_remaining = 0.0;
+        o.powers.special_power_ready = true;
+        o.powers.special_power_cooldown_remaining = 0.0;
         o.set_status_using_ability(true);
     }
     let busy = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().unit_command_buttons();
@@ -361,7 +361,7 @@ fn control_bar_override_hides_and_replaces_strip_slots() {
 
     let baseline_frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(baseline_frame.objects.len(), 1);
-    assert_eq!(baseline_frame.objects[0].command_set_name, FIXTURE_SET);
+    assert_eq!(baseline_frame.objects[0].commands.command_set_name, FIXTURE_SET);
     let baseline = baseline_frame.unit_command_buttons();
     assert!(
         baseline.iter().any(|c| c
@@ -496,13 +496,13 @@ fn multi_select_availability_uses_each_completed_objects_facts() {
         .iter_mut()
         .find(|o| o.id == primary)
         .unwrap()
-        .moving = true;
+        .motion.moving = true;
     frame
         .objects
         .iter_mut()
         .find(|o| o.id == other)
         .unwrap()
-        .moving = false;
+        .motion.moving = false;
 
     let mut both_moving = frame.clone();
     both_moving
@@ -510,14 +510,14 @@ fn multi_select_availability_uses_each_completed_objects_facts() {
         .iter_mut()
         .find(|o| o.id == other)
         .unwrap()
-        .moving = true;
+        .motion.moving = true;
     let mut unmanned = frame.clone();
     unmanned
         .objects
         .iter_mut()
         .find(|o| o.id == other)
         .unwrap()
-        .disabled_unmanned = true;
+        .disables.unmanned = true;
 
     let stop = |frame: &PresentationFrame| {
         frame

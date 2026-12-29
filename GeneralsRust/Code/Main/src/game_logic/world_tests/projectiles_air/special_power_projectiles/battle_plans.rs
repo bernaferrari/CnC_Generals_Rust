@@ -233,7 +233,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         );
         enemy.template_mut().armor = 0.0;
     }
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
@@ -241,7 +241,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         .health
         .current;
     let dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         enemy_hp_before,
         enemy_hp_after,
@@ -255,7 +255,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     {
         let center = game_logic.host_object_mut(center_id).expect("center");
         center.set_special_power_ready(true);
-        center.special_power_cooldown_remaining = 0.0;
+        center.powers.special_power_cooldown_remaining = 0.0;
     }
     let center_max_before = game_logic.host_object(center_id).unwrap().max_health;
     assert!(
@@ -339,8 +339,8 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         ally.target = None;
         ally.set_status_attacking(false);
     }
-    game_logic.health_events.clear_damage();
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     // He first has to turn round.
     for _ in 0..30 {
         game_logic.frame += 1;
@@ -351,7 +351,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     }
     let ally_hp_after = game_logic.host_object(ally_id).unwrap().health.current;
     let taken = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         ally_id,
         ally_hp_before,
         ally_hp_after,
@@ -365,7 +365,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     {
         let center = game_logic.host_object_mut(center_id).expect("center");
         center.set_special_power_ready(true);
-        center.special_power_cooldown_remaining = 0.0;
+        center.powers.special_power_cooldown_remaining = 0.0;
     }
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(center_id)));
     advance_battle_plan_switch_to_active(&mut game_logic);
@@ -439,11 +439,11 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         enemy.set_status_attacking(false);
     }
     let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
     let sn_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         enemy_hp_before,
         enemy_hp_after,
@@ -583,11 +583,11 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
         );
         enemy.template_mut().armor = 0.0;
     }
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_mid = game_logic.host_object(enemy_id).unwrap().health.current;
     let dealt_mid = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         enemy_hp_before,
         enemy_hp_mid,
@@ -633,11 +633,11 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
         );
         ally.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
     let dealt_after = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         enemy_hp_mid,
         enemy_hp_after,

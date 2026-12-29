@@ -98,8 +98,8 @@ impl GameLogic {
                 }
                 continue;
             }
-            self.pending_special_abilities.remove(&event.id);
-            self.pending_special_abilities
+            self.tactical_powers.pending_special_abilities.remove(&event.id);
+            self.tactical_powers.pending_special_abilities
                 .retain(|_, ability| ability.target_id() != event.id);
 
             self.cancel_all_production(event.id);
@@ -132,7 +132,7 @@ impl GameLogic {
                         o.thing().template.create_crate_data.clone(),
                         o.get_position(),
                         o.team,
-                        o.last_damage_source,
+                        o.damage.last_damage_source,
                     )
                 } else {
                     (Vec::new(), glam::Vec3::ZERO, Team::Neutral, None)
@@ -167,7 +167,7 @@ impl GameLogic {
             }
             // CaveContain::removeFromContain runs while the dying rider is
             // still installed: onRemoving and onRemovedFrom need that object.
-            if self.cave_system.index_holding_unit(event.id).is_some() {
+            if self.infrastructure.cave_system.index_holding_unit(event.id).is_some() {
                 if let Some((entrance, birth)) = self.objects.get(&event.id).and_then(|rider| {
                     rider.contained_by.map(|entrance| {
                         (entrance, std::sync::Arc::downgrade(&rider.visual_draw_identity_token))
@@ -208,7 +208,7 @@ impl GameLogic {
                     if let Some(container) = self.objects.get_mut(&cid) {
                         let _ = container.remove_occupant_with_partition_owner(
                             event.id,
-                            &mut self.ownership_events,
+                            &mut self.events.ownership_events,
                             &mut self.partition_manager,
                         );
                     }
@@ -218,10 +218,10 @@ impl GameLogic {
                 }
                 // C++ TunnelTracker::removeFromContain on occupant death.
                 // Any non-container death (splash, scripts) must free the slot.
-                if let Some(player_id) = self.tunnel_network.player_holding_unit(event.id) {
+                if let Some(player_id) = self.infrastructure.tunnel_network.player_holding_unit(event.id) {
                     let exit_at = obj.contained_by.unwrap_or(event.id);
                     let _ = self
-                        .tunnel_network
+                        .infrastructure.tunnel_network
                         .record_exit(player_id, event.id, exit_at);
                 }
                 // Combat particle: death → registry entry (explosion + smoke).
@@ -254,7 +254,7 @@ impl GameLogic {
                     .unwrap_or(false)
                     // C++ has no generic death explosion: an authored FXListDie
                     // module owns the death visual when present.
-                    || obj.fx_list_die.is_some();
+                    || obj.demise.fx_list_die.is_some();
                 if !skip_generic_death_fx {
                     let _ = self.combat_particles.spawn_death_fx_for_type(
                         death_pos,
@@ -282,7 +282,7 @@ impl GameLogic {
                     if !obj.death_effects.fire_weapon_when_dead_fired
                         && obj.thing().template.native_die_declarations.is_none()
                         && obj.plays(crate::game_logic::Role::NuclearTank)
-                        && has_nuclear_tanks_upgrade(&obj.applied_upgrades)
+                        && has_nuclear_tanks_upgrade(&obj.upgrades.applied_upgrades)
                     {
                         let nuke_gen = obj.plays(crate::game_logic::Role::NukeGeneral);
                         self.apply_nuclear_tanks_death_detonation_at_with_effects(
@@ -336,7 +336,7 @@ impl GameLogic {
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
@@ -399,7 +399,7 @@ impl GameLogic {
             return false;
         };
         player.set_cash_bounty(percent);
-        self.cash_bounty
+        self.income.cash_bounty
             .record_bounty_set(player.cash_bounty_percent);
         true
     }
@@ -411,7 +411,7 @@ impl GameLogic {
             return false;
         };
         player.force_set_cash_bounty(percent);
-        self.cash_bounty
+        self.income.cash_bounty
             .record_bounty_set(player.cash_bounty_percent);
         true
     }
@@ -502,13 +502,13 @@ impl GameLogic {
     #[cfg(test)]
     /// Total residual cash credited via kill bounty (observability).
     pub fn cash_bounty_earned_total(&self) -> u32 {
-        self.cash_bounty.bounty_earned_total
+        self.income.cash_bounty.bounty_earned_total
     }
 
     pub fn cash_bounty_registry(
         &self,
     ) -> &crate::game_logic::host_cash_bounty::HostCashBountyRegistry {
-        &self.cash_bounty
+        &self.income.cash_bounty
     }
 }
 
@@ -582,9 +582,9 @@ mod tests {
                 .unwrap()
                 .is_tunnel_network_style_container()
         );
-        logic.tunnel_network.on_tunnel_created(key, t1);
-        logic.tunnel_network.on_tunnel_created(key, t2);
-        assert!(logic.tunnel_network.record_enter(key, uid, t1));
+        logic.infrastructure.tunnel_network.on_tunnel_created(key, t1);
+        logic.infrastructure.tunnel_network.on_tunnel_created(key, t2);
+        assert!(logic.infrastructure.tunnel_network.record_enter(key, uid, t1));
         (logic, t1, t2, uid, key)
     }
 
@@ -599,7 +599,7 @@ mod tests {
         let _ = logic.mark_object_for_destruction(t1, None);
         logic.process_destroy_list();
         assert!(
-            logic.tunnel_network.is_in_network(key, uid),
+            logic.infrastructure.tunnel_network.is_in_network(key, uid),
             "occupant must stay in the shared pool"
         );
         let u = logic.host_object(uid).expect("rider lives");
@@ -615,7 +615,7 @@ mod tests {
             (p.x - origin.x).abs() < 0.01 && (p.z - origin.z).abs() < 0.01,
             "must not spill at rubble"
         );
-        assert_eq!(logic.tunnel_network.contain_count(key), 1);
+        assert_eq!(logic.infrastructure.tunnel_network.contain_count(key), 1);
     }
 
     #[test]
@@ -634,7 +634,7 @@ mod tests {
             o.construction.percent = 1.0;
         }
         assert_eq!(logic.host_object(t3).unwrap().tunnel_system_key(), key);
-        logic.tunnel_network.on_tunnel_created(key, t3);
+        logic.infrastructure.tunnel_network.on_tunnel_created(key, t3);
         let _ = logic.mark_object_for_destruction(t1, None);
         logic.process_destroy_list();
         let u = logic.host_object(uid).expect("rider lives");
@@ -650,12 +650,12 @@ mod tests {
     fn tunnel_on_die_remap_restarts_time_for_full_heal() {
         // C++ Object::onContainedBy restamps m_containedByFrame.
         let (mut logic, t1, _t2, uid, _key) = setup_two_tunnels_and_rider();
-        logic.tunnel_network.stamp_contained_by_frame(uid, 0);
+        logic.infrastructure.tunnel_network.stamp_contained_by_frame(uid, 0);
         logic.frame = 40;
         let _ = logic.mark_object_for_destruction(t1, None);
         logic.process_destroy_list();
         assert_eq!(
-            logic.tunnel_network.contained_by_frame(uid),
+            logic.infrastructure.tunnel_network.contained_by_frame(uid),
             Some(40),
             "remap must restart TimeForFullHeal"
         );
@@ -667,12 +667,12 @@ mod tests {
         let (mut logic, t1, t2, uid, key) = setup_two_tunnels_and_rider();
         let _ = logic.mark_object_for_destruction(t1, None);
         logic.process_destroy_list();
-        assert!(logic.tunnel_network.is_in_network(key, uid));
+        assert!(logic.infrastructure.tunnel_network.is_in_network(key, uid));
         let _ = logic.mark_object_for_destruction(t2, None);
         logic.process_destroy_list();
-        assert_eq!(logic.tunnel_network.contain_count(key), 0);
-        assert_eq!(logic.tunnel_network.cave_ins, 1);
-        assert_eq!(logic.tunnel_network.cave_in_kills, 1);
+        assert_eq!(logic.infrastructure.tunnel_network.contain_count(key), 0);
+        assert_eq!(logic.infrastructure.tunnel_network.cave_ins, 1);
+        assert_eq!(logic.infrastructure.tunnel_network.cave_in_kills, 1);
         let dead = logic.host_object(uid);
         assert!(
             dead.is_none() || dead.is_some_and(|o| o.status.destroyed || !o.is_alive()),
@@ -687,7 +687,7 @@ mod tests {
         let (kills, _, _) = logic.apply_bunker_buster_to_target(t1, Team::USA, 100.0, None).unwrap();
         assert!(kills >= 1);
         assert!(
-            !logic.tunnel_network.is_in_network(key, uid),
+            !logic.infrastructure.tunnel_network.is_in_network(key, uid),
             "bunker-buster must record_exit the shared pool occupant"
         );
     }
@@ -714,14 +714,14 @@ mod tests {
         }).unwrap();
         assert_eq!(kills, 0);
         assert!(armed.host_object(rider).unwrap().is_alive());
-        assert!(!armed.tunnel_network.is_in_network(key, rider));
-        assert!(unarmed.tunnel_network.is_in_network(key, rider));
+        assert!(!armed.infrastructure.tunnel_network.is_in_network(key, rider));
+        assert!(unarmed.infrastructure.tunnel_network.is_in_network(key, rider));
 
         let (kills, _, _) = armed.with_own_services(|| {
             unarmed.apply_bunker_buster_to_target(target, Team::USA, 100.0, None)
         }).unwrap();
         assert_eq!(kills, 1);
-        assert!(!unarmed.tunnel_network.is_in_network(key, rider));
+        assert!(!unarmed.infrastructure.tunnel_network.is_in_network(key, rider));
     }
 
     #[test]
@@ -755,22 +755,22 @@ mod tests {
             "tunnel occupant must survive entrance splash"
         );
         assert_eq!(rider.health.current, hp_before);
-        assert!(logic.tunnel_network.is_in_network(key, uid));
-        assert_eq!(logic.tunnel_network.contain_count(key), 1);
+        assert!(logic.infrastructure.tunnel_network.is_in_network(key, uid));
+        assert_eq!(logic.infrastructure.tunnel_network.contain_count(key), 1);
     }
 
     #[test]
     fn tunnel_occupant_death_frees_shared_slot() {
         // C++ removeFromContain → TunnelTracker::removeFromContain.
         let (mut logic, _t1, _t2, uid, key) = setup_two_tunnels_and_rider();
-        assert_eq!(logic.tunnel_network.contain_count(key), 1);
+        assert_eq!(logic.infrastructure.tunnel_network.contain_count(key), 1);
         let _ = logic.mark_object_for_destruction(uid, None);
         logic.process_destroy_list();
         assert!(
-            !logic.tunnel_network.is_in_network(key, uid),
+            !logic.infrastructure.tunnel_network.is_in_network(key, uid),
             "dead occupant must leave the shared MaxTunnelCapacity pool"
         );
-        assert_eq!(logic.tunnel_network.contain_count(key), 0);
+        assert_eq!(logic.infrastructure.tunnel_network.contain_count(key), 0);
     }
 
     #[test]
@@ -788,9 +788,9 @@ mod tests {
             logic
                 .host_object_mut(entrance)
                 .unwrap()
-                .structure_topple_data = Some(Box::new(continuation));
+                .collapse.structure_topple_data = Some(Box::new(continuation));
         }
-        let before = logic.tunnel_network.tunnels_destroyed;
+        let before = logic.infrastructure.tunnel_network.tunnels_destroyed;
         let _ = logic.mark_object_for_destruction(first, None);
         let dying = logic
             .host_object(first)
@@ -800,15 +800,15 @@ mod tests {
         // its synchronous TunnelContain callback has already completed.
         assert!(
             dying
-                .structure_topple_data
+                .collapse.structure_topple_data
                 .as_ref()
                 .is_some_and(|data| data.is_active())
         );
-        assert!(!logic.tunnel_network.tunnel_ids_for(key).contains(&first));
-        assert_eq!(logic.tunnel_network.tunnel_ids_for(key), &[second]);
+        assert!(!logic.infrastructure.tunnel_network.tunnel_ids_for(key).contains(&first));
+        assert_eq!(logic.infrastructure.tunnel_network.tunnel_ids_for(key), &[second]);
         assert_eq!(logic.host_object(rider).unwrap().contained_by, Some(second));
-        assert_eq!(logic.tunnel_network.contained_by_frame(rider), Some(40));
-        assert_eq!(logic.tunnel_network.tunnels_destroyed, before + 1);
+        assert_eq!(logic.infrastructure.tunnel_network.contained_by_frame(rider), Some(40));
+        assert_eq!(logic.infrastructure.tunnel_network.tunnels_destroyed, before + 1);
         logic.process_destroy_list();
         assert!(
             logic.host_object(first).is_some(),
@@ -818,16 +818,16 @@ mod tests {
         let _ = logic.destroy_object(first);
         logic.process_destroy_list();
         assert!(logic.host_object(first).is_none());
-        assert_eq!(logic.tunnel_network.tunnels_destroyed, before + 1);
-        assert_eq!(logic.tunnel_network.cave_ins, 0);
-        assert_eq!(logic.tunnel_network.contain_count(key), 1);
+        assert_eq!(logic.infrastructure.tunnel_network.tunnels_destroyed, before + 1);
+        assert_eq!(logic.infrastructure.tunnel_network.cave_ins, 0);
+        assert_eq!(logic.infrastructure.tunnel_network.contain_count(key), 1);
 
         let _ = logic.mark_object_for_destruction(second, None);
         assert!(logic.host_object(second).unwrap().status.on_die_started);
-        assert!(logic.tunnel_network.tunnel_ids_for(key).is_empty());
-        assert_eq!(logic.tunnel_network.contain_count(key), 0);
-        assert_eq!(logic.tunnel_network.tunnels_destroyed, before + 2);
-        assert_eq!(logic.tunnel_network.cave_ins, 1);
+        assert!(logic.infrastructure.tunnel_network.tunnel_ids_for(key).is_empty());
+        assert_eq!(logic.infrastructure.tunnel_network.contain_count(key), 0);
+        assert_eq!(logic.infrastructure.tunnel_network.tunnels_destroyed, before + 2);
+        assert_eq!(logic.infrastructure.tunnel_network.cave_ins, 1);
         // C++ TunnelTracker::destroyObject calls destroyObject, not body damage.
         let child = logic
             .host_object(rider)
@@ -840,9 +840,9 @@ mod tests {
         logic.process_destroy_list();
         assert!(logic.host_object(second).is_none());
         assert!(logic.host_object(rider).is_none());
-        assert_eq!(logic.tunnel_network.tunnels_destroyed, before + 2);
-        assert_eq!(logic.tunnel_network.cave_ins, 1);
-        assert_eq!(logic.tunnel_network.contain_count(key), 0);
+        assert_eq!(logic.infrastructure.tunnel_network.tunnels_destroyed, before + 2);
+        assert_eq!(logic.infrastructure.tunnel_network.cave_ins, 1);
+        assert_eq!(logic.infrastructure.tunnel_network.contain_count(key), 0);
     }
 
     #[test]
@@ -931,7 +931,7 @@ End
         if let Some(c) = logic.host_object_mut(transport) {
             c.status.airborne_target = airborne;
             if airborne {
-                c.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+                c.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
             }
         }
         let rider = logic
@@ -942,7 +942,7 @@ End
             )
             .expect("rider");
         if let Some((r, fixture_partition_r)) = logic.host_object_and_partition_mut(rider) {
-            r.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+            r.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
             r.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_r);
         }
         assert!(
@@ -992,7 +992,7 @@ End
         let mut output = audio::manager(&["ScatterExit", "ScatterFalling"]);
         logic.frame = 42;
         if let Some(c) = logic.host_object_mut(transport) {
-            c.is_technical_transport = true;
+            c.passengers.is_technical_transport = true;
         }
         // OpenContain uses the live container GeometryInfo, not its immutable
         // template defaults. Install the intended cylinder on that actor.
@@ -1011,8 +1011,8 @@ End
         if let Some(r) = logic.host_object_mut(rider) {
             r.health.current = 100.0;
             r.max_health = 100.0;
-            r.next_mood_check_time = 9999;
-            r.randomly_offset_mood_check = false;
+            r.orders.next_mood_check_time = 9999;
+            r.orders.randomly_offset_mood_check = false;
         }
         let _ = logic.mark_object_for_destruction_with_effects(
             transport,
@@ -1039,8 +1039,8 @@ End
         // (AI_MOVE_TO, AIUpdate.cpp:2864-2894); wakeUpAndAttemptToTarget only
         // resets an idle rider's mood timer.
         assert_eq!(r.ai_state(), crate::game_logic::AIState::Moving);
-        assert_eq!(r.ignored_obstacle_id, Some(transport));
-        assert_eq!(r.collision_interaction.ignore_collisions_with, Some(transport));
+        assert_eq!(r.blocking.ignored_obstacle_id, Some(transport));
+        assert_eq!(r.collision.collision_interaction.ignore_collisions_with, Some(transport));
         let pos = r.get_position();
         assert!(
             (pos - hull).length() < 0.01,
@@ -1066,10 +1066,10 @@ End
             "orientation must match the leftover scatter angle"
         );
         assert_eq!(
-            r.next_mood_check_time, 9999,
+            r.orders.next_mood_check_time, 9999,
             "death scatter starts movement before the idle-only mood wake"
         );
-        assert!(!r.randomly_offset_mood_check);
+        assert!(!r.orders.randomly_offset_mood_check);
         audio::assert_events(
             &output,
             &[("ScatterExit", transport), ("ScatterFalling", rider)],
@@ -1120,7 +1120,7 @@ End
             .expect("ignored");
 
         if let Some(v) = logic.host_object_mut(enemy) {
-            v.last_damage_source = Some(killer);
+            v.damage.last_damage_source = Some(killer);
         }
         logic
             .apply_owned_damage(
@@ -1138,7 +1138,7 @@ End
         assert_eq!(logic.get_player(2).unwrap().statistics.units_lost(), 1);
 
         if let Some(v) = logic.host_object_mut(ally) {
-            v.last_damage_source = Some(killer);
+            v.damage.last_damage_source = Some(killer);
         }
         logic
             .apply_owned_damage(
@@ -1169,7 +1169,7 @@ End
         );
 
         if let Some(v) = logic.host_object_mut(ignored) {
-            v.last_damage_source = Some(killer);
+            v.damage.last_damage_source = Some(killer);
         }
         logic
             .apply_owned_damage(
@@ -1191,7 +1191,7 @@ End
     }
 
     fn bind_score_template_identity(logic: &mut GameLogic, player_id: u32, template_name: &str) {
-        logic.player_template_bindings.insert(
+        logic.player_setup.player_template_bindings.insert(
             player_id,
             PlayerTemplateIdentity {
                 template_name: template_name.to_string(),
@@ -1251,7 +1251,7 @@ End
             .expect("gla victim");
 
         if let Some(v) = logic.host_object_mut(usa_victim) {
-            v.last_damage_source = Some(gla_killer);
+            v.damage.last_damage_source = Some(gla_killer);
         }
         logic
             .apply_owned_damage(
@@ -1276,7 +1276,7 @@ End
         let gla_lost = logic.get_player(2).unwrap().statistics.units_lost();
         let usa_money = logic.get_player(0).unwrap().statistics.money_earned();
         if let Some(v) = logic.host_object_mut(gla_victim) {
-            v.last_damage_source = Some(usa_killer);
+            v.damage.last_damage_source = Some(usa_killer);
         }
         logic
             .apply_owned_damage(
@@ -1331,7 +1331,7 @@ End
 
         logic.execute_scoring_script_for_test(false);
         if let Some(v) = logic.host_object_mut(off_victim) {
-            v.last_damage_source = Some(killer);
+            v.damage.last_damage_source = Some(killer);
         }
         logic
             .apply_owned_damage(
@@ -1358,7 +1358,7 @@ End
 
         logic.execute_scoring_script_for_test(true);
         if let Some(v) = logic.host_object_mut(on_victim) {
-            v.last_damage_source = Some(killer);
+            v.damage.last_damage_source = Some(killer);
         }
         logic
             .apply_owned_damage(
@@ -1432,7 +1432,7 @@ End
         );
         assert!(logic.host_object(victim).unwrap().status.on_die_started);
         assert_eq!(
-            logic.host_object(victim).map(|o| o.last_damage_source),
+            logic.host_object(victim).map(|o| o.damage.last_damage_source),
             Some(Some(killer)),
             "killing blow source must be stamped for killer credit"
         );
@@ -1470,10 +1470,10 @@ impl GameLogic {
     /// Only fall back to the attacker when there is no support history.
     pub(in crate::game_logic) fn collapse_fall_direction(&self, id: ObjectId) -> Option<[f32; 2]> {
         let obj = self.objects.get(&id)?;
-        if obj.section_damage.iter().any(|&d| d > 0.) {
+        if obj.damage.section_damage.iter().any(|&d| d > 0.) {
             return obj.broken_side();
         }
-        let from = self.objects.get(&obj.last_damage_source?)?.get_position();
+        let from = self.objects.get(&obj.damage.last_damage_source?)?.get_position();
         let at = obj.get_position();
         let away = glam::Vec2::new(at.x - from.x, at.z - from.z);
         (away.length() > 1.0).then(|| away.normalize().to_array())
@@ -1485,7 +1485,7 @@ impl GameLogic {
         let mut fallen: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.structure_collapse_data.as_ref().is_some_and(|d| d.nav_released))
+            .filter(|(_, o)| o.collapse.structure_collapse_data.as_ref().is_some_and(|d| d.nav_released))
             .map(|(id, _)| *id)
             .collect();
         fallen.sort_unstable();
@@ -1500,7 +1500,7 @@ impl GameLogic {
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            self.map_loaded,
+            self.map_load.map_loaded,
             self.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );

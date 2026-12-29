@@ -20,7 +20,7 @@ fn factory_defers_payload_until_first_update_and_empty_carrier_never_respawns() 
                 .unwrap();
             assert_eq!(world.objects[&id].get_position(), requested);
             assert!(world.objects[&id].occupants.is_empty());
-            assert!(!world.objects[&id].initial_transport_payload_created);
+            assert!(!world.objects[&id].passengers.initial_transport_payload_created);
             world
                 .update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
@@ -30,7 +30,7 @@ fn factory_defers_payload_until_first_update_and_empty_carrier_never_respawns() 
                 .update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
             assert_eq!(world.objects[&id].occupants.len(), 8);
-            assert!(world.objects[&id].initial_transport_payload_created);
+            assert!(world.objects[&id].passengers.initial_transport_payload_created);
             let children = world.objects[&id].occupants.clone();
             world.objects.get_mut(&id).unwrap().occupants.clear();
             for child in children {
@@ -73,9 +73,9 @@ fn same_id_worlds_keep_initial_payload_latch_and_children_isolated() {
             a.update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
             assert_eq!(a.objects[&id_a].occupants.len(), 8);
-            assert!(a.objects[&id_a].initial_transport_payload_created);
+            assert!(a.objects[&id_a].passengers.initial_transport_payload_created);
             assert!(b.objects[&id_b].occupants.is_empty());
-            assert!(!b.objects[&id_b].initial_transport_payload_created);
+            assert!(!b.objects[&id_b].passengers.initial_transport_payload_created);
             assert_eq!(b.objects.registered_len(), b_registered);
             b.frame = 1;
             b.update_initial_transport_payloads_with_effects(&mut Default::default())
@@ -131,7 +131,7 @@ End
             let rider_id = bike.occupants[0];
             assert_eq!(world.objects[&rider_id].template_name, "CustomVariant");
             assert_eq!(world.objects[&rider_id].contained_by, Some(id));
-            assert!(world.objects[&id].initial_transport_payload_created);
+            assert!(world.objects[&id].passengers.initial_transport_payload_created);
             let before = world.objects.registered_len();
             world.frame = 2;
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
@@ -178,7 +178,7 @@ End
             world.set_owned_passenger_held(rider, true, &mut Default::default());
             rider
         };
-        assert_eq!(world.objects[&bike].initial_transport_payload_created, initialized);
+        assert_eq!(world.objects[&bike].passengers.initial_transport_payload_created, initialized);
         assert_eq!(world.objects[&rider].contained_by, Some(bike));
         assert!(world.objects[&rider].is_held_disabled());
         assert_eq!(world.players[&1].power_produced, 0);
@@ -371,7 +371,7 @@ End
             let snapshot = builder.create_world_snapshot(&world).unwrap();
             builder.restore_from_snapshot(&snapshot, &mut world).unwrap();
             assert_eq!(world.objects[&bike].occupants, riders);
-            assert!(world.objects[&bike].initial_transport_payload_created);
+            assert!(world.objects[&bike].passengers.initial_transport_payload_created);
             assert!(world.objects[&bike].has_object_status_bit("STATUS_RIDER2"));
             assert!(world.objects[&bike].has_object_status_bit("STATUS_RIDER3"));
             assert!(world.objects[&bike].has_object_status_bit("NO_ATTACK"));
@@ -436,7 +436,7 @@ End
                 .map(|object| object.id).collect();
             assert_eq!(rejected.len(), 2);
             assert!(world.objects[&bike].occupants.is_empty());
-            assert!(world.objects[&bike].initial_transport_payload_created);
+            assert!(world.objects[&bike].passengers.initial_transport_payload_created);
             for id in &rejected {
                 assert_eq!(world.objects[id].contained_by, None);
             }

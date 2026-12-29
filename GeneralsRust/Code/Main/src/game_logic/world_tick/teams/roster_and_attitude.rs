@@ -214,7 +214,7 @@ impl GameLogic {
     /// C++ GameEngine.cpp:480 TheAI init after AIData.ini — live player path.
     /// A missing definition keeps the C++ TAiData constructor default false.
     pub fn apply_aidata_enable_repulsors(&mut self) {
-        self.enable_repulsors = self.ai_definitions.data().enable_repulsors;
+        self.enable_repulsors = self.map_definitions.ai_definitions.data().enable_repulsors;
     }
 
     #[cfg(test)]

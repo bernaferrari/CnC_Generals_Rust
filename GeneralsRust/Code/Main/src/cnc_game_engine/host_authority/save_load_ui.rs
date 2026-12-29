@@ -296,7 +296,7 @@ impl CnCGameEngine {
         self.host_replace_staged_restore_world(staged, entry)?;
         #[cfg(feature = "game_client")]
         {
-            let source = self.game_logic.map_definition_source.as_deref()
+            let source = self.game_logic.map_load.map_definition_source.as_deref()
                 .unwrap_or_else(|| self.game_logic.get_current_map_name());
             let contents = self.game_logic.read_receiving_map_text(source);
             game_client::core::GameClient::admit_map_text_to_store_from_contents(

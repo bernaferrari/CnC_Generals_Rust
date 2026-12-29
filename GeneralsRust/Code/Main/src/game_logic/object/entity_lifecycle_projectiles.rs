@@ -77,8 +77,8 @@ impl ProjectileFlightResiduals {
             || object.payload.booby_trap_attached_to.is_some()
             || object.payload.countermeasure_flare
             || object.payload.countermeasure_flare_expires_frame.is_some()
-            || object.angry_mob_member
-            || object.angry_mob_nexus_id.is_some()
+            || object.squad.angry_mob_member
+            || object.squad.angry_mob_nexus_id.is_some()
             || LaterProjectileFlight::present(object)
     }
 
@@ -114,8 +114,8 @@ impl ProjectileFlightResiduals {
             booby_trap_attached_to: object.payload.booby_trap_attached_to,
             countermeasure_flare: object.payload.countermeasure_flare,
             countermeasure_flare_expires_frame: object.payload.countermeasure_flare_expires_frame,
-            angry_mob_member: object.angry_mob_member,
-            angry_mob_nexus_id: object.angry_mob_nexus_id,
+            angry_mob_member: object.squad.angry_mob_member,
+            angry_mob_nexus_id: object.squad.angry_mob_nexus_id,
             later: LaterProjectileFlight::from_object(object),
         }
     }
@@ -151,8 +151,8 @@ impl ProjectileFlightResiduals {
         object.payload.booby_trap_attached_to = self.booby_trap_attached_to;
         object.payload.countermeasure_flare = self.countermeasure_flare;
         object.payload.countermeasure_flare_expires_frame = self.countermeasure_flare_expires_frame;
-        object.angry_mob_member = self.angry_mob_member;
-        object.angry_mob_nexus_id = self.angry_mob_nexus_id;
+        object.squad.angry_mob_member = self.angry_mob_member;
+        object.squad.angry_mob_nexus_id = self.angry_mob_nexus_id;
         self.later.apply(object);
     }
 }

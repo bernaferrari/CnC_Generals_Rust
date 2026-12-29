@@ -81,7 +81,7 @@ impl GameLogic {
             return false;
         }
         self.sync_host_dock_queue_cancellations_for_dock(warehouse_id);
-        self.host_dock_approach_queues
+        self.transports.host_dock_approach_queues
             .is_clear_to_approach(warehouse_id, collector_id)
     }
 
@@ -90,14 +90,14 @@ impl GameLogic {
     /// reconciles queue state at mutable observers and applies dock fields at
     /// its next mutable boundary.
     pub(crate) fn sync_host_dock_queue_cancellations(&mut self) {
-        if !self.host_dock_approach_queues.any_cancel_epoch_changed(|docker_id| {
+        if !self.transports.host_dock_approach_queues.any_cancel_epoch_changed(|docker_id| {
             self.objects
                 .get(&docker_id)
                 .map(|object| object.docking.cancel_epoch)
         }) {
             return;
         }
-        let tracked = self.host_dock_approach_queues.tracked_docker_ids();
+        let tracked = self.transports.host_dock_approach_queues.tracked_docker_ids();
         if tracked.is_empty() {
             return;
         }
@@ -113,7 +113,7 @@ impl GameLogic {
             })
             .collect();
         let objects = &self.objects;
-        self.host_dock_approach_queues
+        self.transports.host_dock_approach_queues
             .reconcile_cancel_epochs(&current_epochs, |docker_id| {
                 let mut docks: Vec<_> = objects
                     .registered()
@@ -132,7 +132,7 @@ impl GameLogic {
             .get(&dock_id)
             .and_then(|dock| dock.docking.active_docker);
         let tracked = self
-            .host_dock_approach_queues
+            .transports.host_dock_approach_queues
             .tracked_docker_ids_for_dock(dock_id, active_docker);
         if tracked.is_empty() {
             return;
@@ -149,7 +149,7 @@ impl GameLogic {
             })
             .collect();
         let objects = &self.objects;
-        self.host_dock_approach_queues
+        self.transports.host_dock_approach_queues
             .reconcile_dock_cancel_epochs(&current_epochs, |docker_id| {
                 let mut docks: Vec<_> = objects
                     .registered()
@@ -164,7 +164,7 @@ impl GameLogic {
 
     pub(crate) fn sync_host_dock_queue_cancellations_for_docker(&mut self, docker_id: ObjectId) {
         let is_tracked = self
-            .host_dock_approach_queues
+            .transports.host_dock_approach_queues
             .tracks_docker(docker_id);
         if !is_tracked {
             return;
@@ -174,7 +174,7 @@ impl GameLogic {
             .get(&docker_id)
             .map(|object| object.docking.cancel_epoch);
         let objects = &self.objects;
-        self.host_dock_approach_queues
+        self.transports.host_dock_approach_queues
             .reconcile_cancel_epochs(&[(docker_id, current)], |docker_id| {
                 let mut docks: Vec<_> = objects
                     .registered()
@@ -206,7 +206,7 @@ impl GameLogic {
     /// observation at a mutable GameLogic boundary.
     pub(super) fn apply_pending_host_dock_cancellation_effects(&mut self) {
         let pending = self
-            .host_dock_approach_queues
+            .transports.host_dock_approach_queues
             .take_pending_cancel_effects();
         for (dock_id, docker_id) in pending {
             self.clear_dock_holder_without_reconcile(
@@ -230,7 +230,7 @@ impl GameLogic {
             .get(&docker_id)
             .map(|object| object.docking.cancel_epoch)
             .unwrap_or(0);
-        self.host_dock_approach_queues
+        self.transports.host_dock_approach_queues
             .track_restored_active_docker(docker_id, epoch);
     }
 
@@ -262,7 +262,7 @@ impl GameLogic {
         // detached queue projection so a cancellation already observable at
         // this save boundary is reflected without interior mutation or a
         // second writable owner.
-        let mut queues = self.host_dock_approach_queues.clone();
+        let mut queues = self.transports.host_dock_approach_queues.clone();
         let tracked = queues.tracked_docker_ids();
         let current_epochs: Vec<_> = tracked
             .into_iter()
@@ -328,12 +328,12 @@ impl GameLogic {
                     .map(|object| (docker_id, object.docking.cancel_epoch))
             })
             .collect();
-        self.host_dock_approach_queues
+        self.transports.host_dock_approach_queues
             .restore(entries, &object_epochs);
     }
 
     pub(crate) fn reset_host_dock_approach_queues(&mut self) {
-        self.host_dock_approach_queues.clear();
+        self.transports.host_dock_approach_queues.clear();
     }
 
     pub(crate) fn remove_host_dock_approach_queue(
@@ -346,7 +346,7 @@ impl GameLogic {
             .into_iter()
             .filter_map(|(active_dock, docker)| (active_dock != dock_id).then_some(docker))
             .collect();
-        self.host_dock_approach_queues.remove_dock(
+        self.transports.host_dock_approach_queues.remove_dock(
             dock_id,
             removed_active_docker,
             &active_elsewhere,
@@ -356,7 +356,7 @@ impl GameLogic {
     /// DockUpdate::onEnterReached releases the slot after the docker reaches
     /// DockStart, while the dock retains its active docker.
     pub(crate) fn host_dock_enter_reached(&mut self, dock_id: ObjectId, docker_id: ObjectId) {
-        self.host_dock_approach_queues.on_enter_reached(dock_id, docker_id);
+        self.transports.host_dock_approach_queues.on_enter_reached(dock_id, docker_id);
     }
 
     pub(crate) fn try_claim_dock(
@@ -390,7 +390,7 @@ impl GameLogic {
                 .and_then(|dock| dock.railed_dock.queue_moves.get(&docker_id).copied());
             if let Some(pending) = pending {
                 if !self.railed_birth_alive(pending.docker)
-                    || !self.host_dock_approach_queues.owns_approach(dock_id, docker_id) {
+                    || !self.transports.host_dock_approach_queues.owns_approach(dock_id, docker_id) {
                     if let Some(dock) = self.objects.get_mut(&dock_id) {
                         dock.railed_dock.queue_moves.remove(&docker_id);
                     }
@@ -409,7 +409,7 @@ impl GameLogic {
                         }
                         return Ok(false);
                     }
-                    self.host_dock_approach_queues.on_approach_reached(dock_id, docker_id);
+                    self.transports.host_dock_approach_queues.on_approach_reached(dock_id, docker_id);
                     if let Some(dock) = self.objects.get_mut(&dock_id) {
                         dock.railed_dock.queue_moves.remove(&docker_id);
                     }
@@ -478,7 +478,7 @@ impl GameLogic {
             DockKind::RailedTransport => DockApproachArrival::Railed,
             // Hulls and helicopters are solid: the exact spot may be taken.
             DockKind::SupplyWarehouse | DockKind::SupplyCenter if self.motion_rules.enhanced() => {
-                let flies = docker.is_some_and(|object| object.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0);
+                let flies = docker.is_some_and(|object| object.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0);
                 let hull = docker.map_or(0., |object| object.geometry_info().bounding_circle_radius());
                 if flies {
                     DockApproachArrival::Overhead(dock_major * 0.8)
@@ -488,7 +488,7 @@ impl GameLogic {
             }
             DockKind::SupplyWarehouse | DockKind::SupplyCenter
                 if docker.is_some_and(|object| {
-                    object.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+                    object.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
                         && !object.host_uses_close_enough_dist_3d()
                 }) =>
             {
@@ -530,7 +530,7 @@ impl GameLogic {
             .unwrap_or(0);
         let objects = &self.objects;
         let tick = {
-            self.host_dock_approach_queues.tick(
+            self.transports.host_dock_approach_queues.tick(
                 dock_id,
                 docker_id,
                 docker_cancel_epoch,
@@ -667,7 +667,7 @@ impl GameLogic {
         let active_elsewhere = self.objects.registered().any(|(other_id, dock)| {
             *other_id != dock_id && dock.docking.active_docker == Some(docker_id)
         });
-        self.host_dock_approach_queues.cancel_dock(
+        self.transports.host_dock_approach_queues.cancel_dock(
             dock_id,
             docker_id,
             active_elsewhere,
@@ -708,7 +708,7 @@ impl GameLogic {
                 DockModelTransition::Cancelled,
             );
         }
-        self.host_dock_approach_queues
+        self.transports.host_dock_approach_queues
             .cancel_docker(docker_id);
     }
 
@@ -768,7 +768,7 @@ impl GameLogic {
                 Some(dock_id),
             );
             if let Some(obj) = self.objects.get_mut(&docker_id) {
-                obj.ignored_obstacle_id = Some(dock_id);
+                obj.blocking.ignored_obstacle_id = Some(dock_id);
             }
         } else {
             self.path_approach_with_state(docker_id, rally, AIState::Moving);
@@ -781,7 +781,7 @@ impl GameLogic {
             self.set_ai_state_decision_aware_for_ai(docker_id, AIState::Moving)?;
             if let Some(unit) = self.objects.get_mut(&docker_id) {
                 unit.set_status_moving(true);
-                unit.is_attack_path = false;
+                unit.navigation.is_attack_path = false;
             }
         }
         Ok(())
@@ -867,7 +867,7 @@ impl GameLogic {
                             if let Some(obj) = self.objects.get_mut(&docker_id) {
                                 obj.set_target_with_operation(
                                     Some(next),
-                                    &mut self.attack_events,
+                                    &mut self.events.attack_events,
                                     &mut crate::game_logic::ObjectAudio::queue(
                                         &mut self.queued_audio_events,
                                     ),
@@ -916,7 +916,7 @@ impl GameLogic {
                 return;
             }
             if helipad {
-                unit.return_to_base_requested = true;
+                unit.flights.return_to_base_requested = true;
                 if unit.producer_id.is_none() {
                     unit.producer_id = Some(airfield_id);
                 }
@@ -1107,7 +1107,7 @@ impl GameLogic {
             return;
         };
         let unit_is_temp = unit.stealth_update.frames_granted > 0;
-        let unit_can_stealth = unit.innate_stealth;
+        let unit_can_stealth = unit.concealment.innate_stealth;
         if !crate::game_logic::host_supply_gather::should_grant_temporary_stealth(
             center_stealthed,
             grant_frames,
@@ -1175,7 +1175,7 @@ impl GameLogic {
         collector_id: ObjectId,
     ) -> bool {
         self.sync_host_dock_queue_cancellations_for_dock(center_id);
-        self.host_dock_approach_queues
+        self.transports.host_dock_approach_queues
             .is_clear_to_approach(center_id, collector_id)
     }
 

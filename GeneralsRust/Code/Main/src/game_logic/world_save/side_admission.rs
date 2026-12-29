@@ -74,7 +74,7 @@ impl GameLogic {
         }
         // PlayerList::newGame initializes again even for an existing named
         // side. This is an admission operation, never a query/restore hook.
-        player.resources.supplies = self.skirmish_rules.starting_cash;
+        player.resources.supplies = self.match_rules.skirmish_rules.starting_cash;
         player.apply_map_side_identity_from_dict(dict);
         self.add_player(player);
         if let Some(identity) =
@@ -86,6 +86,6 @@ impl GameLogic {
         self.players
             .get_mut(&id)
             .expect("just admitted civilian")
-            .apply_map_side_dict(dict, true, &mut self.economy_events);
+            .apply_map_side_dict(dict, true, &mut self.events.economy_events);
     }
 }

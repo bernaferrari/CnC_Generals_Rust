@@ -349,12 +349,12 @@ fn mapless_restore_keeps_receiving_upgrade_catalog_masks_without_mutable_center_
                 19,
             );
             let retained = receiver.upgrade_template(NAME).unwrap();
-            let old_center = receiver.upgrade_definitions.clone();
+            let old_center = receiver.map_definitions.upgrade_definitions.clone();
             let mut peer = world(80, false);
             crate::game_logic::host_upgrade_rules::register_test_upgrade(
                 &mut peer, NAME, "PLAYER", 999, 23,
             );
-            let peer_center = peer.upgrade_definitions.clone();
+            let peer_center = peer.map_definitions.upgrade_definitions.clone();
             manager.load_game("catalog", &mut receiver).unwrap();
             let admitted = receiver.upgrade_template(NAME).unwrap();
             assert_eq!(admitted.get_cost(), 654);

@@ -107,14 +107,14 @@ fn shared_timer_ready_fires_eva_superweapon_ready() {
         )
         .expect("plant");
     if let Some(o) = logic.host_object_mut(pid) {
-        o.power_provided = 20;
-        o.power_consumed = 0;
+        o.production.power_provided = 20;
+        o.production.power_consumed = 0;
     }
     if let Some(o) = logic.host_object_mut(id) {
         o.set_status_disabled_underpowered(false);
         o.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 0.05);
-        o.special_power_cooldown_remaining = 0.05;
+        o.powers.special_power_cooldown_remaining = 0.05;
         o.set_special_power_ready(false);
     }
     assert!(logic.observations.announcements.eva_superweapon_ready == 0);
@@ -459,11 +459,11 @@ fn civilian_and_ignored_in_gui_kills_grant_no_rank_points() {
         .create_object("AngryMobNexus", Team::GLA, glam::Vec3::new(20.0, 0.0, 0.0))
         .expect("ignored");
     if let Some(v) = logic.host_object_mut(civilian) {
-        v.last_damage_source = Some(killer);
+        v.damage.last_damage_source = Some(killer);
         v.owner_player_id = Some(9);
     }
     if let Some(v) = logic.host_object_mut(ignored) {
-        v.last_damage_source = Some(killer);
+        v.damage.last_damage_source = Some(killer);
     }
 
     let _ = logic.mark_object_for_destruction(civilian, Some(Team::USA));

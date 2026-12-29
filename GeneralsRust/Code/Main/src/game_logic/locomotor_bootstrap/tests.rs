@@ -227,21 +227,21 @@ fn create_object_usa_ranger_binds_retail_infantry_speed() {
         obj.movement.max_speed_damaged
     );
     assert!(
-        (obj.braking - 50.0).abs() > 0.5,
+        (obj.locomotor.braking - 50.0).abs() > 0.5,
         "INI/omitted Braking must not stay hardcoded 50, got {}",
-        obj.braking
+        obj.locomotor.braking
     );
     let admitted = fixture_locomotor_binding(BASIC_HUMAN_LOCOMOTOR).unwrap();
     assert_eq!(
-        obj.wander_width_factor, admitted.wander_width_factor,
+        obj.locomotor.wander_width_factor, admitted.wander_width_factor,
         "preserve the admitted width; retail BasicHuman omits it (C++ default zero)"
     );
     assert!(
-        obj.wander_offset_increment > 0.0,
+        obj.locomotor.wander_offset_increment > 0.0,
         "wander phase increment must come from the shared logic stream"
     );
     assert_eq!(
-        obj.loco_appearance,
+        obj.locomotor.loco_appearance,
         crate::game_logic::LocomotorAppearance::LegsTwo
     );
 }
@@ -272,12 +272,12 @@ fn wander_phase_consumes_three_shared_logic_draws_in_cpp_order() {
     } else {
         binding.wander_length_factor
     };
-    assert_eq!(object.wander_angle_offset, expected_angle);
+    assert_eq!(object.locomotor.wander_angle_offset, expected_angle);
     assert_eq!(
-        object.wander_offset_increment,
+        object.locomotor.wander_offset_increment,
         (pi / 40.0) * (expected_factor / wander_len)
     );
-    assert_eq!(object.wander_offset_increasing, expected_increasing);
+    assert_eq!(object.locomotor.wander_offset_increasing, expected_increasing);
     assert_eq!(stream.seed_words(), expected_words);
 }
 
@@ -304,7 +304,7 @@ fn authored_wander_width_preserves_cpp_zero_default_and_explicit_value() {
         let binding = admit_locomotor_definition(&template).unwrap();
         assert_eq!(binding.wander_width_factor, expected);
         apply_host_locomotor_binding(&mut object, &binding);
-        assert_eq!(object.wander_width_factor, expected);
+        assert_eq!(object.locomotor.wander_width_factor, expected);
     }
 }
 
@@ -524,7 +524,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut stamped = Object::new(tmpl, ObjectId(3), Team::USA);
     apply_host_locomotor_binding(&mut stamped, &binding);
-    assert!(stamped.close_enough_dist_3d);
+    assert!(stamped.navigation.close_enough_dist_3d);
 
     let omitted = parse_locomotor_template_definition("Ground2d", &{
         let mut p = HashMap::new();
@@ -544,7 +544,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     let mut ground = Object::new(ThingTemplate::new("SlopeScout"), ObjectId(4), Team::USA);
     apply_host_locomotor_binding(&mut ground, &omitted_binding);
     ground.set_position(Vec3::new(0.0, 10.0, 0.0));
-    ground.close_enough_dist = Some(2.0);
+    ground.navigation.close_enough_dist = Some(2.0);
     ground.movement.target_position = Some(Vec3::new(1.0, 0.0, 0.0));
     ground.movement.max_speed = 0.0;
     ground.movement.velocity = Vec3::ZERO;
@@ -568,7 +568,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     let mut dive = Object::new(ThingTemplate::new("ScudDiveObj"), ObjectId(5), Team::USA);
     apply_host_locomotor_binding(&mut dive, &binding);
     dive.set_position(Vec3::new(0.0, 10.0, 0.0));
-    dive.close_enough_dist = Some(2.0);
+    dive.navigation.close_enough_dist = Some(2.0);
     dive.movement.target_position = Some(Vec3::new(1.0, 0.0, 0.0));
     dive.movement.max_speed = 0.0;
     dive.movement.velocity = Vec3::ZERO;
@@ -589,7 +589,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     proj_tmpl.add_kind_of(KindOf::Projectile);
     let mut proj = Object::new(proj_tmpl, ObjectId(6), Team::USA);
     apply_host_locomotor_binding(&mut proj, &omitted_binding);
-    assert!(!proj.close_enough_dist_3d);
+    assert!(!proj.navigation.close_enough_dist_3d);
     proj.set_position(Vec3::new(0.0, 10.0, 0.0));
     let pd =
         proj.host_locomotor_distance_to_goal(proj.get_position(), Vec3::new(1.0, 0.0, 0.0));

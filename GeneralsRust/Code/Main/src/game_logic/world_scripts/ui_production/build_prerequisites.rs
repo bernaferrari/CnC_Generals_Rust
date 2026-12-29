@@ -68,7 +68,7 @@ impl GameLogic {
     }
 
     pub(crate) fn planned_cameo(&self, name: &str) -> Option<String> {
-        let template = self.receiving_module_content.as_ref()?.admitted_template(name)?;
+        let template = self.object_content.receiving_module_content.as_ref()?.admitted_template(name)?;
         let image = template.button_image_name();
         (!image.is_empty()).then(|| image.to_owned())
     }
@@ -94,7 +94,7 @@ impl GameLogic {
         // own handle catalog are authoritative; a process/scoped factory
         // uses a different template-ID space and must not be consulted.
         if let (Some(_), Some(template)) = (
-            self.receiving_module_content.as_ref(),
+            self.object_content.receiving_module_content.as_ref(),
             self.templates.get(template_name),
         ) {
             let player = match player_id {
@@ -144,7 +144,7 @@ impl GameLogic {
             return false;
         };
         let Some(name) = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.science_name(science))
         else {
@@ -217,7 +217,7 @@ impl GameLogic {
             return true;
         }
         let Some(max) =
-            superweapon_max_simultaneous_allowed(self.skirmish_rules.limit_superweapons)
+            superweapon_max_simultaneous_allowed(self.match_rules.skirmish_rules.limit_superweapons)
         else {
             return true;
         };
@@ -247,7 +247,7 @@ impl GameLogic {
             return true;
         }
         let Some(max) =
-            superweapon_max_simultaneous_allowed(self.skirmish_rules.limit_superweapons)
+            superweapon_max_simultaneous_allowed(self.match_rules.skirmish_rules.limit_superweapons)
         else {
             return true;
         };
@@ -309,7 +309,7 @@ impl GameLogic {
 
     /// C++ `ThingTemplate::getMaxSimultaneousOfType` with live SW restriction.
     pub fn template_max_simultaneous_of_type(&self, template: &ThingTemplate) -> u32 {
-        let restriction = if self.skirmish_rules.limit_superweapons {
+        let restriction = if self.match_rules.skirmish_rules.limit_superweapons {
             crate::game_logic::host_superweapon_kindof::SUPERWEAPON_MAX_SIMULTANEOUS_WHEN_LIMITED
         } else {
             0
@@ -486,16 +486,16 @@ impl GameLogic {
     /// ThingTemplate.cpp:1253-1272 via
     /// `ProductionPrerequisite::getAllPossibleBuildFacilityTemplates`).
     pub fn invalidate_build_facility_template_names_cache(&self) {
-        *self.build_facility_template_names_cache.borrow_mut() = None;
-        *self.fx_template_drawings_cache.borrow_mut() = None;
-        *self.known_template_names_cache.borrow_mut() = None;
-        *self.template_alias_names_cache.borrow_mut() = None;
+        *self.template_cache.build_facility_template_names_cache.borrow_mut() = None;
+        *self.template_cache.fx_template_drawings_cache.borrow_mut() = None;
+        *self.template_cache.known_template_names_cache.borrow_mut() = None;
+        *self.template_cache.template_alias_names_cache.borrow_mut() = None;
     }
 
     /// Sorted template names (first 512) frozen into every PresentationFrame.
     /// Rebuilt only when the template set changes, not per presentation update.
     pub(crate) fn presentation_templates(&self) -> crate::presentation_frame::PresentationTemplates {
-        if let Some(cached) = self.known_template_names_cache.borrow().as_ref()
+        if let Some(cached) = self.template_cache.known_template_names_cache.borrow().as_ref()
             && cached.count == self.templates.len()
         {
             return cached.clone();
@@ -518,16 +518,16 @@ impl GameLogic {
                 (name.clone(), data)
             }).collect::<std::collections::HashMap<_, _>>().into(),
         };
-        *self.known_template_names_cache.borrow_mut() = Some(frozen.clone());
+        *self.template_cache.known_template_names_cache.borrow_mut() = Some(frozen.clone());
         frozen
     }
 
     pub fn build_facility_template_names(&self) -> std::sync::Arc<std::collections::HashSet<String>> {
-        if let Some(cached) = self.build_facility_template_names_cache.borrow().as_ref() {
+        if let Some(cached) = self.template_cache.build_facility_template_names_cache.borrow().as_ref() {
             return std::sync::Arc::clone(cached);
         }
         let names = std::sync::Arc::new(self.compute_build_facility_template_names());
-        *self.build_facility_template_names_cache.borrow_mut() = Some(std::sync::Arc::clone(&names));
+        *self.template_cache.build_facility_template_names_cache.borrow_mut() = Some(std::sync::Arc::clone(&names));
         names
     }
 

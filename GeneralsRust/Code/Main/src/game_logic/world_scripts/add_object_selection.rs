@@ -126,7 +126,7 @@ impl GameLogic {
             .objects
             .get(&id)
             .filter(|unit| {
-                unit.selected_locomotor_definition.is_none()
+                unit.locomotor.selected_locomotor_definition.is_none()
                     && unit.thing().template.authored_locomotor_sets.is_some()
                     && unit.has_ai_update_interface()
             })
@@ -135,7 +135,7 @@ impl GameLogic {
             return;
         };
         let cell_type = self.pathfinding_system.grid.locomotor_cell_type(pos, layer);
-        let store = self.locomotor_definitions.receiving();
+        let store = self.combat_rules.locomotor_definitions.receiving();
         if let Some(mut unit) = self.objects.get_mut(&id) {
             unit.choose_good_locomotor_from_current_set(cell_type, store);
         }
@@ -244,13 +244,13 @@ impl GameLogic {
         // Every admission, including detached clones, receives this world's
         // immutable runtime rules. Preserve resolved module/snapshot scalars.
         object.bind_body_damage_policy(self.body_damage_policy());
-        object.physics_rules = self.physics_definitions.effective;
-        if let Some(catalog) = self.armor_definitions.as_ref() {
+        object.physics.physics_rules = self.combat_rules.physics_definitions.effective;
+        if let Some(catalog) = self.combat_rules.armor_definitions.as_ref() {
             object.template_mut().armor_definitions = Some(catalog.clone());
         }
         // Object-local C++ behavior state starts with the new admitted
         // lifetime. Retire the host mirror even when a replacement reuses ID.
-        self.warehouse_healing.remove(object.id);
+        self.income.warehouse_healing.remove(object.id);
         object.visual_object_generation = self.allocate_visual_object_generation();
         object.visual_draw_identity_token = std::sync::Arc::new(());
         // Roster birth generations are local to their admitting world. A clone
@@ -270,7 +270,7 @@ impl GameLogic {
             .map(|policy| policy.0)
             .unwrap_or(object.thing().template.auto_acquire_enemies_when_idle);
         if object.unit_ai_runtime.panic().is_some() {
-            object.is_panicking = false;
+            object.orders.is_panicking = false;
             let panicking_bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
             object.model_condition_bits &= !(1u128 << panicking_bit);
         }
@@ -538,7 +538,7 @@ impl GameLogic {
                         if let Some(obj) = self.objects.get_mut(&object_id) {
                             obj.set_auto_acquire_when_idle(true);
                             obj.set_max_shots_to_fire(-1);
-                            obj.requested_destination = Some(target_position);
+                            obj.navigation.requested_destination = Some(target_position);
                             obj.set_ai_state(
                                 AIState::AttackMoving,
                                 self.frame,
@@ -549,8 +549,8 @@ impl GameLogic {
                         }
                     } else if can_attack {
                         if let Some(obj) = self.objects.get_mut(&object_id) {
-                            obj.requested_destination = None;
-                            obj.retry_path = false;
+                            obj.navigation.requested_destination = None;
+                            obj.blocking.retry_path = false;
                             if obj.ai_state() != AIState::Idle {
                                 obj.set_ai_state(
                                     AIState::Idle,
@@ -869,8 +869,8 @@ impl GameLogic {
                         min_cash
                     );
                     // Economy authority: gain delta to absolute floor, not host poke.
-                    player.apply_supply_gain(need, &mut self.economy_events);
-                    self.economy_events.record(
+                    player.apply_supply_gain(need, &mut self.events.economy_events);
+                    self.events.economy_events.record(
                         player.id,
                         player.effective_supplies(),
                         player.power_available,
@@ -1150,13 +1150,13 @@ impl GameLogic {
         if self.scripts_loaded {
             return;
         }
-        if self.session_scripts.is_none()
+        if self.scripting.session_scripts.is_none()
             && !self.admit_map_script_definitions_with_difficulty(map_name, decoded_map, difficulty)
         {
             return;
         }
         let handler = Arc::new(
-            MissionScriptActionHandler::new(self.mission_scripts.clone())
+            MissionScriptActionHandler::new(self.scripting.mission_scripts.clone())
                 .in_world(&self.world_services),
         );
         if let Some(interpreter) = self.script_interpreter_mut() {
@@ -1209,11 +1209,11 @@ impl GameLogic {
             .map(|result| result.script_lists)
             .unwrap_or_default();
         let handler = Arc::new(
-            MissionScriptActionHandler::new(self.mission_scripts.clone())
+            MissionScriptActionHandler::new(self.scripting.mission_scripts.clone())
                 .in_world(&self.world_services),
         );
         let interpreter = self
-            .session_scripts
+            .scripting.session_scripts
             .as_mut()
             .expect("receiving interpreter retained during detached decode")
             .interpreter_mut();
@@ -1227,7 +1227,7 @@ impl GameLogic {
             log::error!("Failed to admit map scripts for '{}': {error}", map_name);
             return false;
         }
-        self.loaded_script_lists = lists;
+        self.scripting.loaded_script_lists = lists;
         true
     }
 

@@ -149,9 +149,9 @@ fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
 
         let mut first = configured(3);
         let mut peer = configured(3);
-        first.prepared_map_sides = prepared(&first);
-        peer.prepared_map_sides = prepared(&peer);
-        assert_eq!(first.game_mode, GameMode::Skirmish);
+        first.player_setup.prepared_map_sides = prepared(&first);
+        peer.player_setup.prepared_map_sides = prepared(&peer);
+        assert_eq!(first.match_rules.game_mode, GameMode::Skirmish);
         assert_eq!(first.players[&3].script_identity(), Some("player3"));
         assert_eq!(peer.players[&3].script_identity(), Some("player3"));
         let first_engine = engine(&first);

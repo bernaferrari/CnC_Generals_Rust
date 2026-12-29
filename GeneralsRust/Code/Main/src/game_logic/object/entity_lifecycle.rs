@@ -115,9 +115,9 @@ impl CreateObjectDieTransfer {
 
 impl SpecialPowerCooldown {
     pub(crate) fn present(object: &Object) -> bool {
-        !object.special_power_ready
-            || object.special_power_cooldown != 0.0
-            || object.special_power_cooldown_remaining != 0.0
+        !object.powers.special_power_ready
+            || object.powers.special_power_cooldown != 0.0
+            || object.powers.special_power_cooldown_remaining != 0.0
             || !object.special_powers.cooldowns.is_empty()
             || !object.special_powers.paused.is_empty()
             || !object.special_powers.authored_public_timer_registered.is_empty()
@@ -127,9 +127,9 @@ impl SpecialPowerCooldown {
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            ready: object.special_power_ready,
-            cooldown: object.special_power_cooldown,
-            remaining: object.special_power_cooldown_remaining,
+            ready: object.powers.special_power_ready,
+            cooldown: object.powers.special_power_cooldown,
+            remaining: object.powers.special_power_cooldown_remaining,
             per_power: object
                 .special_powers.cooldowns
                 .iter()
@@ -155,9 +155,9 @@ impl SpecialPowerCooldown {
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.special_power_ready = self.ready;
-        object.special_power_cooldown = self.cooldown;
-        object.special_power_cooldown_remaining = self.remaining;
+        object.powers.special_power_ready = self.ready;
+        object.powers.special_power_cooldown = self.cooldown;
+        object.powers.special_power_cooldown_remaining = self.remaining;
         object.special_powers.cooldowns = self.per_power.into_iter().collect();
         object.special_powers.paused = self.paused.into_iter().collect();
         object.special_powers.authored_public_timer_registered =
@@ -174,41 +174,41 @@ impl SpecialPowerCooldown {
 
 impl WeaponLockResidual {
     pub(crate) fn present(object: &Object) -> bool {
-        object.weapon_lock_type != WeaponLockType::NotLocked || object.weapon_lock_slot != 0
+        object.firing.weapon_lock_type != WeaponLockType::NotLocked || object.firing.weapon_lock_slot != 0
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            lock_type: object.weapon_lock_type,
-            slot: object.weapon_lock_slot,
+            lock_type: object.firing.weapon_lock_type,
+            slot: object.firing.weapon_lock_slot,
         }
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.weapon_lock_type = self.lock_type;
-        object.weapon_lock_slot = self.slot;
+        object.firing.weapon_lock_type = self.lock_type;
+        object.firing.weapon_lock_slot = self.slot;
     }
 }
 
 impl EmoticonSurrender {
     pub(crate) fn present(object: &Object) -> bool {
-        !object.emoticon.name.is_empty()
-            || object.emoticon.frames_left != 0
-            || object.is_surrendered
+        !object.appearance.emoticon.name.is_empty()
+            || object.appearance.emoticon.frames_left != 0
+            || object.orders.is_surrendered
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            emoticon_name: object.emoticon.name.clone(),
-            frames_left: object.emoticon.frames_left,
-            surrendered: object.is_surrendered,
+            emoticon_name: object.appearance.emoticon.name.clone(),
+            frames_left: object.appearance.emoticon.frames_left,
+            surrendered: object.orders.is_surrendered,
         }
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.emoticon.name = self.emoticon_name;
-        object.emoticon.frames_left = self.frames_left;
-        object.is_surrendered = self.surrendered;
+        object.appearance.emoticon.name = self.emoticon_name;
+        object.appearance.emoticon.frames_left = self.frames_left;
+        object.orders.is_surrendered = self.surrendered;
     }
 }
 
@@ -217,7 +217,7 @@ impl ActiveBodyCrush {
         object.active_body_ledger.front_crushed
             || object.active_body_ledger.back_crushed
             || object.active_body_ledger.indestructible
-            || object.last_damage_source.is_some()
+            || object.damage.last_damage_source.is_some()
             || object.active_body_ledger.last_damage_timestamp.is_some()
             || object.active_body_ledger.last_healing_timestamp.is_some()
     }
@@ -227,7 +227,7 @@ impl ActiveBodyCrush {
             front_crushed: object.active_body_ledger.front_crushed,
             back_crushed: object.active_body_ledger.back_crushed,
             indestructible: object.active_body_ledger.indestructible,
-            last_damage_source: object.last_damage_source,
+            last_damage_source: object.damage.last_damage_source,
             last_damage_timestamp: object.active_body_ledger.last_damage_timestamp,
             last_healing_timestamp: object.active_body_ledger.last_healing_timestamp,
         }
@@ -237,7 +237,7 @@ impl ActiveBodyCrush {
         object.active_body_ledger.front_crushed = self.front_crushed;
         object.active_body_ledger.back_crushed = self.back_crushed;
         object.active_body_ledger.indestructible = self.indestructible;
-        object.last_damage_source = self.last_damage_source;
+        object.damage.last_damage_source = self.last_damage_source;
         object.active_body_ledger.last_damage_timestamp = self.last_damage_timestamp;
         object.active_body_ledger.last_healing_timestamp = self.last_healing_timestamp;
         object.apply_crush_die_model_conditions();
@@ -262,43 +262,43 @@ impl PhysicsBehaviorResidual {
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
             owner: object.id,
-            pending_velocity_change: object.pending_velocity_change,
-            last_velocity_change: object.last_velocity_change,
-            turning: object.physics_turning,
-            mass: object.physics_mass,
+            pending_velocity_change: object.physics.pending_velocity_change,
+            last_velocity_change: object.physics.last_velocity_change,
+            turning: object.physics.physics_turning,
+            mass: object.physics.physics_mass,
             extra_bounciness: object.physics_motion.extra_bounciness,
             apply_friction_2d_when_airborne: object.physics_motion.apply_friction_2d_when_airborne,
             stick_to_ground: object.physics_motion.stick_to_ground,
             allow_to_fall: object.physics_motion.allow_to_fall,
             is_in_freefall: object.physics_motion.is_in_freefall,
             was_airborne_last_frame: object.physics_motion.was_airborne_last_frame,
-            immune_to_falling_damage: object.immune_to_falling_damage,
+            immune_to_falling_damage: object.collision.immune_to_falling_damage,
             pending_ground_collide: object.physics_motion.pending_ground_collide,
             landing_splat_done: object.physics_motion.landing_splat_done,
             shock: object.shock.continuation(),
-            collision: object.collision_interaction,
-            motive_force_expires: object.motive_force_expires,
+            collision: object.collision.collision_interaction,
+            motive_force_expires: object.physics.motive_force_expires,
             extra_friction: object.physics_motion.extra_friction,
         }
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.pending_velocity_change = self.pending_velocity_change;
-        object.last_velocity_change = self.last_velocity_change;
-        object.physics_turning = self.turning;
-        object.physics_mass = self.mass;
+        object.physics.pending_velocity_change = self.pending_velocity_change;
+        object.physics.last_velocity_change = self.last_velocity_change;
+        object.physics.physics_turning = self.turning;
+        object.physics.physics_mass = self.mass;
         object.physics_motion.extra_bounciness = self.extra_bounciness;
         object.physics_motion.apply_friction_2d_when_airborne = self.apply_friction_2d_when_airborne;
         object.physics_motion.stick_to_ground = self.stick_to_ground;
         object.physics_motion.allow_to_fall = self.allow_to_fall;
         object.physics_motion.is_in_freefall = self.is_in_freefall;
         object.physics_motion.was_airborne_last_frame = self.was_airborne_last_frame;
-        object.immune_to_falling_damage = self.immune_to_falling_damage;
+        object.collision.immune_to_falling_damage = self.immune_to_falling_damage;
         object.physics_motion.pending_ground_collide = self.pending_ground_collide;
         object.physics_motion.landing_splat_done = self.landing_splat_done;
         object.shock.apply_continuation(self.shock);
-        object.collision_interaction = self.collision;
-        object.motive_force_expires = self.motive_force_expires;
+        object.collision.collision_interaction = self.collision;
+        object.physics.motive_force_expires = self.motive_force_expires;
         object.physics_motion.extra_friction = self.extra_friction;
         object.refresh_model_condition_bits();
     }
@@ -323,7 +323,7 @@ mod tests {
         let mut src = test_object();
         src.front_crushed = true;
         src.indestructible = true;
-        src.last_damage_source = Some(ObjectId(9));
+        src.damage.last_damage_source = Some(ObjectId(9));
         src.last_damage_timestamp = Some(44);
         src.apply_crush_die_model_conditions();
         let envelope = src
@@ -337,7 +337,7 @@ mod tests {
         assert!(dst.front_crushed);
         assert!(!dst.back_crushed);
         assert!(dst.indestructible);
-        assert_eq!(dst.last_damage_source, Some(ObjectId(9)));
+        assert_eq!(dst.damage.last_damage_source, Some(ObjectId(9)));
         assert_eq!(dst.last_damage_timestamp, Some(44));
         assert!(host_model_condition_has(
             dst.model_condition_bits,
@@ -351,10 +351,10 @@ mod tests {
         src.shock.stun_frames = 40;
         src.shock.yaw_rate = 0.3;
         src.shock.pitch_rate = -0.1;
-        src.collision_interaction.current_overlap = Some(ObjectId(7));
-        src.collision_interaction.previous_overlap = Some(ObjectId(8));
-        src.collision_interaction.ignore_collisions_with = Some(ObjectId(3));
-        src.motive_force_expires = 5;
+        src.collision.collision_interaction.current_overlap = Some(ObjectId(7));
+        src.collision.collision_interaction.previous_overlap = Some(ObjectId(8));
+        src.collision.collision_interaction.ignore_collisions_with = Some(ObjectId(3));
+        src.physics.motive_force_expires = 5;
         src.physics_motion.extra_friction = -0.02;
         src.refresh_model_condition_bits();
         let envelope = src
@@ -367,10 +367,10 @@ mod tests {
             .expect("apply");
         assert_eq!(dst.shock.stun_frames, 40);
         assert!((dst.shock.yaw_rate - 0.3).abs() < 1e-6);
-        assert_eq!(dst.collision_interaction.current_overlap, Some(ObjectId(7)));
-        assert_eq!(dst.collision_interaction.previous_overlap, Some(ObjectId(8)));
-        assert_eq!(dst.collision_interaction.ignore_collisions_with, Some(ObjectId(3)));
-        assert_eq!(dst.motive_force_expires, 5);
+        assert_eq!(dst.collision.collision_interaction.current_overlap, Some(ObjectId(7)));
+        assert_eq!(dst.collision.collision_interaction.previous_overlap, Some(ObjectId(8)));
+        assert_eq!(dst.collision.collision_interaction.ignore_collisions_with, Some(ObjectId(3)));
+        assert_eq!(dst.physics.motive_force_expires, 5);
         assert!((dst.physics_motion.extra_friction + 0.02).abs() < 1e-6);
         assert!(host_model_condition_has(
             dst.model_condition_bits,

@@ -525,9 +525,9 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
     assert_eq!(object.health.current, 225.0);
     assert!(object.is_script_unsellable());
     assert!(!object.status.under_construction);
-    assert_eq!(first.new_script_messages, ["attached:done"]);
+    assert_eq!(first.scripting.new_script_messages, ["attached:done"]);
     assert!(
-        first.session_scripts.is_some(),
+        first.scripting.session_scripts.is_some(),
         "interpreter remains callback visible"
     );
     assert!(
@@ -546,11 +546,11 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
             .is_script_unsellable()
     );
     assert_eq!(foreign.host_object(foreign_id).unwrap().health.current, 1.0);
-    assert!(foreign.new_script_messages.is_empty());
+    assert!(foreign.scripting.new_script_messages.is_empty());
     assert_eq!(foreign.ai_manager.ai_players[&0].next_building_time, 700.0);
     first.notify_structure_construction_complete(id).unwrap();
     assert_eq!(
-        first.new_script_messages.len(),
+        first.scripting.new_script_messages.len(),
         1,
         "completion must not replay attachment"
     );
@@ -635,7 +635,7 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         health_percent: 75,
         unsellable: true,
     });
-    let detached = world.session_scripts.take().unwrap();
+    let detached = world.scripting.session_scripts.take().unwrap();
     let detached_frame = detached.interpreter().object_count_changed_frame();
     let runtime = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
     runtime
@@ -649,15 +649,15 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
     world
         .notify_structure_construction_complete_with_interpreter(id, ScriptExecution(&runtime))
         .unwrap();
-    assert_eq!(world.new_script_messages, ["attached:done"]);
+    assert_eq!(world.scripting.new_script_messages, ["attached:done"]);
     assert_eq!(world.host_object(id).unwrap().health.current, 675.0);
     assert_eq!(runtime.object_count_changed_frame(), world.frame);
     assert_eq!(detached.interpreter().object_count_changed_frame(), detached_frame);
-    assert!(world.session_scripts.is_none());
+    assert!(world.scripting.session_scripts.is_none());
 
-    world.session_scripts = Some(detached);
+    world.scripting.session_scripts = Some(detached);
     world.notify_structure_construction_complete(id).unwrap();
-    assert_eq!(world.new_script_messages.len(), 1);
+    assert_eq!(world.scripting.new_script_messages.len(), 1);
 }
 
 #[test]
@@ -725,7 +725,7 @@ fn rebuilt_structure_callback_rebinds_only_exact_owned_hole_successor() {
             .status
             .under_construction
     );
-    assert!(world.new_script_messages.is_empty());
+    assert!(world.scripting.new_script_messages.is_empty());
 }
 
 #[test]
@@ -855,7 +855,7 @@ fn last_dozer_frame_splats_the_live_wall_layer_before_leaving_the_site() {
             let affected = live.host_object(victim).unwrap();
             assert_eq!(affected.health.current, 0.0);
             assert_eq!(affected.status.death_type, HostDeathType::Splatted);
-            assert_eq!(affected.last_damage_source, Some(victim));
+            assert_eq!(affected.damage.last_damage_source, Some(victim));
             assert_eq!(live.host_object(ground).unwrap().health.current, 100.0);
             assert!(!live.pathfinding_system.is_point_on_wall(site_position));
         },

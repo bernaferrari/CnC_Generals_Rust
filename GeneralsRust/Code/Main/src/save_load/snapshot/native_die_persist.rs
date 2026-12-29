@@ -53,12 +53,12 @@ impl NativeDieObjectSnapshot {
                     .slow_death
                     .as_ref()
                     .map(|timer| (timer.begin_frame, timer.destroy_at_frame)),
-                object.jet_slow_death.is_some(),
+                object.demise.jet_slow_death.is_some(),
                 declarations,
                 Some(object),
             )?;
         }
-        if object.kill_score_phase == KillScorePhase::Complete
+        if object.demise.kill_score_phase == KillScorePhase::Complete
             && !object.active_body_ledger.kill_experience_awarded
         {
             return Err(corrupted(
@@ -68,7 +68,7 @@ impl NativeDieObjectSnapshot {
         Ok(Self {
             declarations: identity(&object.thing().template),
             runtime: object.native_die_runtime.clone(),
-            score_completed: object.kill_score_phase == KillScorePhase::Complete,
+            score_completed: object.demise.kill_score_phase == KillScorePhase::Complete,
         })
     }
 
@@ -93,7 +93,7 @@ impl NativeDieObjectSnapshot {
             slow_death.flight.apply_model(object);
         }
         object.native_die_runtime = self.runtime.clone();
-        object.kill_score_phase = if self.score_completed {
+        object.demise.kill_score_phase = if self.score_completed {
             KillScorePhase::Complete
         } else {
             KillScorePhase::Ready

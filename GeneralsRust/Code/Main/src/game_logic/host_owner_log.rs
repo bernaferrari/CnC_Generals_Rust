@@ -72,23 +72,23 @@ mod owned_receipt_tests {
         assert!(owner.transfer_object_to_player(object, 1).unwrap());
         assert_eq!(owner.host_object(object).unwrap().team, Team::USA);
         assert_eq!(owner.host_object(object).unwrap().owner_player_id, Some(1));
-        owner.ownership_events.complete_boundary();
+        owner.events.ownership_events.complete_boundary();
         assert!(peer.transfer_object_to_player(peer_object, 2).unwrap());
-        peer.ownership_events.complete_boundary();
-        assert_eq!(peer.ownership_events.take_completed().len(), 1);
+        peer.events.ownership_events.complete_boundary();
+        assert_eq!(peer.events.ownership_events.take_completed().len(), 1);
         peer.reset();
         assert!(owner.transfer_object_to_player(object, 2).unwrap());
         assert_eq!(owner.host_object(object).unwrap().team, Team::GLA);
         assert_eq!(owner.host_object(object).unwrap().owner_player_id, Some(2));
-        owner.ownership_events.complete_boundary();
+        owner.events.ownership_events.complete_boundary();
         assert!(owner.transfer_object_to_player(object, 2).unwrap());
-        owner.ownership_events.complete_boundary();
+        owner.events.ownership_events.complete_boundary();
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&owner).unwrap();
         let (mut peer, peer_object) = world();
         assert!(peer.transfer_object_to_player(peer_object, 1).unwrap());
         builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
-        assert!(peer.ownership_events.take_completed().is_empty());
+        assert!(peer.events.ownership_events.take_completed().is_empty());
         assert_eq!(peer.host_object(object).unwrap().owner_player_id, Some(2));
         assert_eq!(peer.host_object(object).unwrap().team, Team::GLA);
         let frame = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
@@ -177,17 +177,17 @@ mod owned_receipt_tests {
         assert_eq!(vehicle.team, Team::Neutral);
         assert_eq!(vehicle.owner_player_id, None);
         assert_eq!(peer.host_object(peer_tank).unwrap().team, Team::USA);
-        peer.ownership_events.complete_boundary();
-        assert!(peer.ownership_events.take_completed().is_empty());
-        owner.ownership_events.complete_boundary();
+        peer.events.ownership_events.complete_boundary();
+        assert!(peer.events.ownership_events.take_completed().is_empty());
+        owner.events.ownership_events.complete_boundary();
         assert_eq!(
-            owner.ownership_events.take_completed(),
+            owner.events.ownership_events.take_completed(),
             vec![HostOwnerEvent {
                 object: tank,
                 team: Team::Neutral,
                 owner_player_id: None
             }]
         );
-        assert!(owner.ownership_events.take_completed().is_empty());
+        assert!(owner.events.ownership_events.take_completed().is_empty());
     }
 }

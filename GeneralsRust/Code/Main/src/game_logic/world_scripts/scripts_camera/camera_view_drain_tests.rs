@@ -15,7 +15,7 @@ fn flush(world: &mut GameLogic) {
 }
 
 fn seed(world: &GameLogic, value: f32, enabled: bool) {
-    let hooks = &world.mission_scripts;
+    let hooks = &world.scripting.mission_scripts;
     for x in [value - 1.0, value] {
         hooks.push_view_guardband(ViewGuardbandRequest {
             x_bias: x,
@@ -50,7 +50,7 @@ fn check(world: &mut GameLogic, value: f32, enabled: bool) {
             frames: 29
         })
     );
-    assert_eq!(world.script_skybox_enabled, enabled);
+    assert_eq!(world.script_hud.script_skybox_enabled, enabled);
     assert_eq!(
         world.take_camera_motion_blur_requests(),
         vec![
@@ -91,7 +91,7 @@ fn camera_view_drain_real_driver_uses_one_acquisition_even_when_empty() {
                 if populated {
                     seed(&world, 2.5, false);
                 }
-                let before = world.mission_scripts.view_drain_acquisitions_for_test();
+                let before = world.scripting.mission_scripts.view_drain_acquisitions_for_test();
                 flush(&mut world);
                 if populated {
                     check(&mut world, 2.5, false);
@@ -101,7 +101,7 @@ fn camera_view_drain_real_driver_uses_one_acquisition_even_when_empty() {
                     assert!(world.take_camera_motion_blur_requests().is_empty());
                 }
                 assert_eq!(
-                    world.mission_scripts.view_drain_acquisitions_for_test() - before,
+                    world.scripting.mission_scripts.view_drain_acquisitions_for_test() - before,
                     1,
                     "one notification acquisition for all four view families at the actual after_action"
                 );
@@ -121,16 +121,16 @@ fn camera_view_drain_interleaved_worlds_keep_payload_order_and_requeue_after_poi
             let mut second = GameLogic::new();
             seed(&first, 2.5, false);
             seed(&second, 7.5, true);
-            first.mission_scripts.poison_notifications_for_test();
+            first.scripting.mission_scripts.poison_notifications_for_test();
             flush(&mut first);
             check(&mut first, 2.5, false);
-            assert!(second.pending_view_guardband.is_none());
-            assert!(second.pending_camera_bw_mode.is_none());
-            assert!(second.pending_camera_motion_blur.is_empty());
+            assert!(second.script_view.pending_view_guardband.is_none());
+            assert!(second.script_view.pending_camera_bw_mode.is_none());
+            assert!(second.script_view.pending_camera_motion_blur.is_empty());
             flush(&mut second);
             check(&mut second, 7.5, true);
-            assert!(first.pending_view_guardband.is_none());
-            assert!(first.pending_camera_motion_blur.is_empty());
+            assert!(first.script_view.pending_view_guardband.is_none());
+            assert!(first.script_view.pending_camera_motion_blur.is_empty());
             // A later callback is a new request. Never replay the consumed batch.
             seed(&first, 4.5, true);
             flush(&mut first);

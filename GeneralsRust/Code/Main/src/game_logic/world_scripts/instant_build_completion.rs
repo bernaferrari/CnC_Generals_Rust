@@ -21,7 +21,7 @@ impl GameLogic {
             return false;
         };
         let set_name = object
-            .command_set_override
+            .orders.command_set_override
             .clone()
             .filter(|name| !name.is_empty())
             .or_else(|| self.command_set_for_template(&object.template_name));
@@ -120,7 +120,7 @@ impl GameLogic {
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );

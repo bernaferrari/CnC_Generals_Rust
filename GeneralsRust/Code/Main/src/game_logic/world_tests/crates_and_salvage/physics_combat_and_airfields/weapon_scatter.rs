@@ -140,7 +140,7 @@ fn scatter_miss_splash_honors_radius_damage_affects() {
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    let rule = logic.weapon_definitions.as_ref().unwrap()
+    let rule = logic.combat_rules.weapon_definitions.as_ref().unwrap()
         .get_shared_by_name("TestNoAllySplashWeapon").unwrap().clone();
     assert_eq!(rule.affects_mask.bits() & WeaponAffectsMask::ALLIES, 0);
     let _ = logic.apply_scatter_miss_splash_at(
@@ -228,12 +228,12 @@ fn scatter_miss_splash_honors_not_airborne_ini() {
     if let Some(o) = logic.objects.get_mut(&ground) {
         o.health.current = 200.0;
         o.health.maximum = 200.0;
-        o.ground_height = 0.0;
+        o.surface.ground_height = 0.0;
     }
     if let Some(o) = logic.objects.get_mut(&high) {
         o.health.current = 200.0;
         o.health.maximum = 200.0;
-        o.ground_height = 0.0;
+        o.surface.ground_height = 0.0;
         o.selection_radius = 0.0;
         o.template_mut().geometry_info.authored = true;
         o.template_mut().geometry_info.major_radius = 0.0;
@@ -245,7 +245,7 @@ fn scatter_miss_splash_honors_not_airborne_ini() {
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    let rule = logic.weapon_definitions.as_ref().unwrap()
+    let rule = logic.combat_rules.weapon_definitions.as_ref().unwrap()
         .get_shared_by_name("TestNotAirborneSplashWeapon").unwrap().clone();
     let mask = rule.affects_mask.bits();
     assert_ne!(mask & WeaponAffectsMask::DOESNT_AFFECT_AIRBORNE, 0);
@@ -432,7 +432,7 @@ fn scatter_miss_splash_uses_bounding_sphere_3d() {
     if let Some(o) = logic.objects.get_mut(&high) {
         o.health.current = 200.0;
         o.health.maximum = 200.0;
-        o.ground_height = 0.0;
+        o.surface.ground_height = 0.0;
         o.selection_radius = 0.0;
         o.template_mut().geometry_info.authored = true;
         o.template_mut().geometry_info.major_radius = 0.0;
@@ -726,7 +726,7 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
         .get(&tgt)
         .map(|o| o.health.current)
         .unwrap_or(0.0);
-    logic.health_events.clear_damage();
+    logic.feedback.health_events.clear_damage();
     for _ in 0..30 {
         logic.frame = logic.frame.wrapping_add(1);
         step_authored_combat(&mut logic, &[sc, tgt]);
@@ -736,7 +736,7 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
         .get(&tgt)
         .map(|o| o.health.current)
         .unwrap_or(0.0);
-    let dealt_bad = test_observed_damage_to(&logic.health_events, tgt, h0, h1);
+    let dealt_bad = test_observed_damage_to(&logic.feedback.health_events, tgt, h0, h1);
     assert!(
         dealt_bad.abs() < 0.01,
         "out-of-pitch depression must not deal damage (h0={h0} h1={h1} dealt={dealt_bad})"
@@ -765,7 +765,7 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
         );
         o.set_status_attacking(true);
     }
-    logic.health_events.clear_damage();
+    logic.feedback.health_events.clear_damage();
     // Authored WeaponSpeed is distance per second: the ~200-unit lofted shot
     // flies for ~30 frames as queued delayed damage (C++ WeaponStore::update).
     for _ in 0..60 {
@@ -777,7 +777,7 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
         .get(&tgt)
         .map(|o| o.health.current)
         .unwrap_or(0.0);
-    let dealt_loft = test_observed_damage_to(&logic.health_events, tgt, h0, h2);
+    let dealt_loft = test_observed_damage_to(&logic.feedback.health_events, tgt, h0, h2);
     assert!(
         dealt_loft > 1.0,
         "lofted pitch must allow fire (h0={h0} h2={h2} dealt={dealt_loft})"

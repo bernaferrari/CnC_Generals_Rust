@@ -159,7 +159,7 @@ fn run_case(
     assert_eq!(weapon.projectile_speed, speed);
     assert_eq!(weapon.splash_radius, radius);
     assert_eq!(weapon.last_fire_time, 0.0);
-    assert_eq!(admitted.fire_intent_count, 0);
+    assert_eq!(admitted.firing.fire_intent_count, 0);
     assert_eq!(admitted.weapon_discharge_marker().sequence, 0);
     assert!(
         world
@@ -253,7 +253,7 @@ fn run_case(
             shooter.selected_weapon_slot().is_some_and(|slot| shooter.is_weapon_slot_on_turret(slot))
         );
         let previous_shots = observations.last().unwrap().shots;
-        let shots = shooter.fire_intent_count;
+        let shots = shooter.firing.fire_intent_count;
         let marker = shooter.weapon_discharge_marker();
         assert_eq!(marker.sequence, u64::from(shots));
         assert!(shots == previous_shots || shots == previous_shots + 1);
@@ -264,7 +264,7 @@ fn run_case(
         }
         println!(
             "trace {label}: frame={frame} shots={shots} marker={marker:?} last_fire_frame={} last_fire_time={} target_health={} damage_type={:?} crc={:08x}",
-            shooter.last_fire_frame,
+            shooter.firing.last_fire_frame,
             shooter.weapon.as_ref().unwrap().last_fire_time,
             traced.health,
             victim.last_damage_info_type,

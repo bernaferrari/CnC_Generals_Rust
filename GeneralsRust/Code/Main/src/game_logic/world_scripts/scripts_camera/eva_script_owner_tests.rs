@@ -14,8 +14,8 @@ fn eva_announcement_owner_tests_actual_script_toggles_only_driving_world() {
     let mut b = GameLogic::new();
     a.add_player(Player::new(0, Team::USA, "SamePlayer", true));
     b.add_player(Player::new(0, Team::USA, "SamePlayer", true));
-    a.eva_announcements.request(EvaEvent::GeneralLevelUp);
-    b.eva_announcements.request(EvaEvent::UpgradeComplete);
+    a.feedback.eva_announcements.request(EvaEvent::GeneralLevelUp);
+    b.feedback.eva_announcements.request(EvaEvent::UpgradeComplete);
     let mut action = ScriptAction::new(ScriptActionType::EvaSetEnabledDisabled);
     action
         .add_parameter(Parameter::with_int(ParameterType::Boolean, 0))
@@ -41,7 +41,7 @@ fn eva_announcement_owner_tests_actual_script_toggles_only_driving_world() {
         .unwrap();
     assert!(!a.eva_enabled());
     assert!(b.eva_enabled());
-    let admitted = a.eva_announcements.take_delivery();
+    let admitted = a.feedback.eva_announcements.take_delivery();
     assert_eq!(
         admitted.operations,
         vec![

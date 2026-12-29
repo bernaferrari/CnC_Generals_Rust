@@ -81,11 +81,11 @@ impl GameLogic {
         let proximity = generals_sim::object::proximity_updates::ObjectProximityUpdates {
             checkpoint: crate::game_logic::host_checkpoint_update::checkpoint_for_template(
                 &object.template_name,
-                object.vision_range,
+                object.vision.vision_range,
             ),
             enemy_near: crate::game_logic::host_enemy_near::enemy_near_for_template(
                 &object.template_name,
-                object.vision_range,
+                object.vision.vision_range,
             ),
         };
         let derrick = object.plays(crate::game_logic::Role::OilDerrick);
@@ -93,7 +93,7 @@ impl GameLogic {
         if derrick {
             // AutoDepositUpdate.cpp:83-85 starts its clock at construction,
             // including on neutral map structures and before create callbacks.
-            self.oil_derricks.forget(id);
+            self.income.oil_derricks.forget(id);
             self.observe_derrick_owner(id);
         }
         self.objects.replace_proximity_updates(id, proximity);
@@ -256,7 +256,7 @@ impl GameLogic {
         let sciences: Vec<String> = player
             .map(|player| player.unlocked_sciences.iter().cloned().collect())
             .unwrap_or_default();
-        let health_bonus = self.veterancy_health_bonus;
+        let health_bonus = self.combat_rules.veterancy_health_bonus;
         let grant = self
             .with_object_veterancy_feedback_and_locomotors(
                 id,
@@ -311,7 +311,7 @@ impl GameLogic {
             .flatten();
         self.verify_factory_birth(id, birth)?;
         if let Some(kind) = grant {
-            self.unit_training.record_grant(kind);
+            self.upgrade_effects.unit_training.record_grant(kind);
         }
         Ok(())
     }
@@ -367,7 +367,7 @@ impl GameLogic {
                 .expect("live factory object after placement");
             let p = object.get_position();
             let half = object.selection_radius.max(20.0);
-            self.bridge_behavior.register_span(
+            self.infrastructure.bridge_behavior.register_span(
                 object.id,
                 glam::Vec3::new(p.x - half, 0.0, p.z - half),
                 glam::Vec3::new(p.x + half, 0.0, p.z - half),

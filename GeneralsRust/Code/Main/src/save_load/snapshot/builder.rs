@@ -81,11 +81,11 @@ impl SnapshotBuilder {
         let weapon_discharge_marker = object.weapon_discharge_marker();
 
         let temporary_weapon_runtime = object
-            .temporary_weapon_runtime
+            .powers.temporary_weapon_runtime
             .has_behavior_modules()
-            .then(|| object.temporary_weapon_runtime.clone());
+            .then(|| object.powers.temporary_weapon_runtime.clone());
 
-        let doors = object.production_doors;
+        let doors = object.production.production_doors;
         let production_door = (doors.phases.iter().any(|&phase| phase != 0)
             || doors.hold_opens.iter().any(|&held| held)
             || doors.active_index != 0
@@ -115,11 +115,11 @@ impl SnapshotBuilder {
 
         let contained_by_frame = game_logic.contained_by_frame_for_snapshot(object.id);
         let original_team = object.building_data.as_ref().and_then(|b| b.original_team);
-        let has_heal = object.sole_healing_benefactor.is_some()
-            || object.sole_healing_benefactor_expiration_frame != 0;
-        let has_formation = object.formation_id != 0;
-        let has_decal = object.terrain_decal.decal_type != 8 || object.terrain_decal.size != 0.0;
-        let has_opacity = (object.camo_friendly_opacity - 1.0).abs() > f32::EPSILON;
+        let has_heal = object.healing.sole_healing_benefactor.is_some()
+            || object.healing.sole_healing_benefactor_expiration_frame != 0;
+        let has_formation = object.navigation.formation_id != 0;
+        let has_decal = object.appearance.terrain_decal.decal_type != 8 || object.appearance.terrain_decal.size != 0.0;
+        let has_opacity = (object.appearance.camo_friendly_opacity - 1.0).abs() > f32::EPSILON;
         let persist_tail = (has_heal
             || contained_by_frame.is_some()
             || original_team.is_some()
@@ -127,20 +127,20 @@ impl SnapshotBuilder {
             || has_decal
             || has_opacity)
             .then(|| ObjectPersistTail {
-                sole_healing_benefactor: object.sole_healing_benefactor,
+                sole_healing_benefactor: object.healing.sole_healing_benefactor,
                 sole_healing_benefactor_expiration_frame: object
-                    .sole_healing_benefactor_expiration_frame,
+                    .healing.sole_healing_benefactor_expiration_frame,
                 contained_by_frame,
                 original_team,
                 original_garrison_player_id: object
                     .building_data
                     .as_ref()
                     .and_then(|b| b.original_garrison_player_id),
-                formation_id: object.formation_id,
-                formation_offset: [object.formation_offset.x, object.formation_offset.y],
-                stealth_opacity: object.camo_friendly_opacity,
-                terrain_decal_type: object.terrain_decal.decal_type,
-                terrain_decal_size: object.terrain_decal.size,
+                formation_id: object.navigation.formation_id,
+                formation_offset: [object.navigation.formation_offset.x, object.navigation.formation_offset.y],
+                stealth_opacity: object.appearance.camo_friendly_opacity,
+                terrain_decal_type: object.appearance.terrain_decal.decal_type,
+                terrain_decal_size: object.appearance.terrain_decal.size,
             });
 
         let disguise = (object.status.disguised
@@ -185,17 +185,17 @@ impl SnapshotBuilder {
                 hole
             });
 
-        let mob_member = if object.angry_mob_member {
+        let mob_member = if object.squad.angry_mob_member {
             game_logic
-                .mob_member_slaved_updates
+                .unit_abilities.mob_member_slaved_updates
                 .get_valid(
                     object.id,
                     object.visual_object_generation,
                     game_logic.host_visual_world_epoch(),
                 )
                 .map(|runtime| MobMemberSnapshot {
-                    slaver: object.angry_mob_nexus_id,
-                    self_tasking: object.mob_member_self_tasking,
+                    slaver: object.squad.angry_mob_nexus_id,
+                    self_tasking: object.squad.mob_member_self_tasking,
                     state: runtime.state,
                 })
         } else {
@@ -226,7 +226,7 @@ impl SnapshotBuilder {
             },
             status,
             stealth: super::object_stealth::ObjectStealthSnapshot::capture(object)?,
-            debris_draw: object.debris_draw.as_deref().cloned(),
+            debris_draw: object.appearance.debris_draw.as_deref().cloned(),
             lifecycle: {
                 let mut lifecycle = object.capture_object_lifecycle().map_err(|error| {
                     SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
@@ -282,8 +282,8 @@ impl SnapshotBuilder {
             guard: ObjectGuardSnapshot {
                 guard_position: object.guard_position(),
                 guard_target: object.guard_target(),
-                guard_radius: object.guard_radius,
-                guard_mode: object.guard_mode,
+                guard_radius: object.orders.guard_radius,
+                guard_mode: object.orders.guard_mode,
             },
             supply: SupplyRuntimeSnapshot {
                 preferred_dock_id: object.supply.preferred_dock_id,
@@ -297,7 +297,7 @@ impl SnapshotBuilder {
             },
             modules: self.snapshot_object_modules(game_logic, object)?,
             object_type,
-            hacker_disable_channel: object.hacker_disable_channel,
+            hacker_disable_channel: object.interactions.hacker_disable_channel,
             // The accepted-discharge marker is logical state, deliberately
             // independent of the older AI fire-intent presentation residual.
             // It names the exact pre-advance barrel a renderer may baseline.
@@ -307,7 +307,7 @@ impl SnapshotBuilder {
             last_weapon_discharge_frame: weapon_discharge_marker.logic_frame,
             temporary_weapon_runtime,
             aircraft_countermeasures: game_logic.countermeasures.get(object.id).cloned(),
-            money_crate: game_logic.host_money_crates.get(object.id).cloned(),
+            money_crate: game_logic.income.host_money_crates.get(object.id).cloned(),
             point_defense: game_logic.objects.point_defense_states(object.id).to_vec(),
             laser_beam: game_logic.objects.laser_beam(object.id),
             production_door,
@@ -318,20 +318,20 @@ impl SnapshotBuilder {
             weapon_bonus_frenzy_until_frame: object.bonuses.frenzy_until_frame,
             weapon_bonus_target_faerie_fire: object.bonuses.target_faerie_fire,
             weapon_bonus_garrisoned: object.bonuses.garrisoned,
-            overcharge_enabled: object.overcharge_enabled,
-            vision_spies: (!object.vision_spies.is_empty()).then_some(*object.vision_spies),
+            overcharge_enabled: object.production.overcharge_enabled,
+            vision_spies: (!object.concealment.vision_spies.is_empty()).then_some(*object.concealment.vision_spies),
             persist_tail,
             triggers,
             command_set_override: object
-                .command_set_override
+                .orders.command_set_override
                 .as_ref()
                 .filter(|s| !s.is_empty())
                 .cloned(),
             disguise,
             leech_range_active: [
-                object.leech_range_active_primary,
-                object.leech_range_active_secondary,
-                object.leech_range_active_tertiary,
+                object.firing.leech_range_active_primary,
+                object.firing.leech_range_active_secondary,
+                object.firing.leech_range_active_tertiary,
             ],
             power_plant_rods: game_logic.host_objects().power_plant_rods(object.id),
             subdual,
@@ -383,10 +383,10 @@ impl SnapshotBuilder {
             disabled_subdued: object.status.disabled_subdued,
             is_carbomb: object.status.is_carbomb,
             hijacked: object.status.hijacked,
-            active_weapon_slot: object.active_weapon_slot,
-            weapon_lock_type: object.weapon_lock_type,
-            weapon_lock_slot: object.weapon_lock_slot,
-            camo_stealth_look: object.camo_stealth_look,
+            active_weapon_slot: object.firing.active_weapon_slot,
+            weapon_lock_type: object.firing.weapon_lock_type,
+            weapon_lock_slot: object.firing.weapon_lock_slot,
+            camo_stealth_look: object.appearance.camo_stealth_look,
             unselectable: object.status.unselectable,
             deployed: object.status.deployed,
             disabled_script_disabled: object.status.disabled_script_disabled,
@@ -412,9 +412,9 @@ impl SnapshotBuilder {
             parachute_landing_override: object.status.parachute_landing_override,
             parachute_landing_override_set: object.status.parachute_landing_override_set,
             faerie_fire: object.status.faerie_fire,
-            faerie_fire_until_frame: object.faerie_fire_until_frame,
-            status_damage_tracked: object.status_damage_tracked.clone(),
-            status_damage_heal_frame: object.status_damage_heal_frame,
+            faerie_fire_until_frame: object.damage.faerie_fire_until_frame,
+            status_damage_tracked: object.damage.status_damage_tracked.clone(),
+            status_damage_heal_frame: object.damage.status_damage_heal_frame,
             disabled_held: object.status.disabled_held,
             disabled_held_until_frame: object.status.disabled_held_until_frame,
         }
@@ -434,7 +434,7 @@ impl SnapshotBuilder {
         }
         modules.object_transform = Some(transform);
 
-        if let Some(player_id) = object.player_who_entered {
+        if let Some(player_id) = object.passengers.player_who_entered {
             if game_logic.get_player(player_id).is_none()
                 || object.get_template().contain_module.kind
                     == crate::game_logic::ContainModuleKind::None
@@ -446,7 +446,7 @@ impl SnapshotBuilder {
             modules.open_contain_entered = Some(player_id);
         }
 
-        if object.containment_door.remaining() != 0 {
+        if object.passengers.containment_door.remaining() != 0 {
             if object.get_template().contain_module.kind
                 == crate::game_logic::ContainModuleKind::None
             {
@@ -454,17 +454,17 @@ impl SnapshotBuilder {
                     "OpenContain door timer has no receiving container".into(),
                 ));
             }
-            modules.open_contain_door = Some(object.containment_door.remaining());
+            modules.open_contain_door = Some(object.passengers.containment_door.remaining());
         }
 
         if object.get_template().contain_module.kind.is_cave_contain() {
             modules.cave_contain = Some(generals_sim::cave::CaveContainSnapshot {
-                needs_build_complete: object.cave_needs_build_complete,
-                cave_index: object.cave_index,
+                needs_build_complete: object.passengers.cave_needs_build_complete,
+                cave_index: object.passengers.cave_index,
             });
         }
 
-        modules.active_weapon_status = Some(object.weapon_fire_status);
+        modules.active_weapon_status = Some(object.firing.weapon_fire_status);
 
         if object.ai_state() == crate::game_logic::AIState::Panic && object.unit_ai_runtime.panic().is_none()
         {
@@ -496,7 +496,7 @@ impl SnapshotBuilder {
         modules.follow_path = follow_path;
 
         if object.get_template().production_exit_metadata.is_some_and(|m| m.is_queue()) {
-            modules.queue_exit = Some(object.production_exit_state);
+            modules.queue_exit = Some(object.production.production_exit_state);
         }
 
         if let Some(building_data) = &object.building_data {
@@ -522,9 +522,9 @@ impl SnapshotBuilder {
             });
         }
 
-        if !object.applied_upgrades.is_empty() {
+        if !object.upgrades.applied_upgrades.is_empty() {
             let active_upgrades =
-                Self::sorted_unique_strings(object.applied_upgrades.iter().cloned());
+                Self::sorted_unique_strings(object.upgrades.applied_upgrades.iter().cloned());
             modules.upgrade = Some(UpgradeModuleSnapshot {
                 active_upgrades,
                 upgrade_progress: BTreeMap::new(),
@@ -537,7 +537,7 @@ impl SnapshotBuilder {
         // even if the template catalog is missing.
         if object.is_listening_outpost_style_container() {
             modules.contain = Some(ContainModuleSnapshot {
-                max_capacity: object.max_transport,
+                max_capacity: object.passengers.max_transport,
                 contain_type: "ListeningOutpost".to_string(),
             });
         }
@@ -569,9 +569,9 @@ impl SnapshotBuilder {
                     .host_authoritative_construction(object.id)
                     .map(|(pct, _)| pct)
                     .unwrap_or(object.construction.percent),
-                power_provided: object.power_provided,
-                power_required: object.power_consumed,
-                is_powered: object.power_provided >= object.power_consumed,
+                power_provided: object.production.power_provided,
+                power_required: object.production.power_consumed,
+                is_powered: object.production.power_provided >= object.production.power_consumed,
                 connected_buildings: Vec::new(),
             })),
             ObjectType::Projectile => Ok(ObjectTypeSnapshot::Projectile),
@@ -707,8 +707,8 @@ impl SnapshotBuilder {
             // would overwrite independently restored AIState.
             object.restore_raw_guard_position(saved.guard.guard_position);
             object.restore_raw_guard_target(saved.guard.guard_target);
-            object.guard_radius = saved.guard.guard_radius;
-            object.guard_mode = saved.guard.guard_mode;
+            object.orders.guard_radius = saved.guard.guard_radius;
+            object.orders.guard_mode = saved.guard.guard_mode;
 
             // C++ loadPostProcess re-fires addPowerBonus when overcharge is true;
             // live persists power_provided (already includes bonus), so only the
@@ -728,7 +728,7 @@ impl SnapshotBuilder {
             object.set_command_set_override(override_name);
 
             if let Some(entry) = &saved.disguise {
-                object.drawable_instance_scale = replacement_scale.unwrap_or_else(|| {
+                object.appearance.drawable_instance_scale = replacement_scale.unwrap_or_else(|| {
                     crate::assets::mesh_asset_resolve::mesh_scale_from_template(
                         object.get_template(),
                     )
@@ -756,24 +756,24 @@ impl SnapshotBuilder {
             }
 
             if let Some(spies) = saved.vision_spies {
-                object.vision_spies = spies.into();
+                object.concealment.vision_spies = spies.into();
             }
             if saved.builder_id.is_some() {
                 object.construction.builder_id = saved.builder_id;
             }
 
             if let Some(entry) = &saved.persist_tail {
-                object.sole_healing_benefactor = entry.sole_healing_benefactor;
-                object.sole_healing_benefactor_expiration_frame =
+                object.healing.sole_healing_benefactor = entry.sole_healing_benefactor;
+                object.healing.sole_healing_benefactor_expiration_frame =
                     entry.sole_healing_benefactor_expiration_frame;
                 object.set_formation(
                     entry.formation_id,
                     glam::Vec2::new(entry.formation_offset[0], entry.formation_offset[1]),
                 );
                 max_formation_id = max_formation_id.max(entry.formation_id);
-                object.camo_friendly_opacity = entry.stealth_opacity;
-                object.terrain_decal.decal_type = entry.terrain_decal_type;
-                object.terrain_decal.size = entry.terrain_decal_size;
+                object.appearance.camo_friendly_opacity = entry.stealth_opacity;
+                object.appearance.terrain_decal.decal_type = entry.terrain_decal_type;
+                object.appearance.terrain_decal.size = entry.terrain_decal_size;
                 if let Some(team) = entry.original_team {
                     if object.building_data.is_none() {
                         object.building_data =
@@ -788,9 +788,9 @@ impl SnapshotBuilder {
                 }
             }
 
-            object.leech_range_active_primary = saved.leech_range_active[0];
-            object.leech_range_active_secondary = saved.leech_range_active[1];
-            object.leech_range_active_tertiary = saved.leech_range_active[2];
+            object.firing.leech_range_active_primary = saved.leech_range_active[0];
+            object.firing.leech_range_active_secondary = saved.leech_range_active[1];
+            object.firing.leech_range_active_tertiary = saved.leech_range_active[2];
 
             if let Some(subdual) = saved.subdual {
                 object.active_body_ledger.subdual_damage = subdual.current_subdual_damage;
@@ -805,11 +805,11 @@ impl SnapshotBuilder {
             }
 
             if let Some(mob) = &saved.mob_member {
-                object.angry_mob_member = true;
-                object.angry_mob_nexus_id = mob.slaver;
-                object.mob_member_self_tasking = mob.self_tasking;
+                object.squad.angry_mob_member = true;
+                object.squad.angry_mob_nexus_id = mob.slaver;
+                object.squad.mob_member_self_tasking = mob.self_tasking;
                 let generation = object.visual_object_generation;
-                game_logic.mob_member_slaved_updates.insert(
+                game_logic.unit_abilities.mob_member_slaved_updates.insert(
                     id,
                     generals_sim::object::mob_member_slaved_update::MobMemberSlavedUpdateRuntime::bind(
                         generation,
@@ -871,7 +871,7 @@ impl SnapshotBuilder {
                     }
                     Ok((template.get_name().to_string(), index))
                 };
-            let (template_name, template_index) = match &game_logic.player_template_definitions {
+            let (template_name, template_index) = match &game_logic.player_setup.player_template_definitions {
                 Some(store) => validate(store)?,
                 None => {
                     game_engine::common::ini::ensure_player_templates_loaded();
@@ -906,7 +906,7 @@ impl SnapshotBuilder {
                     binding.player_id
                 )));
             }
-            let identity = match &game_logic.player_template_definitions {
+            let identity = match &game_logic.player_setup.player_template_definitions {
                 Some(store) => PlayerTemplateIdentity::from_exact_indexed_name_in(
                     &binding.template_name,
                     binding.template_index,
@@ -972,7 +972,7 @@ impl SnapshotBuilder {
             .capture_snapshot()
             .map_err(SaveLoadError::Serialization)?;
         let heights = match raw {
-            Some(raw) => match &game_logic.ground_surface {
+            Some(raw) => match &game_logic.environment.ground_surface {
                 Some(surface) if game_logic.motion_rules.enhanced() => {
                     TerrainHeightSnapshot::RawWithSurface(raw, surface.snapshot())
                 }

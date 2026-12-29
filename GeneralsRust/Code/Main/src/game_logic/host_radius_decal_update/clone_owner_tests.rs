@@ -50,7 +50,7 @@ fn ordinary_object_clone_drop_keeps_live_radius_handle_and_same_id_peer() {
             source
                 .host_object_mut(id)
                 .unwrap()
-                .radius_decal_update
+                .appearance.radius_decal_update
                 .as_mut()
                 .unwrap()
                 .delivery_decal
@@ -91,7 +91,7 @@ fn actual_encoded_world_radius_restore_reacquires_resource_without_stealing_sour
             let restored_decal = &restored
                 .host_object(id)
                 .unwrap()
-                .radius_decal_update
+                .appearance.radius_decal_update
                 .as_ref()
                 .unwrap()
                 .delivery_decal;

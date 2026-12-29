@@ -123,9 +123,9 @@ mod owned_receipt_tests {
         let mut owner = world();
         let mut peer = world();
         assert!(withdraw(&mut owner, 100));
-        owner.economy_events.complete_boundary();
+        owner.events.economy_events.complete_boundary();
         assert!(withdraw(&mut peer, 200));
-        peer.economy_events.complete_boundary();
+        peer.events.economy_events.complete_boundary();
         let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
         assert_eq!(
             peer_frame.money_audio_receipts,
@@ -137,7 +137,7 @@ mod owned_receipt_tests {
         peer.reset();
         assert_eq!(owner.get_player(0).unwrap().resources.supplies, 900);
         credit(&mut owner, 25);
-        owner.economy_events.complete_boundary();
+        owner.events.economy_events.complete_boundary();
         let snapshot = crate::save_load::SnapshotBuilder::new()
             .create_world_snapshot(&owner)
             .unwrap();
@@ -146,8 +146,8 @@ mod owned_receipt_tests {
         crate::save_load::SnapshotBuilder::new()
             .restore_from_snapshot(&snapshot, &mut peer)
             .unwrap();
-        assert!(peer.economy_events.take_completed().is_empty());
-        assert!(peer.economy_events.take_money_audio().is_empty());
+        assert!(peer.events.economy_events.take_completed().is_empty());
+        assert!(peer.events.economy_events.take_money_audio().is_empty());
         assert_eq!(peer.get_player(0).unwrap().resources.supplies, 925);
         let frame = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
         let cash = frame
@@ -179,7 +179,7 @@ mod owned_receipt_tests {
         // Collecting a frozen frame cannot consume another world's sound.
         credit(&mut peer, 7);
         let _ = frame.collect_audio_events();
-        assert_eq!(peer.economy_events.take_money_audio().len(), 1);
+        assert_eq!(peer.events.economy_events.take_money_audio().len(), 1);
         let again = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
         assert!(again.money_audio_receipts.is_empty());
         assert!(
@@ -198,16 +198,16 @@ mod owned_receipt_tests {
         assert_eq!(player.do_bounty_for_kill(101, output), 13);
         assert_eq!(player.resources.supplies, 1_013);
         assert_eq!(player.statistics.money_earned(), 13);
-        owner.economy_events.complete_boundary();
+        owner.events.economy_events.complete_boundary();
         assert_eq!(
-            owner.economy_events.take_money_audio(),
+            owner.events.economy_events.take_money_audio(),
             vec![HostMoneyAudioEvent {
                 player_id: 0,
                 kind: HostMoneyAudio::Deposit
             }]
         );
         assert_eq!(
-            owner.economy_events.take_completed(),
+            owner.events.economy_events.take_completed(),
             vec![HostEconomyEvent {
                 player_id: 0,
                 supplies: 1_013,
@@ -257,10 +257,10 @@ mod owned_receipt_tests {
                 !withdraw(&mut owner, 3),
                 "post-overflow affordability is canonical"
             );
-            owner.economy_events.complete_boundary();
+            owner.events.economy_events.complete_boundary();
             assert_eq!(
                 owner
-                    .economy_events
+                    .events.economy_events
                     .take_completed()
                     .last()
                     .unwrap()
@@ -292,10 +292,10 @@ mod owned_receipt_tests {
             owner.get_player(0).unwrap().statistics.resources_collected,
             collected
         );
-        owner.economy_events.complete_boundary();
+        owner.events.economy_events.complete_boundary();
         assert_eq!(
             owner
-                .economy_events
+                .events.economy_events
                 .take_completed()
                 .last()
                 .unwrap()
@@ -303,14 +303,14 @@ mod owned_receipt_tests {
             2
         );
         assert_eq!(
-            owner.economy_events.take_money_audio(),
+            owner.events.economy_events.take_money_audio(),
             vec![HostMoneyAudioEvent {
                 player_id: 0,
                 kind: HostMoneyAudio::Deposit
             }]
         );
         owner.player_refund_supplies(0, 0);
-        assert!(owner.economy_events.take_money_audio().is_empty());
+        assert!(owner.events.economy_events.take_money_audio().is_empty());
     }
 
     #[test]
@@ -319,10 +319,10 @@ mod owned_receipt_tests {
         assert!(!withdraw(&mut owner, 1_001));
         assert!(withdraw(&mut owner, 0));
         credit(&mut owner, 0);
-        owner.economy_events.complete_boundary();
+        owner.events.economy_events.complete_boundary();
         assert_eq!(owner.get_player(0).unwrap().resources.supplies, 1_000);
-        assert!(owner.economy_events.take_money_audio().is_empty());
-        let values = owner.economy_events.take_completed();
+        assert!(owner.events.economy_events.take_money_audio().is_empty());
+        let values = owner.events.economy_events.take_completed();
         assert!(values.iter().all(|event| event.supplies == 1_000));
     }
 }

@@ -161,7 +161,7 @@ fn capture(game_logic: &GameLogic) -> BattlePlanRecordSnapshot {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        let sight = object.battle_plan_sight_scalar_applied;
+        let sight = object.upgrades.battle_plan_sight_scalar_applied;
         if !object.has_battle_plan_bonus() && (sight - 1.0).abs() <= f32::EPSILON {
             continue;
         }
@@ -185,8 +185,8 @@ fn clear_battle_plan_state(game_logic: &mut GameLogic) {
         object.bonuses.battle_plan_bombardment = false;
         object.bonuses.battle_plan_hold_the_line = false;
         object.bonuses.battle_plan_search_and_destroy = false;
-        object.battle_plan_sight_scalar_applied = 1.0;
-        object.body_damage_scalar = 1.0;
+        object.upgrades.battle_plan_sight_scalar_applied = 1.0;
+        object.upgrades.body_damage_scalar = 1.0;
     }
 }
 
@@ -199,11 +199,11 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &BattlePlanRecordSnapshot)
         object.bonuses.battle_plan_bombardment = bonus.bombardment;
         object.bonuses.battle_plan_hold_the_line = bonus.hold_the_line;
         object.bonuses.battle_plan_search_and_destroy = bonus.search_and_destroy;
-        object.battle_plan_sight_scalar_applied = bonus.sight_scalar_applied;
+        object.upgrades.battle_plan_sight_scalar_applied = bonus.sight_scalar_applied;
         // HoldTheLine is the only battle-plan armor-scalar source in retail,
         // so the legacy object-bonus row losslessly reconstructs the persistent
         // BodyModule scalar without changing the wire format.
-        object.body_damage_scalar = if bonus.hold_the_line {
+        object.upgrades.body_damage_scalar = if bonus.hold_the_line {
             crate::game_logic::host_strategy_center::HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR
         } else {
             1.0

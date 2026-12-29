@@ -7,7 +7,7 @@ pub(super) fn collidable(o: &Object, frame: u32) -> bool {
     !o.status.no_collisions
         && !o.is_kind_of(KindOf::NoCollide)
         && o.contained_by.is_none()
-        && frame >= o.ignore_collisions_until_frame
+        && frame >= o.collision.ignore_collisions_until_frame
         && !o.fallen_trunk()
 }
 
@@ -32,8 +32,8 @@ pub(super) fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
 
 pub(super) fn pair_allowed(o: &Object, other: &Object) -> bool {
     o.id != other.id
-        && o.ignored_obstacle_id != Some(other.id)
-        && other.ignored_obstacle_id != Some(o.id)
+        && o.blocking.ignored_obstacle_id != Some(other.id)
+        && other.blocking.ignored_obstacle_id != Some(o.id)
         && !o.is_ignoring_collisions_with(other.id)
         && !other.is_ignoring_collisions_with(o.id)
         && !o.slips_past(other)
@@ -61,9 +61,9 @@ pub(super) fn free_flight(o: &Object) -> bool {
         && o.jet_ai.rtb_landing_phase == 0
         && !o.jet_ai.takeoff_in_progress
         && !o.jet_ai.landing_in_progress
-        && !o.precise_z_pos
-        && o.allow_collide_force
-        && o.get_position().y > o.ground_height + 0.05
+        && !o.locomotor.precise_z_pos
+        && o.collision.allow_collide_force
+        && o.get_position().y > o.surface.ground_height + 0.05
 }
 
 pub(super) fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
@@ -92,7 +92,7 @@ impl GroundRole {
         }
         if o.is_kind_of(KindOf::Vehicle) || o.road_chassis() {
             Some(Self::Vehicle)
-        } else if matches!(o.loco_appearance, LocomotorAppearance::LegsTwo)
+        } else if matches!(o.locomotor.loco_appearance, LocomotorAppearance::LegsTwo)
             && o.is_kind_of(KindOf::Infantry)
         {
             Some(Self::Walker)
@@ -104,7 +104,7 @@ impl GroundRole {
     pub(super) fn active(o: &Object) -> Option<Self> {
         let role = Self::of(o)?;
         if (role == Self::Vehicle && !o.road_chassis())
-            || o.allow_invalid_position
+            || o.navigation.allow_invalid_position
             || o.is_parachuting()
             || !o.is_alive()
             || o.is_disabled()
@@ -147,17 +147,17 @@ pub(super) fn wreck_response(driver: &Object, wreck: &Object) -> Option<Response
         || !pair_allowed(driver, wreck)
         || GroundRole::of(driver).is_none()
         || !driver.is_alive()
-        || (wreck.get_position().y - wreck.ground_height).abs() > 1.5
+        || (wreck.get_position().y - wreck.surface.ground_height).abs() > 1.5
     {
         return None;
     }
     if driver.fed_up() || wreck.front_crushed && wreck.back_crushed && wreck.status.no_collisions {
         return Some(Response::Pass);
     }
-    let heavy = driver.loco_appearance == LocomotorAppearance::Treads
-        || driver.crusher_level >= 2;
+    let heavy = driver.locomotor.loco_appearance == LocomotorAppearance::Treads
+        || driver.collision.crusher_level >= 2;
     if heavy && !driver.is_disabled() && !driver.status.no_collisions
-        && (driver.get_position().y - driver.ground_height).abs() < 0.5
+        && (driver.get_position().y - driver.surface.ground_height).abs() < 0.5
     {
         Some(Response::Touch(ContactPhase::Approach))
     } else {
@@ -198,7 +198,7 @@ impl TravelRules {
             && o.is_kind_of(KindOf::Vehicle)
             && !o.is_kind_of(KindOf::Aircraft)
             && o.is_alive()
-            && o.crusher_level > 0
+            && o.collision.crusher_level > 0
             && !o.status.disabled_unmanned
             && !o.is_disabled();
         Self {
@@ -248,8 +248,8 @@ impl TravelRules {
             return Response::Pass;
         }
         if self.overrun {
-            let topple = crusher_can_topple(o.crusher_level)
-                && other.topple_data.as_ref().map_or_else(
+            let topple = crusher_can_topple(o.collision.crusher_level)
+                && other.collapse.topple_data.as_ref().map_or_else(
                     || other.plays(crate::game_logic::Role::Topples),
                     |data| data.is_able_to_be_toppled(),
                 );
@@ -257,7 +257,7 @@ impl TravelRules {
                 return Response::Touch(ContactPhase::Approach);
             }
             if can_run_over(world, o, other) {
-                return Response::Touch(if other.has_squish_collide && !other.is_kind_of(KindOf::Vehicle) {
+                return Response::Touch(if other.collision.has_squish_collide && !other.is_kind_of(KindOf::Vehicle) {
                     ContactPhase::Approach
                 } else {
                     ContactPhase::PastCenter

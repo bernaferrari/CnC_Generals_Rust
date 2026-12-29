@@ -61,7 +61,7 @@ impl CollapseDustTracker {
                 continue;
             }
             let p = obj.get_position();
-            let collapse = obj.structure_collapse_data.as_ref();
+            let collapse = obj.collapse.structure_collapse_data.as_ref();
             let height = collapse.map(|d| d.building_height).unwrap_or(0.);
             let opening = collapse.and_then(|d| d.fall_dir)
                 .or_else(|| obj.broken_side())

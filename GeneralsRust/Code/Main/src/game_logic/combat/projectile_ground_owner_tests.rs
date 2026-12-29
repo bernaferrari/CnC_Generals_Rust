@@ -26,7 +26,7 @@ fn world(raw: u8) -> GameLogic {
     parser.parse_ini_content("Object ReceivingGroundProjectile\n Behavior = DumbProjectileBehavior Flight\n FirstHeight = 10\n SecondHeight = 20\n FirstPercentIndent = 0.25\n SecondPercentIndent = 0.75\n FlightPathAdjustDistPerSecond = 60\n End\nEnd\n", "receiving-projectile.ini").unwrap();
     assert!(
         world
-            .projectile_definitions
+            .combat_rules.projectile_definitions
             .admit_definition(
                 "ReceivingGroundProjectile",
                 parser.get_definition("ReceivingGroundProjectile").unwrap(),
@@ -289,7 +289,7 @@ fn retarget_failure_detonates_before_advancing_when_grid_is_replaced() {
                     ..ImpactWorld::fixture(
                         &mut world.objects,
                         world.frame,
-                        &mut world.ownership_events,
+                        &mut world.events.ownership_events,
                     )
                 },
                 None,

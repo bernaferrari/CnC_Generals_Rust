@@ -31,7 +31,7 @@ fn blocked_airfield_lift_preserves_the_parked_aircraft() {
     let jet = &world.objects[&jet_id];
     assert_eq!(jet.contained_by, Some(other_pad));
     assert_eq!(jet.get_position(), pos);
-    assert!(!jet.precise_z_pos);
+    assert!(!jet.locomotor.precise_z_pos);
 }
 
 mod owned_out_of_ammo_tests {
@@ -180,7 +180,7 @@ End
                 source.airfields.helipad_motion.remove(aircraft);
                 {
                     let jet = source.host_object_mut(aircraft).unwrap();
-                    jet.return_to_base_requested = false;
+                    jet.flights.return_to_base_requested = false;
                     jet.jet_ai.landing_in_progress = false;
                     assert!(jet.enter_circling_dead_airfield(
                         0,
@@ -253,7 +253,7 @@ End
         let expected = 0.30 * (1.0 / 30.0) * 100.0;
         let loss = before - aircraft.health.current;
         assert!((loss - expected).abs() < 0.0001, "authored 30% loses {loss} HP");
-        assert_eq!(aircraft.last_damage_source, Some(source));
+        assert_eq!(aircraft.damage.last_damage_source, Some(source));
         assert_eq!(
             owner.get_player(0).unwrap().get_attacked_frame(),
             41,

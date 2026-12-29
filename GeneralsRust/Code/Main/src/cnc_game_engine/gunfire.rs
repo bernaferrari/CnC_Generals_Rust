@@ -157,9 +157,9 @@ impl GunfireTracker {
                 || frame.fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_HIDDEN
         };
         self.rounds.clear();
-        self.rounds.extend(world.rounds.iter().filter(|r| r.pending_or_visible(world.frame) && (seen(r.from) || seen(r.to))));
+        self.rounds.extend(world.gunnery.rounds.iter().filter(|r| r.pending_or_visible(world.frame) && (seen(r.from) || seen(r.to))));
         self.charges.clear();
-        self.charges.extend(world.charges.iter().filter(|c| world.frame.wrapping_sub(c.tick) < gunnery::CHARGE_TICKS).map(|c| Charge {
+        self.charges.extend(world.gunnery.charges.iter().filter(|c| world.frame.wrapping_sub(c.tick) < gunnery::CHARGE_TICKS).map(|c| Charge {
             kind: match c.kind {
                 gunnery::ChargeKind::Gun => ChargeKind::Gun,
                 gunnery::ChargeKind::Rocket => ChargeKind::Rocket,
@@ -168,8 +168,8 @@ impl GunfireTracker {
             },
             at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach,
         }));
-        self.falls.clone_from(&world.falls);
-        self.knocks.clone_from(&world.knocks);
+        self.falls.clone_from(&world.gunnery.falls);
+        self.knocks.clone_from(&world.gunnery.knocks);
         self.motors.clear();
         self.wakes.clear();
         let before = std::mem::take(&mut self.sites);
@@ -194,19 +194,19 @@ impl GunfireTracker {
             if beam.path.last().is_none_or(|(_, when)| *when < now) { beam.path.push((at, now)); }
         }
         self.beams.retain(|(_, beam)| !beam.path.is_empty());
-        for row in frame.objects.iter().filter(|row| (row.under_construction || row.sold) && !row.destroyed && seen(row.position)) {
-            let (seed, done) = (row.id.0.wrapping_mul(0x9E37_79B9), row.construction_percent);
+        for row in frame.objects.iter().filter(|row| (row.construction.under_construction || row.construction.sold) && !row.destroyed && seen(row.position)) {
+            let (seed, done) = (row.id.0.wrapping_mul(0x9E37_79B9), row.construction.construction_percent);
             let old = before.iter().find(|s| s.seed == seed);
             // An untouched site is silent.
             let busy = match old {
                 // Taking down is work as well.
-                Some(old) if done == old.done || done < old.done && !row.sold => old.busy,
+                Some(old) if done == old.done || done < old.done && !row.construction.sold => old.busy,
                 Some(_) => world.frame,
                 None => 0,
             };
             self.sites.push(Worksite {
-                at: row.position.xzy(), yaw: -row.orientation, radius: row.selection_radius,
-                height: row.max_height_above_position, done, seed, busy, finished: None,
+                at: row.position.xzy(), yaw: -row.orientation, radius: row.bounds.selection_radius,
+                height: row.bounds.max_height_above_position, done, seed, busy, finished: None,
             });
         }
         // Whoever was almost there and is no longer a site has just been finished.
@@ -224,7 +224,7 @@ impl GunfireTracker {
             .map(|p| Motor { at: p.position.lerp(gunnery::nozzle(&p.exhaust_name, p.position, p.velocity), 0.45).xzy(), velocity: p.velocity.xzy(), damage: p.damage, flame: Rocket::plume(Rocket::of(&p.projectile_object_name)).flame.into(), seed: p.id.0.wrapping_mul(0x9E37_79B9) }));
         // Missiles of an air strike fly outside the projectile system.
         let known: Vec<_> = self.motors.iter().map(|m| m.seed).collect();
-        self.motors.extend(world.wakes.iter().filter_map(|w| {
+        self.motors.extend(world.gunnery.wakes.iter().filter_map(|w| {
             let [.., (from, before), (at, tick)] = w.points[..] else { return None };
             let seed = w.id.wrapping_mul(0x9E37_79B9);
             (tick == world.frame && before + 1 == tick && seen(at) && !known.contains(&seed)).then(|| Motor {
@@ -233,7 +233,7 @@ impl GunfireTracker {
         }));
         // A gunship runs in and out on its afterburners.
         for ship in world.get_objects().registered_values().filter(|o| o.is_alive() && seen(o.get_position())) {
-            let Some(flight) = ship.spectre_gunship_update.as_ref() else { continue };
+            let Some(flight) = ship.powers.spectre_gunship_update.as_ref() else { continue };
             use crate::game_logic::host_spectre_gunship_update::HostGunshipStatus as Leg;
             if !matches!(flight.status, Leg::Inserting | Leg::Departing) { continue; }
             let (ahead, across) = (ship.get_transform_matrix().x_axis.truncate(), ship.get_transform_matrix().z_axis.truncate());
@@ -245,14 +245,14 @@ impl GunfireTracker {
                 });
             }
         }
-        self.wakes.extend(world.wakes.iter().filter_map(|w| {
+        self.wakes.extend(world.gunnery.wakes.iter().filter_map(|w| {
             let points: Vec<_> = w.points.iter().filter(|(at, _)| seen(*at)).map(|(at, tick)| (at.xzy(), *tick as f32)).collect();
             let plume = Rocket::plume(w.kind);
             (points.len() > 1).then_some(Wake { points, size: w.size, smoke: plume.smoke.into(), thick: plume.thick, coil: plume.coil, seed: w.id.wrapping_mul(0x9E37_79B9) })
         }));
         let mut fires = Fires { known: std::mem::take(&mut self.hulls), lit: Vec::new(), tick: world.frame };
         // Fires left in the rubble burn down slowly, each at its own pace.
-        for fall in world.falls.iter().rev().take(12).filter(|f| found(f.at)) {
+        for fall in world.gunnery.falls.iter().rev().take(12).filter(|f| found(f.at)) {
             // Bullets set nothing alight. What they bring down only smokes a little.
             let gentle = fall.cause == crate::game_logic::hit_cause::Cause::Bullet;
             for spot in 0..if gentle { 1 } else { 3u32 } {
@@ -268,7 +268,7 @@ impl GunfireTracker {
             if fires.lit.len() >= MOST_HULLS { break; }
             if row.destroyed || row.health_max <= 0. || row.health_current <= 0. || row.health_current >= HURT * row.health_max { continue; }
             let Some(o) = world.host_object(row.id) else { continue };
-            if o.is_kind_of(KindOf::Structure) && !row.under_construction && !row.sold && seen(row.position) {
+            if o.is_kind_of(KindOf::Structure) && !row.construction.under_construction && !row.construction.sold && seen(row.position) {
                 // The worse it is off, the more places smoke. None starts at once.
                 let hurt = 1. - row.health_current / (HURT * row.health_max);
                 let shape = o.geometry_info();

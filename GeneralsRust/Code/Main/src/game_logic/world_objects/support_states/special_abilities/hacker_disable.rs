@@ -6,13 +6,13 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         self.stop_hacker_disable_prep_sound_loop(object_id);
         self.kill_special_objects_with_effects(object_id, effects);
-        self.pending_special_abilities.remove(&object_id);
+        self.tactical_powers.pending_special_abilities.remove(&object_id);
         if let Some(object) = self.objects.get_mut(&object_id) {
             object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            object.ignored_obstacle_id = None;
-            object.hacker_disable_channel = None;
+            object.blocking.ignored_obstacle_id = None;
+            object.interactions.hacker_disable_channel = None;
             object.set_status_using_ability(false);
             object.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
@@ -51,7 +51,7 @@ impl GameLogic {
                 object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                object.hacker_disable_channel =
+                object.interactions.hacker_disable_channel =
                     Some(crate::game_logic::HackerDisableChannelState::new(
                         target_id,
                         crate::game_logic::HackerDisableChannelPhase::Packing,
@@ -237,7 +237,7 @@ impl GameLogic {
             effects,
         );
         self.try_infiltration_event(target_id);
-        self.hero_abilities.record_infiltration();
+        self.unit_abilities.hero_abilities.record_infiltration();
         // C++ startPreparation: UNPACKING → FIRING_A (hacker typing / microwave).
         self.special_ability_set_pack_model(object_id, false, false, true);
         self.queue_hacker_disable_prep_sound_loop(object_id);
@@ -255,7 +255,7 @@ impl GameLogic {
         object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
-        object.hacker_disable_channel = Some(crate::game_logic::HackerDisableChannelState::new(
+        object.interactions.hacker_disable_channel = Some(crate::game_logic::HackerDisableChannelState::new(
             target_id,
             crate::game_logic::HackerDisableChannelPhase::Preparing,
             metadata.preparation_time_ms,
@@ -289,7 +289,7 @@ impl GameLogic {
             return Ok(());
         }
         let do_fx = *self
-            .hero_abilities
+            .unit_abilities.hero_abilities
             .disable_fx_toggle
             .get(&object_id)
             .unwrap_or(&true);
@@ -301,7 +301,7 @@ impl GameLogic {
             do_fx,
             effects,
         );
-        self.hero_abilities
+        self.unit_abilities.hero_abilities
             .disable_fx_toggle
             .insert(object_id, new_do_fx);
         #[cfg(test)] { self.observations.combat.hacker_disable_building_count = self.observations.combat.hacker_disable_building_count.saturating_add(1); }
@@ -326,7 +326,7 @@ impl GameLogic {
             return Ok(());
         }
         if let Some(object) = self.objects.get_mut(&object_id) {
-            object.hacker_disable_channel =
+            object.interactions.hacker_disable_channel =
                 Some(crate::game_logic::HackerDisableChannelState::new(
                     target_id,
                     crate::game_logic::HackerDisableChannelPhase::Preparing,
@@ -357,7 +357,7 @@ impl GameLogic {
                 .template
                 .hacker_disable_building
                 .clone()
-                .map(|metadata| (metadata, object.hacker_disable_channel))
+                .map(|metadata| (metadata, object.interactions.hacker_disable_channel))
         }) else {
             self.finish_hacker_disable_building_channel_with_effects(object_id, effects)?;
             return Ok(());
@@ -383,7 +383,7 @@ impl GameLogic {
             let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
             if remaining > COMPLETE_EPSILON {
                 if let Some(object) = self.objects.get_mut(&object_id) {
-                    object.hacker_disable_channel =
+                    object.interactions.hacker_disable_channel =
                         Some(crate::game_logic::HackerDisableChannelState {
                             target_id: channel.target_id,
                             phase: crate::game_logic::HackerDisableChannelPhase::Packing,
@@ -478,7 +478,7 @@ impl GameLogic {
                         } else if self
                             .objects
                             .get(&object_id)
-                            .is_some_and(|object| object.hacker_disable_channel.is_none())
+                            .is_some_and(|object| object.interactions.hacker_disable_channel.is_none())
                         {
                             self.begin_hacker_disable_building_packing_with_effects(
                                 object_id,
@@ -497,7 +497,7 @@ impl GameLogic {
                             object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ));
-                            object.hacker_disable_channel =
+                            object.interactions.hacker_disable_channel =
                                 Some(crate::game_logic::HackerDisableChannelState::new(
                                     channel.target_id,
                                     crate::game_logic::HackerDisableChannelPhase::Unpacking,
@@ -528,7 +528,7 @@ impl GameLogic {
                         Some(channel.target_id),
                     );
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.ignored_obstacle_id = Some(channel.target_id);
+                        object.blocking.ignored_obstacle_id = Some(channel.target_id);
                     }
                 } else {
                     self.begin_hacker_disable_building_packing_with_effects(
@@ -543,7 +543,7 @@ impl GameLogic {
                 let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
                 if remaining > COMPLETE_EPSILON {
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.hacker_disable_channel =
+                        object.interactions.hacker_disable_channel =
                             Some(crate::game_logic::HackerDisableChannelState {
                                 target_id: channel.target_id,
                                 phase: crate::game_logic::HackerDisableChannelPhase::Unpacking,
@@ -566,7 +566,7 @@ impl GameLogic {
                 } else if self
                     .objects
                     .get(&object_id)
-                    .is_some_and(|object| object.hacker_disable_channel.is_none())
+                    .is_some_and(|object| object.interactions.hacker_disable_channel.is_none())
                 {
                     self.begin_hacker_disable_building_packing_with_effects(
                         object_id,
@@ -606,7 +606,7 @@ impl GameLogic {
                 let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
                 if remaining > COMPLETE_EPSILON {
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.hacker_disable_channel =
+                        object.interactions.hacker_disable_channel =
                             Some(crate::game_logic::HackerDisableChannelState {
                                 target_id: channel.target_id,
                                 phase: crate::game_logic::HackerDisableChannelPhase::Preparing,

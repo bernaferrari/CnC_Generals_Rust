@@ -28,7 +28,7 @@ fn plant_approach_ignores_the_structure() {
     let planter = logic
         .create_object_for_player("PlanterApproach", 0, Vec3::ZERO)
         .expect("planter");
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         planter,
         PendingSpecialAbility::PlantTimedDemoCharge {
             target_id: building,
@@ -49,7 +49,7 @@ fn plant_approach_ignores_the_structure() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = None;
+        unit.blocking.ignored_obstacle_id = None;
     }
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
@@ -73,7 +73,7 @@ fn plant_approach_ignores_the_structure() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(planter).expect("planter");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
-    assert_eq!(unit.ignored_obstacle_id, Some(building));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -112,7 +112,7 @@ fn successful_disguise_drops_the_vehicle_ignore() {
     let infantry = logic
         .create_object_for_player("DisguiseOkInf", 0, Vec3::ZERO)
         .expect("infantry");
-    logic.pending_special_abilities.insert(
+    logic.tactical_powers.pending_special_abilities.insert(
         infantry,
         PendingSpecialAbility::DisguiseAsVehicle { target_id: vehicle },
     );
@@ -131,7 +131,7 @@ fn successful_disguise_drops_the_vehicle_ignore() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(vehicle);
+        unit.blocking.ignored_obstacle_id = Some(vehicle);
         unit.movement.set_path_coords(vec![Vec3::ZERO]);
         unit.set_status_moving(true);
     }
@@ -142,7 +142,7 @@ fn successful_disguise_drops_the_vehicle_ignore() {
         Some("DisguiseOkTruck")
     );
     assert!(!unit.status.disguised);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert!(unit.movement.path.is_empty());
 }
@@ -169,7 +169,7 @@ fn flee_after_plant_ignores_the_structure() {
         let (unit, fixture_partition_unit) = logic
             .host_object_and_partition_mut(planter)
             .expect("planter");
-        unit.ignored_obstacle_id = None;
+        unit.blocking.ignored_obstacle_id = None;
         unit.set_ai_state(
             AIState::SpecialAbility,
             ai_entry_frame,
@@ -200,7 +200,7 @@ fn flee_after_plant_ignores_the_structure() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(planter).expect("planter");
     assert_eq!(unit.ai_state(), AIState::Moving);
-    assert_eq!(unit.ignored_obstacle_id, Some(building));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -278,7 +278,7 @@ fn recrew_enter_ignores_the_empty_vehicle() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Entering);
-    assert_eq!(unit.ignored_obstacle_id, Some(vehicle));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(vehicle));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -322,8 +322,8 @@ fn water_cell_set_change_falls_back_to_ground_not_the_previous_member() {
         .expect("bike");
     {
         let bike = logic.host_object_mut(id).expect("bike");
-        bike.locomotor_surfaces = LOCO_SURFACE_CLIFF;
-        bike.precise_z_pos = true;
+        bike.locomotor.locomotor_surfaces = LOCO_SURFACE_CLIFF;
+        bike.locomotor.precise_z_pos = true;
     }
     let cell = logic.pathfinding_system.grid.world_to_grid(Vec3::ZERO);
     logic
@@ -334,21 +334,21 @@ fn water_cell_set_change_falls_back_to_ground_not_the_previous_member() {
     {
         let bike = logic.host_object(id).expect("bike");
         assert_eq!(
-            bike.cur_locomotor_name.as_deref(),
+            bike.locomotor.cur_locomotor_name.as_deref(),
             Some("CombatBikeGroundLocomotor"),
             "a cell with no matching member must bind GROUND, not the previous cliff locomotor"
         );
-        assert!(!bike.precise_z_pos, "changing the member clears precise-z");
+        assert!(!bike.locomotor.precise_z_pos, "changing the member clears precise-z");
     }
     {
         let bike = logic.host_object_mut(id).expect("bike");
-        bike.precise_z_pos = true;
+        bike.locomotor.precise_z_pos = true;
     }
     assert!(logic.apply_unit_locomotor_set(id, "normal"));
     let bike = logic.host_object(id).expect("bike");
-    assert!(bike.precise_z_pos, "the same set must not clear precise-z");
+    assert!(bike.locomotor.precise_z_pos, "the same set must not clear precise-z");
     assert_eq!(
-        bike.cur_locomotor_name.as_deref(),
+        bike.locomotor.cur_locomotor_name.as_deref(),
         Some("CombatBikeGroundLocomotor")
     );
 }
@@ -389,7 +389,7 @@ fn missing_bridge_layer_uses_the_ground_cell_not_clear() {
     assert!(logic.apply_unit_locomotor_set(id, "normal"));
     let bike = logic.host_object(id).expect("bike");
     assert_eq!(
-        bike.cur_locomotor_name.as_deref(),
+        bike.locomotor.cur_locomotor_name.as_deref(),
         Some("RaptorJetLocomotor"),
         "a missing bridge cell must use the water underneath, which only the air member fits"
     );
@@ -428,7 +428,7 @@ fn bridge_deck_locomotor_ignores_the_water_underneath() {
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
@@ -457,13 +457,13 @@ fn bridge_deck_locomotor_ignores_the_water_underneath() {
     }
     assert!(logic.apply_unit_locomotor_set(id, "normal"));
     assert_eq!(
-        logic.host_object(id).unwrap().cur_locomotor_name.as_deref(),
+        logic.host_object(id).unwrap().locomotor.cur_locomotor_name.as_deref(),
         Some("CombatBikeGroundLocomotor"),
         "the deck is Clear, so the ground member wins over the air member"
     );
     logic.update();
     assert_eq!(
-        logic.host_object(id).unwrap().cur_locomotor_name.as_deref(),
+        logic.host_object(id).unwrap().locomotor.cur_locomotor_name.as_deref(),
         Some("CombatBikeGroundLocomotor"),
         "the movement tick must keep the deck cell, not the water underneath"
     );
@@ -522,7 +522,7 @@ fn queued_infantry_spawns_during_simulation() {
         unit.movement.velocity,
         unit.movement.target_position,
         unit.movement.path,
-        unit.waiting_for_path
+        unit.navigation.waiting_for_path
     );
     assert_eq!(
         unit.owner_player_id,
@@ -587,7 +587,7 @@ fn reissued_build_stays_constructing() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        obj.pending_move = Some(to);
+        obj.navigation.pending_move = Some(to);
         obj.shock.stun_frames = 0;
     }
     logic.force_map_loaded_for_path_test(true);
@@ -631,7 +631,7 @@ fn ignored_structure_keeps_its_stored_position() {
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
@@ -652,7 +652,7 @@ fn ignored_structure_keeps_its_stored_position() {
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
@@ -731,7 +731,7 @@ fn construction_complete_end_dock_uses_stored_action() {
     let mut dest = None;
     for _ in 0..40 {
         let unit = logic.host_object(dozer).expect("dozer");
-        dest = unit.movement.path.last().copied().or(unit.requested_destination);
+        dest = unit.movement.path.last().copied().or(unit.navigation.requested_destination);
         if dest.is_some() {
             break;
         }

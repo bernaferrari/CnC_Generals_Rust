@@ -57,8 +57,8 @@ fn find_closest_path_accepts_occupied_goal_when_can_path_through_units() {
     seeker.set_position(from);
     seeker.owner_player_id = Some(0);
     seeker.selection_radius = 1.0;
-    seeker.locomotor_surfaces = SURFACE_GROUND;
-    seeker.can_path_through_units = false;
+    seeker.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    seeker.collision.can_path_through_units = false;
     objects.admit(seeker.id, seeker);
 
     let mut parked = Object::new(inf_t, ObjectId(2), Team::USA);
@@ -97,7 +97,7 @@ fn find_closest_path_accepts_occupied_goal_when_can_path_through_units() {
     objects
         .get_mut(&ObjectId(1))
         .unwrap()
-        .can_path_through_units = true;
+        .collision.can_path_through_units = true;
     sys.bind_seeker_from_mover(objects.read(), Some(ObjectId(1)));
     assert!(
         sys.seeker_can_path_through_units,

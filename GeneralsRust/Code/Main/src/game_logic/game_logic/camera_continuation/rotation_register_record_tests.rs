@@ -26,7 +26,7 @@ fn tracking() -> GameLogic {
         .camera
         .rotation_registers
         .begin_tracking(7, 0);
-    owner.mission_scripts.set_camera_movement_finished(false);
+    owner.scripting.mission_scripts.set_camera_movement_finished(false);
     owner
 }
 #[test]

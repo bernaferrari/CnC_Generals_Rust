@@ -9,17 +9,17 @@ fn world_with_sloped_terrain() -> GameLogic {
             heights.set_height_at_index(x, y, ((x + y) % 100) as f32);
         }
     }
-    logic.world_min = glam::Vec3::new(30.0, 0.0, -40.0);
-    logic.world_max = glam::Vec3::new(1310.0, 160.0, 1240.0);
+    logic.bounds.world_min = glam::Vec3::new(30.0, 0.0, -40.0);
+    logic.bounds.world_max = glam::Vec3::new(1310.0, 160.0, 1240.0);
     let mut terrain = crate::game_logic::terrain::TerrainData::from_heightmap(
         heights,
-        logic.world_min,
-        logic.world_max,
+        logic.bounds.world_min,
+        logic.bounds.world_max,
         0,
     );
     terrain.water_plane_y = Some(10.0);
     logic.terrain = Some(terrain);
-    store_radar_map_extent(&mut logic.radar_map, logic.world_min, logic.world_max).expect("extent");
+    store_radar_map_extent(&mut logic.radar_map, logic.bounds.world_min, logic.bounds.world_max).expect("extent");
     logic
 }
 
@@ -117,9 +117,9 @@ fn radar_sampling_fallback_uses_driving_terrain_heightmap() {
         .write()
         .unwrap()
         .load_map_data(map);
-    store_radar_map_extent(&mut logic.radar_map, logic.world_min, logic.world_max).unwrap();
+    store_radar_map_extent(&mut logic.radar_map, logic.bounds.world_min, logic.bounds.world_max).unwrap();
     logic.host_radar_rescan_terrain();
-    let origin = host_to_radar_coord(logic.world_min);
+    let origin = host_to_radar_coord(logic.bounds.world_min);
     let grid = logic.radar_map.sample_grid(origin, 4.0, 4.0);
     let scalar =
         game_engine::common::system::radar::sample_radar_map_grid(origin, 4.0, 4.0, |x, y| {

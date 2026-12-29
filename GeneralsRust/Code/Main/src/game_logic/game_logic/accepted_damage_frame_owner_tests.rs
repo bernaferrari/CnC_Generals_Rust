@@ -9,7 +9,7 @@ const FINITE_HEALING: &str = "AcceptedImpactFrameHealing";
 
 fn assert_finite_weapon(world: &GameLogic, name: &str, damage_type: &str) {
     let catalog = world
-        .weapon_definitions
+        .combat_rules.weapon_definitions
         .as_ref()
         .expect("receiving immutable rules");
     let rules = catalog.get(&name.to_ascii_lowercase()).unwrap();
@@ -50,8 +50,8 @@ fn consume_only(world: &mut GameLogic) {
         &mut world.objects,
         world.frame,
         Some(&world.players),
-        &mut world.health_events,
-        &mut world.ownership_events,
+        &mut world.feedback.health_events,
+        &mut world.events.ownership_events,
     );
 }
 
@@ -72,7 +72,7 @@ fn accepted_impact_timestamp_uses_driving_frame_after_foreign_normal_drain() {
     assert_eq!(first.objects[&target].last_damage_timestamp, None);
     consume_only(&mut first);
     assert_eq!(first.objects[&target].health.current, 83.0);
-    assert_eq!(first.objects[&target].last_damage_source, Some(source));
+    assert_eq!(first.objects[&target].damage.last_damage_source, Some(source));
     assert_eq!(
         first.objects[&target].last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Melee)
@@ -103,7 +103,7 @@ fn accepted_impact_same_owner_clock_control_preserves_hp_source_and_timestamp() 
     assert_eq!(first.objects[&target].last_damage_timestamp, None);
     consume_only(&mut first);
     assert_eq!(first.objects[&target].health.current, 83.0);
-    assert_eq!(first.objects[&target].last_damage_source, Some(source));
+    assert_eq!(first.objects[&target].damage.last_damage_source, Some(source));
     assert_eq!(first.objects[&target].last_damage_timestamp, Some(103));
     assert_eq!(first.objects[&target].last_healing_timestamp, None);
     consume_only(&mut first);
@@ -139,7 +139,7 @@ fn accepted_healing_timestamp_uses_driving_frame_after_foreign_normal_drain() {
     assert_eq!(first.objects[&target].last_healing_timestamp, None);
     consume_only(&mut first);
     assert_eq!(first.objects[&target].health.current, 100.0);
-    assert_eq!(first.objects[&target].last_damage_source, Some(healer));
+    assert_eq!(first.objects[&target].damage.last_damage_source, Some(healer));
     assert_eq!(
         first.objects[&target].last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Healing)

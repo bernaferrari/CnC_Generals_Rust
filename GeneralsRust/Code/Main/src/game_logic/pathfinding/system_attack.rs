@@ -198,7 +198,7 @@ impl PathfindingSystem {
         let victim_cell = self.grid.world_to_grid(victim);
         let surfaces = mover
             .and_then(|id| objects.lookup(&id))
-            .map(|o| o.locomotor_surfaces)
+            .map(|o| o.locomotor.locomotor_surfaces)
             .filter(|&s| s != 0)
             .unwrap_or(SURFACE_GROUND);
         let crusher_level = if is_crusher {

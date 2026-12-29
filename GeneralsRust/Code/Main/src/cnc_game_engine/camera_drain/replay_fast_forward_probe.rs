@@ -42,7 +42,7 @@ fn replay_factory_declares_queue_exit_before_counting_integer_delay() {
     let mut object = crate::game_logic::Object::new(template, ObjectId(1), Team::USA);
     object.queue_exit_record(&metadata);
     object.tick_queue_exit(&metadata);
-    assert_eq!(object.production_exit_state.delay_frames, 8);
+    assert_eq!(object.production.production_exit_state.delay_frames, 8);
 }
 
 #[cfg(test)]

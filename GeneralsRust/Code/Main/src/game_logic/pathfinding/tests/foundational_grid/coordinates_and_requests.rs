@@ -80,7 +80,7 @@ fn hover_aircraft_detour_around_tall_building() {
     let mut hover_t = ThingTemplate::new("AmericaChinook");
     hover_t.add_kind_of(KindOf::Aircraft);
     let mut hover = Object::new(hover_t, ObjectId(2), Team::USA);
-    hover.loco_appearance = LocomotorAppearance::Hover;
+    hover.locomotor.loco_appearance = LocomotorAppearance::Hover;
     hover.set_position(from);
     objects.admit(hover.id, hover);
     let path = sys
@@ -104,7 +104,7 @@ fn hover_aircraft_detour_around_tall_building() {
     let mut drop_t = ThingTemplate::new("CombatChinook");
     drop_t.add_kind_of(KindOf::Aircraft);
     let mut drop = Object::new(drop_t, ObjectId(3), Team::USA);
-    drop.loco_appearance = LocomotorAppearance::Hover;
+    drop.locomotor.loco_appearance = LocomotorAppearance::Hover;
     drop.set_position(from);
     let mut ai = ChinookAi::new_combat([0.0, 40.0, 0.0]);
     ai.state = ChinookAiState::MoveToCombatDrop;
@@ -273,7 +273,7 @@ fn assign_unit_path_queues_until_next_update() {
     assert!(logic.assign_unit_path(id, Vec3::new(80.0, 0.0, 10.0), &[]));
     let unit = logic.host_object(id).expect("unit");
     assert!(
-        unit.waiting_for_path,
+        unit.navigation.waiting_for_path,
         "C++ m_waitingForPath until next frame"
     );
     assert!(
@@ -282,7 +282,7 @@ fn assign_unit_path_queues_until_next_update() {
     );
     logic.update();
     let unit = logic.host_object(id).expect("unit after queue");
-    assert!(!unit.waiting_for_path);
+    assert!(!unit.navigation.waiting_for_path);
     assert!(
         !unit.movement.path.is_empty(),
         "processPathfindQueue must install crate A* path"
@@ -313,7 +313,7 @@ fn open_ground_move_changes_position() {
         let unit = logic.host_object(id).expect("after one update");
         format!(
             "wait={} path={:?} target={:?} ai={:?} vel={:?}",
-            unit.waiting_for_path,
+            unit.navigation.waiting_for_path,
             unit.movement.path,
             unit.movement.target_position,
             unit.ai_state(),
@@ -388,10 +388,10 @@ fn stop_drops_a_move_held_through_stun() {
         unit.shock.stun_frames = 20;
     }
     assert!(logic.unit_command_move_to_moving(id, Vec3::new(80.0, 0.0, 10.0)));
-    assert!(logic.host_object(id).unwrap().pending_move.is_some());
+    assert!(logic.host_object(id).unwrap().navigation.pending_move.is_some());
     assert_eq!(logic.unit_command_stop(id).expect("result"), true);
     let unit = logic.host_object(id).expect("stopped");
-    assert!(unit.pending_move.is_none());
+    assert!(unit.navigation.pending_move.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.movement.target_position.is_none());
 }
@@ -503,8 +503,8 @@ fn assign_shared_group_paths_uses_one_spine() {
     for id in [a, b] {
         if let Some(u) = logic.host_object_mut(id) {
             u.movement.max_speed = 20.0;
-            u.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-            u.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+            u.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+            u.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         }
     }
     let dest = Vec3::new(80.0, 0.0, 0.0);
@@ -524,9 +524,9 @@ fn assign_shared_group_paths_uses_one_spine() {
         "follower last waypoint is slot"
     );
     let leader = logic.host_object(a).unwrap();
-    assert!(leader.is_final_goal);
+    assert!(leader.navigation.is_final_goal);
     assert_ne!(
-        leader.pathfind_goal_cell,
+        leader.navigation.pathfind_goal_cell,
         (-1, -1),
         "a group install has no requestPath, so it must set the flag itself"
     );
@@ -549,20 +549,20 @@ fn group_march_request_path_clears_safe_and_skips_parachute() {
     // CPP's AIGroup updateGoal guard requires the active ground locomotor;
     // the second member remains a parachute order after the group request.
     if let Some(u) = logic.host_object_mut(safe) {
-        u.is_safe_path = true;
-        u.is_attack_path = true;
-        u.is_approach_path = true;
-        u.is_final_goal = false;
+        u.navigation.is_safe_path = true;
+        u.navigation.is_attack_path = true;
+        u.navigation.is_approach_path = true;
+        u.navigation.is_final_goal = false;
         u.movement.max_speed = 20.0;
-        u.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        u.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        u.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        u.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     }
     if let Some(u) = logic.host_object_mut(chute) {
         u.set_status_parachuting(true);
-        u.is_final_goal = true;
+        u.navigation.is_final_goal = true;
         u.movement.max_speed = 20.0;
-        u.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        u.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        u.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        u.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     }
     let dest = Vec3::new(80.0, 0.0, 0.0);
     assert!(logic.assign_shared_group_paths(
@@ -570,12 +570,12 @@ fn group_march_request_path_clears_safe_and_skips_parachute() {
         dest,
     ));
     let safe_u = logic.host_object(safe).unwrap();
-    assert!(!safe_u.is_safe_path);
-    assert!(!safe_u.is_attack_path);
-    assert!(!safe_u.is_approach_path);
-    assert!(safe_u.is_final_goal);
-    assert_ne!(safe_u.pathfind_goal_cell, (-1, -1));
+    assert!(!safe_u.navigation.is_safe_path);
+    assert!(!safe_u.navigation.is_attack_path);
+    assert!(!safe_u.navigation.is_approach_path);
+    assert!(safe_u.navigation.is_final_goal);
+    assert_ne!(safe_u.navigation.pathfind_goal_cell, (-1, -1));
     let chute_u = logic.host_object(chute).unwrap();
-    assert!(!chute_u.is_final_goal);
-    assert_eq!(chute_u.pathfind_goal_cell, (-1, -1));
+    assert!(!chute_u.navigation.is_final_goal);
+    assert_eq!(chute_u.navigation.pathfind_goal_cell, (-1, -1));
 }

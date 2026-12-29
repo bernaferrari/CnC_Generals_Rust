@@ -6,7 +6,7 @@ impl generals_sim::object::body_damage::ActiveBodySpecialDamageHostFacts for Obj
     }
 
     fn kill_pilot_rider_change_contain(&mut self) -> bool {
-        self.is_combat_cycle_transport
+        self.passengers.is_combat_cycle_transport
             || self.thing.template.contain_module.kind
                 == crate::game_logic::ContainModuleKind::RiderChange
     }
@@ -76,7 +76,7 @@ impl Object {
 
     /// C++ AttitudeType (Sleep/Passive/Normal/Alert/Aggressive).
     pub fn ai_attitude(&self) -> crate::game_logic::host_strategy_center::HostAiAttitude {
-        crate::game_logic::host_strategy_center::HostAiAttitude::from_i8(self.ai_attitude)
+        crate::game_logic::host_strategy_center::HostAiAttitude::from_i8(self.orders.ai_attitude)
     }
 
     /// Set C++ AttitudeType residual for TurretAI mood matrix.
@@ -84,7 +84,7 @@ impl Object {
         &mut self,
         attitude: crate::game_logic::host_strategy_center::HostAiAttitude,
     ) {
-        self.ai_attitude = attitude.as_i8();
+        self.orders.ai_attitude = attitude.as_i8();
     }
 
     /// C++ ImmortalBody templates: SupplyWarehouse/Pile/Dock, FireWallSegment,
@@ -117,7 +117,7 @@ impl Object {
         if let Some(kind) = self.thing.template.body_kind {
             return kind == crate::game_logic::thing::BodyKind::Inactive;
         }
-        if self.uses_inactive_body
+        if self.damage.uses_inactive_body
             || self.area_effect.inferno_fire_field
             || self.area_effect.nuke_radiation_field
             || self.area_effect.anthrax_toxin_field
@@ -140,9 +140,9 @@ impl Object {
         if matches!(
             damage_type,
             crate::game_logic::combat::DamageType::Unresistable
-        ) && !self.inactive_body_die_called
+        ) && !self.damage.inactive_body_die_called
         {
-            self.inactive_body_die_called = true;
+            self.damage.inactive_body_die_called = true;
             self.status.death_type = death_type;
             self.status.destroyed = true;
             self.status.effectively_dead = true;

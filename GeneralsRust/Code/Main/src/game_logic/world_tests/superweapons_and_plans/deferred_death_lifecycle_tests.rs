@@ -232,7 +232,7 @@ fn explicit_destroy_after_producer_death_preserves_one_refund_and_queue_identity
     assert_eq!(world.get_player(2).unwrap().effective_supplies(), 100_000);
     let owner = world.host_object(id).unwrap();
     assert!(owner.status.on_die_started);
-    assert!(owner.structure_topple_data.as_ref().unwrap().is_active());
+    assert!(owner.collapse.structure_topple_data.as_ref().unwrap().is_active());
     // An authored animation may remain active, but explicit destroyObject
     // independently requests deletion without repeating the death callback.
     world.destroy_object(id).unwrap();
@@ -615,9 +615,9 @@ fn structure_completion_retains_objects_until_explicit_delete() {
                     assert!(!object.status.destroyed);
                     assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
                     completed = if collapse {
-                        object.structure_collapse_data.as_ref().unwrap().state == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
+                        object.collapse.structure_collapse_data.as_ref().unwrap().state == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
                     } else {
-                        object.structure_topple_data.as_ref().unwrap().state == crate::game_logic::host_structure_topple::HostStructureToppleState::Done
+                        object.collapse.structure_topple_data.as_ref().unwrap().state == crate::game_logic::host_structure_topple::HostStructureToppleState::Done
                     };
                     if completed {
                         break;
@@ -658,7 +658,7 @@ fn zero_hp_dying_body_keeps_owned_physics_motion_without_peer_revival() {
             &mut Default::default(),
             fixture_partition_body,
         );
-        body.ground_height = 0.0;
+        body.surface.ground_height = 0.0;
         body.movement.velocity = Vec3::new(1.0, 0.0, 0.0);
         body.physics_motion.allow_to_fall = true;
         assert_eq!(body.health.current, 0.0);

@@ -133,16 +133,16 @@ impl GameLogic {
             // request and only recomputes a usable path when blocked
             // or when the goal moved beyond the source tolerance.
             let should_repath = self.objects.lookup(&object_id).is_some_and(|pilot| {
-                if pilot.ignored_obstacle_id != Some(container_id) {
+                if pilot.blocking.ignored_obstacle_id != Some(container_id) {
                     return true;
                 }
-                if pilot.waiting_for_path {
+                if pilot.navigation.waiting_for_path {
                     return false;
                 }
                 const MIN_REPATH_FRAMES: u32 = 10;
-                let goal_moved = self.frame.saturating_sub(pilot.path_timestamp)
+                let goal_moved = self.frame.saturating_sub(pilot.navigation.path_timestamp)
                     > MIN_REPATH_FRAMES
-                    && pilot.requested_destination.is_none_or(|previous| {
+                    && pilot.navigation.requested_destination.is_none_or(|previous| {
                         !crate::game_logic::is_same_position_residual(
                             pilot_pos,
                             previous,
@@ -150,8 +150,8 @@ impl GameLogic {
                         )
                     });
                 pilot.movement.path.is_empty()
-                    || pilot.is_blocked_and_stuck
-                    || pilot.num_frames_blocked > 2 * LOGIC_HZ
+                    || pilot.blocking.is_blocked_and_stuck
+                    || pilot.blocking.num_frames_blocked > 2 * LOGIC_HZ
                     || goal_moved
             });
             if should_repath {
@@ -171,7 +171,7 @@ impl GameLogic {
         }
         let (pilot_team, pilot_owner_player_id, pilot_level) =
             (pilot.team, pilot.owner_player_id, pilot.experience.level);
-        let health_bonus = self.veterancy_health_bonus;
+        let health_bonus = self.combat_rules.veterancy_health_bonus;
         let transferred = self
             .with_object_recrew_inputs(
                 container_id,
@@ -190,7 +190,7 @@ impl GameLogic {
                 },
             )
             .unwrap_or(false);
-        self.usa_pilot.record_recrew(transferred);
+        self.unit_abilities.usa_pilot.record_recrew(transferred);
         self.queue_audio_event(
             AudioEventRequest::new(crate::game_logic::host_usa_pilot::PILOT_RECREW_AUDIO)
                 .with_object(container_id)
@@ -221,7 +221,7 @@ impl GameLogic {
         let reach = rider.selection_radius + vehicle.selection_radius + 4.;
         if rider.can_move() && rider.get_position().distance(vehicle_pos) > reach {
             if let Some(rider) = self.objects.get_mut(&object_id) {
-                rider.ignored_obstacle_id = Some(container_id);
+                rider.blocking.ignored_obstacle_id = Some(container_id);
             }
             self.path_approach_with_state_ignoring(
                 object_id,
@@ -305,8 +305,8 @@ impl GameLogic {
                 .objects
                 .get(&object_id)
                 .is_some_and(|rider| rider.contained_by.is_some())
-                || self.tunnel_network.player_holding_unit(object_id).is_some()
-                || self.cave_system.index_holding_unit(object_id).is_some())
+                || self.infrastructure.tunnel_network.player_holding_unit(object_id).is_some()
+                || self.infrastructure.cave_system.index_holding_unit(object_id).is_some())
         {
             return Ok(None);
         }
@@ -349,7 +349,7 @@ impl GameLogic {
                 carrier.team,
             ))
         } else if carrier.is_cave_style_container() {
-            SeatPool::Cave(carrier.cave_index)
+            SeatPool::Cave(carrier.passengers.cave_index)
         } else {
             SeatPool::Local
         };
@@ -439,8 +439,8 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
         Ok(match entry.pool {
-            SeatPool::Tunnel(player) => self.tunnel_network.has_capacity(player),
-            SeatPool::Cave(index) => self.cave_system.has_capacity(index),
+            SeatPool::Tunnel(player) => self.infrastructure.tunnel_network.has_capacity(player),
+            SeatPool::Cave(index) => self.infrastructure.cave_system.has_capacity(index),
             SeatPool::Local => {
                 self.kick_other_controller_occupants_for_enter_with_effects(
                     entry.carrier,
@@ -611,13 +611,13 @@ impl GameLogic {
         let (accepted, capture) = match entry.pool {
             SeatPool::Local => (true, None),
             SeatPool::Tunnel(player) => (
-                self.tunnel_network
+                self.infrastructure.tunnel_network
                     .record_enter(player, object_id, container_id),
                 None,
             ),
             SeatPool::Cave(idx) => {
                 let (ok, ev) = self
-                    .cave_system
+                    .infrastructure.cave_system
                     .record_enter(idx, object_id, container_id, team);
                 (ok, Some((idx, ev)))
             }
@@ -626,7 +626,7 @@ impl GameLogic {
             if let Some(container) = self.objects.get_mut(&container_id) {
                 container.remove_occupant_with_partition_owner(
                     object_id,
-                    &mut self.ownership_events,
+                    &mut self.events.ownership_events,
                     &mut self.partition_manager,
                 );
             }
@@ -661,7 +661,7 @@ impl GameLogic {
             .objects
             .get(&container_id)
             .is_some_and(|c| c.thing().template.contain_module.kind.is_heal_contain());
-        self.tunnel_network
+        self.infrastructure.tunnel_network
             .stamp_contained_by_frame(object_id, self.frame);
 
         let enclosing_garrison = self

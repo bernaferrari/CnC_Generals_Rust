@@ -153,7 +153,7 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&mid) {
             o.area_effect.gps_scrambler_marker = true;
         }
-        self.gps_scramblers.record_marker_spawn();
+        self.tactical_powers.gps_scramblers.record_marker_spawn();
         Some(mid)
     }
 
@@ -196,7 +196,7 @@ impl GameLogic {
         let mut markers_to_destroy: Vec<ObjectId> = Vec::new();
         let work: Vec<(u32, Vec3, f32, Team, Option<ObjectId>, u32)> = {
             let mut out = Vec::new();
-            for a in self.gps_scramblers.growing_missions_mut() {
+            for a in self.tactical_powers.gps_scramblers.growing_missions_mut() {
                 if a.grow_index >= GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL {
                     a.growing = false;
                     a.radius =
@@ -228,7 +228,7 @@ impl GameLogic {
         };
 
         for (_aid, location, radius, team, caster_id, player_id) in work {
-            self.gps_scramblers.record_grow_pulse();
+            self.tactical_powers.gps_scramblers.record_grow_pulse();
             let center = (location.x, location.z);
             let candidates: Vec<(ObjectId, bool, bool, bool, bool, bool, bool)> = self
                 .objects
@@ -304,8 +304,8 @@ impl GameLogic {
             }
             if grants > 0 {
                 // Bookkeeping on registry grant_count via record if available.
-                self.gps_scramblers.grant_count =
-                    self.gps_scramblers.grant_count.saturating_add(grants);
+                self.tactical_powers.gps_scramblers.grant_count =
+                    self.tactical_powers.gps_scramblers.grant_count.saturating_add(grants);
             }
             let _ = caster_id;
         }
@@ -315,7 +315,7 @@ impl GameLogic {
             self.destroy_gps_scrambler_marker_with_effects(mid, presentation_effects)?;
         }
         let owned: std::collections::HashSet<ObjectId> = self
-            .gps_scramblers
+            .tactical_powers.gps_scramblers
             .growing_missions_mut()
             .filter_map(|a| a.marker_id)
             .collect();
@@ -357,7 +357,7 @@ impl GameLogic {
             o.status.destroyed = true;
             o.status.effectively_dead = true;
         }
-        self.emergency_repairs.record_marker_spawn();
+        self.tactical_powers.emergency_repairs.record_marker_spawn();
         // Avoid full destroy pipeline on the one-pulse marker.
         Some(mid)
     }
@@ -371,7 +371,7 @@ impl GameLogic {
         };
 
         let work: Vec<(usize, Option<crate::game_logic::ObjectId>, f32)> = {
-            let acts = self.spy_drones.activations_mut();
+            let acts = self.recon.spy_drones.activations_mut();
             let mut out = Vec::new();
             for (i, a) in acts.iter_mut().enumerate() {
                 if !a.growing {
@@ -406,16 +406,16 @@ impl GameLogic {
                             radius,
                             &mut self.partition_manager,
                         );
-                        obj.vision_range = SPY_DRONE_VISION_RANGE;
+                        obj.vision.vision_range = SPY_DRONE_VISION_RANGE;
                         let pos = obj.get_position();
-                        if let Some(act) = self.spy_drones.activations_mut().get_mut(i) {
+                        if let Some(act) = self.recon.spy_drones.activations_mut().get_mut(i) {
                             act.location = pos;
                             act.radius = radius;
                         }
                     }
                 }
             }
-            self.spy_drones.record_grow_pulse();
+            self.recon.spy_drones.record_grow_pulse();
         }
     }
 
@@ -432,7 +432,7 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let (positions, upgraded): (Vec<Vec3>, bool) = self
-            .fire_walls
+            .bombs.fire_walls
             .active_walls()
             .iter()
             .find(|w| w.id == wall_id)
@@ -450,7 +450,7 @@ impl GameLogic {
             self.templates.insert(template.to_string(), t);
         }
         let (dir_x, dir_z) = self
-            .fire_walls
+            .bombs.fire_walls
             .active_walls()
             .iter()
             .find(|w| w.id == wall_id)
@@ -485,13 +485,13 @@ impl GameLogic {
                         FIREWALL_SEGMENT_MAX_HEALTH,
                         crate::game_logic::object::MaxHealthChange::FullyHeal,
                     );
-                    self.health_events
+                    self.feedback.health_events
                         .record_applied_heal(o.id, o.health.current);
                 }
                 spawned = spawned.saturating_add(1);
             }
         }
-        self.fire_walls.record_segment_spawns(spawned);
+        self.bombs.fire_walls.record_segment_spawns(spawned);
         spawned
     }
 
@@ -512,7 +512,7 @@ impl GameLogic {
 
         // C++ InchForwardLocomotor: segments crawl along wall direction.
         // Keep registry damage zones and live segment objects in lockstep.
-        self.fire_walls.crawl_segments();
+        self.bombs.fire_walls.crawl_segments();
         {}
         let mut has_segments = false;
         let crawlers: Vec<(ObjectId, f32, f32)> = self
@@ -679,7 +679,7 @@ impl GameLogic {
                 self.fire_stealth_discover_feedback(sid, &[pid]);
             }
         }
-        self.radar_scans.record_ping_spawn();
+        self.recon.radar_scans.record_ping_spawn();
         Some(pid)
     }
 
@@ -838,7 +838,7 @@ impl GameLogic {
         for sid in stealthed {
             self.mark_stealth_detected(sid, hold);
         }
-        self.spy_satellites.record_ping_spawn();
+        self.recon.spy_satellites.record_ping_spawn();
         Some(pid)
     }
 

@@ -259,11 +259,11 @@ pub fn map_host_damage_type(dt: crate::game_logic::combat::DamageType) -> Damage
 pub fn live_armor_set_flags(obj: &crate::game_logic::Object) -> u8 {
     use crate::game_logic::VeterancyLevel;
     let mut flags = 0u8;
-    if obj.armor_set_veteran {
+    if obj.upgrades.armor_set_veteran {
         flags |= ARMORSET_VETERAN;
-    } else if obj.armor_set_elite {
+    } else if obj.upgrades.armor_set_elite {
         flags |= ARMORSET_ELITE;
-    } else if obj.armor_set_hero {
+    } else if obj.upgrades.armor_set_hero {
         flags |= ARMORSET_HERO;
     } else {
         match obj.experience.level {
@@ -273,13 +273,13 @@ pub fn live_armor_set_flags(obj: &crate::game_logic::Object) -> u8 {
             VeterancyLevel::Rookie => {}
         }
     }
-    if obj.armor_set_player_upgrade {
+    if obj.upgrades.armor_set_player_upgrade {
         flags |= ARMORSET_PLAYER_UPGRADE;
     }
-    if obj.armor_set_second_life {
+    if obj.upgrades.armor_set_second_life {
         flags |= ARMORSET_SECOND_LIFE;
     }
-    match obj.armor_crate_upgrade {
+    match obj.upgrades.armor_crate_upgrade {
         1 => flags |= ARMORSET_CRATE_UPGRADE_ONE,
         n if n >= 2 => flags |= ARMORSET_CRATE_UPGRADE_TWO,
         _ => {}
@@ -320,7 +320,7 @@ fn mapless_armor(obj: &crate::game_logic::Object) -> ArmorTemplate {
         if obj.has_upgrade_tag("Upgrade_AmericaChemicalSuits")
             || obj.has_upgrade_tag("UpgradeChemicalSuits")
             || obj
-                .applied_upgrades
+                .upgrades.applied_upgrades
                 .iter()
                 .any(|u| u.to_ascii_lowercase().contains("chemicalsuit"))
         {
@@ -330,7 +330,7 @@ fn mapless_armor(obj: &crate::game_logic::Object) -> ArmorTemplate {
     }
     if obj.is_kind_of(KindOf::Vehicle) {
         // Salvage crate with no authored ArmorSet still switches to crate armor.
-        if obj.armor_crate_upgrade > 0 {
+        if obj.upgrades.armor_crate_upgrade > 0 {
             return upgraded_tank_armor_fallback();
         }
         return tank_armor_fallback();
@@ -614,9 +614,9 @@ mod tests {
         let damage = crate::game_logic::combat::DamageType::Explosive;
         assert_eq!(adjust_damage(&a, damage, 100.0), 25.0);
         assert_eq!(adjust_damage(&b, damage, 100.0), 50.0);
-        a.armor_set_second_life = true;
+        a.upgrades.armor_set_second_life = true;
         assert_eq!(adjust_damage(&a, damage, 100.0), 75.0);
-        a.armor_set_second_life = false;
+        a.upgrades.armor_set_second_life = false;
         a.template_mut().armor_sets[0].armor = Some("MissingArmor".into());
         assert_eq!(adjust_damage(&a, damage, 100.0), 100.0);
         a.template_mut().armor_sets[0].armor = None;

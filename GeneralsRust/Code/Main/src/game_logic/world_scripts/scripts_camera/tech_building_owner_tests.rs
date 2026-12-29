@@ -68,8 +68,8 @@ fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
 
 fn world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     world.add_player(Player::new(1, Team::USA, "Viewer", true).with_script_identity("Viewer"));
     world.add_player(Player::new(2, Team::USA, "Other", false).with_script_identity("Other"));
     world
@@ -131,8 +131,8 @@ fn admitted_world(mode: GameMode, relationship: Relationship) -> (GameLogic, Obj
         .get_mut(&0)
         .unwrap()
         .set_map_relationship(3, relationship);
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     let trigger = game_engine::polygon_trigger::PolygonTrigger::new(
         1,
         "HomeBase".into(),
@@ -169,14 +169,14 @@ fn admitted_world(mode: GameMode, relationship: Relationship) -> (GameLogic, Obj
         world.sync_legacy_sides_list_from_dicts(&[civilian, faction], &[], &[], &[], None);
     assert!(world.sync_legacy_team_factory_from_team_dicts(&team_definitions));
     assert_eq!(
-        world.prepared_map_sides.find_side_info(
+        world.player_setup.prepared_map_sides.find_side_info(
             "player0",
             game_engine::common::well_known_keys::key_player_name
         ),
         Some(1)
     );
     assert_eq!(
-        world.prepared_map_sides.find_side_info(
+        world.player_setup.prepared_map_sides.find_side_info(
             "player3",
             game_engine::common::well_known_keys::key_player_name
         ),
@@ -199,8 +199,8 @@ fn live_tech_condition_ignores_foreign_registry_and_world_lifecycle() {
             let (mut first, id) = world();
             let (mut second, other) = world();
             assert_eq!(id, other);
-            first.game_mode = GameMode::Skirmish;
-            second.game_mode = GameMode::Skirmish;
+            first.match_rules.game_mode = GameMode::Skirmish;
+            second.match_rules.game_mode = GameMode::Skirmish;
             second
                 .players
                 .get_mut(&1)
@@ -263,7 +263,7 @@ fn admitted_sparse_lobby_and_replay_names_drive_tech_queries_after_restore() {
                 assert_eq!(enemy_world.players[&3].map_side.map_player_name, "player3");
                 assert_eq!(
                     enemy_world
-                        .prepared_map_sides
+                        .player_setup.prepared_map_sides
                         .get_side_info(2)
                         .unwrap()
                         .get_dict()
@@ -292,7 +292,7 @@ fn admitted_sparse_lobby_and_replay_names_drive_tech_queries_after_restore() {
                 assert_eq!(restored.players[&0].map_side.map_player_name, "player0");
                 assert_eq!(restored.players[&3].map_side.map_player_name, "player3");
                 assert_eq!(
-                    restored.prepared_map_sides.find_side_info(
+                    restored.player_setup.prepared_map_sides.find_side_info(
                         "player3",
                         game_engine::common::well_known_keys::key_player_name
                     ),
@@ -575,7 +575,7 @@ fn owned_tech_aliases_use_explicit_current_player_and_enemy_perimeter() {
                 GameMode::Internet,
                 GameMode::Replay,
             ] {
-                world.game_mode = mode;
+                world.match_rules.game_mode = mode;
                 let mut driver = HostScriptExecutionDriver::new(&mut world);
                 assert_eq!(
                     driver.condition_player_id("AuthoredViewer", 0, Some("AuthoredViewer")),

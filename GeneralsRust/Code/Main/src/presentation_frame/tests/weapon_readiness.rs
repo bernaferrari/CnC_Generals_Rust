@@ -15,7 +15,7 @@ fn reloading_world(frame: u32) -> GameLogic {
         reloading_clip: true,
         ..Weapon::default()
     });
-    object.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+    object.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
     world.add_object(object);
     world
 }
@@ -26,7 +26,7 @@ fn readiness(frame: &PresentationFrame) -> u32 {
         .iter()
         .find(|object| object.id == ObjectId(77))
         .unwrap()
-        .weapon_ready_percent
+        .weapon.ready_percent
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn frozen_weapon_readiness_uses_the_receiving_combat_rules() {
             last_fire_time: 1.0,
             ..Weapon::default()
         });
-        object.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+        object.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
         object.bonuses.solo = 16;
         world.add_object(object);
         world

@@ -44,7 +44,7 @@ impl GameLogic {
                 done_frame,
             }),
         );
-        self.special_power_completion_log.record_rods_start();
+        self.tactical_powers.special_power_completion_log.record_rods_start();
         true
     }
 
@@ -99,7 +99,7 @@ impl GameLogic {
                 rods.done_frame = 0;
                 self.objects.replace_power_plant_rods(id, Some(rods));
             }
-            self.special_power_completion_log.record_rods_complete();
+            self.tactical_powers.special_power_completion_log.record_rods_complete();
         }
     }
 
@@ -274,7 +274,7 @@ impl GameLogic {
             .unwrap_or((false, false, false, false));
         let tokens = kindof_cost_tokens(is_vehicle, is_infantry, is_aircraft, is_structure);
         let kindof_factor = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
             .map(|template| {

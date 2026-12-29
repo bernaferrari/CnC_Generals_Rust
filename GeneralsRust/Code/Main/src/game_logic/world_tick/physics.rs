@@ -92,23 +92,23 @@ impl GameLogic {
                 ^ t.height_map().revision()
         });
         let surface = (water_rev, self.pathfinding_system.grid.terrain_gen as u64);
-        if self.rest_surface != Some(surface) {
+        if self.environment.rest_surface != Some(surface) {
             self.objects.wake_all();
-            self.rest_surface = Some(surface);
+            self.environment.rest_surface = Some(surface);
         }
         self.objects.for_each_awake_mut_if(
             |_, object| {
                 let pos = object.get_position();
                 let key = (pos.x.to_bits(), pos.z.to_bits(), water_rev);
-                (object.last_surface_sample != Some(key)).then_some((pos, key))
+                (object.surface.last_surface_sample != Some(key)).then_some((pos, key))
             },
             |_, object, (pos, key)| {
                 let (cliff, water) = terrain_ref.map_or((false, false), |terrain| {
                     stun_surface_at(terrain.height_map(), terrain.regions(), pos)
                 });
-                object.cell_is_cliff = cliff;
-                object.cell_is_underwater = water;
-                object.last_surface_sample = Some(key);
+                object.surface.cell_is_cliff = cliff;
+                object.surface.cell_is_underwater = water;
+                object.surface.last_surface_sample = Some(key);
             },
         );
         0
@@ -170,7 +170,7 @@ impl GameLogic {
         us_radius: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let contact_point = self.railroad.get(a_id).and_then(|_| {
+        let contact_point = self.infrastructure.railroad.get(a_id).and_then(|_| {
             let a = self.objects.get(&a_id)?;
             let b = self.objects.get(&b_id)?;
             super::collide_dispatch::host_geom_collides(a, b).map(|(pos, _)| pos)
@@ -238,8 +238,8 @@ impl GameLogic {
                 b.is_kind_of(crate::game_logic::KindOf::Immobile),
                 a.is_kind_of(crate::game_logic::KindOf::Infantry),
                 b.status.disabled_unmanned,
-                a.ignored_obstacle_id == Some(b_id),
-                b.ignored_obstacle_id == Some(a_id),
+                a.blocking.ignored_obstacle_id == Some(b_id),
+                b.blocking.ignored_obstacle_id == Some(a_id),
             )
         };
         if a_ignore_b || b_ignore_a {
@@ -253,7 +253,7 @@ impl GameLogic {
         // Reverse side is the pair loop's second try_physics_collide.
         self.dispatch_host_collide_modules_at(a_id, b_id, contact_point, presentation_effects)?;
         if contact_point.is_some()
-            && self.railroad.get(a_id).is_some()
+            && self.infrastructure.railroad.get(a_id).is_some()
             && self.objects.get(&a_id).is_some_and(|actor| {
                 actor.get_template().receiving_client_template.is_some()
                     && !actor.authors_behavior_module("PhysicsBehavior")
@@ -295,7 +295,7 @@ impl GameLogic {
                 )?
             {
                 if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.collision_interaction.last_collidee = Some(b_id);
+                    a.collision.collision_interaction.last_collidee = Some(b_id);
                 }
             }
             return Ok(true);
@@ -320,7 +320,7 @@ impl GameLogic {
                 )?
             {
                 if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.collision_interaction.last_collidee = Some(b_id);
+                    a.collision.collision_interaction.last_collidee = Some(b_id);
                 }
             }
             return Ok(true);
@@ -332,7 +332,7 @@ impl GameLogic {
         let Some((a, b)) = self.objects.get(&a_id).zip(self.objects.get(&b_id)) else {
             return Ok(false);
         };
-        let can_crush = a.crusher_level != 0 || b.crusher_level != 0;
+        let can_crush = a.collision.crusher_level != 0 || b.collision.crusher_level != 0;
         let is_ally = can_crush && self.crush_relationship_is_allies(a_id, b_id);
         let other_sees_us_as_ally = can_crush && self.crush_relationship_is_allies(b_id, a_id);
         if can_crush {
@@ -341,7 +341,7 @@ impl GameLogic {
                 || self.try_topple_on_collide_with_effects(b_id, a_id, presentation_effects)?
             {
                 if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.collision_interaction.last_collidee = Some(b_id);
+                    a.collision.collision_interaction.last_collidee = Some(b_id);
                 }
                 return Ok(true);
             }
@@ -360,7 +360,7 @@ impl GameLogic {
                 presentation_effects,
             )? {
                 if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.collision_interaction.last_collidee = Some(b_id);
+                    a.collision.collision_interaction.last_collidee = Some(b_id);
                 }
                 return Ok(true);
             }
@@ -381,7 +381,7 @@ impl GameLogic {
                 (
                     a.is_mobile() || projectile,
                     dead || para,
-                    a.allow_collide_force,
+                    a.collision.allow_collide_force,
                 )
             };
             if has_ai && !dead_or_para {
@@ -406,7 +406,7 @@ impl GameLogic {
             )?;
             if handled {
                 if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.collision_interaction.last_collidee = Some(b_id);
+                    a.collision.collision_interaction.last_collidee = Some(b_id);
                 }
             }
             return Ok(handled);
@@ -414,7 +414,7 @@ impl GameLogic {
         // Friends on the ground settle it by steering, never by waiting.
         if self.motion_rules.enhanced() && self.fellow_travellers(a_id, b_id) {
             if let Some(a) = self.objects.get_mut(&a_id) {
-                a.collision_interaction.last_collidee = Some(b_id);
+                a.collision.collision_interaction.last_collidee = Some(b_id);
             }
             return Ok(true);
         }
@@ -425,8 +425,8 @@ impl GameLogic {
                 let snapshot = a
                     .ai_process_collision(b, frame, is_ally, other_sees_us_as_ally)
                     .then(|| ObstacleSnapshot::of(b));
-                a.collision_interaction.last_collidee = Some(b_id);
-                if a.is_blocked {
+                a.collision.collision_interaction.last_collidee = Some(b_id);
+                if a.blocking.is_blocked {
                     a.apply_blocked_speed_cap();
                 }
                 let away = a.movement_yield.request_other_move_away.take();
@@ -449,8 +449,8 @@ impl GameLogic {
                     && (other.movement_yield.move_away_from == Some(a_id)
                         || other.movement_yield.move_away_from_2 == Some(a_id))
                 {
-                    if other.is_blocked {
-                        other.ignore_collisions_until_frame = frame.saturating_add(60);
+                    if other.blocking.is_blocked {
+                        other.collision.ignore_collisions_until_frame = frame.saturating_add(60);
                     }
                     true
                 } else {
@@ -486,10 +486,10 @@ impl GameLogic {
                             let mut installed = false;
                             if let Some(other) = self.objects.get_mut(&other_id) {
                                 installed = other.apply_move_away_path(a_id, &path, self.frame);
-                                if other.ignore_collisions_until_frame > 0
-                                    && other.ignore_collisions_until_frame < 100_000
+                                if other.collision.ignore_collisions_until_frame > 0
+                                    && other.collision.ignore_collisions_until_frame < 100_000
                                 {
-                                    other.ignore_collisions_until_frame = frame.saturating_add(60);
+                                    other.collision.ignore_collisions_until_frame = frame.saturating_add(60);
                                 }
                             }
                             if installed {
@@ -510,8 +510,8 @@ impl GameLogic {
                     && (me.movement_yield.move_away_from == Some(other_id)
                         || me.movement_yield.move_away_from_2 == Some(other_id))
                 {
-                    if me.is_blocked {
-                        me.ignore_collisions_until_frame = frame.saturating_add(60);
+                    if me.blocking.is_blocked {
+                        me.collision.ignore_collisions_until_frame = frame.saturating_add(60);
                     }
                     true
                 } else {
@@ -547,10 +547,10 @@ impl GameLogic {
                             let mut installed = false;
                             if let Some(me) = self.objects.get_mut(&a_id) {
                                 installed = me.apply_move_away_path(other_id, &path, self.frame);
-                                if me.ignore_collisions_until_frame > 0
-                                    && me.ignore_collisions_until_frame < 100_000
+                                if me.collision.ignore_collisions_until_frame > 0
+                                    && me.collision.ignore_collisions_until_frame < 100_000
                                 {
-                                    me.ignore_collisions_until_frame = frame.saturating_add(60);
+                                    me.collision.ignore_collisions_until_frame = frame.saturating_add(60);
                                 }
                             }
                             if installed {
@@ -575,7 +575,7 @@ impl GameLogic {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                self.map_loaded,
+                                self.map_load.map_loaded,
                                 self.terrain.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
@@ -601,7 +601,7 @@ impl GameLogic {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                self.map_loaded,
+                                self.map_load.map_loaded,
                                 self.terrain.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
@@ -622,7 +622,7 @@ impl GameLogic {
         if let Some(obstacle) = obstacle_geometry
             && !separated
             && let Some(actor) = self.objects.get_mut(&a_id)
-            && actor.allow_collide_force
+            && actor.collision.allow_collide_force
             && let Some(overlap) = obstacle.overlap(actor)
             && overlap > 0.
         {
@@ -666,7 +666,7 @@ impl GameLogic {
                 .sqrt();
             // C++ ToppleUpdate::onCollide passes PhysicsBehavior velocity
             // length, which is per logic frame; Rust velocity is per second.
-            (c.crusher_level, pos, sp * generals_sim::time::LOGIC_FRAME_TIMESTEP)
+            (c.collision.crusher_level, pos, sp * generals_sim::time::LOGIC_FRAME_TIMESTEP)
         };
         if !crate::game_logic::host_topple::crusher_can_topple(level) {
             return Ok(false);
@@ -709,7 +709,7 @@ impl GameLogic {
         };
         let away = prop.get_position() - origin;
         // A collision with no ToppleUpdate has no stump or callback to dispatch.
-        if prop.topple_data.is_none()
+        if prop.collapse.topple_data.is_none()
             && !prop.plays(crate::game_logic::Role::Topples)
         {
             return Ok(false);
@@ -756,12 +756,12 @@ impl GameLogic {
             let kill_now = prop.apply_topple(away.x, away.z, speed, options);
             if self.motion_rules.enhanced() {
                 let height = prop.physical_profile(None, self.frame).height;
-                if let Some(fall) = prop.topple_data.as_mut() {
+                if let Some(fall) = prop.collapse.topple_data.as_mut() {
                     fall.fall_as_column(height, speed);
                 }
             }
             let handled = prop
-                .topple_data
+                .collapse.topple_data
                 .as_ref()
                 .map(|t| {
                     !matches!(
@@ -772,7 +772,7 @@ impl GameLogic {
                 .unwrap_or(false)
                 || kill_now;
             let stump = prop
-                .topple_data
+                .collapse.topple_data
                 .as_mut()
                 .and_then(|t| t.take_pending_stump_name().map(|n| (n, t.burned_at_topple)));
             let (pos, ori) = (prop.get_position(), prop.get_orientation());
@@ -1119,7 +1119,7 @@ impl GameLogic {
             }
         }
         if let Some(c) = self.objects.get_mut(&container_id) {
-            c.contained_items_mass = mass;
+            c.physics.contained_items_mass = mass;
         }
     }
 

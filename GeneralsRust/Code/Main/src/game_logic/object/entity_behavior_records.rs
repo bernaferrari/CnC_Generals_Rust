@@ -92,56 +92,56 @@ impl ObjectBehaviorRecords {
                 .transpose()?,
             upgrade_die: object.death_effects.upgrade_die.clone(),
             special_power_completion: object.death_effects.special_power_completion.clone(),
-            battle_bus_body: object.battle_bus_body.clone(),
-            capture_channel: object.capture_channel.clone(),
-            hacker_disable_channel: object.hacker_disable_channel.clone(),
-            topple_data: object.topple_data.clone().map(|state| *state),
-            structure_topple_data: object.structure_topple_data.clone().map(|state| *state),
-            structure_collapse_data: object.structure_collapse_data.clone().map(|state| *state),
-            crash_skid: object.crash_skid.clone().map(|state| *state),
+            battle_bus_body: object.damage.battle_bus_body.clone(),
+            capture_channel: object.interactions.capture_channel.clone(),
+            hacker_disable_channel: object.interactions.hacker_disable_channel.clone(),
+            topple_data: object.collapse.topple_data.clone().map(|state| *state),
+            structure_topple_data: object.collapse.structure_topple_data.clone().map(|state| *state),
+            structure_collapse_data: object.collapse.structure_collapse_data.clone().map(|state| *state),
+            crash_skid: object.physics.crash_skid.clone().map(|state| *state),
             keep_object_die: object.death_effects.keep_object_die.clone(),
-            wave_guide_data: object.wave_guide_data.clone().map(|state| *state),
+            wave_guide_data: object.collapse.wave_guide_data.clone().map(|state| *state),
             bone_fx_damage: object
-                .bone_fx_damage
+                .damage.bone_fx_damage
                 .as_deref()
                 .map(|state| Box::new(state.snapshot())),
-            poisoned_behavior: object.poisoned_behavior.clone(),
-            defection_helper: object.defection_helper.clone(),
-            fire_weapon_power: object.fire_weapon_power.clone(),
-            transition_damage_fx: object.transition_damage_fx.clone().map(|state| *state),
-            fx_list_die: object.fx_list_die.clone().map(|state| *state),
-            create_object_die: object.create_object_die.clone().map(|state| *state),
-            lifetime_update: object.lifetime_update.clone(),
+            poisoned_behavior: object.damage.poisoned_behavior.clone(),
+            defection_helper: object.interactions.defection_helper.clone(),
+            fire_weapon_power: object.powers.fire_weapon_power.clone(),
+            transition_damage_fx: object.damage.transition_damage_fx.clone().map(|state| *state),
+            fx_list_die: object.demise.fx_list_die.clone().map(|state| *state),
+            create_object_die: object.demise.create_object_die.clone().map(|state| *state),
+            lifetime_update: object.demise.lifetime_update.clone(),
             slow_death: object.slow_death.clone().map(|state| *state),
-            height_die: object.height_die.clone(),
-            fuel_air_gas_slow_death: object.fuel_air_gas_slow_death.clone(),
-            missile_launcher_building: object.missile_launcher_building.clone().map(|state| *state),
-            scud_storm_missile_flight: object.scud_storm_missile_flight.clone().map(|state| *state),
-            cargo_delivery: object.cargo_delivery.clone().map(|state| *state),
-            artillery_barrage_transport: object.artillery_barrage_transport.clone().map(|state| *state),
-            a10_strike_transport: object.a10_strike_transport.clone().map(|state| *state),
-            tensile_formation: object.tensile_formation.clone().map(|state| *state),
-            fire_spread: object.fire_spread.clone().map(|state| *state),
-            base_regenerate: object.base_regenerate.clone(),
-            default_auto_heal: object.default_auto_heal.clone(),
-            ambulance_auto_heal: object.ambulance_auto_heal.clone(),
-            animation_steering: object.animation_steering,
-            float_update: object.float_update.clone(),
-            prone_update: object.prone_update.clone(),
-            radius_decal_update: object.radius_decal_update.clone().map(|state| *state),
-            spectre_gunship_deployment: object.spectre_gunship_deployment.clone().map(|state| *state),
-            spectre_gunship_update: object.spectre_gunship_update.clone().map(|state| *state),
-            smart_bomb_target_homing: object.smart_bomb_target_homing.clone(),
-            helicopter_slow_death: object.helicopter_slow_death.clone().map(|state| *state),
-            jet_slow_death: object.jet_slow_death.clone().map(|state| *state),
+            height_die: object.demise.height_die.clone(),
+            fuel_air_gas_slow_death: object.demise.fuel_air_gas_slow_death.clone(),
+            missile_launcher_building: object.powers.missile_launcher_building.clone().map(|state| *state),
+            scud_storm_missile_flight: object.flights.scud_storm_missile_flight.clone().map(|state| *state),
+            cargo_delivery: object.flights.cargo_delivery.clone().map(|state| *state),
+            artillery_barrage_transport: object.flights.artillery_barrage_transport.clone().map(|state| *state),
+            a10_strike_transport: object.flights.a10_strike_transport.clone().map(|state| *state),
+            tensile_formation: object.squad.tensile_formation.clone().map(|state| *state),
+            fire_spread: object.damage.fire_spread.clone().map(|state| *state),
+            base_regenerate: object.healing.base_regenerate.clone(),
+            default_auto_heal: object.healing.default_auto_heal.clone(),
+            ambulance_auto_heal: object.healing.ambulance_auto_heal.clone(),
+            animation_steering: object.collapse.animation_steering,
+            float_update: object.collapse.float_update.clone(),
+            prone_update: object.collapse.prone_update.clone(),
+            radius_decal_update: object.appearance.radius_decal_update.clone().map(|state| *state),
+            spectre_gunship_deployment: object.powers.spectre_gunship_deployment.clone().map(|state| *state),
+            spectre_gunship_update: object.powers.spectre_gunship_update.clone().map(|state| *state),
+            smart_bomb_target_homing: object.flights.smart_bomb_target_homing.clone(),
+            helicopter_slow_death: object.demise.helicopter_slow_death.clone().map(|state| *state),
+            jet_slow_death: object.demise.jet_slow_death.clone().map(|state| *state),
             mine_data: object.mine_data.clone().map(|state| *state),
             firing_tracker: FiringTrackerPersist::present(object)
                 .then(|| FiringTrackerPersist::capture(object))
                 .transpose()?,
-            assault_transport: object.assault_transport.clone().map(|state| *state),
-            deploy_style: object.deploy_style.clone(),
-            slaved_update: object.slaved_update.clone(),
-            command_button_hunt: object.command_button_hunt.clone(),
+            assault_transport: object.passengers.assault_transport.clone().map(|state| *state),
+            deploy_style: object.squad.deploy_style.clone(),
+            slaved_update: object.squad.slaved_update.clone(),
+            command_button_hunt: object.orders.command_button_hunt.clone(),
             fire_weapon_when_dead: FireWeaponWhenDeadResidual::present(object)
                 .then(|| FireWeaponWhenDeadResidual::from_object(object)),
             create_object_die_transfer: CreateObjectDieTransfer::present(object)
@@ -162,7 +162,7 @@ impl ObjectBehaviorRecords {
                 .then(|| EmoticonSurrender::from_object(object)),
             projectile_flight: ProjectileFlightResiduals::present(object)
                 .then(|| ProjectileFlightResiduals::from_object(object)),
-            parachute_attachments: object.parachute_attachments.clone().map(|state| *state),
+            parachute_attachments: object.flights.parachute_attachments.clone().map(|state| *state),
         };
         records.validate_special_power_timers()?;
         Ok(records)
@@ -236,117 +236,117 @@ impl ObjectBehaviorRecords {
             object.death_effects.special_power_completion = Some(saved);
         }
         if let Some(saved) = self.battle_bus_body {
-            object.battle_bus_body = Some(saved);
+            object.damage.battle_bus_body = Some(saved);
         }
         if let Some(saved) = self.capture_channel {
-            object.capture_channel = Some(saved);
+            object.interactions.capture_channel = Some(saved);
         }
         if let Some(saved) = self.hacker_disable_channel {
-            object.hacker_disable_channel = Some(saved);
+            object.interactions.hacker_disable_channel = Some(saved);
         }
         if let Some(saved) = self.topple_data {
-            object.topple_data = Some(Box::new(saved));
+            object.collapse.topple_data = Some(Box::new(saved));
         }
         if let Some(saved) = self.structure_topple_data {
-            object.structure_topple_data = Some(Box::new(saved));
+            object.collapse.structure_topple_data = Some(Box::new(saved));
         }
         if let Some(saved) = self.structure_collapse_data {
-            object.structure_collapse_data = Some(Box::new(saved));
+            object.collapse.structure_collapse_data = Some(Box::new(saved));
         }
-        object.crash_skid = self.crash_skid.map(Box::new);
+        object.physics.crash_skid = self.crash_skid.map(Box::new);
         if let Some(saved) = self.keep_object_die {
             object.death_effects.keep_object_die = Some(saved);
         }
         if let Some(saved) = self.wave_guide_data {
-            object.wave_guide_data = Some(Box::new(saved));
+            object.collapse.wave_guide_data = Some(Box::new(saved));
         }
         if let Some(saved) = self.bone_fx_damage {
-            object.bone_fx_damage = Some(saved);
+            object.damage.bone_fx_damage = Some(saved);
         }
         if let Some(saved) = self.poisoned_behavior {
-            object.poisoned_behavior = Some(saved);
+            object.damage.poisoned_behavior = Some(saved);
         }
         if let Some(saved) = self.defection_helper {
-            object.defection_helper = Some(saved);
+            object.interactions.defection_helper = Some(saved);
         }
         if let Some(saved) = self.fire_weapon_power {
-            object.fire_weapon_power = Some(saved);
+            object.powers.fire_weapon_power = Some(saved);
         }
         if let Some(saved) = self.transition_damage_fx {
-            object.transition_damage_fx = Some(Box::new(saved));
+            object.damage.transition_damage_fx = Some(Box::new(saved));
         }
         if let Some(saved) = self.fx_list_die {
-            object.fx_list_die = Some(Box::new(saved));
+            object.demise.fx_list_die = Some(Box::new(saved));
         }
         if let Some(saved) = self.create_object_die {
-            object.create_object_die = Some(Box::new(saved));
+            object.demise.create_object_die = Some(Box::new(saved));
         }
         if let Some(saved) = self.lifetime_update {
-            object.lifetime_update = Some(saved);
+            object.demise.lifetime_update = Some(saved);
         }
         if let Some(saved) = self.slow_death {
             object.slow_death = Some(Box::new(saved));
         }
         if let Some(saved) = self.height_die {
-            object.height_die = Some(saved);
+            object.demise.height_die = Some(saved);
         }
         if let Some(saved) = self.fuel_air_gas_slow_death {
-            object.fuel_air_gas_slow_death = Some(saved);
+            object.demise.fuel_air_gas_slow_death = Some(saved);
         }
         if let Some(saved) = self.missile_launcher_building {
-            object.missile_launcher_building = Some(Box::new(saved));
+            object.powers.missile_launcher_building = Some(Box::new(saved));
         }
         if let Some(saved) = self.scud_storm_missile_flight {
-            object.scud_storm_missile_flight = Some(Box::new(saved));
+            object.flights.scud_storm_missile_flight = Some(Box::new(saved));
         }
-        object.cargo_delivery = self.cargo_delivery.map(Box::new);
+        object.flights.cargo_delivery = self.cargo_delivery.map(Box::new);
         if let Some(saved) = self.artillery_barrage_transport {
-            object.artillery_barrage_transport = Some(Box::new(saved));
+            object.flights.artillery_barrage_transport = Some(Box::new(saved));
         }
         if let Some(saved) = self.a10_strike_transport {
-            object.a10_strike_transport = Some(Box::new(saved));
+            object.flights.a10_strike_transport = Some(Box::new(saved));
         }
         if let Some(saved) = self.tensile_formation {
-            object.tensile_formation = Some(Box::new(saved));
+            object.squad.tensile_formation = Some(Box::new(saved));
         }
         if let Some(saved) = self.fire_spread {
-            object.fire_spread = Some(Box::new(saved));
+            object.damage.fire_spread = Some(Box::new(saved));
         }
         if let Some(saved) = self.base_regenerate {
-            object.base_regenerate = Some(saved);
+            object.healing.base_regenerate = Some(saved);
         }
         if let Some(saved) = self.default_auto_heal {
-            object.default_auto_heal = Some(saved);
+            object.healing.default_auto_heal = Some(saved);
         }
         if let Some(saved) = self.ambulance_auto_heal {
-            object.ambulance_auto_heal = Some(saved);
+            object.healing.ambulance_auto_heal = Some(saved);
         }
         if let Some(saved) = self.animation_steering {
-            object.animation_steering = Some(saved);
+            object.collapse.animation_steering = Some(saved);
         }
         if let Some(saved) = self.float_update {
-            object.float_update = Some(saved);
+            object.collapse.float_update = Some(saved);
         }
         if let Some(saved) = self.prone_update {
-            object.prone_update = Some(saved);
+            object.collapse.prone_update = Some(saved);
         }
         if let Some(saved) = self.radius_decal_update {
-            object.radius_decal_update = Some(Box::new(saved));
+            object.appearance.radius_decal_update = Some(Box::new(saved));
         }
         if let Some(saved) = self.spectre_gunship_deployment {
-            object.spectre_gunship_deployment = Some(Box::new(saved));
+            object.powers.spectre_gunship_deployment = Some(Box::new(saved));
         }
         if let Some(saved) = self.spectre_gunship_update {
-            object.spectre_gunship_update = Some(Box::new(saved));
+            object.powers.spectre_gunship_update = Some(Box::new(saved));
         }
         if let Some(saved) = self.smart_bomb_target_homing {
-            object.smart_bomb_target_homing = Some(saved);
+            object.flights.smart_bomb_target_homing = Some(saved);
         }
         if let Some(saved) = self.helicopter_slow_death {
-            object.helicopter_slow_death = Some(Box::new(saved));
+            object.demise.helicopter_slow_death = Some(Box::new(saved));
         }
         if let Some(saved) = self.jet_slow_death {
-            object.jet_slow_death = Some(Box::new(saved));
+            object.demise.jet_slow_death = Some(Box::new(saved));
         }
         if let Some(saved) = self.mine_data {
             object.mine_data = Some(Box::new(saved));
@@ -355,16 +355,16 @@ impl ObjectBehaviorRecords {
             saved.apply(object);
         }
         if let Some(saved) = self.assault_transport {
-            object.assault_transport = Some(Box::new(saved));
+            object.passengers.assault_transport = Some(Box::new(saved));
         }
         if let Some(saved) = self.deploy_style {
-            object.deploy_style = Some(saved);
+            object.squad.deploy_style = Some(saved);
         }
         if let Some(saved) = self.slaved_update {
-            object.slaved_update = Some(saved);
+            object.squad.slaved_update = Some(saved);
         }
         if let Some(saved) = self.command_button_hunt {
-            object.command_button_hunt = Some(saved);
+            object.orders.command_button_hunt = Some(saved);
         }
         if let Some(saved) = self.fire_weapon_when_dead {
             saved.apply(object);
@@ -375,8 +375,8 @@ impl ObjectBehaviorRecords {
         if let Some(saved) = self.special_power_cooldowns {
             saved.apply(object);
         } else {
-            object.special_power_cooldown = 0.0;
-            object.special_power_cooldown_remaining = 0.0;
+            object.powers.special_power_cooldown = 0.0;
+            object.powers.special_power_cooldown_remaining = 0.0;
             if let Some(timers) = object.special_powers.present_mut() {
                 timers.cooldowns.clear();
                 timers.paused.clear();
@@ -404,7 +404,7 @@ impl ObjectBehaviorRecords {
             saved.apply(object);
         }
         if let Some(saved) = self.parachute_attachments {
-            object.parachute_attachments = Some(Box::new(saved));
+            object.flights.parachute_attachments = Some(Box::new(saved));
         }
         Ok(())
     }

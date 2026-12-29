@@ -36,7 +36,7 @@ fn world_with_body(frame: u32, initial: f32, veteran: bool) -> (GameLogic, Objec
         "GLAAngryMobRockProjectileObject",
     ] {
         let definition = world
-            .receiving_object_definitions
+            .object_content.receiving_object_definitions
             .as_ref()
             .unwrap()
             .get(name)
@@ -54,7 +54,7 @@ fn world_with_body(frame: u32, initial: f32, veteran: bool) -> (GameLogic, Objec
         );
         assert!(
             world
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .unwrap()
                 .admitted_template(name)
@@ -277,7 +277,7 @@ fn receiving_projectile_lazy_admission_is_isolated_and_missing_never_bootstraps(
         None
     );
     assert_eq!(missing.objects.registered_len(), 1);
-    assert_eq!(missing.cleanup_stream_missiles_spawned, 0);
+    assert_eq!(missing.contamination.cleanup_stream_missiles_spawned, 0);
     assert_eq!(missing.observations.combat.angry_mob_projectiles_spawned, 0);
     for name in [
         "CleanupStreamProjectile",

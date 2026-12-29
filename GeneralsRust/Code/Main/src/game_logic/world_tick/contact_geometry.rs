@@ -103,7 +103,7 @@ impl TrafficShape {
 
     fn primary_enabled(o: &Object) -> bool {
         o.turret_ai.turret_enabled && (o.turret_runtime.gun.is_some()
-            || o.loco_appearance == super::super::LocomotorAppearance::Treads)
+            || o.locomotor.loco_appearance == super::super::LocomotorAppearance::Treads)
     }
 
     fn alternate(o: &Object) -> Option<crate::assets::models::Barrel> {
@@ -434,7 +434,7 @@ impl super::super::GameLogic {
         );
         let steps =
             (((dy.abs() + dp.abs()).to_radians() * reach / 0.5).ceil() as usize).clamp(1, 256);
-        let r = Vec3::splat(reach + self.max_gun_reach.max(TrafficShape::EXTRA_REACH));
+        let r = Vec3::splat(reach + self.frame_scratch.max_gun_reach.max(TrafficShape::EXTRA_REACH));
         // A normal per-tick turn needs only a few poses. Compute them lazily
         // and share them across neighbors without allocating in a crowd.
         let mut poses = [None; 9];
@@ -838,7 +838,7 @@ impl crate::game_logic::GameLogic {
         if self.motion_rules.enhanced() {
             let post = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
             let collapsed = o.model_condition_bits & (1u128 << post) != 0;
-            let collapse = o.structure_collapse_data.as_ref();
+            let collapse = o.collapse.structure_collapse_data.as_ref();
             if collapsed || collapse.is_some() {
                 let g = o.geometry_info();
                 let is_box = g.geom_type == crate::game_logic::HostGeometryType::Box;
@@ -983,7 +983,7 @@ impl crate::game_logic::GameLogic {
             !self
                 .objects
                 .lookup(&id)
-                .and_then(|o| o.structure_collapse_data.as_ref())
+                .and_then(|o| o.collapse.structure_collapse_data.as_ref())
                 .is_some_and(|c| {
                     c.nav_released && self.structure_hull(id).is_some_and(|h| h.contains(from))
                 })

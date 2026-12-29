@@ -62,7 +62,7 @@ fn spawn(world: &mut GameLogic) -> (ObjectId, ObjectId) {
 }
 
 fn can_stealth(world: &GameLogic, id: ObjectId) -> bool {
-    world.host_object(id).unwrap().innate_stealth
+    world.host_object(id).unwrap().concealment.innate_stealth
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn stealth_callback_applies_and_resets_in_authored_order() {
     // A separate status change may clear capability. Only a reset
     // module runs again when the Object re-acquires the trigger.
     for world in [&mut stealth_first, &mut radar_first, &mut restored] {
-        world.host_object_mut(child).unwrap().innate_stealth = false;
+        world.host_object_mut(child).unwrap().concealment.innate_stealth = false;
         world.apply_upgrade_to_object(parent, PROBE);
         world.apply_upgrade_to_object(parent, GRANT);
     }

@@ -370,7 +370,7 @@ pub(super) fn create_test_transport(
         .create_object("TestTransport", Team::USA, pos)
         .expect("TestTransport");
     if let Some(obj) = game_logic.host_object_mut(id) {
-        obj.max_transport = capacity;
+        obj.passengers.max_transport = capacity;
     }
     id
 }
@@ -1169,7 +1169,7 @@ pub(super) fn drive_pilot_to_vehicle(logic: &mut GameLogic, pilot: ObjectId, veh
         actor.get_position(),
         target.get_position(),
         actor.movement.path.len(),
-        actor.waiting_for_path,
+        actor.navigation.waiting_for_path,
     );
 }
 
@@ -1490,7 +1490,7 @@ pub(super) fn admit_retail_science_catalog(logic: &mut GameLogic) {
     };
     let text = retail_ini_text("Science.ini");
     logic
-        .receiving_module_content
+        .object_content.receiving_module_content
         .get_or_insert_with(|| ReceivingModuleContent::new(ModuleFactory::new()))
         .admit_science_overrides(&[text.clone()])
         .expect("retail Science.ini receiving definitions");

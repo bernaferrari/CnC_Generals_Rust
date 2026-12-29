@@ -55,12 +55,12 @@ End
     object
         .set_orientation_with_partition_owner(0.4 - std::f32::consts::PI, fixture_partition_object);
     object.status.airborne_target = true;
-    assert!(object.selected_locomotor_definition.is_some());
+    assert!(object.locomotor.selected_locomotor_definition.is_some());
     assert!(!object.selected_locomotor_is_airborne());
     let (object, fixture_partition_object) = world.host_object_and_partition_mut(air).unwrap();
     object.set_orientation_with_partition_owner(0.4, fixture_partition_object);
     object.status.airborne_target = false;
-    assert!(object.selected_locomotor_definition.is_some());
+    assert!(object.locomotor.selected_locomotor_definition.is_some());
     assert!(object.selected_locomotor_is_airborne());
     world.session_view.set_camera_follow(Some(air));
     (world, ground, air)

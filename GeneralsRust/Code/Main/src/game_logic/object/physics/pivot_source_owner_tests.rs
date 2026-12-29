@@ -5,7 +5,7 @@ fn actor() -> Object {
     let mut object = Object::new(template, ObjectId(71), Team::USA);
     object.selection_radius = 2.0;
     object.set_position(glam::Vec3::new(20.0, 3.0, 20.0));
-    object.turn_pivot_offset = 1.0;
+    object.locomotor.turn_pivot_offset = 1.0;
     object
 }
 #[test]
@@ -33,7 +33,7 @@ fn pivot_full_transform_preserves_pitch_roll_scale_and_rotates_about_offset() {
 #[test]
 fn zero_pivot_coincident_goal_still_turns_toward_cpp_atan2_zero() {
     let mut object = actor();
-    object.turn_pivot_offset = 0.0;
+    object.locomotor.turn_pivot_offset = 0.0;
     object.set_orientation(0.6);
     let position = object.get_position();
     let (turning, relative) = object.rotate_obj_around_loco_pivot(position, 0.2);

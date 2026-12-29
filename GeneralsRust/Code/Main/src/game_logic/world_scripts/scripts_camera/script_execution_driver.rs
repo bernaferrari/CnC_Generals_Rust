@@ -76,7 +76,7 @@ impl TeamAreaHost for OwnedTeamAreaHost<'_> {
         let status = host_script_object_status(object);
         Some(TeamAreaMemberFacts {
             locomotor_surfaces: if object.has_ai_update_interface() {
-                object.locomotor_surfaces
+                object.locomotor.locomotor_surfaces
             } else {
                 generals_sim::pathfinding::SURFACE_GROUND
             },

@@ -65,7 +65,7 @@ fn attack_position_own_location_and_max_shots() {
     }
     let u = logic.host_object(id).unwrap();
     assert_eq!(u.ai_state(), AIState::AttackingGround);
-    assert_eq!(u.max_shots_to_fire, 3);
+    assert_eq!(u.firing.max_shots_to_fire, 3);
     // AIStates.cpp:686 builds AI_ATTACK_POSITION as AIAttackState(follow=false,
     // attackingObject=false, forceAttacking=false): a ground target is not a
     // forced object attack.
@@ -161,7 +161,7 @@ End
     assert_eq!(first.host_object(source).unwrap().target, Some(transient));
     assert_eq!(second.host_object(source).unwrap().target, Some(outside));
     assert_eq!(restored.host_object(source).unwrap().target, Some(transient));
-    assert_eq!(first.host_object(source).unwrap().max_shots_to_fire, 3);
+    assert_eq!(first.host_object(source).unwrap().firing.max_shots_to_fire, 3);
     assert!(first.set_registered_object_position(transient, Vec3::new(100.02, 0.0, 50.0)));
     assert!(first.host_object(transient).unwrap().status.off_map);
     assert!(!second.host_object(transient).unwrap().status.off_map);
@@ -292,7 +292,7 @@ End
         let task = TaskEffect::of(&attack);
         assert_eq!(task.recipients(&world, &parents).as_ref(), parents);
         world.host_object_mut(parents[0]).unwrap().set_status_disabled_held(true);
-        world.host_object_mut(parents[1]).unwrap().forbid_player_commands = true;
+        world.host_object_mut(parents[1]).unwrap().orders.forbid_player_commands = true;
         assert!(task.recipients(&world, &parents).is_empty());
         let command = dispatch_test_command(attack, 1, parents.to_vec());
         assert_eq!(
@@ -392,7 +392,7 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         owner.host_object(children[0]).unwrap().target_location,
         Some(ground)
     );
-    assert_eq!(owner.host_object(children[0]).unwrap().max_shots_to_fire, 3);
+    assert_eq!(owner.host_object(children[0]).unwrap().firing.max_shots_to_fire, 3);
     assert_eq!(owner.host_object(children[1]).unwrap().target_location, None);
     assert_eq!(peer.host_object(children[0]).unwrap().target_location, None);
 
@@ -427,7 +427,7 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
     // SpawnBehavior dispatches the AI command even if a child currently has
     // no usable weapon; attack-state admission is not a passenger preflight.
     restored.host_object_mut(children[0]).unwrap().weapon = None;
-    restored.attack_events.clear();
+    restored.events.attack_events.clear();
     order(
         &mut restored,
         CommandType::AttackObject { target_id: victim },
@@ -439,8 +439,8 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
     );
     assert!(restored.host_object(children[0]).unwrap().force_attack);
     assert_eq!(restored.host_object(children[1]).unwrap().target, None);
-    restored.attack_events.complete_boundary();
-    let events = restored.attack_events.take_completed();
+    restored.events.attack_events.complete_boundary();
+    let events = restored.events.attack_events.take_completed();
     let index = |id| events.iter().position(|event| event.attacker == id).unwrap();
     assert!(index(children[0]) < index(parents[0]));
     assert!(index(parents[0]) < index(parents[1]));
@@ -484,7 +484,7 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         let locked_child = restored.host_object(children[0]).unwrap();
         assert_eq!(locked_child.target, Some(victim));
         assert!(locked_child.force_attack);
-        assert_eq!(locked_child.max_shots_to_fire, 2);
+        assert_eq!(locked_child.firing.max_shots_to_fire, 2);
         assert_eq!(restored.host_object(children[1]).unwrap().target, None);
     }
     order(
@@ -499,7 +499,7 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
     {
         let locked_child = restored.host_object(children[0]).unwrap();
         assert_eq!(locked_child.target_location, Some(ground));
-        assert_eq!(locked_child.max_shots_to_fire, 4);
+        assert_eq!(locked_child.firing.max_shots_to_fire, 4);
         assert_eq!(
             restored.host_object(children[1]).unwrap().target_location,
             None
@@ -539,7 +539,7 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         let child = restored.host_object(id).unwrap();
         assert_eq!(child.target, None);
         assert_eq!(
-            child.last_command_source,
+            child.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
         );
         assert_eq!(child.ai_state(), crate::game_logic::AIState::Idle);
@@ -560,14 +560,14 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
 
     restored.destroy_object(children[0]).unwrap();
     restored.process_destroy_list();
-    restored.attack_events.clear();
+    restored.events.attack_events.clear();
     order(
         &mut restored,
         CommandType::ForceAttackObject { target_id: victim },
         parents,
     );
-    restored.attack_events.complete_boundary();
-    assert!(restored.attack_events.take_completed().iter().all(|event| event.attacker != children[0]));
+    restored.events.attack_events.complete_boundary();
+    assert!(restored.events.attack_events.take_completed().iter().all(|event| event.attacker != children[0]));
     assert!(peer.host_object(children[0]).is_some());
 }
 

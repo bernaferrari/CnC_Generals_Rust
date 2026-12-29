@@ -104,21 +104,21 @@ End
     river.update_combat(&[dragon], 1./30.).unwrap();
     river.drain_pending_projectiles_into_combat();
     assert_eq!(river.combat_system.projectile_count(), 1);
-    assert!(river.atmosphere.parcels().is_empty());
+    assert!(river.environment.atmosphere.parcels().is_empty());
     for _ in 0..18 {
         river.frame += 1;
         river.update_owned_projectile_impacts(1./30.).unwrap();
         river.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     }
-    assert!(river.atmosphere.parcels().iter().any(|p| p.vapor > 0.), "{:?}", river.atmosphere);
+    assert!(river.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.), "{:?}", river.environment.atmosphere);
 
     // The actual impact, with no synthetic clouds added, cuts a firing
     // lane across the river. An observer above the bank still has a view.
-    let mist = river.atmosphere.parcels().iter().find(|p| p.vapor > 0.).unwrap();
+    let mist = river.environment.atmosphere.parcels().iter().find(|p| p.vapor > 0.).unwrap();
     let across = Vec3::Z * 40.;
-    assert!(river.atmosphere.screens(mist.center - across, mist.center + across));
+    assert!(river.environment.atmosphere.screens(mist.center - across, mist.center + across));
     let high = mist.center + Vec3::Y * 50.;
-    assert!(!river.atmosphere.screens(high - across, high + across));
+    assert!(!river.environment.atmosphere.screens(high - across, high + across));
 
     let make_world = || {
         let (mut world, shooter, goal) = setup();
@@ -134,7 +134,7 @@ End
         let victim = &world.objects[&target];
         assert!(victim.is_alive());
         assert!(source.is_within_attack_range_for_slot(0, victim), "{:?}", source.weapon_slot(0));
-        assert!(source.can_fire_with_solo_set(10.0, &world.solo_weapon_bonus_set));
+        assert!(source.can_fire_with_solo_set(10.0, &world.combat_rules.solo_weapon_bonus_set));
         assert_eq!(
             world.attack_fire_weapon_update(shooter, target, 10.0),
             AttackFireResult::Success
@@ -380,7 +380,7 @@ fn fire_and_tick(slots: [&str; 3], selected: u8) -> (GameLogic, ObjectId, Object
         world.objects[&source].weapon_discharge_marker().weapon_slot,
         selected
     );
-    assert_eq!(world.objects[&source].last_fire_slot, selected);
+    assert_eq!(world.objects[&source].firing.last_fire_slot, selected);
     for slot in 0..3u8 {
         assert_eq!(
             world.objects[&source].weapon_slot(slot).unwrap().ammo,
@@ -410,7 +410,7 @@ fn fire_and_tick(slots: [&str; 3], selected: u8) -> (GameLogic, ObjectId, Object
         world.objects[&target].health.current, 100.0,
         "stream observation precedes real impact"
     );
-    assert_eq!(world.objects[&source].active_weapon_slot, selected);
+    assert_eq!(world.objects[&source].firing.active_weapon_slot, selected);
     (world, source, target)
 }
 
@@ -526,7 +526,7 @@ fn receiving_stream_launch_binding_survives_override_and_encoded_save_load() {
         .unwrap();
     // Clear and restore streams from PJST while the in-flight projectile keeps
     // its launch binding (C++ Weapon::m_projectileStreamID / stream name).
-    world.projectile_streams.clear();
+    world.weapon_fire.projectile_streams.clear();
     assert!(world.projectile_stream_snapshot().is_empty());
     crate::save_load::snapshot::projectile_stream_persist::apply_record(record, &mut world)
         .unwrap();
@@ -573,8 +573,8 @@ fn accepted_queued_stream_survives_restore_and_weapon_selection_in_same_id_world
                 world.frame,
                 shooter.get_position(),
                 &mut world.combat_system.fire_sound_loop_events,
-                &mut world.attack_events,
-                Some(&world.projectile_definitions),
+                &mut world.events.attack_events,
+                Some(&world.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             )
             .expect("accept an authored projectile");
@@ -816,7 +816,7 @@ fn uranium_shell_upgrade_is_owner_scoped_at_launch_in_flight_and_after_load() {
         "UraniumProjectileTarget", 2, Vec3::new(30.0, 0.0, 7.0),
     ).unwrap();
     before.add_completed_player_upgrade(0, UPGRADE);
-    assert!(!before.objects[&source].weapon_bonus_player_upgrade, "retail carrier has no upgrade module");
+    assert!(!before.objects[&source].upgrades.weapon_bonus_player_upgrade, "retail carrier has no upgrade module");
     uranium_launch(&mut before, source, target);
     let (mut independent, independent_source, independent_target) = uranium_projectile_world();
     uranium_launch(&mut independent, independent_source, independent_target);
@@ -882,8 +882,8 @@ fn pending_shell_bonus_after_load_waits_for_receiving_materialization_phase() {
         source_world.frame,
         muzzle,
         &mut source_world.combat_system.fire_sound_loop_events,
-        &mut source_world.attack_events,
-        Some(&source_world.projectile_definitions),
+        &mut source_world.events.attack_events,
+        Some(&source_world.combat_rules.projectile_definitions),
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     ).expect("authored shell accepted");
     crate::game_logic::combat::queue_projectile(&mut source_world.combat_system, accepted);

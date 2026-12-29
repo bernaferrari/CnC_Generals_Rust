@@ -128,8 +128,8 @@ fn spawn_sw(
         o.construction.percent = 1.0;
         o.special_powers.authored_special_power_timers.entry(0).or_default().0 = object_remaining;
         o.special_powers.authored_public_timer_registered.insert(0);
-        o.special_power_cooldown_remaining = object_remaining;
-        o.special_power_ready = object_remaining <= 0.0;
+        o.powers.special_power_cooldown_remaining = object_remaining;
+        o.powers.special_power_ready = object_remaining <= 0.0;
     }
     id
 }

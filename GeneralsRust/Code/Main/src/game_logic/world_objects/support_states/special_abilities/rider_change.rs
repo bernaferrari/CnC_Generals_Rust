@@ -56,7 +56,7 @@ fn clear_rider_change_runtime_state(
     container.clear_object_status_mask_bits(rider_status_mask);
     if authored_rider.is_none_or(|rider| container.rider_change.active_slot == Some(rider.slot)) {
         container.rider_change.clear_active_binding();
-        container.combat_cycle_rider = 0;
+        container.passengers.combat_cycle_rider = 0;
     }
     if !receiving {
         let _ = container.replace_weapon_set_slot(0, None);
@@ -136,7 +136,7 @@ impl GameLogic {
 
         let complete = crate::game_logic::locomotor_bootstrap::resolve_complete_host_locomotor_set(
             &rider_metadata.active_locomotor_names,
-            self.locomotor_definitions.receiving(),
+            self.combat_rules.locomotor_definitions.receiving(),
         )?;
         let names_match_metadata = complete.locomotor_names.len()
             == rider_metadata.active_locomotor_names.len()
@@ -171,7 +171,7 @@ impl GameLogic {
             crate::game_logic::locomotor_bootstrap::choose_host_locomotor_set_member_for_surfaces(
                 &complete.locomotor_names,
                 acceptable,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             )?;
         let occupants = container.contained_units();
         let incoming_selection_player = rider
@@ -197,7 +197,7 @@ impl GameLogic {
             // a unit belong to two containers.
             return None;
         }
-        let previous_riders = if initial_payload || !container.initial_transport_payload_created {
+        let previous_riders = if initial_payload || !container.passengers.initial_transport_payload_created {
             Vec::new()
         } else {
             occupants
@@ -256,7 +256,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let tree_move_frame = self.frame;
-        let veterancy_health_bonus = self.veterancy_health_bonus;
+        let veterancy_health_bonus = self.combat_rules.veterancy_health_bonus;
         let Some(plan) = self.rider_change_enter_plan(rider_id, container_id, initial_payload) else {
             return Ok(false);
         };
@@ -387,7 +387,7 @@ impl GameLogic {
             };
             let removed = container.remove_occupant_with_partition_owner(
                 previous_rider_id,
-                &mut self.ownership_events,
+                &mut self.events.ownership_events,
                 &mut self.partition_manager,
             );
             debug_assert!(removed, "RiderChange preflight must make eject infallible");
@@ -457,7 +457,7 @@ impl GameLogic {
                     previous.set_rider_change_veterancy_level_with_health_bonus_table(
                         bike_veterancy,
                         &veterancy_health_bonus,
-                        self.locomotor_definitions.receiving(),
+                        self.combat_rules.locomotor_definitions.receiving(),
                         self.frame,
                     );
                 }
@@ -469,7 +469,7 @@ impl GameLogic {
                     container.set_rider_change_veterancy_level_with_health_bonus_table(
                         VeterancyLevel::Rookie,
                         &veterancy_health_bonus,
-                        self.locomotor_definitions.receiving(),
+                        self.combat_rules.locomotor_definitions.receiving(),
                         self.frame,
                     );
                 }
@@ -545,7 +545,7 @@ impl GameLogic {
             rider.set_rider_change_veterancy_level_with_health_bonus_table(
                 VeterancyLevel::Rookie,
                 &veterancy_health_bonus,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
                 self.frame,
             );
             rider.deselect();
@@ -554,11 +554,11 @@ impl GameLogic {
         // The authored weapon-set condition was applied above.  The slot
         // ordinal is only a presentation mirror, never a synthetic weapon.
         if let Some(container) = self.objects.get_mut(&container_id) {
-            container.combat_cycle_rider = plan.rider.slot;
+            container.passengers.combat_cycle_rider = plan.rider.slot;
             container.set_rider_change_veterancy_level_with_health_bonus_table(
                 plan.incoming_veterancy,
                 &veterancy_health_bonus,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
                 self.frame,
             );
             if plan.incoming_was_selected && !container.status.selected {
@@ -635,7 +635,7 @@ impl GameLogic {
         killing_passenger: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let veterancy_health_bonus = self.veterancy_health_bonus;
+        let veterancy_health_bonus = self.combat_rules.veterancy_health_bonus;
         let Some((
             container_birth,
             rider_birth,
@@ -667,7 +667,7 @@ impl GameLogic {
                 rider_metadata,
                 container.experience.level,
                 rider.owner_player_id.is_some(),
-                container.initial_transport_payload_created,
+                container.passengers.initial_transport_payload_created,
                 container.status.moving,
                 transfer_selection,
             ))
@@ -681,7 +681,7 @@ impl GameLogic {
         };
         let removed = container.remove_occupant_with_partition_owner(
             rider_id,
-            &mut self.ownership_events,
+            &mut self.events.ownership_events,
             &mut self.partition_manager,
         );
         debug_assert!(removed, "RiderChange preflight must make exit infallible");
@@ -725,7 +725,7 @@ impl GameLogic {
             let Some(container) = self.objects.get_mut(&container_id) else {
                 return false;
             };
-            container.frame_exit_not_busy = self.frame.wrapping_add(delay);
+            container.passengers.frame_exit_not_busy = self.frame.wrapping_add(delay);
             if container.contained_unit_ids().is_empty() {
                 container.model_condition_bits &=
                     !(1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit());
@@ -743,7 +743,7 @@ impl GameLogic {
                 rider.set_rider_change_veterancy_level_with_health_bonus_table(
                     bike_veterancy,
                     &veterancy_health_bonus,
-                    self.locomotor_definitions.receiving(),
+                    self.combat_rules.locomotor_definitions.receiving(),
                     self.frame,
                 );
             }
@@ -755,7 +755,7 @@ impl GameLogic {
                     container.set_rider_change_veterancy_level_with_health_bonus_table(
                         VeterancyLevel::Rookie,
                         &veterancy_health_bonus,
-                        self.locomotor_definitions.receiving(),
+                        self.combat_rules.locomotor_definitions.receiving(),
                         self.frame,
                     );
                 }

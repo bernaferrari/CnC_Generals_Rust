@@ -47,7 +47,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&object_id) else {
             return;
         };
-        object.innate_stealth = true;
+        object.concealment.innate_stealth = true;
         if !object.is_kind_of(KindOf::SpawnsAreTheWeapons) {
             return;
         }
@@ -55,7 +55,7 @@ impl GameLogic {
             if let Some(child) = self.objects.get_mut(&child_id).filter(|child| {
                 birth != 0 && child.visual_object_generation == birth
             }) {
-                child.innate_stealth = true;
+                child.concealment.innate_stealth = true;
             }
         }
     }
@@ -85,7 +85,7 @@ impl GameLogic {
             .get_mut(&object_id)
             .and_then(|object| {
                 object
-                    .applied_modules.cost_modifier_upgrade_executed
+                    .upgrades.applied_modules.cost_modifier_upgrade_executed
                     .get_mut(module.state_index)
             })
             .filter(|executed| **executed)
@@ -118,7 +118,7 @@ impl GameLogic {
             .get_mut(&object_id)
             .and_then(|object| {
                 object
-                    .applied_modules.cost_modifier_upgrade_executed
+                    .upgrades.applied_modules.cost_modifier_upgrade_executed
                     .get_mut(module.state_index)
             })
             .filter(|executed| **executed)
@@ -295,7 +295,7 @@ impl GameLogic {
             if let Some(name) = &object_completion_name {
                 // Object::giveUpgrade records any supplied template mask,
                 // regardless of the template's declared UpgradeType.
-                obj.completed_object_upgrades.insert(name.clone());
+                obj.upgrades.completed_object_upgrades.insert(name.clone());
             }
             if first_give {
                 if let Some(spec) =
@@ -320,14 +320,14 @@ impl GameLogic {
         }
         if let Some(obj) = self.objects.get_mut(&object_id) {
             if !has_admitted_upgrade_roster {
-                let tags = obj.applied_upgrades.clone();
+                let tags = obj.upgrades.applied_upgrades.clone();
                 let shown = obj.run_raw_template_visual_upgrades(|name| {
                     name.eq_ignore_ascii_case(upgrade)
                         || tags.iter().any(|tag| tag.eq_ignore_ascii_case(name))
                 });
                 if !shown.is_empty() {
                     let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
-                    self.sub_objects_upgrades.record(&shown);
+                    self.upgrade_effects.sub_objects_upgrades.record(&shown);
                 }
             }
             if !has_admitted_upgrade_roster {
@@ -335,11 +335,11 @@ impl GameLogic {
                 let flags =
                     obj.apply_raw_template_flag_upgrades(|name| name.eq_ignore_ascii_case(upgrade));
                 if let Some(command_set) = flags.command_set.as_deref() {
-                    self.replace_grant_command_upgrades
+                    self.upgrade_effects.replace_grant_command_upgrades
                         .record_command_set(command_set);
                 }
                 if flags.armor_set {
-                    self.upgrade_module_log.record_armor_set(upgrade);
+                    self.upgrade_effects.upgrade_module_log.record_armor_set(upgrade);
                 }
             }
             // C++ LocomotorSetUpgrade::upgradeImplementation only — not a
@@ -347,9 +347,9 @@ impl GameLogic {
             if crate::game_logic::host_upgrade_module::apply_locomotor_set_upgrade_in(
                 obj,
                 upgrade,
-                self.locomotor_definitions.receiving(),
+                self.combat_rules.locomotor_definitions.receiving(),
             ) {
-                self.upgrade_module_log.record_locomotor_set(upgrade);
+                self.upgrade_effects.upgrade_module_log.record_locomotor_set(upgrade);
             }
             // C++ UnpauseSpecialPowerUpgrade::upgradeImplementation: every
             // authored module triggered by this upgrade unpauses the power
@@ -364,7 +364,7 @@ impl GameLogic {
                 obj.pause_special_power_countdown(power, false);
             }
             if !unpaused.is_empty() {
-                self.upgrade_module_log.record_unpause(upgrade);
+                self.upgrade_effects.upgrade_module_log.record_unpause(upgrade);
             }
         }
         if raw_stealth_triggered {
@@ -420,7 +420,7 @@ impl GameLogic {
                         },
                     );
                     if gained {
-                        self.replace_grant_command_upgrades.record_science(science);
+                        self.upgrade_effects.replace_grant_command_upgrades.record_science(science);
                     }
                 }
             }
@@ -467,7 +467,7 @@ impl GameLogic {
     /// Admitted objects grant upgrades only through their ordered behavior roster.
     pub(super) fn has_admitted_upgrade_roster(&self, object_id: ObjectId) -> bool {
         self.objects.get(&object_id).is_some_and(|object| {
-            self.receiving_module_content
+            self.object_content.receiving_module_content
                 .as_ref()
                 .is_some_and(|content| content.admitted_template(&object.template_name).is_some())
         })

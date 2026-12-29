@@ -17,15 +17,15 @@ fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) ->
     world.motion_rules = rules;
     world.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 1., 200.));
     body.set_velocity_per_tick(Vec3::new(0., -4., 0.));
     body.shock.stun_frames = 20;
     body.shock.allow_bounce = true;
     body.shock.grounded_once = false;
-    body.immune_to_falling_damage = true;
-    body.debris_draw = model.map(|model_name| crate::game_logic::object::visual::DebrisDrawState {
+    body.collision.immune_to_falling_damage = true;
+    body.appearance.debris_draw = model.map(|model_name| crate::game_logic::object::visual::DebrisDrawState {
         model_name: model_name.into(),
         anim_initial: String::new(),
         anim_flying: String::new(),
@@ -37,9 +37,9 @@ fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) ->
     world.add_object(body);
     world.tick_shock_stun_all();
     let body = &world.objects[&BODY];
-    assert_eq!(body.ground_rebound_bias, 0., "no stamped response outlives its contact");
+    assert_eq!(body.collision.ground_rebound_bias, 0., "no stamped response outlives its contact");
     assert_eq!(body.movement.velocity.y, 0., "the floor absorbs the incoming speed");
-    body.pending_velocity_change.y
+    body.physics.pending_velocity_change.y
 }
 
 #[test]
@@ -75,11 +75,11 @@ fn sliding_chunk(rules: MotionRules, material: Material, model: &str, velocity: 
     world.motion_rules = rules;
     world.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("GenericDebris"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 0., 200.));
     body.set_physical_velocity(velocity);
-    body.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
+    body.appearance.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
         model_name: model.into(),
         anim_initial: String::new(),
         anim_flying: String::new(),
@@ -128,7 +128,7 @@ fn high_drag_cannot_reverse_or_accelerate_a_sliding_chunk() {
     let start = Vec3::new(12., 0., -9.);
     let mut world = sliding_chunk(MotionRules::Enhanced, Material::Mud, "ABBarracks_D1", start);
     let body = world.objects.get_mut(&BODY).unwrap();
-    body.physics_mass = 5.;
+    body.physics.physics_mass = 5.;
     body.set_extra_friction(1.);
     let mut previous = start;
     for _ in 0..3 {
@@ -170,15 +170,15 @@ fn clangs(rules: MotionRules, material: Material) -> bool {
     world.motion_rules = rules;
     world.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 1., 200.));
     body.set_velocity_per_tick(Vec3::new(0., -4., 0.));
     body.shock.stun_frames = 20;
     body.shock.allow_bounce = true;
     body.shock.grounded_once = false;
-    body.immune_to_falling_damage = true;
-    body.landing_bounce.sound_name = "DebrisBounce".into();
+    body.collision.immune_to_falling_damage = true;
+    body.collision.landing_bounce.sound_name = "DebrisBounce".into();
     world.add_object(body);
     world.queued_audio_events.clear();
     world.tick_shock_stun_all();

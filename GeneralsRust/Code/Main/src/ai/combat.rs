@@ -253,29 +253,29 @@ impl AIPlayer {
                 continue;
             }
             if let Some(unit) = game_logic.host_object_mut(unit_id) {
-                unit.is_final_goal = true;
-                unit.num_frames_blocked = 0;
-                unit.is_blocked_and_stuck = false;
+                unit.navigation.is_final_goal = true;
+                unit.blocking.num_frames_blocked = 0;
+                unit.blocking.is_blocked_and_stuck = false;
                 unit.set_status_moving(true);
             }
             if game_logic.assign_unit_path(unit_id, enemy_base, &[]) {
                 let _ = game_logic.set_ai_state_decision_aware_for_ai(unit_id, AIState::AttackMoving);
                 if let Some(unit) = game_logic.host_object_mut(unit_id) {
-                    unit.is_attack_path = true;
-                    unit.requested_destination = Some(enemy_base);
+                    unit.navigation.is_attack_path = true;
+                    unit.navigation.requested_destination = Some(enemy_base);
                 }
             } else {
                 if let Some(unit) = game_logic.objects.get_mut(&unit_id) {
                     unit.move_to(
                         enemy_base,
                         game_logic.frame,
-                        &mut game_logic.movement_events.writer(game_logic.frame),
+                        &mut game_logic.feedback.movement_events.writer(game_logic.frame),
                         &mut crate::game_logic::ObjectAudio::queue(
                             &mut game_logic.queued_audio_events,
                         ),
                     );
-                    unit.is_attack_path = true;
-                    unit.requested_destination = Some(enemy_base);
+                    unit.navigation.is_attack_path = true;
+                    unit.navigation.requested_destination = Some(enemy_base);
                 }
                 let _ = game_logic.set_ai_state_decision_aware_for_ai(unit_id, AIState::AttackMoving);
                 {}
@@ -761,8 +761,8 @@ impl AIPlayer {
             return false;
         }
         let unit_pos = unit.get_position();
-        let surfaces = if unit.locomotor_surfaces != 0 {
-            unit.locomotor_surfaces
+        let surfaces = if unit.locomotor.locomotor_surfaces != 0 {
+            unit.locomotor.locomotor_surfaces
         } else {
             generals_sim::pathfinding::SURFACE_GROUND
         };

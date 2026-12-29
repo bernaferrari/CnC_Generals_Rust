@@ -29,7 +29,7 @@ impl GameLogic {
         }
         unit.arm_command_button_hunt(mode, frame);
         if let Some(button) = button {
-            if let Some(hunt) = unit.command_button_hunt.as_mut() {
+            if let Some(hunt) = unit.orders.command_button_hunt.as_mut() {
                 hunt.button_name = button.to_string();
                 hunt.weapon_slot =
                     crate::game_logic::host_command_button_hunt::weapon_slot_from_button_name(
@@ -40,7 +40,7 @@ impl GameLogic {
         // C++ returns early when there is no AIUpdateInterface. Its behavior
         // component retains the selected button, but no AI command is issued.
         let _entered = self.unit_command_ai_idle_owned_with_effects(unit_id, effects)?;
-        self.command_button_hunt_reg.record_start();
+        self.behavior_modules.command_button_hunt_reg.record_start();
         Ok(true)
     }
 
@@ -147,7 +147,7 @@ impl GameLogic {
     ) -> Option<bool> {
         let manager = self.world_ini_command_sets()?;
         let set_name = unit
-            .command_set_override
+            .orders.command_set_override
             .as_deref()
             .filter(|s| !s.is_empty())
             .map(str::to_string)
@@ -194,7 +194,7 @@ impl GameLogic {
             .objects
             .awake()
             .filter_map(|(id, o)| {
-                let h = o.command_button_hunt.as_ref()?;
+                let h = o.orders.command_button_hunt.as_ref()?;
                 if !h.due(frame) {
                     return None;
                 }
@@ -217,21 +217,21 @@ impl GameLogic {
             let last_src = self
                 .objects
                 .get(&hunter_id)
-                .map(|o| o.last_command_source)
+                .map(|o| o.orders.last_command_source)
                 .unwrap_or(HUNT_CMD_FROM_AI);
             if !hunt_last_command_is_from_ai(last_src) {
                 if let Some(u) = self.objects.get_mut(&hunter_id) {
                     u.clear_command_button_hunt();
                 }
-                self.command_button_hunt_reg.record_cancel();
+                self.behavior_modules.command_button_hunt_reg.record_cancel();
                 continue;
             }
 
-            self.command_button_hunt_reg.record_scan();
+            self.behavior_modules.command_button_hunt_reg.record_scan();
             if let Some(h) = self
                 .objects
                 .get_mut(&hunter_id)
-                .and_then(|o| o.command_button_hunt.as_mut())
+                .and_then(|o| o.orders.command_button_hunt.as_mut())
             {
                 h.schedule_next(frame);
             }
@@ -247,16 +247,16 @@ impl GameLogic {
                             hunt.weapon_slot,
                             crate::game_logic::WeaponLockType::LockedTemporarily,
                         );
-                        u.last_command_source = HUNT_CMD_FROM_AI;
+                        u.orders.last_command_source = HUNT_CMD_FROM_AI;
                     }
-                    self.command_button_hunt_reg.record_target();
+                    self.behavior_modules.command_button_hunt_reg.record_target();
                     continue;
                 }
                 HostCommandButtonHuntMode::SpecialPower => {
                     if !matches!(ai_state, AIState::Idle)
                         || busy
                             .get_or_insert_with(|| {
-                                self.pending_special_abilities.keys().copied().collect()
+                                self.tactical_powers.pending_special_abilities.keys().copied().collect()
                             })
                             .contains(&hunter_id)
                     {
@@ -277,9 +277,9 @@ impl GameLogic {
                         presentation_effects,
                     ) {
                         if let Some(u) = self.objects.get_mut(&hunter_id) {
-                            u.last_command_source = HUNT_CMD_FROM_AI;
+                            u.orders.last_command_source = HUNT_CMD_FROM_AI;
                         }
-                        self.command_button_hunt_reg.record_target();
+                        self.behavior_modules.command_button_hunt_reg.record_target();
                     }
                     continue;
                 }
@@ -291,7 +291,7 @@ impl GameLogic {
             if !matches!(ai_state, AIState::Idle)
                 || busy
                     .get_or_insert_with(|| {
-                        self.pending_special_abilities.keys().copied().collect()
+                        self.tactical_powers.pending_special_abilities.keys().copied().collect()
                     })
                     .contains(&hunter_id)
             {
@@ -331,14 +331,14 @@ impl GameLogic {
                         self.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
-                    u.last_command_source = HUNT_CMD_FROM_AI;
+                    u.orders.last_command_source = HUNT_CMD_FROM_AI;
                 }
                 let _ = self.assign_unit_path(hunter_id, tp, &[]);
             }
             if let Some(u) = self.objects.get_mut(&hunter_id) {
-                u.last_command_source = HUNT_CMD_FROM_AI;
+                u.orders.last_command_source = HUNT_CMD_FROM_AI;
             }
-            self.command_button_hunt_reg.record_target();
+            self.behavior_modules.command_button_hunt_reg.record_target();
         }
     }
 
@@ -426,7 +426,7 @@ impl GameLogic {
         use game_engine::common::game_common::Relationship;
 
         let step = {
-            let value = self.ai_definitions.data().attack_priority_distance_modifier;
+            let value = self.map_definitions.ai_definitions.data().attack_priority_distance_modifier;
             if value > 0.0 {
                 value
             } else {
@@ -521,10 +521,10 @@ impl GameLogic {
     fn hunt_pos_off_map(&self, pos: glam::Vec3) -> bool {
         crate::game_logic::host_deliver_payload::is_off_map_residual(
             pos,
-            self.world_min.x,
-            self.world_min.z,
-            self.world_max.x,
-            self.world_max.z,
+            self.bounds.world_min.x,
+            self.bounds.world_min.z,
+            self.bounds.world_max.x,
+            self.bounds.world_max.z,
         )
     }
 
@@ -774,25 +774,25 @@ mod hq_tb5nn_tests {
             ..Weapon::default()
         }), None]);
         ranger.arm_command_button_hunt(HostCommandButtonHuntMode::FireWeapon, 0);
-        if let Some(h) = ranger.command_button_hunt.as_mut() {
+        if let Some(h) = ranger.orders.command_button_hunt.as_mut() {
             h.weapon_slot = 1;
         }
-        ranger.last_command_source = HUNT_CMD_FROM_AI;
+        ranger.orders.last_command_source = HUNT_CMD_FROM_AI;
         logic.objects.insert(id, ranger);
 
         logic.frame = 5;
         logic.tick_command_button_hunt_updates();
         {
             let u = logic.objects.get(&id).expect("ranger");
-            assert_eq!(u.weapon_lock_type, WeaponLockType::LockedTemporarily);
-            assert_eq!(u.weapon_lock_slot, 1);
+            assert_eq!(u.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+            assert_eq!(u.firing.weapon_lock_slot, 1);
         }
 
         if let Some(u) = logic.objects.get_mut(&id) {
             u.release_weapon_lock(WeaponLockType::LockedTemporarily);
         }
         assert_eq!(
-            logic.objects.get(&id).expect("ranger").weapon_lock_type,
+            logic.objects.get(&id).expect("ranger").firing.weapon_lock_type,
             WeaponLockType::NotLocked
         );
 
@@ -801,10 +801,10 @@ mod hq_tb5nn_tests {
         logic.tick_command_button_hunt_updates();
         let u = logic.objects.get(&id).expect("ranger");
         assert_eq!(
-            u.weapon_lock_type,
+            u.firing.weapon_lock_type,
             WeaponLockType::LockedTemporarily,
             "FireWeapon hunt must re-lock every frame, not every 30"
         );
-        assert_eq!(u.weapon_lock_slot, 1);
+        assert_eq!(u.firing.weapon_lock_slot, 1);
     }
 }

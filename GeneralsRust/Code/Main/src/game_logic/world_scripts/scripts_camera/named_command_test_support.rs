@@ -39,8 +39,8 @@ pub(super) fn world_with(
     actions: &str,
 ) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.world_min = Vec3::ZERO;
-    world.world_max = Vec3::splat(1000.0);
+    world.bounds.world_min = Vec3::ZERO;
+    world.bounds.world_max = Vec3::splat(1000.0);
     world
         .admit_locomotor_definitions(
             crate::game_logic::locomotor_bootstrap::default_host_locomotor_store(),
@@ -79,13 +79,13 @@ pub(super) fn world_with(
         .host_object_mut(unit)
         .expect("named unit object must exist for setup");
     object.set_formation(19, glam::Vec2::new(4.0, 6.0));
-    object.max_shots_to_fire = 3;
+    object.firing.max_shots_to_fire = 3;
     assert!(world.apply_unit_locomotor_set(unit, "panic"));
     assert_eq!(
         world
             .host_object(unit)
             .expect("named unit object must exist to check locomotor name")
-            .cur_locomotor_name
+            .locomotor.cur_locomotor_name
             .as_deref(),
         Some("RedguardLocomotor")
     );
@@ -93,7 +93,7 @@ pub(super) fn world_with(
         world
             .host_object(unit)
             .expect("named unit object must exist to check locomotor set")
-            .cur_locomotor_set
+            .locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );

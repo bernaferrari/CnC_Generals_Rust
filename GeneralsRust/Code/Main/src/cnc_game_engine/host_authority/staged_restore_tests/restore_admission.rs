@@ -177,7 +177,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
 
             let mut source = GameLogic::new();
             admit_retail_boot(&mut source);
-            let retail_upgrades = source.upgrade_definition_base.clone();
+            let retail_upgrades = source.map_definitions.upgrade_definition_base.clone();
             const CATALOG_PROBE: &str = "Upgrade_HostRestoreCatalogProbe";
             crate::game_logic::host_upgrade_rules::register_test_upgrade(
                 &mut source,
@@ -186,7 +186,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 321,
                 7,
             );
-            let mut ai_base = source.ai_definitions.baseline().clone();
+            let mut ai_base = source.map_definitions.ai_definitions.baseline().clone();
             ai_base.resources_poor = 3217;
             source.set_ai_definition_base(ai_base);
             source.admit_production_energy_base(game_engine::common::ini::ini_game_data::ProductionEnergyRules::default().overlay_ini_text("GameData\nLowEnergyPenaltyModifier=1\nMinLowEnergyProductionSpeed=.5\nMaxLowEnergyProductionSpeed=.8\nEnd").unwrap());
@@ -254,7 +254,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             // the source save's catalog. Same-name definitions make accidental
             // Core/peer selection visible without adding upgrade data to saves.
             let mut receiving_rules = GameLogic::new();
-            receiving_rules.upgrade_definitions = retail_upgrades;
+            receiving_rules.map_definitions.upgrade_definitions = retail_upgrades;
             crate::game_logic::host_upgrade_rules::register_test_upgrade(
                 &mut receiving_rules,
                 CATALOG_PROBE,
@@ -298,7 +298,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 ),
                 RestoreBaseline {
                     templates: &catalog,
-                    upgrade_definition_base: &receiving_rules.upgrade_definition_base,
+                    upgrade_definition_base: &receiving_rules.map_definitions.upgrade_definition_base,
                     session_sell_percentage: 1.0,
                     max_beacons_per_player: 0,
                     static_lod_level: None,
@@ -313,7 +313,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             restored.native_map = restored_native;
             let restored_probe = restored
                 .logic
-                .upgrade_definitions
+                .map_definitions.upgrade_definitions
                 .find_upgrade(CATALOG_PROBE)
                 .expect("staged map retains the receiving application's upgrade");
             assert_eq!(restored_probe.get_cost(), 654);
@@ -321,7 +321,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             assert_eq!(
                 restored
                     .logic
-                    .upgrade_definition_base
+                    .map_definitions.upgrade_definition_base
                     .find_upgrade(CATALOG_PROBE)
                     .unwrap()
                     .get_cost(),
@@ -329,7 +329,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             );
             assert_eq!(
                 source
-                    .upgrade_definitions
+                    .map_definitions.upgrade_definitions
                     .find_upgrade(CATALOG_PROBE)
                     .unwrap()
                     .get_cost(),
@@ -368,12 +368,12 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             assert!(restored.logic.isInGame());
 
             assert_eq!(
-                restored.logic.ai_definitions.baseline().resources_poor,
+                restored.logic.map_definitions.ai_definitions.baseline().resources_poor,
                 3217
             );
             assert_eq!(
-                format!("{:?}", restored.logic.ai_definitions.data()),
-                format!("{:?}", source.ai_definitions.data()),
+                format!("{:?}", restored.logic.map_definitions.ai_definitions.data()),
+                format!("{:?}", source.map_definitions.ai_definitions.data()),
                 "saved-map reconstruction uses the source engine baseline and original map/Solo overrides"
             );
             assert_eq!(
@@ -423,7 +423,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
 
             let mut source = GameLogic::new();
             admit_retail_boot(&mut source);
-            let mut ai_base = source.ai_definitions.baseline().clone();
+            let mut ai_base = source.map_definitions.ai_definitions.baseline().clone();
             ai_base.resources_poor = 7654;
             source.set_ai_definition_base(ai_base);
             source.admit_production_energy_base(game_engine::common::ini::ini_game_data::ProductionEnergyRules::default().overlay_ini_text("GameData\nLowEnergyPenaltyModifier=1\nMinLowEnergyProductionSpeed=.5\nMaxLowEnergyProductionSpeed=.8\nEnd").unwrap());
@@ -590,15 +590,15 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
             #[cfg(not(feature = "game_client"))]
             let staged_client_bytes: Option<game_client::core::game_client::GameClientArchive> = None;
 
-            let retained_ai_definitions = source.ai_definitions.snapshot();
+            let retained_ai_definitions = source.map_definitions.ai_definitions.snapshot();
             source
-                .movement_events
+                .feedback.movement_events
                 .record(source.frame, sentinel, Some([4.0, 5.0, 6.0]));
-            let _ = source.movement_events.drain_for_host_boundary();
-            source.movement_events.record(source.frame, sentinel, None);
-            let retained_moves = source.movement_events.snapshot_completed().to_vec();
-            let retained_pending_moves = source.movement_events.snapshot_pending().to_vec();
-            let retained_move_session = source.movement_events.session().clone();
+            let _ = source.feedback.movement_events.drain_for_host_boundary();
+            source.feedback.movement_events.record(source.frame, sentinel, None);
+            let retained_moves = source.feedback.movement_events.snapshot_completed().to_vec();
+            let retained_pending_moves = source.feedback.movement_events.snapshot_pending().to_vec();
+            let retained_move_session = source.feedback.movement_events.session().clone();
             let err = match CnCGameEngine::stage_decoded_saved_world_for_restore(
                 RestoreArchive {
                     snapshot: &snapshot,
@@ -623,7 +623,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 None,
                 |snapshot, staged| {
                     assert!(staged.isInGame(), "failure is injected after map load");
-                    assert_eq!(staged.ai_definitions.baseline().resources_poor, 7654);
+                    assert_eq!(staged.map_definitions.ai_definitions.baseline().resources_poor, 7654);
                     assert_eq!(staged.production_energy_rules().min_speed, 0.5);
                     assert!(crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active_in(&staged.world_services));
                     assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active_in(&source.world_services));
@@ -664,11 +664,11 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                         glam::Vec3::new(91.0, 92.0, 93.0)
                     );
                     // Deliberately collide with the live world's numeric ID.
-                    assert_ne!(staged.movement_events.session(), &retained_move_session);
+                    assert_ne!(staged.feedback.movement_events.session(), &retained_move_session);
                     staged
-                        .movement_events
+                        .feedback.movement_events
                         .record(staged.frame, sentinel, Some([99.0, 98.0, 97.0]));
-                    let _ = staged.movement_events.drain_for_host_boundary();
+                    let _ = staged.feedback.movement_events.drain_for_host_boundary();
                     Err("forced failure after staged snapshot restore".to_string())
                 },
             ) {
@@ -685,18 +685,18 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 err.retained_logic.is_none(),
                 "healthy rollback fully retires the genuinely restored candidate roster"
             );
-            assert_eq!(source.movement_events.session(), &retained_move_session);
+            assert_eq!(source.feedback.movement_events.session(), &retained_move_session);
             assert_eq!(
-                source.movement_events.snapshot_pending(),
+                source.feedback.movement_events.snapshot_pending(),
                 retained_pending_moves
             );
             assert_eq!(
-                source.movement_events.snapshot_completed(),
+                source.feedback.movement_events.snapshot_completed(),
                 retained_moves,
                 "rejected candidate must leave the producing world's completed movements intact"
             );
             assert!(
-                Arc::ptr_eq(&retained_ai_definitions, &source.ai_definitions.snapshot()),
+                Arc::ptr_eq(&retained_ai_definitions, &source.map_definitions.ai_definitions.snapshot()),
                 "failed candidate must leave live AI definitions unchanged"
             );
 

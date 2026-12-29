@@ -41,7 +41,7 @@ fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
     world
         .create_object_for_player("AmericaCommandCenter", 0, home)
         .unwrap();
-    world.script_time_frozen_by_script = true;
+    world.script_view.script_time_frozen_by_script = true;
     world.initialize_receiving_named_cache_for_fixture();
     (world, id, home)
 }
@@ -113,7 +113,7 @@ fn install(world: &mut GameLogic, mut actions: Vec<Box<ScriptAction>>, nested: b
     list.append_script(Box::new(script));
     let mut engine = ScriptEngine::new_in_published_world().unwrap();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        world.mission_scripts.clone(),
+        world.scripting.mission_scripts.clone(),
     ))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -243,7 +243,7 @@ fn camera_focus_external_public_handler_flush_keeps_family_last_and_presence_sem
         || {
             let (mut world, id, _) = world(110.0);
             install(&mut world, vec![], false);
-            let handler = MissionScriptActionHandler::new(world.mission_scripts.clone());
+            let handler = MissionScriptActionHandler::new(world.scripting.mission_scripts.clone());
             handler.move_camera(220.0, 240.0, 3.0).unwrap();
             handler.move_camera(260.0, 280.0, 5.0).unwrap();
             handler.move_camera_to_selection().unwrap();
@@ -259,21 +259,21 @@ fn camera_focus_external_public_handler_flush_keeps_family_last_and_presence_sem
                 world.take_camera_focus_request(),
                 Some(Vec3::new(260.0, 0.0, 280.0))
             );
-            assert!(world.mission_scripts.drain_camera_moves().is_empty());
+            assert!(world.scripting.mission_scripts.drain_camera_moves().is_empty());
             assert!(
                 world
-                    .mission_scripts
+                    .scripting.mission_scripts
                     .drain_camera_move_to_selection_requests()
                     .is_empty()
             );
             assert!(
                 world
-                    .mission_scripts
+                    .scripting.mission_scripts
                     .drain_camera_move_home_requests()
                     .is_empty()
             );
-            assert!(world.mission_scripts.drain_camera_follows().is_empty());
-            assert!(world.mission_scripts.drain_camera_tethers().is_empty());
+            assert!(world.scripting.mission_scripts.drain_camera_follows().is_empty());
+            assert!(world.scripting.mission_scripts.drain_camera_tethers().is_empty());
             // CAMERA_MOVE_HOME enters no queue and clears nothing: C++ leaves
             // doCameraMoveHome empty.
             handler.camera_move_home().unwrap();

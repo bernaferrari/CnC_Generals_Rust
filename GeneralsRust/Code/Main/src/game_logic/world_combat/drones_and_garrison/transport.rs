@@ -43,8 +43,8 @@ impl GameLogic {
         if !self.passenger_allowed_to_fire(passenger_id) {
             return Ok(());
         }
-        let helix_rider = container.is_helix_transport
-            && container.overlord_portable_occupant == Some(passenger_id);
+        let helix_rider = container.passengers.is_helix_transport
+            && container.passengers.overlord_portable_occupant == Some(passenger_id);
 
         let is_battle_bus = container.is_battle_bus_style_container();
         let is_combat_chinook = container.is_combat_chinook_style_container();
@@ -110,11 +110,11 @@ impl GameLogic {
             return Ok(());
         }
         if is_battle_bus {
-            self.battle_bus.record_passenger_fire();
+            self.transports.battle_bus.record_passenger_fire();
         } else if is_combat_chinook {
-            self.combat_chinook.record_passenger_fire();
+            self.transports.combat_chinook.record_passenger_fire();
         } else if is_listening_outpost {
-            self.listening_outpost.record_passenger_fire();
+            self.transports.listening_outpost.record_passenger_fire();
         }
         Ok(())
     }

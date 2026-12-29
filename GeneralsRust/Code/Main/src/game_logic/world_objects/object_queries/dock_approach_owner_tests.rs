@@ -310,13 +310,13 @@ fn destroyed_dock_drops_its_object_owned_queue() {
         world.try_claim_dock_for_test(dock, owner).expect("result"),
         false
     );
-    assert!(world.host_dock_approach_queues.has_dock(dock));
+    assert!(world.transports.host_dock_approach_queues.has_dock(dock));
 
     let _ = world.destroy_object(dock);
     world.process_destroy_list();
     assert!(world.host_object(dock).is_none());
     assert!(
-        !world.host_dock_approach_queues.has_dock(dock),
+        !world.transports.host_dock_approach_queues.has_dock(dock),
         "the DockUpdate mirror must be removed with its owning Object"
     );
 }
@@ -345,7 +345,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
             Some(active)
         );
         let slots: Vec<_> = world
-            .host_dock_approach_queues
+            .transports.host_dock_approach_queues
             .snapshot()
             .into_iter()
             .find(|(id, _)| *id == dock)
@@ -515,7 +515,7 @@ fn seeking_repair_path_keeps_existing_dock_reservation_hq_z0490() {
         world.try_claim_dock_for_test(dock, second).expect("result"),
         false
     );
-    let queues = &world.host_dock_approach_queues;
+    let queues = &world.transports.host_dock_approach_queues;
     let owners: Vec<_> = queues
         .snapshot()
         .into_iter()

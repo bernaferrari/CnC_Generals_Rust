@@ -25,7 +25,7 @@ mod receiving_tests {
         let (mut world, id) = world("Stale");
         let live_birth = Arc::clone(&world.host_object(id).unwrap().visual_draw_identity_token);
         let stale_birth = Arc::new(());
-        world.named_script_cache.seed([
+        world.scripting.named_script_cache.seed([
             ("Stale".into(), id, Arc::clone(&stale_birth)),
             ("Stale".into(), id, Arc::clone(&live_birth)),
             ("stale".into(), id, Arc::clone(&live_birth)),
@@ -35,12 +35,12 @@ mod receiving_tests {
         assert_eq!(world.host_object_id_by_script_name("Stale"), None);
         assert_eq!(world.host_named_unit_id_map(), expected);
         assert_eq!(
-            world.named_script_cache.wire(),
+            world.scripting.named_script_cache.wire(),
             [("Stale".into(), id.0), ("Stale".into(), id.0), ("stale".into(), id.0)]
         );
 
-        world.named_script_cache.remove(id, &stale_birth);
-        assert!(world.named_script_cache.did_exist("Stale"));
+        world.scripting.named_script_cache.remove(id, &stale_birth);
+        assert!(world.scripting.named_script_cache.did_exist("Stale"));
         assert_eq!(world.host_named_unit_id_map(), expected);
     }
 
@@ -145,12 +145,12 @@ mod receiving_tests {
                 assert!(owner.transfer_script_object_name(donor, target));
                 assert_eq!(owner.host_object(donor).unwrap().name, "Donor");
                 assert_eq!(
-                    owner.host_object(target).unwrap().custom_indicator_color,
+                    owner.host_object(target).unwrap().appearance.custom_indicator_color,
                     Some(0xff123456)
                 );
                 assert_eq!(owner.host_object_id_by_script_name("Donor"), Some(target));
                 assert_eq!(owner.host_object_id_by_script_name("TargetOld"), None);
-                assert!(owner.named_script_cache.did_exist("TargetOld"));
+                assert!(owner.scripting.named_script_cache.did_exist("TargetOld"));
                 let tracker = gamelogic::scripting::engine::get_named_object_tracker();
                 tracker
                     .register_named_object("ForeignOnly".into(), 999)
@@ -165,8 +165,8 @@ mod receiving_tests {
                     .restore_from_snapshot(&decoded, &mut restored)
                     .unwrap();
                 assert_eq!(
-                    restored.named_script_cache.wire(),
-                    owner.named_script_cache.wire()
+                    restored.scripting.named_script_cache.wire(),
+                    owner.scripting.named_script_cache.wire()
                 );
                 assert_eq!(
                     tracker.get_object_id("ForeignOnly").unwrap(),
@@ -177,8 +177,8 @@ mod receiving_tests {
                 restored.destroy_object(target).unwrap();
                 owner.process_destroy_list();
                 restored.process_destroy_list();
-                assert!(owner.named_script_cache.did_exist("Donor"));
-                assert!(restored.named_script_cache.did_exist("Donor"));
+                assert!(owner.scripting.named_script_cache.did_exist("Donor"));
+                assert!(restored.scripting.named_script_cache.did_exist("Donor"));
                 assert_eq!(
                     restored.host_object_id_by_script_name("Donor"),
                     None,
@@ -198,7 +198,7 @@ mod receiving_tests {
                 first_update(&mut source);
                 let (mut live, live_id) = world("Live");
                 first_update(&mut live);
-                let before = live.named_script_cache.wire();
+                let before = live.scripting.named_script_cache.wire();
                 let builder = crate::save_load::SnapshotBuilder::new();
                 let mut snapshot = builder.create_world_snapshot(&source).unwrap();
                 snapshot
@@ -208,7 +208,7 @@ mod receiving_tests {
                     .unwrap()
                     .named_objects = vec![("Valid".into(), id.0), ("Foreign".into(), 999_999)];
                 assert!(builder.restore_from_snapshot(&snapshot, &mut live).is_err());
-                assert_eq!(live.named_script_cache.wire(), before);
+                assert_eq!(live.scripting.named_script_cache.wire(), before);
                 assert_eq!(live.host_object_id_by_script_name("Live"), Some(live_id));
                 assert_eq!(source.host_object_id_by_script_name("Source"), Some(id));
             },
@@ -227,7 +227,7 @@ mod initial_and_stage_tests {
             "legitimate_initial_cache_rebuilds_from_restored_roster_at_actual_first_update",
             || {
                 let (source, id) = world("InitialName");
-                assert!(source.named_script_cache.wire().is_empty());
+                assert!(source.scripting.named_script_cache.wire().is_empty());
                 let builder = crate::save_load::SnapshotBuilder::new();
                 let snapshot = builder.create_world_snapshot(&source).unwrap();
                 assert!(
@@ -326,7 +326,7 @@ mod prepared_event_tests {
                 first_update(&mut owner);
                 first_update(&mut peer);
                 assert_eq!(id, peer_id);
-                owner.game_mode = crate::game_logic::GameMode::Skirmish;
+                owner.match_rules.game_mode = crate::game_logic::GameMode::Skirmish;
                 let mut foreign_player = gamelogic::player::Player::new(1);
                 foreign_player.set_player_name_key(
                     game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(
@@ -395,7 +395,7 @@ mod load_reset_tests {
                     &mut receiver,
                 )
                 .unwrap();
-                assert!(receiver.named_script_cache.wire().is_empty());
+                assert!(receiver.scripting.named_script_cache.wire().is_empty());
                 assert_eq!(receiver.host_object_id_by_script_name("BeforeLoad"), None);
                 assert!(
                     !receiver

@@ -222,16 +222,16 @@ fn frame_publishes_weapon_facts_and_the_current_path_cursor() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let e = frame.objects.iter().find(|row| row.id == id).unwrap();
-    assert!(e.has_weapon && e.has_secondary_weapon);
-    assert!((e.weapon_damage - 25.0).abs() < 0.01);
-    assert!((e.weapon_range - 150.0).abs() < 0.01);
-    assert!((e.weapon_min_range - 5.0).abs() < 0.01);
-    assert_eq!(e.weapon_ammo, 30);
-    assert!(e.weapon_can_target_air);
-    assert!((e.move_max_speed - 12.5).abs() < 0.01);
-    assert!((e.velocity.z - 2.0).abs() < 0.01);
-    assert_eq!(e.path_len, 2);
-    assert_eq!(e.path_index, 1);
+    assert!(e.weapon.present && e.weapon_set.has_secondary_weapon);
+    assert!((e.weapon.damage - 25.0).abs() < 0.01);
+    assert!((e.weapon.range - 150.0).abs() < 0.01);
+    assert!((e.weapon.min_range - 5.0).abs() < 0.01);
+    assert_eq!(e.weapon.ammo, 30);
+    assert!(e.weapon.can_target_air);
+    assert!((e.motion.move_max_speed - 12.5).abs() < 0.01);
+    assert!((e.motion.velocity.z - 2.0).abs() < 0.01);
+    assert_eq!(e.motion.path_len, 2);
+    assert_eq!(e.motion.path_index, 1);
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn published_body_damage_keeps_really_damaged_ordinal() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let tank = frame.objects.iter().find(|row| row.id == oid).unwrap();
     assert_eq!(
-        tank.body_damage_state,
+        tank.damage.body_damage_state,
         BodyDamageType::ReallyDamaged.ordinal()
     );
     assert_eq!(
@@ -287,16 +287,16 @@ fn frame_publishes_receiving_shock_stun_and_terrain_marks() {
         o.shock.allow_bounce = true;
         o.shock.grounded_once = true;
         o.shock.was_airborne = true;
-        o.cell_is_cliff = true;
-        o.cell_is_underwater = false;
+        o.surface.cell_is_cliff = true;
+        o.surface.cell_is_underwater = false;
     }
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let unit = frame.objects.iter().find(|row| row.id == oid).unwrap();
-    assert_eq!(unit.shock_stun_frames, 30);
-    assert!(unit.shock_allow_bounce && unit.shock_grounded_once && unit.shock_was_airborne);
-    assert!(unit.cell_is_cliff);
-    assert!(!unit.cell_is_underwater);
+    assert_eq!(unit.shock.stun_frames, 30);
+    assert!(unit.shock.allow_bounce && unit.shock.grounded_once && unit.shock.was_airborne);
+    assert!(unit.terrain.cell_is_cliff);
+    assert!(!unit.terrain.cell_is_underwater);
 
     let owner = logic.host_object(oid).unwrap();
     assert_eq!(

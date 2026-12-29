@@ -92,7 +92,7 @@ fn mine_clear_approach_stamps_each_receiving_world_frame() {
             object.ai_state(),
             generals_main::game_logic::AIState::Moving
         );
-        assert_eq!(object.donut_timer, frame.wrapping_add(75));
+        assert_eq!(object.locomotor.donut_timer, frame.wrapping_add(75));
         assert_eq!(
             object.movement.target_position,
             Some(logic.host_object(mine).unwrap().get_position())

@@ -121,8 +121,8 @@ fn freeze_object_inputs(
             {
                 superweapon_candidates.push((serial, obj.id));
             }
-            if obj.emoticon.frames_left > 0
-                && !obj.emoticon.name.is_empty()
+            if obj.appearance.emoticon.frames_left > 0
+                && !obj.appearance.emoticon.name.is_empty()
                 && !status.destroyed
                 && obj.is_alive()
             {
@@ -144,7 +144,9 @@ fn freeze_object_inputs(
                 fow_visibility: visibility,
                 drawable_shroud: drawable,
                 remembers_ghost,
-                hidden_dead: obj.drawable_hidden && status.destroyed && obj.health.current <= 0.,
+                hidden_dead: obj.appearance.drawable_hidden
+                    && status.destroyed
+                    && obj.health.current <= 0.,
                 ground_height: PRESENTATION_DEFAULT_GROUND_HEIGHT,
                 ground_height_from_terrain: false,
             });
@@ -180,21 +182,38 @@ fn freeze_object_inputs(
     }
 }
 
-// Each field has one source for both publication and reuse. The optional
-// `=>` expression compares borrowed data where building the value would
-// allocate, mutate a cache or lose identity/pose detail. Ordinary expressions
-// must be pure. The complete struct literal makes new fields mandatory.
+// One expression per field for both publication and comparison. Override
+// equality with `=>` to compare by reference where sampling allocates, mutates
+// a cache or needs identity/pose checks. Only pure expressions may omit it.
+// Require complete component literals so a new sample cannot silently default.
 macro_rules! publish_object {
-    (@same $old:ident, $field:ident, $value:expr => $check:expr) => { $check };
-    (@same $old:ident, $field:ident, $value:expr) => { $old.$field == $value };
+    (@same $existing:expr, $value:expr => $check:expr) => { $check };
+    (@same $existing:expr, $value:expr) => { $existing == $value };
     ($prior:expr, $lists:ident, $slot:expr, |$old:ident| {
         $($(#[$attr:meta])* $field:ident: $value:expr $(=> $check:expr)?,)*
+        @components
+        $($group:ident: $ty:ident {
+            $($(#[$sub_attr:meta])* $part:ident: $sample:expr $(=> $matches:expr)?,)*
+        },)*
+        @lists
+        $($list:ident: $collect:expr => $reusable:expr,)*
     }) => {{
         let previous = $prior;
         let unchanged = previous.filter(|&$old| {
             $(
                 $(#[$attr])*
-                if !publish_object!(@same $old, $field, $value $(=> $check)?) {
+                if !publish_object!(@same $old.$field, $value $(=> $check)?) {
+                    return false;
+                }
+            )*
+            $($(
+                $(#[$sub_attr])*
+                if !publish_object!(@same $old.$group.$part, $sample $(=> $matches)?) {
+                    return false;
+                }
+            )*)*
+            $(
+                if !($reusable) {
                     return false;
                 }
             )*
@@ -206,6 +225,10 @@ macro_rules! publish_object {
         } else {
             RenderableObject::publish(RenderableObjectData {
                 $($(#[$attr])* $field: $value,)*
+                $($group: $ty {
+                    $($(#[$sub_attr])* $part: $sample,)*
+                },)*
+                $($list: $collect,)*
             }, previous)
         }
     }};
@@ -269,8 +292,10 @@ struct DrawColors {
 impl DrawColors {
     fn for_object(obj: &Object, players: &PlayerColors) -> Self {
         let owner = obj.owner_player_id.and_then(|id| players.get(&id));
-        let house = owner.and_then(|&(rgba, _)| rgba).unwrap_or(obj.team_color);
-        let indicator = if let Some(raw) = obj.custom_indicator_color {
+        let house = owner
+            .and_then(|&(rgba, _)| rgba)
+            .unwrap_or(obj.appearance.team_color);
+        let indicator = if let Some(raw) = obj.appearance.custom_indicator_color {
             [(raw >> 16) as u8, (raw >> 8) as u8, raw as u8]
         } else {
             owner.map_or([0; 3], |&(_, rgb)| rgb)
@@ -307,23 +332,23 @@ impl ObjectInput<'_> {
         prior: &mut &'a [PresentationDirectHostDrawable],
     ) -> Option<&'a PresentationDirectHostDrawable> {
         let obj = self.obj;
-        if self.remembers_ghost || obj.drawable_hidden {
+        if self.remembers_ghost || obj.appearance.drawable_hidden {
             return None;
         }
         let direct = previous_row(prior, obj.id, |row| row.object.id)?;
         let old = &direct.object;
         if !logic.can_reuse_resting_draw(&obj.id)
             || obj.get_transform_matrix().y_axis.truncate() != Vec3::Y
-            || old.local_lean != [0.; 2]
-            || old.stride_from_speed != logic.motion_rules.enhanced()
+            || old.collapse.local_lean != [0.; 2]
+            || old.motion.stride_from_speed != logic.motion_rules.enhanced()
             || old.team_color != colors.house
-            || obj.custom_indicator_color.is_some()
+            || obj.appearance.custom_indicator_color.is_some()
             || direct.draw_indicator_color != colors.indicator
             || old.fow_visibility != self.fow_visibility
             || old.drawable_shroud != self.drawable_shroud
             || old.position != obj.get_position()
-            || old.ground_height != self.ground_height
-            || old.ground_height_from_terrain != self.ground_height_from_terrain
+            || old.terrain.ground_height != self.ground_height
+            || old.terrain.ground_height_from_terrain != self.ground_height_from_terrain
         {
             return None;
         }
@@ -350,7 +375,7 @@ struct FrameTemplate<'a> {
 impl<'a> FrameTemplate<'a> {
     fn resolve(logic: &'a GameLogic, name: &str) -> Self {
         let visual = logic.templates.get(name);
-        let content = logic.receiving_module_content.as_ref();
+        let content = logic.object_content.receiving_module_content.as_ref();
         Self {
             visual,
             admitted: content.and_then(|content| content.admitted_template(name)),
@@ -383,7 +408,7 @@ impl<'a> FrameTemplate<'a> {
     ) -> PresentationDirectHostDrawable {
         let template = obj.get_template();
         let visual_mesh_scale = direct_host_visual_mesh_scale(logic, obj, visual_template_str);
-        let velocity = renderable.velocity;
+        let velocity = renderable.motion.velocity;
         let speed_squared = draw_speed_squared(velocity);
         let visual_template = self.visual;
         let object_visual = (visual_template_str == template.name.as_str()).then_some(template);
@@ -419,6 +444,7 @@ impl<'a> FrameTemplate<'a> {
                 .and_then(|template| template.receiving_draw_models())
                 .or_else(|| object_visual.and_then(|template| template.receiving_draw_models())),
             debris_model_override: obj
+                .appearance
                 .debris_draw
                 .as_ref()
                 .map(|debris| debris.model_name.clone()),
@@ -624,7 +650,11 @@ fn carries_flame_weapon(logic: &GameLogic, obj: &Object) -> bool {
                 .borrow_selected_native_weapon_rule(slot)
                 .or_else(|| {
                     let name = obj.weapon_name_for_slot(slot)?;
-                    logic.weapon_definitions.as_ref()?.get_by_name(name)
+                    logic
+                        .combat_rules
+                        .weapon_definitions
+                        .as_ref()?
+                        .get_by_name(name)
                 })
                 .is_some_and(|rule| rule.damage_type == generals_sim::damage::DamageType::Flame)
     })
@@ -669,7 +699,7 @@ impl ShadowSources {
     ) -> (u32, bool, shadow::ShadowReceiver) {
         let template = obj.get_template();
         let name = obj.template_name.as_str();
-        let shadow_type_bits = match &obj.debris_draw {
+        let shadow_type_bits = match &obj.appearance.debris_draw {
             Some(debris) => debris.shadow_type,
             None if template.shadow_type != 0 => template.shadow_type,
             None => *facts.legacy_shadow.get_or_init(|| {
@@ -681,7 +711,7 @@ impl ShadowSources {
         } else {
             obj.presentation_shadows_enabled_for(shadow_type_bits)
         };
-        let receiver = if !obj.drawable_hidden && shadow_type_bits != 0 {
+        let receiver = if !obj.appearance.drawable_hidden && shadow_type_bits != 0 {
             use generals_sim::pathfinding::PathfindLayerEnum;
             let layer = PathfindLayerEnum::from_u32(obj.pathfind_layer.into());
             let layer_height = (layer != PathfindLayerEnum::Ground).then(|| {
@@ -750,7 +780,7 @@ impl Scene {
         }
         let draw_identity = logic.live_draw_playback_identity(obj);
         if input.remembers_ghost {
-            let scale = obj.drawable_instance_scale;
+            let scale = obj.appearance.drawable_instance_scale;
             let chart_only =
                 input.fow_visibility.fully_obscures_drawable() && logic.needs_landmark_capture(obj);
             let ghost = |identity| HostGhostScaleSource {
@@ -809,7 +839,7 @@ pub(super) fn freeze(
     storage: super::super::render_worker::SnapshotStorage,
     previous: Option<&PresentationFrame>,
 ) -> Scene {
-    let mut lists = std::mem::take(&mut logic.snapshot_lists);
+    let mut lists = std::mem::take(&mut logic.snapshot_cache.snapshot_lists);
     let FrameInputs {
         rows,
         fow_grid,
@@ -871,14 +901,14 @@ pub(super) fn freeze(
         let powers = read_power(
             obj,
             &obj.get_template().special_power_modules,
-            prior.map(|row| &row.special_power_module_states),
+            prior.map(|row| &row.special_power.module_states),
         );
         projection.publish_row(&mut scene, row, prior, powers, &mut lists);
     }
     lists.finish(scene.objects.len());
     drop(read_power);
     drop(projection);
-    logic.snapshot_lists = lists;
+    logic.snapshot_cache.snapshot_lists = lists;
     scene
 }
 
@@ -973,7 +1003,7 @@ impl<'a> Projection<'a> {
             &mut self.fallback_draw_models,
         );
         // Freeze mesh scale (common combat = 1.0; CINE/weapon peels).
-        let mesh_scale = obj.drawable_instance_scale;
+        let mesh_scale = obj.appearance.drawable_instance_scale;
 
         let ready_power = ready_superweapon(logic, obj);
         let building_data = obj.building_data.as_ref();
@@ -987,11 +1017,11 @@ impl<'a> Projection<'a> {
             .or_insert_with(|| FrameTemplate::resolve(logic, name));
         let braced = obj.holds_weapon_pose(logic_frame);
         let is_alive = obj.is_alive();
-        let float_update = obj.float_update.as_ref();
+        let float_update = obj.collapse.float_update.as_ref();
         let (topple_dir_x, topple_dir_y) = obj.presentation_topple_dir();
         let weapon = obj.weapon.as_ref();
         let secondary_weapon = obj.secondary_weapon.as_ref();
-        let command_set_override_ref = obj.command_set_override.as_deref().unwrap_or("");
+        let command_set_override_ref = obj.orders.command_set_override.as_deref().unwrap_or("");
         let command_set_name_ref = if !command_set_override_ref.is_empty() {
             command_set_override_ref
         } else {
@@ -1009,7 +1039,7 @@ impl<'a> Projection<'a> {
             actor_attitude(logic, obj, enhanced, is_infantry, is_alive, logic_frame);
         let computed_team_color = colors.visible_house(obj, &passengers, local_team);
         let has_flame_weapon = carries_flame_weapon(logic, obj);
-        let beacon_caption = logic.beacon_client.caption(obj.id);
+        let beacon_caption = logic.beacons.beacon_client.caption(obj.id);
         let (shadow_type_bits, shadows_enabled, computed_shadow_receiver) = self.shadows.sample(
             logic,
             obj,
@@ -1053,7 +1083,7 @@ impl<'a> Projection<'a> {
         });
         let weapon_ready_percent = obj.get_most_percent_ready_to_fire_any_weapon(
             self.weapon_ready_time_seconds,
-            &logic.solo_weapon_bonus_set,
+            &logic.combat_rules.solo_weapon_bonus_set,
         );
         let pick_box_half_extents = (is_structure
             && geom.authored
@@ -1067,9 +1097,9 @@ impl<'a> Projection<'a> {
             0.0
         };
         let explicit_opacity = if enhanced && obj.slow_death.is_some() && is_infantry {
-            obj.drawable_explicit_opacity * obj.sinking_body_opacity(logic_frame)
+            obj.appearance.drawable_explicit_opacity * obj.sinking_body_opacity(logic_frame)
         } else {
-            obj.drawable_explicit_opacity
+            obj.appearance.drawable_explicit_opacity
         };
         let model_key_ref = draw_models.first().map(|model| model.model_key.as_str());
         let spawn_children = canonical.and_then(|owner| freeze_spawn_children(logic, owner));
@@ -1081,6 +1111,7 @@ impl<'a> Projection<'a> {
             .last()
             .and_then(|e| e.fx_name.as_deref());
         let bone_fx = obj
+            .damage
             .bone_fx_damage
             .as_ref()
             .and_then(|b| b.last_fx.as_deref());
@@ -1122,13 +1153,14 @@ impl<'a> Projection<'a> {
         let ready_sp_name = ready_power.map(|module| module.special_power_template.as_str());
         let ready_sp_id = ready_power.map(|module| module.special_power_template_id);
         let defector_flash = obj
+            .interactions
             .defection_helper
             .as_ref()
             .is_some_and(|d| d.flash_this_frame || d.final_white_flash);
         let pilot_source_owner = logic.pilot_promotion_source_owner(obj);
         let pilot_target_owner = logic.pilot_promotion_target_owner(obj, ground_height);
         let moving = live_draw_source::moving_for_draw(obj, logic_frame, braced);
-        let hacking = logic.hacker_income.is_hacking(obj.id);
+        let hacking = logic.income.hacker_income.is_hacking(obj.id);
         let effectively_stealthed = obj.is_effectively_stealthed();
         let can_disguise_as_team = freeze_direct_can_disguise_as_team(obj);
         let friendly_stealth_opacity = freeze_friendly_stealth_opacity(obj);
@@ -1141,16 +1173,16 @@ impl<'a> Projection<'a> {
             & (1u128 << crate::game_logic::host_enum_table_residual::user_2_model_bit()))
             != 0;
         let enemy_near = obj.shows_enemy_near();
-        let computed_armed = obj.armed_riders_upgrade_weapon_set
-            || (!obj.occupants.is_empty() && obj.passengers_allowed_to_fire);
+        let computed_armed = obj.passengers.armed_riders_upgrade_weapon_set
+            || (!obj.occupants.is_empty() && obj.passengers.passengers_allowed_to_fire);
         let disguise_transition_opacity = if obj.status.disguise_transition_frames > 0 {
             obj.status.disguise_transition_opacity
         } else {
             1.0
         };
         let continuous_fire_consecutive =
-            obj.consecutive_shots_at_target.min(u16::MAX as u32) as u16;
-        let sp_cooldown = obj.special_power_cooldown.max(0.0);
+            obj.firing.consecutive_shots_at_target.min(u16::MAX as u32) as u16;
+        let sp_cooldown = obj.powers.special_power_cooldown.max(0.0);
         let alt_turret_angle_deg = obj
             .alt_turret_ai
             .as_ref()
@@ -1164,12 +1196,13 @@ impl<'a> Projection<'a> {
         let contain_module_present = contain_kind != crate::game_logic::ContainModuleKind::None;
         let contain_admission = containment.normal_enter_admission();
         let anim_steer_turn = obj
+            .collapse
             .animation_steering
             .as_ref()
             .map(|s| s.current_turn_anim as u8)
             .unwrap_or(0);
         let is_mobile = obj.is_mobile();
-        let last_damage_source_host = obj.last_damage_source.map(|id| id.0).unwrap_or(0);
+        let last_damage_source_host = obj.damage.last_damage_source.map(|id| id.0).unwrap_or(0);
         let camo_heat_vision_opacity = obj.pending_second_material_pass().unwrap_or(0.0);
         #[cfg(feature = "game_client")]
         let authors_hijacked =
@@ -1186,377 +1219,441 @@ impl<'a> Projection<'a> {
                 => old.orientation.to_bits() == computed_orientation.to_bits(),
             health_current: auth_health,
             model_condition_bits: model_condition_bits,
-            velocity: world_velocity,
-            moving: moving,
-            attacking: obj.attacking_for_draw(braced),
-            is_firing_weapon: obj.status.is_firing_weapon,
-            turret_angle_deg: obj.turret_ai.turret_angle_deg,
             selected: obj.status.selected && !obj.drawable_is_effectively_hidden(),
             fow_visibility: fow_visibility,
-            weapon_ready_percent: weapon_ready_percent,
-            local_lean: computed_local_lean,
             draw_playback_identity: Some(draw_identity)
                 => old.draw_playback_identity.as_ref().is_some_and(|id| {
                     id == &draw_identity && id.native_pose() == draw_identity.native_pose()
                 }),
-            production_queue: building_data
-                .map(|b| {
-                    b.production_queue
-                        .iter()
-                        .map(PresentationProductionItem::from_host_item)
-                        .collect()
-                })
-                .unwrap_or_default()
-                => production_empty && old.production_queue.is_empty(),
-            rider_change_allowed_templates: self.rider_change_rosters
-                .allowed_templates(logic, containment)
-                => rider_change_empty && old.rider_change_allowed_templates.is_empty(),
             receiving_draw_models: template.receiving_draw_models(),
             #[cfg(feature = "game_client")]
             native_emp_update: obj.has_native_emp_update(),
             template_name: obj.template_name.clone()
                 => old.template_name == obj.template_name,
-            has_flame_weapon: has_flame_weapon,
             beacon_caption: beacon_caption.map(str::to_owned)
                 => old.beacon_caption.as_deref() == beacon_caption,
             is_beacon: is_beacon,
             team: passengers.apparent_team,
             owner_player_id: obj.owner_player_id,
             team_color: computed_team_color,
-            float_yaw: float_update.map(|f| f.yaw).unwrap_or(0.0),
-            float_pitch: float_update.map(|f| f.pitch).unwrap_or(0.0),
-            float_enabled: float_update.is_some_and(|f| f.enabled),
-            float_sink_since: float_sink_since,
-            float_sink_until: float_sink_until,
-            topple_lean_radians: topple_lean,
-            ash: ash,
-            topple_dir_x: topple_dir_x,
-            topple_dir_y: topple_dir_y,
-            shadows_enabled: shadows_enabled,
-            shadow_type_bits: shadow_type_bits,
-            shadow_size_x: template.shadow_size_x,
-            shadow_receiver: computed_shadow_receiver,
-            terrain_decal_type: obj.terrain_decal.decal_type,
-            terrain_decal_size: obj.terrain_decal.size,
-            terrain_decal_opacity: decal_opacity,
-            move_destination: auth_dest,
-            target_location: obj.target_location,
-            guard_target: guard_target,
-            using_ability: obj.status.using_ability,
-            airborne_target: obj.status.airborne_target,
-            producer_id: obj.producer_id,
-            remote_charge_planter: obj.remote_charge_planter(),
-            show_healing: show_healing,
-            healing_icon_type: healing_icon_type,
-            parachuting: obj.is_parachuting(),
-            parachute_open: obj.is_parachute_open(),
-            object_weather: obj.object_weather,
-            object_time: obj.object_time,
-            captured: captured,
-            prone: obj.prone_timer > 0.0,
-            emoticon_name: obj.emoticon.name.clone()
-                => old.emoticon_name == obj.emoticon.name,
-            emoticon_frames_left: obj.emoticon.frames_left,
-            is_surrendered: obj.is_surrendered,
-            formation_id: obj.formation_id,
-            formation_offset: obj.formation_offset,
-            over_water: obj.over_water,
-            cell_is_cliff: obj.cell_is_cliff,
-            cell_is_underwater: obj.cell_is_underwater,
-            move_max_speed: obj.movement.max_speed,
-            stride_from_speed: enhanced,
-            stride_speed: stride_speed,
-            ai_state_ordinal: obj.ai_state().to_ordinal(),
-            attack_target: auth_target,
-            path_len: obj.movement.path.len().min(u16::MAX as usize) as u16,
-            path_index: path_index,
-            occupant_count: passengers.displayed,
-            rappeller_count: passengers.rappellers,
-            #[cfg(gpui_menu_native)]
-            can_repeat_production: !production_empty
-                && logic.production_max_queue_entries_for_object(obj) > 1,
-            #[cfg(gpui_menu_native)]
-            can_reorder_production: !production_empty
-                && logic.airfield_parking_capacity(obj.id).is_none(),
-            production_paused: building_data.is_some_and(|b| b.production_paused),
-            rally_point: obj.rally_point_for_exit(),
-            guard_position: guard_position,
-            garrisoned_units: passengers.visible.into_owned()
-                => old.garrisoned_units.as_slice() == passengers.visible.as_ref(),
-            spawn_children: spawn_children,
-            normal_enter_authoritative_occupant_count: Some(passengers.total),
-            stealth_garrison_occupant_count: passengers.stealth,
-            max_garrison: passengers.max_garrison,
-            power_provided: obj.power_provided,
-            power_consumed: obj.power_consumed,
-            stored_supplies: obj.stored_resources.supplies,
-            authored_warehouse_boxes: obj.warehouse_boxes(),
-            authored_carried_boxes: authored_carried_boxes,
-            drawable_supply_boxes: obj.supply.drawable_boxes,
-            drawable_supply_max_boxes: obj.supply.drawable_max_boxes,
-            dock_kind: template.dock_kind,
-            capturable: template.capturable,
-            immune_to_capture: template.immune_to_capture,
-            capture_garrisonable: template.garrison_contain_max.is_some(),
-            authors_hijacked_vehicle_crate_collide: authors_hijacked,
-            capture_power: template.capture_power,
-            capture_power_ready: capture_power_ready,
-            hacker_disable_building_capable: hacker_disable_capable,
-            hacker_disable_building_ready: hacker_disable_ready,
-            special_power_ready_template_name: ready_sp_name.map(str::to_owned)
-                => old.special_power_ready_template_name.as_deref() == ready_sp_name,
-            special_power_ready_template_id: ready_sp_id,
-            special_power_override_destination: obj.special_powers.override_destination,
+            object_weather: obj.appearance.object_weather,
+            object_time: obj.appearance.object_time,
+            is_surrendered: obj.orders.is_surrendered,
             health_max: obj.health.maximum,
             is_deployed: obj.status.deployed,
-            selection_flash_remaining: obj.selection_flash.remaining,
-            selection_flash_color: obj.selection_flash.color,
             destroyed: destroyed_for_mesh,
-            idle_worker_removed: obj.status.idle_worker_removed,
-            radar_active: obj.radar_extension.is_active(),
-            radar_extend_complete: obj.radar_extension.is_complete(),
-            production_door_phase: obj.production_doors.phases[0],
-            body_damage_state: body_ord,
-            damage_fx_name: damage_fx.map(str::to_owned)
-                => old.damage_fx_name.as_deref() == damage_fx,
-            bone_fx_name: bone_fx.map(str::to_owned)
-                => old.bone_fx_name.as_deref() == bone_fx,
-            poison_tinted: obj.is_poison_tinted(),
             undetected_defector: obj.is_undetected_defector(),
             defector_flash: defector_flash,
-            death_fx_name: death_fx.map(str::to_owned)
-                => old.death_fx_name.as_deref() == death_fx,
-            death_type_name: death_type_name.to_owned()
-                => old.death_type_name.as_str() == death_type_name,
-            under_construction: auth_under_construction,
-            is_dozer_task_pending: obj.dozer_tasks.requests[0].target.is_some(),
-            dozer_build_target: obj.dozer_tasks.requests[0].target,
-            construction_percent: auth_construction_percent.clamp(0.0, 1.0),
-            ocl_timer_seconds: ocl_timer_seconds,
-            sold: obj.status.sold,
-            script_unsellable: obj.core.script_unsellable,
-            single_use_command_used: obj.core.single_use_command_used,
-            unselectable: obj.status.unselectable,
-            selectable: obj.core.selectable,
-            is_rebuild_hole: obj.rebuild_hole.present,
-            rebuild_template_name: obj.rebuild_hole.template_name.clone().unwrap_or_default()
-                => old.rebuild_template_name == obj.rebuild_hole.template_name.as_deref().unwrap_or(""),
-            rebuild_ready_frame: obj.rebuild_hole.ready_frame,
-            rebuild_spawner_id: obj.rebuild_hole.spawner_id,
-            rebuild_worker_id: obj.rebuild_hole.worker_id,
-            rebuild_reconstructing_id: obj.rebuild_hole.reconstructing_id,
-            reconstructing: obj.status.reconstructing,
-            veterancy: PresentationVeterancy::from_host(obj.experience.level),
-            pilot_promotion_source_owner: pilot_source_owner,
-            pilot_promotion_target_owner: pilot_target_owner,
-            experience_points: obj.experience.current.max(0.0),
-            is_aiming_weapon: obj.status.is_aiming_weapon || braced,
-            produced_at_helipad: obj.is_kind_of(KindOf::ProducedAtHelipad),
-            disabled_emp: obj.status.disabled_emp,
-            disabled_paralyzed: obj.status.disabled_paralyzed,
-            disabled_underpowered: obj.status.disabled_underpowered,
-            disabled_hacked: obj.status.disabled_hacked,
-            disabled_unmanned: obj.status.disabled_unmanned,
-            disabled_held: obj.status.disabled_held,
-            disabled_freefall: obj.status.disabled_freefall,
-            disabled_default: obj.status.disabled_default,
-            disabled_script_underpowered: obj.status.disabled_script_underpowered,
-            disabled_script_disabled: obj.status.disabled_script_disabled,
             hacking_packing_or_unpacking: hacking,
-            weapons_jammed: obj.status.weapons_jammed,
             masked: obj.status.masked,
             unattackable: obj.is_kind_of(KindOf::Unattackable),
-            reject_unmanned: obj.is_kind_of(KindOf::RejectUnmanned),
             is_force_attackable: obj.is_kind_of(KindOf::ForceAttackable),
-            always_selectable: obj.is_kind_of(KindOf::AlwaysSelectable),
             is_crate: is_crate,
             is_salvage_crate: is_salvage_crate,
-            ignoring_stealth: obj.status.ignoring_stealth,
             repulsor: obj.status.repulsor,
-            stealthed: obj.status.stealthed,
-            detected: obj.status.detected,
-            effectively_stealthed: effectively_stealthed,
-            can_disguise_as_team: can_disguise_as_team,
-            friendly_stealth_opacity: friendly_stealth_opacity,
-            friendly_stealth_opacity_max: friendly_stealth_opacity_max,
-            disabled: disabled,
-            contained_by: obj.contained_by,
-            force_attack: obj.force_attack,
-            has_weapon: weapon.is_some(),
-            weapon_range: weapon.map(|w| w.range).unwrap_or(0.0),
-            weapon_damage: weapon.map(|w| w.damage).unwrap_or(0.0),
-            weapon_min_range: weapon.map(|w| w.min_range).unwrap_or(0.0),
-            weapon_reload_time: weapon.map(|w| w.reload_time).unwrap_or(0.0),
-            weapon_ammo: weapon_ammo,
-            projectile_clip_statuses: projectile_clip_statuses,
-            ammo_pip_total: ammo_pip_total,
-            ammo_pip_full: ammo_pip_full,
-            weapon_can_target_air: weapon.map(|w| w.can_target_air).unwrap_or(false),
-            weapon_can_target_ground: weapon.map(|w| w.can_target_ground).unwrap_or(true),
-            weapon_projectile_speed: weapon.map(|w| w.projectile_speed).unwrap_or(0.0),
-            armed_riders_upgrade_weapon_set: obj.armed_riders_upgrade_weapon_set,
-            weapon_set_player_upgrade: obj.test_weapon_condition(3),
-            second_life: obj.armor_set_second_life,
-            front_crushed: obj.front_crushed,
-            back_crushed: obj.back_crushed,
             user_1: user_1,
             user_2: user_2,
-            weapon_crate_upgrade: obj.weapon_crate_upgrade(),
-            armor_crate_upgrade: obj.armor_crate_upgrade,
             enemy_near: enemy_near,
-            armed: computed_armed,
-            camo_stealth_look: obj.camo_stealth_look,
-            disguise_as_template: obj.disguise.shown_template.clone()
-                => old.disguise_as_template == obj.disguise.shown_template,
-            disguise_as_team: obj.disguise.shown_team,
-            disguised: obj.status.disguised,
-            disabled_subdued: obj.status.disabled_subdued,
-            is_carbomb: obj.status.is_carbomb,
-            weapon_set_carbomb: obj.test_weapon_condition(7),
-            authors_carbomb_weapon_set: obj.authors_carbomb_weapon_set(),
-            bomb_type: bomb_type,
-            bomb_timer_seconds: bomb_timer_seconds,
-            hijacked: obj.status.hijacked,
-            disguise_transition_opacity: disguise_transition_opacity,
-            detection_range: obj.detector.range.max(0.0),
-            detection_rate_frames: obj.detector.rate_frames,
-            innate_stealth: obj.innate_stealth,
-            weapon_bonus_frenzy_until_frame: obj.bonuses.frenzy_until_frame,
-            continuous_fire_consecutive: continuous_fire_consecutive,
-            continuous_fire_coast_until_frame: obj.continuous_fire_coast_until_frame,
-            battle_plan_sight_scalar_applied: obj.battle_plan_sight_scalar_applied,
-            special_power_ready: obj.special_power_ready,
-            special_power_module_states: special_power_module_states
-                => std::sync::Arc::ptr_eq(&old.special_power_module_states, &special_power_module_states),
-            special_power_cooldown: sp_cooldown,
-            special_power_cooldown_remaining: obj.special_power_cooldown_remaining.max(0.0),
             object_type: PresentationObjectType::from_host(obj.object_type),
-            sub_object_visibility: obj.sub_object_visibility.clone()
-                => old.sub_object_visibility == obj.sub_object_visibility,
+            sub_object_visibility: obj.appearance.sub_object_visibility.clone()
+                => old.sub_object_visibility == obj.appearance.sub_object_visibility,
             upgrade_cameo_names: template.upgrade_cameo_names.clone()
                 => old.upgrade_cameo_names == template.upgrade_cameo_names,
-            has_secondary_weapon: secondary_weapon.is_some(),
-            secondary_weapon_range: secondary_weapon.map(|w| w.range).unwrap_or(0.0),
-            secondary_weapon_damage: secondary_weapon.map(|w| w.damage).unwrap_or(0.0),
-            turret_pitch_deg: obj.turret_ai.turret_pitch_deg,
-            alt_turret_angle_deg: alt_turret_angle_deg,
-            alt_turret_pitch_deg: alt_turret_pitch_deg,
-            turret_idle_scanning: obj.turret_ai.turret_idle_scanning,
-            weapon_bonus_enthusiastic: obj.bonuses.enthusiastic,
-            weapon_bonus_subliminal: obj.bonuses.subliminal,
-            weapon_bonus_horde: obj.bonuses.horde,
-            weapon_bonus_nationalism: obj.bonuses.nationalism,
-            weapon_bonus_frenzy: obj.bonuses.frenzy,
-            weapon_bonus_frenzy_level: obj.bonuses.frenzy_level,
-            weapon_bonus_battle_plan_bombardment: obj.bonuses.battle_plan_bombardment,
-            weapon_bonus_battle_plan_hold_the_line: obj.bonuses.battle_plan_hold_the_line,
-            weapon_bonus_battle_plan_search_and_destroy: obj
-                .bonuses.battle_plan_search_and_destroy,
-            continuous_fire_level: obj.continuous_fire_level,
-            faerie_fire_until_frame: obj.faerie_fire_until_frame,
-            ai_attitude: obj.ai_attitude,
-            camo_friendly_opacity: obj.camo_friendly_opacity,
-            vision_spied_mask: obj.vision_spies.mask(),
-            vision_range: obj.vision_range,
-            shroud_clearing_range: obj.shroud_clearing_range,
-            crusher_level: obj.crusher_level,
-            crushable_level: obj.crushable_level,
-            cheer_timer: obj.cheer_timer,
-            is_humvee_transport: obj.is_humvee_transport,
-            is_listening_outpost_transport: obj.is_listening_outpost_transport,
-            is_troop_crawler_transport: obj.is_troop_crawler_transport,
-            is_helix_transport: obj.is_helix_transport,
-            is_battle_bus_transport: obj.is_battle_bus_transport,
-            is_technical_transport: obj.is_technical_transport,
-            is_combat_cycle_transport: obj.is_combat_cycle_transport,
-            combat_cycle_rider: obj.combat_cycle_rider,
-            is_tunnel_network: obj.is_tunnel_network,
-            is_combat_chinook_transport: obj.is_combat_chinook_transport,
-            max_transport: obj.max_transport,
-            overlord_bunker_capacity: overlord_bunker_capacity,
-            contain_module_present: contain_module_present,
-            contain_module_kind: contain_kind,
-            contain_admission: contain_admission,
-            contain_allow_allies_inside: containment
-                .thing()
-                .template
-                .contain_module
-                .allow_allies_inside,
-            contain_allow_enemies_inside: containment
-                .thing()
-                .template
-                .contain_module
-                .allow_enemies_inside,
-            contain_allow_neutral_inside: containment
-                .thing()
-                .template
-                .contain_module
-                .allow_neutral_inside,
-            transport_slot_count: obj.transport_slot_count(),
+            crusher_level: obj.collision.crusher_level,
+            crushable_level: obj.collision.crushable_level,
             is_faction_structure: obj.is_faction_structure(),
-            passengers_allowed_to_fire: containment.passengers_allowed_to_fire,
             display_name: obj.name.clone()
                 => old.display_name == obj.name,
-            demo_suicided_detonating: obj.demo_suicided_detonating,
-            turret_holding: obj.turret_ai.turret_holding,
-            last_damage_source_host: last_damage_source_host,
-            command_set_override: command_set_override_ref.to_owned()
-                => old.command_set_override.as_str() == command_set_override_ref,
-            command_set_name: command_set_name_ref.to_owned()
-                => old.command_set_name.as_str() == command_set_name_ref,
-            is_detector: obj.detector.enabled,
-            active_weapon_slot: obj.active_weapon_slot,
-            weapon_fire_status: obj.weapon_fire_status as u8,
-            is_panicking: obj.is_panicking,
-            moving_backwards: obj.moving_backwards,
-            overcharge_enabled: obj.overcharge_enabled,
-            can_toggle_overcharge: template.supports_overcharge(),
-            shock_was_airborne: obj.shock.was_airborne,
-            shock_allow_bounce: obj.shock.allow_bounce,
-            shock_grounded_once: obj.shock.grounded_once,
-            shock_stun_frames: obj.shock.stun_frames,
-            power_plant_rods_extended: power_plant_rods.extended,
-            power_plant_rods_done_frame: power_plant_rods.done_frame,
-            jet_slow_death_active: obj.jet_slow_death.is_some(),
-            anim_steer_turn: anim_steer_turn,
-            show_health_bar: obj.show_health_bar,
-            guard_radius: obj.guard_radius,
-            has_mine: obj.mine_data.is_some(),
+            is_panicking: obj.orders.is_panicking,
             is_structure: is_structure,
             is_unit: is_unit,
             is_mobile: is_mobile,
-            safe_occlusion_frame: obj.safe_occlusion_frame,
-            can_produce: can_produce,
+            safe_occlusion_frame: obj.appearance.safe_occlusion_frame,
             building_type: computed_building_type,
             model_key: model_key_ref.map(str::to_owned)
                 => old.model_key.as_deref() == model_key_ref,
             draw_models: draw_models,
             mesh_scale: mesh_scale,
-            selection_radius: obj.selection_radius.max(5.0),
-            pick_box_half_extents: pick_box_half_extents,
-            health_box_width: health_box_width,
-            health_box_z_offset: health_box_z_offset,
-            max_height_above_position: max_height_above_position,
-            drawable_hidden: obj.drawable_hidden,
+            drawable_hidden: obj.appearance.drawable_hidden,
             engine_bridged: false,
             drawable_shroud: drawable_shroud,
-            ground_height: ground_height,
-            ground_height_from_terrain: ground_height_from_terrain,
-            #[cfg(feature = "game_client")]
-            surface_contact: computed_surface_contact,
-            drawable_fade_mode: obj.drawable_fade_mode,
-            drawable_fade_start_frame: obj.drawable_fade_start_frame,
-            drawable_fade_frames: obj.drawable_fade_frames,
-            gaining_subdual: obj.subdual_damage > 0.0,
-            drawable_explicit_opacity: explicit_opacity,
-            camo_heat_vision_opacity: camo_heat_vision_opacity,
+            @components
+            motion: RenderMotion {
+                velocity: world_velocity,
+                moving: moving,
+                parachuting: obj.is_parachuting(),
+                parachute_open: obj.is_parachute_open(),
+                prone: obj.appearance.prone_timer > 0.0,
+                formation_id: obj.navigation.formation_id,
+                formation_offset: obj.navigation.formation_offset,
+                move_max_speed: obj.movement.max_speed,
+                stride_from_speed: enhanced,
+                stride_speed: stride_speed,
+                path_len: obj.movement.path.len().min(u16::MAX as usize) as u16,
+                path_index: path_index,
+                moving_backwards: obj.locomotor.moving_backwards,
+                anim_steer_turn: anim_steer_turn,
+            },
+            weapon: RenderWeapon {
+                attacking: obj.attacking_for_draw(braced),
+                is_firing_weapon: obj.status.is_firing_weapon,
+                ready_percent: weapon_ready_percent,
+                has_flame_weapon: has_flame_weapon,
+                is_aiming_weapon: obj.status.is_aiming_weapon || braced,
+                weapons_jammed: obj.status.weapons_jammed,
+                present: weapon.is_some(),
+                range: weapon.map(|w| w.range).unwrap_or(0.0),
+                damage: weapon.map(|w| w.damage).unwrap_or(0.0),
+                min_range: weapon.map(|w| w.min_range).unwrap_or(0.0),
+                reload_time: weapon.map(|w| w.reload_time).unwrap_or(0.0),
+                ammo: weapon_ammo,
+                projectile_clip_statuses: projectile_clip_statuses,
+                ammo_pip_total: ammo_pip_total,
+                ammo_pip_full: ammo_pip_full,
+                can_target_air: weapon.map(|w| w.can_target_air).unwrap_or(false),
+                can_target_ground: weapon.map(|w| w.can_target_ground).unwrap_or(true),
+                projectile_speed: weapon.map(|w| w.projectile_speed).unwrap_or(0.0),
+                armed: computed_armed,
+                active_weapon_slot: obj.firing.active_weapon_slot,
+                fire_status: obj.firing.weapon_fire_status as u8,
+            },
+            turret: RenderTurret {
+                angle_deg: obj.turret_ai.turret_angle_deg,
+                pitch_deg: obj.turret_ai.turret_pitch_deg,
+                alt_turret_angle_deg: alt_turret_angle_deg,
+                alt_turret_pitch_deg: alt_turret_pitch_deg,
+                idle_scanning: obj.turret_ai.turret_idle_scanning,
+                holding: obj.turret_ai.turret_holding,
+            },
+            collapse: RenderCollapse {
+                local_lean: computed_local_lean,
+                lean_radians: topple_lean,
+                ash: ash,
+                dir_x: topple_dir_x,
+                dir_y: topple_dir_y,
+                jet_slow_death_active: obj.demise.jet_slow_death.is_some(),
+            },
+            production: RenderProduction {
+                queue: building_data
+                    .map(|b| {
+                        b.production_queue
+                            .iter()
+                            .map(PresentationProductionItem::from_host_item)
+                            .collect()
+                    })
+                    .unwrap_or_default()
+                    => production_empty && old.production.queue.is_empty(),
+                producer_id: obj.producer_id,
+                #[cfg(gpui_menu_native)]
+                can_repeat_production: !production_empty
+                    && logic.production_max_queue_entries_for_object(obj) > 1,
+                #[cfg(gpui_menu_native)]
+                can_reorder_production: !production_empty
+                    && logic.airfield_parking_capacity(obj.id).is_none(),
+                paused: building_data.is_some_and(|b| b.production_paused),
+                rally_point: obj.rally_point_for_exit(),
+                door_phase: obj.production.production_doors.phases[0],
+                produced_at_helipad: obj.is_kind_of(KindOf::ProducedAtHelipad),
+                can_produce: can_produce,
+            },
+            transport: RenderTransport {
+                rider_change_allowed_templates: self.rider_change_rosters
+                    .allowed_templates(logic, containment)
+                    => rider_change_empty && old.transport.rider_change_allowed_templates.is_empty(),
+                is_humvee_transport: obj.passengers.is_humvee_transport,
+                is_listening_outpost_transport: obj.passengers.is_listening_outpost_transport,
+                is_troop_crawler_transport: obj.passengers.is_troop_crawler_transport,
+                is_helix_transport: obj.passengers.is_helix_transport,
+                is_battle_bus_transport: obj.passengers.is_battle_bus_transport,
+                is_technical_transport: obj.passengers.is_technical_transport,
+                is_combat_cycle_transport: obj.passengers.is_combat_cycle_transport,
+                is_tunnel_network: obj.passengers.is_tunnel_network,
+                is_combat_chinook_transport: obj.passengers.is_combat_chinook_transport,
+                max_transport: obj.passengers.max_transport,
+                overlord_bunker_capacity: overlord_bunker_capacity,
+                contain_module_present: contain_module_present,
+                contain_module_kind: contain_kind,
+                contain_admission: contain_admission,
+                contain_allow_allies_inside: containment
+                    .thing()
+                    .template
+                    .contain_module
+                    .allow_allies_inside,
+                contain_allow_enemies_inside: containment
+                    .thing()
+                    .template
+                    .contain_module
+                    .allow_enemies_inside,
+                contain_allow_neutral_inside: containment
+                    .thing()
+                    .template
+                    .contain_module
+                    .allow_neutral_inside,
+                transport_slot_count: obj.transport_slot_count(),
+                passengers_allowed_to_fire: containment.passengers.passengers_allowed_to_fire,
+            },
+            buoyancy: RenderBuoyancy {
+                yaw: float_update.map(|f| f.yaw).unwrap_or(0.0),
+                pitch: float_update.map(|f| f.pitch).unwrap_or(0.0),
+                enabled: float_update.is_some_and(|f| f.enabled),
+                sink_since: float_sink_since,
+                sink_until: float_sink_until,
+            },
+            shadow: RenderShadow {
+                enabled: shadows_enabled,
+                type_bits: shadow_type_bits,
+                size_x: template.shadow_size_x,
+                receiver: computed_shadow_receiver,
+            },
+            decal: RenderTerrainDecal {
+                kind: obj.appearance.terrain_decal.decal_type,
+                size: obj.appearance.terrain_decal.size,
+                opacity: decal_opacity,
+            },
+            orders: RenderOrders {
+                move_destination: auth_dest,
+                target_location: obj.target_location,
+                guard_target: guard_target,
+                using_ability: obj.status.using_ability,
+                airborne_target: obj.status.airborne_target,
+                ai_state_ordinal: obj.ai_state().to_ordinal(),
+                attack_target: auth_target,
+                guard_position: guard_position,
+                force_attack: obj.force_attack,
+                ai_attitude: obj.orders.ai_attitude,
+                guard_radius: obj.orders.guard_radius,
+            },
+            explosives: RenderExplosives {
+                remote_charge_planter: obj.remote_charge_planter(),
+                is_carbomb: obj.status.is_carbomb,
+                bomb_type: bomb_type,
+                bomb_timer_seconds: bomb_timer_seconds,
+                demo_suicided_detonating: obj.demise.demo_suicided_detonating,
+                has_mine: obj.mine_data.is_some(),
+            },
+            indicators: RenderIndicators {
+                show_healing: show_healing,
+                healing_icon_type: healing_icon_type,
+                emoticon_name: obj.appearance.emoticon.name.clone()
+                    => old.indicators.emoticon_name == obj.appearance.emoticon.name,
+                emoticon_frames_left: obj.appearance.emoticon.frames_left,
+                ocl_timer_seconds: ocl_timer_seconds,
+                cheer_timer: obj.appearance.cheer_timer,
+                show_health_bar: obj.appearance.show_health_bar,
+            },
+            capture: RenderCapture {
+                captured: captured,
+                capturable: template.capturable,
+                immune_to_capture: template.immune_to_capture,
+                capture_garrisonable: template.garrison_contain_max.is_some(),
+                authors_hijacked_vehicle_crate_collide: authors_hijacked,
+                capture_power: template.capture_power,
+                capture_power_ready: capture_power_ready,
+                hacker_disable_building_capable: hacker_disable_capable,
+                hacker_disable_building_ready: hacker_disable_ready,
+                reject_unmanned: obj.is_kind_of(KindOf::RejectUnmanned),
+                hijacked: obj.status.hijacked,
+            },
+            terrain: RenderTerrainContact {
+                over_water: obj.surface.over_water,
+                cell_is_cliff: obj.surface.cell_is_cliff,
+                cell_is_underwater: obj.surface.cell_is_underwater,
+                ground_height: ground_height,
+                ground_height_from_terrain: ground_height_from_terrain,
+                #[cfg(feature = "game_client")]
+                surface_contact: computed_surface_contact,
+            },
+            occupants: RenderOccupants {
+                occupant_count: passengers.displayed,
+                rappeller_count: passengers.rappellers,
+                garrisoned_units: passengers.visible.into_owned()
+                    => old.occupants.garrisoned_units.as_slice() == passengers.visible.as_ref(),
+                spawn_children: spawn_children,
+                normal_enter_authoritative_occupant_count: Some(passengers.total),
+                stealth_garrison_occupant_count: passengers.stealth,
+                max_garrison: passengers.max_garrison,
+                contained_by: obj.contained_by,
+                combat_cycle_rider: obj.passengers.combat_cycle_rider,
+            },
+            power: RenderPowerPlant {
+                provided: obj.production.power_provided,
+                consumed: obj.production.power_consumed,
+                overcharge_enabled: obj.production.overcharge_enabled,
+                can_toggle_overcharge: template.supports_overcharge(),
+                rods_extended: power_plant_rods.extended,
+                rods_done_frame: power_plant_rods.done_frame,
+            },
+            supply: RenderSupply {
+                stored_supplies: obj.stored_resources.supplies,
+                authored_warehouse_boxes: obj.warehouse_boxes(),
+                authored_carried_boxes: authored_carried_boxes,
+                drawable_supply_boxes: obj.supply.drawable_boxes,
+                drawable_supply_max_boxes: obj.supply.drawable_max_boxes,
+                dock_kind: template.dock_kind,
+            },
+            special_power: RenderSpecialPower {
+                ready_template_name: ready_sp_name.map(str::to_owned)
+                    => old.special_power.ready_template_name.as_deref() == ready_sp_name,
+                ready_template_id: ready_sp_id,
+                override_destination: obj.special_powers.override_destination,
+                ready: obj.powers.special_power_ready,
+                module_states: special_power_module_states
+                    => std::sync::Arc::ptr_eq(&old.special_power.module_states, &special_power_module_states),
+                cooldown: sp_cooldown,
+                cooldown_remaining: obj.powers.special_power_cooldown_remaining.max(0.0),
+            },
+            selection: RenderSelection {
+                flash_remaining: obj.appearance.selection_flash.remaining,
+                flash_color: obj.appearance.selection_flash.color,
+                idle_worker_removed: obj.status.idle_worker_removed,
+                unselectable: obj.status.unselectable,
+                selectable: obj.core.selectable,
+                always_selectable: obj.is_kind_of(KindOf::AlwaysSelectable),
+            },
+            vision: RenderVision {
+                radar_active: obj.vision.radar_extension.is_active(),
+                radar_extend_complete: obj.vision.radar_extension.is_complete(),
+                battle_plan_sight_scalar_applied: obj.upgrades.battle_plan_sight_scalar_applied,
+                vision_spied_mask: obj.concealment.vision_spies.mask(),
+                vision_range: obj.vision.vision_range,
+                shroud_clearing_range: obj.vision.shroud_clearing_range,
+            },
+            damage: RenderDamage {
+                body_damage_state: body_ord,
+                damage_fx_name: damage_fx.map(str::to_owned)
+                    => old.damage.damage_fx_name.as_deref() == damage_fx,
+                bone_fx_name: bone_fx.map(str::to_owned)
+                    => old.damage.bone_fx_name.as_deref() == bone_fx,
+                poison_tinted: obj.is_poison_tinted(),
+                death_fx_name: death_fx.map(str::to_owned)
+                    => old.damage.death_fx_name.as_deref() == death_fx,
+                death_type_name: death_type_name.to_owned()
+                    => old.damage.death_type_name.as_str() == death_type_name,
+                second_life: obj.upgrades.armor_set_second_life,
+                front_crushed: obj.front_crushed,
+                back_crushed: obj.back_crushed,
+                last_damage_source_host: last_damage_source_host,
+                gaining_subdual: obj.subdual_damage > 0.0,
+            },
+            construction: RenderConstruction {
+                under_construction: auth_under_construction,
+                is_dozer_task_pending: obj.dozer_tasks.requests[0].target.is_some(),
+                dozer_build_target: obj.dozer_tasks.requests[0].target,
+                construction_percent: auth_construction_percent.clamp(0.0, 1.0),
+                sold: obj.status.sold,
+                script_unsellable: obj.core.script_unsellable,
+                is_rebuild_hole: obj.rebuild_hole.present,
+                rebuild_template_name: obj.rebuild_hole.template_name.clone().unwrap_or_default()
+                    => old.construction.rebuild_template_name == obj.rebuild_hole.template_name.as_deref().unwrap_or(""),
+                rebuild_ready_frame: obj.rebuild_hole.ready_frame,
+                rebuild_spawner_id: obj.rebuild_hole.spawner_id,
+                rebuild_worker_id: obj.rebuild_hole.worker_id,
+                rebuild_reconstructing_id: obj.rebuild_hole.reconstructing_id,
+                reconstructing: obj.status.reconstructing,
+            },
+            commands: RenderCommands {
+                single_use_command_used: obj.core.single_use_command_used,
+                command_set_override: command_set_override_ref.to_owned()
+                    => old.commands.command_set_override.as_str() == command_set_override_ref,
+                command_set_name: command_set_name_ref.to_owned()
+                    => old.commands.command_set_name.as_str() == command_set_name_ref,
+            },
+            experience: RenderExperience {
+                veterancy: PresentationVeterancy::from_host(obj.experience.level),
+                pilot_promotion_source_owner: pilot_source_owner,
+                pilot_promotion_target_owner: pilot_target_owner,
+                points: obj.experience.current.max(0.0),
+            },
+            disables: RenderDisables {
+                emp: obj.status.disabled_emp,
+                paralyzed: obj.status.disabled_paralyzed,
+                underpowered: obj.status.disabled_underpowered,
+                hacked: obj.status.disabled_hacked,
+                unmanned: obj.status.disabled_unmanned,
+                held: obj.status.disabled_held,
+                freefall: obj.status.disabled_freefall,
+                default: obj.status.disabled_default,
+                script_underpowered: obj.status.disabled_script_underpowered,
+                script_disabled: obj.status.disabled_script_disabled,
+                disabled: disabled,
+                subdued: obj.status.disabled_subdued,
+            },
+            stealth: RenderStealth {
+                ignoring_stealth: obj.status.ignoring_stealth,
+                stealthed: obj.status.stealthed,
+                detected: obj.status.detected,
+                effectively_stealthed: effectively_stealthed,
+                can_disguise_as_team: can_disguise_as_team,
+                friendly_stealth_opacity: friendly_stealth_opacity,
+                friendly_stealth_opacity_max: friendly_stealth_opacity_max,
+                camo_stealth_look: obj.appearance.camo_stealth_look,
+                disguise_as_template: obj.disguise.shown_template.clone()
+                    => old.stealth.disguise_as_template == obj.disguise.shown_template,
+                disguise_as_team: obj.disguise.shown_team,
+                disguised: obj.status.disguised,
+                disguise_transition_opacity: disguise_transition_opacity,
+                detection_range: obj.detector.range.max(0.0),
+                detection_rate_frames: obj.detector.rate_frames,
+                innate_stealth: obj.concealment.innate_stealth,
+                camo_friendly_opacity: obj.appearance.camo_friendly_opacity,
+                is_detector: obj.detector.enabled,
+            },
+            weapon_set: RenderWeaponSet {
+                armed_riders_upgrade_weapon_set: obj.passengers.armed_riders_upgrade_weapon_set,
+                player_upgrade: obj.test_weapon_condition(3),
+                weapon_crate_upgrade: obj.weapon_crate_upgrade(),
+                armor_crate_upgrade: obj.upgrades.armor_crate_upgrade,
+                carbomb: obj.test_weapon_condition(7),
+                authors_carbomb_weapon_set: obj.authors_carbomb_weapon_set(),
+                has_secondary_weapon: secondary_weapon.is_some(),
+                secondary_weapon_range: secondary_weapon.map(|w| w.range).unwrap_or(0.0),
+                secondary_weapon_damage: secondary_weapon.map(|w| w.damage).unwrap_or(0.0),
+            },
+            bonuses: RenderCombatBonuses {
+                frenzy_until_frame: obj.bonuses.frenzy_until_frame,
+                continuous_fire_consecutive: continuous_fire_consecutive,
+                continuous_fire_coast_until_frame: obj.discharge.continuous_fire_coast_until_frame,
+                enthusiastic: obj.bonuses.enthusiastic,
+                subliminal: obj.bonuses.subliminal,
+                horde: obj.bonuses.horde,
+                nationalism: obj.bonuses.nationalism,
+                frenzy: obj.bonuses.frenzy,
+                frenzy_level: obj.bonuses.frenzy_level,
+                battle_plan_bombardment: obj.bonuses.battle_plan_bombardment,
+                battle_plan_hold_the_line: obj.bonuses.battle_plan_hold_the_line,
+                battle_plan_search_and_destroy: obj
+                    .bonuses.battle_plan_search_and_destroy,
+                continuous_fire_level: obj.discharge.continuous_fire_level,
+                faerie_fire_until_frame: obj.damage.faerie_fire_until_frame,
+            },
+            shock: RenderShock {
+                was_airborne: obj.shock.was_airborne,
+                allow_bounce: obj.shock.allow_bounce,
+                grounded_once: obj.shock.grounded_once,
+                stun_frames: obj.shock.stun_frames,
+            },
+            bounds: RenderBounds {
+                selection_radius: obj.selection_radius.max(5.0),
+                pick_box_half_extents: pick_box_half_extents,
+                health_box_width: health_box_width,
+                health_box_z_offset: health_box_z_offset,
+                max_height_above_position: max_height_above_position,
+            },
+            opacity: RenderOpacity {
+                fade_mode: obj.appearance.drawable_fade_mode,
+                fade_start_frame: obj.appearance.drawable_fade_start_frame,
+                fade_frames: obj.appearance.drawable_fade_frames,
+                explicit_opacity: explicit_opacity,
+                camo_heat_vision_opacity: camo_heat_vision_opacity,
+            },
+            @lists
             kind_of: lists.kinds(obj)
                 => obj.thing().template.kind_of.presentation_order().eq(old.kind_of.iter().copied()),
             applied_upgrades: lists.upgrades(
-                &obj.applied_upgrades,
+                &obj.upgrades.applied_upgrades,
                 prior.map(|row| &row.applied_upgrades),
             )
-                => kind_facts::SnapshotLists::upgrades_match(&obj.applied_upgrades, &old.applied_upgrades),
+                => kind_facts::SnapshotLists::upgrades_match(&obj.upgrades.applied_upgrades, &old.applied_upgrades),
             path_waypoints: lists.path(scene.objects.len(), obj.movement.path.iter().copied())
                 => kind_facts::SnapshotLists::path_matches(&old.path_waypoints, obj.movement.path.iter().copied()),
         });

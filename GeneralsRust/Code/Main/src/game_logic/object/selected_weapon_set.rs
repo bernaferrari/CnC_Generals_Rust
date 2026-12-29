@@ -185,12 +185,12 @@ impl Object {
     /// Native WeaponSetType bits: veterancy 0–2, player upgrade 3, crate
     /// upgrades 4–5, hijack 6, car bomb 7, mine clearing 8, riders 9–16.
     pub fn weapon_condition_flags(&self) -> u32 {
-        self.weapon_condition_flags
+        self.upgrades.weapon_condition_flags
     }
 
     /// Test a native WeaponSetType index.
     pub fn test_weapon_condition(&self, bit: u8) -> bool {
-        bit < 17 && self.weapon_condition_flags & (1u32 << bit) != 0
+        bit < 17 && self.upgrades.weapon_condition_flags & (1u32 << bit) != 0
     }
 
     /// Highest active salvage tier for legacy tier consumers.
@@ -208,8 +208,8 @@ impl Object {
         let previous_sources = (legacy_change && matches!(bit, 3 | 6 | 7))
             .then(|| self.active_weapon_barrel_source_identities());
         let previous = self.selected_weapon_row_identity();
-        if enabled { self.weapon_condition_flags |= 1u32 << bit; }
-        else { self.weapon_condition_flags &= !(1u32 << bit); }
+        if enabled { self.upgrades.weapon_condition_flags |= 1u32 << bit; }
+        else { self.upgrades.weapon_condition_flags &= !(1u32 << bit); }
         let _ = self.rebind_receiving_weapon_row_if_changed(previous, frame);
         if legacy_change {
             if let Some(condition) = match bit {
@@ -258,12 +258,12 @@ impl Object {
     }
 
     pub(crate) fn restore_weapon_condition_flags(&mut self, flags: u32) {
-        self.weapon_condition_flags = flags;
+        self.upgrades.weapon_condition_flags = flags;
     }
 
     fn selected_weapon_row_binding(&self) -> Option<(WeaponRowIdentity, &WeaponRow)> {
         let rows = self.thing.template.selected_weapon_sets.as_ref()?;
-        Some(rows.select(self.weapon_condition_flags))
+        Some(rows.select(self.upgrades.weapon_condition_flags))
     }
 
     pub(super) fn selected_weapon_row(&self) -> Option<&WeaponRow> {
@@ -285,7 +285,7 @@ impl Object {
             .template
             .selected_weapon_sets
             .as_ref()
-            .is_some_and(|rows| rows.selects_veterancy_specific(self.weapon_condition_flags))
+            .is_some_and(|rows| rows.selects_veterancy_specific(self.upgrades.weapon_condition_flags))
     }
 
     pub(crate) fn rebind_receiving_weapon_row_if_changed(
@@ -341,7 +341,7 @@ impl Object {
         slot: u8,
     ) -> Option<&str> {
         let rows = self.thing.template.selected_weapon_sets.as_ref()?;
-        rows.player_upgrade_row(self.weapon_condition_flags)?
+        rows.player_upgrade_row(self.upgrades.weapon_condition_flags)?
             .name(slot)
     }
 
@@ -511,7 +511,7 @@ mod tests {
         object.set_active_weapon_slot(2);
         assert!(object.set_weapon_lock(2, WeaponLockType::LockedPermanently));
         object.set_weapon_condition_at_frame(8, true, 80);
-        assert_eq!(object.active_weapon_slot, 2);
+        assert_eq!(object.firing.active_weapon_slot, 2);
         assert!(object.is_weapon_locked());
         for (slot, damage) in [(0, 50.0), (1, 30.0), (2, 40.0)] {
             let weapon = object.weapon_slot(slot).unwrap();
@@ -525,7 +525,7 @@ mod tests {
             assert_eq!(weapon.frame_clock_status, super::super::WeaponFireStatus::ReadyToFire);
         }
         object.set_weapon_condition_at_frame(8, false, 81);
-        assert_eq!(object.active_weapon_slot, 0);
+        assert_eq!(object.firing.active_weapon_slot, 0);
         assert!(!object.is_weapon_locked());
         assert_eq!(object.weapon_slot(0).unwrap().damage, 30.0);
         for slot in 0..3 {
@@ -564,7 +564,7 @@ mod tests {
         assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(2));
         assert_eq!(object.weapon.as_ref().unwrap().last_fire_time, 0.0);
         assert_eq!(object.weapon.as_ref().unwrap().last_fire_frame, 0);
-        assert_eq!(object.active_weapon_slot, 0);
+        assert_eq!(object.firing.active_weapon_slot, 0);
         assert!(!object.is_weapon_locked());
         assert!(object.secondary_weapon.is_none() && object.tertiary_weapon.is_none());
         object.weapon.as_mut().unwrap().ammo = Some(1);

@@ -164,9 +164,9 @@ fn fixed_occupants_are_resolved_from_each_receiving_object_map() {
     let mut occupant = Object::new(template, ObjectId(91), Team::USA);
     occupant.set_position(goal);
     occupant.owner_player_id = Some(0);
-    occupant.crushable_level = 1;
+    occupant.collision.crushable_level = 1;
     let mut counterpart = occupant.clone();
-    counterpart.crushable_level = 0;
+    counterpart.collision.crushable_level = 0;
     let first_objects = registered_path_fixture([(occupant.id, occupant)]);
     let peer_objects = registered_path_fixture([(counterpart.id, counterpart)]);
     // Each world's idle occupant registered its own position and goal.
@@ -251,18 +251,18 @@ fn failed_shared_group_search_preserves_member_movement_admission() {
                 template.add_kind_of(KindOf::Infantry).set_health(100.0);
                 let mut member = Object::new(template, id, Team::USA);
                 member.set_position(Vec3::new(-100.0 + i as f32 * 4.0, 0.0, -100.0));
-                member.num_frames_blocked = 9;
-                member.is_blocked_and_stuck = true;
-                member.is_final_goal = false;
+                member.blocking.num_frames_blocked = 9;
+                member.blocking.is_blocked_and_stuck = true;
+                member.navigation.is_final_goal = false;
                 world.objects.admit(id, member);
                 goals.push((id, destination));
             }
             assert!(!world.assign_shared_group_paths(&goals, destination));
             for (id, _) in goals {
                 let member = &world.objects[&id];
-                assert_eq!(member.num_frames_blocked, 9);
-                assert!(member.is_blocked_and_stuck);
-                assert!(!member.is_final_goal);
+                assert_eq!(member.blocking.num_frames_blocked, 9);
+                assert!(member.blocking.is_blocked_and_stuck);
+                assert!(!member.navigation.is_final_goal);
                 assert!(!member.status.moving);
                 assert!(member.movement.path.is_empty());
             }

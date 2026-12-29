@@ -70,7 +70,7 @@ fn shroud_crate_collide_path() {
         o.set_position(glam::Vec3::new(4.0, 0.0, 0.0));
         o
     });
-    logic.host_money_crates.register_shroud_crate(cid);
+    logic.income.host_money_crates.register_shroud_crate(cid);
     logic.update_money_crate_collides();
     // C++ revealMapForPlayer lands in the FOW shroud manager (GLA slot 2),
     // not in the permanent partition latch.
@@ -85,7 +85,7 @@ fn shroud_crate_collide_path() {
         })
         .unwrap_or(false);
     assert!(reveal_queued, "shroud crate reveal must reach FOW for GLA");
-    assert!(!logic.host_money_crates.contains(cid));
+    assert!(!logic.income.host_money_crates.contains(cid));
 }
 
 #[test]
@@ -195,10 +195,10 @@ fn heal_crate_collide_path() {
         o.set_position(glam::Vec3::new(3.0, 0.0, 0.0));
         o
     });
-    logic.host_money_crates.register_heal_crate(cid);
+    logic.income.host_money_crates.register_heal_crate(cid);
     logic.update_money_crate_collides();
     assert_eq!(logic.objects[&uid].health.current, 80.0);
-    assert!(!logic.host_money_crates.contains(cid));
+    assert!(!logic.income.host_money_crates.contains(cid));
 }
 
 #[test]
@@ -383,11 +383,11 @@ fn level_up_crate_collide_path() {
         o.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
         o
     });
-    logic.host_money_crates.register_level_up_crate(cid, 0.0, 1);
+    logic.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
     logic.update_money_crate_collides();
     assert_eq!(logic.objects[&uid].experience.level, VeterancyLevel::Rookie);
     assert!(
-        logic.host_money_crates.contains(cid),
+        logic.income.host_money_crates.contains(cid),
         "static map crate has no AI goal so C++ leaves it inert"
     );
 }
@@ -425,10 +425,10 @@ fn veterancy_crate_ai_goal_grants_and_consumes() {
         o.target = Some(uid);
         o
     });
-    logic.host_money_crates.register_level_up_crate(cid, 0.0, 1);
+    logic.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
     logic.update_money_crate_collides();
     assert_ne!(logic.objects[&uid].experience.level, VeterancyLevel::Rookie);
-    assert!(!logic.host_money_crates.contains(cid));
+    assert!(!logic.income.host_money_crates.contains(cid));
 }
 
 #[test]
@@ -498,11 +498,11 @@ fn heroic_unit_does_not_consume_promotion_crate() {
         o.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
         o
     });
-    logic.host_money_crates.register_level_up_crate(cid, 0.0, 1);
+    logic.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
     logic.update_money_crate_collides();
     assert_eq!(logic.objects[&uid].experience.level, VeterancyLevel::Heroic);
     assert!(
-        logic.host_money_crates.contains(cid),
+        logic.income.host_money_crates.contains(cid),
         "C++ isValidToExecute false must leave the crate"
     );
 }
@@ -520,7 +520,7 @@ fn flying_unit_does_not_consume_promotion_crate() {
     logic.objects.insert(uid, {
         let mut o = Object::new(ut, uid, Team::USA);
         o.set_position(glam::Vec3::new(0.0, 700.0, 0.0));
-        o.ground_height = 0.0;
+        o.surface.ground_height = 0.0;
         o.experience.level = VeterancyLevel::Rookie;
         o
     });
@@ -542,11 +542,11 @@ fn flying_unit_does_not_consume_promotion_crate() {
         o.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
         o
     });
-    logic.host_money_crates.register_level_up_crate(cid, 0.0, 1);
+    logic.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
     logic.update_money_crate_collides();
     assert_eq!(logic.objects[&uid].experience.level, VeterancyLevel::Rookie);
     assert!(
-        logic.host_money_crates.contains(cid),
+        logic.income.host_money_crates.contains(cid),
         "airborne picker must leave the crate"
     );
 }
@@ -603,12 +603,12 @@ fn salvage_crate_only_salvager_picks_up() {
         o.set_position(glam::Vec3::new(2.0, 0.0, 0.0));
         o
     });
-    logic.host_money_crates.register_salvage_crate(cid, 50);
+    logic.income.host_money_crates.register_salvage_crate(cid, 50);
 
     logic.update_money_crate_collides();
     // Crate consumed by salvager
     assert!(
-        !logic.host_money_crates.contains(cid) || logic.objects.get(&cid).is_none(),
+        !logic.income.host_money_crates.contains(cid) || logic.objects.get(&cid).is_none(),
         "salvage crate should be picked"
     );
     let scorp = &logic.objects[&sid];
@@ -654,7 +654,7 @@ fn salvage_money_floating_text_uses_player_color() {
         o.set_position(glam::Vec3::new(2.0, 0.0, 0.0));
         o
     });
-    logic.host_money_crates.register_salvage_crate(cid, 50);
+    logic.income.host_money_crates.register_salvage_crate(cid, 50);
     logic.update_money_crate_collides();
 
     let texts = &logic.host_money_crates().money_floating_texts;

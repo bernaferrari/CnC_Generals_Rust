@@ -38,8 +38,8 @@ impl GameLogic {
         // The freshly spawned object was never admitted to the contain list.
         if unit.contained_by == Some(owner) { return Ok(false); }
         let has_ai = unit.has_ai_update_interface();
-        let surfaces = unit.locomotor_surfaces;
-        let has_locomotor = unit.cur_locomotor_name.is_some();
+        let surfaces = unit.locomotor.locomotor_surfaces;
+        let has_locomotor = unit.locomotor.cur_locomotor_name.is_some();
         let (sin, cos) = yaw.p_sin_cos();
         let mut start = origin;
         if has_ai && has_locomotor {
@@ -104,12 +104,12 @@ impl GameLogic {
                 unit.movement.path.clear();
                 unit.movement.path.push(end);
                 unit.movement.path_cursor = unit.movement.path.cursor_start();
-                unit.is_attack_path = false;
-                unit.can_path_through_units = false;
-                unit.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+                unit.navigation.is_attack_path = false;
+                unit.collision.can_path_through_units = false;
+                unit.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                 unit.refresh_follow_path_extra_distance();
-                unit.set_adjust_destinations(!unit.ultra_accurate);
-                unit.set_destination_with_operation(end, &mut self.movement_events.writer(self.frame),
+                unit.set_adjust_destinations(!unit.locomotor.ultra_accurate);
+                unit.set_destination_with_operation(end, &mut self.feedback.movement_events.writer(self.frame),
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events), self.frame,
                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
                 unit.set_ai_state(AIState::Moving, self.frame,

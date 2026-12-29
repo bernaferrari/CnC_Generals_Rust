@@ -190,7 +190,7 @@ impl GameLogic {
             } else if !has_local_stealth_look
                 && (o.disguise.shown_template.is_some()
                     || o.disguise.pending_template.is_some()
-                    || o.camo_stealth_look != 0
+                    || o.appearance.camo_stealth_look != 0
                     || o.drawable_is_effectively_hidden()
                     || o.status.masked)
             {
@@ -221,8 +221,8 @@ impl GameLogic {
                 obj.apply_mine_innate_stealth();
             } else {
                 obj.apply_mine_no_attack_from_ai();
-                if (obj.camo_friendly_opacity - MINE_STEALTH_OPACITY).abs() > 1e-4 {
-                    obj.camo_friendly_opacity = MINE_STEALTH_OPACITY;
+                if (obj.appearance.camo_friendly_opacity - MINE_STEALTH_OPACITY).abs() > 1e-4 {
+                    obj.appearance.camo_friendly_opacity = MINE_STEALTH_OPACITY;
                 }
             }
         }
@@ -755,7 +755,7 @@ impl GameLogic {
                 && !o.status.disguised
                 && o.disguise.shown_template.is_none()
                 && o.disguise.pending_template.is_none()
-                && o.camo_stealth_look == 0
+                && o.appearance.camo_stealth_look == 0
                 && !o.drawable_is_effectively_hidden()
                 && !o.status.masked
                 && o.stealth_update_data().is_none()
@@ -807,10 +807,10 @@ impl GameLogic {
                     obj.queue_second_material_pass(1.0);
                 }
                 let look_u8 = look.as_u8();
-                let look_changed = obj.camo_stealth_look != look_u8;
+                let look_changed = obj.appearance.camo_stealth_look != look_u8;
                 if look_changed {
                     obj.queue_changed_stealth_material(look_u8, is_disguised);
-                    obj.camo_stealth_look = look_u8;
+                    obj.appearance.camo_stealth_look = look_u8;
                     obj.update_drawable_hidden_status();
                     // Drawable::setStealthLook dispatches effective hide without a pose change.
                     #[cfg(feature = "game_client")]

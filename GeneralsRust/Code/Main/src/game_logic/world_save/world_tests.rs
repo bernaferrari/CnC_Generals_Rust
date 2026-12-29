@@ -52,7 +52,7 @@ mod sides_host_apply_tests {
                 // C++ GameLogic.cpp:1332-1368: team -1 or a different team => enemy.
                 use game_engine::common::game_common::Relationship;
                 let mut logic = GameLogic::new();
-                logic.game_mode = GameMode::Skirmish;
+                logic.match_rules.game_mode = GameMode::Skirmish;
                 for (id, team, alliance) in [
                     (0, Team::USA, -1),
                     (1, Team::China, -1),
@@ -254,7 +254,7 @@ mod sides_host_apply_tests {
         // C++ GameLogic.cpp:2222-2230 GAME_REPLAY switches local identity.
         let mut logic = GameLogic::new();
         logic.add_player(Player::new(0, Team::USA, "USA Commander", true));
-        logic.game_mode = GameMode::Replay;
+        logic.match_rules.game_mode = GameMode::Replay;
         let observer_id = logic.ensure_replay_observer_player();
         logic.install_replay_observer_side();
         logic.apply_replay_observer_as_local_player();
@@ -273,7 +273,7 @@ mod sides_host_apply_tests {
             1,
             "only ReplayObserver is local"
         );
-        assert!(logic.radar_forced);
+        assert!(logic.cinematics.radar_forced);
         assert_eq!(
             logic
                 .get_player(logic.local_player_id().unwrap())
@@ -483,7 +483,7 @@ mod landmark_bridge_and_new_map_tests {
                     Some(actor.id),
                     "GameLogic.cpp:1698 initializes the pathfinder before the map's Object::setPosition"
                 );
-                assert_eq!(actor.pathfind_cur_cell, (11, 11));
+                assert_eq!(actor.navigation.pathfind_cur_cell, (11, 11));
             },
         );
     }
@@ -578,7 +578,7 @@ mod landmark_bridge_and_new_map_tests {
                 assert!(!grid.object_interacts_with_bridge_end(pose, 3.0, layer));
 
                 assert_eq!(actor.pathfind_layer, layer as u8);
-                assert_eq!(actor.pathfind_cur_cell, (cell.x, cell.y));
+                assert_eq!(actor.navigation.pathfind_cur_cell, (cell.x, cell.y));
                 assert_eq!(grid.position_unit_on_layer(cell, layer), actor.id.0);
                 assert_eq!(world.pathfinding_ground_position(cell), None);
             },
@@ -619,7 +619,7 @@ mod landmark_bridge_and_new_map_tests {
             .clone();
         assert_eq!(info.bridge_object_id, id.0);
         assert!((info.bridge_width - 4.0).abs() < 0.01);
-        assert!(logic.bridge_behavior.span(id).is_some());
+        assert!(logic.infrastructure.bridge_behavior.span(id).is_some());
         let deck = owner
             .read()
             .ok()

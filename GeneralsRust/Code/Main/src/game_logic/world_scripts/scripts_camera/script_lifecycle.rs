@@ -194,12 +194,12 @@ impl GameLogic {
         match container.thing().template.contain_module.kind {
             ContainModuleKind::Tunnel => container
                 .owner_player_id
-                .map(|player| self.tunnel_network.contained_for_player(player))
+                .map(|player| self.infrastructure.tunnel_network.contained_for_player(player))
                 .unwrap_or_default(),
             ContainModuleKind::Cave => self
-                .cave_system
+                .infrastructure.cave_system
                 .index_of(container.id)
-                .map(|index| self.cave_system.contained_for_index(index))
+                .map(|index| self.infrastructure.cave_system.contained_for_index(index))
                 .unwrap_or_default(),
             ContainModuleKind::None => Vec::new(),
             _ => container.contained_units(),

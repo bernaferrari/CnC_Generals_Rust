@@ -56,14 +56,14 @@ impl FrameWorld for LiveFrame<'_, '_> {
     }
 
     fn collect_object_ids(&mut self) -> Vec<ObjectId> {
-        let mut ids = std::mem::take(&mut self.logic.frame_object_ids);
+        let mut ids = std::mem::take(&mut self.logic.frame_scratch.frame_object_ids);
         ids.extend(self.logic.objects.registered_keys().copied());
         ids
     }
 
     fn recycle_object_ids(&mut self, mut ids: Vec<ObjectId>) {
         ids.clear();
-        self.logic.frame_object_ids = ids;
+        self.logic.frame_scratch.frame_object_ids = ids;
     }
 
     fn dispatch_commands(
@@ -232,15 +232,15 @@ impl GameLogic {
                 || o.is_kind_of(KindOf::DemoTrap)
                 || o.is_kind_of(KindOf::Mine)
                 || o.mine_data.is_some()
-                || o.camo_stealth_look != 0
+                || o.appearance.camo_stealth_look != 0
                 || o.can_repair()
                 || o.transport_movement().pending_evacuate
-                || o.is_battle_bus_transport
-                || o.assault_transport.is_some()
+                || o.passengers.is_battle_bus_transport
+                || o.passengers.assault_transport.is_some()
                 || o.payload.countermeasure_flare
                 || o.payload.countermeasure_flare_expires_frame.is_some()
-                || o.deploy_style.is_some()
-                || o.command_button_hunt.is_some()
+                || o.squad.deploy_style.is_some()
+                || o.orders.command_button_hunt.is_some()
                 || o.disguise.shown_template.is_some()
                 || o.disguise.pending_template.is_some()
                 || o.status.masked
@@ -250,19 +250,19 @@ impl GameLogic {
                     .radar_upgrade_rules
                     .as_ref()
                     .is_some_and(|r| !r.is_empty())
-                || !o.applied_modules.pending_radar_disabled_edges.is_empty()
+                || !o.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
                 || o.status.effectively_dead
                 || o.status.sold
                 || o.loose.is_some()
                 // The surface pass reads only awake bodies. Even an otherwise
                 // idle hull can radiate heat or leave a cooling skid.
-                || o.crash_skid.is_some()
-                || o.structure_collapse_data.is_some()
+                || o.physics.crash_skid.is_some()
+                || o.collapse.structure_collapse_data.is_some()
                 || o.emits_surface_heat()
-                || o.debris_draw.is_some()
-                || o.topple_data.is_some()
-                || o.structure_topple_data.is_some()
-                || o.attack_priority_set.is_some()
+                || o.appearance.debris_draw.is_some()
+                || o.collapse.topple_data.is_some()
+                || o.collapse.structure_topple_data.is_some()
+                || o.orders.attack_priority_set.is_some()
             {
                 return false;
             }
@@ -290,15 +290,15 @@ impl GameLogic {
                 || o.target.is_some()
                 || o.target_location.is_some()
                 || o.is_hunting()
-                || o.is_attack_path
+                || o.navigation.is_attack_path
                 || o.has_temporary_ai_move()
                 || o.face_active()
                 || o.has_guard_quick_exit_overlay()
-                || o.idle_mood_reset_pending
+                || o.orders.idle_mood_reset_pending
                 || o.unit_ai_runtime.machine().idle_initialized
-                || o.waiting_for_path
-                || o.pending_quick_path_goal
-                || o.queue_for_path_frame != 0
+                || o.navigation.waiting_for_path
+                || o.navigation.pending_quick_path_goal
+                || o.navigation.queue_for_path_frame != 0
                 // An idle hull keeps the route it last drove. Only `moving`,
                 // checked above, says that it still follows one.
                 || o.movement_goal_object().is_some()
@@ -310,35 +310,35 @@ impl GameLogic {
             }
             // A resting contact must have no residual impulse or landing.
             if o.movement.velocity.length_squared() > 1e-6
-                || o.pending_velocity_change != glam::Vec3::ZERO
-                || (o.get_position().y - o.ground_height).abs() > 0.01
+                || o.physics.pending_velocity_change != glam::Vec3::ZERO
+                || (o.get_position().y - o.surface.ground_height).abs() > 0.01
                 || o.shock.stun_frames != 0
-                || o.landing_bounce.audio_pending != 0
+                || o.collision.landing_bounce.audio_pending != 0
                 || o.physics_motion.allow_to_fall
                 || o.physics_motion.pending_ground_collide
                 || o.movement_yield.move_away_frames != 0
-                || o.is_blocked_and_stuck
+                || o.blocking.is_blocked_and_stuck
                 || o.is_parachuting()
                 || o.status.rappelling
-                || o.min_speed > 0.
+                || o.locomotor.min_speed > 0.
                 || o.is_above_terrain()
                 || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             {
                 return false;
             }
             if o.health.current != o.health.maximum
-                || o.last_damage_source.is_some()
-                || o.poisoned_behavior.is_some()
-                || o.defection_helper.is_some()
-                || o.lifetime_update.is_some()
+                || o.damage.last_damage_source.is_some()
+                || o.damage.poisoned_behavior.is_some()
+                || o.interactions.defection_helper.is_some()
+                || o.demise.lifetime_update.is_some()
                 || o.slow_death.is_some()
-                || o.fire_weapon_power.is_some()
+                || o.powers.fire_weapon_power.is_some()
                 || o.death_effects.pending_death_fx.is_some()
                 || !o.death_effects.pending_transition_damage_fx.is_empty()
                 || o.native_lifecycle
                     .as_ref()
                     .is_some_and(|l| !l.states.is_empty())
-                || o.bone_fx_damage.is_some()
+                || o.damage.bone_fx_damage.is_some()
                 || o.ai_death_pending()
                 || o.thing().template.pilot_find_vehicle.is_some()
                 || o.can_construct()
@@ -352,19 +352,19 @@ impl GameLogic {
             }
             // Paused powers only resume through a write. Active reloads,
             // delayed fire and readiness transitions must keep ticking.
-            if o.pending_weapon_fire_commit.is_some()
-                || o.fire_sound_loop_until_frame > frame
-                || o.sole_healing_benefactor.is_some()
+            if o.firing.pending_weapon_fire_commit.is_some()
+                || o.sounds.fire_sound_loop_until_frame > frame
+                || o.healing.sole_healing_benefactor.is_some()
                 || (0..3).any(|slot| {
                     o.weapon_slot(slot).is_some_and(|weapon| {
                         weapon.reloading_clip || weapon.next_fire_frame > frame
                     })
                 })
-                || o.prone_timer > 0.
-                || o.cheer_timer > 0.
-                || o.emoticon.frames_left > 0
-                || o.selection_flash.is_flashing()
-                || (o.special_power_cooldown_remaining > 0.
+                || o.appearance.prone_timer > 0.
+                || o.appearance.cheer_timer > 0.
+                || o.appearance.emoticon.frames_left > 0
+                || o.appearance.selection_flash.is_flashing()
+                || (o.powers.special_power_cooldown_remaining > 0.
                     && o.special_powers.authored_special_power_timers.is_empty())
                 || o.special_powers.authored_special_power_timers
                     .values()
@@ -373,19 +373,19 @@ impl GameLogic {
                 || o.status.faerie_fire
                 || o.status.eject_invulnerable
                 || o.bonuses.frenzy
-                || o.frame_to_force_reload != 0
-                || o.continuous_fire_coast_until_frame != 0
-                || (o.last_fire_frame != 0 && frame.wrapping_sub(o.last_fire_frame) < 120)
+                || o.discharge.frame_to_force_reload != 0
+                || o.discharge.continuous_fire_coast_until_frame != 0
+                || (o.firing.last_fire_frame != 0 && frame.wrapping_sub(o.firing.last_fire_frame) < 120)
                 || o.status.disguise_transition_frames > 0
-                || !o.status_damage_tracked.is_empty()
-                || o.hacker_disable_channel.is_some()
-                || o.containment_door.remaining() != 0
-                || o.player_who_entered.is_some()
+                || !o.damage.status_damage_tracked.is_empty()
+                || o.interactions.hacker_disable_channel.is_some()
+                || o.passengers.containment_door.remaining() != 0
+                || o.passengers.player_who_entered.is_some()
             {
                 return false;
             }
             #[cfg(feature = "game_client")]
-            if let Some(changes) = self.worker_pose_changes.as_mut() {
+            if let Some(changes) = self.snapshot_cache.worker_pose_changes.as_mut() {
                 changes.settled.insert(o.id);
             }
             true
@@ -396,7 +396,7 @@ impl GameLogic {
     /// may have new orders, facing or health even at an identical position.
     pub(crate) fn can_reuse_resting_draw(&self, id: &ObjectId) -> bool {
         #[cfg(feature = "game_client")]
-        if self.worker_pose_changes.as_ref().is_some_and(|c| c.settled.contains(id)) {
+        if self.snapshot_cache.worker_pose_changes.as_ref().is_some_and(|c| c.settled.contains(id)) {
             return false;
         }
         self.objects.is_resting(id)
@@ -433,7 +433,7 @@ impl GameLogic {
                 // Coalesce the movement sub-pass membership checks into one
                 // read scan so inert static props/trees/buildings are touched
                 // once instead of 10+ times across every movement sub-phase.
-                let mut mobile_ids = std::mem::take(&mut self.movement_mobile_ids_scratch);
+                let mut mobile_ids = std::mem::take(&mut self.frame_scratch.movement_mobile_ids_scratch);
                 mobile_ids.clear();
                 let in_flight = !self.combat_system.get_projectiles().is_empty();
                 let mut waypoint_clear_ids: Vec<ObjectId> = Vec::new();
@@ -445,8 +445,8 @@ impl GameLogic {
                     if obj.unit_ai_runtime.wander().is_some() {
                         has_wander = true;
                     }
-                    if obj.completed_waypoint_id.is_some()
-                        || !obj.completed_waypoint_labels.is_empty()
+                    if obj.navigation.completed_waypoint_id.is_some()
+                        || !obj.navigation.completed_waypoint_labels.is_empty()
                     {
                         waypoint_clear_ids.push(id);
                     }
@@ -464,7 +464,7 @@ impl GameLogic {
                     if obj.unit_ai_runtime.linked_waypoint().is_some()
                         || obj.has_active_selected_follow_path()
                         || !obj.movement.path.is_empty()
-                        || obj.is_blocked_and_stuck
+                        || obj.blocking.is_blocked_and_stuck
                     {
                         pre_loco_ids.push(id);
                     }
@@ -473,10 +473,10 @@ impl GameLogic {
                     if obj.payload.a10_strike_missile {
                     } else if !obj.is_kind_of(KindOf::Immobile)
                         || obj.transport_movement().state.is_some()
-                        || obj.pending_quick_path_goal
+                        || obj.navigation.pending_quick_path_goal
                         || obj.movement_goal_object().is_some()
                         || obj.is_kind_of(KindOf::Projectile)
-                        || obj.requested_destination.is_some()
+                        || obj.navigation.requested_destination.is_some()
                     {
                         if in_flight {
                             travel.observe(obj);
@@ -506,7 +506,7 @@ impl GameLogic {
                     self.update_movement_with_effects(&mobile_ids, dt, ui)
                 })();
                 mobile_ids.clear();
-                self.movement_mobile_ids_scratch = mobile_ids;
+                self.frame_scratch.movement_mobile_ids_scratch = mobile_ids;
                 self.tick_work.movement_us = started.elapsed().as_micros() as u64;
                 result?;
             }
@@ -547,7 +547,7 @@ impl GameLogic {
         // queue drain (C++ GameLogic.cpp:3699-3743). The existing owned host
         // executes these module families directly.
         if sentries {
-            let mut active = std::mem::take(&mut self.combat_armed_ids_scratch);
+            let mut active = std::mem::take(&mut self.frame_scratch.combat_armed_ids_scratch);
             if self.objects.ordered_ids() == object_ids {
                 active.extend(self.objects.awake().map(|(&id, _)| id));
             } else {
@@ -560,7 +560,7 @@ impl GameLogic {
             }
             let result = self.update_ai_with_effects(&active, dt, ui);
             active.clear();
-            self.combat_armed_ids_scratch = active;
+            self.frame_scratch.combat_armed_ids_scratch = active;
             result?;
         } else {
             let done = self.update_ai_with_effects(object_ids, dt, ui);
@@ -621,13 +621,13 @@ impl GameLogic {
     ) -> GameLogicResult<()> {
         // Host America Paradrop: spawn infantry after approach delay.
         // Fail-closed vs full OCL cargo plane / parachute payload path.
-        if modules.has(self, Self::BIT_PARADROP_FLIGHT) || self.host_paradrops.mission_count() > 0 {
+        if modules.has(self, Self::BIT_PARADROP_FLIGHT) || self.deployments.host_paradrops.mission_count() > 0 {
             self.update_paradrop_cargo_planes_with_effects(ui);
         }
         // Gate: zero paradrop missions -> clear_frame_events/plan_due_drops
         // are provable no-ops (events are pushed only alongside a mission
         // insert; the missions map is insert-only). Skip the pass.
-        if self.host_paradrops.mission_count() > 0 {
+        if self.deployments.host_paradrops.mission_count() > 0 {
             self.update_paradrops_with_effects(ui);
         }
 
@@ -636,7 +636,7 @@ impl GameLogic {
         // Gate: zero deliver-payload missions -> frame-event clears, the
         // cargo-flight tick, and the spawn plan are provable no-ops (all
         // side queues are populated only alongside a mission insert).
-        if self.host_deliver_payloads.mission_count() > 0 {
+        if self.income.host_deliver_payloads.mission_count() > 0 {
             self.update_deliver_payloads_with_effects(ui);
         }
 
@@ -650,7 +650,7 @@ impl GameLogic {
         // Gate: zero ambush missions -> fade-clear drain and spawn plan are
         // provable no-ops (pending_fade_clears is pushed only after a live
         // ambush spawn, which requires a mission).
-        if self.host_ambushes.mission_count() > 0 {
+        if self.deployments.host_ambushes.mission_count() > 0 {
             self.update_ambushes_with_effects(ui);
         }
 
@@ -662,7 +662,7 @@ impl GameLogic {
         }
         // Zero leaflet missions means there is no registry frame-event state to
         // clear. Area disabling itself is object-death-driven, not time-driven.
-        if self.host_leaflet_drops.mission_count() > 0 {
+        if self.deployments.host_leaflet_drops.mission_count() > 0 {
             self.update_leaflet_drops();
         }
 
@@ -671,14 +671,14 @@ impl GameLogic {
         // Gate: zero sneak-attack missions -> shockwave drain and spawn plan
         // are provable no-ops (pending_shockwaves is pushed only alongside a
         // mission insert).
-        if self.host_sneak_attacks.mission_count() > 0 {
+        if self.deployments.host_sneak_attacks.mission_count() > 0 {
             let done = self.update_sneak_attacks_with_effects(ui);
             self.carry_on("update_sneak_attacks_with_effects", done)?;
         }
 
         // Host mine / demo-trap: proximity trigger + timed detonation.
         // Fail-closed vs full MinefieldBehavior / DemoTrapUpdate modules.
-        if modules.has(self, Self::BIT_MINES_AND_TRAPS) || self.booby_trap.plants().next().is_some() {
+        if modules.has(self, Self::BIT_MINES_AND_TRAPS) || self.bombs.booby_trap.plants().next().is_some() {
             let done = self.update_mines_and_demo_traps_with_effects(ui);
             self.carry_on("update_mines_and_demo_traps_with_effects", done)?;
         }
@@ -768,12 +768,12 @@ impl GameLogic {
         }
         // Gate: no queued cleanup order -> take_orders/restore_orders are
         // provable no-ops and the per-order hazard scan never runs.
-        if !self.cleanup_areas.orders().is_empty() {
+        if !self.tactical_powers.cleanup_areas.orders().is_empty() {
             let done = self.update_cleanup_area_orders_with_effects(ui);
             self.carry_on("update_cleanup_area_orders_with_effects", done)?;
         }
         // Gate (latched counter): see the technical_rpg gate above.
-        if self.cleanup_stream_missiles_spawned > 0 {
+        if self.contamination.cleanup_stream_missiles_spawned > 0 {
             let done = self.update_cleanup_stream_projectiles_with_effects(ui);
             self.carry_on("update_cleanup_stream_projectiles_with_effects", done)?;
         }
@@ -818,7 +818,7 @@ impl GameLogic {
     ) -> GameLogicResult<()> {
         // Host China FireWall: tick fire damage along wall segments.
         // FireWallSegment object DeletionUpdate residual + zone damage ticks.
-        if modules.has(self, Self::BIT_FIREWALL_SEG) || !self.fire_walls.active_walls().is_empty() {
+        if modules.has(self, Self::BIT_FIREWALL_SEG) || !self.bombs.fire_walls.active_walls().is_empty() {
             let done = self.update_firewall_segment_objects_with_effects(ui);
             self.carry_on("update_firewall_segment_objects_with_effects", done)?;
         }
@@ -842,7 +842,7 @@ impl GameLogic {
         // Fail-closed vs full SpecialObject NapalmBomb fall / expand animation.
         // Gate: no active firestorm zone -> advance_geometry, the whole-world
         // position snapshot, and plan_due_ticks are provable no-ops.
-        if !self.helix_napalm.active_zones().is_empty() {
+        if !self.bombs.helix_napalm.active_zones().is_empty() {
             let done = self.update_helix_napalm_firestorms_with_effects(ui);
             self.carry_on("update_helix_napalm_firestorms_with_effects", done)?;
         }
@@ -919,7 +919,7 @@ impl GameLogic {
         }
         let done = self.update_neutron_missile_flights_with_effects(ui);
         self.carry_on("update_neutron_missile_flights_with_effects", done)?;
-        if modules.has(self, Self::BIT_SCUD_FLIGHT) || !self.scud_storm_missile_flight_reg.pending.is_empty() {
+        if modules.has(self, Self::BIT_SCUD_FLIGHT) || !self.warheads.scud_storm_missile_flight_reg.pending.is_empty() {
             let done = self.update_scud_storm_missile_flights_with_effects(ui);
             self.carry_on("update_scud_storm_missile_flights_with_effects", done)?;
         }
@@ -963,8 +963,8 @@ impl GameLogic {
         }
         // Gate: no frenzy marker spawns or due deletes -> the take-drain is a
         // state-identical no-op (both-empty mem::takes leave both empty).
-        if !(self.frenzies.pending_marker_deletes.is_empty()
-            && self.frenzies.markers_this_frame.is_empty())
+        if !(self.tactical_powers.frenzies.pending_marker_deletes.is_empty()
+            && self.tactical_powers.frenzies.markers_this_frame.is_empty())
         {
             let done = self.update_frenzy_invisible_markers_with_effects(ui);
             self.carry_on("update_frenzy_invisible_markers_with_effects", done)?;
@@ -973,13 +973,13 @@ impl GameLogic {
         self.carry_on("update_gps_scrambler_grow_with_effects", done)?;
         // Gate: no growing spy-drone activation -> the fn early-returns
         // before any world work; skip the activation scan entirely.
-        if self.spy_drones.activations_mut().iter().any(|a| a.growing) {
+        if self.recon.spy_drones.activations_mut().iter().any(|a| a.growing) {
             self.update_spy_drone_grow();
         }
         // Gate: zero active nuke-cannon radiation zones -> the unconditional
         // whole-world object-position snapshot, plan_due_ticks, and
         // prune_expired are provable no-ops on the empty registry.
-        if self.nuke_cannon_registry.active_count() > 0 {
+        if self.contamination.nuke_cannon_registry.active_count() > 0 {
             let done = self.update_nuke_cannon_radiation_zones_with_effects(ui);
             self.carry_on("update_nuke_cannon_radiation_zones_with_effects", done)?;
         }
@@ -1000,7 +1000,7 @@ impl GameLogic {
 
         // Host GLA Angry Mob: aggregate fire on nearby enemies + expand.
         // Fail-closed vs full SpawnBehavior member objects / MobMemberSlavedUpdate.
-        if modules.has(self, Self::BIT_ANGRY_MOB) || self.angry_mobs.active_count() > 0 {
+        if modules.has(self, Self::BIT_ANGRY_MOB) || self.unit_abilities.angry_mobs.active_count() > 0 {
             let done = self.update_angry_mobs_with_effects(ui);
             self.carry_on("update_angry_mobs_with_effects", done)?;
         }
@@ -1018,7 +1018,7 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         // C++ RailroadBehavior::update (RailroadGuideAIUpdate.cpp:652–832).
-        if modules.has(self, Self::BIT_RAILROAD) || self.railroad.has_cars() {
+        if modules.has(self, Self::BIT_RAILROAD) || self.infrastructure.railroad.has_cars() {
             let done = self.update_railroads_with_effects(ui);
             self.carry_on("update_railroads_with_effects", done)?;
         }
@@ -1126,7 +1126,7 @@ impl GameLogic {
         // Coalesce Phase 7 combat/turret/attack/aircraft/garrison subsets in
         // one read scan so weaponless static props/trees/buildings (~115+ objs)
         // are not re-walked across 7 separate combat sub-passes every frame.
-        let mut armed_ids = std::mem::take(&mut self.combat_armed_ids_scratch);
+        let mut armed_ids = std::mem::take(&mut self.frame_scratch.combat_armed_ids_scratch);
         armed_ids.clear();
         let mut turret_ids: Vec<ObjectId> = Vec::new();
         let mut attack_persist_ids: Vec<ObjectId> = Vec::new();
@@ -1155,7 +1155,7 @@ impl GameLogic {
             {
                 turret_ids.push(id);
             }
-            if obj.attack_priority_set.is_some() {
+            if obj.orders.attack_priority_set.is_some() {
                 attack_persist_ids.push(id);
             }
             if !has_overlord_addon && obj.has_portable_overlord_addon() {
@@ -1266,7 +1266,7 @@ impl GameLogic {
             Ok(())
         })();
         armed_ids.clear();
-        self.combat_armed_ids_scratch = armed_ids;
+        self.frame_scratch.combat_armed_ids_scratch = armed_ids;
         combat_res?;
         self.tick_work.combat_us = combat_start.elapsed().as_micros() as u64;
         Ok((garrison_ids, sentries))
@@ -1306,7 +1306,7 @@ impl GameLogic {
         }
         for victim in self.combat_system.take_pending_on_die() {
             let killer = self.objects.get(&victim).and_then(|o| {
-                o.last_damage_source
+                o.damage.last_damage_source
                     .and_then(|src| self.objects.get(&src).map(|s| s.team))
             });
             let done = self.mark_object_for_destruction_with_effects(victim, killer, ui);
@@ -1424,7 +1424,7 @@ impl GameLogic {
             let newest_pos = stream_feeds[end - 1].6;
             let sname = stream_feeds[idx].3;
             for feed in &stream_feeds[idx..end] {
-                self.projectile_streams.add_projectile(
+                self.weapon_fire.projectile_streams.add_projectile(
                     shooter_id,
                     slot,
                     sname,
@@ -1437,7 +1437,7 @@ impl GameLogic {
             if let Some(owner) = self.objects.get(&shooter_id) {
                 if owner.is_kind_of(crate::game_logic::KindOf::Vehicle) {
                     let geom = &(*owner.geometry_info());
-                    self.projectile_streams.apply_vehicle_roof_skim(
+                    self.weapon_fire.projectile_streams.apply_vehicle_roof_skim(
                         shooter_id,
                         slot,
                         owner.get_position(),
@@ -1448,7 +1448,7 @@ impl GameLogic {
             }
             idx = end;
         }
-        self.projectile_streams.cull_idle(frame, 45);
+        self.weapon_fire.projectile_streams.cull_idle(frame, 45);
     }
 
     fn run_frame_production(
@@ -1457,7 +1457,7 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         // Drain prior-frame upgrade presentation events before research advances.
-        self.host_upgrades.clear_frame_events();
+        self.upgrade_effects.host_upgrades.clear_frame_events();
         let done = self.update_production_with_effects(dt, ui);
         self.carry_on("update_production_with_effects", done)?;
         {
@@ -1476,11 +1476,11 @@ impl GameLogic {
         // Single pass to find any Black Market, Oil Derrick, Supply Drop Zone,
         // Hacker/Internet Center, radar-provider work, and powered-member state
         // so economy, radar, and power-brownout phases share one roster scan.
-        let mut has_black_market = !self.black_markets.next_deposit_keys().is_empty();
-        let has_tracked_oil_derrick = !self.oil_derricks.next_deposit_keys().is_empty();
-        let mut has_supply_drop_zone = !self.supply_drop_zones.next_drop_keys().is_empty();
-        let mut has_hacker_or_ic = self.hacker_income.has_any_tracked();
-        let has_radar_providers = !self.host_radar.providers.is_empty();
+        let mut has_black_market = !self.income.black_markets.next_deposit_keys().is_empty();
+        let has_tracked_oil_derrick = !self.income.oil_derricks.next_deposit_keys().is_empty();
+        let mut has_supply_drop_zone = !self.income.supply_drop_zones.next_drop_keys().is_empty();
+        let mut has_hacker_or_ic = self.income.hacker_income.has_any_tracked();
+        let has_radar_providers = !self.recon.host_radar.providers.is_empty();
         let mut oil_derrick_ids: Vec<ObjectId> = Vec::new();
         let mut radar_work_ids: Vec<ObjectId> = Vec::new();
         let mut brownout_mask = 0u32;
@@ -1506,7 +1506,7 @@ impl GameLogic {
             {
                 has_hacker_or_ic = true;
             }
-            let has_radar_work = !obj.applied_modules.pending_radar_disabled_edges.is_empty()
+            let has_radar_work = !obj.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
                 || obj
                     .thing()
                     .template
@@ -1514,10 +1514,10 @@ impl GameLogic {
                     .as_ref()
                     .is_some_and(|rules| {
                         !rules.is_empty()
-                            || !obj.applied_modules.radar_upgrade_executed.is_empty()
-                            || !obj.applied_modules.radar_upgrade_contributors.is_empty()
+                            || !obj.upgrades.applied_modules.radar_upgrade_executed.is_empty()
+                            || !obj.upgrades.applied_modules.radar_upgrade_contributors.is_empty()
                     })
-                || (has_radar_providers && self.host_radar.providers.contains_key(&id));
+                || (has_radar_providers && self.recon.host_radar.providers.contains_key(&id));
             if has_radar_work {
                 radar_work_ids.push(id);
             }
@@ -1641,7 +1641,7 @@ impl GameLogic {
                 self.carry_on("process_destroy_list_with_effects_checked", done)?;
                 let done = self.sync_host_bridge_rubble_and_scaffolds_with_effects(ui);
                 self.carry_on("sync_host_bridge_rubble_and_scaffolds_with_effects", done)?;
-            } else if !bridge_span_ids.is_empty() || !self.bridge_behavior.is_empty() {
+            } else if !bridge_span_ids.is_empty() || !self.infrastructure.bridge_behavior.is_empty() {
                 self.sync_host_bridge_rubble_and_scaffolds_for_spans_with_effects(
                     &bridge_span_ids,
                     ui,

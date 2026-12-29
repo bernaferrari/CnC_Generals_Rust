@@ -81,7 +81,7 @@ impl GameLogic {
                     && self
                         .objects
                         .get(&shooter_id)
-                        .map(|shooter| shooter.is_helix_transport)
+                        .map(|shooter| shooter.passengers.is_helix_transport)
                         .unwrap_or(false)
                 {
                     #[cfg(test)] {
@@ -188,20 +188,20 @@ impl GameLogic {
                 && !victim.is_kind_of(crate::game_logic::KindOf::Vehicle)
                 && victim.contained_by.is_none()
                 && victim.is_alive()
-                && (victim.topple_data.is_some()
+                && (victim.collapse.topple_data.is_some()
                     || victim.plays(crate::game_logic::Role::Topples))
             {
                 // A passive tree breaks at the roots instead of disappearing
                 // on an HP kill. A second hit cannot reset an ongoing fall.
                 if victim
-                    .topple_data
+                    .collapse.topple_data
                     .as_ref()
                     .is_none_or(|t| t.is_able_to_be_toppled())
                     && let Some(speed) = area.tree_load(
                         self,
                         contact_pos,
                         Some(victim_id),
-                        &victim.physical_profile(self.ground_surface.as_ref(), self.frame),
+                        &victim.physical_profile(self.environment.ground_surface.as_ref(), self.frame),
                         distance_squared.sqrt(),
                         reach,
                     ).and_then(generals_sim::environment::landscape::hinge_speed)

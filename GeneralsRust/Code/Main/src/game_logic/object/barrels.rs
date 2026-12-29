@@ -46,7 +46,7 @@ impl Object {
 
         let shots_per_barrel = self.shots_per_barrel_for_slot(slot);
         let source = self.weapon_barrel_source_name_for_slot(slot).map(str::to_owned);
-        let state = &mut self.weapon_instances[index];
+        let state = &mut self.firing.weapon_instances[index];
         state.bind_source(source.as_deref(), shots_per_barrel);
         Some(state)
     }
@@ -83,7 +83,7 @@ impl Object {
 
     /// Runtime state for snapshot capture and focused visual consumers.
     pub fn weapon_barrel_state_for_slot(&self, slot: u8) -> Option<&WeaponInstanceState> {
-        self.weapon_instances.get(usize::from(slot))
+        self.firing.weapon_instances.get(usize::from(slot))
     }
 
     pub(in crate::game_logic) fn weapon_instance_revision(&self, slot: u8) -> Option<u64> {
@@ -93,7 +93,7 @@ impl Object {
 
     /// Snapshot the mutable cursor against the currently selected weapon.
     pub fn weapon_barrel_cursor_for_snapshot(&self, slot: u8) -> Option<(u8, u32)> {
-        let state = self.weapon_instances.get(usize::from(slot))?;
+        let state = self.firing.weapon_instances.get(usize::from(slot))?;
         Some(state.cursor_for_snapshot(
             self.weapon_barrel_source_name_for_slot(slot),
             self.shots_per_barrel_for_slot(slot),
@@ -122,7 +122,7 @@ impl Object {
     /// caller first compares active source identities so ordinary flag writes
     /// that leave the set unchanged do not erase a live firing sequence.
     pub fn reset_weapon_barrel_states(&mut self) {
-        for state in &mut self.weapon_instances {
+        for state in &mut self.firing.weapon_instances {
             state.replace_weapon_instance();
         }
     }
@@ -133,7 +133,7 @@ impl Object {
     /// upgrades have no such identity, so they must say that a new instance
     /// was installed instead of inheriting an old barrel cursor.
     pub fn reset_weapon_barrel_state_for_slot(&mut self, slot: u8) {
-        if let Some(state) = self.weapon_instances.get_mut(usize::from(slot)) {
+        if let Some(state) = self.firing.weapon_instances.get_mut(usize::from(slot)) {
             state.replace_weapon_instance();
         }
     }

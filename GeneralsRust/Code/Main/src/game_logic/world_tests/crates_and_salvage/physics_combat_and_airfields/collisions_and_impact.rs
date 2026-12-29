@@ -13,9 +13,9 @@ fn friction_slows_lateral_velocity() {
     let mut o = Object::new(t, id, Team::USA);
     o.set_orientation(0.0); // +X
     o.movement.velocity = Vec3::new(0.0, 0.0, 10.0); // pure lateral
-    o.physics_mass = 1.0;
-    o.lateral_friction = 0.15;
-    o.forward_friction = 0.15;
+    o.physics.physics_mass = 1.0;
+    o.physics.lateral_friction = 0.15;
+    o.physics.forward_friction = 0.15;
     o.status.airborne_target = false;
     o.apply_frictional_forces(0);
     o.apply_pending_velocity_change();
@@ -68,17 +68,17 @@ fn apply_physics_force_motive_lateral_only() {
     let id = ObjectId(801);
     let mut o = Object::new(t, id, Team::USA);
     o.set_orientation(0.0); // face +X
-    o.motive_force_expires = 10;
-    o.physics_mass = 2.0;
+    o.physics.motive_force_expires = 10;
+    o.physics.physics_mass = 2.0;
     // Forward force should be rejected when motive; lateral accepted.
     o.apply_physics_force(Vec3::new(10.0, 0.0, 0.0), 0); // along facing
     assert!(
-        o.pending_velocity_change.length() < 1e-4,
+        o.physics.pending_velocity_change.length() < 1e-4,
         "forward force stripped when motive"
     );
     o.apply_physics_force(Vec3::new(0.0, 0.0, 10.0), 0); // lateral +Z
     // accel = force/mass lateral
-    assert!(o.pending_velocity_change.z.abs() > 0.1, "lateral force kept");
+    assert!(o.physics.pending_velocity_change.z.abs() > 0.1, "lateral force kept");
     o.apply_pending_velocity_change();
     assert!(o.movement.velocity.z.abs() > 0.1);
 }
@@ -92,8 +92,8 @@ fn vehicle_requests_infantry_move_away() {
     vt.add_kind_of(KindOf::Vehicle);
     let vid = ObjectId(811);
     let mut v = Object::new(vt, vid, Team::USA);
-    v.cur_locomotor_name = Some("GattlingTankLocomotor".into());
-    v.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    v.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+    v.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     v.restore_ai_state(AIState::Moving);
     v.set_status_moving(true);
     assert!(crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(&v));
@@ -103,21 +103,21 @@ fn vehicle_requests_infantry_move_away() {
     v.set_orientation(-std::f32::consts::FRAC_PI_2);
     v.selection_radius = 8.0;
     // Explicitly cannot crush (and disable ensure defaults via high crushable).
-    v.crusher_level = 0;
+    v.collision.crusher_level = 0;
     logic.objects.insert(vid, v);
 
     let mut it = ThingTemplate::new("IMove");
     it.add_kind_of(KindOf::Infantry);
     let iid = ObjectId(812);
     let mut inf = Object::new(it, iid, Team::USA);
-    inf.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-    inf.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    inf.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    inf.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     assert!(crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(&inf));
     inf.set_position(Vec3::new(0.0, 0.0, 4.0));
     inf.set_orientation(-std::f32::consts::FRAC_PI_2);
     inf.selection_radius = 5.0;
     // Not crushable by level-0 crusher; keep ensure from lowering.
-    inf.crushable_level = 10;
+    inf.collision.crushable_level = 10;
     logic.objects.insert(iid, inf);
 
     // Direct processCollision path: ensure blocked_by geometry works.
@@ -129,7 +129,7 @@ fn vehicle_requests_infantry_move_away() {
         assert!(blocked, "vehicle should be blocked by infantry ahead");
         let force = v.ai_process_collision(&other, 0, true, true);
         assert!(!force);
-        assert!(v.is_blocked);
+        assert!(v.blocking.is_blocked);
         assert_eq!(v.movement_yield.request_other_move_away, Some(iid));
     }
     // C++ move-away steering is relative to the blocked unit's path
@@ -154,8 +154,8 @@ fn ai_blocked_sets_speed_cap() {
     at.add_kind_of(KindOf::Vehicle);
     let aid = ObjectId(701);
     let mut a = Object::new(at, aid, Team::USA);
-    a.cur_locomotor_name = Some("GattlingTankLocomotor".into());
-    a.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    a.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+    a.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     a.restore_ai_state(AIState::Moving);
     a.set_status_moving(true);
     assert!(crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(&a));
@@ -163,33 +163,33 @@ fn ai_blocked_sets_speed_cap() {
     a.set_position(Vec3::new(0.0, 0.0, 0.0));
     a.set_orientation(0.0); // face +X
     a.selection_radius = 8.0;
-    a.crusher_level = 0;
+    a.collision.crusher_level = 0;
     logic.objects.insert(aid, a);
 
     let mut bt = ThingTemplate::new("BlkB");
     bt.add_kind_of(KindOf::Vehicle);
     let bid = ObjectId(702);
     let mut b = Object::new(bt, bid, Team::USA);
-    b.cur_locomotor_name = Some("GattlingTankLocomotor".into());
-    b.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    b.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+    b.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     assert!(crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(&b));
     b.set_position(Vec3::new(5.0, 0.0, 0.0)); // in front +X
     b.set_orientation(0.0);
     b.selection_radius = 8.0;
     b.movement.velocity = Vec3::ZERO;
-    b.crushable_level = 10;
+    b.collision.crushable_level = 10;
     logic.objects.insert(bid, b);
 
     assert!(logic.try_physics_collide(aid, bid, 8.0).unwrap());
     let a = logic.objects.get(&aid).unwrap();
-    assert_eq!(a.collision_interaction.last_collidee, Some(bid));
+    assert_eq!(a.collision.collision_interaction.last_collidee, Some(bid));
     assert!(
-        a.is_blocked,
+        a.blocking.is_blocked,
         "valid ground movers must reach the blocked branch"
     );
     // C++ calculateMaxBlockedSpeed: a stationary aligned blocker gives
     // awaySpeed/toward = 0. Verify the cap and its actual velocity effect.
-    assert_eq!(a.cur_max_blocked_speed, 0.0);
+    assert_eq!(a.blocking.cur_max_blocked_speed, 0.0);
     assert_eq!(a.movement.velocity, Vec3::ZERO);
 }
 
@@ -202,12 +202,12 @@ fn panicking_infantry_stays_on_the_blocked_path() {
     at.add_kind_of(KindOf::Infantry);
     let aid = ObjectId(711);
     let mut a = Object::new(at, aid, Team::USA);
-    a.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-    a.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    a.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    a.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     assert!(crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(&a));
-    a.is_panicking = true;
+    a.orders.is_panicking = true;
     a.restore_ai_state(AIState::Moving);
-    a.locomotor_goal_type = LocoGoalType::PositionOnPath;
+    a.locomotor.locomotor_goal_type = LocoGoalType::PositionOnPath;
     a.set_status_moving(true);
     a.movement.velocity = Vec3::new(2.0, 0.0, 0.0);
     a.set_position(Vec3::new(0.0, 0.0, 0.0));
@@ -219,8 +219,8 @@ fn panicking_infantry_stays_on_the_blocked_path() {
     bt.add_kind_of(KindOf::Infantry);
     let bid = ObjectId(712);
     let mut b = Object::new(bt, bid, Team::USA);
-    b.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-    b.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    b.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    b.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     assert!(crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(&b));
     b.set_position(Vec3::new(5.0, 0.0, 0.0));
     b.set_orientation(0.0);
@@ -229,9 +229,9 @@ fn panicking_infantry_stays_on_the_blocked_path() {
 
     assert!(logic.try_physics_collide(aid, bid, 5.0).unwrap());
     let a = logic.objects.get(&aid).unwrap();
-    assert_eq!(a.collision_interaction.last_collidee, Some(bid));
+    assert_eq!(a.collision.collision_interaction.last_collidee, Some(bid));
     assert!(
-        a.is_blocked,
+        a.blocking.is_blocked,
         "MODELCONDITION_PANICKING is not AI_PANIC and must not skip the block"
     );
 }
@@ -247,7 +247,7 @@ fn collision_without_current_locomotor_does_not_mark_blocked() {
     let aid = ObjectId(713);
     let mut a = Object::new(at, aid, Team::USA);
     a.restore_ai_state(AIState::Moving);
-    a.locomotor_goal_type = LocoGoalType::PositionOnPath;
+    a.locomotor.locomotor_goal_type = LocoGoalType::PositionOnPath;
     a.set_status_moving(true);
     a.movement.velocity = Vec3::new(2.0, 0.0, 0.0);
     a.set_position(Vec3::ZERO);
@@ -260,8 +260,8 @@ fn collision_without_current_locomotor_does_not_mark_blocked() {
     bt.add_kind_of(KindOf::Infantry);
     let bid = ObjectId(714);
     let mut b = Object::new(bt, bid, Team::USA);
-    b.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-    b.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    b.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    b.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     b.set_position(Vec3::new(5.0, 0.0, 0.0));
     b.set_orientation(0.0);
     b.selection_radius = 5.0;
@@ -270,9 +270,9 @@ fn collision_without_current_locomotor_does_not_mark_blocked() {
 
     assert!(logic.try_physics_collide(aid, bid, 5.0).unwrap());
     let a = logic.objects.get(&aid).unwrap();
-    assert_eq!(a.collision_interaction.last_collidee, Some(bid));
+    assert_eq!(a.collision.collision_interaction.last_collidee, Some(bid));
     assert!(
-        !a.is_blocked,
+        !a.blocking.is_blocked,
         "a missing current locomotor fails the C++ ground-movement gate"
     );
 }
@@ -322,7 +322,7 @@ fn partition_cell_broadphase_and_collide_force() {
     let sid = logic
         .create_object("StiffOff", Team::China, Vec3::ZERO)
         .expect("factory-admitted structure");
-    logic.objects.get_mut(&tid).unwrap().allow_collide_force = false;
+    logic.objects.get_mut(&tid).unwrap().collision.allow_collide_force = false;
     logic.set_fixture_object_position(tid, Vec3::new(0.0, 1.0, 0.0));
     logic.set_fixture_object_position(sid, Vec3::new(2.0, 1.0, 0.0));
     assert!(logic.try_physics_collide(tid, sid, 10.0).unwrap());
@@ -349,9 +349,9 @@ fn tick_physics_collisions_all_crushes_nearby() {
     // The integrated phase moves first, then checks overlap. Arrange a
     // frictionless crossing that ends past both infantry contact points.
     tank.movement.velocity = Vec3::new(5.0, 0.0, 0.0);
-    tank.forward_friction = 0.0;
-    tank.lateral_friction = 0.0;
-    tank.aerodynamic_friction = 0.0;
+    tank.physics.forward_friction = 0.0;
+    tank.physics.lateral_friction = 0.0;
+    tank.physics.aerodynamic_friction = 0.0;
     tank.physics_motion.extra_friction = 0.0;
     tank.selection_radius = 8.0;
 
@@ -366,7 +366,7 @@ fn tick_physics_collisions_all_crushes_nearby() {
         .create_object(&template_name, Team::GLA, Vec3::new(5.0, 0.0, 0.0))
         .expect("factory-admitted collision participant");
     let inf = logic.objects.get_mut(&iid).unwrap();
-    inf.has_squish_collide = true;
+    inf.collision.has_squish_collide = true;
     inf.selection_radius = 8.0;
 
     let n = logic.tick_physics_collisions_all();
@@ -376,7 +376,7 @@ fn tick_physics_collisions_all_crushes_nearby() {
     assert_eq!(inf.status.death_type, HostDeathType::Crushed);
     // Overlap advanced: previous set, current cleared.
     let tank = logic.objects.get(&tid).unwrap();
-    assert!(tank.collision_interaction.current_overlap.is_none());
+    assert!(tank.collision.collision_interaction.current_overlap.is_none());
 }
 
 #[test]
@@ -395,7 +395,7 @@ fn try_physics_collide_respects_ignore_and_parachute() {
     tb.add_kind_of(KindOf::Infantry);
     let bid = ObjectId(402);
     let mut b = Object::new(tb, bid, Team::GLA);
-    b.crushable_level = 0;
+    b.collision.crushable_level = 0;
     b.set_position(Vec3::new(1.0, 0.0, 0.0));
 
     a.set_ignore_collisions_with(Some(bid));
@@ -429,7 +429,7 @@ fn try_physics_collide_respects_ignore_and_parachute() {
     ti.add_kind_of(KindOf::Infantry);
     let iid = ObjectId(404);
     let mut inf = Object::new(ti, iid, Team::USA);
-    inf.ignored_obstacle_id = Some(vid);
+    inf.blocking.ignored_obstacle_id = Some(vid);
     logic.objects.insert(iid, inf);
     assert!(logic.try_physics_collide(iid, vid, 5.0).unwrap());
     // Reclaim residual: process_destroy_list removes the pilot (not merely
@@ -484,7 +484,7 @@ fn apply_overlap_crush_check_crushes_enemy_infantry() {
     vt.add_kind_of(KindOf::Vehicle);
     let tid = ObjectId(101);
     let mut tank = Object::new(vt, tid, Team::USA);
-    tank.crusher_level = 1;
+    tank.collision.crusher_level = 1;
     tank.set_orientation(0.0);
     tank.movement.velocity = Vec3::new(5.0, 0.0, 0.0);
     tank.set_position(Vec3::new(6.0, 0.0, 0.0));
@@ -494,8 +494,8 @@ fn apply_overlap_crush_check_crushes_enemy_infantry() {
     it.add_kind_of(KindOf::Infantry);
     let iid = ObjectId(102);
     let mut inf = Object::new(it, iid, Team::GLA);
-    inf.crushable_level = 0;
-    inf.has_squish_collide = true;
+    inf.collision.crushable_level = 0;
+    inf.collision.has_squish_collide = true;
     inf.selection_radius = 10.0;
     inf.set_position(Vec3::new(5.0, 0.0, 0.0));
     logic.objects.insert(iid, inf);
@@ -526,7 +526,7 @@ fn higher_id_crusher_still_squishes() {
         .create_object(&template_name, Team::GLA, Vec3::new(5.0, 0.0, 0.0))
         .expect("factory-admitted collision participant");
     let inf = logic.objects.get_mut(&iid).unwrap();
-    inf.has_squish_collide = true;
+    inf.collision.has_squish_collide = true;
     inf.selection_radius = 8.0;
 
     let mut vt = ThingTemplate::new("LaterTank");
@@ -542,9 +542,9 @@ fn higher_id_crusher_still_squishes() {
     // The integrated phase moves first, then checks overlap. Arrange a
     // frictionless crossing that ends past both infantry contact points.
     tank.movement.velocity = Vec3::new(5.0, 0.0, 0.0);
-    tank.forward_friction = 0.0;
-    tank.lateral_friction = 0.0;
-    tank.aerodynamic_friction = 0.0;
+    tank.physics.forward_friction = 0.0;
+    tank.physics.lateral_friction = 0.0;
+    tank.physics.aerodynamic_friction = 0.0;
     tank.physics_motion.extra_friction = 0.0;
     tank.selection_radius = 8.0;
 
@@ -564,7 +564,7 @@ fn first_overlap_crush_requires_geom_contact() {
     vt.add_kind_of(KindOf::Vehicle);
     let tid = ObjectId(601);
     let mut tank = Object::new(vt, tid, Team::USA);
-    tank.crusher_level = 2;
+    tank.collision.crusher_level = 2;
     tank.set_orientation(0.0);
     tank.movement.velocity = Vec3::new(5.0, 0.0, 0.0);
     tank.set_position(Vec3::new(0.0, 0.0, 0.0));
@@ -575,8 +575,8 @@ fn first_overlap_crush_requires_geom_contact() {
     ct.add_kind_of(KindOf::Vehicle);
     let cid = ObjectId(602);
     let mut car = Object::new(ct, cid, Team::Neutral);
-    car.crushable_level = 1;
-    car.crusher_level = 0;
+    car.collision.crushable_level = 1;
+    car.collision.crusher_level = 0;
     car.selection_radius = 8.0;
     car.set_position(Vec3::new(30.0, 0.0, 0.0));
     car.health.current = 200.0;
@@ -587,7 +587,7 @@ fn first_overlap_crush_requires_geom_contact() {
     let tank = logic.objects.get(&tid).unwrap();
     let car = logic.objects.get(&cid).unwrap();
     assert!(
-        tank.collision_interaction.previous_overlap.is_none(),
+        tank.collision.collision_interaction.previous_overlap.is_none(),
         "shared cell without geom contact must not stamp overlap"
     );
     assert!(
@@ -617,7 +617,7 @@ fn allied_player_tank_does_not_crush_friends() {
     let tid = ObjectId(201);
     let mut tank = Object::new(vt, tid, Team::USA);
     tank.owner_player_id = Some(0);
-    tank.crusher_level = 1;
+    tank.collision.crusher_level = 1;
     tank.set_orientation(0.0);
     tank.movement.velocity = Vec3::new(5.0, 0.0, 0.0);
     tank.set_position(Vec3::new(6.0, 0.0, 0.0));
@@ -628,7 +628,7 @@ fn allied_player_tank_does_not_crush_friends() {
     let iid = ObjectId(202);
     let mut inf = Object::new(it, iid, Team::China);
     inf.owner_player_id = Some(1);
-    inf.crushable_level = 0;
+    inf.collision.crushable_level = 0;
     inf.selection_radius = 10.0;
     inf.set_position(Vec3::new(5.0, 0.0, 0.0));
     inf.health.current = 100.0;
@@ -881,10 +881,10 @@ fn collide_immobile_is_kindof_immobile_not_can_move() {
 
     // Pair loop: dead wreck stays mobile-mobile (last_collidee, no vel zero).
     logic.objects.get_mut(&mid).unwrap().movement.velocity = Vec3::new(8.0, 0.0, 0.0);
-    logic.objects.get_mut(&mid).unwrap().allow_collide_force = true;
+    logic.objects.get_mut(&mid).unwrap().collision.allow_collide_force = true;
     assert!(logic.try_physics_collide(mid, dead, 10.0).unwrap());
     let tank = logic.objects.get(&mid).unwrap();
-    assert_eq!(tank.collision_interaction.last_collidee, Some(dead));
+    assert_eq!(tank.collision.collision_interaction.last_collidee, Some(dead));
     assert!(
         tank.movement.velocity != Vec3::ZERO,
         "mobile-mobile must not stiffness-zero vel; vel={:?}",
@@ -933,7 +933,7 @@ fn try_physics_collide_skips_container_contained() {
     let mut hull = Object::new(ct, cid, Team::USA);
     hull.set_position(Vec3::ZERO);
     hull.selection_radius = 20.0;
-    hull.allow_collide_force = true;
+    hull.collision.allow_collide_force = true;
     logic.objects.insert(cid, hull);
 
     let mut it = ThingTemplate::new("FireBaseOcc");
@@ -943,24 +943,24 @@ fn try_physics_collide_skips_container_contained() {
     occ.set_position(Vec3::new(1.0, 0.0, 0.0));
     occ.selection_radius = 8.0;
     occ.set_contained_by(Some(cid));
-    occ.allow_collide_force = true;
-    occ.is_panicking = true;
+    occ.collision.allow_collide_force = true;
+    occ.orders.is_panicking = true;
     occ.movement.velocity = Vec3::new(4.0, 0.0, 0.0);
     logic.objects.insert(iid, occ);
 
     assert!(logic.try_physics_collide(iid, cid, 8.0).unwrap());
     let occ = logic.objects.get(&iid).unwrap();
     assert!(
-        occ.pending_velocity_change.length_squared() < 1e-8,
+        occ.physics.pending_velocity_change.length_squared() < 1e-8,
         "occupant must not bounce off container; accel={:?}",
-        occ.pending_velocity_change
+        occ.physics.pending_velocity_change
     );
     assert!(
         (occ.movement.velocity.x - 4.0).abs() < 1e-4,
         "container/contained skip must not stiffness-zero vel; vel={:?}",
         occ.movement.velocity
     );
-    assert_eq!(occ.collision_interaction.last_collidee, None);
+    assert_eq!(occ.collision.collision_interaction.last_collidee, None);
 }
 
 #[test]
@@ -1009,7 +1009,7 @@ fn tick_shock_stun_all_queues_bounce_audio() {
     o.shock.stun_frames = 0;
     o.set_bounce_sound(BOUNCE_SOUND_DEFAULT);
     o.record_bounce_land(2.0);
-    assert!(o.landing_bounce.audio_pending > 0);
+    assert!(o.collision.landing_bounce.audio_pending > 0);
     logic.objects.insert(id, o);
     let before = logic.queued_audio_event_count_for_test();
     logic.tick_shock_stun_all();
@@ -1076,15 +1076,15 @@ fn tick_shock_stun_all_samples_terrain_surface() {
         let mut o = Object::new(tmpl, id, Team::USA);
         o.set_position(Vec3::new(10.0, ground, 10.0));
         o.shock.stun_frames = 10;
-        o.cell_is_underwater = false;
+        o.surface.cell_is_underwater = false;
         logic.objects.insert(id, o);
         logic.refresh_surface_cells_and_water_edge_damage(0.0);
-        assert!(logic.objects.get(&id).unwrap().cell_is_underwater);
-        logic.objects.get_mut(&id).unwrap().cell_is_underwater = false;
+        assert!(logic.objects.get(&id).unwrap().surface.cell_is_underwater);
+        logic.objects.get_mut(&id).unwrap().surface.cell_is_underwater = false;
         logic.tick_shock_stun_all();
         let o = logic.objects.get(&id).expect("obj");
         assert!(
-            o.cell_is_underwater,
+            o.surface.cell_is_underwater,
             "tick must sample underwater from terrain water plane"
         );
     }
@@ -1126,12 +1126,12 @@ fn shock_wave_impulse_applies_on_splash_impact() {
     let s1 = logic
         .objects
         .get(&v1)
-        .map(|o| o.pending_velocity_change.length())
+        .map(|o| o.physics.pending_velocity_change.length())
         .unwrap_or(0.0);
     let s2 = logic
         .objects
         .get(&v2)
-        .map(|o| o.pending_velocity_change.length())
+        .map(|o| o.physics.pending_velocity_change.length())
         .unwrap_or(0.0);
     assert!(s1 > 0.0, "near shock acceleration {s1}");
     assert!(s2 < s1 * 0.1, "far much weaker {s2} near {s1}");

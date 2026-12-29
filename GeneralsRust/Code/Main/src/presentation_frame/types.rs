@@ -261,7 +261,10 @@ impl RenderableObject {
     }
 
     pub(super) fn reuse_unchanged(old: &Self) -> Self {
-        Self { data: old.data.clone(), status_tint: [0.0; 3] }
+        Self {
+            data: old.data.clone(),
+            status_tint: [0.0; 3],
+        }
     }
 
     pub(crate) fn shares_payload_with(&self, other: &Self) -> bool {
@@ -271,7 +274,10 @@ impl RenderableObject {
 
 impl From<RenderableObjectData> for RenderableObject {
     fn from(data: RenderableObjectData) -> Self {
-        Self { data: std::sync::Arc::new(data), status_tint: [0.0; 3] }
+        Self {
+            data: std::sync::Arc::new(data),
+            status_tint: [0.0; 3],
+        }
     }
 }
 
@@ -289,724 +295,102 @@ impl std::ops::DerefMut for RenderableObject {
     }
 }
 
-/// Immutable on the normal display path. Preserve the original wire fields.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename = "RenderableObject")]
+mod render_components;
+mod render_wire;
+pub use render_components::*;
+
+/// Immutable presentation data shared by the roster and its retained drawable.
+/// The positional save and replay schema lives separately in `render_wire`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderableObjectData {
     /// Actual receiving condition table, retained through diagnostic overlays.
     /// Runtime-only content is rebound by building a frame from its session.
-    #[serde(skip)]
     pub(crate) receiving_draw_models:
         Option<std::sync::Arc<crate::game_logic::thing::ReceivingDrawModels>>,
     /// Runtime-only handle to this Main world's drawable playback state.
     /// Serialized/frozen replay records do not retain live completion targets.
-    #[serde(skip, default)]
     pub(crate) draw_playback_identity: Option<crate::assets::LiveDrawPlaybackIdentity>,
     #[cfg(feature = "game_client")]
-    #[serde(skip)]
     pub(crate) native_emp_update: bool,
     pub id: ObjectId,
     pub template_name: String,
-    /// Whether the actor has a flame weapon in its current WeaponSet.
-    #[serde(skip)]
-    pub(crate) has_flame_weapon: bool,
     /// Receiving live beacon state; preserves explicitly entered captions,
     /// including captions equal to the object's template name.
-    #[serde(default)]
     pub beacon_caption: Option<String>,
     /// Captured from the receiving player's authored BeaconName definition.
-    #[serde(default)]
     pub is_beacon: bool,
     pub team: Team,
     /// Controlling host player; distinct from faction for same-faction slots.
-    #[serde(default)]
     pub owner_player_id: Option<u32>,
     /// Team tint for presentation-only draw (RGBA 0..1), mirrors Object::team_color.
     pub team_color: [f32; 4],
     pub position: Vec3,
     pub orientation: f32,
-    /// C++ FloatUpdate yaw (radians).
-    #[serde(default)]
-    pub float_yaw: f32,
-    /// C++ FloatUpdate pitch (radians).
-    #[serde(default)]
-    pub float_pitch: f32,
-    /// C++ FloatUpdate `m_enabled`: the hull is snapped to the water surface.
-    /// Enhanced rendering rides it on the swell instead of the authored sway.
-    #[serde(default)]
-    pub float_enabled: bool,
-    /// Logic frame an afloat hull's slow death began (Enhanced sinking).
-    #[serde(default)]
-    pub float_sink_since: Option<u32>,
-    /// Logic frame the authored lifetime or slow death removes the object.
-    #[serde(default)]
-    pub float_sink_until: Option<u32>,
-    /// C++ ToppleUpdate lean (radians fallen about fall axis).
-    #[serde(default)]
-    pub topple_lean_radians: f32,
-    /// Share of a tree turned to ash that has blown away.
-    pub ash: f32,
-    /// C++ `m_toppleDirection.x` (host X).
-    #[serde(default)]
-    pub topple_dir_x: f32,
-    /// C++ `m_toppleDirection.y` (host Z).
-    #[serde(default)]
-    pub topple_dir_y: f32,
-    /// Local collapse or impact tilt in radians.
-    /// Separate from the topple lean so it never selects TOPPLED art.
-    #[serde(default, rename = "collapse_lean")]
-    pub local_lean: [f32; 2],
-    /// C++ `Drawable::setShadowsEnabled`.
-    #[serde(default = "default_shadows_enabled")]
-    pub shadows_enabled: bool,
-    /// Template `Shadow` bits (C++ `ObjectShadowType`, SHADOW_VOLUME etc.).
-    #[serde(default)]
-    pub shadow_type_bits: u32,
-    /// Template `ShadowSizeX` (decal width or minimum sun elevation angle in
-    /// degrees for `SHADOW_VOLUME`, C++ `W3DVolumetricShadow.cpp:3870`).
-    #[serde(default)]
-    pub shadow_size_x: f32,
-    #[serde(skip)]
-    pub(crate) shadow_receiver: super::shadow::ShadowReceiver,
-    /// C++ `Drawable` terrain-decal type.
-    #[serde(default = "default_terrain_decal_none")]
-    pub terrain_decal_type: u8,
-    #[serde(default)]
-    pub terrain_decal_size: f32,
-    #[serde(default)]
-    pub terrain_decal_opacity: f32,
-    /// Current movement order destination (host Movement::target_position).
-    pub move_destination: Option<Vec3>,
-    /// Host Object::target_location (script/order point).
-    pub target_location: Option<Vec3>,
-    /// Host guard_target.
-    pub guard_target: Option<ObjectId>,
-    /// Host ObjectStatus::using_ability.
-    pub using_ability: bool,
-    /// Host ObjectStatus::airborne_target.
-    pub airborne_target: bool,
-    /// producer/slaver residual for IgnoredInGui mouseover remap.
-    #[serde(default)]
-    pub producer_id: Option<ObjectId>,
-    /// Live RemoteDemoCharge planter bond (mine_data) for SPECIAL_REMOTE_CHARGES.
-    #[serde(default)]
-    pub(crate) remote_charge_planter: Option<ObjectId>,
-    /// Whether Drawable::drawHealing would show the icon this frame.
-    #[serde(default)]
-    pub show_healing: bool,
-    #[serde(default)]
-    pub healing_icon_type: u8,
-    /// C++ OBJECT_STATUS_PARACHUTING.
-    pub parachuting: bool,
-    /// C++ parachute open (false + parachuting => FREEFALL).
-    pub parachute_open: bool,
     /// C++ `TheKey_objectWeather` (0 follow map, 1 force normal, 2 force snow).
-    #[serde(default)]
     pub object_weather: i32,
     /// C++ `TheKey_objectTime` (0 follow map, 1 force day, 2 force night).
-    #[serde(default)]
     pub object_time: i32,
-
-    /// C++ CAPTURED model-condition.
-    pub captured: bool,
-    /// C++ prone (Infantry goProne timer).
-    pub prone: bool,
-    /// C++ Drawable emoticon residual name.
-    pub emoticon_name: String,
-    /// Remaining logic frames for emoticon.
-    pub emoticon_frames_left: i32,
     /// C++ AIUpdateInterface::setSurrendered.
     pub is_surrendered: bool,
-    /// C++ Object::m_formationID (0 = none).
-    pub formation_id: u32,
-    /// C++ Object::m_formationOffset.
-    pub formation_offset: glam::Vec2,
-    /// C++ OVER_WATER model condition (hover craft / water).
-    pub over_water: bool,
-    /// MOVING/ATTACKING via name-table helpers.
-    /// FRONTCRUSHED/BACKCRUSHED/PREORDER/USER_1/USER_2 residual.
-    /// Multi-door DOOR_2..4 banks + SMOLDERING.
-    /// Stamp STUNNED_FLAILING / SECOND_LIFE / POST_COLLAPSE / SPECIAL_DAMAGED.
-    /// C++ terrain cell cliff.
-    pub cell_is_cliff: bool,
-    /// C++ terrain cell underwater.
-    pub cell_is_underwater: bool,
-    /// Host movement max speed.
-    pub move_max_speed: f32,
-    /// World units per second on all three axes.
-    pub velocity: Vec3,
-    /// Enhanced presentation paces walk clips authored without
-    /// DistanceCovered by ground speed; Classic keeps the fixed HAnim rate.
-    #[serde(default)]
-    pub stride_from_speed: bool,
-    #[serde(default)]
-    pub stride_speed: Option<f32>,
-    /// Host AI state ordinal.
-    pub ai_state_ordinal: u8,
-    /// Attack target object id when set.
-    pub attack_target: Option<ObjectId>,
     /// Path waypoints (capped) for line pack / debug draw.
     pub path_waypoints: std::sync::Arc<[Vec3]>,
-    /// Host movement path length.
-    pub path_len: u16,
-    /// Host movement current path index.
-    pub path_index: u16,
-    /// Host occupant_count (transport/contain).
-    pub occupant_count: u16,
-    /// C++ `getRappellerCount` (`ControlBarCommand.cpp:972-987`): contained
-    /// live occupants carrying `KINDOF_CAN_RAPPEL`.
-    #[serde(default)]
-    pub rappeller_count: u16,
-    /// Structure production queue (empty for non-buildings).
-    pub production_queue: Vec<PresentationProductionItem>,
-    /// Only relevant for a non-empty queue. Commands still revalidate on execution.
-    #[cfg(gpui_menu_native)]
-    #[serde(skip)]
-    pub(crate) can_repeat_production: bool,
-    #[cfg(gpui_menu_native)]
-    #[serde(skip)]
-    pub(crate) can_reorder_production: bool,
-    /// Host BuildingData production pause.
-    #[serde(default)]
-    pub production_paused: bool,
-    /// Structure rally point.
-    pub rally_point: Option<Vec3>,
-    /// Guard position (units).
-    pub guard_position: Option<Vec3>,
-    /// Contained unit ids (garrison / transport residual, capped).
-    pub garrisoned_units: Vec<ObjectId>,
-    /// SpawnBehavior's admitted children in registration order. None means no spawn interface.
-    #[serde(default)]
-    pub(crate) spawn_children: Option<Vec<ObjectId>>,
-    /// C++ `getStealthUnitsContained` frozen independently of hide-from-nonallies
-    /// so RMB `canEnterObject` can allow a stealth-only civilian garrison.
-    #[serde(default)]
-    pub stealth_garrison_occupant_count: u16,
-    /// Authoritative count for input decisions, separate from a hidden UI roster.
-    /// Shadow-only frames have no such fact and use their visible count.
-    #[serde(skip)]
-    pub(crate) normal_enter_authoritative_occupant_count: Option<usize>,
-
-    /// Max garrison slots (0 = not a container).
-    pub max_garrison: usize,
-    /// Structure/unit power provided.
-    pub power_provided: i32,
-    /// Structure/unit power consumed.
-    pub power_consumed: i32,
-    /// Host Object::stored_resources.supplies residual (supply center / drop zone).
-    pub stored_supplies: u32,
-    pub authored_warehouse_boxes: i32,
-    pub authored_carried_boxes: Option<i32>,
-    /// C++ `updateDrawableSupplyStatus` current boxes (warehouse crate pile).
-    #[serde(default)]
-    pub drawable_supply_boxes: i32,
-    /// C++ startingBoxes argument to `updateDrawableSupplyStatus`.
-    #[serde(default)]
-    pub drawable_supply_max_boxes: i32,
-    /// Exact Object INI DockUpdate family, carried separately from KindOf so
-    /// physical RMB classification never derives dockability from a name.
-    #[serde(default)]
-    pub dock_kind: DockKind,
-    /// Exact C++ `KINDOF_CAPTURABLE` semantic, carried outside the compact
-    /// KindOf bank for physical CaptureBuilding classification.
-    #[serde(default)]
-    pub capturable: bool,
-    /// Exact C++ `KINDOF_IMMUNE_TO_CAPTURE` semantic.
-    #[serde(default)]
-    pub immune_to_capture: bool,
-    /// Exact `GarrisonContain` presence.  This must remain distinct from an
-    /// ordinary Enter/transport capacity for capture legality.
-    #[serde(default)]
-    pub capture_garrisonable: bool,
-    /// Exact authored ConvertToHijackedVehicleCrateCollide presence. This is
-    /// C++ ActionManager's actor-capability fact and is deliberately separate
-    /// from the object/template spelling.
-    #[serde(default)]
-    pub authors_hijacked_vehicle_crate_collide: bool,
-    /// Exact source capture SpecialPower module, if one is authored.
-    #[serde(default)]
-    pub capture_power: crate::game_logic::CapturePowerKind,
-    /// Snapshot-time SpecialPower readiness for that same exact module.
-    #[serde(default)]
-    pub capture_power_ready: bool,
-    /// Exact paired `SpecialAbility` + `SpecialAbilityUpdate` HDB capability.
-    /// This is frozen from host authority; UI must not recognize Hacker by
-    /// display/template spelling.
-    #[serde(default)]
-    pub hacker_disable_building_capable: bool,
-    /// Frozen HDB module readiness for the same presentation frame.
-    #[serde(default)]
-    pub hacker_disable_building_ready: bool,
-    /// Exact parsed SpecialPowerTemplate identity for the ready structure
-    /// module.  UI maps this canonical source name through the explicit
-    /// command adapter; it must not reclassify `template_name` by substring.
-    #[serde(default)]
-    pub special_power_ready_template_name: Option<String>,
-    /// Stable loaded SpecialPowerTemplate id paired with the canonical name.
-    #[serde(default)]
-    pub special_power_ready_template_id: Option<u32>,
-    /// C++ overridable special-power dest while PUC/Spectre is active.
-    #[serde(default)]
-    pub special_power_override_destination: Option<Vec3>,
     pub health_current: f32,
     pub health_max: f32,
     pub selected: bool,
     /// C++ OBJECT_STATUS_DEPLOYED.
     pub is_deployed: bool,
-    /// C++ Drawable selection flash envelope residual frames.
-    pub selection_flash_remaining: u32,
-    /// C++ `flashAsSelected(&myHouseColor)` envelope RGB. `None` is white default.
-    #[serde(default)]
-    pub selection_flash_color: Option<[f32; 3]>,
-
     pub destroyed: bool,
-    /// C++ InGameUI::removeIdleWorker receipt frozen for idle-worker queries.
-    #[serde(default)]
-    pub idle_worker_removed: bool,
     /// C++ ModelConditionFlags (ALLOW_SURRENDER-off bit layout, low 128).
     pub model_condition_bits: u128,
-    /// C++ RadarUpdate m_radarActive.
-    pub radar_active: bool,
-    /// C++ RadarUpdate m_extendComplete.
-    pub radar_extend_complete: bool,
-    /// C++ ProductionUpdate door residual phase (0 idle .. 3 closing).
-    pub production_door_phase: u8,
-    /// C++ BodyDamageType residual ordinal (0 pristine .. 3 rubble).
-    pub body_damage_state: u8,
-    /// C++ TransitionDamageFX / FXListDie residual name frozen at snapshot.
-    #[serde(default)]
-    pub damage_fx_name: Option<String>,
-    /// C++ BoneFXDamage / BoneFXUpdate residual FXList name.
-    #[serde(default)]
-    pub bone_fx_name: Option<String>,
-    /// C++ TINT_STATUS_POISONED.
-    #[serde(default)]
-    pub poison_tinted: bool,
     /// C++ UNDETECTED_DEFECTOR.
-    #[serde(default)]
     pub undetected_defector: bool,
     /// C++ DefectionHelper selection flash.
-    #[serde(default)]
     pub defector_flash: bool,
-    /// C++ FXListDie death FX residual name.
-    #[serde(default)]
-    pub death_fx_name: Option<String>,
-    /// C++ DeathType residual name for death FX (empty when alive).
-    pub death_type_name: String,
-    pub under_construction: bool,
-    /// C++ `dozerAI->isTaskPending(DOZER_TASK_BUILD)` (`dozer_task_build_target`).
-    #[serde(default)]
-    pub is_dozer_task_pending: bool,
-    /// Site referenced by this builder in the same presentation snapshot.
-    #[serde(default)]
-    pub dozer_build_target: Option<ObjectId>,
-    /// Construction progress 0..1 (structures / dozer builds).
-    pub construction_percent: f32,
-    /// OCL timer residual seconds (ControlBar OclTimer dual path).
-    pub ocl_timer_seconds: u32,
-    /// C++ OBJECT_STATUS_SOLD residual frozen for presentation/UI.
-    pub sold: bool,
-    /// C++ OBJECT_STATUS_SCRIPT_UNSELLABLE residual frozen for ControlBar hide.
-    #[serde(default)]
-    pub script_unsellable: bool,
-    /// C++ `Object::m_singleUseCommandUsed` — leftover strip Restricted after first click.
-    #[serde(default)]
-    pub single_use_command_used: bool,
-    /// C++ OBJECT_STATUS_UNSELECTABLE residual frozen for presentation/UI.
-    pub unselectable: bool,
-    /// C++ Object::m_isSelectable, including changes made by map scripts.
-    #[serde(default)]
-    pub selectable: bool,
-    /// C++ RebuildHole residual frozen for presentation/UI.
-    pub is_rebuild_hole: bool,
-    /// C++ RebuildHoleBehavior m_rebuildTemplate.
-    #[serde(default)]
-    pub rebuild_template_name: String,
-    /// Host rebuild_ready_frame.
-    #[serde(default)]
-    pub rebuild_ready_frame: u32,
-    /// RebuildHoleBehavior m_spawnerID.
-    #[serde(default)]
-    pub rebuild_spawner_id: Option<ObjectId>,
-    /// RebuildHoleBehavior m_workerID.
-    #[serde(default)]
-    pub rebuild_worker_id: Option<ObjectId>,
-    /// RebuildHoleBehavior m_reconstructingID.
-    #[serde(default)]
-    pub rebuild_reconstructing_id: Option<ObjectId>,
-    /// C++ OBJECT_STATUS_RECONSTRUCTING residual frozen for presentation.
-    pub reconstructing: bool,
-    /// Veterancy rank residual for chevrons / UI.
-    pub veterancy: PresentationVeterancy,
-    /// Exact controller of a grounded pilot with transferable veterancy.
-    #[serde(default)]
-    pub pilot_promotion_source_owner: Option<u32>,
-    /// Exact controller of a manned vehicle eligible to receive pilot XP.
-    #[serde(default)]
-    pub pilot_promotion_target_owner: Option<u32>,
-    /// Experience points (display / debug).
-    pub experience_points: f32,
-    /// Host ObjectStatus::moving.
-    pub moving: bool,
-    /// Host ObjectStatus::attacking.
-    pub attacking: bool,
-    /// Host ObjectStatus::is_firing_weapon.
-    pub is_firing_weapon: bool,
-    /// Host ObjectStatus::is_aiming_weapon.
-    pub is_aiming_weapon: bool,
-    /// Host ObjectStatus::disabled_emp.
-    pub disabled_emp: bool,
-    /// C++ KINDOF_PRODUCED_AT_HELIPAD keeps vehicle animation running under disable.
-    #[serde(default)]
-    pub produced_at_helipad: bool,
-    /// Host ObjectStatus::disabled_paralyzed.
-    pub disabled_paralyzed: bool,
-    /// Host ObjectStatus::disabled_underpowered.
-    #[serde(default)]
-    pub disabled_underpowered: bool,
-    /// Host ObjectStatus::disabled_hacked.
-    #[serde(default)]
-    pub disabled_hacked: bool,
-    pub disabled_unmanned: bool,
-    /// C++ DISABLED_HELD exempts disabled objects from blue health-bar colors.
-    #[serde(default)]
-    pub disabled_held: bool,
-    /// C++ DISABLED_FREEFALL residual for Drawable TINT_STATUS_DISABLED.
-    #[serde(default)]
-    pub disabled_freefall: bool,
-    /// C++ DISABLED_DEFAULT residual for Drawable TINT_STATUS_DISABLED.
-    #[serde(default)]
-    pub disabled_default: bool,
-    /// C++ DISABLED_SCRIPT_UNDERPOWERED residual for Drawable TINT_STATUS_DISABLED.
-    #[serde(default)]
-    pub disabled_script_underpowered: bool,
-    /// C++ OBJECT_STATUS_SCRIPT_DISABLED residual for ControlBar hide.
-    #[serde(default)]
-    pub disabled_script_disabled: bool,
     /// C++ HackInternetAIInterface::isHackingPackingOrUnpacking.
-    #[serde(default)]
     pub hacking_packing_or_unpacking: bool,
-    /// Host ObjectStatus::weapons_jammed.
-    pub weapons_jammed: bool,
     /// Host ObjectStatus::masked.
     pub masked: bool,
     /// C++ KINDOF_UNATTACKABLE victim override.  This deliberately lives
     /// outside the compact 32-bit KindOf mirror so the existing bit layout
     /// remains snapshot-compatible while weapon-target picking stays exact.
-    #[serde(default)]
     pub unattackable: bool,
     /// C++ `KINDOF_FORCEATTACKABLE` frozen outside the compact 32-bit KindOf
     /// bank. Force-attack and hover pick civ fences / cargo planes that are
     /// not Selectable.
-    #[serde(default)]
     pub is_force_attackable: bool,
-    /// C++ `KINDOF_ALWAYS_SELECTABLE` frozen outside the compact 32-bit KindOf
-    /// bank. Dead UI-feedback / rubble stays clickable (SelectionXlat.cpp:113).
-    #[serde(default)]
-    pub always_selectable: bool,
-
     /// C++ `KINDOF_CRATE` frozen outside the compact 32-bit KindOf bank.
     /// Physical crate-click routing uses this instead of a template name.
-    #[serde(default)]
     pub is_crate: bool,
     /// C++ `Object::isSalvageCrate` / host money-crate salvage.
-    #[serde(default)]
     pub is_salvage_crate: bool,
-    /// Host ObjectStatus::ignoring_stealth.
-    pub ignoring_stealth: bool,
     /// Host ObjectStatus::repulsor.
     pub repulsor: bool,
-    /// C++ OBJECT_STATUS_STEALTHED.
-    pub stealthed: bool,
-    /// C++ OBJECT_STATUS_DETECTED.
-    pub detected: bool,
-    /// Stealthed && !detected && !disguised (not a legal auto-target).
-    pub effectively_stealthed: bool,
-    /// Exact active-host equivalent of C++
-    /// `StealthUpdate::canDisguise()` (`DisguisesAsTeam`). This is a frozen
-    /// source capability, not a transition-state inference: a Bomb Truck is
-    /// scene-visible before its disguise reaches the visual halfpoint even
-    /// though the host temporarily marks it STEALTHED.
-    #[serde(default)]
-    pub can_disguise_as_team: bool,
-    /// Frozen C++ StealthUpdate FriendlyOpacityMin used by the two
-    /// viewer-relative friendly looks.  Retail defaults to 50%; this stays
-    /// separate from FOW alpha and from CamoNetting's object-local pulse.
-    #[serde(default = "default_friendly_stealth_opacity")]
-    pub friendly_stealth_opacity: f32,
-    /// Frozen FriendlyOpacityMax retained alongside the minimum for pulse
-    /// and detected-friendly look transitions.
-    #[serde(default = "default_friendly_stealth_opacity_max")]
-    pub friendly_stealth_opacity_max: f32,
-    /// Any host disable residual that blocks acting.
-    pub disabled: bool,
-    /// Container residual when this unit is inside another object.
-    pub contained_by: Option<ObjectId>,
-    /// Force-attack order.
-    pub force_attack: bool,
-    /// Primary weapon present.
-    pub has_weapon: bool,
-    /// Primary weapon range (0 when unarmed).
-    pub weapon_range: f32,
-    /// Primary weapon damage (0 when unarmed).
-    pub weapon_damage: f32,
-    /// Primary weapon min range.
-    pub weapon_min_range: f32,
-    /// Primary weapon reload time (seconds-ish).
-    pub weapon_reload_time: f32,
-    /// Primary weapon ammo (`u32::MAX` = unlimited).
-    pub weapon_ammo: u32,
-    /// Exact per-slot clip pairs for the C++ W3D projectile-bone feedback
-    /// path. Older saved presentation frames contain no such vector and
-    /// therefore fail closed with no dynamic projectile directives.
-    #[serde(default)]
-    pub projectile_clip_statuses: [Option<PresentationProjectileClipStatus>; 3],
-    /// C++ getAmmoPipShowingInfo (0 = no ShowsAmmoPips weapon).
-    pub ammo_pip_total: u32,
-    /// Remaining rounds for the ShowsAmmoPips weapon.
-    pub ammo_pip_full: u32,
-    /// C++ getMostPercentReadyToFireAnyWeapon (0..100).
-    pub weapon_ready_percent: u32,
-    /// Primary weapon air/ground targeting.
-    pub weapon_can_target_air: bool,
-    pub weapon_can_target_ground: bool,
-    /// Primary weapon projectile speed.
-    pub weapon_projectile_speed: f32,
-    /// Host armed_riders_upgrade_weapon_set.
-    pub armed_riders_upgrade_weapon_set: bool,
-    /// Host weapon_set_player_upgrade.
-    pub weapon_set_player_upgrade: bool,
-    /// C++ ARMORSET_SECOND_LIFE / battle bus second life.
-    pub second_life: bool,
-    /// C++ front crushed.
-    pub front_crushed: bool,
-    /// C++ back crushed.
-    pub back_crushed: bool,
     /// Host model-condition USER_1.
     pub user_1: bool,
     /// Host model-condition USER_2.
     pub user_2: bool,
-    /// C++ weapon_crate_upgrade (0/1/2).
-    pub weapon_crate_upgrade: u8,
-    /// C++ armor_crate_upgrade (0/1/2).
-    pub armor_crate_upgrade: u8,
     /// C++ EnemyNearUpdate model_enemy_near.
     pub enemy_near: bool,
-    /// C++ armed riders / ARMED model.
-    pub armed: bool,
-    /// CamoNetting StealthLook ordinal (0..5).
-    pub camo_stealth_look: u8,
-    /// Bomb-truck disguise template.
-    pub disguise_as_template: Option<String>,
-    /// Apparent team while disguised.
-    pub disguise_as_team: Option<Team>,
-    /// C++ OBJECT_STATUS_DISGUISED.
-    pub disguised: bool,
-    /// Host ObjectStatus::disabled_subdued.
-    pub disabled_subdued: bool,
-    pub is_carbomb: bool,
-    /// C++ WEAPONSET_CARBOMB residual for the local-player CarBomb icon.
-    #[serde(default)]
-    pub weapon_set_carbomb: bool,
-    #[serde(default)]
-    pub authors_carbomb_weapon_set: bool,
-    /// C++ drawBombed sticky type: 0 none, 1 timed, 2 remote.
-    #[serde(default)]
-    pub bomb_type: u8,
-    /// C++ StickyBombUpdate countdown residual in whole seconds.
-    #[serde(default)]
-    pub bomb_timer_seconds: u32,
-    /// Host ObjectStatus::hijacked.
-    pub hijacked: bool,
-    /// C++ StealthUpdate disguise transition opacity (0..1).
-    pub disguise_transition_opacity: f32,
-    /// Stealth detector range (0 = none).
-    pub detection_range: f32,
-    /// Host detection_rate_frames (0 = continuous).
-    pub detection_rate_frames: u32,
-    /// Host innate_stealth.
-    pub innate_stealth: bool,
-    /// Host weapon_bonus_frenzy_until_frame.
-    pub weapon_bonus_frenzy_until_frame: u32,
-    /// Host continuous_fire_consecutive.
-    pub continuous_fire_consecutive: u16,
-    /// Host continuous_fire_coast_until_frame.
-    pub continuous_fire_coast_until_frame: u32,
-    /// Host battle_plan_sight_scalar_applied (1.0 = none).
-    pub battle_plan_sight_scalar_applied: f32,
-    /// Special power ready (superweapon / hero ability).
-    pub special_power_ready: bool,
-    /// Exact parsed SpecialPower module states keyed by canonical template name.
-    /// Command buttons must use these instead of the compatibility aggregate.
-    #[serde(default)]
-    pub special_power_module_states: std::sync::Arc<[generals_presentation::SpecialPowerModulePresentationState]>,
-    /// Special power full cooldown seconds.
-    pub special_power_cooldown: f32,
-    /// Special power remaining cooldown seconds.
-    pub special_power_cooldown_remaining: f32,
     /// Host ObjectType (UI / command set feed).
     pub object_type: PresentationObjectType,
     /// Applied upgrade tags (capped, sorted).
     pub applied_upgrades: std::sync::Arc<[String]>,
     /// C++ `ThingTemplate::m_upgradeCameoUpgradeNames` (`UpgradeCameo1..5`).
-    #[serde(default)]
     pub upgrade_cameo_names: std::sync::Arc<[String; 5]>,
     /// C++ SubObjectsUpgrade show/hide (Bombload / BombWing).
     /// Reveal halfpoint `forceRefreshSubObjectUpgradeStatus` rebuilds this
     /// after the disguise drawable discarded the previous W3D children.
-    #[serde(default)]
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
-
-    /// Secondary weapon present.
-    pub has_secondary_weapon: bool,
-    /// Secondary weapon range (0 when none).
-    pub secondary_weapon_range: f32,
-    /// Secondary weapon damage (0 when none).
-    pub secondary_weapon_damage: f32,
-    /// Host turret yaw (degrees).
-    pub turret_angle_deg: f32,
-    /// Host turret pitch (degrees).
-    pub turret_pitch_deg: f32,
-    /// C++ `getTurretRotAndPitch(TURRET_ALT)` yaw (degrees); 0 with no alt TurretAI.
-    pub alt_turret_angle_deg: f32,
-    /// C++ `getTurretRotAndPitch(TURRET_ALT)` pitch (degrees); 0 with no alt TurretAI.
-    pub alt_turret_pitch_deg: f32,
-    /// Host turret idle-scan.
-    pub turret_idle_scanning: bool,
-    /// Host weapon-bonus residual flags (presentation UI/FX).
-    pub weapon_bonus_enthusiastic: bool,
-    pub weapon_bonus_subliminal: bool,
-    pub weapon_bonus_horde: bool,
-    pub weapon_bonus_nationalism: bool,
-    pub weapon_bonus_frenzy: bool,
-    pub weapon_bonus_frenzy_level: u8,
-    /// Host battle-plan weapon-bonus (Strategy Center).
-    pub weapon_bonus_battle_plan_bombardment: bool,
-    pub weapon_bonus_battle_plan_hold_the_line: bool,
-    pub weapon_bonus_battle_plan_search_and_destroy: bool,
-    /// Host continuous-fire (gattling spin-up).
-    pub continuous_fire_level: u8,
-    /// Host faerie_fire_until_frame.
-    pub faerie_fire_until_frame: u32,
-    /// Host hive slave (Stinger Site etc.).
-    /// Host AI attitude.
-    pub ai_attitude: i8,
-    /// Host camo friendly opacity.
-    pub camo_friendly_opacity: f32,
-    /// Host vision_spied_mask.
-    pub vision_spied_mask: u32,
-    /// Host Object::vision_range.
-    #[serde(default)]
-    pub vision_range: f32,
-    /// Host Object::shroud_clearing_range.
-    #[serde(default)]
-    pub shroud_clearing_range: f32,
     /// Host Object::crusher_level.
-    #[serde(default)]
     pub crusher_level: u8,
     /// Host Object::crushable_level.
-    #[serde(default)]
     pub crushable_level: u8,
-    /// Host cheer_timer.
-    pub cheer_timer: f32,
-    /// Host transport-kind residual markers.
-    pub is_humvee_transport: bool,
-    pub is_listening_outpost_transport: bool,
-    pub is_troop_crawler_transport: bool,
-    pub is_helix_transport: bool,
-    pub is_battle_bus_transport: bool,
-    pub is_technical_transport: bool,
-    pub is_combat_cycle_transport: bool,
-    pub combat_cycle_rider: u8,
-    pub is_tunnel_network: bool,
-    pub is_combat_chinook_transport: bool,
-    pub max_transport: usize,
-    pub overlord_bunker_capacity: usize,
-    /// Exact parsed normal ContainModule presence.  This prevents a generic
-    /// vehicle with a stale capacity field from becoming a player transport.
-    #[serde(default)]
-    pub contain_module_present: bool,
-    /// Concrete parsed containment implementation.  RiderChange is retained
-    /// separately so frozen RMB input can fail closed until its authored
-    /// Rider1..Rider8 replacement transaction is represented.
-    #[serde(default)]
-    pub contain_module_kind: crate::game_logic::ContainModuleKind,
-    /// Frozen `AllowInsideKindOf`/`ForbidInsideKindOf` result for physical
-    /// RMB Enter. Unsupported metadata is deliberately fail-closed.
-    #[serde(default)]
-    pub contain_admission: crate::game_logic::ContainAdmission,
-    /// The only RiderChange data frozen into the physical-input frame: exact
-    /// supported rider template identities.  Visual/status/weapon metadata
-    /// stays on the authoritative ThingTemplate; RMB needs only a bounded
-    /// membership decision and repeats it in GameLogic at arrival.
-    #[serde(default)]
-    pub rider_change_allowed_templates: Vec<String>,
-    /// C++ OpenContain relationship gates retained from the same module.
-    #[serde(default = "default_presentation_allow_inside")]
-    pub contain_allow_allies_inside: bool,
-    #[serde(default = "default_presentation_allow_inside")]
-    pub contain_allow_enemies_inside: bool,
-    #[serde(default = "default_presentation_allow_inside")]
-    pub contain_allow_neutral_inside: bool,
-    /// C++ `TransportSlotCount` frozen for source validation in the physical
-    /// input path. Zero/missing metadata rejects normal Enter.
-    #[serde(default)]
-    pub transport_slot_count: usize,
     /// C++ faction-structure distinction used by normal Enter's non-owner
     /// gate.  This is not inferred from a presentation template spelling.
-    #[serde(default)]
     pub is_faction_structure: bool,
-    pub passengers_allowed_to_fire: bool,
     pub display_name: String,
-    pub demo_suicided_detonating: bool,
-    /// Host turret_holding.
-    pub turret_holding: bool,
-    /// Host last_damage_source (0 = none).
-    pub last_damage_source_host: u32,
-    /// Host Object::command_set_override (empty = template default).
-    pub command_set_override: String,
-    /// Effective command-set name freeze (override or ThingFactory template).
-    pub command_set_name: String,
-    /// Host Object::is_detector.
-    pub is_detector: bool,
-    /// Host Object::active_weapon_slot.
-    pub active_weapon_slot: u8,
-    /// C++ WeaponFireStatus ordinal (Ready/OutOfAmmo/Between/Reload/PreAttack).
-    pub weapon_fire_status: u8,
     /// C++ loco/AI panicking.
     pub is_panicking: bool,
-    /// C++ moving_backwards.
-    pub moving_backwards: bool,
-    /// Host Object::overcharge_enabled.
-    pub overcharge_enabled: bool,
-    /// Frozen typed OverchargeBehavior authority.  The command strip uses
-    /// this snapshot fact only for presentation; CommandExecutor repeats the
-    /// metadata validation on the live ThingTemplate.
-    #[serde(default)]
-    pub can_toggle_overcharge: bool,
-    /// C++ shockwave airborne.
-    pub shock_was_airborne: bool,
-    /// C++ shock allow bounce.
-    pub shock_allow_bounce: bool,
-    /// C++ shock grounded-once.
-    pub shock_grounded_once: bool,
-    /// Remaining shock stun frames.
-    pub shock_stun_frames: u32,
-    /// C++ PowerPlantUpdate m_extended.
-    pub power_plant_rods_extended: bool,
-    /// Frame when rods finish upgrading (0 idle).
-    pub power_plant_rods_done_frame: u32,
-    /// Jet slow-death residual active.
-    pub jet_slow_death_active: bool,
-    /// C++ AnimationSteeringUpdate turn anim ordinal
-    /// (0 invalid, 1 CTR, 2 CTL, 3 LTC, 4 RTC).
-    pub anim_steer_turn: u8,
-    /// Host Object::show_health_bar.
-    pub show_health_bar: bool,
-    /// Host Object::guard_radius.
-    pub guard_radius: f32,
-    /// Mine / demo-trap residual present.
-    pub has_mine: bool,
     /// Host ThingTemplate KindOf set (sorted, capped).
     /// Lets ControlBar / unit_control classify without live template re-read.
     pub kind_of: std::sync::Arc<Vec<crate::game_logic::KindOf>>,
@@ -1015,11 +399,7 @@ pub struct RenderableObjectData {
     /// Mobile residual (infantry/vehicle/aircraft) for runtime-host select.
     pub is_mobile: bool,
     /// C++ `Object::m_safeOcclusionFrame`. Behind-building silhouettes wait.
-    #[serde(default)]
     pub safe_occlusion_frame: u32,
-
-    /// Structure can enqueue production (host building_data present + constructed).
-    pub can_produce: bool,
     /// Host BuildingType residual when structure has building_data.
     pub building_type: Option<PresentationBuildingType>,
     /// W3D / mesh resolve key (template model name). Snapshot-owned so the unit
@@ -1029,30 +409,12 @@ pub struct RenderableObjectData {
     /// Draw module, in declaration order.  The primary `model_key` above is
     /// retained for snapshot compatibility and UI/prewarm callers; rendering
     /// submits this whole list without deduplicating same-name modules.
-    #[serde(default)]
     pub draw_models: std::sync::Arc<[crate::assets::AuthoredDrawModel]>,
     /// Mesh scale (Object INI Scale; common combat units retail **1.0**).
     /// Snapshot-owned so the unit mesh pass does not re-read live template Scale.
     /// Fail-closed: not full draw-scale bone / animation scale matrix.
     pub mesh_scale: f32,
-    /// Cull / selection radius for presentation-only draw (no live GameLogic re-read).
-    pub selection_radius: f32,
-    /// Local half extents of an authored box. The selection radius includes
-    /// the diagonal and is much too generous for picking beside a building.
-    #[serde(default)]
-    pub pick_box_half_extents: Option<[f32; 2]>,
-    /// C++ getHealthBoxDimensions width (geometry major+minor clamp).
-    #[serde(default)]
-    pub health_box_width: f32,
-    /// C++ getHealthBoxPosition Z lift (maxHeight + 10 + offset [+20 nexus]).
-    #[serde(default)]
-    pub health_box_z_offset: f32,
-    /// C++ `GeometryInfo::getMaxHeightAbovePosition` for construction z-sink.
-    #[serde(default)]
-    pub max_height_above_position: f32,
-
     /// C++ Drawable::m_hidden. The Object still participates in roster queries.
-    #[serde(default)]
     pub drawable_hidden: bool,
     /// True when bridged to GameEngine ObjectFactory (retired host dual-id).
     /// Presentation-owned so the unit mesh pass can skip double-draw without
@@ -1065,41 +427,38 @@ pub struct RenderableObjectData {
     /// Exact C++ direct-object shroud input frozen with this object.  This is
     /// separate from scalar `fow_visibility`: it retains raw ordinal status,
     /// effective-death, and whether host drawable lifetime facts exist.
-    #[serde(default)]
     pub drawable_shroud: PresentationDrawableShroudFacts,
-    /// Terrain ground-height residual sampled at object XY (Wave 77 deepen).
-    /// Defaults to `PRESENTATION_DEFAULT_GROUND_HEIGHT` when map height unavailable.
-    /// Fail-closed: not full HeightMap bilinear / bridge-aware sample; does **not**
-    /// rewrite `position.y` (locomotor ground clamp residual separate).
-    pub ground_height: f32,
-    pub ground_height_from_terrain: bool,
-    /// Frozen contact is independent of the legacy ground-height residual.
-    #[cfg(feature = "game_client")]
-    // Always written: the save codec is positional, so a skipped `None`
-    // would leave the decoder reading past the end of the row.
-    #[serde(default)]
-    pub(crate) surface_contact: Option<super::surface_contact::SurfaceContact>,
-    /// C++ Drawable fadeIn/fadeOut (0 none, 1 in, 2 out).
-    #[serde(default)]
-    pub drawable_fade_mode: u8,
-    /// Logic frame when the current Drawable fade started.
-    #[serde(default)]
-    pub drawable_fade_start_frame: u32,
-    /// C++ `m_timeToFade` (logic frames).
-    #[serde(default)]
-    pub drawable_fade_frames: u32,
-    /// C++ TINT_STATUS_GAINING_SUBDUAL_DAMAGE (`subdual_damage > 0`).
-    #[serde(default)]
-    pub gaining_subdual: bool,
-    /// C++ `Drawable::m_explicitOpacity`.
-    #[serde(default = "default_one_f32_presentation")]
-    pub drawable_explicit_opacity: f32,
-    /// C++ `Drawable::m_secondMaterialPassOpacity`.
-    #[serde(default)]
-    pub camo_heat_vision_opacity: f32,
-    /// Actual source KINDOF_REJECT_UNMANNED; not encoded in the compact kind bank.
-    #[serde(default = "missing_recrew_kind")]
-    pub reject_unmanned: bool,
+    pub buoyancy: RenderBuoyancy,
+    pub collapse: RenderCollapse,
+    pub shadow: RenderShadow,
+    pub decal: RenderTerrainDecal,
+    pub orders: RenderOrders,
+    pub indicators: RenderIndicators,
+    pub motion: RenderMotion,
+    pub terrain: RenderTerrainContact,
+    pub production: RenderProduction,
+    pub occupants: RenderOccupants,
+    pub power: RenderPowerPlant,
+    pub supply: RenderSupply,
+    pub capture: RenderCapture,
+    pub special_power: RenderSpecialPower,
+    pub selection: RenderSelection,
+    pub damage: RenderDamage,
+    pub construction: RenderConstruction,
+    pub experience: RenderExperience,
+    pub disables: RenderDisables,
+    pub stealth: RenderStealth,
+    pub weapon: RenderWeapon,
+    pub weapon_set: RenderWeaponSet,
+    pub explosives: RenderExplosives,
+    pub bonuses: RenderCombatBonuses,
+    pub turret: RenderTurret,
+    pub vision: RenderVision,
+    pub transport: RenderTransport,
+    pub shock: RenderShock,
+    pub bounds: RenderBounds,
+    pub opacity: RenderOpacity,
+    pub commands: RenderCommands,
 }
 
 /// Frozen direct-object visual source retained independently of the primary
@@ -1125,7 +484,8 @@ pub struct PresentationDirectHostDrawable {
     /// `disguise_as_template`; otherwise this is the immutable ThingTemplate
     /// name, never the mutable Object `template_name` bookkeeping field.
     pub visual_template_name: String,
-    pub(crate) receiving_client_template: Option<std::sync::Arc<crate::game_logic::thing::ReceivingClientTemplate>>,
+    pub(crate) receiving_client_template:
+        Option<std::sync::Arc<crate::game_logic::thing::ReceivingClientTemplate>>,
     pub(crate) authored_client_template_required: bool,
     pub(crate) draw_indicator_color: [u8; 3],
     #[cfg(feature = "game_client")]
@@ -1160,23 +520,24 @@ impl RenderableObject {
     /// Mesh and projected shadow sample the same frozen retirement clock.
     pub(crate) fn drawable_opacity(&self, frame: u32) -> f32 {
         let fade = crate::game_logic::drawable_explicit_fade_opacity(
-            self.drawable_fade_mode,
-            self.drawable_fade_start_frame,
-            self.drawable_fade_frames,
+            self.opacity.fade_mode,
+            self.opacity.fade_start_frame,
+            self.opacity.fade_frames,
             frame,
         );
-        let explicit = if self.drawable_explicit_opacity.is_finite()
-            && self.drawable_explicit_opacity >= 0.0
-        {
-            self.drawable_explicit_opacity.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
+        let explicit =
+            if self.opacity.explicit_opacity.is_finite() && self.opacity.explicit_opacity >= 0.0 {
+                self.opacity.explicit_opacity.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
         fade * explicit
     }
 
     pub(crate) fn ground_stride_speed(&self) -> f32 {
-        self.stride_speed.unwrap_or_else(|| glam::Vec2::new(self.velocity.x, self.velocity.z).length())
+        self.motion.stride_speed.unwrap_or_else(|| {
+            glam::Vec2::new(self.motion.velocity.x, self.motion.velocity.z).length()
+        })
     }
 
     /// Frozen capacity for a normal player `MSG_ENTER` order.
@@ -1189,7 +550,7 @@ impl RenderableObject {
         if !self.supports_normal_enter() {
             return None;
         }
-        if self.contain_module_kind == crate::game_logic::ContainModuleKind::RiderChange {
+        if self.transport.contain_module_kind == crate::game_logic::ContainModuleKind::RiderChange {
             // C++ RiderChangeContain ignores normal capacity while replacing
             // the previous rider.  This sentinel is not a free transport
             // slot; input separately checks the frozen authored roster.
@@ -1198,59 +559,67 @@ impl RenderableObject {
         // InternetHackContain is physically a structure but C++ consumes its
         // authored `Slots` through transport-slot accounting, not the
         // building garrison counter.
-        if self.contain_module_kind == crate::game_logic::ContainModuleKind::InternetHack {
-            return (self.max_transport > 0).then_some(self.max_transport);
-        }
-        if self.is_tunnel_network
-            || self.is_structure
-            || self.max_garrison > 0
-            || self.contain_module_kind == crate::game_logic::ContainModuleKind::Garrison
+        if self.transport.contain_module_kind == crate::game_logic::ContainModuleKind::InternetHack
         {
-            return (self.max_garrison > 0).then_some(self.max_garrison);
+            return (self.transport.max_transport > 0).then_some(self.transport.max_transport);
+        }
+        if self.transport.is_tunnel_network
+            || self.is_structure
+            || self.occupants.max_garrison > 0
+            || self.transport.contain_module_kind == crate::game_logic::ContainModuleKind::Garrison
+        {
+            return (self.occupants.max_garrison > 0).then_some(self.occupants.max_garrison);
         }
 
         // `usize::MAX` is the host-frame sentinel for a non-Overlord object;
         // a positive non-sentinel value is the BattleBunker redirect capacity.
-        if self.overlord_bunker_capacity != usize::MAX && self.overlord_bunker_capacity > 0 {
-            return Some(self.overlord_bunker_capacity);
+        if self.transport.overlord_bunker_capacity != usize::MAX
+            && self.transport.overlord_bunker_capacity > 0
+        {
+            return Some(self.transport.overlord_bunker_capacity);
         }
 
-        (self.max_transport > 0).then_some(self.max_transport)
+        (self.transport.max_transport > 0).then_some(self.transport.max_transport)
     }
 
     /// Whether this frozen target has enough actual ContainModule/typed-role
     /// data to offer a normal player Enter command.
     pub fn supports_normal_enter(&self) -> bool {
-        if self.contain_module_kind == crate::game_logic::ContainModuleKind::RiderChange {
-            return self.contain_admission != crate::game_logic::ContainAdmission::Unsupported
-                && !self.rider_change_allowed_templates.is_empty();
+        if self.transport.contain_module_kind == crate::game_logic::ContainModuleKind::RiderChange {
+            return self.transport.contain_admission
+                != crate::game_logic::ContainAdmission::Unsupported
+                && !self.transport.rider_change_allowed_templates.is_empty();
         }
-        if self.is_combat_cycle_transport {
+        if self.transport.is_combat_cycle_transport {
             return false;
         }
-        if self.contain_module_present {
-            return self.contain_admission != crate::game_logic::ContainAdmission::Unsupported;
+        if self.transport.contain_module_present {
+            return self.transport.contain_admission
+                != crate::game_logic::ContainAdmission::Unsupported;
         }
-        self.is_tunnel_network
-            || (self.overlord_bunker_capacity != usize::MAX && self.overlord_bunker_capacity > 0)
-            || self.is_humvee_transport
-            || self.is_listening_outpost_transport
-            || self.is_troop_crawler_transport
-            || self.is_battle_bus_transport
-            || self.is_technical_transport
-            || self.is_combat_cycle_transport
-            || self.is_combat_chinook_transport
-            || self.is_helix_transport
+        self.transport.is_tunnel_network
+            || (self.transport.overlord_bunker_capacity != usize::MAX
+                && self.transport.overlord_bunker_capacity > 0)
+            || self.transport.is_humvee_transport
+            || self.transport.is_listening_outpost_transport
+            || self.transport.is_troop_crawler_transport
+            || self.transport.is_battle_bus_transport
+            || self.transport.is_technical_transport
+            || self.transport.is_combat_cycle_transport
+            || self.transport.is_combat_chinook_transport
+            || self.transport.is_helix_transport
     }
 
     /// Frozen passenger count for a normal player `MSG_ENTER` order.
     pub fn normal_enter_occupant_count(&self) -> usize {
-        if self.is_tunnel_network || self.is_structure || self.max_garrison > 0 {
-            self.garrisoned_units
+        if self.transport.is_tunnel_network || self.is_structure || self.occupants.max_garrison > 0
+        {
+            self.occupants
+                .garrisoned_units
                 .len()
-                .max(self.occupant_count as usize)
+                .max(self.occupants.occupant_count as usize)
         } else {
-            (self.occupant_count as usize).max(self.garrisoned_units.len())
+            (self.occupants.occupant_count as usize).max(self.occupants.garrisoned_units.len())
         }
     }
 
@@ -1261,13 +630,15 @@ impl RenderableObject {
     pub fn normal_enter_requires_exact_controller(&self) -> bool {
         use crate::game_logic::ContainModuleKind;
 
-        if self.is_tunnel_network {
+        if self.transport.is_tunnel_network {
             return false;
         }
-        if self.overlord_bunker_capacity != usize::MAX && self.overlord_bunker_capacity > 0 {
+        if self.transport.overlord_bunker_capacity != usize::MAX
+            && self.transport.overlord_bunker_capacity > 0
+        {
             return true;
         }
-        match self.contain_module_kind {
+        match self.transport.contain_module_kind {
             ContainModuleKind::Transport
             | ContainModuleKind::RiderChange
             | ContainModuleKind::RailedTransport
@@ -1278,13 +649,13 @@ impl RenderableObject {
             | ContainModuleKind::Tunnel
             | ContainModuleKind::Parachute => false,
             ContainModuleKind::None => {
-                self.is_helix_transport
-                    || self.is_battle_bus_transport
-                    || self.is_technical_transport
-                    || self.is_humvee_transport
-                    || self.is_troop_crawler_transport
-                    || self.is_combat_chinook_transport
-                    || self.is_listening_outpost_transport
+                self.transport.is_helix_transport
+                    || self.transport.is_battle_bus_transport
+                    || self.transport.is_technical_transport
+                    || self.transport.is_humvee_transport
+                    || self.transport.is_troop_crawler_transport
+                    || self.transport.is_combat_chinook_transport
+                    || self.transport.is_listening_outpost_transport
             }
         }
     }
@@ -1296,63 +667,68 @@ impl RenderableObject {
     pub fn normal_enter_uses_transport_slots(&self) -> bool {
         use crate::game_logic::ContainModuleKind;
 
-        if self.contain_module_kind == ContainModuleKind::InternetHack {
+        if self.transport.contain_module_kind == ContainModuleKind::InternetHack {
             return true;
         }
-        if self.is_tunnel_network
+        if self.transport.is_tunnel_network
             || self.is_structure
-            || self.max_garrison > 0
-            || self.contain_module_kind == ContainModuleKind::Garrison
+            || self.occupants.max_garrison > 0
+            || self.transport.contain_module_kind == ContainModuleKind::Garrison
         {
             return false;
         }
         matches!(
-            self.contain_module_kind,
+            self.transport.contain_module_kind,
             ContainModuleKind::Transport | ContainModuleKind::RailedTransport
-        ) || (self.overlord_bunker_capacity != usize::MAX && self.overlord_bunker_capacity > 0)
-            || self.is_helix_transport
-            || self.is_battle_bus_transport
-            || self.is_technical_transport
-            || self.is_humvee_transport
-            || self.is_troop_crawler_transport
-            || self.is_combat_chinook_transport
-            || self.is_listening_outpost_transport
+        ) || (self.transport.overlord_bunker_capacity != usize::MAX
+            && self.transport.overlord_bunker_capacity > 0)
+            || self.transport.is_helix_transport
+            || self.transport.is_battle_bus_transport
+            || self.transport.is_technical_transport
+            || self.transport.is_humvee_transport
+            || self.transport.is_troop_crawler_transport
+            || self.transport.is_combat_chinook_transport
+            || self.transport.is_listening_outpost_transport
     }
 
     /// C++ `AllowInsideKindOf = INFANTRY` role as represented by the active
     /// host containment implementations.  TunnelContain is the deliberate
     /// exception: it accepts non-aircraft units from the shared tunnel pool.
     pub fn normal_enter_requires_infantry(&self) -> bool {
-        if self.contain_module_present {
-            return self.contain_admission == crate::game_logic::ContainAdmission::InfantryOnly;
+        if self.transport.contain_module_present {
+            return self.transport.contain_admission
+                == crate::game_logic::ContainAdmission::InfantryOnly;
         }
-        if self.is_tunnel_network {
+        if self.transport.is_tunnel_network {
             return false;
         }
 
         self.is_structure
-            || (self.overlord_bunker_capacity != usize::MAX && self.overlord_bunker_capacity > 0)
-            || self.is_humvee_transport
-            || self.is_listening_outpost_transport
-            || self.is_troop_crawler_transport
-            || self.is_battle_bus_transport
-            || self.is_technical_transport
-            || self.is_combat_cycle_transport
+            || (self.transport.overlord_bunker_capacity != usize::MAX
+                && self.transport.overlord_bunker_capacity > 0)
+            || self.transport.is_humvee_transport
+            || self.transport.is_listening_outpost_transport
+            || self.transport.is_troop_crawler_transport
+            || self.transport.is_battle_bus_transport
+            || self.transport.is_technical_transport
+            || self.transport.is_combat_cycle_transport
     }
 
     /// C++ `TunnelContain` and `CombatChinookContain` reject aircraft.
     pub fn normal_enter_forbids_aircraft(&self) -> bool {
-        if self.contain_module_kind == crate::game_logic::ContainModuleKind::Cave {
+        if self.transport.contain_module_kind == crate::game_logic::ContainModuleKind::Cave {
             return true;
         }
-        if self.contain_module_present {
+        if self.transport.contain_module_present {
             return matches!(
-                self.contain_admission,
+                self.transport.contain_admission,
                 crate::game_logic::ContainAdmission::InfantryOnly
                     | crate::game_logic::ContainAdmission::InfantryOrVehicle
             );
         }
-        self.is_tunnel_network || self.is_combat_chinook_transport || self.is_helix_transport
+        self.transport.is_tunnel_network
+            || self.transport.is_combat_chinook_transport
+            || self.transport.is_helix_transport
     }
 
     /// C++ OpenContain allows relationships independently of the global
@@ -1362,13 +738,19 @@ impl RenderableObject {
         &self,
         relationship: game_engine::common::game_common::Relationship,
     ) -> bool {
-        if !self.contain_module_present {
+        if !self.transport.contain_module_present {
             return true;
         }
         match relationship {
-            game_engine::common::game_common::Relationship::Allies => self.contain_allow_allies_inside,
-            game_engine::common::game_common::Relationship::Enemies => self.contain_allow_enemies_inside,
-            game_engine::common::game_common::Relationship::Neutral => self.contain_allow_neutral_inside,
+            game_engine::common::game_common::Relationship::Allies => {
+                self.transport.contain_allow_allies_inside
+            }
+            game_engine::common::game_common::Relationship::Enemies => {
+                self.transport.contain_allow_enemies_inside
+            }
+            game_engine::common::game_common::Relationship::Neutral => {
+                self.transport.contain_allow_neutral_inside
+            }
         }
     }
 }

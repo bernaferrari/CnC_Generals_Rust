@@ -267,13 +267,13 @@ fn share_weapon_reload_marks_sibling_reloading_clip() {
         "C++ setStatus(RELOADING_CLIP) on every sibling"
     );
     assert_eq!(attacker.secondary_weapon.as_ref().unwrap().ammo, Some(8));
-    attacker.active_weapon_slot = 1;
+    attacker.firing.active_weapon_slot = 1;
     attacker.refresh_weapon_fire_status(4.5);
     assert!(
         attacker.secondary_weapon.as_ref().unwrap().reloading_clip,
         "sibling ReloadingClip must survive getStatus refresh"
     );
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReloadingClip);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReloadingClip);
 }
 
 #[test]
@@ -289,12 +289,12 @@ fn clip_reload_elapse_refills_and_clears_reloading() {
         ..weapon(10.0)
     });
     attacker.refresh_weapon_fire_status(1.5);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReloadingClip);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReloadingClip);
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(0));
     attacker.refresh_weapon_fire_status(2.05);
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(4));
     assert!(!attacker.weapon.as_ref().unwrap().reloading_clip);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn clip_reload_time_zero_is_ready_same_frame() {
     attacker.refresh_weapon_fire_status(1.0);
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(2));
     assert!(!attacker.weapon.as_ref().unwrap().reloading_clip);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
 }
 
 #[test]
@@ -324,7 +324,7 @@ fn rof_bonus_change_restarts_in_progress_reload() {
         last_bonus_rof: 1.0,
         ..weapon(10.0)
     });
-    attacker.weapon_bonus_veteran = true;
+    attacker.upgrades.weapon_bonus_veteran = true;
     let mut veteran = generals_sim::weapon::WeaponBonus::new();
     veteran.set_field(generals_sim::weapon::WeaponBonusField::RateOfFire, 1.2);
     let mut bonus_set = generals_sim::weapon::WeaponBonusSet::new();
@@ -357,7 +357,7 @@ fn weaponset_change_unlocks_unless_shared_across_sets() {
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
     assert!(!attacker.is_weapon_locked());
-    assert_eq!(attacker.active_weapon_slot, 0);
+    assert_eq!(attacker.firing.active_weapon_slot, 0);
 
     attacker.thing.template.weapon_lock_shared_across_sets = true;
     assert!(attacker.set_weapon_lock(1, WeaponLockType::LockedPermanently));
@@ -368,7 +368,7 @@ fn weaponset_change_unlocks_unless_shared_across_sets() {
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
     assert!(attacker.is_weapon_locked());
-    assert_eq!(attacker.weapon_lock_slot, 1);
+    assert_eq!(attacker.firing.weapon_lock_slot, 1);
 }
 
 #[test]
@@ -379,10 +379,10 @@ fn stop_attack_preserves_firing_tracker_count_and_victim() {
         Team::USA,
     );
     let victim = ObjectId(2);
-    attacker.consecutive_shot_target = Some(victim);
-    attacker.consecutive_shots_at_target = 4;
-    attacker.continuous_fire_level = 1;
-    attacker.continuous_fire_coast_until_frame = 100;
+    attacker.firing.consecutive_shot_target = Some(victim);
+    attacker.firing.consecutive_shots_at_target = 4;
+    attacker.discharge.continuous_fire_level = 1;
+    attacker.discharge.continuous_fire_coast_until_frame = 100;
     attacker.target = Some(victim);
 
     attacker.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
@@ -391,10 +391,10 @@ fn stop_attack_preserves_firing_tracker_count_and_victim() {
     // (AIStates.cpp:5668-5691). The tracker victim/count restart only in
     // coolDown (FiringTracker.cpp:319-321).
     assert_eq!(attacker.target, None);
-    assert_eq!(attacker.consecutive_shot_target, Some(victim));
-    assert_eq!(attacker.consecutive_shots_at_target, 4);
-    assert_eq!(attacker.continuous_fire_level, 1);
-    assert_eq!(attacker.continuous_fire_coast_until_frame, 100);
+    assert_eq!(attacker.firing.consecutive_shot_target, Some(victim));
+    assert_eq!(attacker.firing.consecutive_shots_at_target, 4);
+    assert_eq!(attacker.discharge.continuous_fire_level, 1);
+    assert_eq!(attacker.discharge.continuous_fire_coast_until_frame, 100);
 }
 
 #[test]
@@ -406,27 +406,27 @@ fn retarget_inside_continuous_fire_coast_keeps_consecutive_shots() {
     );
     // Explicit admitted GattlingTankGun thresholds; a bare object template
     // without Weapon.ini cannot imply a continuous-fire state machine.
-    attacker.continuous_fire_one_shots = 2;
-    attacker.continuous_fire_two_shots = 6;
-    attacker.consecutive_shot_target = Some(ObjectId(2));
-    attacker.consecutive_shots_at_target = 5;
-    attacker.continuous_fire_coast_until_frame = u32::MAX;
+    attacker.discharge.continuous_fire_one_shots = 2;
+    attacker.discharge.continuous_fire_two_shots = 6;
+    attacker.firing.consecutive_shot_target = Some(ObjectId(2));
+    attacker.firing.consecutive_shots_at_target = 5;
+    attacker.discharge.continuous_fire_coast_until_frame = u32::MAX;
     attacker.record_shot_at_target(Some(ObjectId(3)), 10, 10);
-    assert_eq!(attacker.consecutive_shots_at_target, 6);
-    assert_eq!(attacker.consecutive_shot_target, Some(ObjectId(3)));
+    assert_eq!(attacker.firing.consecutive_shots_at_target, 6);
+    assert_eq!(attacker.firing.consecutive_shot_target, Some(ObjectId(3)));
     assert_eq!(
-        attacker.continuous_fire_level, 1,
+        attacker.discharge.continuous_fire_level, 1,
         "six shots cross One2 into MEAN, not strictly beyond Two6"
     );
 
-    attacker.continuous_fire_coast_until_frame = 0;
+    attacker.discharge.continuous_fire_coast_until_frame = 0;
     attacker.record_shot_at_target(Some(ObjectId(4)), 10, 10);
     // C++ FiringTracker::shotFired (:111-131) + coolDown (:319-321):
     // block 1 crossed '> ContinuousFireOne=2' into MEAN; this retargeted
     // shot restarts at 1 < ContinuousFireOne, so it coolDown()s — the
     // demoting shot leaves no count and no victim.
-    assert_eq!(attacker.consecutive_shots_at_target, 0);
-    assert_eq!(attacker.consecutive_shot_target, None);
+    assert_eq!(attacker.firing.consecutive_shots_at_target, 0);
+    assert_eq!(attacker.firing.consecutive_shot_target, None);
 }
 
 #[test]
@@ -675,13 +675,13 @@ fn choose_best_ground_resets_primary_unless_locked() {
     attacker.set_active_weapon_slot(1);
     assert_eq!(attacker.choose_best_ground_slot(), 0);
     attacker.leftover_choose_best_reset_primary_for_ground();
-    assert_eq!(attacker.active_weapon_slot, 0);
+    assert_eq!(attacker.firing.active_weapon_slot, 0);
 
     assert!(attacker.set_weapon_lock(1, WeaponLockType::LockedTemporarily));
     assert_eq!(attacker.choose_best_ground_slot(), 1);
     attacker.leftover_choose_best_reset_primary_for_ground();
-    assert_eq!(attacker.active_weapon_slot, 1);
-    assert_eq!(attacker.weapon_lock_slot, 1);
+    assert_eq!(attacker.firing.active_weapon_slot, 1);
+    assert_eq!(attacker.firing.weapon_lock_slot, 1);
 }
 
 #[path = "clip_pitch_contract_tests.rs"]

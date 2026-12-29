@@ -165,7 +165,7 @@ fn fire_deletion_skips_body_and_die_for_both_body_classes() {
         assert!(!object.status.on_die_started);
         assert_eq!(object.health.current, before_hp);
         assert!(object.death_effects.pending_death_fx.is_none());
-        assert!(!object.inactive_body_die_called);
+        assert!(!object.damage.inactive_body_die_called);
         Field::Fire.update(&mut world);
         world.process_destroy_list();
         assert!(world.host_object(id).is_none());
@@ -174,7 +174,7 @@ fn fire_deletion_skips_body_and_die_for_both_body_classes() {
 
 fn canonical_lifetime(object: &Object) -> (u32, bool) {
     assert!(
-        object.lifetime_update.is_none(),
+        object.demise.lifetime_update.is_none(),
         "native owner has no competing legacy timer"
     );
     object
@@ -359,20 +359,20 @@ fn contamination_expiry_uses_only_the_installed_timer() {
         let object = world.host_object_mut(id).unwrap();
         assert!(object.native_lifecycle.is_none());
         assert_eq!(field.deadline(object), Some(20));
-        let mut timer = object.lifetime_update.take().unwrap();
+        let mut timer = object.demise.lifetime_update.take().unwrap();
         assert_eq!(timer.expire_at_frame, 20);
 
         // An old timestamp cannot arm a missing timer.
         world.frame = 20;
         field.update(&mut world);
         let object = world.host_object_mut(id).unwrap();
-        assert!(object.is_alive() && object.lifetime_update.is_none());
+        assert!(object.is_alive() && object.demise.lifetime_update.is_none());
 
         // The installed timer also works without a timestamp.
         object.area_effect.anthrax_toxin_field_expires_frame = None;
         object.area_effect.nuke_radiation_field_expires_frame = None;
         timer.expire_at_frame = 23;
-        object.lifetime_update = Some(timer);
+        object.demise.lifetime_update = Some(timer);
         world.frame = 22;
         field.update(&mut world);
         assert!(world.host_object(id).unwrap().is_alive());

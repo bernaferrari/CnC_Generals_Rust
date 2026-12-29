@@ -142,7 +142,7 @@ fn actual_world_radius_creation_clone_drop_and_clear_are_receiving_client_local(
     source
         .host_object_mut(id)
         .unwrap()
-        .radius_decal_update
+        .appearance.radius_decal_update
         .as_mut()
         .unwrap()
         .delivery_decal
@@ -161,7 +161,7 @@ fn actual_world_radius_creation_clone_drop_and_clear_are_receiving_client_local(
     source
         .host_object_mut(id)
         .unwrap()
-        .radius_decal_update
+        .appearance.radius_decal_update
         .as_mut()
         .unwrap()
         .kill_radius_decal();
@@ -221,7 +221,7 @@ fn encoded_world_radius_reconstruction_allocates_only_in_receiving_client() {
         !restored
             .host_object(id)
             .unwrap()
-            .radius_decal_update
+            .appearance.radius_decal_update
             .as_ref()
             .unwrap()
             .delivery_decal

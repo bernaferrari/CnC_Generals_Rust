@@ -355,7 +355,7 @@ impl GameLogic {
             {
                 self.enslave_owned_drone(created_id, source, birth);
             }
-            let veterancy_health_bonus = self.veterancy_health_bonus;
+            let veterancy_health_bonus = self.combat_rules.veterancy_health_bonus;
             let inherit_name = self
                 .with_object_veterancy_feedback_and_locomotors(
                     created_id,
@@ -418,7 +418,7 @@ impl GameLogic {
                     let max_frames = i32::try_from(generic.max_frames).unwrap_or(i32::MAX);
                     let chosen_frames = self.logic_random.next_int(min_frames, max_frames);
                     let delay_frames = u32::try_from(chosen_frames).unwrap_or(generic.min_frames);
-                    object.lifetime_update = Some(
+                    object.demise.lifetime_update = Some(
                         generals_sim::object::lifetime::LifetimeTimer::from_delay_frames(
                             frame,
                             delay_frames,
@@ -652,7 +652,7 @@ impl GameLogic {
                     object.shock.pitch_rate = self.logic_random.next_real(-intensity, intensity);
                 }
                 if generic.disposition.has(DebrisDisposition::FLOATING)
-                    && let Some(float_update) = object.float_update.as_mut()
+                    && let Some(float_update) = object.collapse.float_update.as_mut()
                 {
                     float_update.enabled = true;
                 }
@@ -746,7 +746,7 @@ impl GameLogic {
         let Some((admits_portable, occupied)) = self.objects.get(&source_id).map(|source| {
             (
                 source.admits_ocl_portable_structure(),
-                source.overlord_portable_occupant,
+                source.passengers.overlord_portable_occupant,
             )
         }) else {
             return false;

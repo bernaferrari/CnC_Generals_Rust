@@ -135,7 +135,7 @@ fn player_area_assesses_the_enemy_only_after_finding_the_trigger() {
     use generals_sim::scripting::program::{OrCondition, Script, THIS_PLAYER_ENEMY};
 
     let (mut owner, _, target) = world();
-    owner.game_mode = GameMode::Skirmish;
+    owner.match_rules.game_mode = GameMode::Skirmish;
     owner.frame = 149;
     let player = owner.get_player_mut(1).unwrap();
     player.is_human = false;
@@ -223,9 +223,9 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
     )));
     let member = owner.host_object(id).unwrap();
     assert!(member.has_ai_update_interface());
-    let authored_surfaces = member.locomotor_surfaces;
+    let authored_surfaces = member.locomotor.locomotor_surfaces;
     assert_ne!(authored_surfaces, 0);
-    owner.host_object_mut(id).unwrap().locomotor_surfaces = 0;
+    owner.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = 0;
     assert!(
         !owner.owned_script_condition_for_test(condition(
             ConditionType::TeamInsideAreaPartially,
@@ -240,11 +240,11 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
     let mut air_only = condition(ConditionType::TeamInsideAreaPartially, "AreaTeam");
     air_only.parameters[2].as_mut().unwrap().int_value =
         gamelogic::scripting::ScriptSurfacesAllowed::AIR.bits() as i32;
-    owner.host_object_mut(id).unwrap().locomotor_surfaces = gamelogic::locomotor::SURFACE_WATER;
+    owner.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_WATER;
     assert!(!owner.owned_script_condition_for_test(air_only.clone()));
-    owner.host_object_mut(id).unwrap().locomotor_surfaces = gamelogic::locomotor::SURFACE_AIR;
+    owner.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_AIR;
     assert!(owner.owned_script_condition_for_test(air_only));
-    owner.host_object_mut(id).unwrap().locomotor_surfaces = authored_surfaces;
+    owner.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = authored_surfaces;
     owner.host_object_mut(id).unwrap().status.effectively_dead = true;
     assert!(
         !owner.owned_script_condition_for_test(condition(
@@ -673,7 +673,7 @@ fn discovery_and_waypoint_conditions_read_actual_owned_state_with_colliding_ids(
     owner
         .host_object_mut(unit)
         .unwrap()
-        .pending_waypoint_labels
+        .navigation.pending_waypoint_labels
         .push("ActualPath".into());
     let finished = || {
         strings(
@@ -711,7 +711,7 @@ fn authored_team_waypoint_trigger_uses_the_receiving_world_for_colliding_ids() {
     owner
         .host_object_mut(unit)
         .unwrap()
-        .pending_waypoint_labels
+        .navigation.pending_waypoint_labels
         .push("OwnerOnlyPath".into());
     owner
         .host_object_mut(unit)
@@ -719,7 +719,7 @@ fn authored_team_waypoint_trigger_uses_the_receiving_world_for_colliding_ids() {
         .commit_completed_waypoint_labels();
     peer.host_object_mut(peer_unit)
         .unwrap()
-        .pending_waypoint_labels
+        .navigation.pending_waypoint_labels
         .push("PeerOnlyPath".into());
     peer.host_object_mut(peer_unit)
         .unwrap()

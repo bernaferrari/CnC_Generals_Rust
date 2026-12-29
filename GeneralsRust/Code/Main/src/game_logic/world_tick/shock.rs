@@ -9,7 +9,7 @@ mod radius_damage;
 mod scheduling_tests;
 
 fn needs_stun_or_landing(object: &Object) -> bool {
-    object.shock.stun_frames > 0 || object.landing_bounce.audio_pending > 0
+    object.shock.stun_frames > 0 || object.collision.landing_bounce.audio_pending > 0
 }
 
 impl GameLogic {
@@ -46,7 +46,7 @@ impl GameLogic {
         let mut sprays = Vec::new();
         // Water picked up below may create the first mist this tick.
         let sample_air = self.motion_rules.enhanced()
-            && (lift_water || !self.atmosphere.fronts().is_empty() || !self.atmosphere.parcels().is_empty());
+            && (lift_water || !self.environment.atmosphere.fronts().is_empty() || !self.environment.atmosphere.parcels().is_empty());
         let mut aircraft = Vec::new();
         let mut any_stun_or_bounce = false;
         let mut loose = Vec::new();
@@ -54,7 +54,7 @@ impl GameLogic {
         // Snapshot ground heights before mut pass (terrain borrow).
         // Only mobile / physics-active bodies need terrain samples + motion step —
         // sampling every structure on Lone Eagle (~900 objs) dominated host frames.
-        let mut ground_heights = std::mem::take(&mut self.physics_ground_heights_scratch);
+        let mut ground_heights = std::mem::take(&mut self.frame_scratch.physics_ground_heights_scratch);
         ground_heights.clear();
         {
             let projectiles = self.combat_system.get_projectiles();
@@ -69,11 +69,11 @@ impl GameLogic {
             let terrain_guard = read_or_recover(terrain_owner);
             let geometry = terrain_guard.geometry();
             let terrain_gen = self.pathfinding_system.grid.terrain_gen;
-            if self.physics_ground_cache_terrain_gen != terrain_gen {
-                self.physics_ground_cache.clear();
-                self.physics_ground_cache_terrain_gen = terrain_gen;
+            if self.frame_scratch.physics_ground_cache_terrain_gen != terrain_gen {
+                self.frame_scratch.physics_ground_cache.clear();
+                self.frame_scratch.physics_ground_cache_terrain_gen = terrain_gen;
             }
-            let mut ground_cache = std::mem::take(&mut self.physics_ground_cache);
+            let mut ground_cache = std::mem::take(&mut self.frame_scratch.physics_ground_cache);
             let enhanced = self.motion_rules.enhanced();
             for (id, o) in self.objects.awake() {
                 // A mutable walk of the registered roster wakes every sleeping
@@ -114,15 +114,15 @@ impl GameLogic {
                     continue;
                 }
                 let wreck = o.status.destroyed || !o.is_alive();
-                let wreck_airborne = wreck && o.get_position().y > o.ground_height + 0.05;
+                let wreck_airborne = wreck && o.get_position().y > o.surface.ground_height + 0.05;
                 if (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Structure))
                     && !o.physics_motion.allow_to_fall
                     && !wreck_airborne
                     && o.shock.stun_frames == 0
-                    && o.landing_bounce.audio_pending == 0
+                    && o.collision.landing_bounce.audio_pending == 0
                     && !o.physics_motion.pending_ground_collide
                     && o.movement.velocity.length_squared() <= 1e-6
-                    && o.pending_velocity_change.length_squared() <= 1e-6
+                    && o.physics.pending_velocity_change.length_squared() <= 1e-6
                     && !o.is_physics_held()
                     && !o.is_motive(self.frame)
                 {
@@ -130,16 +130,16 @@ impl GameLogic {
                 }
                 let physics_active = o.can_move()
                     || o.shock.stun_frames > 0
-                    || o.landing_bounce.audio_pending > 0
+                    || o.collision.landing_bounce.audio_pending > 0
                     || o.physics_motion.pending_ground_collide
                     || o.movement.velocity.length_squared() > 1e-6
-                    || o.pending_velocity_change.length_squared() > 1e-6
+                    || o.physics.pending_velocity_change.length_squared() > 1e-6
                     || o.physics_motion.allow_to_fall
                     || o.is_physics_held()
                     || o.is_motive(self.frame)
-                    || (o.selected_locomotor_definition.is_some()
+                    || (o.locomotor.selected_locomotor_definition.is_some()
                         && o.has_ai_update_interface()
-                        && !matches!(o.loco_behavior_z, LocomotorBehaviorZ::NoZMotiveForce))
+                        && !matches!(o.locomotor.loco_behavior_z, LocomotorBehaviorZ::NoZMotiveForce))
                     || wreck_airborne;
                 if !physics_active {
                     continue;
@@ -183,7 +183,7 @@ impl GameLogic {
                     self.physics_ground_y_with_deck(o, layer_height),
                 ));
             }
-            self.physics_ground_cache = ground_cache;
+            self.frame_scratch.physics_ground_cache = ground_cache;
         }
         loose.retain(|id| {
             self.objects.get_mut(id).is_some_and(Object::admit_loose_body)
@@ -191,7 +191,7 @@ impl GameLogic {
         // Spend the shared reservoir in registration order after releasing
         // the terrain read guard. Dry travel stores no temporary contacts.
         for spray in sprays {
-            spray.release(&mut self.atmosphere, &mut self.landscape.ground);
+            spray.release(&mut self.environment.atmosphere, &mut self.environment.landscape.ground);
         }
         // Ground sampling is mass independent. Refresh nested payloads
         // before the first force is applied without another roster walk.
@@ -216,11 +216,11 @@ impl GameLogic {
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
         let mut physics_due = ground_heights.iter().peekable();
-        let surface = self.ground_surface.as_ref();
-        let ground = &self.landscape.ground;
+        let surface = self.environment.ground_surface.as_ref();
+        let ground = &self.environment.landscape.ground;
         let rules = self.motion_rules;
         let frame = self.frame;
-        let locomotors = self.locomotor_definitions.receiving();
+        let locomotors = self.combat_rules.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
         self.objects.for_each_awake_mut_if(
             |id, object| {
@@ -284,9 +284,9 @@ impl GameLogic {
                     self.sample_stun_surface_at(at)
                 };
                 if let Some(o) = self.objects.get_mut(&id) {
-                    o.cell_is_cliff = cliff;
-                    o.cell_is_underwater = water;
-                    o.last_surface_sample = None;
+                    o.surface.cell_is_cliff = cliff;
+                    o.surface.cell_is_underwater = water;
+                    o.surface.last_surface_sample = None;
                 }
             }
             let driven = self.drive_owned_contact_with_effects(
@@ -319,7 +319,7 @@ impl GameLogic {
             }
         }
         ground_heights.clear();
-        self.physics_ground_heights_scratch = ground_heights;
+        self.frame_scratch.physics_ground_heights_scratch = ground_heights;
         for id in loose {
             self.step_loose_body(id, effects)?;
             // A heavy landing can create the first bounce sound of this tick.
@@ -356,14 +356,14 @@ impl GameLogic {
         let owner = o.owner_player_id?;
         let role = GroundRole::active(o)?;
         if !matches!(o.ai_state(), AIState::Moving | AIState::AttackMoving | AIState::Idle | AIState::Attacking)
-            || o.ignored_obstacle_id.is_some() || o.contained_by.is_some()
+            || o.blocking.ignored_obstacle_id.is_some() || o.contained_by.is_some()
             || o.is_kind_of(KindOf::Projectile) || o.is_kind_of(KindOf::Structure)
             || o.is_kind_of(KindOf::Hulk) || o.status.no_collisions
             || o.status.destroyed || o.status.disabled_unmanned
             || o.authored_crate_collides().is_some()
             || o.get_template().veterancy_crate_collide.is_some()
             || o.get_template().receiving_client_template.as_ref().is_some_and(|t| t.has_fire_weapon_collide)
-            || self.host_money_crates.contains(o.id) || self.railroad.get(o.id).is_some()
+            || self.income.host_money_crates.contains(o.id) || self.infrastructure.railroad.get(o.id).is_some()
         {
             return None;
         }
@@ -382,7 +382,7 @@ impl GameLogic {
             contacts_solver.commit(self, effects);
             return Ok(0);
         }
-        let mut contacts = std::mem::take(&mut self.partition_contacts_scratch);
+        let mut contacts = std::mem::take(&mut self.frame_scratch.partition_contacts_scratch);
         // Gather large formations from one immutable set of current
         // poses. No callback runs between stamping and gathering. Small
         // groups and classic rules retain interleaved maintenance.
@@ -501,7 +501,7 @@ impl GameLogic {
                     // death owner still dispatches scheduled weapons and credit.
                     super::contact_policy::flatten_wreck(wreck);
                     if let Some(terrain) = effects.terrain.as_deref_mut() {
-                        let p = wreck.get_position().with_y(wreck.ground_height);
+                        let p = wreck.get_position().with_y(wreck.surface.ground_height);
                         let radius = wreck.geometry_info().major_radius.clamp(3., 24.);
                         terrain.add_world_scorch(p, radius, (id.0 % 4) as i32);
                     }
@@ -580,7 +580,7 @@ impl GameLogic {
             }
         }
         contacts.clear();
-        self.partition_contacts_scratch = contacts;
+        self.frame_scratch.partition_contacts_scratch = contacts;
         result?;
         contacts_solver.resolve_attachments(self);
         contacts_solver.commit(self, effects);
@@ -609,7 +609,7 @@ impl GameLogic {
         for id in ids {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.finish_shock_motion();
-                if o.landing_bounce.audio_pending == 0 {
+                if o.collision.landing_bounce.audio_pending == 0 {
                     continue;
                 }
             }
@@ -622,7 +622,7 @@ impl GameLogic {
                     }
                     let p = o.get_position();
                     self.is_underwater_at(p)
-                        || self.ground_surface.as_ref()
+                        || self.environment.ground_surface.as_ref()
                             .and_then(|map| map.at(p.x, p.z))
                             .is_some_and(|m| m.muffles_impacts())
                 });

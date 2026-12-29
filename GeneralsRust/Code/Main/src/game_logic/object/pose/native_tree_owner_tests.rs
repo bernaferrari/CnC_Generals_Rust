@@ -50,7 +50,7 @@ fn borrowed_pose_tree_callback_uses_receiving_frame_source_coordinates_and_prece
         .set_current_frame(37);
     let mut mover = object(801, &[KindOf::Vehicle]);
     mover.selection_radius = 8.0;
-    mover.crusher_level = 2;
+    mover.collision.crusher_level = 2;
     mover.set_orientation(std::f32::consts::FRAC_PI_2);
     let mut receiver = Receiver {
         trigger: Some(&world.host_trigger_world),

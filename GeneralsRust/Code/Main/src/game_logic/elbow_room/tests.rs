@@ -73,17 +73,17 @@ fn parked_tanks_only_make_room_on_their_own_layer() {
     let (mut world, ids) = parked_tanks(&[400., 403.]);
     world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Bridge1 as u8);
     world.make_room();
-    assert!(world.fieldcraft.room.shuffles.is_empty());
+    assert!(world.field_operations.fieldcraft.room.shuffles.is_empty());
     for id in &ids {
         assert_eq!(world.objects[id].ai_state(), AIState::Idle);
-        assert!(world.objects[id].requested_destination.is_none());
+        assert!(world.objects[id].navigation.requested_destination.is_none());
     }
 
     world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Ground as u8);
     world.make_room();
     assert!(
         ids.iter()
-            .all(|id| world.fieldcraft.room.shuffles.contains_key(id))
+            .all(|id| world.field_operations.fieldcraft.room.shuffles.contains_key(id))
     );
 }
 
@@ -94,7 +94,7 @@ fn crossing_berths_trade_only_within_a_shared_order() {
         let mut goals = [Vec3::new(445., 0., 400.), Vec3::new(375., 0., 400.)];
         for (&id, goal) in ids.iter().zip(goals) {
             world.set_ai_state_decision_aware_for_test(id, AIState::Moving);
-            world.host_object_mut(id).unwrap().requested_destination = Some(goal);
+            world.host_object_mut(id).unwrap().navigation.requested_destination = Some(goal);
         }
         if same_order {
             world.share_berths(&ids);
@@ -105,10 +105,10 @@ fn crossing_berths_trade_only_within_a_shared_order() {
         }
         world.trade_places();
         for (&id, expected) in ids.iter().zip(goals) {
-            assert!(world.fieldcraft.room.bound_for(id, expected.xz()));
+            assert!(world.field_operations.fieldcraft.room.bound_for(id, expected.xz()));
             let tank = &world.objects[&id];
             assert_eq!(
-                tank.requested_destination.map(|p| p.xz()),
+                tank.navigation.requested_destination.map(|p| p.xz()),
                 Some(expected.xz())
             );
             if same_order {
@@ -137,35 +137,35 @@ fn large_orders_can_exchange_crossed_posts_across_a_cell_boundary() {
     let posts = [Vec3::new(435., 0., 400.), Vec3::new(350., 0., 400.)];
     for (&id, post) in ids.iter().zip(posts) {
         world.set_ai_state_decision_aware_for_test(id, AIState::Moving);
-        world.host_object_mut(id).unwrap().requested_destination = Some(post);
+        world.host_object_mut(id).unwrap().navigation.requested_destination = Some(post);
     }
     let places = ids.iter().map(|&id| {
         let tank = &world.objects[&id];
         (
             id,
-            tank.requested_destination
+            tank.navigation.requested_destination
                 .unwrap_or_else(|| tank.get_position())
                 .xz(),
         )
     });
-    world.fieldcraft.room.assign(places);
+    world.field_operations.fieldcraft.room.assign(places);
     // An immobilized partner must keep its post without redirecting the
     // other driver. Once the EMP wears off the same order can trade.
     world.host_object_mut(ids[1]).unwrap().status.disabled_emp = true;
     world.trade_places();
     for (&id, post) in ids.iter().zip(posts) {
-        assert!(world.fieldcraft.room.bound_for(id, post.xz()));
-        assert_eq!(world.objects[&id].requested_destination, Some(post));
+        assert!(world.field_operations.fieldcraft.room.bound_for(id, post.xz()));
+        assert_eq!(world.objects[&id].navigation.requested_destination, Some(post));
         assert!(world.objects[&id].movement.path.is_empty());
     }
     world.host_object_mut(ids[1]).unwrap().status.disabled_emp = false;
     world.trade_places();
     for (&id, post) in ids.iter().zip(posts.into_iter().rev()) {
-        let berth = world.fieldcraft.room.berths[&id];
+        let berth = world.field_operations.fieldcraft.room.berths[&id];
         assert!(berth.mass);
         assert_eq!(berth.at, post.xz());
         assert_eq!(
-            world.objects[&id].requested_destination.map(|p| p.xz()),
+            world.objects[&id].navigation.requested_destination.map(|p| p.xz()),
             Some(berth.at)
         );
     }
@@ -173,7 +173,7 @@ fn large_orders_can_exchange_crossed_posts_across_a_cell_boundary() {
         let tank = &world.objects[&id];
         assert!(
             world
-                .fieldcraft
+                .field_operations.fieldcraft
                 .room
                 .bound_for(id, tank.get_position().xz())
         );
@@ -189,7 +189,7 @@ fn crossing_berths_do_not_trade_across_a_bridge_or_after_capture() {
         let goals = [Vec3::new(445., 0., 400.), Vec3::new(375., 0., 400.)];
         for (&id, goal) in ids.iter().zip(goals) {
             world.set_ai_state_decision_aware_for_test(id, AIState::Moving);
-            world.host_object_mut(id).unwrap().requested_destination = Some(goal);
+            world.host_object_mut(id).unwrap().navigation.requested_destination = Some(goal);
         }
         world.share_berths(&ids);
         if separate_layers {
@@ -199,8 +199,8 @@ fn crossing_berths_do_not_trade_across_a_bridge_or_after_capture() {
         }
         world.trade_places();
         for (&id, goal) in ids.iter().zip(goals) {
-            assert!(world.fieldcraft.room.bound_for(id, goal.xz()));
-            assert_eq!(world.objects[&id].requested_destination, Some(goal));
+            assert!(world.field_operations.fieldcraft.room.bound_for(id, goal.xz()));
+            assert_eq!(world.objects[&id].navigation.requested_destination, Some(goal));
         }
     }
 }
@@ -211,23 +211,23 @@ fn parking_pressure_reaches_nearby_hulls_but_not_a_distant_base() {
     // distance of 24.2. The pair at 400 and 419 is content as it stands.
     let (mut quiet, _) = parked_tanks(&[400., 419.]);
     quiet.make_room();
-    assert!(quiet.fieldcraft.room.shuffles.is_empty());
+    assert!(quiet.field_operations.fieldcraft.room.shuffles.is_empty());
 
     // The vehicle at 139 is visited before its neighbor at 117 is
     // pushed toward it by the vehicle at 100. It needs a second pass.
     let (mut world, ids) = parked_tanks(&[400., 419., 139., 117., 100.]);
     world.make_room();
     for id in &ids[..2] {
-        assert!(!world.fieldcraft.room.shuffles.contains_key(id));
+        assert!(!world.field_operations.fieldcraft.room.shuffles.contains_key(id));
         assert_eq!(world.objects[id].ai_state(), AIState::Idle);
-        assert!(world.objects[id].requested_destination.is_none());
+        assert!(world.objects[id].navigation.requested_destination.is_none());
     }
     assert!(
-        world.fieldcraft.room.shuffles.contains_key(&ids[2]),
+        world.field_operations.fieldcraft.room.shuffles.contains_key(&ids[2]),
         "local clearance propagates"
     );
     assert!(
-        world.fieldcraft.room.shuffles.contains_key(&ids[4]),
+        world.field_operations.fieldcraft.room.shuffles.contains_key(&ids[4]),
         "overlap starts a shuffle"
     );
 }
@@ -287,23 +287,23 @@ fn failed_searches_do_not_enlarge_the_arrival_radius_or_replace_an_exact_move() 
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let destination = o.get_position() + Vec3::Z * 30.;
-        o.requested_destination = Some(destination);
-        o.is_exact_path = actor == exact;
+        o.navigation.requested_destination = Some(destination);
+        o.navigation.is_exact_path = actor == exact;
         let bound = destination.xz();
         let stall = Stall {
             bound,
             tries: 4,
-            route: o.path_timestamp,
+            route: o.navigation.path_timestamp,
             left: way_left(o, bound),
             since: 1,
         };
-        world.fieldcraft.room.stalls.insert(actor, stall);
+        world.field_operations.fieldcraft.room.stalls.insert(actor, stall);
     }
     world.think_again();
-    assert!(!world.fieldcraft.halt.contains(&id));
-    assert_eq!(world.fieldcraft.room.stalls[&id].tries, 5);
-    assert!(!world.fieldcraft.room.stalls.contains_key(&exact));
-    assert!(world.objects[&exact].is_exact_path);
+    assert!(!world.field_operations.fieldcraft.halt.contains(&id));
+    assert_eq!(world.field_operations.fieldcraft.room.stalls[&id].tries, 5);
+    assert!(!world.field_operations.fieldcraft.room.stalls.contains_key(&exact));
+    assert!(world.objects[&exact].navigation.is_exact_path);
 }
 
 #[test]
@@ -325,7 +325,7 @@ fn a_stalled_walker_can_accept_a_nearby_adjusted_post_on_the_same_side_of_a_wall
             1,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.requested_destination = Some(post);
+        o.navigation.requested_destination = Some(post);
         o.movement
             .set_path_coords(vec![at - Vec3::X * 24., at - Vec3::X * 4.]);
         o.movement.path_cursor = o.movement.path.cursor_at_ordinal(1);
@@ -340,7 +340,7 @@ fn a_stalled_walker_can_accept_a_nearby_adjusted_post_on_the_same_side_of_a_wall
         world.think_again();
         world.frame = 100;
         world.think_again();
-        world.fieldcraft.halt.contains(&id)
+        world.field_operations.fieldcraft.halt.contains(&id)
     };
     assert!(can_settle(false, true));
     assert!(!can_settle(false, false));
@@ -358,7 +358,7 @@ fn a_second_squad_respects_only_current_friendly_arrivals() {
             1,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.requested_destination = Some(goal);
+        unit.navigation.requested_destination = Some(goal);
     }
     world.host_object_mut(second).unwrap().owner_player_id = Some(2);
     world.share_berths(&[first, second]);
@@ -369,13 +369,13 @@ fn a_second_squad_respects_only_current_friendly_arrivals() {
     };
     assert_eq!(arriving(&world, 1), vec![first]);
     assert_eq!(arriving(&world, 2), vec![second]);
-    world.host_object_mut(first).unwrap().is_safe_path = true;
+    world.host_object_mut(first).unwrap().navigation.is_safe_path = true;
     assert!(
         arriving(&world, 1).is_empty(),
         "a safety detour owns its destination"
     );
-    world.host_object_mut(first).unwrap().is_safe_path = false;
-    world.host_object_mut(first).unwrap().requested_destination = Some(Vec3::ZERO);
+    world.host_object_mut(first).unwrap().navigation.is_safe_path = false;
+    world.host_object_mut(first).unwrap().navigation.requested_destination = Some(Vec3::ZERO);
     assert!(
         arriving(&world, 1).is_empty(),
         "a previous order cannot reserve the site"
@@ -392,16 +392,16 @@ fn a_completed_sidestep_returns_before_the_yield_timeout_and_a_new_order_cancels
     unit.movement.max_speed = 30.;
     unit.movement_yield
         .arm_move_away(ObjectId(99), Some(unit.get_position()), 300);
-    world.fieldcraft.room.ask(id, post, 1);
+    world.field_operations.fieldcraft.room.ask(id, post, 1);
     world.frame = 52;
     world.go_back();
     let unit = world.host_object(id).unwrap();
     assert_eq!(unit.movement.target_position.map(|p| p.xz()), Some(post));
     world
-        .fieldcraft
+        .field_operations.fieldcraft
         .room
         .assign([(id, Vec2::new(500., 100.))].into_iter());
-    assert!(world.fieldcraft.room.errand(id).is_none());
+    assert!(world.field_operations.fieldcraft.room.errand(id).is_none());
 }
 
 #[test]
@@ -410,7 +410,7 @@ fn stop_cancels_a_saved_return_without_releasing_the_rest_of_the_column() {
     let (id, other) = (ids[0], ids[1]);
     let post = Vec2::splat(400.);
     let next = Vec2::new(500., 400.);
-    let room = &mut world.fieldcraft.room;
+    let room = &mut world.field_operations.fieldcraft.room;
     room.assign([(id, post), (other, next)].into_iter());
     room.ask(id, post, 0);
     room.lingers.insert(id, 9);
@@ -419,9 +419,9 @@ fn stop_cancels_a_saved_return_without_releasing_the_rest_of_the_column() {
         .arm_move_away(other, Some(unit.get_position()), 300);
     assert!(world.unit_command_stop(id).unwrap());
 
-    let saved = generals_save::encode(&world.fieldcraft.room).unwrap();
-    world.fieldcraft.room = generals_save::decode(&saved).unwrap();
-    let room = &world.fieldcraft.room;
+    let saved = generals_save::encode(&world.field_operations.fieldcraft.room).unwrap();
+    world.field_operations.fieldcraft.room = generals_save::decode(&saved).unwrap();
+    let room = &world.field_operations.fieldcraft.room;
     assert!(!room.bound_for(id, post));
     assert!(!room.lingers(id, 1));
     assert!(room.errand(id).is_none());
@@ -448,16 +448,16 @@ fn displaced_walker_keeps_its_post_until_the_return_trip_ends() {
     let unit = world.host_object_mut(id).unwrap();
     unit.owner_player_id = Some(1);
     unit.movement.max_speed = 30.;
-    unit.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
-    world.fieldcraft.room.assign([(id, home.xz())].into_iter());
+    unit.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
+    world.field_operations.fieldcraft.room.assign([(id, home.xz())].into_iter());
     let shoulder = home + Vec3::X * 16.;
     assert!(world.stroll(id, ObjectId(99), shoulder.xz()));
-    world.fieldcraft.room.ask(id, home.xz(), 0);
+    world.field_operations.fieldcraft.room.ask(id, home.xz(), 0);
     let (unit, partition) = world.host_object_and_partition_mut(id).unwrap();
     unit.set_position_with_partition_owner(shoulder, 1, &mut Default::default(), partition);
     unit.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     world.trade_places();
-    assert!(world.fieldcraft.room.bound_for(id, home.xz()));
+    assert!(world.field_operations.fieldcraft.room.bound_for(id, home.xz()));
 
     // Finishing the temporary move does not cancel a pending return.
     let unit = world.host_object_mut(id).unwrap();
@@ -466,7 +466,7 @@ fn displaced_walker_keeps_its_post_until_the_return_trip_ends() {
     }
     assert!(!unit.movement_yield.is_moving_away());
     world.trade_places();
-    assert!(world.fieldcraft.room.bound_for(id, home.xz()));
+    assert!(world.field_operations.fieldcraft.room.bound_for(id, home.xz()));
     world.frame = 42;
     world.go_back();
     assert_eq!(
@@ -481,11 +481,11 @@ fn displaced_walker_keeps_its_post_until_the_return_trip_ends() {
         for _ in 0..unit.movement_yield.move_away_frames {
             unit.tick_move_away_state(None);
         }
-        assert!(!world.fieldcraft.room.errand(id).unwrap().can_step_aside(now));
+        assert!(!world.field_operations.fieldcraft.room.errand(id).unwrap().can_step_aside(now));
         world.frame = now;
         world.go_back();
         world.trade_places();
-        assert_eq!(world.fieldcraft.room.bound_for(id, home.xz()), now < 162);
+        assert_eq!(world.field_operations.fieldcraft.room.bound_for(id, home.xz()), now < 162);
     }
 }
 
@@ -515,7 +515,7 @@ fn returning_to_a_post_checks_only_live_traffic_on_the_same_layer() {
     use generals_sim::pathfinding::PathfindLayerEnum;
     let (mut world, ids) = parked_tanks(&[365., 400.]);
     let post = Vec2::splat(400.);
-    world.fieldcraft.room.ask(ids[0], post, 1);
+    world.field_operations.fieldcraft.room.ask(ids[0], post, 1);
     world.frame = 25;
     world.go_back();
     assert!(world.objects[&ids[0]].movement.target_position.is_none());
@@ -562,7 +562,7 @@ fn a_lorry_passes_a_tank_only_after_waiting() {
             .slips_past(logic.objects.get(&tank).unwrap())
     };
     assert!(!passes(&logic));
-    logic.objects.get_mut(&lorry).unwrap().standstill.1 = 200;
+    logic.objects.get_mut(&lorry).unwrap().blocking.standstill.1 = 200;
     assert!(passes(&logic));
 }
 
@@ -570,15 +570,15 @@ fn a_lorry_passes_a_tank_only_after_waiting() {
 fn friendly_tanks_push_past_only_when_fed_up() {
     let (mut logic, [first, second]) = hands([KindOf::Selectable, KindOf::Selectable]);
     for id in [first, second] {
-        logic.objects.get_mut(&id).unwrap().loco_appearance = crate::game_logic::LocomotorAppearance::Treads;
+        logic.objects.get_mut(&id).unwrap().locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Treads;
     }
     let passes = |logic: &GameLogic| {
         let get = |id| logic.objects.get(id).unwrap();
         get(&first).slips_past(get(&second))
     };
-    logic.objects.get_mut(&second).unwrap().standstill.1 = 100;
+    logic.objects.get_mut(&second).unwrap().blocking.standstill.1 = 100;
     assert!(!passes(&logic), "he can still wait");
-    logic.objects.get_mut(&second).unwrap().standstill.1 = 300;
+    logic.objects.get_mut(&second).unwrap().blocking.standstill.1 = 300;
     assert!(passes(&logic));
     logic.objects.get_mut(&second).unwrap().owner_player_id = Some(2);
     assert!(!passes(&logic), "an enemy is always in the way");

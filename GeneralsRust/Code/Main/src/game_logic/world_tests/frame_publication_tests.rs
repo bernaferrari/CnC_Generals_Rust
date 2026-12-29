@@ -140,7 +140,7 @@ fn owner_damage_and_heal_publish_current_health_without_rewriting_prior_frames()
     actor.heal(30.0, events, frame);
     assert_eq!(actor.health.current, 195.0);
     assert_eq!(
-        world.health_events.drain_heal(),
+        world.feedback.health_events.drain_heal(),
         [HostHealEvent {
             target: id,
             health: 195.0

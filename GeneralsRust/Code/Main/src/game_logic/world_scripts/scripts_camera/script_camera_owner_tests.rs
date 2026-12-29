@@ -52,13 +52,13 @@ fn actual_main_camera_actions_ignore_another_world_retained_handler() {
         || {
             let mut first = GameLogic::new();
             let mut second = GameLogic::new();
-            let first_engine = authored(0.75, second.mission_scripts.clone());
-            let second_engine = authored(1.25, first.mission_scripts.clone());
-            assert!(first.pending_camera_rotate.is_none());
-            assert!(second.pending_camera_zoom.is_none());
+            let first_engine = authored(0.75, second.scripting.mission_scripts.clone());
+            let second_engine = authored(1.25, first.scripting.mission_scripts.clone());
+            assert!(first.script_view.pending_camera_rotate.is_none());
+            assert!(second.script_view.pending_camera_zoom.is_none());
             let first_engine = walk(&mut first, first_engine);
             let rotate = first
-                .pending_camera_rotate
+                .script_view.pending_camera_rotate
                 .as_ref()
                 .expect("driving world must receive rotation");
             assert_eq!(
@@ -70,7 +70,7 @@ fn actual_main_camera_actions_ignore_another_world_retained_handler() {
                 ),
                 (2.0, 3.0, 0.25, 0.5)
             );
-            let zoom = first.pending_camera_zoom.as_ref().unwrap();
+            let zoom = first.script_view.pending_camera_zoom.as_ref().unwrap();
             assert_eq!(
                 (
                     zoom.zoom,
@@ -80,26 +80,26 @@ fn actual_main_camera_actions_ignore_another_world_retained_handler() {
                 ),
                 (0.75, 2.0, 0.2, 0.4)
             );
-            assert!(second.pending_camera_rotate.is_none());
+            assert!(second.script_view.pending_camera_rotate.is_none());
             assert!(
                 second
-                    .mission_scripts
+                    .scripting.mission_scripts
                     .drain_camera_rotate_requests()
                     .is_empty()
             );
             assert!(
                 second
-                    .mission_scripts
+                    .scripting.mission_scripts
                     .drain_camera_zoom_requests()
                     .is_empty()
             );
             let second_engine = walk(&mut second, second_engine);
-            assert_eq!(second.pending_camera_zoom.as_ref().unwrap().zoom, 1.25);
-            assert_eq!(first.pending_camera_zoom.as_ref().unwrap().zoom, 0.75);
+            assert_eq!(second.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 1.25);
+            assert_eq!(first.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 0.75);
             let _ = walk(&mut first, first_engine);
             let _ = walk(&mut second, second_engine);
-            assert_eq!(first.pending_camera_zoom.as_ref().unwrap().zoom, 0.75);
-            assert_eq!(second.pending_camera_zoom.as_ref().unwrap().zoom, 1.25);
+            assert_eq!(first.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 0.75);
+            assert_eq!(second.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 1.25);
             assert_eq!(
                 (first.mission_script_counter, second.mission_script_counter),
                 (2, 2)

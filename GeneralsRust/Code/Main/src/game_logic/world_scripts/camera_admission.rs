@@ -28,24 +28,24 @@ impl GameLogic {
         let mut admitted = CameraRequestAdmission::default();
         if frame.camera_bw_mode.is_some()
             && self
-                .pending_camera_bw_mode
+                .script_view.pending_camera_bw_mode
                 .as_ref()
                 .map(|r| (r.enabled, r.frames))
                 == frame.camera_bw_mode
         {
             admitted.bw = true;
-            self.pending_camera_bw_mode = None;
+            self.script_view.pending_camera_bw_mode = None;
         }
         admitted.motion_blur = self
-            .pending_camera_motion_blur
+            .script_view.pending_camera_motion_blur
             .iter()
             .zip(&frame.camera_motion_blur)
             .take_while(|(a, b)| a == b)
             .count();
-        self.pending_camera_motion_blur
+        self.script_view.pending_camera_motion_blur
             .drain(..admitted.motion_blur);
         if frame.camera_focus.is_some()
-            && self.pending_camera_focus.map(|p| p.to_array()) == frame.camera_focus
+            && self.script_view.pending_camera_focus.map(|p| p.to_array()) == frame.camera_focus
             && self
                 .session_view
                 .pending_focus_previous_target
@@ -53,14 +53,14 @@ impl GameLogic {
                 == frame.camera_focus_previous_target
         {
             admitted.focus = true;
-            self.pending_camera_focus = None;
+            self.script_view.pending_camera_focus = None;
             self.session_view.pending_focus_previous_target = None;
         }
         if frame
             .camera_zoom
             .map(|r| (r, frame.camera_zoom_ease))
             .is_some()
-            && self.pending_camera_zoom.as_ref().map(|r| {
+            && self.script_view.pending_camera_zoom.as_ref().map(|r| {
                 (
                     (r.zoom, r.duration_seconds),
                     (r.ease_in_seconds, r.ease_out_seconds),
@@ -68,13 +68,13 @@ impl GameLogic {
             }) == frame.camera_zoom.map(|r| (r, frame.camera_zoom_ease))
         {
             admitted.zoom = true;
-            self.pending_camera_zoom = None;
+            self.script_view.pending_camera_zoom = None;
         }
         if frame
             .camera_pitch
             .map(|r| (r, frame.camera_pitch_ease))
             .is_some()
-            && self.pending_camera_pitch.as_ref().map(|r| {
+            && self.script_view.pending_camera_pitch.as_ref().map(|r| {
                 (
                     (r.pitch, r.duration_seconds),
                     (r.ease_in_seconds, r.ease_out_seconds),
@@ -82,13 +82,13 @@ impl GameLogic {
             }) == frame.camera_pitch.map(|r| (r, frame.camera_pitch_ease))
         {
             admitted.pitch = true;
-            self.pending_camera_pitch = None;
+            self.script_view.pending_camera_pitch = None;
         }
         if frame
             .camera_rotate
             .map(|r| (r, frame.camera_rotate_ease))
             .is_some()
-            && self.pending_camera_rotate.as_ref().map(|r| {
+            && self.script_view.pending_camera_rotate.as_ref().map(|r| {
                 (
                     (r.rotations, r.duration_seconds),
                     (r.ease_in_seconds, r.ease_out_seconds),
@@ -96,7 +96,7 @@ impl GameLogic {
             }) == frame.camera_rotate.map(|r| (r, frame.camera_rotate_ease))
         {
             admitted.rotate = true;
-            self.pending_camera_rotate = None;
+            self.script_view.pending_camera_rotate = None;
         }
         if frame
             .camera_look_toward
@@ -110,7 +110,7 @@ impl GameLogic {
                 )
             })
             .is_some()
-            && self.pending_camera_look_toward.as_ref().map(|r| {
+            && self.script_view.pending_camera_look_toward.as_ref().map(|r| {
                 (
                     r.position.to_array(),
                     r.duration_seconds,
@@ -129,7 +129,7 @@ impl GameLogic {
             })
         {
             admitted.look = true;
-            self.pending_camera_look_toward = None;
+            self.script_view.pending_camera_look_toward = None;
         }
         if frame
             .camera_slave_enable
@@ -137,38 +137,38 @@ impl GameLogic {
             .map(|(a, b)| (a, b))
             .is_some()
             && self
-                .pending_camera_slave_mode_enable
+                .script_view.pending_camera_slave_mode_enable
                 .as_ref()
                 .map(|r| (&r.thing_template_name, &r.bone_name))
                 == frame.camera_slave_enable.as_ref().map(|(a, b)| (a, b))
         {
             admitted.slave_enable = true;
-            self.pending_camera_slave_mode_enable = None;
+            self.script_view.pending_camera_slave_mode_enable = None;
         }
         if frame.camera_zoom_reset
-            && self.pending_camera_zoom_reset
-            && self.pending_camera_zoom_reset_duration == frame.camera_zoom_reset_duration
+            && self.script_view.pending_camera_zoom_reset
+            && self.script_view.pending_camera_zoom_reset_duration == frame.camera_zoom_reset_duration
             && (
-                self.pending_camera_zoom_reset_ease_in,
-                self.pending_camera_zoom_reset_ease_out,
+                self.script_view.pending_camera_zoom_reset_ease_in,
+                self.script_view.pending_camera_zoom_reset_ease_out,
             ) == frame.camera_zoom_reset_ease
         {
             admitted.reset = true;
             self.take_camera_zoom_reset();
         }
-        if frame.camera_slave_disable && self.pending_camera_slave_mode_disable {
+        if frame.camera_slave_disable && self.script_view.pending_camera_slave_mode_disable {
             admitted.slave_disable = true;
-            self.pending_camera_slave_mode_disable = false;
+            self.script_view.pending_camera_slave_mode_disable = false;
         }
         admitted.screen_shakes = self
-            .pending_screen_shakes
+            .script_view.pending_screen_shakes
             .iter()
             .zip(&frame.screen_shakes)
             .take_while(|(a, b)| a.intensity == **b)
             .count();
-        self.pending_screen_shakes.drain(..admitted.screen_shakes);
+        self.script_view.pending_screen_shakes.drain(..admitted.screen_shakes);
         admitted.shakers = self
-            .pending_camera_add_shakers
+            .script_view.pending_camera_add_shakers
             .iter()
             .zip(&frame.camera_shakers)
             .take_while(|(a, b)| {
@@ -180,7 +180,7 @@ impl GameLogic {
                 ) == **b
             })
             .count();
-        self.pending_camera_add_shakers.drain(..admitted.shakers);
+        self.script_view.pending_camera_add_shakers.drain(..admitted.shakers);
         admitted
     }
 }
@@ -232,14 +232,14 @@ mod camera_request_admission_tests {
         let mut peer = GameLogic::new();
         world.queue_pending_camera_bw_mode(true, 9);
         world
-            .pending_camera_motion_blur
+            .script_view.pending_camera_motion_blur
             .push(CameraMotionBlurRequest::Follow { amount: 17 });
-        peer.pending_camera_motion_blur
+        peer.script_view.pending_camera_motion_blur
             .push(CameraMotionBlurRequest::EndFollow);
         let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         world.queue_pending_camera_bw_mode(false, 4);
         world
-            .pending_camera_motion_blur
+            .script_view.pending_camera_motion_blur
             .push(CameraMotionBlurRequest::EndFollow);
         let admitted = world.acknowledge_frozen_camera_requests(&frame);
         assert!(!admitted.bw);

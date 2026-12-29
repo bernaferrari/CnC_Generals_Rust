@@ -116,8 +116,8 @@ fn prepared_hive_context_keeps_pose_across_same_id_world_capture_and_generic_hit
                 None,
                 41,
                 &context_a,
-                &mut a.health_events,
-                Some(&mut a.ownership_events),
+                &mut a.feedback.health_events,
+                Some(&mut a.events.ownership_events),
             )
     );
     let hull_a = a.objects[&victim_a].health.current;
@@ -135,8 +135,8 @@ fn prepared_hive_context_keeps_pose_across_same_id_world_capture_and_generic_hit
                 None,
                 42,
                 &context_b,
-                &mut b.health_events,
-                Some(&mut b.ownership_events),
+                &mut b.feedback.health_events,
+                Some(&mut b.events.ownership_events),
             )
     );
     assert!(b.objects[&victim_b].health.current < 200.0);
@@ -210,8 +210,8 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
                 None,
                 51,
                 &context_a,
-                &mut a.health_events,
-                Some(&mut a.ownership_events),
+                &mut a.feedback.health_events,
+                Some(&mut a.events.ownership_events),
             )
     );
     assert!(a.objects[&victim_a].is_faerie_fire());
@@ -239,8 +239,8 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
                 None,
                 52,
                 &context_b,
-                &mut b.health_events,
-                Some(&mut b.ownership_events),
+                &mut b.feedback.health_events,
+                Some(&mut b.events.ownership_events),
             )
     );
     let events = take_dispatched_armor_damage_fx();
@@ -260,7 +260,7 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
                 DamageType::Status,
                 death,
                 53,
-                &mut b.health_events
+                &mut b.feedback.health_events
             )
     );
     assert!(
@@ -342,21 +342,21 @@ fn last_damage_selects_current_receiving_source_kinds_and_disappearance() {
     // Same IDs, different actual classifications in different owners.
     history_hit(&mut a, victim, Some(incoming), 100, DamageType::Falling);
     history_hit(&mut b, victim, Some(incoming), 100, DamageType::Falling);
-    assert_eq!(a.objects[&victim].last_damage_source, Some(first));
+    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(first));
     assert_eq!(
         a.objects[&victim].last_damage_info_type,
         Some(DamageType::Unresistable)
     );
     assert!(a.get_player(1).unwrap().get_attacked_by(2));
     assert!(!a.get_player(1).unwrap().get_attacked_by(3));
-    assert_eq!(b.objects[&victim].last_damage_source, Some(incoming));
+    assert_eq!(b.objects[&victim].damage.last_damage_source, Some(incoming));
     assert_eq!(
         b.objects[&victim].last_damage_info_type,
         Some(DamageType::Falling)
     );
     assert!(b.get_player(1).unwrap().get_attacked_by(3));
     history_hit(&mut a, victim, Some(faction), 101, DamageType::Falling);
-    assert_eq!(a.objects[&victim].last_damage_source, Some(faction));
+    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(faction));
     // A non-null missing ID is not an existing attacker.
     history_hit(
         &mut a,
@@ -365,7 +365,7 @@ fn last_damage_selects_current_receiving_source_kinds_and_disappearance() {
         101,
         DamageType::Unresistable,
     );
-    assert_eq!(a.objects[&victim].last_damage_source, Some(faction));
+    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(faction));
     assert_eq!(
         a.objects[&victim].last_damage_info_type,
         Some(DamageType::Falling)
@@ -378,19 +378,19 @@ fn last_damage_selects_current_receiving_source_kinds_and_disappearance() {
         102,
         DamageType::Unresistable,
     );
-    assert_eq!(a.objects[&victim].last_damage_source, Some(incoming));
+    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(incoming));
     assert_eq!(a.objects[&victim].last_damage_timestamp, Some(102));
     history_hit(&mut a, victim, None, 103, DamageType::Falling);
-    assert_eq!(a.objects[&victim].last_damage_source, Some(incoming));
+    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(incoming));
     assert_eq!(
         a.objects[&victim].last_damage_info_type,
         Some(DamageType::Unresistable)
     );
     assert_eq!(a.objects[&victim].last_damage_timestamp, Some(102));
     history_hit(&mut a, victim, None, 104, DamageType::Falling);
-    assert_eq!(a.objects[&victim].last_damage_source, None);
+    assert_eq!(a.objects[&victim].damage.last_damage_source, None);
     assert_eq!(a.objects[&victim].last_damage_timestamp, Some(104));
-    assert_eq!(b.objects[&victim].last_damage_source, Some(incoming));
+    assert_eq!(b.objects[&victim].damage.last_damage_source, Some(incoming));
 }
 
 #[test]
@@ -404,14 +404,14 @@ fn last_damage_same_next_frame_relation_wraps_original_u32_clock() {
         DamageType::Unresistable,
     );
     history_hit(&mut world, victim, Some(incoming), 0, DamageType::Falling);
-    assert_eq!(world.objects[&victim].last_damage_source, Some(first));
+    assert_eq!(world.objects[&victim].damage.last_damage_source, Some(first));
     assert_eq!(world.objects[&victim].last_damage_timestamp, Some(u32::MAX));
     assert_eq!(
         world.objects[&victim].last_damage_info_type,
         Some(DamageType::Unresistable)
     );
     history_hit(&mut world, victim, Some(incoming), 1, DamageType::Falling);
-    assert_eq!(world.objects[&victim].last_damage_source, Some(incoming));
+    assert_eq!(world.objects[&victim].damage.last_damage_source, Some(incoming));
     assert_eq!(world.objects[&victim].last_damage_timestamp, Some(1));
 }
 
@@ -426,14 +426,14 @@ fn initial_frame_zero_uses_cpp_uintmax_history_sentinel() {
         DamageType::Unresistable,
     );
     assert_eq!(world.objects[&victim].last_damage_timestamp, None);
-    assert_eq!(world.objects[&victim].last_damage_source, None);
+    assert_eq!(world.objects[&victim].damage.last_damage_source, None);
     assert_eq!(world.objects[&victim].last_damage_info_type, None);
     history_hit(&mut world, victim, None, 0, DamageType::Falling);
     assert_eq!(world.objects[&victim].last_damage_timestamp, None);
     assert_eq!(world.objects[&victim].last_damage_info_type, None);
     history_hit(&mut world, victim, Some(incoming), 0, DamageType::Falling);
     assert_eq!(world.objects[&victim].last_damage_timestamp, Some(0));
-    assert_eq!(world.objects[&victim].last_damage_source, Some(incoming));
+    assert_eq!(world.objects[&victim].damage.last_damage_source, Some(incoming));
     assert_eq!(
         world.objects[&victim].last_damage_info_type,
         Some(DamageType::Falling)
@@ -495,7 +495,7 @@ fn typed_special_effects_notify_selected_player_without_hp_damage_or_peer_writes
         .unwrap();
         assert_eq!(a.objects[&victim].health.current, 100.0);
         assert_eq!(a.objects[&victim].subdual_damage, 10.0);
-        assert_eq!(a.objects[&victim].last_damage_source, Some(source));
+        assert_eq!(a.objects[&victim].damage.last_damage_source, Some(source));
         assert!(a.get_player(1).unwrap().get_attacked_by(2));
         assert_eq!(a.get_player(1).unwrap().get_attacked_frame(), 20);
     }
@@ -513,7 +513,7 @@ fn typed_special_effects_notify_selected_player_without_hp_damage_or_peer_writes
     )
     .unwrap();
     assert_eq!(a.objects[&immune].subdual_damage, 0.0);
-    assert_eq!(a.objects[&immune].last_damage_source, None);
+    assert_eq!(a.objects[&immune].damage.last_damage_source, None);
     assert!(!a.get_player(1).unwrap().get_attacked_by(2));
     // STATUS changes the authored status, then notifies at the same frame;
     // it is duration input and never HP damage.

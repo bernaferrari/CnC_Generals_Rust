@@ -106,7 +106,7 @@ fn worker_shortcuts_use_actual_tasks_instead_of_paths_and_template_names() {
         .unwrap();
     let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let index = frame.objects.iter().position(|o| o.id == id).unwrap();
-    frame.objects[index].path_len = 4;
+    frame.objects[index].motion.path_len = 4;
     assert!(
         frame
             .alive_selectable_friendly_moving_ids(Team::USA)
@@ -120,7 +120,7 @@ fn worker_shortcuts_use_actual_tasks_instead_of_paths_and_template_names() {
         frame.alive_selectable_friendly_idle_harvester_ids(Team::USA),
         [id]
     );
-    frame.objects[index].move_destination = Some(Vec3::Z);
+    frame.objects[index].orders.move_destination = Some(Vec3::Z);
     assert_eq!(frame.alive_selectable_friendly_moving_ids(Team::USA), [id]);
     assert!(
         frame
@@ -132,12 +132,12 @@ fn worker_shortcuts_use_actual_tasks_instead_of_paths_and_template_names() {
             .alive_selectable_friendly_constructing_worker_ids(Team::USA)
             .is_empty()
     );
-    frame.objects[index].ai_state_ordinal = AIState::Constructing.to_ordinal();
+    frame.objects[index].orders.ai_state_ordinal = AIState::Constructing.to_ordinal();
     assert_eq!(
         frame.alive_selectable_friendly_constructing_worker_ids(Team::USA),
         [id]
     );
-    frame.objects[index].ai_state_ordinal = AIState::ReturningResources.to_ordinal();
+    frame.objects[index].orders.ai_state_ordinal = AIState::ReturningResources.to_ordinal();
     assert_eq!(
         frame.alive_selectable_friendly_gathering_ids(Team::USA),
         [id]
@@ -249,7 +249,7 @@ fn modern_selection_prefers_nearest_visible_local_unit_only_on_a_structure_hit()
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let mut unit = frame.objects.iter().find(|o| o.id == id).unwrap().clone();
     unit.is_mobile = true;
-    unit.selectable = true;
+    unit.selection.selectable = true;
     unit.owner_player_id = Some(0);
     frame.objects = (1..=6)
         .map(|n| {
@@ -294,7 +294,7 @@ fn modern_combat_shortcuts_agree_on_roles_and_leave_busy_units_out_of_idle_selec
     let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let mut soldier = frame.objects.by_id(id).unwrap().clone();
     soldier.is_mobile = true;
-    soldier.has_weapon = true;
+    soldier.weapon.present = true;
     soldier.id = ObjectId(10);
     let mut rows: Vec<_> = (0..10)
         .map(|i| {
@@ -303,16 +303,16 @@ fn modern_combat_shortcuts_agree_on_roles_and_leave_busy_units_out_of_idle_selec
             unit
         })
         .collect();
-    rows[1].guard_position = Some(Vec3::Z);
-    rows[2].move_destination = Some(Vec3::X);
-    rows[3].disabled = true;
-    rows[4].has_weapon = false;
-    rows[5].has_weapon = false;
-    rows[5].armed = true;
+    rows[1].orders.guard_position = Some(Vec3::Z);
+    rows[2].orders.move_destination = Some(Vec3::X);
+    rows[3].disables.disabled = true;
+    rows[4].weapon.present = false;
+    rows[5].weapon.present = false;
+    rows[5].weapon.armed = true;
     std::sync::Arc::make_mut(&mut rows[6].kind_of).push(KindOf::Worker);
     std::sync::Arc::make_mut(&mut rows[7].kind_of).push(KindOf::Harvester);
     rows[8].owner_player_id = Some(1);
-    rows[9].contained_by = Some(ObjectId(14));
+    rows[9].occupants.contained_by = Some(ObjectId(14));
     rows.push(soldier);
     rows.reverse();
     frame.objects = rows.into();
@@ -402,27 +402,27 @@ fn modern_production_idle_cycle_skips_other_owners_busy_dozer_and_supply_vehicle
     let worker = frame.objects.iter_mut().find(|o| o.id == id).unwrap();
     worker.owner_player_id = Some(0);
     worker.is_mobile = true;
-    worker.ai_state_ordinal = 0;
-    worker.selectable = true;
+    worker.orders.ai_state_ordinal = 0;
+    worker.selection.selectable = true;
     let mut keeper = worker.clone();
     let mut other = keeper.clone();
     other.owner_player_id = Some(1);
     other.id = ObjectId(22);
     let mut busy = keeper.clone();
-    busy.is_dozer_task_pending = true;
+    busy.construction.is_dozer_task_pending = true;
     busy.id = ObjectId(23);
     let mut supply = keeper.clone();
     supply.template_name = "SupplyTruck".into();
     supply.id = ObjectId(24);
     keeper.selected = false;
     let mut passenger = keeper.clone();
-    passenger.contained_by = Some(ObjectId(25));
+    passenger.occupants.contained_by = Some(ObjectId(25));
     passenger.id = ObjectId(26);
     let mut hidden = keeper.clone();
     hidden.drawable_hidden = true;
     hidden.id = ObjectId(27);
     let mut effect = keeper.clone();
-    effect.selectable = false;
+    effect.selection.selectable = false;
     effect.id = ObjectId(28);
     frame.objects = vec![keeper, other, busy, supply, passenger, hidden, effect].into();
     // A busy builder still belongs in the explicit builder cycle. A
@@ -517,7 +517,7 @@ fn key_e_adds_equivalent_squads_once_in_selection_order() {
     let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     for o in &mut frame.objects {
         o.masked = o.id == hidden;
-        o.is_carbomb = o.id == bomb || o.id == van;
+        o.explosives.is_carbomb = o.id == bomb || o.id == van;
     }
     let current = [hidden, first, second, bomb, scout, first];
     let matches = |frame: &PresentationFrame| {
@@ -626,7 +626,7 @@ fn flame_weapon_selection_freezes_the_receiving_definition() {
         definition.damage_type = damage_type;
         definition.attack_range = 100.0;
         definition.primary_damage = 2.0;
-        world.weapon_definitions = Some(
+        world.combat_rules.weapon_definitions = Some(
             WeaponCatalog::from_named_definitions([(definition.name.clone(), definition)]).unwrap(),
         );
         let mut template = ThingTemplate::new("TestFlameSelectionUnit");
@@ -654,8 +654,8 @@ fn flame_weapon_selection_freezes_the_receiving_definition() {
         .iter()
         .find(|actor| actor.id == peer_id)
         .unwrap();
-    assert!(first_actor.has_flame_weapon);
-    assert!(!peer_actor.has_flame_weapon);
+    assert!(first_actor.weapon.has_flame_weapon);
+    assert!(!peer_actor.weapon.has_flame_weapon);
 }
 
 #[test]

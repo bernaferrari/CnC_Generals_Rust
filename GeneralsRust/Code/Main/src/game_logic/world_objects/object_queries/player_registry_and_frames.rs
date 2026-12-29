@@ -25,21 +25,21 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.destroy_all_objects_immediate_with_effects_checked(effects)?;
-        self.host_ghost_draws.clear();
+        self.draw_effects.host_ghost_draws.clear();
         // Recreated ObjectIDs must not inherit the old roster's comparisons.
         // Keep authoritative saved trigger flags, restored before this call.
-        self.host_guard_area_occupancy.get_mut().clear();
+        self.area_queries.host_guard_area_occupancy.get_mut().clear();
         #[cfg(feature = "game_client")]
         {
-            self.host_physics_visuals = Default::default();
+            self.draw_effects.host_physics_visuals = Default::default();
         }
         self.visual_world_epoch = self.visual_world_epoch.wrapping_add(1).max(1);
         self.finish_all_building_sounds();
         self.objects.clear();
-        self.mob_member_slaved_updates.clear();
+        self.unit_abilities.mob_member_slaved_updates.clear();
         self.ai_groups.clear_groups();
-        self.beacon_client.clear();
-        self.named_script_cache.clear();
+        self.beacons.beacon_client.clear();
+        self.scripting.named_script_cache.clear();
         // Playback/retry deadlines are transient; restored IDs start fresh.
         self.ambient_sound_retries.clear();
         self.object_ids = Default::default();
@@ -88,22 +88,22 @@ impl GameLogic {
 
     /// C++ `Object::m_containedByFrame` map for HealContain auto-exit.
     pub fn contained_by_frame_for_snapshot(&self, unit_id: ObjectId) -> Option<u32> {
-        self.tunnel_network.contained_by_frame(unit_id)
+        self.infrastructure.tunnel_network.contained_by_frame(unit_id)
     }
 
     pub fn stamp_contained_by_frame(&mut self, unit_id: ObjectId, frame: u32) {
-        self.tunnel_network.stamp_contained_by_frame(unit_id, frame);
+        self.infrastructure.tunnel_network.stamp_contained_by_frame(unit_id, frame);
     }
 
     pub fn restore_contained_by_frames(&mut self, frames: &[(ObjectId, u32)]) {
-        self.tunnel_network.restore_contained_by_frames(frames);
+        self.infrastructure.tunnel_network.restore_contained_by_frames(frames);
     }
 
     /// Clear all players (for snapshot restoration)
     pub fn clear_all_players(&mut self) {
         self.players.clear();
         self.select_local_player(None);
-        self.player_template_bindings.clear();
+        self.player_setup.player_template_bindings.clear();
     }
 
     /// Select the receiving session's one local player. C++ PlayerList stores
@@ -186,7 +186,7 @@ impl GameLogic {
             }
         }
         drop(factory);
-        self.player_template_bindings.remove(&player.id);
+        self.player_setup.player_template_bindings.remove(&player.id);
         let id = player.id;
         self.players.insert(id, player);
         // Ordinary offline admission chooses the first human in authored
@@ -240,12 +240,12 @@ impl GameLogic {
     ) {
         let objects = &self.objects;
         let players = &self.players;
-        let content = self.receiving_module_content.as_mut();
+        let content = self.object_content.receiving_module_content.as_mut();
         let color_for_object = move |object_id| {
             let object = objects
                 .get(&ObjectId(object_id))
                 .ok_or_else(|| format!("missing receiving Object {object_id} for Drawable"))?;
-            if let Some(raw) = object.custom_indicator_color {
+            if let Some(raw) = object.appearance.custom_indicator_color {
                 return Ok(((raw >> 16) as u8, (raw >> 8) as u8, raw as u8));
             }
             Ok(object
@@ -268,10 +268,10 @@ impl GameLogic {
         &mut self,
         definitions: game_engine::common::rts::player_template::PlayerTemplateStore,
     ) -> Result<(), String> {
-        if !self.player_template_bindings.is_empty() {
+        if !self.player_setup.player_template_bindings.is_empty() {
             return Err("cannot replace PlayerTemplate definitions while players are bound".into());
         }
-        self.player_template_definitions = Some(definitions);
+        self.player_setup.player_template_definitions = Some(definitions);
         Ok(())
     }
 
@@ -279,7 +279,7 @@ impl GameLogic {
         &self,
         name: &str,
     ) -> Option<PlayerTemplateIdentity> {
-        match &self.player_template_definitions {
+        match &self.player_setup.player_template_definitions {
             Some(store) => PlayerTemplateIdentity::from_exact_name_in(name, store),
             None => PlayerTemplateIdentity::from_exact_name(name),
         }
@@ -289,7 +289,7 @@ impl GameLogic {
         &self,
         identity: &PlayerTemplateIdentity,
     ) -> Option<game_engine::common::rts::player_template::PlayerTemplate> {
-        match &self.player_template_definitions {
+        match &self.player_setup.player_template_definitions {
             Some(store) => identity.resolve_in(store).cloned(),
             None => identity.resolve(),
         }
@@ -297,7 +297,7 @@ impl GameLogic {
 
     /// Exact C++ PlayerTemplate selection retained for this host session.
     pub fn player_template_identity(&self, player_id: u32) -> Option<&PlayerTemplateIdentity> {
-        self.player_template_bindings.get(&player_id)
+        self.player_setup.player_template_bindings.get(&player_id)
     }
 
     /// Snapshot-only copy of exact offline identities.  The map remains
@@ -306,7 +306,7 @@ impl GameLogic {
     pub(crate) fn player_template_identities_for_snapshot(
         &self,
     ) -> Vec<(u32, PlayerTemplateIdentity)> {
-        self.player_template_bindings
+        self.player_setup.player_template_bindings
             .iter()
             .map(|(&player_id, identity)| (player_id, identity.clone()))
             .collect()
@@ -338,7 +338,7 @@ impl GameLogic {
             return false;
         }
 
-        self.player_template_bindings
+        self.player_setup.player_template_bindings
             .insert(player_id, player_template);
         true
     }
@@ -363,7 +363,7 @@ impl GameLogic {
         f: impl FnOnce(&game_engine::common::rts::player_template::PlayerTemplate) -> R,
     ) -> Option<R> {
         let identity = self.player_template_identity(player_id)?;
-        match &self.player_template_definitions {
+        match &self.player_setup.player_template_definitions {
             Some(store) => identity.resolve_in(store).map(f),
             None => identity.resolve().as_ref().map(f),
         }
@@ -456,7 +456,7 @@ impl GameLogic {
         let Some(player) = self.players.get(&id) else {
             return false;
         };
-        let Some(content) = &self.receiving_module_content else {
+        let Some(content) = &self.object_content.receiving_module_content else {
             return self.fallback_player_science_purchase_cost(player, science_name).is_some();
         };
         let facts = content.science_facts_ref();
@@ -575,7 +575,7 @@ impl GameLogic {
         if let Some(player) = self.players.get_mut(&id) {
             player.refund_production_cost(
                 &Resources { supplies, power: 0 },
-                &mut self.economy_events,
+                &mut self.events.economy_events,
             );
         }
     }
@@ -610,7 +610,7 @@ impl GameLogic {
     )> {
         self.players
             .get_mut(&player_id)
-            .map(|player| (player, &mut self.economy_events))
+            .map(|player| (player, &mut self.events.economy_events))
     }
 
     pub fn get_player_mut_by_team(&mut self, team: Team) -> Option<&mut Player> {

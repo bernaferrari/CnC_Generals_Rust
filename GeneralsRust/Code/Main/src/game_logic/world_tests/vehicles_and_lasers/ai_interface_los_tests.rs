@@ -154,7 +154,7 @@ fn scene_for_weapon(
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                logic.map_loaded,
+                logic.map_load.map_loaded,
                 logic.terrain.as_ref(),
                 &logic.pathfinding_system.grid,
             );
@@ -190,7 +190,7 @@ fn authored_ai_interface_contact_weapon_skips_los_with_and_without_ai() {
                     !logic
                         .host_object(source)
                         .unwrap()
-                        .leech_range_active_primary
+                        .firing.leech_range_active_primary
                 );
                 assert!(!logic.out_of_weapon_range_object(source, target), "{name}");
             }
@@ -241,7 +241,7 @@ fn authored_ai_interface_presence_changes_only_the_cpp_ground_los_branch() {
                     logic
                         .host_object(source)
                         .unwrap()
-                        .cur_locomotor_name
+                        .locomotor.cur_locomotor_name
                         .is_some(),
                     ground
                 );
@@ -321,7 +321,7 @@ fn authored_ai_interface_los_preserves_held_airborne_target_and_leech_exceptions
             logic
                 .host_object_mut(source)
                 .unwrap()
-                .leech_range_active_primary = true;
+                .firing.leech_range_active_primary = true;
             assert!(!logic.out_of_weapon_range_object(source, target));
         },
     );
@@ -351,13 +351,13 @@ fn authored_ai_interface_metadata_survives_clone_restore_and_equal_id_worlds() {
             let snapshot = builder.create_world_snapshot(&source_world).unwrap();
             let mut restored = fixture_world();
             restored.templates = source_world.templates.clone();
-            restored.receiving_module_content = source_world.receiving_module_content.clone();
-            restored.receiving_object_definitions =
-                source_world.receiving_object_definitions.clone();
-            restored.receiving_template_baseline = source_world.receiving_template_baseline.clone();
-            restored.weapon_definition_base = source_world.weapon_definition_base.clone();
-            restored.weapon_definitions = source_world.weapon_definitions.clone();
-            restored.projectile_definitions = source_world.projectile_definitions.clone();
+            restored.object_content.receiving_module_content = source_world.object_content.receiving_module_content.clone();
+            restored.object_content.receiving_object_definitions =
+                source_world.object_content.receiving_object_definitions.clone();
+            restored.object_content.receiving_template_baseline = source_world.object_content.receiving_template_baseline.clone();
+            restored.combat_rules.weapon_definition_base = source_world.combat_rules.weapon_definition_base.clone();
+            restored.combat_rules.weapon_definitions = source_world.combat_rules.weapon_definitions.clone();
+            restored.combat_rules.projectile_definitions = source_world.combat_rules.projectile_definitions.clone();
             builder
                 .restore_from_snapshot(&snapshot, &mut restored)
                 .unwrap();

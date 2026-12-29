@@ -152,13 +152,13 @@ fn normal_fire_ocl_precedes_lethal_body_callback_and_save_never_replays_it() {
             .ammo,
         Some(2)
     );
-    assert_eq!(owner.weapon_discharge_log.len(), 1);
+    assert_eq!(owner.gunnery.weapon_discharge_log.len(), 1);
     let muzzle = owner.combat_particles.systems_of_kind(
         crate::game_logic::combat_particles::CombatParticleKind::WeaponMuzzleFlash,
     );
     assert_eq!(muzzle.len(), 1, "named FireFX has no second generic muzzle");
     assert_eq!(muzzle[0].fx_list_name, "ReceivingFireFX");
-    assert_eq!(peer.weapon_discharge_log.len(), 0);
+    assert_eq!(peer.gunnery.weapon_discharge_log.len(), 0);
     assert_eq!(peer.host_object(peer_target).unwrap().health.current, 100.0);
     assert!(
         !peer
@@ -182,11 +182,11 @@ fn normal_fire_ocl_precedes_lethal_body_callback_and_save_never_replays_it() {
     assert_eq!(child(&loaded, FIRE_CHILD), fire);
     assert_eq!(child(&loaded, DEATH_CHILD), death);
     assert_eq!(
-        loaded.weapon_discharge_log.len(),
+        loaded.gunnery.weapon_discharge_log.len(),
         0,
         "load emits no old acceptance"
     );
-    let events = owner.weapon_discharge_log.take_for_presentation();
+    let events = owner.gunnery.weapon_discharge_log.take_for_presentation();
     assert_eq!(events.len(), 1);
     assert_eq!(
         events[0].visual_plan.as_ref().unwrap().fx_route,
@@ -216,7 +216,7 @@ fn passive_fire_keeps_muzzle_origin_and_effect_gates_do_not_suppress_ocl() {
             owner.host_object(source).unwrap().get_position(),
             "CPP FireOCL uses the source object, not its contained muzzle"
         );
-        let events = owner.weapon_discharge_log.take_for_presentation();
+        let events = owner.gunnery.weapon_discharge_log.take_for_presentation();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].source, source);
         assert_eq!(events[0].visual_plan.as_ref().unwrap().fx_route, expected);
@@ -262,7 +262,7 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
         owner.update_combat(&[source, target], 1.0 / 30.0).unwrap();
         owner.frame = frame;
     owner.update_combat(&[source], 0.0).unwrap();
-        if owner.weapon_discharge_log.len() != 0 {
+        if owner.gunnery.weapon_discharge_log.len() != 0 {
             accepted_frame = Some(frame);
             break;
         }
@@ -290,7 +290,7 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
             .ammo,
         Some(2)
     );
-    assert_eq!(owner.weapon_discharge_log.len(), 1);
+    assert_eq!(owner.gunnery.weapon_discharge_log.len(), 1);
     assert_eq!(
         crate::game_logic::combat::pending_projectile_queue_len_for_test(&owner.combat_system),
         0
@@ -317,7 +317,7 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
     assert_eq!(child(&owner, FIRE_CHILD), fire);
     assert_eq!(child(&owner, DEATH_CHILD), death);
     assert_eq!(
-        owner.weapon_discharge_log.len(),
+        owner.gunnery.weapon_discharge_log.len(),
         1,
         "later combat phase cannot replay this acceptance"
     );
@@ -341,7 +341,7 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
             .ammo,
         Some(3)
     );
-    assert_eq!(peer.weapon_discharge_log.len(), 0);
+    assert_eq!(peer.gunnery.weapon_discharge_log.len(), 0);
     assert!(
         !peer
             .host_objects()
@@ -355,7 +355,7 @@ fn no_drawable_skips_muzzle_fx_but_still_runs_fire_ocl() {
     // C++ Weapon.cpp:889 — muzzle/FireFX require sourceObj->getDrawable();
     // FireOCL at 943 is outside that gate and must still run.
     let (mut owner, source, target) = world(false, 0, 1);
-    owner.host_object_mut(source).unwrap().has_drawable = false;
+    owner.host_object_mut(source).unwrap().visuals.has_drawable = false;
     let origin = owner.host_object(source).unwrap().get_position();
     let accepted = owner.begin_owned_weapon_effects_with_effects(
         source,
@@ -381,7 +381,7 @@ fn no_drawable_skips_muzzle_fx_but_still_runs_fire_ocl() {
         flashes.is_empty(),
         "no-Drawable source must not play muzzle/FireFX"
     );
-    let events = owner.weapon_discharge_log.take_for_presentation();
+    let events = owner.gunnery.weapon_discharge_log.take_for_presentation();
     assert_eq!(events.len(), 1);
     assert!(
         events[0].visual_plan.is_none(),

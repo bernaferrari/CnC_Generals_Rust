@@ -225,7 +225,7 @@ impl<'a> CommandExecutor<'a> {
                     // Object::canProduceUpgrade CommandSet walk.
                     if !crate::game_logic::host_upgrades::object_can_produce_upgrade_receiving(
                         self.game_logic
-                            .receiving_module_content
+                            .object_content.receiving_module_content
                             .as_ref()
                             .map(|content| content.action_definitions()),
                         self.game_logic.control_bar_overrides(),

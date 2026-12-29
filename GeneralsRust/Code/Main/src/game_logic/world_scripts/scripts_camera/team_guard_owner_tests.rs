@@ -74,10 +74,10 @@ fn execute(world: &mut GameLogic, name: &str) -> i32 {
 fn assert_guard(world: &GameLogic, id: ObjectId, position: Vec3) {
     let unit = world.host_object(id).unwrap();
     assert_eq!(unit.active_guard_position(), Some(position));
-    assert_eq!(unit.guard_mode, GuardMode::Normal);
+    assert_eq!(unit.orders.guard_mode, GuardMode::Normal);
     assert_eq!(unit.ai_state(), AIState::GuardingArea);
     assert_eq!(
-        unit.last_command_source,
+        unit.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
 }
@@ -108,7 +108,7 @@ fn team_guard_at_an_off_grid_post_keeps_its_heading_without_requesting_a_path() 
     let unit = world.host_object(id).unwrap();
     assert_eq!(unit.unit_ai_runtime.guard_phase(), Some(generals_sim::object::ai::GuardPhase::Idle));
     assert!(unit.unit_ai_runtime.guard_scan_deadline().is_some());
-    assert!(unit.movement.path.is_empty() && !unit.waiting_for_path && !unit.status.moving);
+    assert!(unit.movement.path.is_empty() && !unit.navigation.waiting_for_path && !unit.status.moving);
     assert_eq!(unit.get_position(), post);
     assert!((unit.get_orientation() - 0.7).abs() < 0.001);
 }
@@ -126,13 +126,13 @@ fn team_guard_members_keep_distinct_posts_formation_and_locomotor() {
     assert_guard(&world, first, first_post);
     assert_guard(&world, second, second_post);
     let unit = world.host_object(first).unwrap();
-    assert_eq!(unit.formation_id, 19);
-    assert_eq!(unit.formation_offset, glam::Vec2::new(4.0, 6.0));
+    assert_eq!(unit.navigation.formation_id, 19);
+    assert_eq!(unit.navigation.formation_offset, glam::Vec2::new(4.0, 6.0));
     assert_eq!(
-        unit.cur_locomotor_name.as_deref(),
+        unit.locomotor.cur_locomotor_name.as_deref(),
         Some("RedguardLocomotor")
     );
-    assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
+    assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
 }
 
 #[test]
@@ -250,10 +250,10 @@ fn team_guard_skips_non_ai_and_rejected_members_without_named_preparation() {
         assert_guard(&world, accepted, post);
         let unit = world.host_object(rejected).unwrap();
         assert_eq!(unit.active_guard_position(), None);
-        assert_eq!(unit.formation_id, 19);
-        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
+        assert_eq!(unit.navigation.formation_id, 19);
+        assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
         assert_eq!(
-            unit.last_command_source,
+            unit.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
         );
     }
@@ -272,7 +272,7 @@ fn team_guard_reentry_exits_hunt_and_clears_previous_goal_immediately() {
         attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.pending_move = Some(Vec3::splat(300.0));
+    unit.navigation.pending_move = Some(Vec3::splat(300.0));
     unit.set_guard_target(
         Some(target),
         frame,
@@ -285,7 +285,7 @@ fn team_guard_reentry_exits_hunt_and_clears_previous_goal_immediately() {
     let unit = world.host_object(id).unwrap();
     assert_eq!(unit.target, None);
     assert_eq!(unit.active_guard_target(), None);
-    assert_eq!(unit.pending_move, None);
+    assert_eq!(unit.navigation.pending_move, None);
     assert_eq!(unit.active_guard_area(), None);
     assert!(!unit.is_hunting());
     assert_eq!(unit.unit_ai_runtime.hunt_scan_deadline(), None);
@@ -344,7 +344,7 @@ fn team_guard_snapshot_continues_without_reissuing_the_team_command() {
         let b = restored.host_object(id).unwrap();
         assert_eq!(a.ai_state(), b.ai_state());
         assert_eq!(a.active_guard_position(), b.active_guard_position());
-        assert_eq!(a.last_command_source, b.last_command_source);
+        assert_eq!(a.orders.last_command_source, b.orders.last_command_source);
         assert_eq!(a.get_position(), b.get_position());
         assert_eq!(
             a.unit_ai_runtime.guard_scan_deadline(),

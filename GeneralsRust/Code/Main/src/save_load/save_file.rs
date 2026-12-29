@@ -185,7 +185,7 @@ struct SaveMapSource {
 impl SaveMapSource {
     fn capture(world: &GameLogic, info: &mut SaveGameInfo) -> SaveLoadResult<Self> {
         use crate::game_logic::script_loader;
-        let intent = if world.map_definition_source.is_some() {
+        let intent = if world.map_load.map_definition_source.is_some() {
             info.map_name = world.get_current_map_name().to_owned();
             MapAdmissionIntent::Authored
         } else {
@@ -733,7 +733,7 @@ impl SaveFileManager {
 
         let mut effective_info = save_info.clone();
         if effective_info.pristine_map_name.is_none() {
-            effective_info.pristine_map_name = game_logic.map_definition_source.clone();
+            effective_info.pristine_map_name = game_logic.map_load.map_definition_source.clone();
         }
         let map_source = SaveMapSource::capture(game_logic, &mut effective_info)?;
         #[cfg(feature = "game_client")]
@@ -859,7 +859,7 @@ impl SaveFileManager {
             display_name: "Quick Save".to_string(),
             description: "Quick save".to_string(),
             map_name: game_logic
-                .map_definition_source
+                .map_load.map_definition_source
                 .clone()
                 .unwrap_or_else(|| "Unknown".to_string()),
             campaign_side: None,
@@ -887,7 +887,7 @@ impl SaveFileManager {
             display_name: "Auto Save".to_string(),
             description: format!("Automatic save at {}", timestamp),
             map_name: game_logic
-                .map_definition_source
+                .map_load.map_definition_source
                 .clone()
                 .unwrap_or_else(|| "Unknown".to_string()),
             campaign_side: None,

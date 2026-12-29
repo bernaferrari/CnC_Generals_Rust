@@ -91,7 +91,7 @@ fn both_map_routes_allocate_authored_groups_in_the_receiving_world() {
         });
         assert_eq!(owner_id.load(Ordering::Relaxed), next_id);
         assert_eq!(peer_id.load(Ordering::Relaxed), 40);
-        let group = owner.loaded_script_lists[0].first_group.as_ref().unwrap();
+        let group = owner.scripting.loaded_script_lists[0].first_group.as_ref().unwrap();
         assert_eq!(group.group_name, "Authored group");
         let script = group.first_script.as_ref().unwrap();
         assert_eq!(script.script_name, "Retained authored script");
@@ -165,7 +165,7 @@ fn successful_chunky_map_retains_receiving_debug_templates_and_authored_script_l
                 .unwrap();
             assert_eq!(after.base.help_text, before.base.help_text);
             assert_eq!(after.base.internal_name_key, before.base.internal_name_key);
-            assert!(owner.loaded_script_lists.iter().any(|list| {
+            assert!(owner.scripting.loaded_script_lists.iter().any(|list| {
                 list.get_script()
                     .is_some_and(|script| script.get_name() == "Retained authored script")
             }));
@@ -192,7 +192,7 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
         "map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loan",
         || {
             let mut owner = GameLogic::new();
-            let before_lists = owner.loaded_script_lists.len();
+            let before_lists = owner.scripting.loaded_script_lists.len();
             owner
                 .script_interpreter()
                 .unwrap()
@@ -205,8 +205,8 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
                         None,
                         None
                     ));
-                    assert!(world.session_scripts.is_none());
-                    assert_eq!(world.loaded_script_lists.len(), before_lists);
+                    assert!(world.scripting.session_scripts.is_none());
+                    assert_eq!(world.scripting.loaded_script_lists.len(), before_lists);
                     assert!(engine.is_time_frozen_debug());
                 })
                 .unwrap();

@@ -131,7 +131,7 @@ impl CnCGameEngine {
                     use_trees,
                 } => {
                     apply_receiving_static_detail(
-                        &mut self.game_logic.lighting_definitions,
+                        &mut self.game_logic.combat_rules.lighting_definitions,
                         &mut self.render_pipeline,
                         SessionStaticLodResult::Apply {
                             level: selected_level,
@@ -142,7 +142,7 @@ impl CnCGameEngine {
                 }
                 HostOptionsRequest::StaticLodMarkerOnly { level, use_trees } => {
                     apply_receiving_static_detail(
-                        &mut self.game_logic.lighting_definitions,
+                        &mut self.game_logic.combat_rules.lighting_definitions,
                         &mut self.render_pipeline,
                         SessionStaticLodResult::MarkerOnly { level, use_trees },
                     );

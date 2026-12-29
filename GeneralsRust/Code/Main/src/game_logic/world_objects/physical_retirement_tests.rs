@@ -149,7 +149,7 @@ fn bone_fx_outlives_the_delete_callback_until_its_object_is_unlinked() {
             ..Default::default()
         },
     );
-    world.objects.get_mut(&id).unwrap().bone_fx_damage = Some(Box::new(bone_fx));
+    world.objects.get_mut(&id).unwrap().damage.bone_fx_damage = Some(Box::new(bone_fx));
 
     world
         .destroy_object_with_effects(
@@ -273,7 +273,7 @@ fn physical_retirement_stops_only_the_departing_flammable_loop() {
     world.set_current_frame(10);
     for id in [first, second] {
         assert!(world.ignite_object_fire_spread(id, &mut Default::default()));
-        let fire = world.host_object(id).unwrap().fire_spread.as_ref().unwrap();
+        let fire = world.host_object(id).unwrap().damage.fire_spread.as_ref().unwrap();
         assert!(fire.is_aflame() && fire.burning_sound_active);
         assert!(fire.aflame_end_frame > world.frame);
     }
@@ -308,7 +308,7 @@ fn physical_retirement_stops_only_the_departing_flammable_loop() {
     let surviving = world
         .host_object(second)
         .unwrap()
-        .fire_spread
+        .damage.fire_spread
         .as_ref()
         .unwrap();
     assert!(surviving.is_aflame() && surviving.burning_sound_active);
@@ -483,7 +483,7 @@ fn colliding_admission_preserves_pending_old_lifetime_until_one_native_retiremen
             .unwrap_err();
         assert!(error.to_string().contains("awaiting physical retirement"));
         assert_eq!(owner.objects[&id].visual_object_generation, old_generation);
-        assert_eq!(owner.objects[&id].kill_score_phase, old.kill_score_phase);
+        assert_eq!(owner.objects[&id].demise.kill_score_phase, old.demise.kill_score_phase);
         assert_eq!(
             owner.objects[&id].kill_experience_awarded,
             old.kill_experience_awarded
@@ -508,7 +508,7 @@ fn colliding_admission_preserves_pending_old_lifetime_until_one_native_retiremen
             .unwrap();
         assert_ne!(owner.objects[&id].visual_object_generation, old_generation);
         assert_eq!(
-            owner.objects[&id].kill_score_phase,
+            owner.objects[&id].demise.kill_score_phase,
             crate::game_logic::kill_credit::KillScorePhase::Ready
         );
         assert!(!owner.objects[&id].kill_experience_awarded);

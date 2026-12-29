@@ -144,7 +144,7 @@ impl HostPhysicsVisualState {
                 .host_objects()
                 .registered()
                 .filter_map(|(id, object)| {
-                    if object.drawable_hidden {
+                    if object.appearance.drawable_hidden {
                         return None;
                     }
                     let facts = collect_facts_cached(
@@ -519,7 +519,7 @@ fn collect_facts_cached(
         ObjectVisualIni,
     >,
 ) -> Option<HostPhysicsVisualFacts> {
-    let appearance = map_appearance(obj.loco_appearance);
+    let appearance = map_appearance(obj.locomotor.loco_appearance);
     if !appearance.has_physics_xform() {
         return None;
     }
@@ -552,7 +552,7 @@ fn collect_facts_cached(
         script_time_frozen_script: script_time_frozen,
         aircraft: obj.is_kind_of(KindOf::Aircraft),
         aircraft_coupling: obj.aircraft_coupling(),
-        crash_tumble: obj.crash_skid.as_ref().map(|skid| {
+        crash_tumble: obj.physics.crash_skid.as_ref().map(|skid| {
             let (yaw, pitch, roll) = skid.tumble(frame.wrapping_sub(skid.impact_frame) as f32);
             [yaw, pitch, roll]
         }),
@@ -566,7 +566,7 @@ fn enhanced_chassis_facts(obj: &Object, appearance: PhysicsVisualAppearance) -> 
     let compliance = load_compliance(appearance);
     (compliance != 0.0).then(|| EnhancedChassisFacts {
         compliance,
-        gravity: obj.physics_rules.gravity.abs(),
+        gravity: obj.physics.physics_rules.gravity.abs(),
     })
 }
 
@@ -593,7 +593,7 @@ fn map_appearance(appearance: LocomotorAppearance) -> PhysicsVisualAppearance {
 
 pub(super) fn params_for_object(obj: &Object) -> LocomotorVisualParams {
     let Some(template) = obj
-        .selected_locomotor_definition
+        .locomotor.selected_locomotor_definition
         .as_ref()
         .map(|binding| &binding.visual_physics)
     else {
@@ -657,11 +657,11 @@ fn body_with_support(
     let self_ini = definition(obj);
     let (major_radius, minor_radius, bounding_circle_radius, _) =
         host_geometry_radii(obj, &self_ini);
-    let contact = matches!(obj.loco_appearance, LocomotorAppearance::WheelsFour
+    let contact = matches!(obj.locomotor.loco_appearance, LocomotorAppearance::WheelsFour
         | LocomotorAppearance::Motorcycle | LocomotorAppearance::Treads)
         && obj.pathfind_layer == PathfindLayerEnum::Ground as u8 && !obj.is_significantly_above_terrain();
     let support = contact.then(|| {
-        let bike = obj.loco_appearance == LocomotorAppearance::Motorcycle;
+        let bike = obj.locomotor.loco_appearance == LocomotorAppearance::Motorcycle;
         chassis_support(&sample_height, pos, dir, major_radius, if bike { 0. } else { minor_radius })
     }).flatten();
     let (terrain_normal_x, terrain_normal_y, terrain_normal_z) = support
@@ -670,10 +670,10 @@ fn body_with_support(
     // The gameplay origin sits on the center sample. A vehicle bridging
     // a depression instead rests on its axles, even with a one-piece mesh.
     let support_lift = support.map_or(0., |(_, height)| {
-        (height - obj.ground_height).clamp(0., (major_radius * 0.12).min(1.8).max(0.))
+        (height - obj.surface.ground_height).clamp(0., (major_radius * 0.12).min(1.8).max(0.))
     });
     let overlap = obj
-        .collision_interaction.current_overlap
+        .collision.collision_interaction.current_overlap
         .and_then(|id| objects.lookup(&id))
         .map(|other| {
             let other_pos = other.get_position();
@@ -706,7 +706,7 @@ fn body_with_support(
         velocity_magnitude: vel.length(),
         forward_speed_2d: glam::Vec2::new(vel.x, vel.z).dot(dir),
         is_motive: obj.is_motive(frame),
-        turning: match obj.physics_turning {
+        turning: match obj.physics.physics_turning {
             PhysicsTurningType::TurnNegative => -1,
             PhysicsTurningType::TurnNone => 0,
             PhysicsTurningType::TurnPositive => 1,
@@ -715,7 +715,7 @@ fn body_with_support(
         pos_x: pos.x,
         pos_y: pos.z,
         pos_z: pos.y,
-        terrain_height: obj.ground_height,
+        terrain_height: obj.surface.ground_height,
         terrain_normal_x,
         terrain_normal_y,
         terrain_normal_z,
@@ -724,7 +724,7 @@ fn body_with_support(
         minor_radius,
         bounding_circle_radius,
         current_overlap: overlap,
-        previous_overlap_valid: obj.collision_interaction.previous_overlap.is_some(),
+        previous_overlap_valid: obj.collision.collision_interaction.previous_overlap.is_some(),
     };
     (body, support_lift)
 }
@@ -761,8 +761,8 @@ mod significantly_above_terrain_tests {
         // Height 2.0 is significantly above terrain (whereas old hardcoded 9.0 returned false).
         {
             let obj = logic.host_object_mut(low_id).unwrap();
-            obj.ground_height = 0.0;
-            obj.physics_rules.gravity = -64.0 / 900.0;
+            obj.surface.ground_height = 0.0;
+            obj.physics.physics_rules.gravity = -64.0 / 900.0;
         }
         assert!(
             make_body(&logic, low_id).significantly_above_terrain,
@@ -773,8 +773,8 @@ mod significantly_above_terrain_tests {
         // Height 12.0 is NOT significantly above terrain (whereas old hardcoded 9.0 returned true).
         {
             let obj = logic.host_object_mut(high_id).unwrap();
-            obj.ground_height = 0.0;
-            obj.physics_rules.gravity = -2.0;
+            obj.surface.ground_height = 0.0;
+            obj.physics.physics_rules.gravity = -2.0;
         }
         assert!(
             !make_body(&logic, high_id).significantly_above_terrain,

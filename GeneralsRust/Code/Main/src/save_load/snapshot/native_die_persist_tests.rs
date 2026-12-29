@@ -298,7 +298,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
             None,
             crate::game_logic::combat::DamageType::Unresistable,
             0,
-            &mut source.health_events,
+            &mut source.feedback.health_events,
         );
     let object = source.host_object(id).unwrap();
     assert!(object.status.effectively_dead);
@@ -396,17 +396,17 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
         .insert(template.name.clone(), template.clone());
     recreate_receipt_owner(&mut source, template.clone(), id);
     let victim = source.objects.get_mut(&id).unwrap();
-    victim.crushable_level = 0;
+    victim.collision.crushable_level = 0;
     victim.selection_radius = 4.;
     let mut crusher = crate::game_logic::Object::new(
         ThingTemplate::new("ReceiptCrusher"),
         ObjectId(77),
         Team::China,
     );
-    crusher.crusher_level = 2;
+    crusher.collision.crusher_level = 2;
     crusher.set_position(glam::Vec3::new(2.2, 0., 0.));
     crusher.movement.velocity = glam::Vec3::X;
-    assert!(crusher.check_for_overlap_collision(0, victim, false, &mut source.health_events));
+    assert!(crusher.check_for_overlap_collision(0, victim, false, &mut source.feedback.health_events));
     assert!(victim.status.effectively_dead);
     assert!(!victim.status.on_die_started);
     assert_eq!(
@@ -494,17 +494,17 @@ fn malformed_pending_removal_graph_rejects_before_live_mutation() {
 #[test]
 fn save_rejects_inflight_score_and_lifecycle_phases_without_draining_them() {
     let (mut source, id) = owner("KeepA");
-    source.objects.get_mut(&id).unwrap().kill_score_phase =
+    source.objects.get_mut(&id).unwrap().demise.kill_score_phase =
         crate::game_logic::kill_credit::KillScorePhase::Running;
     let error = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap_err();
     assert!(error.to_string().contains("in-flight scoreTheKill"));
     assert_eq!(
-        source.objects[&id].kill_score_phase,
+        source.objects[&id].demise.kill_score_phase,
         crate::game_logic::kill_credit::KillScorePhase::Running
     );
-    source.objects.get_mut(&id).unwrap().kill_score_phase =
+    source.objects.get_mut(&id).unwrap().demise.kill_score_phase =
         crate::game_logic::kill_credit::KillScorePhase::Ready;
     source.object_lifecycle_callback_depth = 1;
     let error = SnapshotBuilder::new()

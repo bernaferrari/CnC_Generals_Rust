@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn zero_candidates_still_run_nested_creation_with_borrowed_interpreter_and_ui() {
         let (mut world, object) = fixture();
-        world.host_object_mut(object).unwrap().is_recruitable = false;
+        world.host_object_mut(object).unwrap().orders.is_recruitable = false;
         world.install_owned_script_engine(engine());
         let mut ui = Ui::default();
         world
@@ -336,8 +336,8 @@ mod tests {
         }
         world.frame = 91;
         assert!(world.host_object(object).unwrap().is_alive());
-        assert!(world.host_object(object).unwrap().is_recruitable);
-        world.host_object_mut(object).unwrap().last_command_source =
+        assert!(world.host_object(object).unwrap().orders.is_recruitable);
+        world.host_object_mut(object).unwrap().orders.last_command_source =
             crate::game_logic::HUNT_CMD_FROM_SCRIPT;
         let old = world.host_object(object).unwrap().team_instance_id;
         assert!(world.recruit_owned_specific_ai_team_with_ui(
@@ -361,7 +361,7 @@ mod tests {
         );
         assert_ne!(ready.team_id, old);
         assert_eq!(
-            world.host_object(object).unwrap().last_command_source,
+            world.host_object(object).unwrap().orders.last_command_source,
             crate::game_logic::HUNT_CMD_FROM_AI
         );
         let home = Vec3::new(1., 0., 2.);
@@ -383,7 +383,7 @@ mod tests {
     fn recruit_without_ai_transfers_roster_without_issuing_move_or_stamping_source() {
         let (mut world, object) = fixture_with_ai(false);
         prototype(&mut world, "MainRecruit", "");
-        world.host_object_mut(object).unwrap().last_command_source =
+        world.host_object_mut(object).unwrap().orders.last_command_source =
             crate::game_logic::HUNT_CMD_FROM_SCRIPT;
         let before = world.host_object(object).unwrap().ai_state().clone();
         assert!(!world.host_object(object).unwrap().has_ai_update_interface());
@@ -397,11 +397,11 @@ mod tests {
         let unit = world.host_object(object).unwrap();
         assert_eq!(unit.team_instance_name, "MainRecruit");
         assert_eq!(
-            unit.last_command_source,
+            unit.orders.last_command_source,
             crate::game_logic::HUNT_CMD_FROM_SCRIPT
         );
         assert_eq!(unit.ai_state(), before);
-        assert!(unit.requested_destination.is_none());
+        assert!(unit.navigation.requested_destination.is_none());
         assert!(unit.movement.target_position.is_none());
     }
 }

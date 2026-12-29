@@ -21,7 +21,7 @@ fn attacking(owner: &mut GameLogic, unit: ObjectId, target: ObjectId) {
         frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    object.requested_destination = Some(Vec3::new(90.0, 0.0, 90.0));
+    object.navigation.requested_destination = Some(Vec3::new(90.0, 0.0, 90.0));
 }
 fn roster(owner: &GameLogic, unit: ObjectId) -> u32 {
     let mut factory = owner.team_factory.lock().unwrap();
@@ -37,14 +37,14 @@ fn assert_idle(owner: &GameLogic, unit: ObjectId) {
     let object = owner.host_object(unit).unwrap();
     assert_eq!(object.ai_state(), AIState::Idle);
     assert_eq!(object.target, None);
-    assert_eq!(object.requested_destination, None);
-    assert_eq!(object.formation_id, 19);
+    assert_eq!(object.navigation.requested_destination, None);
+    assert_eq!(object.navigation.formation_id, 19);
     assert_eq!(
-        object.cur_locomotor_set.as_deref(),
+        object.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_PANIC")
     );
     assert_eq!(
-        object.last_command_source,
+        object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
 }

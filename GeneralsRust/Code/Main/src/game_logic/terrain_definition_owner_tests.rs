@@ -181,11 +181,11 @@ fn road_art_stays_with_its_admitted_catalog_across_map_reset() {
     let base = world.terrain_road_presentation();
     assert!(Arc::ptr_eq(&base, &world.terrain_road_presentation()));
 
-    world.terrain_road_definitions.install_map(catalog("override.tga"));
+    world.map_definitions.terrain_road_definitions.install_map(catalog("override.tga"));
     let map = world.terrain_road_presentation();
     assert_eq!(base.roads[0].texture, "base.tga");
     assert_eq!(map.roads[0].texture, "override.tga");
-    world.terrain_road_definitions.reset_map();
+    world.map_definitions.terrain_road_definitions.reset_map();
     assert!(Arc::ptr_eq(&base, &world.terrain_road_presentation()));
     assert_eq!(map.roads[0].texture, "override.tga");
 }

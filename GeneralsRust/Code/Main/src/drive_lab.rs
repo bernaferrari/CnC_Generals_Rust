@@ -255,7 +255,7 @@ fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &S
             let Some(o) = world.host_object(r.id) else { continue };
             // The axle that does not slide: wheels turn about it, not the middle.
             let at = o.get_position();
-            let lever = o.turn_pivot_offset * o.geometry_info().bounding_circle_radius();
+            let lever = o.locomotor.turn_pivot_offset * o.geometry_info().bounding_circle_radius();
             let (sin, cos) = o.get_orientation().sin_cos();
             r.looks.push(Look { at: at + Vec3::new(cos, 0., -sin) * lever, turn: o.get_orientation(), state: o.ai_state() });
         }

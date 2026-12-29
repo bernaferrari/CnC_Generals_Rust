@@ -30,8 +30,8 @@ fn projection(world: &GameLogic, id: ObjectId) -> GuardObservation {
         state: unit.ai_state().clone(),
         anchor: unit.guard_position(),
         guard_target: unit.active_guard_target(),
-        mode: unit.guard_mode,
-        source: unit.last_command_source,
+        mode: unit.orders.guard_mode,
+        source: unit.orders.last_command_source,
         scan_deadline: unit.unit_ai_runtime.guard_scan_deadline(),
         attack_target: unit.target,
         position: unit.get_position(),
@@ -57,22 +57,22 @@ fn guard_enters_driving_object_at_current_position_with_normal_script_order() {
         .set_guard_mode(GuardMode::WithoutPursuit);
     guard(&mut first, "NamedUnit");
     let unit = first.host_object(id).unwrap();
-    assert_eq!(unit.formation_id, 19);
-    assert_eq!(unit.formation_offset, glam::Vec2::new(4.0, 6.0));
+    assert_eq!(unit.navigation.formation_id, 19);
+    assert_eq!(unit.navigation.formation_offset, glam::Vec2::new(4.0, 6.0));
     assert_eq!(
-        unit.cur_locomotor_name.as_deref(),
+        unit.locomotor.cur_locomotor_name.as_deref(),
         Some("BasicHumanLocomotor")
     );
-    assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+    assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
     assert_eq!(unit.guard_position(), Some(position));
     assert_eq!(unit.active_guard_target(), None);
-    assert_eq!(unit.guard_mode, GuardMode::Normal);
+    assert_eq!(unit.orders.guard_mode, GuardMode::Normal);
     assert_eq!(unit.ai_state(), AIState::GuardingArea);
     assert_eq!(
-        unit.last_command_source,
+        unit.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(second.host_object(id).unwrap().formation_id, 19);
+    assert_eq!(second.host_object(id).unwrap().navigation.formation_id, 19);
     assert_eq!(
         second.host_object(id).unwrap().active_guard_position(),
         None
@@ -109,9 +109,9 @@ fn guard_reentry_replaces_previous_object_area_and_route() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     unit.set_force_attack(true);
-    unit.pending_move = Some(Vec3::splat(300.0));
-    unit.requested_destination = Some(Vec3::splat(300.0));
-    unit.waiting_for_path = true;
+    unit.navigation.pending_move = Some(Vec3::splat(300.0));
+    unit.navigation.requested_destination = Some(Vec3::splat(300.0));
+    unit.navigation.waiting_for_path = true;
     unit.movement.set_path_coords(vec![Vec3::splat(300.0)]);
     unit.set_guard_chase_phase(GuardChasePhase::Inner);
     unit.set_guard_chase_give_up_frame(Some(999));
@@ -126,12 +126,12 @@ fn guard_reentry_replaces_previous_object_area_and_route() {
     assert_eq!(unit.guard_position(), Some(position));
     assert_eq!(unit.active_guard_target(), None);
     assert_eq!(unit.active_guard_area(), None);
-    assert_eq!(unit.guard_mode, GuardMode::Normal);
+    assert_eq!(unit.orders.guard_mode, GuardMode::Normal);
     assert_eq!(unit.target, None);
     assert_eq!(unit.target_location, None);
     assert!(!unit.force_attack);
-    assert_eq!(unit.pending_move, None);
-    assert_ne!(unit.requested_destination, Some(Vec3::splat(300.0)));
+    assert_eq!(unit.navigation.pending_move, None);
+    assert_ne!(unit.navigation.requested_destination, Some(Vec3::splat(300.0)));
     assert!(!unit.movement.path.iter().any(|point| *point == Vec3::splat(300.0)));
     assert_eq!(unit.guard_chase_phase(), GuardChasePhase::None);
     assert_eq!(unit.guard_chase_give_up_frame(), None);
@@ -150,7 +150,7 @@ fn guard_snapshot_continues_without_a_reissued_command() {
     // An unconfigured guard has zero vision and zero scan modifier. Give
     // both sessions the same AIData and save a guard that can see its enemy.
     authored_rates(&mut source, 30, 15);
-    source.host_object_mut(id).unwrap().vision_range = 100.;
+    source.host_object_mut(id).unwrap().vision.vision_range = 100.;
     let distance = source.host_object(id).unwrap().get_position()
         .distance(source.host_object(target).unwrap().get_position());
     assert!(source.host_std_guard_ranges(id).0 > distance);
@@ -212,10 +212,10 @@ fn guard_missing_exact_name_and_absent_ai_are_inert() {
         .set_authored_ai_update_interface(Some(false));
     guard(&mut world, "NamedUnit");
     let unit = world.host_object(id).unwrap();
-    assert_eq!(unit.formation_id, 19);
+    assert_eq!(unit.navigation.formation_id, 19);
     assert_eq!(unit.guard_position(), None);
     assert_eq!(
-        unit.cur_locomotor_name.as_deref(),
+        unit.locomotor.cur_locomotor_name.as_deref(),
         Some("RedguardLocomotor")
     );
 }
@@ -262,11 +262,11 @@ fn guard_rejected_admission_keeps_formation_and_selects_normal() {
         reject(world.host_object_mut(id).unwrap());
         guard(&mut world, "NamedUnit");
         let unit = world.host_object(id).unwrap();
-        assert_eq!(unit.formation_id, 19);
-        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+        assert_eq!(unit.navigation.formation_id, 19);
+        assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
         assert_eq!(unit.guard_position(), None);
         assert_eq!(
-            unit.last_command_source,
+            unit.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
         );
     }
@@ -284,8 +284,8 @@ fn guard_sleep_gate_uses_controller_instead_of_locality() {
             .set_ai_attitude(crate::game_logic::host_strategy_center::HostAiAttitude::Sleep);
         guard(&mut world, "NamedUnit");
         let unit = world.host_object(id).unwrap();
-        assert_eq!(unit.formation_id, 19);
-        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+        assert_eq!(unit.navigation.formation_id, 19);
+        assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
         assert_eq!(unit.guard_position().is_some(), human);
     }
 }
@@ -311,7 +311,7 @@ fn guard_exits_old_hunt_and_attack_submachine() {
     unit.status.is_aiming_weapon = true;
     unit.status.attacking = true;
     unit.status.ignoring_stealth = true;
-    unit.leech_range_active_primary = true;
+    unit.firing.leech_range_active_primary = true;
     unit.turret_ai.turret_enabled = true;
     unit.set_turret_target_object(Some(target), true);
     guard(&mut world, "NamedUnit");
@@ -322,7 +322,7 @@ fn guard_exits_old_hunt_and_attack_submachine() {
     assert!(!unit.status.is_aiming_weapon);
     assert!(!unit.status.attacking);
     assert!(!unit.status.ignoring_stealth);
-    assert!(!unit.leech_range_active_primary);
+    assert!(!unit.firing.leech_range_active_primary);
     assert_eq!(unit.turret_ai.turret_target_id, None);
 }
 
@@ -413,11 +413,11 @@ fn guard_disabled_masks_reject_after_script_preparation() {
         reject(&mut world.host_object_mut(id).unwrap().status);
         guard(&mut world, "NamedUnit");
         let unit = world.host_object(id).unwrap();
-        assert_eq!(unit.formation_id, 19);
-        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+        assert_eq!(unit.navigation.formation_id, 19);
+        assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
         assert_eq!(unit.guard_position(), None);
         assert_eq!(
-            unit.last_command_source,
+            unit.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
         );
     }
@@ -445,9 +445,9 @@ fn guard_movement_save_and_presentation_keep_the_receiving_world() {
         .iter()
         .find(|row| row.id == peer_id)
         .unwrap();
-    assert_eq!(peer_actor.guard_position, peer_before.anchor);
+    assert_eq!(peer_actor.orders.guard_position, peer_before.anchor);
     assert_ne!(
-        peer_actor.guard_position,
+        peer_actor.orders.guard_position,
         owner.host_object(id).unwrap().active_guard_position()
     );
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -494,12 +494,12 @@ fn guard_movement_save_and_presentation_keep_the_receiving_world() {
     let anchor = owner.host_object(id).unwrap().active_guard_position();
     let frame = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
     let actor = frame.objects.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(actor.guard_position, anchor);
+    assert_eq!(actor.orders.guard_position, anchor);
     assert_eq!(
-        actor.guard_target,
+        actor.orders.guard_target,
         owner.host_object(id).unwrap().active_guard_target()
     );
-    assert_eq!(peer_actor.guard_position, peer_before.anchor);
+    assert_eq!(peer_actor.orders.guard_position, peer_before.anchor);
     peer.reset();
     drop(peer);
     assert_eq!(
@@ -526,7 +526,7 @@ fn guarded_target_lifetime_uses_driving_session_even_with_same_ids() {
         owner
             .host_object(id)
             .unwrap()
-            .requested_destination
+            .navigation.requested_destination
             .is_some()
             || !owner.host_object(id).unwrap().movement.path.is_empty()
     );

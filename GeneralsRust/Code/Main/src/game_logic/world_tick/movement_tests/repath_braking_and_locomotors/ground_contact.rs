@@ -8,13 +8,13 @@ fn dead_marching_infantry_flung_moves_horizontally_and_never_jumps_30x() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut soldier = Object::new(tmpl, id, Team::GLA);
     soldier.set_position(Vec3::new(100.0, 2.0, 100.0));
-    soldier.ground_height = 0.0;
-    soldier.loco_appearance = LocomotorAppearance::LegsTwo;
+    soldier.surface.ground_height = 0.0;
+    soldier.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     // Simulates a marching soldier killed by battleship fire while carrying
     // per-second horizontal marching velocity and a remaining target/path.
     soldier.movement.velocity = Vec3::new(15.0, 54.0, -9.0);
     soldier.movement.target_position = Some(Vec3::new(200.0, 0.0, 100.0));
-    soldier.horizontal_stepped_frame = Some(logic.get_frame());
+    soldier.locomotor.horizontal_stepped_frame = Some(logic.get_frame());
     soldier.physics_motion.allow_to_fall = true;
     soldier.health.current = 0.0;
     soldier.status.destroyed = true;
@@ -55,7 +55,7 @@ fn wheeled_jump_keeps_inertia_without_airborne_steering() {
         bike.movement.max_speed = 120.;
         bike.movement.velocity = Vec3::new(120., -30., 0.);
         bike.movement.target_position = Some(Vec3::new(200., 0., 150.));
-        bike.ground_height = 0.;
+        bike.surface.ground_height = 0.;
         logic.objects.insert(id, bike);
         logic.update_movement_for_test(&[id], 1. / 30.);
         let pos = logic.objects.get(&id).unwrap().get_position();
@@ -84,8 +84,8 @@ fn infantry_holds_aim_across_target_changes_but_releases_to_march() {
     unit.status.moving = true;
     unit.status.attacking = true;
     unit.status.is_aiming_weapon = true;
-    unit.last_fire_frame = 15;
-    unit.fire_intent_count = 1;
+    unit.firing.last_fire_frame = 15;
+    unit.firing.fire_intent_count = 1;
     unit.observe_gait(true);
     assert!(!unit.visually_moving());
     unit.status.attacking = false;
@@ -191,7 +191,7 @@ fn infantry_stationary_pursuit_does_not_alias_into_run() {
 
     let mut unit = ranger_at(9640, Vec3::ZERO);
     unit.status.attacking = true;
-    unit.weapon_fire_status = crate::game_logic::WeaponFireStatus::ReadyToFire;
+    unit.firing.weapon_fire_status = crate::game_logic::WeaponFireStatus::ReadyToFire;
     unit.observe_gait(true);
     let id = unit.id;
     let mut world = GameLogic::new();
@@ -206,7 +206,7 @@ fn infantry_stationary_pursuit_does_not_alias_into_run() {
 
     let mut classic = ranger_at(9641, Vec3::ZERO);
     classic.status.attacking = true;
-    classic.weapon_fire_status = crate::game_logic::WeaponFireStatus::ReadyToFire;
+    classic.firing.weapon_fire_status = crate::game_logic::WeaponFireStatus::ReadyToFire;
     classic.observe_gait(false);
     let classic_id = classic.id;
     let mut classic_world = GameLogic::new();
@@ -304,9 +304,9 @@ fn wheeled_jump_lands_without_crossing_the_floor() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut bike = Object::new(tmpl, ObjectId(9640), Team::USA);
     hand_locomotor(&mut bike, LocomotorAppearance::Motorcycle);
-    bike.immune_to_falling_damage = true;
+    bike.collision.immune_to_falling_damage = true;
     bike.set_position(Vec3::Y * 120.);
-    bike.ground_height = 0.;
+    bike.surface.ground_height = 0.;
     let mut events = crate::game_logic::HostHealthEvents::default();
     for frame in 0..32 {
         bike.tick_physics_motion_step(frame, 0., &mut events);
@@ -393,10 +393,10 @@ fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
     let mut world = GameLogic::new();
     world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
     let mut chassis = ranger_at(9923, Vec3::new(45., 0., 50.));
-    chassis.loco_appearance = LocomotorAppearance::Treads;
+    chassis.locomotor.loco_appearance = LocomotorAppearance::Treads;
     // Heavy enough that the mass coupling keeps the closing transfer within
     // a percent of the full pre-coupling displacement this test pins.
-    chassis.physics_mass = 1000.;
+    chassis.physics.physics_mass = 1000.;
     let id = ObjectId(9924);
     let mut template = ThingTemplate::new("RockClusterSmall01");
     template.add_kind_of(KindOf::Immobile);
@@ -427,7 +427,7 @@ fn ground_contacts_use_the_nearest_chassis_face_in_either_order() {
     world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
     let p = Vec3::new(50., 0., 50.);
     let mut car = ranger_at(9925, p);
-    car.loco_appearance = LocomotorAppearance::Treads;
+    car.locomotor.loco_appearance = LocomotorAppearance::Treads;
     car.set_orientation(0.);
     let mut shape = *car.geometry_info();
     shape.authored = true;
@@ -447,7 +447,7 @@ fn ground_contacts_use_the_nearest_chassis_face_in_either_order() {
         assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * 0.8);
     }
     let mut contacts = WorldContacts::default();
-    car.ignored_obstacle_id = Some(id);
+    car.blocking.ignored_obstacle_id = Some(id);
     contacts.receive(&world, &car, &world.objects[&id]);
     contacts.commit(&mut world, &mut Default::default());
     assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * 0.8);
@@ -518,19 +518,19 @@ fn a_builder_can_leave_its_assigned_pad_without_ignoring_the_next_wall() {
     builder.set_geometry_shape(shape);
     builder.set_position(at(45.));
     builder.set_orientation(0.);
-    builder.loco_appearance = LocomotorAppearance::Treads;
+    builder.locomotor.loco_appearance = LocomotorAppearance::Treads;
     builder.movement.velocity = Vec3::X * 30.;
     assert!(grid.ground_step_clear(&builder, at(45.), at(80.)), "whoever stands inside may always leave");
     builder.set_position(at(25.));
     assert!(!grid.ground_step_clear(&builder, at(25.), at(80.)));
     builder.set_dozer_task_build_target(Some(site));
-    builder.ignored_obstacle_id = Some(site);
+    builder.blocking.ignored_obstacle_id = Some(site);
     assert!(grid.ground_step_clear(&builder, at(25.), at(80.)));
     builder.set_position(at(45.));
     let (stop, velocity) = grid.ground_contact(&builder, at(45.), at(120.)).unwrap();
     assert!((stop.x - 86.99).abs() < 0.02, "{stop:?}");
     assert_eq!(velocity, Vec3::ZERO);
-    builder.ignored_obstacle_id = None;
+    builder.blocking.ignored_obstacle_id = None;
     builder.set_dozer_task_build_target(None);
     builder.set_position(at(80.));
     assert!(!grid.ground_step_clear(&builder, at(80.), at(45.)));
@@ -539,11 +539,11 @@ fn a_builder_can_leave_its_assigned_pad_without_ignoring_the_next_wall() {
     // ID survives that leg, so it cannot grant permanent access on its own.
     builder.set_position(at(25.));
     builder.producer_id = Some(site);
-    builder.ignored_obstacle_id = Some(next_wall);
+    builder.blocking.ignored_obstacle_id = Some(next_wall);
     assert!(!grid.ground_step_clear(&builder, at(25.), at(80.)));
-    builder.ignored_obstacle_id = Some(site);
+    builder.blocking.ignored_obstacle_id = Some(site);
     assert!(grid.ground_step_clear(&builder, at(25.), at(80.)));
     assert!(!grid.ground_step_clear(&builder, at(45.), at(120.)));
-    builder.ignored_obstacle_id = None;
+    builder.blocking.ignored_obstacle_id = None;
     assert!(!grid.ground_step_clear(&builder, at(80.), at(45.)));
 }

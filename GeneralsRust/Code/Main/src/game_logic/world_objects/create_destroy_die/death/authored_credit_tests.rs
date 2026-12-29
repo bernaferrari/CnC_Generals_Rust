@@ -126,7 +126,7 @@ fn manual_mark_never_infers_score_the_kill_from_old_damage_history() {
         .unwrap();
     let object = world.objects.get_mut(&victim).unwrap();
     object.internal_change_health(-100.0);
-    object.last_damage_source = Some(source);
+    object.damage.last_damage_source = Some(source);
     assert!(
         !object.kill_experience_awarded,
         "manual path never admitted owned scoreTheKill"
@@ -203,7 +203,7 @@ fn slow_death_final_destroy_keeps_admitted_team_after_source_dies() {
         "SlowDeath must be active"
     );
     assert_eq!(
-        world.objects[&victim].deferred_destruction_credit,
+        world.objects[&victim].demise.deferred_destruction_credit,
         Some(Team::USA),
         "lethal onDie stamps deferred DestructionEvent credit"
     );

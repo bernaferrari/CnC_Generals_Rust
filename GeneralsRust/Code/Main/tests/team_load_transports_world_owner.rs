@@ -108,7 +108,7 @@ fn authored_load_orders_are_synchronous_and_belong_to_the_receiving_world() {
     let (mut owner, owner_unit, owner_transport) = world(&map, true);
     let (mut peer, peer_unit, peer_vehicle) = world(&map, false);
     assert_eq!((owner_unit, owner_transport), (peer_unit, peer_vehicle));
-    assert_eq!(owner.host_object(owner_transport).unwrap().max_transport, 2);
+    assert_eq!(owner.host_object(owner_transport).unwrap().passengers.max_transport, 2);
 
     owner
         .update_local_script_engine_with_owner(&script_engine("LoadRoster"))

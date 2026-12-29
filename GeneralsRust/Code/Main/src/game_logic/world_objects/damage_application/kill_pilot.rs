@@ -70,14 +70,14 @@ impl GameLogic {
                     };
                     victim.finish_kill_pilot_after_transition(
                         &continuation,
-                        &mut self.health_events,
+                        &mut self.feedback.health_events,
                         |effect| {
                             Self::apply_body_player_effect(players, frame, source_players, effect)
                         },
                         &mut |object, effect, source| {
                             let (source, secondary) = resolve_armor_or_body_fx_secondary(
                                 &effect,
-                                object.last_damage_source,
+                                object.damage.last_damage_source,
                                 source,
                                 continuation.source_fx.as_ref(),
                                 begin_secondaries,
@@ -91,7 +91,7 @@ impl GameLogic {
                                 self.world_services.shroud(),
                                 &mut self.combat_particles,
                                 frame,
-                                &self.damage_fx_definitions,
+                                &self.combat_rules.damage_fx_definitions,
                                 view,
                             );
                         },
@@ -158,7 +158,7 @@ impl GameLogic {
                 if let Some(victim) = self.objects.get_mut(&victim_id) {
                     victim.remove_occupant_with_partition_owner(
                         *rider_id,
-                        &mut self.ownership_events,
+                        &mut self.events.ownership_events,
                         &mut self.partition_manager,
                     );
                     victim.rider_change.mark_scuttled(self.frame);

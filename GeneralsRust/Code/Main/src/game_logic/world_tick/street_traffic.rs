@@ -6,7 +6,7 @@ use super::contact_geometry::Hull;
 use super::contact_policy::GroundRole;
 
 pub(super) fn steering_role(o: &Object) -> Option<GroundRole> {
-    if o.moving_backwards {
+    if o.locomotor.moving_backwards {
         None
     } else {
         GroundRole::active(o)
@@ -88,7 +88,7 @@ impl GameLogic {
         let target = a.position + segment * ((along + look) / length);
         let axis = glam::Vec2::new(target.x - pos.x, target.z - pos.z).try_normalize()?;
         let grid = &self.pathfinding_system.grid;
-        let crush = o.crusher_level > 0;
+        let crush = o.collision.crusher_level > 0;
         (grid.ground_leg_clear(pos, target, o.ground_surfaces(), crush)
             && grid.steering_contact(pos, target, axis, radii, crush).is_none()).then_some(target)
     }
@@ -96,7 +96,7 @@ impl GameLogic {
     /// Aircraft can require a precise 3D docking point. Ground traffic
     /// already checked the goal during routing, including any fallback.
     pub(in crate::game_logic) fn precise_endpoint_layer(&self, unit: &Object, goal: Vec3) -> Option<u8> {
-        if !unit.ultra_accurate || !goal.is_finite()
+        if !unit.locomotor.ultra_accurate || !goal.is_finite()
             || (self.motion_rules.enhanced() && GroundRole::of(unit).is_some())
         {
             return None;
@@ -152,7 +152,7 @@ impl GameLogic {
         // full hull sweep, whose bounding box can span a whole map.
         let from = route[route.len() - 2];
         let target = goal.with_y(endpoint.position.y);
-        let crush = unit.crusher_level > 0;
+        let crush = unit.collision.crusher_level > 0;
         if !grid.ground_leg_clear(from, target, surfaces, crush) {
             return;
         }
@@ -182,14 +182,14 @@ impl GameLogic {
         let grid = &self.pathfinding_system.grid;
         let hull = Hull::of(mover);
         let radii = glam::Vec2::new(hull.half.x, hull.half.z);
-        let crush = mover.crusher_level > 0;
+        let crush = mover.collision.crusher_level > 0;
         let clear = |from: Vec3, to: Vec3| {
             let Some(forward) = glam::Vec2::new(to.x - from.x, to.z - from.z).try_normalize() else {
                 return false;
             };
             grid.line_passable_for_receiver_on_layer(
                 grid.world_to_grid(from), grid.world_to_grid(to), surfaces, crush,
-                mover.ignored_obstacle_id.map(|i| i.0), Some(LineReceiver { mover, objects }),
+                mover.blocking.ignored_obstacle_id.map(|i| i.0), Some(LineReceiver { mover, objects }),
                 PathfindLayerEnum::Ground,
             ) && grid.steering_contact(from, to, forward, radii, crush).is_none()
         };

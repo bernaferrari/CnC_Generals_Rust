@@ -100,18 +100,18 @@ impl GameLogic {
         &mut self,
         content: crate::assets::ReceivingStartupContent,
     ) -> Result<(), String> {
-        let modules = self.receiving_module_content.take();
-        let objects = self.receiving_object_definitions.take();
+        let modules = self.object_content.receiving_module_content.take();
+        let objects = self.object_content.receiving_object_definitions.take();
         let templates = std::mem::take(&mut self.templates);
-        let weapons = (self.weapon_definition_base.clone(), self.weapon_definitions.clone());
-        let projectiles = self.projectile_definitions.clone();
+        let weapons = (self.combat_rules.weapon_definition_base.clone(), self.combat_rules.weapon_definitions.clone());
+        let projectiles = self.combat_rules.projectile_definitions.clone();
         let result = self.admit_startup_content(content);
         if result.is_err() {
-            self.receiving_module_content = modules;
-            self.receiving_object_definitions = objects;
+            self.object_content.receiving_module_content = modules;
+            self.object_content.receiving_object_definitions = objects;
             self.templates = templates;
-            (self.weapon_definition_base, self.weapon_definitions) = weapons;
-            self.projectile_definitions = projectiles;
+            (self.combat_rules.weapon_definition_base, self.combat_rules.weapon_definitions) = weapons;
+            self.combat_rules.projectile_definitions = projectiles;
             self.invalidate_build_facility_template_names_cache();
         }
         result
@@ -124,7 +124,7 @@ impl GameLogic {
         source: crate::assets::ReceivingObjectContent,
         weapons: Option<generals_sim::weapon::WeaponCatalog>,
     ) -> Result<(), String> {
-        if self.receiving_module_content.is_some() || !self.objects.registered_is_empty() {
+        if self.object_content.receiving_module_content.is_some() || !self.objects.registered_is_empty() {
             return Err("Receiving module content must be admitted before live Objects".into());
         }
         // The opaque producer pairs both projections from identical ordered
@@ -146,21 +146,21 @@ impl GameLogic {
         let projectile_candidate =
             crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(
                 projections.rows().map(|row| (row.name.as_str(), row.as_ref())),
-                self.physics_definitions.effective.gravity,
+                self.combat_rules.physics_definitions.effective.gravity,
             )?
-            .with_locomotors(self.locomotor_definitions.receiving());
+            .with_locomotors(self.combat_rules.locomotor_definitions.receiving());
         self.templates.clear();
         self.invalidate_build_facility_template_names_cache();
         self.setup_templates();
         let definition_arcs: Vec<std::sync::Arc<ObjectDefinition>> =
             projections.rows().cloned().collect();
-        self.receiving_object_definitions = Some(projections);
+        self.object_content.receiving_object_definitions = Some(projections);
         self.seed_asset_definition_templates_from_arcs(&definition_arcs, None, Some(&content))?;
-        self.projectile_definitions = projectile_candidate;
-        self.receiving_module_content = Some(content);
+        self.combat_rules.projectile_definitions = projectile_candidate;
+        self.object_content.receiving_module_content = Some(content);
         self.refresh_receiving_client_templates();
-        self.receiving_map_overrides_applied = false;
-        self.receiving_template_baseline =
+        self.object_content.receiving_map_overrides_applied = false;
+        self.object_content.receiving_template_baseline =
             Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::MatchesLive);
         Ok(())
     }
@@ -173,7 +173,7 @@ impl GameLogic {
             .templates
             .get(name)
             .ok_or_else(|| format!("Missing receiving Object template {name}"))?;
-        if self.receiving_module_content.is_none() {
+        if self.object_content.receiving_module_content.is_none() {
             if template.receiving_object_definition.is_none() {
                 return Ok(());
             }
@@ -182,7 +182,7 @@ impl GameLogic {
             ));
         }
         let plan = self
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(name))
             .ok_or_else(|| {
@@ -195,7 +195,7 @@ impl GameLogic {
             .expect("template loan ended above");
         template.bind_receiving_template_facts(
             &plan,
-            self.receiving_module_content
+            self.object_content.receiving_module_content
                 .as_ref()
                 .expect("receiving branch retained owner"),
         )?;

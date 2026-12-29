@@ -7,13 +7,13 @@ use crate::game_logic::{GameLogic, ObjectId};
 /// under construction (Player.h's default argument).
 pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> Option<bool> {
     logic.get_player(player_id)?;
-    let store = logic.player_template_definitions.as_ref()?;
+    let store = logic.player_setup.player_template_definitions.as_ref()?;
     let player_template = logic
         .player_template_identity(player_id)?
         .resolve_in(store)?;
     let beacon_name = player_template.get_beacon_template();
     let admitted = logic
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .and_then(|content| content.admitted_template(beacon_name));
     let host_template = logic.templates.get(beacon_name);
@@ -39,5 +39,5 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> Option<bool> {
             }
         }
     }
-    Some(count < logic.max_beacons_per_player)
+    Some(count < logic.combat_rules.max_beacons_per_player)
 }

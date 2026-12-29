@@ -126,7 +126,7 @@ impl HostScriptExecutionDriver<'_> {
         ScriptOwnerQuery::Present(generals_sim::scripting::world::ScriptNamedLifecycle {
             exists: object.is_some(),
             effectively_dead: object.is_some_and(|object| object.status.effectively_dead),
-            ever_existed: self.world.named_script_cache.did_exist(name),
+            ever_existed: self.world.scripting.named_script_cache.did_exist(name),
         })
     }
 
@@ -188,7 +188,7 @@ impl HostScriptExecutionDriver<'_> {
             }
         };
         self.world
-            .mission_scripts
+            .scripting.mission_scripts
             .push_superweapon_object_display_mutation(mutation);
         Some(Ok(()))
     }
@@ -266,14 +266,14 @@ impl HostScriptExecutionDriver<'_> {
         ScriptOwnerQuery::Present(
             object.has_ai_update_interface()
                 && object
-                    .completed_waypoint_labels
+                    .navigation.completed_waypoint_labels
                     .iter()
                     .any(|label| label == path),
         )
     }
 
     pub(super) fn drive_skirmish_special_power_exists(&self, power_name: &str) -> ScriptOwnerQuery<bool> {
-        let template_exists = match self.world.receiving_module_content.as_ref() {
+        let template_exists = match self.world.object_content.receiving_module_content.as_ref() {
             Some(content) => content
                 .action_definitions()
                 .powers
@@ -465,7 +465,7 @@ impl HostScriptExecutionDriver<'_> {
             return ScriptOwnerQuery::Present(true);
         }
         let len = templates.len();
-        let mut cache = self.world.template_alias_names_cache.borrow_mut();
+        let mut cache = self.world.template_cache.template_alias_names_cache.borrow_mut();
         let aliases = match cache.as_ref() {
             Some((cached_len, set)) if *cached_len == len => set,
             _ => {
@@ -523,9 +523,9 @@ impl HostScriptExecutionDriver<'_> {
 
     pub(super) fn drive_script_last_damage_source(&self, member: u32) -> Option<ScriptDamageSource<'_>> {
         let object = self.world.host_object(ObjectId(member))?;
-        let recorded = object.last_damage_source_template.as_str();
+        let recorded = object.damage.last_damage_source_template.as_str();
         let attacker = object
-            .last_damage_source
+            .damage.last_damage_source
             .and_then(|id| self.world.host_object(id));
         Some(ScriptDamageSource {
             recorded_template: (!recorded.is_empty()).then_some(recorded),

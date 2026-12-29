@@ -9,7 +9,7 @@ use generals_sim::sides::{STANDARD_SKIRMISH_SCRIPTS, SidesList};
 impl GameLogic {
     #[cfg(test)]
     pub(crate) fn prepared_map_sides(&self) -> &SidesList {
-        &self.prepared_map_sides
+        &self.player_setup.prepared_map_sides
     }
 
     fn prepare_map_sides(
@@ -158,7 +158,7 @@ impl GameLogic {
                     })
                     .collect::<HashMap<_, _>>()
             };
-        let catalog = match &self.player_template_definitions {
+        let catalog = match &self.player_setup.player_template_definitions {
             Some(templates) => collect(templates),
             None => collect(&get_player_template_store()),
         };
@@ -213,7 +213,7 @@ impl GameLogic {
                 .collect();
             for id in &retired {
                 self.players.remove(id);
-                self.player_template_bindings.remove(id);
+                self.player_setup.player_template_bindings.remove(id);
             }
             for player in self.players.values_mut() {
                 player
@@ -262,16 +262,16 @@ impl GameLogic {
                     .map(|team| team.get_dict().clone())
             })
             .collect();
-        self.prepared_player_controllers = controllers;
+        self.player_setup.prepared_player_controllers = controllers;
         for player in self.players.values_mut() {
             if let Some(controller) = self
-                .prepared_player_controllers
+                .player_setup.prepared_player_controllers
                 .for_side(&player.map_side.map_player_name)
             {
                 controller.apply(player);
             }
         }
-        self.prepared_map_sides = prepared;
+        self.player_setup.prepared_map_sides = prepared;
         team_definitions
     }
 }
@@ -452,7 +452,7 @@ mod tests {
         let application =
             Arc::new(game_engine::common::common_services::ApplicationChannels::new());
         let mut world = GameLogic::in_application(&application);
-        world.game_mode = GameMode::Skirmish;
+        world.match_rules.game_mode = GameMode::Skirmish;
 
         let mut archive = DataChunkOutput::new();
         archive.open_data_chunk("ScriptsPlayers", 1);
@@ -570,7 +570,7 @@ mod challenge_tests {
                 authored.set_ascii_string(key_player_name(), "ThePlayer");
                 authored.set_ascii_string(key_player_faction(), "FactionAmerica");
                 authored.set_bool(key_player_is_human(), false);
-                world.prepared_map_sides = world.prepare_map_sides(&[authored], &[], &[], &[]);
+                world.player_setup.prepared_map_sides = world.prepare_map_sides(&[authored], &[], &[], &[]);
                 world.admit_direct_map_players_from_prepared_sides(None).unwrap();
                 assert_eq!(world.get_player(1).unwrap().script_identity(), Some("ThePlayer"));
                 assert_eq!(world.local_player_id(), Some(2));

@@ -11,10 +11,10 @@ use generals_sim::scripting::program::{
 #[test]
 fn every_offline_script_condition_can_evaluate_with_missing_subjects() {
     let (mut world, _, _) = super::named_command_test_support::world();
-    world.session_scripts = None;
+    world.scripting.session_scripts = None;
     let interpreter = ScriptInterpreter::new(MAX_PLAYER_COUNT, &mut NameKeyNamespace::default());
     for mode in [GameMode::SinglePlayer, GameMode::Skirmish, GameMode::Shell] {
-        world.game_mode = mode;
+        world.match_rules.game_mode = mode;
         let mut driver = HostScriptExecutionDriver::with_execution(
             &mut world, ScriptExecution(&interpreter),
         );

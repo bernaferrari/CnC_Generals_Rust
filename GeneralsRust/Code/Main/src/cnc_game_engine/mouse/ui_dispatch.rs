@@ -268,7 +268,7 @@ impl CnCGameEngine {
                     .unwrap_or(false)
             };
             let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-                &mut world.lighting_definitions,
+                &mut world.combat_rules.lighting_definitions,
                 &mut self.render_pipeline,
             );
             let mut emitted_messages = Vec::new();
@@ -677,7 +677,7 @@ impl CnCGameEngine {
                 .unwrap_or(false)
         };
         let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-            &mut world.lighting_definitions,
+            &mut world.combat_rules.lighting_definitions,
             &mut self.render_pipeline,
         );
         let mut emitted_messages = Vec::new();

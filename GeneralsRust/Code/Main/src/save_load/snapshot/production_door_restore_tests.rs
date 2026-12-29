@@ -14,10 +14,10 @@ fn snapshot_round_trips_war_factory_door_phase() {
         .expect("factory");
     {
         let factory = source.host_object_mut(factory_id).expect("factory");
-        factory.production_doors.phases = [1, 0, 0, 0];
-        factory.production_doors.phase_end_frames = [140, 0, 0, 0];
-        factory.production_doors.active_index = 0;
-        factory.production_doors.hold_opens[0] = true;
+        factory.production.production_doors.phases = [1, 0, 0, 0];
+        factory.production.production_doors.phase_end_frames = [140, 0, 0, 0];
+        factory.production.production_doors.active_index = 0;
+        factory.production.production_doors.hold_opens[0] = true;
         factory.construction.complete_clear_frame = 90;
     }
 
@@ -35,24 +35,24 @@ fn snapshot_round_trips_war_factory_door_phase() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
     let loaded = restored.host_object(factory_id).expect("restored factory");
-    assert_eq!(loaded.production_doors.phases, [1, 0, 0, 0]);
-    assert_eq!(loaded.production_doors.phase_end_frames, [140, 0, 0, 0]);
-    assert_eq!(loaded.production_doors.active_index, 0);
-    assert!(loaded.production_doors.hold_opens[0]);
+    assert_eq!(loaded.production.production_doors.phases, [1, 0, 0, 0]);
+    assert_eq!(loaded.production.production_doors.phase_end_frames, [140, 0, 0, 0]);
+    assert_eq!(loaded.production.production_doors.active_index, 0);
+    assert!(loaded.production.production_doors.hold_opens[0]);
     assert_eq!(loaded.construction.complete_clear_frame, 90);
 
     let mut factory = restored.host_object_mut(factory_id).expect("tick factory");
     // C++ ProductionUpdate.cpp:528 uses elapsed > DoorOpeningTime.
     // Xfer preserves the opening marker; post-load does not advance it.
     assert!(!factory.tick_production_door(140));
-    assert_eq!(factory.production_doors.phases[0], 1);
-    assert_eq!(factory.production_doors.phase_end_frames[0], 140);
+    assert_eq!(factory.production.production_doors.phases[0], 1);
+    assert_eq!(factory.production.production_doors.phase_end_frames[0], 140);
     assert!(!factory.tick_production_door(141));
-    assert_eq!(factory.production_doors.phases[0], 2);
+    assert_eq!(factory.production.production_doors.phases[0], 2);
     // The saved hold keeps WAITING_OPEN after its wait duration expires.
     assert!(!factory.tick_production_door(10_141));
-    assert_eq!(factory.production_doors.phases[0], 2);
-    assert!(factory.production_doors.hold_opens[0]);
+    assert_eq!(factory.production.production_doors.phases[0], 2);
+    assert!(factory.production.production_doors.hold_opens[0]);
 }
 
 fn world_with_factory() -> (GameLogic, ObjectId) {
@@ -76,7 +76,7 @@ fn hold_on_a_nonprimary_door_survives_typed_world_with_no_active_phase() {
     source
         .host_object_mut(factory)
         .unwrap()
-        .production_doors
+        .production.production_doors
         .hold_opens[2] = true;
     let builder = super::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -90,9 +90,9 @@ fn hold_on_a_nonprimary_door_survives_typed_world_with_no_active_phase() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     let object = restored.host_object(factory).unwrap();
-    assert_eq!(object.production_doors.phases, [0; 4]);
+    assert_eq!(object.production.production_doors.phases, [0; 4]);
     assert_eq!(
-        object.production_doors.hold_opens,
+        object.production.production_doors.hold_opens,
         [false, false, true, false]
     );
 }
@@ -102,9 +102,9 @@ fn malformed_typed_production_door_rejects_before_receiver_mutation() {
     let (mut source, factory) = world_with_factory();
     {
         let object = source.host_object_mut(factory).unwrap();
-        object.production_doors.phases = [1, 0, 0, 0];
-        object.production_doors.phase_end_frames = [140, 0, 0, 0];
-        object.production_doors.hold_opens[0] = true;
+        object.production.production_doors.phases = [1, 0, 0, 0];
+        object.production.production_doors.phase_end_frames = [140, 0, 0, 0];
+        object.production.production_doors.hold_opens[0] = true;
         object.construction.complete_clear_frame = 90;
     }
     let builder = super::SnapshotBuilder::new();
@@ -121,8 +121,8 @@ fn malformed_typed_production_door_rejects_before_receiver_mutation() {
     let (mut receiving, receiving_factory) = world_with_factory();
     {
         let object = receiving.host_object_mut(receiving_factory).unwrap();
-        object.production_doors.phases = [4, 0, 0, 0];
-        object.production_doors.phase_end_frames = [300, 0, 0, 0];
+        object.production.production_doors.phases = [4, 0, 0, 0];
+        object.production.production_doors.phase_end_frames = [300, 0, 0, 0];
         object.construction.complete_clear_frame = 30;
     }
     let error = builder
@@ -135,7 +135,7 @@ fn malformed_typed_production_door_rejects_before_receiver_mutation() {
         "{error}"
     );
     let object = receiving.host_object(receiving_factory).unwrap();
-    assert_eq!(object.production_doors.phases, [4, 0, 0, 0]);
-    assert_eq!(object.production_doors.phase_end_frames, [300, 0, 0, 0]);
+    assert_eq!(object.production.production_doors.phases, [4, 0, 0, 0]);
+    assert_eq!(object.production.production_doors.phase_end_frames, [300, 0, 0, 0]);
     assert_eq!(object.construction.complete_clear_frame, 30);
 }

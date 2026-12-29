@@ -19,18 +19,18 @@ impl super::GameLogic {
 
     /// Project each first literal name and its live birth for script queries.
     pub fn host_named_unit_id_map(&self) -> HashMap<String, u32> {
-        self.named_script_cache
+        self.scripting.named_script_cache
             .project_live_ids(|target| self.resolve_named_script_target(target).is_some())
     }
 
     #[cfg(test)]
     pub(crate) fn seed_named_tombstone_fixture(&mut self, name: &str) {
-        self.named_script_cache =
+        self.scripting.named_script_cache =
             NamedScriptCache::from_wire(&[(name.to_owned(), 0)], |_| None).unwrap();
     }
 
     pub(crate) fn initialize_receiving_named_script_cache(&mut self) {
-        self.named_script_cache
+        self.scripting.named_script_cache
             .seed(self.objects.registered_values().map(|object| {
                 (
                     object.name.clone(),
@@ -43,7 +43,7 @@ impl super::GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return false;
         };
-        self.named_script_cache
+        self.scripting.named_script_cache
             .add(&object.name, id, &object.visual_draw_identity_token)
     }
     /// Original transfer never clears the donor's Object.name.
@@ -56,10 +56,10 @@ impl super::GameLogic {
         };
         let named = !target.name.is_empty();
         let birth = Arc::clone(&target.visual_draw_identity_token);
-        let old = self.named_script_cache.transfer(name, to, &birth, named);
+        let old = self.scripting.named_script_cache.transfer(name, to, &birth, named);
         let color = old.and_then(|old| {
             self.resolve_named_script_target(&old)
-                .map(|object| object.custom_indicator_color)
+                .map(|object| object.appearance.custom_indicator_color)
         });
         let target = self
             .objects
@@ -69,7 +69,7 @@ impl super::GameLogic {
         // An absent row leaves the target indicator untouched. A matching NULL
         // row likewise has no donor; a live donor may explicitly clear color.
         if let Some(color) = color {
-            target.custom_indicator_color = color;
+            target.appearance.custom_indicator_color = color;
         }
         true
     }

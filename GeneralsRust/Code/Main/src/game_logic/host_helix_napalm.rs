@@ -24,8 +24,8 @@ impl GameLogic {
         &mut self,
         effects: &mut ScriptPresentationEffects<'_>,
     ) {
-        for index in 0..self.helix_napalm.active_count() {
-            let zone = &mut self.helix_napalm.active_zones_mut()[index];
+        for index in 0..self.bombs.helix_napalm.active_count() {
+            let zone = &mut self.bombs.helix_napalm.active_zones_mut()[index];
             zone.advance_geometry(self.frame);
             let mut ids = zone.leftover_particle_system_ids;
             let mut fired = zone.leftover_effects_fired;
@@ -46,7 +46,7 @@ impl GameLogic {
                 &mut fired,
                 &mut ReceivingFirestormVisuals { world: self, effects },
             );
-            let zone = &mut self.helix_napalm.active_zones_mut()[index];
+            let zone = &mut self.bombs.helix_napalm.active_zones_mut()[index];
             zone.leftover_particle_system_ids = ids;
             zone.leftover_effects_fired = fired;
         }
@@ -56,7 +56,7 @@ impl GameLogic {
         let name = if black_napalm { "BlackNapalmFirestormSmall" } else { "FirestormSmall" };
         // FirestormSmall is excluded from ordinary map Object spawning, but
         // its authored behavior is present in the full receiving catalog.
-        if let Some(template) = self.receiving_module_content.as_ref()
+        if let Some(template) = self.object_content.receiving_module_content.as_ref()
             .and_then(|content| content.admitted_template(name))
         {
             return firestorm_module_visuals(template.behavior_modules()).unwrap_or_default();
@@ -389,11 +389,11 @@ mod tests {
     #[test]
     fn helix_firestorm_without_presentation_records_first_fire() {
         let mut world = crate::game_logic::GameLogic::new();
-        world.helix_napalm.record_drop_and_spawn_firestorm(
+        world.bombs.helix_napalm.record_drop_and_spawn_firestorm(
             ObjectId(1), Team::China, Vec3::ZERO, 0, false, 0, 0.0,
         );
-        assert!(!world.helix_napalm.active_zones()[0].leftover_effects_fired);
+        assert!(!world.bombs.helix_napalm.active_zones()[0].leftover_effects_fired);
         world.update_helix_firestorm_visuals(&mut Default::default());
-        assert!(world.helix_napalm.active_zones()[0].leftover_effects_fired);
+        assert!(world.bombs.helix_napalm.active_zones()[0].leftover_effects_fired);
     }
 }

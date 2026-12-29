@@ -27,7 +27,7 @@ fn observe(world: &GameLogic, id: ObjectId) -> Observation {
     let unit = world.host_object(id).unwrap();
     Observation {
         phase: unit.unit_ai_runtime.guard_phase(),
-        wander_width: unit.wander_width_factor,
+        wander_width: unit.locomotor.wander_width_factor,
         deadline: unit.unit_ai_runtime.guard_scan_deadline(),
         updated_frame: unit.unit_ai_runtime.guard_updated_frame(),
         anchor: unit.unit_ai_runtime.guard_anchor(),
@@ -35,10 +35,10 @@ fn observe(world: &GameLogic, id: ObjectId) -> Observation {
         position: unit.get_position(),
         path: unit.movement.path.coords(),
         index: unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
-        destination: unit.requested_destination,
-        path_goal: unit.path_goal_position,
+        destination: unit.navigation.requested_destination,
+        path_goal: unit.navigation.path_goal_position,
         moving: unit.status.moving,
-        waiting: unit.waiting_for_path,
+        waiting: unit.navigation.waiting_for_path,
         target: unit.target,
     }
 }
@@ -410,7 +410,7 @@ fn temporary_quick_exit_preserves_idle_and_resumes_once_on_completion_frame() {
     let end = unit.get_position() + Vec3::new(100.0, 0.0, 0.0);
     unit.movement.set_path_coords(vec![end, end]);
     unit.movement.target_position = Some(end);
-    unit.can_path_through_units = true;
+    unit.collision.can_path_through_units = true;
     unit.set_adjust_destinations(false);
     unit.unit_ai_runtime.set_quick_exit_deadline(Some(10));
     unit.set_ai_state(

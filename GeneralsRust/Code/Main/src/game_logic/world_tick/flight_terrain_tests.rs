@@ -114,7 +114,7 @@ End
     assert_eq!(world.objects[&id].health.current, 220.0);
     assert!(world.objects[&id].is_alive());
     assert_eq!(
-        world.objects[&id].loco_behavior_z,
+        world.objects[&id].locomotor.loco_behavior_z,
         LocomotorBehaviorZ::SmoothRelativeToHighestLayer
     );
     (world, id)
@@ -219,7 +219,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    world.map_loaded,
+                    world.map_load.map_loaded,
                     world.terrain.as_ref(),
                     &world.pathfinding_system.grid,
                 );
@@ -254,7 +254,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 let object = world.objects.get_mut(&id).unwrap();
                 object.pathfind_layer = 2;
                 object.movement.velocity = Vec3::ZERO;
-                object.pending_velocity_change = Vec3::ZERO;
+                object.physics.pending_velocity_change = Vec3::ZERO;
             }
             assert!(
                 world
@@ -268,7 +268,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 "source handleBehaviorZ admits force, never Euler"
             );
             assert_eq!(object.movement.velocity, Vec3::ZERO);
-            let pending = object.pending_velocity_change.y;
+            let pending = object.physics.pending_velocity_change.y;
             assert!(
                 pending > 150.,
                 "source current bridge plane52.5 + preferred10 requires upward lift"
@@ -283,10 +283,10 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
             );
             assert!((object.movement.velocity.y - 150.).abs() < 0.0001);
             assert_eq!(
-                object.last_velocity_change.y, pending,
+                object.physics.last_velocity_change.y, pending,
                 "source prevAccel precedes gravity/friction"
             );
-            assert_eq!(object.pending_velocity_change, Vec3::ZERO);
+            assert_eq!(object.physics.pending_velocity_change, Vec3::ZERO);
             let grid = &world.pathfinding_system.grid;
             let view = FlightTerrainView {
                 logical: None,
@@ -340,8 +340,8 @@ fn native_save_restores_authored_smooth_flight_and_continues_owned_wall_lift() {
                 .restore_game_snapshot(&decoded, &mut restored)
                 .unwrap();
             assert_eq!(
-                restored.objects[&id].loco_behavior_z,
-                source.objects[&id].loco_behavior_z
+                restored.objects[&id].locomotor.loco_behavior_z,
+                source.objects[&id].locomotor.loco_behavior_z
             );
             assert_eq!(restored.pathfinding_system.wall_height(), 55.0);
             for _ in 0..4 {
@@ -495,7 +495,7 @@ fn wind_crosses_only_clear_space_around_a_sloping_deck() {
         let grid = &mut world.pathfinding_system.grid;
         for destroyed in [false, true, false] {
             let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                terrain.geometry(), world.map_loaded, world.terrain.as_ref(), grid,
+                terrain.geometry(), world.map_load.map_loaded, world.terrain.as_ref(), grid,
             );
             grid.stamp_bridge_deck(
                 Vec3::new(-20., 10., -20.), Vec3::new(20., 10., -20.),
@@ -536,7 +536,7 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            world.map_loaded,
+                            world.map_load.map_loaded,
                             world.terrain.as_ref(),
                             &world.pathfinding_system.grid,
                         );

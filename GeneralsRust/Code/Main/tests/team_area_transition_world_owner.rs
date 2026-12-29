@@ -216,7 +216,7 @@ fn team_area_transition_conditions_use_receiving_team_flags_and_slots() {
         &[[180.0, 0.0, 210.0], [260.0, 0.0, 285.0]],
     );
     let (mut zero, zero_unit) = world(&zero_map, [20.0, 0.0, 20.0]);
-    zero.host_object_mut(zero_unit).unwrap().locomotor_surfaces = 0;
+    zero.host_object_mut(zero_unit).unwrap().locomotor.locomotor_surfaces = 0;
     zero.inject_host_script_query_snapshot();
     assert_eq!(
         observe(
@@ -560,7 +560,7 @@ fn public_land_mine_scoot_marks_only_the_receiving_team() {
             Some(owner_unit),
         )
         .expect("named mine is admitted");
-    owner.host_object_mut(mine).unwrap().locomotor_surfaces = 1;
+    owner.host_object_mut(mine).unwrap().locomotor.locomotor_surfaces = 1;
     let entered_cases = || {
         vec![(
             transition_condition(
@@ -615,7 +615,7 @@ fn public_paradrop_plane_entry_marks_only_the_receiving_team() {
     let plane = owner
         .spawn_paradrop_cargo_plane(owner_unit, glam::Vec3::new(30.0, 0.0, 30.0))
         .expect("paradrop transport is admitted");
-    owner.host_object_mut(plane).unwrap().locomotor_surfaces = 1;
+    owner.host_object_mut(plane).unwrap().locomotor.locomotor_surfaces = 1;
     owner.update_paradrop_cargo_planes();
     owner.inject_host_script_query_snapshot();
     peer.inject_host_script_query_snapshot();

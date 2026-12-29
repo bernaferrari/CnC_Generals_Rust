@@ -193,7 +193,7 @@ fn scaled_actor_particles_read_the_installed_animated_bone() {
     admit(&mut world, DRAW, 103.);
     // Retail AmphibiousTransport uses a 0.7 Drawable scale with an animated
     // W3DModelDraw and named ParticleSysBone attachments.
-    world.host_object_mut(ID).unwrap().drawable_instance_scale = 0.7;
+    world.host_object_mut(ID).unwrap().appearance.drawable_instance_scale = 0.7;
     let unit = source(&mut world);
     sync(&mut client, &mut pipeline, &mut graphics, &unit, 0);
     let source = world.current_native_slave_source(ID, 0).unwrap();

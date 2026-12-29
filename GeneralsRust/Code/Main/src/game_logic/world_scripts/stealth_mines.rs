@@ -167,13 +167,13 @@ impl GameLogic {
 
     fn capture_booby_plant_xy(&mut self) {
         let snaps: Vec<(ObjectId, ObjectId)> = self
-            .booby_trap
+            .bombs.booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?)))
             .collect();
         for (sid, cid) in snaps {
             if let Some(pos) = self.objects.get(&cid).map(|o| o.get_position()) {
-                self.booby_trap.capture_plant_xy_if_unset(sid, pos.x, pos.z);
+                self.bombs.booby_trap.capture_plant_xy_if_unset(sid, pos.x, pos.z);
             }
         }
     }
@@ -186,7 +186,7 @@ impl GameLogic {
         use crate::game_logic::host_mines::{UNIT_BOMB_PING_AUDIO, UNIT_BOMB_PING_FRAMES};
         let frame = self.frame;
         let jobs: Vec<(ObjectId, ObjectId)> = self
-            .booby_trap
+            .bombs.booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?)))
             .collect();
@@ -199,12 +199,12 @@ impl GameLogic {
                         .unwrap_or(0.0)
                 })
                 .unwrap_or(0.0);
-            if let Some(pos) = self.booby_trap.immobile_follow_pos(sid, ground_y) {
+            if let Some(pos) = self.bombs.booby_trap.immobile_follow_pos(sid, ground_y) {
                 self.set_owned_object_position_with_effects(cid, pos, tree_move_frame, effects);
             }
         }
         let ping_ids: Vec<(ObjectId, ObjectId, u32)> = self
-            .booby_trap
+            .bombs.booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?, p.next_ping_frame?)))
             .collect();
@@ -218,7 +218,7 @@ impl GameLogic {
             }
         }
         for (sid, cid, _pos) in due {
-            if let Some(p) = self.booby_trap.plant_mut(sid) {
+            if let Some(p) = self.bombs.booby_trap.plant_mut(sid) {
                 p.next_ping_frame = Some(frame.saturating_add(UNIT_BOMB_PING_FRAMES));
             }
             self.queue_resolved_per_unit_sound(cid, UNIT_BOMB_PING_AUDIO, true, false, None, 140);
@@ -318,7 +318,7 @@ impl GameLogic {
                         frame.saturating_add(MINE_CREATOR_DEATH_CHECK_FRAMES);
                     if producer_dead {
                         data.note_producer_dead(frame);
-                        if let Some(auto_heal) = obj.default_auto_heal.as_mut() {
+                        if let Some(auto_heal) = obj.healing.default_auto_heal.as_mut() {
                             auto_heal.stopped = true;
                             auto_heal.pending_damage = false;
                         }
@@ -839,7 +839,7 @@ impl GameLogic {
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                     obj.movement.target_position = Some(mine_pos);
-                    self.movement_events.record(
+                    self.feedback.movement_events.record(
                         frame,
                         clearer_id,
                         Some([mine_pos.x, mine_pos.y, mine_pos.z]),

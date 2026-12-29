@@ -655,7 +655,7 @@ fn armor_damage_bone_fx_uses_each_receiving_view_after_world_move() {
             None,
             0.0,
         );
-        logic.damage_fx_definitions.add_damage_fx("DamageBone".into(), definition);
+        logic.combat_rules.damage_fx_definitions.add_damage_fx("DamageBone".into(), definition);
         let mut template = logic.templates["FxOwnerUnit"].clone();
         template.set_health(100.0);
         template.armor_sets.push(crate::game_logic::HostArmorSet {

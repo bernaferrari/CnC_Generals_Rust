@@ -18,15 +18,15 @@ fn transport_death_scatter_records_own_pose_before_path_order() {
             world.frame = 42;
             // A running match queues pathfinding. Its request captures the
             // installed rider position synchronously at admission.
-            world.map_loaded = true;
+            world.map_load.map_loaded = true;
             world
                 .host_object_mut(transport)
                 .unwrap()
-                .is_technical_transport = true;
+                .passengers.is_technical_transport = true;
             let passenger = world.host_object_mut(rider).unwrap();
-            passenger.next_mood_check_time = 9_999;
-            passenger.randomly_offset_mood_check = false;
-            let session = world.movement_events.session().clone();
+            passenger.orders.next_mood_check_time = 9_999;
+            passenger.orders.randomly_offset_mood_check = false;
+            let session = world.feedback.movement_events.session().clone();
             world.logic_random.seed_random(17);
             foreign.logic_random.seed_random(91);
             let peer_seed = foreign.logic_random.seed_words();
@@ -56,9 +56,9 @@ fn transport_death_scatter_records_own_pose_before_path_order() {
             // scatterToNearbyPosition issues aiMoveToPosition: AI_MOVE_TO
             // (AIUpdate.cpp:2864-2894). Attitude only feeds the mood matrix.
             assert_eq!(passenger.ai_state(), crate::game_logic::AIState::Moving);
-            assert_eq!(passenger.ignored_obstacle_id, Some(transport));
-            assert_eq!(passenger.next_mood_check_time, 9_999);
-            assert!(!passenger.randomly_offset_mood_check);
+            assert_eq!(passenger.blocking.ignored_obstacle_id, Some(transport));
+            assert_eq!(passenger.orders.next_mood_check_time, 9_999);
+            assert!(!passenger.orders.randomly_offset_mood_check);
             let destination = passenger
                 .movement
                 .path
@@ -78,7 +78,7 @@ fn transport_death_scatter_records_own_pose_before_path_order() {
                 path_origin, hull,
                 "path admission must observe the wreck pose, not the prior passenger pose"
             );
-            let records = world.movement_events.snapshot_pending().to_vec();
+            let records = world.feedback.movement_events.snapshot_pending().to_vec();
             assert_eq!(
                 records.len(),
                 1,
@@ -94,13 +94,13 @@ fn transport_death_scatter_records_own_pose_before_path_order() {
                 records.last().unwrap().destination,
                 Some(destination.to_array())
             );
-            assert!(foreign.movement_events.snapshot_pending().is_empty());
+            assert!(foreign.feedback.movement_events.snapshot_pending().is_empty());
             foreign.reset();
             drop(foreign);
-            assert_eq!(world.movement_events.snapshot_pending(), records);
-            assert_eq!(world.movement_events.drain_for_host_boundary(), records);
-            assert_eq!(world.movement_events.take_completed(), records);
-            assert!(world.movement_events.take_completed().is_empty());
+            assert_eq!(world.feedback.movement_events.snapshot_pending(), records);
+            assert_eq!(world.feedback.movement_events.drain_for_host_boundary(), records);
+            assert_eq!(world.feedback.movement_events.take_completed(), records);
+            assert!(world.feedback.movement_events.take_completed().is_empty());
         },
     );
 }

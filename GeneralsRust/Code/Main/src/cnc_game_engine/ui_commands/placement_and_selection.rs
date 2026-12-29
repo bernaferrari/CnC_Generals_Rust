@@ -127,7 +127,7 @@ impl CnCGameEngine {
             {
                 if let Some(radius) = self
                     .game_logic
-                    .receiving_module_content
+                    .object_content.receiving_module_content
                     .as_ref()
                     .and_then(|content| {
                         content
@@ -344,7 +344,7 @@ impl CnCGameEngine {
             .objects
             .iter()
             .filter_map(|o| {
-                if o.destroyed || o.sold || o.disabled || o.team != team {
+                if o.destroyed || o.construction.sold || o.disables.disabled || o.team != team {
                     return None;
                 }
                 if !object_is_construct_builder(o) {
@@ -360,7 +360,7 @@ impl CnCGameEngine {
                         position: o.position,
                         is_alive: true,
                         is_neutral: false,
-                        under_construction: o.under_construction,
+                        under_construction: o.construction.under_construction,
                         combat_kind: true,
                         effectively_stealthed: false,
                         is_air: false,
@@ -466,9 +466,9 @@ impl CnCGameEngine {
             frame.local_player_id == player_id && frame.objects.by_id(id).is_some_and(|object| {
                 frame.is_owned_by_local(object)
                     && !object.destroyed
-                    && !object.sold
+                    && !object.construction.sold
                     && !object.drawable_hidden
-                    && queue_index < object.production_queue.len()
+                    && queue_index < object.production.queue.len()
             })
         } else {
             !self.game_logic.is_simulating() && self.game_logic.host_object(id)
@@ -553,7 +553,7 @@ impl CnCGameEngine {
             self.host_game_logic()
                 .host_object(id)
                 .map(|o| {
-                    remap_angry_mob_selection_id(o.angry_mob_member, o.angry_mob_nexus_id, o.id)
+                    remap_angry_mob_selection_id(o.squad.angry_mob_member, o.squad.angry_mob_nexus_id, o.id)
                 })
                 .unwrap_or(id)
         })

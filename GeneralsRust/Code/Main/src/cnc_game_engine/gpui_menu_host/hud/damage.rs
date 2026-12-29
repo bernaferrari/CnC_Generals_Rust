@@ -91,7 +91,7 @@ impl AlertHistory {
                 continue;
             };
             if !frame.is_owned_by_local(victim)
-                || victim.sold
+                || victim.construction.sold
                 || !(victim.is_unit || victim.is_structure)
                 || !victim.position.is_finite()
                 || !victim.orientation.is_finite()

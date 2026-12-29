@@ -55,8 +55,8 @@ fn under_attack_uses_captured_projectile_mask_not_rewritten_launcher_owner() {
                 .unwrap();
 
             let obj = world.objects.get(&victim).unwrap();
-            assert_eq!(obj.last_damage_source, Some(launcher));
-            assert_eq!(obj.last_damage_source_player_mask, enemy_mask);
+            assert_eq!(obj.damage.last_damage_source, Some(launcher));
+            assert_eq!(obj.damage.last_damage_source_player_mask, enemy_mask);
             assert!(
                 world.with_own_services_mut(|world| world.try_under_attack_from_damage(victim)),
                 "enemy projectile mask must still raise under-attack despite friendly launcher sourceID"

@@ -53,9 +53,9 @@ fn garrison_publication_uses_both_live_ends_of_the_relationship() {
         o.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition);
     }
     let frame = publish(&mut logic);
-    assert_eq!(actor(&frame, inf).contained_by, Some(bunker));
-    assert!(actor(&frame, bunker).garrisoned_units.contains(&inf));
-    assert!(actor(&frame, bunker).occupant_count >= 1);
+    assert_eq!(actor(&frame, inf).occupants.contained_by, Some(bunker));
+    assert!(actor(&frame, bunker).occupants.garrisoned_units.contains(&inf));
+    assert!(actor(&frame, bunker).occupants.occupant_count >= 1);
     assert_eq!(logic.host_object(inf).unwrap().contained_by, Some(bunker));
     let data = logic
         .host_object(bunker)
@@ -94,7 +94,7 @@ fn docked_is_published_for_the_receiving_hijacker() {
     );
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.ai_state_ordinal, AIState::Docked.to_ordinal());
+    assert_eq!(row.orders.ai_state_ordinal, AIState::Docked.to_ordinal());
 }
 
 #[test]
@@ -127,14 +127,14 @@ fn portable_bunker_capacity_publishes_on_its_receiving_carrier() {
         .create_object("FramePortableBunker", Team::China, glam::Vec3::ZERO)
         .unwrap();
     logic.attach_overlord_portable_occupant(oid, rider);
-    logic.host_object_mut(oid).unwrap().is_helix_transport = true;
+    logic.host_object_mut(oid).unwrap().passengers.is_helix_transport = true;
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert_eq!(row.overlord_bunker_capacity, 4);
-    assert!(row.is_helix_transport);
+    assert_eq!(row.transport.overlord_bunker_capacity, 4);
+    assert!(row.transport.is_helix_transport);
     assert_eq!(
-        logic.host_object(oid).unwrap().overlord_portable_occupant,
+        logic.host_object(oid).unwrap().passengers.overlord_portable_occupant,
         Some(rider)
     );
     assert_eq!(logic.host_object(rider).unwrap().transport_capacity(), 4);
@@ -161,7 +161,7 @@ fn transport_and_garrison_capacity_publish_from_the_object() {
 
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.max_transport = 5;
+        o.passengers.max_transport = 5;
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 8;
         o.building_data = Some(Box::new(bd));
@@ -169,10 +169,10 @@ fn transport_and_garrison_capacity_publish_from_the_object() {
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert_eq!(row.max_transport, 5);
-    assert_eq!(row.max_garrison, 8);
+    assert_eq!(row.transport.max_transport, 5);
+    assert_eq!(row.occupants.max_garrison, 8);
     let owner = logic.host_object(oid).unwrap();
-    assert_eq!(owner.max_transport, 5);
+    assert_eq!(owner.passengers.max_transport, 5);
     assert_eq!(owner.building_data.as_ref().unwrap().max_garrison, 8);
 }
 
@@ -197,18 +197,18 @@ fn publishing_keeps_the_hijacker_vehicle_and_ejection_state_on_the_object() {
         .expect("v");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.hijacker.vehicle_id = Some(vehicle);
-        o.hijacker.in_vehicle = true;
-        o.hijacker.update_active = true;
-        o.hijacker.was_airborne = true;
-        o.hijacker.eject_pos = Some([3.0, 1.0, 4.0]);
+        o.interactions.hijacker.vehicle_id = Some(vehicle);
+        o.interactions.hijacker.in_vehicle = true;
+        o.interactions.hijacker.update_active = true;
+        o.interactions.hijacker.was_airborne = true;
+        o.interactions.hijacker.eject_pos = Some([3.0, 1.0, 4.0]);
         o.detector.next_scan_frame = 33;
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.hijacker.vehicle_id, Some(vehicle));
-    assert!(o.hijacker.in_vehicle && o.hijacker.update_active && o.hijacker.was_airborne);
-    assert_eq!(o.hijacker.eject_pos, Some([3.0, 1.0, 4.0]));
+    assert_eq!(o.interactions.hijacker.vehicle_id, Some(vehicle));
+    assert!(o.interactions.hijacker.in_vehicle && o.interactions.hijacker.update_active && o.interactions.hijacker.was_airborne);
+    assert_eq!(o.interactions.hijacker.eject_pos, Some([3.0, 1.0, 4.0]));
     assert_eq!(o.detector.next_scan_frame, 33);
 }

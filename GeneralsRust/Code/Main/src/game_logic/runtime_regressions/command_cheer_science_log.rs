@@ -32,7 +32,7 @@ fn command_cheer_science_log() -> bool {
             frame,
             &mut crate::game_logic::ObjectAudio::queue(audio_events),
         );
-        (unit.cheer_timer - 3.0).abs() < 1e-5 && unit.model_condition_bits & 1 != 0
+        (unit.appearance.cheer_timer - 3.0).abs() < 1e-5 && unit.model_condition_bits & 1 != 0
     } else {
         false
     };

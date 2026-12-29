@@ -43,7 +43,7 @@ fn logic_camera_filter_record_preserves_future_focus_and_peer() {
         restored.session_view.pending_focus_previous_target,
         Some(Vec3::new(7., 8., 9.))
     );
-    assert_eq!(restored.pending_camera_focus, source.pending_camera_focus);
+    assert_eq!(restored.script_view.pending_camera_focus, source.script_view.pending_camera_focus);
     for frame in 7..26 {
         let a = source
             .session_view

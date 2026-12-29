@@ -251,7 +251,7 @@ mod tests {
                 assert!(!object.status.under_construction);
                 assert!(object.construction.power_admitted);
                 assert_eq!(
-                    object.script_flash.count, 4,
+                    object.appearance.script_flash.count, 4,
                     "attached subroutine found the newly named Object"
                 );
                 assert!(world.get_player(2).unwrap().power_produced > 0);

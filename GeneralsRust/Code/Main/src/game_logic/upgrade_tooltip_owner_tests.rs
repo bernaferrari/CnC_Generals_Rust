@@ -30,7 +30,7 @@ fn receiving_promotion_tooltip_quotes_the_current_rank_without_changing_the_comm
     button.command = "PURCHASE_SCIENCE".into();
     button.parsed_science_required = vec![101, 102];
     content.admit_action_definitions(Arc::new(actions));
-    world.receiving_module_content = Some(content);
+    world.object_content.receiving_module_content = Some(content);
     let first = world.receiving_upgrade_tooltip_observer();
     world.get_player_mut(7).unwrap().unlock_science("SCIENCE_First");
     let second = world.receiving_upgrade_tooltip_observer();
@@ -42,7 +42,7 @@ fn receiving_promotion_tooltip_quotes_the_current_rank_without_changing_the_comm
         assert_eq!(button.descriptive_text, format!("{title} rank"));
         assert_eq!(button.purchase_cost, points);
     }
-    let actions = world.receiving_module_content.as_ref().unwrap().action_definitions();
+    let actions = world.object_content.receiving_module_content.as_ref().unwrap().action_definitions();
     assert!(actions.buttons.find_command_button_resolved(COMMAND).unwrap().text_label.is_empty());
 }
 
@@ -59,7 +59,7 @@ fn world(cost: u32) -> GameLogic {
     let mut content =
         ReceivingModuleContent::new(ModuleFactory::new_receiving(NameKeyNamespace::new()));
     content.admit_action_definitions(Arc::new(definitions));
-    world.receiving_module_content = Some(content);
+    world.object_content.receiving_module_content = Some(content);
     world
 }
 #[test]

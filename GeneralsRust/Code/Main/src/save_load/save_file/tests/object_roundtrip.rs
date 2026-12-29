@@ -34,7 +34,7 @@ fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
             }]
             .into_boxed_slice(),
         });
-        object.initial_transport_payload_created = false;
+        object.passengers.initial_transport_payload_created = false;
     }
 
     let projectile_id = source.combat_system.fire_projectile(
@@ -115,7 +115,7 @@ fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
             active: true,
         } if die_frame.frame() == 90
     ));
-    assert!(!object.initial_transport_payload_created);
+    assert!(!object.passengers.initial_transport_payload_created);
     let restored = receiving.combat_system.projectiles_snapshot();
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0].position.x.to_bits(), (-0.0f32).to_bits());

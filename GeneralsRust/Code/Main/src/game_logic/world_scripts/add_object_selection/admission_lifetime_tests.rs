@@ -30,7 +30,7 @@ fn checked_public_admission_rejects_live_collision_without_resetting_query_or_sc
     let mut peer = GameLogic::new();
     let id = ObjectId(777);
     let mut original = Object::new(ThingTemplate::new("AdmissionOwner"), id, Team::USA);
-    original.kill_score_phase = crate::game_logic::kill_credit::KillScorePhase::Complete;
+    original.demise.kill_score_phase = crate::game_logic::kill_credit::KillScorePhase::Complete;
     original.kill_experience_awarded = true;
     owner.try_add_object(original).unwrap();
     let query = owner.objects[&id].clone();
@@ -50,14 +50,14 @@ fn checked_public_admission_rejects_live_collision_without_resetting_query_or_sc
     assert_eq!(owner.next_visual_object_generation, next_generation);
     assert_eq!(owner.objects.ordered_ids(), roster);
     assert_eq!(
-        owner.objects[&id].kill_score_phase,
+        owner.objects[&id].demise.kill_score_phase,
         crate::game_logic::kill_credit::KillScorePhase::Complete
     );
     assert!(owner.objects[&id].kill_experience_awarded);
     // Query/continuation clones are not implicitly reset into fresh births.
     peer.try_add_object(query).unwrap();
     assert_eq!(
-        peer.objects[&id].kill_score_phase,
+        peer.objects[&id].demise.kill_score_phase,
         crate::game_logic::kill_credit::KillScorePhase::Complete
     );
     assert!(peer.objects[&id].kill_experience_awarded);

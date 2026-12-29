@@ -151,7 +151,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
     );
     assert_eq!(owner.host_object(free).unwrap().target_location, None);
     assert_eq!(peer.host_object(locked).unwrap().target_location, None);
-    assert_eq!(owner.host_object(locked).unwrap().max_shots_to_fire, 3);
+    assert_eq!(owner.host_object(locked).unwrap().firing.max_shots_to_fire, 3);
     assert!(!owner.host_object(locked).unwrap().force_attack);
     let parent_position = owner.host_object(parents[0]).unwrap().get_position();
     generals_main::command_executor::CommandExecutor::new(&mut owner, 1)
@@ -171,7 +171,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
         owner.host_object(locked).unwrap().target_location,
         Some(parent_position)
     );
-    assert_eq!(owner.host_object(locked).unwrap().max_shots_to_fire, 7);
+    assert_eq!(owner.host_object(locked).unwrap().firing.max_shots_to_fire, 7);
     let snapshot = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&owner)
         .unwrap();
@@ -211,7 +211,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
     // order; the same locked roster entry remains script-admittable.
     owner.host_object_mut(locked).unwrap().target = None;
     owner.host_object_mut(locked).unwrap().set_force_attack(false);
-    owner.host_object_mut(locked).unwrap().forbid_player_commands = true;
+    owner.host_object_mut(locked).unwrap().orders.forbid_player_commands = true;
     generals_main::command_executor::CommandExecutor::new(&mut owner, 1)
         .execute_command(GameCommand {
             command_type: CommandType::ForceAttackObject { target_id: target },
@@ -284,7 +284,7 @@ fn attack_own_position_forwards_the_containers_position_to_its_passenger() {
         owner.host_object(passenger).unwrap().target_location,
         Some(position)
     );
-    assert_eq!(owner.host_object(passenger).unwrap().max_shots_to_fire, 4);
+    assert_eq!(owner.host_object(passenger).unwrap().firing.max_shots_to_fire, 4);
     assert!(!owner.host_object(passenger).unwrap().force_attack);
     assert_eq!(peer.host_object(passenger).unwrap().target_location, None);
 }
@@ -332,9 +332,9 @@ fn team_hunt_membership_named_leave_retirement_and_reset_are_session_owned() {
         owner.ai_group_members_of(second).as_deref(),
         Some(&[second][..])
     );
-    assert_eq!(owner.host_object(first).unwrap().formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
     assert_eq!(
-        owner.host_object(first).unwrap().formation_offset,
+        owner.host_object(first).unwrap().navigation.formation_offset,
         glam::Vec2::new(5.0, -7.0)
     );
     assert_eq!(
@@ -403,8 +403,8 @@ fn current_hunt_and_named_guard_continue_after_save_load() {
         let b = restored.host_object(id).unwrap();
         assert_eq!(a.ai_state(), b.ai_state());
         assert_eq!(a.is_hunting(), b.is_hunting());
-        assert_eq!(a.formation_id, b.formation_id);
-        assert_eq!(a.formation_offset, b.formation_offset);
+        assert_eq!(a.navigation.formation_id, b.navigation.formation_id);
+        assert_eq!(a.navigation.formation_offset, b.navigation.formation_offset);
     }
     hunt(&mut original);
     hunt(&mut restored);
@@ -421,8 +421,8 @@ fn current_hunt_and_named_guard_continue_after_save_load() {
         let b = restored.host_object(id).unwrap();
         assert_eq!(a.ai_state(), b.ai_state());
         assert_eq!(a.is_hunting(), b.is_hunting());
-        assert_eq!(a.formation_id, b.formation_id);
-        assert_eq!(a.formation_offset, b.formation_offset);
+        assert_eq!(a.navigation.formation_id, b.navigation.formation_id);
+        assert_eq!(a.navigation.formation_offset, b.navigation.formation_offset);
     }
 }
 
@@ -460,9 +460,9 @@ fn team_guard_object_creates_a_receiving_group_only_after_target_and_team_resolv
         assert!(peer.host_object(id).unwrap().is_hunting());
     }
     assert_eq!(peer.ai_group_id_of(first), Some(original_group));
-    assert_eq!(owner.host_object(first).unwrap().formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
     assert_eq!(
-        owner.host_object(first).unwrap().formation_offset,
+        owner.host_object(first).unwrap().navigation.formation_offset,
         glam::Vec2::new(5.0, -7.0)
     );
 
@@ -544,7 +544,7 @@ fn team_guard_area_borrows_the_qualified_polygon_and_group_from_each_world() {
         owner.host_object(first).unwrap().guard_position(),
         Some(Vec3::new(20.0, 0.0, 20.0))
     );
-    assert_eq!(owner.host_object(first).unwrap().formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
 }
 
 #[test]
@@ -598,5 +598,5 @@ fn team_guard_position_uses_receiving_waypoint_and_owned_group() {
         owner.host_object(first).unwrap().guard_position(),
         Some(Vec3::new(80.0, 0.0, 100.0))
     );
-    assert_eq!(owner.host_object(first).unwrap().formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
 }

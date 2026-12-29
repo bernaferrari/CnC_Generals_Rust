@@ -295,9 +295,9 @@ fn presentation_snapshot_includes_selection_radius_for_cull() {
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = snap.objects.iter().find(|o| o.id == id).expect("in snap");
     assert!(
-        (ro.selection_radius - 12.5).abs() < 0.01,
+        (ro.bounds.selection_radius - 12.5).abs() < 0.01,
         "selection_radius must be snapshot-owned for presentation-only cull: {}",
-        ro.selection_radius
+        ro.bounds.selection_radius
     );
 }
 
@@ -387,8 +387,8 @@ fn ground_height_defaults_on_presentation_frame() {
         .expect("ranger");
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = snap.objects.iter().find(|o| o.id == id).expect("in snap");
-    assert!(!ro.ground_height_from_terrain);
-    assert_eq!(ro.ground_height, PRESENTATION_DEFAULT_GROUND_HEIGHT);
+    assert!(!ro.terrain.ground_height_from_terrain);
+    assert_eq!(ro.terrain.ground_height, PRESENTATION_DEFAULT_GROUND_HEIGHT);
 }
 
 #[test]
@@ -410,7 +410,7 @@ fn presentation_build_includes_unit_render_fields_and_positions() {
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
         o.selection_radius = 11.0;
-        o.team_color = [0.1, 0.2, 0.9, 1.0];
+        o.appearance.team_color = [0.1, 0.2, 0.9, 1.0];
         // Not bridged — main mesh pass owns draw.
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -433,7 +433,7 @@ fn presentation_build_includes_unit_render_fields_and_positions() {
     assert!(ro.selected);
     assert!(!ro.destroyed);
     assert!(!ro.engine_bridged);
-    assert!((ro.selection_radius - 11.0).abs() < 0.01);
+    assert!((ro.bounds.selection_radius - 11.0).abs() < 0.01);
 
     // unit_render_inputs is the production pure-frame collection path.
     let inputs = snap.unit_render_inputs();
@@ -911,8 +911,8 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
     let original = [0.4, 0.4, 0.4, 1.0];
     direct.object.team_color = original;
     direct.object.owner_player_id = Some(snap.local_player_id);
-    direct.object.selection_flash_remaining = 12;
-    direct.object.selection_flash_color = Some([1., 1., 1.]);
+    direct.object.selection.flash_remaining = 12;
+    direct.object.selection.flash_color = Some([1., 1., 1.]);
     let mut disguised = snap.clone();
     disguised
         .direct_host_drawables
@@ -920,7 +920,7 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
         .find(|d| d.object.id == id)
         .unwrap()
         .object
-        .disguised = true;
+        .stealth.disguised = true;
 
     snap.apply_display_preferences(0, true, true);
     let input = snap
@@ -940,7 +940,7 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
         .unwrap()
         .object;
     assert_eq!(object.team_color, original);
-    assert_eq!(object.selection_flash_remaining, 12);
+    assert_eq!(object.selection.flash_remaining, 12);
 }
 
 #[test]

@@ -10,7 +10,7 @@ impl GameLogic {
     fn cluster_minefield(&self) -> Option<ClusterMinefield> {
         use crate::game_logic::host_mines::{CLUSTER_MINES_BOMB_TEMPLATE, CLUSTER_MINES_MINE_TEMPLATE};
 
-        let Some(definitions) = self.receiving_object_definitions.as_ref() else {
+        let Some(definitions) = self.object_content.receiving_object_definitions.as_ref() else {
             // Programmatic worlds may create a minefield without authored FX.
             return Some(ClusterMinefield {
                 mine_template: CLUSTER_MINES_MINE_TEMPLATE.to_owned(),
@@ -91,7 +91,7 @@ impl GameLogic {
         // C++ placeMines returns before GenerationFX when the selected mine
         // template cannot be resolved.
         if self
-            .receiving_object_definitions
+            .object_content.receiving_object_definitions
             .as_ref()
             .is_some_and(|definitions| definitions.get(&minefield.mine_template).is_none())
         {

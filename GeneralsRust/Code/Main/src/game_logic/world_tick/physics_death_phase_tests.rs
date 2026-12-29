@@ -68,8 +68,8 @@ fn install() -> (Receiver<(&'static str, Option<u32>)>, game_client::fx_list::FX
 fn admit_fx(world: &mut GameLogic, catalog: &game_client::fx_list::FXListStore) {
     world.admit_fx_baseline(catalog.clone());
     if let Some(definitions) = damage::get_damage_fx_store() {
-        world.damage_fx_base = definitions.clone();
-        world.damage_fx_definitions = definitions.clone();
+        world.combat_rules.damage_fx_base = definitions.clone();
+        world.combat_rules.damage_fx_definitions = definitions.clone();
     }
 }
 fn world(squish: bool) -> (GameLogic, ObjectId) {
@@ -135,9 +135,9 @@ End
         .create_object_for_player("CrushPhaseVictim", 1, Vec3::ZERO)
         .unwrap();
     let object = world.objects.get_mut(&victim).unwrap();
-    object.crushable_level = 0;
+    object.collision.crushable_level = 0;
     object.selection_radius = 4.;
-    object.has_squish_collide = squish;
+    object.collision.has_squish_collide = squish;
     world.set_next_object_id_for_restore(CRUSHER);
     let crusher_id = world
         .create_object_for_player("CrushPhaseSource", 2, Vec3::new(-20., 0., 0.))
@@ -267,10 +267,10 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
             {
                 let crusher = owner.objects.get_mut(&CRUSHER).unwrap();
                 crusher.movement.velocity = Vec3::new(0.25, 0., 0.);
-                crusher.physics_mass = 2.;
-                crusher.pending_velocity_change = Vec3::new(0.1, 0., 0.);
-                crusher.last_velocity_change = Vec3::new(0.2, 0., 0.);
-                crusher.motive_force_expires = 2;
+                crusher.physics.physics_mass = 2.;
+                crusher.physics.pending_velocity_change = Vec3::new(0.1, 0., 0.);
+                crusher.physics.last_velocity_change = Vec3::new(0.2, 0., 0.);
+                crusher.physics.motive_force_expires = 2;
                 crusher.physics_motion.extra_friction = 0.01;
             }
             {
@@ -279,7 +279,7 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
                 target.shock.yaw_rate = 0.02;
                 target.shock.allow_bounce = true;
                 target.physics_motion.extra_bounciness = 0.4;
-                target.immune_to_falling_damage = true;
+                target.collision.immune_to_falling_damage = true;
             }
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&owner).unwrap();
@@ -306,11 +306,11 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
                 let b = &restored.objects[&id];
                 assert_eq!(a.get_position(), b.get_position());
                 assert_eq!(a.movement.velocity, b.movement.velocity);
-                assert_eq!(a.pending_velocity_change, b.pending_velocity_change);
+                assert_eq!(a.physics.pending_velocity_change, b.physics.pending_velocity_change);
                 assert_eq!(a.previous_velocity_change(), b.previous_velocity_change());
-                assert_eq!(a.collision_interaction.last_collidee, b.collision_interaction.last_collidee);
-                assert_eq!(a.collision_interaction.current_overlap, b.collision_interaction.current_overlap);
-                assert_eq!(a.collision_interaction.previous_overlap, b.collision_interaction.previous_overlap);
+                assert_eq!(a.collision.collision_interaction.last_collidee, b.collision.collision_interaction.last_collidee);
+                assert_eq!(a.collision.collision_interaction.current_overlap, b.collision.collision_interaction.current_overlap);
+                assert_eq!(a.collision.collision_interaction.previous_overlap, b.collision.collision_interaction.previous_overlap);
                 assert_eq!(a.shock.stun_frames, b.shock.stun_frames);
                 assert_eq!(a.shock.allow_bounce, b.shock.allow_bounce);
                 assert_eq!(a.physics_motion.was_airborne_last_frame, b.physics_motion.was_airborne_last_frame);
@@ -412,11 +412,11 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
             .create_object_for_player(template, 1, Vec3::new(100.0 * index as f32, 0.0, 40.0))
             .unwrap();
         let object = world.objects.get_mut(&id).unwrap();
-        object.drawable_hidden = hidden;
+        object.appearance.drawable_hidden = hidden;
         object.status.destroyed = destroyed;
         object.physics_motion.allow_to_fall = destroyed;
         object.shock.stun_frames = stun;
-        object.collision_interaction.current_overlap = Some(overlap);
+        object.collision.collision_interaction.current_overlap = Some(overlap);
         object.physics_motion.landing_splat_done = true;
         cases.push((id, advances));
     }
@@ -426,8 +426,8 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
         .unwrap();
     for (id, advances) in cases {
         let object = &world.objects[&id];
-        assert_eq!(object.collision_interaction.previous_overlap, advances.then_some(overlap));
-        assert_eq!(object.collision_interaction.current_overlap, (!advances).then_some(overlap));
+        assert_eq!(object.collision.collision_interaction.previous_overlap, advances.then_some(overlap));
+        assert_eq!(object.collision.collision_interaction.current_overlap, (!advances).then_some(overlap));
         assert!(!object.physics_motion.landing_splat_done);
     }
 }

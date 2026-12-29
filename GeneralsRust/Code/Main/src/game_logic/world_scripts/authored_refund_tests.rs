@@ -152,8 +152,8 @@ fn enqueue(logic: &mut GameLogic, producer: ObjectId, cost: u32) -> Vec<HostEcon
         before - cost
     );
     let events = {
-        logic.economy_events.complete_boundary();
-        logic.economy_events.take_completed()
+        logic.events.economy_events.complete_boundary();
+        logic.events.economy_events.take_completed()
     };
     assert_eq!(
         events,
@@ -164,7 +164,7 @@ fn enqueue(logic: &mut GameLogic, producer: ObjectId, cost: u32) -> Vec<HostEcon
         }]
     );
     assert_eq!(
-        logic.economy_events.take_money_audio(),
+        logic.events.economy_events.take_money_audio(),
         vec![HostMoneyAudioEvent {
             player_id: OWNER,
             kind: HostMoneyAudio::Withdraw,
@@ -178,8 +178,8 @@ fn assert_refund(logic: &mut GameLogic, expected_bank: u32) {
     assert_eq!(owner.effective_supplies(), expected_bank);
     assert_eq!(
         {
-            logic.economy_events.complete_boundary();
-            logic.economy_events.take_completed()
+            logic.events.economy_events.complete_boundary();
+            logic.events.economy_events.take_completed()
         },
         vec![HostEconomyEvent {
             player_id: OWNER,
@@ -189,7 +189,7 @@ fn assert_refund(logic: &mut GameLogic, expected_bank: u32) {
         "one refund publishes exactly one final cash-and-power observation"
     );
     assert_eq!(
-        logic.economy_events.take_money_audio(),
+        logic.events.economy_events.take_money_audio(),
         vec![HostMoneyAudioEvent {
             player_id: OWNER,
             kind: HostMoneyAudio::Deposit,
@@ -239,12 +239,12 @@ fn authored_slot_and_name_cancel_refund_once_keep_clock_and_owner() {
         assert!(!logic.cancel_production(producer, UNIT.to_string()));
         assert!(
             {
-                logic.economy_events.complete_boundary();
-                logic.economy_events.take_completed()
+                logic.events.economy_events.complete_boundary();
+                logic.events.economy_events.take_completed()
             }
             .is_empty()
         );
-        assert!(logic.economy_events.take_money_audio().is_empty());
+        assert!(logic.events.economy_events.take_money_audio().is_empty());
     };
 }
 
@@ -301,8 +301,8 @@ fn authored_cancel_all_has_one_final_event_and_deposit_per_paid_entry() {
         let power = logic.get_player(OWNER).unwrap().power_available;
         assert_eq!(
             {
-                logic.economy_events.complete_boundary();
-                logic.economy_events.take_completed()
+                logic.events.economy_events.complete_boundary();
+                logic.events.economy_events.take_completed()
             },
             vec![
                 HostEconomyEvent {
@@ -318,7 +318,7 @@ fn authored_cancel_all_has_one_final_event_and_deposit_per_paid_entry() {
             ]
         );
         assert_eq!(
-            logic.economy_events.take_money_audio(),
+            logic.events.economy_events.take_money_audio(),
             vec![
                 HostMoneyAudioEvent {
                     player_id: OWNER,
@@ -334,12 +334,12 @@ fn authored_cancel_all_has_one_final_event_and_deposit_per_paid_entry() {
         assert!(!logic.cancel_all_production(producer));
         assert!(
             {
-                logic.economy_events.complete_boundary();
-                logic.economy_events.take_completed()
+                logic.events.economy_events.complete_boundary();
+                logic.events.economy_events.take_completed()
             }
             .is_empty()
         );
-        assert!(logic.economy_events.take_money_audio().is_empty());
+        assert!(logic.events.economy_events.take_money_audio().is_empty());
     };
 }
 
@@ -359,8 +359,8 @@ fn authored_refund_publishes_owner_cash_and_leaves_prior_frames_intact() {
         assert!(logic.cancel_production_at_index(producer, 0));
         let owner = logic.get_player(OWNER).unwrap().clone();
         let refund = {
-            logic.economy_events.complete_boundary();
-            logic.economy_events.take_completed()
+            logic.events.economy_events.complete_boundary();
+            logic.events.economy_events.take_completed()
         };
         assert_eq!(
             refund,
@@ -371,7 +371,7 @@ fn authored_refund_publishes_owner_cash_and_leaves_prior_frames_intact() {
             }]
         );
         assert_eq!(
-            logic.economy_events.take_money_audio(),
+            logic.events.economy_events.take_money_audio(),
             vec![HostMoneyAudioEvent {
                 player_id: OWNER,
                 kind: HostMoneyAudio::Deposit,
@@ -396,7 +396,7 @@ fn parsed_upgrade_ledger_cancel_refunds_once() {
         ini.with_inline_source(source, |ini| {
             ini.read_line()?;
             logic
-                .upgrade_definitions
+                .map_definitions.upgrade_definitions
                 .parse_upgrade_definition(ini)
                 .map_err(|_| game_engine::common::ini::INIError::InvalidData)
         })
@@ -472,12 +472,12 @@ fn parsed_upgrade_ledger_cancel_refunds_once() {
         ));
         assert!(
             {
-                logic.economy_events.complete_boundary();
-                logic.economy_events.take_completed()
+                logic.events.economy_events.complete_boundary();
+                logic.events.economy_events.take_completed()
             }
             .is_empty()
         );
-        assert!(logic.economy_events.take_money_audio().is_empty());
+        assert!(logic.events.economy_events.take_money_audio().is_empty());
     };
 }
 
@@ -523,8 +523,8 @@ fn zero_money_ledger_cancel_leaves_energy_unchanged_without_deposit_cue() {
         assert_eq!(player.power_available, before_power);
         assert_eq!(
             {
-                logic.economy_events.complete_boundary();
-                logic.economy_events.take_completed()
+                logic.events.economy_events.complete_boundary();
+                logic.events.economy_events.take_completed()
             },
             vec![HostEconomyEvent {
                 player_id: OWNER,
@@ -532,6 +532,6 @@ fn zero_money_ledger_cancel_leaves_energy_unchanged_without_deposit_cue() {
                 power_available: before_power,
             }]
         );
-        assert!(logic.economy_events.take_money_audio().is_empty());
+        assert!(logic.events.economy_events.take_money_audio().is_empty());
     };
 }

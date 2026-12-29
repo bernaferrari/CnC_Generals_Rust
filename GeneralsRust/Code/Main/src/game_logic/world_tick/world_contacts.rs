@@ -65,8 +65,8 @@ impl Body {
             && !o.status.destroyed
             && !o.is_physics_held()
             && o.contained_by.is_none()
-            && frame >= o.ignore_collisions_until_frame
-            && (o.get_position().y - o.ground_height).abs() < 0.05
+            && frame >= o.collision.ignore_collisions_until_frame
+            && (o.get_position().y - o.surface.ground_height).abs() < 0.05
         {
             return Some(Self::Loose(o.physical_profile(surface, frame)));
         }
@@ -81,9 +81,9 @@ impl Body {
             // Landing gear, parked aircraft and carried loads stay with their owners.
             return super::contact_policy::free_flight(o).then_some(Self::Flying);
         }
-        if o.allow_invalid_position
+        if o.navigation.allow_invalid_position
             || (o.is_kind_of(KindOf::Immobile) && o.pathfind_layer != PathfindLayerEnum::Ground as u8)
-            || (o.get_position().y - o.ground_height).abs() > 0.05
+            || (o.get_position().y - o.surface.ground_height).abs() > 0.05
         {
             return None;
         }
@@ -199,7 +199,7 @@ impl<'a> AttachmentPeer<'a> {
         let hull = Hull::of(object);
         let shape = if fixed { TrafficShape::obstacle(hull) } else { TrafficShape::new(hull, object) };
         let yields = !fixed && matches!(
-            Body::of(object, world.frame, world.ground_surface.as_ref()), Some(Body::Chassis)
+            Body::of(object, world.frame, world.environment.ground_surface.as_ref()), Some(Body::Chassis)
         );
         Some(Self { object, shape, reach: shape.spacing_extent(shape.extent()), fixed, yields })
     }
@@ -256,7 +256,7 @@ impl WorldContacts {
         {
             return false;
         }
-        let surface = world.ground_surface.as_ref();
+        let surface = world.environment.ground_surface.as_ref();
         let Some(left) = Body::of(a, world.frame, surface) else {
             return false;
         };
@@ -308,7 +308,7 @@ impl WorldContacts {
             // The normal dispatcher owns run-over contacts. A simultaneous
             // passive push would move the victim out of that interaction.
             (Walker(_) | Chassis, Chassis) if !separate_traffic(world, a, b) => {}
-            (Chassis, Chassis) if a.allow_collide_force && b.allow_collide_force => {
+            (Chassis, Chassis) if a.collision.allow_collide_force && b.collision.allow_collide_force => {
                 let rolling = a.ai_state() == AIState::Moving && b.ai_state() == AIState::Moving;
                 self.split(a, b, separation(a, b, delta), if rolling { MARCH_LIMIT } else { 0.8 });
             }
@@ -368,7 +368,7 @@ impl WorldContacts {
         if !world.motion_rules.enhanced() {
             return;
         }
-        let surface = world.ground_surface.as_ref();
+        let surface = world.environment.ground_surface.as_ref();
         let movable = |o: &Object| matches!(Body::of(o, world.frame, surface), Some(Body::Chassis));
         let mut max_reach = 0.0_f32;
         let mut active = Vec::new();
@@ -383,7 +383,7 @@ impl WorldContacts {
                 active.push(a);
             }
         }
-        world.max_gun_reach = max_reach;
+        world.frame_scratch.max_gun_reach = max_reach;
         let world: &GameLogic = world;
         let margin = world.partition_manager.sweep_cell_margin()
             .max(max_reach.max(TrafficShape::EXTRA_REACH) + GUN_OWNER_DRIFT);
@@ -513,7 +513,7 @@ impl GameLogic {
     /// pass. Only a real overlap needs a visibility or carrier lookup.
     pub(super) fn finish_contact_frame(&mut self) {
         let updates: Vec<_> = self.objects.awake().filter_map(|(&id, o)| {
-            let contact = &o.collision_interaction;
+            let contact = &o.collision.collision_interaction;
             let overlap = contact.current_overlap.is_some() || contact.previous_overlap.is_some();
             let advance = overlap && self.advances_overlap(o);
             (advance || o.physics_motion.landing_splat_done).then_some((id, advance))
@@ -529,7 +529,7 @@ impl GameLogic {
 
     fn advances_overlap(&self, o: &Object) -> bool {
         let wreck = o.status.destroyed || !o.is_alive();
-        let stunned = o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0;
+        let stunned = o.shock.stun_frames > 0 || o.collision.landing_bounce.audio_pending > 0;
         if !wreck && o.is_kind_of(KindOf::Immobile) && !stunned {
             return false;
         }
@@ -538,12 +538,12 @@ impl GameLogic {
             return true;
         }
         let moving_wreck = wreck && (o.movement.velocity.length_squared() > 1e-6
-            || o.get_position().y > o.ground_height
+            || o.get_position().y > o.surface.ground_height
             || o.physics_motion.allow_to_fall
             || o.shock.stun_frames > 0);
         (mobile || moving_wreck)
-            && !o.drawable_hidden
-            && !o.hijacker.in_vehicle
+            && !o.appearance.drawable_hidden
+            && !o.interactions.hijacker.in_vehicle
             && !o.contained_by.and_then(|id| self.objects.lookup(&id))
                 .is_some_and(|carrier| carrier.is_enclosing_container_for(o))
     }
@@ -555,7 +555,7 @@ impl GameLogic {
             && (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Hulk))
             && o.movement.velocity.y.abs() < 0.001
             && o.movement.velocity.with_y(0.).length_squared() > 1e-6
-            && o.pending_velocity_change.length_squared() <= 1e-6
+            && o.physics.pending_velocity_change.length_squared() <= 1e-6
             && !o.physics_motion.allow_to_fall && !o.physics_motion.pending_ground_collide
             && matches!(Body::of(o, frame, None), Some(Body::Loose(_)))
     }
@@ -580,7 +580,7 @@ impl GameLogic {
             if diff.is_finite() { 0.5 * diff } else { 0. }
         };
         let mut gradient = Vec3::new(slope(Vec3::X), 0., slope(Vec3::Z));
-        let surface = &self.landscape.ground;
+        let surface = &self.environment.landscape.ground;
         if !on_deck && !surface.is_empty() {
             use generals_sim::environment::landscape::SPAN;
             use glam::Vec3Swizzles;
@@ -594,7 +594,7 @@ impl GameLogic {
         }
         let gravity = o.gravity_per_second_squared().abs();
         let patch = crate::game_logic::ground_surface::ContactSurface::at(
-            self.ground_surface.as_ref(), surface, start, on_deck,
+            self.environment.ground_surface.as_ref(), surface, start, on_deck,
         );
         let drag = patch.drag(o.body_material());
         // Gravity tangent to the supporting plane, with rolling resistance
@@ -676,7 +676,7 @@ impl GameLogic {
         let Some(o) = self.objects.get(&id) else {
             return;
         };
-        let Some(body) = Body::of(o, self.frame, self.ground_surface.as_ref()) else {
+        let Some(body) = Body::of(o, self.frame, self.environment.ground_surface.as_ref()) else {
             return;
         };
         if !std::sync::Arc::ptr_eq(&change.actor, &o.visual_draw_identity_token)
@@ -699,7 +699,7 @@ impl GameLogic {
         // A pilot who already flew this tick may redirect the step or
         // yield distance. A second forward push would add free speed.
         // Stationary overlaps still need passive separation.
-        if matches!(body, Body::Flying) && o.horizontal_stepped_frame == Some(self.frame) {
+        if matches!(body, Body::Flying) && o.locomotor.horizontal_stepped_frame == Some(self.frame) {
             let leg = o.movement.velocity.with_y(0.) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
             if leg.length_squared() > 0.0001 {
                 let redirected = (leg + correction.with_y(0.)).clamp_length_max(leg.length());
@@ -735,7 +735,7 @@ impl GameLogic {
                 logical: Some(self.world_services.terrain().as_ref()),
                 terrain: self.terrain.as_ref(),
             };
-            let surface = terrain.surface_at(to, o.ground_height);
+            let surface = terrain.surface_at(to, o.surface.ground_height);
             let (_, height) = terrain.support_below(to.with_y(p.y), surface, false);
             let floor = self.physics_ground_y_with_deck(o, height);
             if to.y <= floor + 0.05 {
@@ -747,8 +747,8 @@ impl GameLogic {
             let cell = grid.world_to_grid(to);
             if (to - p).length_squared() < 0.0001
                 || !grid.is_valid_pos(cell)
-                || (o.locomotor_surfaces != 0
-                    && !valid_movement_terrain_at(grid, o.locomotor_surfaces, to, o.pathfind_layer))
+                || (o.locomotor.locomotor_surfaces != 0
+                    && !valid_movement_terrain_at(grid, o.locomotor.locomotor_surfaces, to, o.pathfind_layer))
             {
                 return;
             }
@@ -784,7 +784,7 @@ impl GameLogic {
         {
             o.set_ground_height_residual(ground, true);
             if let Body::Walker(radius) = body {
-                self.fieldcraft.room.note_displacement(o, radius, self.frame);
+                self.field_operations.fieldcraft.room.note_displacement(o, radius, self.frame);
             }
             if matches!(body, Body::Loose(_)) {
                 // Carry only accepted travel. Contact adds to existing motion,
@@ -879,7 +879,7 @@ mod tests {
         template.geometry_info.height = 6.;
         for id in [ObjectId(1), ObjectId(2)] {
             let mut tank = Object::new(template.clone(), id, Team::USA);
-            tank.loco_appearance = LocomotorAppearance::Treads;
+            tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
             tank.turret_ai.turret_enabled = true;
             tank.set_orientation(0.);
             tank.set_position(Vec3::ZERO);
@@ -944,8 +944,8 @@ mod tests {
                 "RockClusterMedium01" => false,
                 _ => continue,
             };
-            let response = Body::of(o, world.frame, world.ground_surface.as_ref());
-            if (o.get_position().y - o.ground_height).abs() > 0.05 {
+            let response = Body::of(o, world.frame, world.environment.ground_surface.as_ref());
+            if (o.get_position().y - o.surface.ground_height).abs() > 0.05 {
                 assert!(response.is_none(), "unsupported scenery must stay out of ground contacts");
                 continue;
             }
@@ -956,7 +956,7 @@ mod tests {
                 ),
                 "stone {:?} {:?} immobile={} structure={} active={} layer={} invalid={} held={} destroyed={}",
                 o.id, o.geometry_info(), o.is_kind_of(KindOf::Immobile), o.is_kind_of(KindOf::Structure),
-                collidable(o, world.frame), o.pathfind_layer, o.allow_invalid_position, o.is_physics_held(), o.status.destroyed,
+                collidable(o, world.frame), o.pathfind_layer, o.navigation.allow_invalid_position, o.is_physics_held(), o.status.destroyed,
             );
             seen[usize::from(small)] = true;
         }
@@ -971,10 +971,10 @@ mod tests {
         let mut car = Object::new(ThingTemplate::new("Car"), ObjectId(1), Team::USA);
         car.set_position(p);
         car.set_orientation(0.);
-        car.loco_appearance = LocomotorAppearance::WheelsFour;
+        car.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
         // Heavy enough that the mass coupling stays within a percent of the
         // full closing transfer this test was written for.
-        car.physics_mass = 1000.;
+        car.physics.physics_mass = 1000.;
         let mut shape = *car.geometry_info();
         shape.authored = true;
         shape.geom_type = crate::game_logic::HostGeometryType::Box;
@@ -1017,8 +1017,8 @@ mod tests {
         let mut car = Object::new(ThingTemplate::new("Car"), car_id, Team::USA);
         car.set_position(p);
         car.set_orientation(0.);
-        car.loco_appearance = LocomotorAppearance::WheelsFour;
-        car.physics_mass = mass;
+        car.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+        car.physics.physics_mass = mass;
         car.movement.velocity = Vec3::new(30., 0., 15.);
         let mut shape = *car.geometry_info();
         shape.authored = true;
@@ -1125,7 +1125,7 @@ mod tests {
         t.add_kind_of(KindOf::Hulk).add_kind_of(KindOf::Immobile);
         let mut hull = Object::new(t, id, Team::USA);
         hull.set_position(at);
-        hull.physics_mass = 10.;
+        hull.physics.physics_mass = 10.;
         hull.set_loose(Vec3::ONE).rest();
         assert!(!hull.needs_loose_step());
         w.objects.insert(id, hull);
@@ -1179,7 +1179,7 @@ mod tests {
         let o = &world.objects[&stone];
         assert!(o.get_position().z > first.z);
         assert_eq!(o.movement.velocity, Vec3::ZERO);
-        assert_eq!(o.get_position().y, o.ground_height);
+        assert_eq!(o.get_position().y, o.surface.ground_height);
     }
 
     #[test]
@@ -1190,7 +1190,7 @@ mod tests {
             template.add_kind_of(KindOf::Infantry);
             let mut walker = Object::new(template, id, Team::USA);
             walker.set_position(start - Vec3::X);
-            walker.loco_appearance = LocomotorAppearance::LegsTwo;
+            walker.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
             walker.movement.velocity = Vec3::X * 15.;
             world.objects.insert(id, walker);
             let mut contacts = WorldContacts::default();
@@ -1284,12 +1284,12 @@ mod tests {
             assert!(world.apply_immobile_collide_bounce(ObjectId(2), ObjectId(1), 5.).unwrap());
             let body = &world.objects[&ObjectId(2)];
             assert_eq!(body.movement.velocity, Vec3::new(0., -60., 15.));
-            assert_eq!(body.pending_velocity_change.y, 0.);
+            assert_eq!(body.physics.pending_velocity_change.y, 0.);
         }
-        let rebound = world.objects[&ObjectId(2)].pending_velocity_change;
+        let rebound = world.objects[&ObjectId(2)].physics.pending_velocity_change;
         assert!(rebound.x > 0.);
         let body = world.objects.get_mut(&ObjectId(2)).unwrap();
-        body.pending_velocity_change = Vec3::ZERO;
+        body.physics.pending_velocity_change = Vec3::ZERO;
         // The movement mirror is still tangent, but a fresh blast has
         // pushed the rigid hull back into the obstacle.
         body.set_loose(Vec3::ONE).velocity = Vec3::new(-30., -60., 15.);
@@ -1298,7 +1298,7 @@ mod tests {
             let body = &world.objects[&ObjectId(2)];
             assert_eq!(body.physical_velocity(), Vec3::new(0., -60., 15.));
             assert_eq!(body.movement.velocity, Vec3::new(0., -60., 15.));
-            assert_eq!(body.pending_velocity_change, rebound);
+            assert_eq!(body.physics.pending_velocity_change, rebound);
         }
     }
 
@@ -1329,10 +1329,10 @@ mod tests {
                 .create_object_for_player(name, 0, Vec3::new(x, 60., 100.))
                 .unwrap();
             let o = world.objects.get_mut(&id).unwrap();
-            o.loco_appearance = appearance;
-            o.allow_collide_force = true;
-            o.physics_mass = 1.;
-            o.ground_height = 0.;
+            o.locomotor.loco_appearance = appearance;
+            o.collision.allow_collide_force = true;
+            o.physics.physics_mass = 1.;
+            o.surface.ground_height = 0.;
             id
         };
         let jet = spawn("WingProbe", LocomotorAppearance::Wings, 100.);
@@ -1360,9 +1360,9 @@ mod tests {
             let id = w.create_object_for_player("DeckWalker", 0, at + Vec3::X * offset).unwrap();
             place(&mut w, id, at + Vec3::X * offset);
             let o = w.objects.get_mut(&id).unwrap();
-            o.loco_appearance = LocomotorAppearance::LegsTwo;
+            o.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
             o.pathfind_layer = layer;
-            o.ground_height = at.y;
+            o.surface.ground_height = at.y;
             id
         };
         let left = walker(0.);
@@ -1398,7 +1398,7 @@ mod tests {
     #[test]
     fn partition_separates_level_flight_by_loaded_mass_without_changing_altitude() {
         let (mut w, a, b) = pair();
-        w.objects.get_mut(&b).unwrap().contained_items_mass = 2.;
+        w.objects.get_mut(&b).unwrap().physics.contained_items_mass = 2.;
         let start = [a, b].map(|id| w.objects[&id].get_position());
         w.update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
@@ -1450,7 +1450,7 @@ mod tests {
         let mut t = ThingTemplate::new("BikeProbe");
         t.add_kind_of(KindOf::Vehicle);
         let mut bike = Object::new(t, ObjectId(9999), Team::USA);
-        bike.loco_appearance = LocomotorAppearance::Motorcycle;
+        bike.locomotor.loco_appearance = LocomotorAppearance::Motorcycle;
         let mut g = *bike.geometry_info();
         g.authored = true;
         g.geom_type = crate::game_logic::HostGeometryType::Cylinder;

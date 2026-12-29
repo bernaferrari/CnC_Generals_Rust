@@ -99,7 +99,7 @@ impl GameLogic {
                 return !container.status.disabled_subdued;
             }
             let overlord = container.is_overlord_style_container();
-            let helix = container.is_helix_transport;
+            let helix = container.passengers.is_helix_transport;
             let kind = container.get_template().contain_module.kind;
             let transport = kind.is_mobile_container()
                 || kind == crate::game_logic::ContainModuleKind::InternetHack;
@@ -111,7 +111,7 @@ impl GameLogic {
             }
             if helix
                 && checked_passenger.is_some()
-                && checked_passenger == container.overlord_portable_occupant
+                && checked_passenger == container.passengers.overlord_portable_occupant
             {
                 return true;
             }
@@ -133,13 +133,13 @@ impl GameLogic {
                 }
             }
             let Some(outer_id) = container.contained_by else {
-                return container.passengers_allowed_to_fire;
+                return container.passengers.passengers_allowed_to_fire;
             };
             let outer_is_overlord = self.objects.get(&outer_id).is_some_and(|outer| {
-                outer.is_overlord_style_container() || outer.is_helix_transport
+                outer.is_overlord_style_container() || outer.passengers.is_helix_transport
             });
             if !transport || !outer_is_overlord {
-                if !container.passengers_allowed_to_fire {
+                if !container.passengers.passengers_allowed_to_fire {
                     return false;
                 }
                 checked_passenger = None;
@@ -268,9 +268,9 @@ impl GameLogic {
         }
         // C++ ActionManager.cpp:740-748 — dozer DISARM InvalidShot → NOT_POSSIBLE.
         if result == CanAttackResult::InvalidShot && source.is_kind_of(KindOf::Dozer) {
-            let disarm = source.slot_uses_disarm(source.active_weapon_slot)
+            let disarm = source.slot_uses_disarm(source.firing.active_weapon_slot)
                 || source
-                    .weapon_name_for_slot(source.active_weapon_slot)
+                    .weapon_name_for_slot(source.firing.active_weapon_slot)
                     .is_none();
             if disarm {
                 return CanAttackResult::NotPossible;

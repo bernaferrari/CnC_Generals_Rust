@@ -254,7 +254,7 @@ impl HostScriptExecutionDriver<'_> {
                 .any(|object| {
                     object.has_ai_update_interface()
                         && object
-                            .completed_waypoint_labels
+                            .navigation.completed_waypoint_labels
                             .iter()
                             .any(|label| label == path)
                 }),

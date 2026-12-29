@@ -8,7 +8,7 @@ fn waiting_clip(clip: f32, between: f32) -> Object {
         ObjectId(1),
         Team::USA,
     );
-    attacker.last_fire_frame = 77;
+    attacker.firing.last_fire_frame = 77;
     crate::fixture_content::arm_slot_with_stats(
         &mut attacker,
         0,
@@ -41,7 +41,7 @@ fn waiting_clip_seconds_payload(clip: f32, between: f32) -> Object {
         ObjectId(1),
         Team::USA,
     );
-    attacker.last_fire_frame = 77;
+    attacker.firing.last_fire_frame = 77;
     attacker.weapon = Some(Weapon {
         damage: 10.0,
         range: 200.0,
@@ -62,22 +62,22 @@ fn shorter_clip_deadline_stays_ready_across_refresh_and_actual_object_acceptance
 
     let mut attacker = waiting_clip(0.25, 1.0);
     attacker.refresh_weapon_fire_status(1.2);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReloadingClip);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReloadingClip);
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(2));
     assert!(!attacker.can_fire_slot(0, 1.2));
 
     attacker.refresh_weapon_fire_status(1.25);
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(2));
     assert!(!attacker.weapon.as_ref().unwrap().reloading_clip);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
     assert!(attacker.can_fire_slot(0, 1.25));
     assert_eq!(
-        attacker.last_fire_frame, 77,
+        attacker.firing.last_fire_frame, 77,
         "refresh is not an accepted shot"
     );
     attacker.refresh_weapon_fire_status(1.25);
     attacker.refresh_weapon_fire_status(1.3);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
     assert!(attacker.can_fire_slot(0, 1.3));
 
     // Actual Object acceptance owns its real queue. This primitive control
@@ -91,19 +91,19 @@ fn shorter_clip_deadline_stays_ready_across_refresh_and_actual_object_acceptance
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(attacker.last_fire_frame, 88);
+    assert_eq!(attacker.firing.last_fire_frame, 88);
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(1));
     assert_eq!(attacker.weapon.as_ref().unwrap().last_fire_time, 1.3);
     attacker.refresh_weapon_fire_status(1.4);
     assert_eq!(
-        attacker.weapon_fire_status,
+        attacker.firing.weapon_fire_status,
         WeaponFireStatus::BetweenFiringShots
     );
     assert!(!attacker.can_fire_slot(0, 1.4));
     // The accepted shot was frame 88; its 1.0s DelayBetweenShots is 30 frames,
     // so the frame scheduler reopens at frame 118 (3.93s on the seconds clock).
     attacker.refresh_weapon_fire_status(118.0 / 30.0);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(1));
 }
 
@@ -111,10 +111,10 @@ fn shorter_clip_deadline_stays_ready_across_refresh_and_actual_object_acceptance
 fn delayed_clip_poll_retains_original_deadline_in_existing_weapon_payload() {
     let mut attacker = waiting_clip_seconds_payload(1.0, 2.0);
     attacker.refresh_weapon_fire_status(4.0);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(2));
     assert!(!attacker.weapon.as_ref().unwrap().reloading_clip);
-    assert_eq!(attacker.last_fire_frame, 77);
+    assert_eq!(attacker.firing.last_fire_frame, 77);
     assert!(
         attacker.can_fire_slot(0, 2.0),
         "the deadline was 2.0, not the later polling time"
@@ -127,7 +127,7 @@ fn delayed_clip_poll_retains_original_deadline_in_existing_weapon_payload() {
     assert_eq!(generals_save::codec::encode(&restored).unwrap(), bytes);
     attacker.weapon = Some(restored);
     attacker.refresh_weapon_fire_status(4.0);
-    assert_eq!(attacker.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
     assert!(attacker.can_fire_slot(0, 2.0));
     assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(2));
 }
@@ -168,7 +168,7 @@ fn actual_secondary_pitch_definition_is_independent_of_limited_primary() {
     assert!(attacker.is_slot_within_target_pitch(1, &target));
     assert_eq!(attacker.select_combat_weapon_slot(&target, 1.0), Some(1));
     assert_eq!(
-        attacker.active_weapon_slot, 0,
+        attacker.firing.active_weapon_slot, 0,
         "selection query does not switch slot"
     );
 }

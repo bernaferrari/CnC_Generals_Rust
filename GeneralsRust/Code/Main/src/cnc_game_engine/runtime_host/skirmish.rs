@@ -318,7 +318,7 @@ impl CnCGameEngine {
                     }
                 }
                 if let Some(faction) = args.get("faction") {
-                    let definitions = self.game_logic.player_template_definitions.as_ref()
+                    let definitions = self.game_logic.player_setup.player_template_definitions.as_ref()
                         .ok_or("receiving world has no player template definitions")?;
                     let setup_handle = self.game_client.skirmish_setup();
                     let mut setup = lock_or_recover(&setup_handle);
@@ -647,7 +647,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if mode == GameMode::Skirmish {
             if let Some(faction) = args.get("faction") {
-                let definitions = self.game_logic.player_template_definitions.as_ref()
+                let definitions = self.game_logic.player_setup.player_template_definitions.as_ref()
                     .ok_or("receiving world has no player template definitions")?;
                 let setup_handle = self.game_client.skirmish_setup();
                 let mut setup = lock_or_recover(&setup_handle);
@@ -665,8 +665,8 @@ impl CnCGameEngine {
                 crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
                     &lock_or_recover(&self.game_client.skirmish_setup()),
                     Some(map.as_str()),
-                    self.game_logic.player_template_definitions.as_ref(),
-                    self.game_logic.multiplayer_definitions.as_deref()
+                    self.game_logic.player_setup.player_template_definitions.as_ref(),
+                    self.game_logic.player_setup.multiplayer_definitions.as_deref()
                         .ok_or("receiving world has no multiplayer settings")?,
                 )
                 .or_else(|| Some(host_fallback_skirmish(&map, args.get("faction").map(String::as_str))))
@@ -753,7 +753,7 @@ impl CnCGameEngine {
                 && !faction.trim().eq_ignore_ascii_case("random")
                 && !faction.trim().is_empty()
             {
-                let definitions = self.game_logic.player_template_definitions.as_ref()
+                let definitions = self.game_logic.player_setup.player_template_definitions.as_ref()
                     .ok_or("receiving world has no player template definitions")?;
                 set_host_skirmish_faction(&mut setup, definitions, faction)?;
             }

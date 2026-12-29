@@ -31,7 +31,7 @@ fn group_status(
         };
         let unit = &frame.objects[i];
         if unit.destroyed
-            || unit.sold
+            || unit.construction.sold
             || unit.health_current <= 0.
             || !frame.is_owned_by_local(unit)
         {
@@ -44,7 +44,7 @@ fn group_status(
         status.critical += usize::from(fraction < 0.25);
         // Garrisoned members still count, but their hidden positions are not
         // meaningful camera destinations. Keep the first member on ties.
-        if unit.contained_by.is_none()
+        if unit.occupants.contained_by.is_none()
             && !unit.drawable_hidden
             && unit.position.is_finite()
             && status.weakest.is_none_or(|(low, _)| fraction < low)
@@ -76,12 +76,12 @@ fn visit_nearby(
     use crate::presentation_frame::{PresentationObjectType, RenderableObject};
     let eligible = |o: &RenderableObject| {
         o.is_mobile
-            && o.has_weapon
+            && o.weapon.present
             && !o.is_structure
             && o.health_current > 0.
-            && !o.sold
+            && !o.construction.sold
             && !o.destroyed
-            && o.contained_by.is_none()
+            && o.occupants.contained_by.is_none()
             && !o
                 .kind_of
                 .iter()
@@ -364,7 +364,7 @@ pub(super) fn render_control_groups(
         && !frame.selected.is_empty()
         && frame.selected.iter().all(|id| {
             engine.presentation_ro(*id).is_some_and(|o| {
-                frame.is_owned_by_local(o) && !o.destroyed && !o.sold && o.health_current > 0.
+                frame.is_owned_by_local(o) && !o.destroyed && !o.construction.sold && o.health_current > 0.
             })
         })
     {
@@ -491,8 +491,8 @@ mod tests {
         let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let mut anchor = frame.objects.iter().find(|o| o.id == id).unwrap().clone();
         anchor.is_mobile = true;
-        anchor.has_weapon = true;
-        anchor.selectable = true;
+        anchor.weapon.present = true;
+        anchor.selection.selectable = true;
         anchor.owner_player_id = Some(0);
         frame.objects = (10..=19)
             .map(|n| {
@@ -503,7 +503,7 @@ mod tests {
                     10 => o.selected = true,
                     11 => o.position.x += 1.,
                     12 => o.owner_player_id = Some(1),
-                    13 => o.contained_by = Some(id),
+                    13 => o.occupants.contained_by = Some(id),
                     14 => std::sync::Arc::make_mut(&mut o.kind_of).push(KindOf::Aircraft),
                     15 => std::sync::Arc::make_mut(&mut o.kind_of).push(KindOf::Worker),
                     16 => o.drawable_hidden = true,
@@ -551,7 +551,7 @@ mod tests {
                     _ => 5.,
                 };
                 o.destroyed = id.0 == 14;
-                o.sold = id.0 == 15;
+                o.construction.sold = id.0 == 15;
                 o.drawable_hidden = id.0 == 12;
                 o
             })

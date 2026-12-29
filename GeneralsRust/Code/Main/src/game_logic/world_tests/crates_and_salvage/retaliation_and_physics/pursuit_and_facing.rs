@@ -67,7 +67,7 @@ fn private_face_turns_toward_target() {
     );
     assert!(after_cmd.face_active());
     assert!(after_cmd.face_can_turn_in_place());
-    assert_eq!(after_cmd.locomotor_goal_type, LocoGoalType::Angle);
+    assert_eq!(after_cmd.locomotor.locomotor_goal_type, LocoGoalType::Angle);
     assert_eq!(after_cmd.get_orientation(), yaw0);
     // AI chooses the Angle goal; the Locomotor turns the body on the logic frame.
     // The AI state machine enters FacingObject on its first update and the
@@ -80,9 +80,9 @@ fn private_face_turns_toward_target() {
     assert!(
         (yaw1 - yaw0).abs() > 1e-4,
         "yaw0={yaw0} yaw1={yaw1} loco={:?} state={:?} goal={:?}",
-        after_tick.cur_locomotor_name,
+        after_tick.locomotor.cur_locomotor_name,
         after_tick.ai_state(),
-        after_tick.locomotor_goal_type
+        after_tick.locomotor.locomotor_goal_type
     );
 }
 
@@ -100,7 +100,7 @@ fn private_face_position_sets_angle_goal_without_yaw_snap() {
         crate::fixture_content::locomote(&mut o, &["Surfaces = GROUND", "Speed = 30", "Acceleration = 100", "TurnRate = 180"]);
         o.set_orientation(0.0);
         o.movement.turn_rate = std::f32::consts::PI * 30.0;
-        o.min_speed = 0.0;
+        o.locomotor.min_speed = 0.0;
         o.set_position(Vec3::ZERO);
         o
     });
@@ -111,13 +111,13 @@ fn private_face_position_sets_angle_goal_without_yaw_snap() {
         let o = logic.objects.get(&aid).unwrap();
         assert_eq!(o.ai_state(), crate::game_logic::AIState::FacingPosition);
         assert!(o.face_active());
-        assert_eq!(o.locomotor_goal_type, LocoGoalType::Angle);
+        assert_eq!(o.locomotor.locomotor_goal_type, LocoGoalType::Angle);
         assert_eq!(o.get_orientation(), yaw0);
     }
     let _ = logic.update_movement(&[aid], 1.0 / 30.0);
     let o = logic.objects.get(&aid).unwrap();
     assert!((o.get_orientation() - yaw0).abs() > 1e-4);
-    assert_eq!(o.locomotor_goal_type, LocoGoalType::Angle);
+    assert_eq!(o.locomotor.locomotor_goal_type, LocoGoalType::Angle);
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn private_face_object_min_speed_uses_position_explicit() {
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_orientation(0.0);
-        o.min_speed = 25.0;
+        o.locomotor.min_speed = 25.0;
         o.set_position(Vec3::ZERO);
         o
     });
@@ -147,7 +147,7 @@ fn private_face_object_min_speed_uses_position_explicit() {
     assert!(logic.private_face_object(aid, vid));
     let o = logic.objects.get(&aid).unwrap();
     assert!(!o.face_can_turn_in_place());
-    assert_eq!(o.locomotor_goal_type, LocoGoalType::PositionExplicit);
+    assert_eq!(o.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
     assert_eq!(o.movement.target_position, Some(vpos));
     assert_eq!(o.get_orientation(), 0.0);
 }
@@ -217,7 +217,7 @@ fn private_stop_clears_attack() {
     assert!(o.target.is_none());
     assert!(o.movement.target_position.is_none());
     assert_eq!(o.ai_state(), crate::game_logic::AIState::Idle);
-    assert!(!o.idle_mood_reset_pending);
+    assert!(!o.orders.idle_mood_reset_pending);
     assert!(o.unit_ai_runtime.machine().idle_initialized);
 }
 
@@ -298,8 +298,8 @@ fn request_attack_path_sets_flags() {
         .request_attack_path(aid, Some(vid), Vec3::new(80.0, 0.0, 0.0))
         .expect("valid attack request fixture");
     let a = logic.objects.get(&aid).unwrap();
-    assert!(a.is_attack_path || a.movement.target_position.is_some() || a.status.attacking);
-    assert_eq!(a.requested_victim_id, Some(vid));
+    assert!(a.navigation.is_attack_path || a.movement.target_position.is_some() || a.status.attacking);
+    assert_eq!(a.navigation.requested_victim_id, Some(vid));
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn request_attack_path_rate_limits() {
         .request_attack_path(aid, None, Vec3::new(20.0, 0.0, 0.0))
         .expect("valid deferred attack fixture");
     let a = logic.objects.get(&aid).unwrap();
-    assert!(deferred || a.queue_for_path_frame > 0);
+    assert!(deferred || a.navigation.queue_for_path_frame > 0);
 }
 
 #[test]
@@ -365,7 +365,7 @@ fn private_attack_object_sets_target_and_shots() {
     );
     let a = logic.objects.get(&aid).unwrap();
     assert_eq!(a.target, Some(vid));
-    assert_eq!(a.max_shots_to_fire, 3);
+    assert_eq!(a.firing.max_shots_to_fire, 3);
     assert!(a.status.attacking);
 }
 
@@ -409,7 +409,7 @@ fn private_attack_object_installs_max_shots_after_attack_enter() {
     );
     let a = logic.objects.get(&aid).unwrap();
     assert_eq!(a.target, Some(vid));
-    assert_eq!(a.max_shots_to_fire, 0);
+    assert_eq!(a.firing.max_shots_to_fire, 0);
 }
 
 #[test]
@@ -427,5 +427,5 @@ fn request_object_path_sets_target() {
     let o = logic.objects.get(&id).unwrap();
     assert!(o.movement.target_position.is_some());
     assert!(!o.movement.path.is_empty());
-    assert!(!o.waiting_for_path);
+    assert!(!o.navigation.waiting_for_path);
 }

@@ -57,12 +57,12 @@ fn ordinary_guard_commands_reject_ineligible_actor_without_changing_peer() {
             .unwrap();
         assert_eq!(id, peer_id);
         let before = world.host_object(id).unwrap().ai_state();
-        let old_source = world.host_object(id).unwrap().last_command_source;
+        let old_source = world.host_object(id).unwrap().orders.last_command_source;
         assert!(!world.unit_command_guard_position(id, Vec3::new(10., 0., 20.)));
         assert!(!world.unit_command_guard_object(id, id));
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.ai_state(), before);
-        assert_eq!(actor.last_command_source, old_source);
+        assert_eq!(actor.orders.last_command_source, old_source);
         assert_eq!(actor.guard_position(), None);
         assert_eq!(actor.guard_target(), None);
         assert!(peer.unit_command_guard_position(peer_id, Vec3::new(30., 0., 40.)));

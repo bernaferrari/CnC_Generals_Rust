@@ -193,7 +193,7 @@ fn observe(logic: &GameLogic) -> Value {
         "faction":format!("{:?}",o.team),"alive":o.is_alive(),"position":o.get_position().to_array(),
         "health":o.health.current,"target":o.target.map(|id|id.0),"state":format!("{:?}",o.ai_state()),
         "paused":logic.skirmish_ai_auto_engage_paused(o.id),"discharge":o.weapon_discharge_marker().sequence,
-        "fire_intents":o.fire_intent_count,"weapon_slots":(0..3).map(|slot|o.weapon_slot(slot).is_some()).collect::<Vec<_>>()
+        "fire_intents":o.firing.fire_intent_count,"weapon_slots":(0..3).map(|slot|o.weapon_slot(slot).is_some()).collect::<Vec<_>>()
     })).collect();
     json!({"frame":logic.get_frame(),"players":players,"objects":objects,
         "ai_count":logic.host_ai_player_count(),"ai_activity":logic.host_ai_activity_count(),
@@ -282,12 +282,12 @@ fn violations(logic: &GameLogic, case: Case) -> Vec<String> {
             require(
                 o.target.is_none()
                     && o.weapon_discharge_marker().sequence == 0
-                    && o.fire_intent_count == 0
+                    && o.firing.fire_intent_count == 0
                     && (0..3).all(|slot| o.weapon_slot(slot).is_none()),
                 format!("owner {id} weaponless inactivity"),
             );
             require(
-                o.power_provided == 0 && o.power_consumed == 0,
+                o.production.power_provided == 0 && o.production.power_consumed == 0,
                 format!("owner {id} authored zero energy"),
             );
         } else {

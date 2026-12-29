@@ -58,7 +58,7 @@ impl GameLogic {
         ) {
             // C++ startPreparation: tryInfiltrationEvent after createSpecialObject/initLaser.
             self.try_infiltration_event(target_id);
-            self.hero_abilities.record_infiltration();
+            self.unit_abilities.hero_abilities.record_infiltration();
             self.special_ability_set_pack_model(object_id, false, false, true);
         }
         self.special_ability_notify_start_preparation_with_recipient(
@@ -69,7 +69,7 @@ impl GameLogic {
         let mut channel =
             SpecialAbilityChannel::new(kind, target_id, SpecialAbilityPhase::Preparing, prep_ms);
         channel.special_object_id = special_object_id;
-        self.hero_abilities.set_ability_channel(object_id, channel);
+        self.unit_abilities.hero_abilities.set_ability_channel(object_id, channel);
         if matches!(
             kind,
             SpecialAbilityKind::StealCash | SpecialAbilityKind::DisableVehicle
@@ -112,8 +112,8 @@ impl GameLogic {
             flip_after_unpack,
             mine,
         );
-        self.hero_abilities.take_ability_channel(object_id);
-        self.pending_special_abilities.remove(&object_id);
+        self.unit_abilities.hero_abilities.take_ability_channel(object_id);
+        self.tactical_powers.pending_special_abilities.remove(&object_id);
         self.special_ability_set_pack_model(object_id, false, false, false);
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.set_status_using_ability(false);
@@ -124,7 +124,7 @@ impl GameLogic {
         // copy. The field write still happens after a refused assign.
         self.path_approach_with_state_ignoring(object_id, dest, AIState::Moving, Some(target_id));
         if let Some(obj) = self.objects.get_mut(&object_id) {
-            obj.ignored_obstacle_id = Some(target_id);
+            obj.blocking.ignored_obstacle_id = Some(target_id);
         }
     }
 
@@ -141,7 +141,7 @@ impl GameLogic {
         };
         const EPS: f32 = 0.000_1;
         let (timings, variation) = self.ability_timings_for(object_id, kind);
-        let channel = match self.hero_abilities.ability_channel(object_id).copied() {
+        let channel = match self.unit_abilities.hero_abilities.ability_channel(object_id).copied() {
             Some(channel) if channel.kind != kind || channel.target_id != target_id => {
                 self.abort_special_ability_on_new_order_with_effects(object_id, effects);
                 None
@@ -154,7 +154,7 @@ impl GameLogic {
                     && self.special_ability_unit_can_face(object_id)
                 {
                     self.start_facing(object_id, target_id);
-                    self.hero_abilities.set_ability_channel(
+                    self.unit_abilities.hero_abilities.set_ability_channel(
                         object_id,
                         SpecialAbilityChannel::new(kind, target_id, SpecialAbilityPhase::Facing, 0),
                     );
@@ -177,7 +177,7 @@ impl GameLogic {
                     effects,
                 ) {
                     self.abort_special_ability_on_new_order_with_effects(object_id, effects);
-                    self.pending_special_abilities.remove(&object_id);
+                    self.tactical_powers.pending_special_abilities.remove(&object_id);
                     return Ok(SpecialAbilityTick::Finished);
                 }
                 if timings.prep_ms == 0 {
@@ -188,7 +188,7 @@ impl GameLogic {
             }
             Some(channel) if channel.phase == SpecialAbilityPhase::Facing => {
                 if self.continue_facing_with_effects(object_id, target_id, dt, effects) {
-                    self.hero_abilities.set_ability_channel(object_id, channel);
+                    self.unit_abilities.hero_abilities.set_ability_channel(object_id, channel);
                     return Ok(SpecialAbilityTick::Waiting);
                 }
                 let unpack_ms = crate::game_logic::thing::vary_pack_unpack_duration_ms(
@@ -208,7 +208,7 @@ impl GameLogic {
                     effects,
                 ) {
                     self.abort_special_ability_on_new_order_with_effects(object_id, effects);
-                    self.pending_special_abilities.remove(&object_id);
+                    self.tactical_powers.pending_special_abilities.remove(&object_id);
                     return Ok(SpecialAbilityTick::Finished);
                 }
                 if timings.prep_ms == 0 {
@@ -232,7 +232,7 @@ impl GameLogic {
                     channel.unstealthed = true;
                 }
                 if channel.remaining_seconds > EPS {
-                    self.hero_abilities.set_ability_channel(object_id, channel);
+                    self.unit_abilities.hero_abilities.set_ability_channel(object_id, channel);
                     return Ok(SpecialAbilityTick::Waiting);
                 }
                 self.finish_unpack(object_id, &timings);
@@ -244,7 +244,7 @@ impl GameLogic {
                     effects,
                 ) {
                     self.abort_special_ability_on_new_order_with_effects(object_id, effects);
-                    self.pending_special_abilities.remove(&object_id);
+                    self.tactical_powers.pending_special_abilities.remove(&object_id);
                     return Ok(SpecialAbilityTick::Finished);
                 }
                 if timings.prep_ms == 0 {
@@ -272,7 +272,7 @@ impl GameLogic {
                         return Ok(SpecialAbilityTick::Waiting);
                     }
                     self.abort_special_ability_on_new_order_with_effects(object_id, effects);
-                    self.pending_special_abilities.remove(&object_id);
+                    self.tactical_powers.pending_special_abilities.remove(&object_id);
                     return Ok(SpecialAbilityTick::Finished);
                 }
                 if kind == crate::game_logic::host_hero_abilities::SpecialAbilityKind::DisableVehicle {
@@ -287,7 +287,7 @@ impl GameLogic {
                 let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
 
                 if remaining > EPS {
-                    self.hero_abilities.set_ability_channel(
+                    self.unit_abilities.hero_abilities.set_ability_channel(
                         object_id,
                         SpecialAbilityChannel {
                             remaining_seconds: remaining,
@@ -302,7 +302,7 @@ impl GameLogic {
             Some(channel) if channel.phase == SpecialAbilityPhase::Packing => {
                 let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
                 if remaining > EPS {
-                    self.hero_abilities.set_ability_channel(
+                    self.unit_abilities.hero_abilities.set_ability_channel(
                         object_id,
                         SpecialAbilityChannel {
                             remaining_seconds: remaining,
@@ -311,8 +311,8 @@ impl GameLogic {
                     );
                     Ok(SpecialAbilityTick::Waiting)
                 } else {
-                    self.hero_abilities.take_ability_channel(object_id);
-                    self.pending_special_abilities.remove(&object_id);
+                    self.unit_abilities.hero_abilities.take_ability_channel(object_id);
+                    self.tactical_powers.pending_special_abilities.remove(&object_id);
                     self.special_ability_set_pack_model(object_id, false, false, false);
                     if let Some(obj) = self.objects.get_mut(&object_id) {
                         obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
@@ -346,8 +346,8 @@ impl GameLogic {
         self.stop_lotus_prep_sound_loop(object_id);
         self.kill_special_objects_with_effects(object_id, effects);
         if pack_ms == 0 {
-            self.hero_abilities.take_ability_channel(object_id);
-            self.pending_special_abilities.remove(&object_id);
+            self.unit_abilities.hero_abilities.take_ability_channel(object_id);
+            self.tactical_powers.pending_special_abilities.remove(&object_id);
             self.special_ability_set_pack_model(object_id, false, false, false);
             if let Some(obj) = self.objects.get_mut(&object_id) {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
@@ -412,7 +412,7 @@ impl GameLogic {
                 );
             }
         }
-        self.hero_abilities.set_ability_channel(
+        self.unit_abilities.hero_abilities.set_ability_channel(
             object_id,
             SpecialAbilityChannel::new(kind, target_id, SpecialAbilityPhase::Packing, pack_ms),
         );

@@ -114,12 +114,12 @@ fn wave_guide_moves_and_damages_after_dam_die() {
     let prop_id = crate::game_logic::ObjectId(999);
     let mut marker = crate::game_logic::Object::new(prop, prop_id, Team::Neutral);
     marker.set_position(glam::Vec3::new(30., 0., 3.));
-    marker.topple_data = Some(Box::new(HostToppleData::default()));
+    marker.collapse.topple_data = Some(Box::new(HostToppleData::default()));
     logic.objects.insert(prop_id, marker);
 
     let _ = logic.mark_object_for_destruction(dam_id, None);
     assert!(!logic.objects.get(&wg_id).unwrap().status.disabled_default);
-    assert!(logic.objects.get(&wg_id).unwrap().wave_guide_data.is_some());
+    assert!(logic.objects.get(&wg_id).unwrap().collapse.wave_guide_data.is_some());
 
     // Advance past WaveDelay (~23 frames) + motion into tank.
     for _ in 0..40 {
@@ -134,7 +134,7 @@ fn wave_guide_moves_and_damages_after_dam_die() {
     );
     let marker = &logic.objects[&prop_id];
     assert!(marker.status.wet);
-    let fall = marker.topple_data.as_ref().unwrap();
+    let fall = marker.collapse.topple_data.as_ref().unwrap();
     assert_eq!(fall.state, HostToppleState::Falling);
     assert_eq!(fall.options, TOPPLE_OPTIONS_NO_BOUNCE | TOPPLE_OPTIONS_NO_FX);
     assert!(fall.dir_x > 0. && fall.dir_y > 0.);
@@ -439,7 +439,7 @@ End
     if let Some(wg) = logic
         .objects
         .get_mut(&wg_id)
-        .and_then(|o| o.wave_guide_data.as_mut())
+        .and_then(|o| o.collapse.wave_guide_data.as_mut())
     {
         wg.final_destination = Some((5000.0, 0.0));
         wg.initialized = true;
@@ -502,7 +502,7 @@ fn authored_wave_audio_is_owner_local_at_strict_due_boundaries() {
             .unwrap();
         let object = logic.objects.get_mut(&id).unwrap();
         object.status.disabled_default = false;
-        object.wave_guide_data = Some(Box::new(HostWaveGuideData {
+        object.collapse.wave_guide_data = Some(Box::new(HostWaveGuideData {
             active_frame: 1,
             initialized: true,
             final_destination: Some((5000.0, 0.0)),
@@ -553,7 +553,7 @@ fn authored_wave_audio_is_owner_local_at_strict_due_boundaries() {
             );
             assert_eq!(
                 logic.objects[&id]
-                    .wave_guide_data
+                    .collapse.wave_guide_data
                     .as_ref()
                     .unwrap()
                     .splash_sound_frame,

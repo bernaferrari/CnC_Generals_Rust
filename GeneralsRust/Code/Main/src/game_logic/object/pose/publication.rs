@@ -165,20 +165,20 @@ impl crate::game_logic::GameLogic {
         let radius = object.geometry_info().bounding_circle_radius();
         let layer = object.pathfind_layer;
         if !crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement(object) {
-            let old = object.pathfind_cur_cell;
+            let old = object.navigation.pathfind_cur_cell;
             if old.0 >= 0 && old.1 >= 0 {
                 self.pathfinding_system
                     .grid
                     .clear_path_position_square(id.0, radius, old, layer);
-                object.pathfind_cur_cell = (-1, -1);
+                object.navigation.pathfind_cur_cell = (-1, -1);
             }
             return;
         }
         let position = object.get_position();
         let footprint = self.pathfinding_system.grid.path_position_footprint(object);
-        object.pathfind_cur_cell = self.pathfinding_system.grid.update_path_position_cell(
+        object.navigation.pathfind_cur_cell = self.pathfinding_system.grid.update_path_position_cell(
             &footprint,
-            object.pathfind_cur_cell,
+            object.navigation.pathfind_cur_cell,
             position,
         );
     }
@@ -198,10 +198,10 @@ impl crate::game_logic::GameLogic {
             self.pathfinding_system.grid.clear_path_position_square(
                 id.0,
                 object.geometry_info().bounding_circle_radius(),
-                object.pathfind_cur_cell,
+                object.navigation.pathfind_cur_cell,
                 object.pathfind_layer,
             );
-            object.pathfind_cur_cell = (-1, -1);
+            object.navigation.pathfind_cur_cell = (-1, -1);
         }
         object.pathfind_layer = layer;
         self.update_owned_pathfinder_position(id);

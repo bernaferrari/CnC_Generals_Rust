@@ -170,7 +170,7 @@ fn neutron_unman_deselects_and_idles_ai() {
     );
     assert!(!obj.status.moving);
     assert_eq!(
-        obj.last_command_source,
+        obj.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
     );
     assert!(
@@ -273,7 +273,7 @@ fn overlord_bunker_infantry_fire_without_helix_flag() {
         "bunker infantry must fire (before={hp_before} after={hp_after})"
     );
     assert!(
-        logic.host_object(bunker).unwrap().passengers_allowed_to_fire,
+        logic.host_object(bunker).unwrap().passengers.passengers_allowed_to_fire,
         "authored bunker allows passengers to fire"
     );
 }
@@ -404,7 +404,7 @@ fn subdued_transport_stops_passenger_fire() {
         .expect("humvee");
     {
         let t = logic.host_object_mut(truck).unwrap();
-        t.passengers_allowed_to_fire = true;
+        t.passengers.passengers_allowed_to_fire = true;
     }
     let rider = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(0.0, 0.0, 0.0))

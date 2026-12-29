@@ -8,7 +8,7 @@ impl GameLogic {
     /// C++ AIUpdateInterface::privateMoveToPosition.
     pub fn private_move_to_position(&mut self, unit_id: ObjectId, pos: glam::Vec3) -> bool {
         let from_player = self.objects.get(&unit_id).is_some_and(|u| {
-            u.last_command_source
+            u.orders.last_command_source
                 == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
         });
         let pos = if from_player {
@@ -37,17 +37,17 @@ impl GameLogic {
         });
         let adjusts = !u.is_parachuting()
             && !landed_chinook
-            && !(u.chinook_ai.is_some() && u.allow_invalid_position)
-            && !u.ultra_accurate;
-        let surfaces = if u.locomotor_surfaces != 0 {
-            u.locomotor_surfaces
+            && !(u.chinook_ai.is_some() && u.navigation.allow_invalid_position)
+            && !u.locomotor.ultra_accurate;
+        let surfaces = if u.locomotor.locomotor_surfaces != 0 {
+            u.locomotor.locomotor_surfaces
         } else {
             generals_sim::pathfinding::SURFACE_GROUND
         };
-        let crusher = u.crusher_level > 0;
+        let crusher = u.collision.crusher_level > 0;
         let radius = u.selection_radius;
         let player = u.owner_player_id;
-        let level = if crusher { u.crusher_level.max(1) } else { 0 };
+        let level = if crusher { u.collision.crusher_level.max(1) } else { 0 };
         let rider = u.has_object_status_bit("STATUS_RIDER8");
         let projectile = u.is_kind_of(crate::game_logic::KindOf::Projectile);
         let try_adjust = adjusts && !rider;
@@ -66,7 +66,7 @@ impl GameLogic {
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -79,7 +79,7 @@ impl GameLogic {
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -100,7 +100,7 @@ impl GameLogic {
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            self.map_loaded,
+                            self.map_load.map_loaded,
                             self.terrain.as_ref(),
                             &self.pathfinding_system.grid,
                         );
@@ -117,7 +117,7 @@ impl GameLogic {
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            self.map_loaded,
+                            self.map_load.map_loaded,
                             self.terrain.as_ref(),
                             &self.pathfinding_system.grid,
                         );
@@ -167,7 +167,7 @@ impl GameLogic {
         }
         let temporary_transport = self.objects.get(&unit_id).is_some_and(|object| {
             !was_idle
-                && object.last_command_source
+                && object.orders.last_command_source
                     == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
                 && object.transport_movement().state.is_some()
         });
@@ -175,12 +175,12 @@ impl GameLogic {
             self.suspend_transport_for_temporary_move(unit_id);
         }
         let delayed = if let Some(u) = self.objects.get_mut(&unit_id) {
-            u.is_blocked = false;
-            let from_ai = u.last_command_source
+            u.blocking.is_blocked = false;
+            let from_ai = u.orders.last_command_source
                 == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             if u.unit_ai_runtime.machine_locked() && (was_idle || !from_ai) {
-                u.num_frames_blocked = 0;
-                u.is_blocked_and_stuck = false;
+                u.blocking.num_frames_blocked = 0;
+                u.blocking.is_blocked_and_stuck = false;
                 return true;
             }
 
@@ -197,8 +197,8 @@ impl GameLogic {
                     crate::game_logic::object::TemporaryAiMove {
                         deadline: self.frame.wrapping_add(600),
                         goal,
-                        saved_destination: u.requested_destination,
-                        saved_path_goal: u.path_goal_position,
+                        saved_destination: u.navigation.requested_destination,
+                        saved_path_goal: u.navigation.path_goal_position,
                     },
                 );
             } else {
@@ -213,12 +213,12 @@ impl GameLogic {
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
-            u.set_adjust_destinations(!u.ultra_accurate);
-            u.try_one_more_repath = true;
+            u.set_adjust_destinations(!u.locomotor.ultra_accurate);
+            u.blocking.try_one_more_repath = true;
             u.start_move_at_frame(self.frame);
             u.set_status_moving(true);
-            u.num_frames_blocked = 0;
-            u.is_blocked_and_stuck = false;
+            u.blocking.num_frames_blocked = 0;
+            u.blocking.is_blocked_and_stuck = false;
             if let Some(cliff) = enter_model {
                 if cliff {
                     let climb =
@@ -234,7 +234,7 @@ impl GameLogic {
                 }
             }
             let delayed = !u.begin_request_move_path(goal, frame);
-            u.is_final_goal = adjusts;
+            u.navigation.is_final_goal = adjusts;
             delayed
         } else {
             return false;
@@ -242,20 +242,20 @@ impl GameLogic {
         self.resolve_installed_path_layers(unit_id);
         if delayed {
             if let Some(u) = self.objects.get_mut(&unit_id) {
-                u.is_blocked = false;
-                u.num_frames_blocked = 0;
-                u.is_blocked_and_stuck = false;
-                u.path_extra_distance = 0.0;
-                u.desired_speed = 999_999.0;
+                u.blocking.is_blocked = false;
+                u.blocking.num_frames_blocked = 0;
+                u.blocking.is_blocked_and_stuck = false;
+                u.navigation.path_extra_distance = 0.0;
+                u.locomotor.desired_speed = 999_999.0;
                 u.set_status_moving(true);
             }
             self.start_move_sound(unit_id);
             return true;
         }
         if let Some(u) = self.objects.get_mut(&unit_id) {
-            u.is_blocked = false;
-            u.num_frames_blocked = 0;
-            u.is_blocked_and_stuck = false;
+            u.blocking.is_blocked = false;
+            u.blocking.num_frames_blocked = 0;
+            u.blocking.is_blocked_and_stuck = false;
         }
         // C++ AIUpdateInterface::requestPath: a unit that can fly and is not on
         // the ground takes computeQuickPath (getAircraftPath) immediately and
@@ -264,7 +264,7 @@ impl GameLogic {
             || self.request_object_path(unit_id, goal);
         if ok {
             if let Some(u) = self.objects.get_mut(&unit_id) {
-                u.desired_speed = 999_999.0;
+                u.locomotor.desired_speed = 999_999.0;
             }
             self.start_move_sound(unit_id);
         } else if let Some(u) = self.objects.get_mut(&unit_id) {
@@ -272,11 +272,11 @@ impl GameLogic {
             u.end_temporary_move_overlay(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            u.ignored_obstacle_id = None;
+            u.blocking.ignored_obstacle_id = None;
             u.set_locomotor_goal_none();
             if was_idle {
-                u.path_goal_position = None;
-                u.requested_destination = None;
+                u.navigation.path_goal_position = None;
+                u.navigation.requested_destination = None;
             }
         }
         if !ok && was_idle {
@@ -317,7 +317,7 @@ impl GameLogic {
         }
 
         u.set_status_force_attack(false);
-        u.ignored_obstacle_id = None;
+        u.blocking.ignored_obstacle_id = None;
         let _ = u;
         if left_attack
             && !self
@@ -352,8 +352,8 @@ impl GameLogic {
             }
             (
                 true,
-                u.is_blocked_and_stuck,
-                u.waiting_for_path,
+                u.blocking.is_blocked_and_stuck,
+                u.navigation.waiting_for_path,
                 u.movement.path.is_empty(),
                 u.approach_timestamp(),
                 u.prev_victim_pos(),
@@ -416,7 +416,7 @@ impl GameLogic {
                         .map(|w| {
                             (
                                 generals_sim::weapon::minimum_attack_range(w.min_range),
-                                u.attack_range_with_solo_set(w.range, &self.solo_weapon_bonus_set),
+                                u.attack_range_with_solo_set(w.range, &self.combat_rules.solo_weapon_bonus_set),
                             )
                         })
                         .unwrap_or((0.0, 0.0));
@@ -479,13 +479,13 @@ impl GameLogic {
                 u.set_prev_victim_pos(Some(raw));
                 if is_contact {
                     u.set_adjust_destinations(false);
-                    u.no_slow_down_as_approaching_dest = true;
+                    u.locomotor.no_slow_down_as_approaching_dest = true;
                 } else {
                     // C++ setAdjustsDestination(true) before requestPath(&goal, false).
                     // A deferred request never reaches the path_ok write.
                     u.set_adjust_destinations(true);
                 }
-                u.is_final_goal = false;
+                u.navigation.is_final_goal = false;
             }
             let path_ok = self.request_attack_path(unit_id, Some(vid), center)?;
             // C++ AIAttackApproachTargetState::computePath (AIStates.cpp:
@@ -540,7 +540,7 @@ impl GameLogic {
         if !can_compute {
             return Ok(false); // deferred
         }
-        if self.map_loaded {
+        if self.map_load.map_loaded {
             // requestAttackPath queues even aircraft. Retain an old installed
             // path and waiting until doPathfind consumes this request.
             return Ok(self.queue_initialized_path_request(unit_id));
@@ -642,14 +642,14 @@ impl GameLogic {
         let start = obj.get_position();
         let is_aircraft = obj.is_kind_of(KindOf::Aircraft)
             || obj.object_type == crate::game_logic::ObjectType::Aircraft;
-        let surfaces = if obj.locomotor_surfaces != 0 {
-            obj.locomotor_surfaces
+        let surfaces = if obj.locomotor.locomotor_surfaces != 0 {
+            obj.locomotor.locomotor_surfaces
         } else {
             Object::default_locomotor_surfaces_for_template(&obj.thing().template)
         };
-        let is_crusher = obj.crusher_level > 0;
+        let is_crusher = obj.collision.crusher_level > 0;
         let unit_radius = obj.selection_radius;
-        let is_final = obj.is_final_goal;
+        let is_final = obj.navigation.is_final_goal;
         let adjusts = obj.adjust_destinations();
         let projectile = obj.is_kind_of(KindOf::Projectile);
         let loco = if surfaces != 0 {
@@ -678,7 +678,7 @@ impl GameLogic {
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -703,7 +703,7 @@ impl GameLogic {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                self.map_loaded,
+                                self.map_load.map_loaded,
                                 self.terrain.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
@@ -732,7 +732,7 @@ impl GameLogic {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                self.map_loaded,
+                                self.map_load.map_loaded,
                                 self.terrain.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
@@ -762,12 +762,12 @@ impl GameLogic {
         let last_node = waypoints.last().copied();
         let ok = if let Some(obj) = self.objects.get_mut(&id) {
             obj.request_path_at_frame(dest, waypoints, self.frame);
-            obj.path_timestamp = self.frame;
+            obj.navigation.path_timestamp = self.frame;
             true
         } else {
             false
         };
-        if ok && self.objects.get(&id).is_some_and(|obj| obj.is_final_goal) {
+        if ok && self.objects.get(&id).is_some_and(|obj| obj.navigation.is_final_goal) {
             if let Some(last) = last_node {
                 self.register_path_goal(id, last);
             }

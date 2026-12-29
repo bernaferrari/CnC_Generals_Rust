@@ -756,7 +756,7 @@ impl GameLogic {
         if target.is_cave_style_container() {
             // CaveContain stores the roster in its tracker; it never calls
             // OpenContain::addToContainList's stealth counter update.
-            return (0, self.cave_system.contain_count(target.cave_index));
+            return (0, self.infrastructure.cave_system.contain_count(target.passengers.cave_index));
         }
         let occupants = target.contained_units();
         let stealth = occupants
@@ -841,7 +841,7 @@ impl GameLogic {
 
         if target.is_cave_style_container() {
             return Some(usize::from(
-                self.cave_system.has_capacity(target.cave_index),
+                self.infrastructure.cave_system.has_capacity(target.passengers.cave_index),
             ));
         }
 
@@ -849,7 +849,7 @@ impl GameLogic {
             // TunnelTracker::isValidContainerFor checks the shared count even
             // when this unit is already in the pool or a local roster is stale.
             return Some(usize::from(
-                self.tunnel_network.has_capacity(target.tunnel_system_key()),
+                self.infrastructure.tunnel_network.has_capacity(target.tunnel_system_key()),
             ));
         }
 
@@ -1133,7 +1133,7 @@ impl GameLogic {
             return false;
         }
 
-        let unit_in_tunnel = self.tunnel_network.player_holding_unit(unit_id).is_some();
+        let unit_in_tunnel = self.infrastructure.tunnel_network.player_holding_unit(unit_id).is_some();
         if !unit.can_move() && !unit_in_tunnel {
             return false;
         }
@@ -1153,7 +1153,7 @@ impl GameLogic {
         if is_cave {
             if unit.is_kind_of(KindOf::Aircraft)
                 || (!same_controller
-                    && (self.cave_system.contain_count(target.cave_index) > 0
+                    && (self.infrastructure.cave_system.contain_count(target.passengers.cave_index) > 0
                         || target.is_faction_structure()))
             {
                 return false;
@@ -1162,7 +1162,7 @@ impl GameLogic {
             if unit.is_kind_of(KindOf::Aircraft)
                 || (!same_controller
                     && (self
-                        .tunnel_network
+                        .infrastructure.tunnel_network
                         .contain_count(target.tunnel_system_key())
                         > 0
                         || target.is_faction_structure()))

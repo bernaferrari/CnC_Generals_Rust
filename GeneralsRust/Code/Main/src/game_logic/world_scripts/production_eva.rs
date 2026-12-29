@@ -27,7 +27,7 @@ impl GameLogic {
     pub fn unit_training(
         &self,
     ) -> &crate::game_logic::host_unit_training::HostUnitTrainingRegistry {
-        &self.unit_training
+        &self.upgrade_effects.unit_training
     }
 
     #[cfg(test)]
@@ -103,7 +103,7 @@ impl GameLogic {
     pub fn radar_notification_snapshot(
         &self,
     ) -> Vec<crate::game_logic::radar_notifications::RadarEntry> {
-        self.radar_notifications.snapshot()
+        self.alerts.radar_notifications.snapshot()
     }
 
     pub fn queue_radar_message<S: Into<String>>(&mut self, message: S) {
@@ -135,8 +135,8 @@ impl GameLogic {
             timestamp: self.get_total_play_time(),
             kind,
         };
-        self.radar_notifications.push(entry.clone());
-        self.last_radar_event = Some(entry);
+        self.alerts.radar_notifications.push(entry.clone());
+        self.alerts.last_radar_event = Some(entry);
         // C++ W3DRadar.cpp:546-576: the `RadarEvent` chirp is not a queue-time
         // cue. It plays exactly once per radar event on the first visible draw
         // (`soundPlayed`, suppressed for beacons) inside `drawEvents`, which the
@@ -158,7 +158,7 @@ impl GameLogic {
     #[cfg(test)]
     /// Last radar message text.
     pub fn last_radar_message_text(&self) -> Option<&str> {
-        self.last_radar_event.as_ref().map(|e| e.text.as_str())
+        self.alerts.last_radar_event.as_ref().map(|e| e.text.as_str())
     }
 
     /// C++ Object::isLocallyControlled — controlling player is local, not faction Team.
@@ -230,9 +230,9 @@ impl GameLogic {
             crate_id: victim_id,
             picker_id: saboteur_id,
         };
-        self.host_money_crates.record_money_floating_text(add);
-        self.host_money_crates.record_money_floating_text(lose);
-        self.saboteur.record_cash_floating_texts();
+        self.income.host_money_crates.record_money_floating_text(add);
+        self.income.host_money_crates.record_money_floating_text(lose);
+        self.unit_abilities.saboteur.record_cash_floating_texts();
     }
 
     pub fn do_sabotage_feedback_fx(
@@ -261,9 +261,9 @@ impl GameLogic {
         }
         if let Some(obj) = self.objects.get_mut(&victim_id) {
             obj.flash_as_selected();
-            self.saboteur.record_flash_as_selected();
+            self.unit_abilities.saboteur.record_flash_as_selected();
         }
-        self.saboteur.record_feedback_fx();
+        self.unit_abilities.saboteur.record_feedback_fx();
     }
 
     /// C++ TheEva->setShouldPlay(EVA_BuildingBeingStolen) when capture prep starts.
@@ -445,7 +445,7 @@ impl GameLogic {
             ("sneak", _) => EvaEvent::SuperweaponLaunchedEnemySneakAttack,
             _ => return,
         };
-        self.eva_announcements.request(event);
+        self.feedback.eva_announcements.request(event);
         #[cfg(test)] { self.observations.announcements.eva_special_launched_misc = self.observations.announcements.eva_special_launched_misc.saturating_add(1); }
     }
 
@@ -460,13 +460,13 @@ impl GameLogic {
         {
             return;
         }
-        self.eva_announcements
+        self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::BeaconDetected);
-        self.eva_beacon_detected = self.eva_beacon_detected.saturating_add(1);
+        self.alerts.eva_beacon_detected = self.alerts.eva_beacon_detected.saturating_add(1);
     }
 
     pub fn eva_beacon_detected_count(&self) -> u32 {
-        self.eva_beacon_detected
+        self.alerts.eva_beacon_detected
     }
 
     #[cfg(test)]
@@ -528,7 +528,7 @@ impl GameLogic {
             return;
         }
         // The event comes from this object's admitted StealthUpdate, not its name.
-        self.eva_announcements.request_named(event);
+        self.feedback.eva_announcements.request_named(event);
         #[cfg(test)] { self.observations.announcements.eva_hero_detected = self.observations.announcements.eva_hero_detected.saturating_add(1); }
     }
 
@@ -566,7 +566,7 @@ impl GameLogic {
             ("scud", _) => EvaEvent::SuperweaponLaunchedEnemyScudStorm,
             _ => return,
         };
-        self.eva_announcements.request(event);
+        self.feedback.eva_announcements.request(event);
         #[cfg(test)] { self.observations.announcements.eva_superweapon_launched = self.observations.announcements.eva_superweapon_launched.saturating_add(1); }
     }
 
@@ -625,7 +625,7 @@ impl GameLogic {
             ("scud", _) => EvaEvent::SuperweaponDetectedEnemyScudStorm,
             _ => return,
         };
-        self.eva_announcements.request(event);
+        self.feedback.eva_announcements.request(event);
         #[cfg(test)] { self.observations.announcements.eva_superweapon_detected = self.observations.announcements.eva_superweapon_detected.saturating_add(1); }
     }
 
@@ -633,7 +633,7 @@ impl GameLogic {
     /// Global `m_superweaponHiddenByScript` is draw-only — do not consult
     /// `script_superweapon_display_enabled` here.
     fn eva_superweapon_ready_timer_hidden(&mut self, source_id: ObjectId) -> bool {
-        if self.script_superweapon_hidden_objects.contains(&source_id) {
+        if self.script_hud.script_superweapon_hidden_objects.contains(&source_id) {
             return true;
         }
         self.latch_eva_superweapon_science_hidden(source_id)
@@ -642,21 +642,21 @@ impl GameLogic {
     /// C++ SuperweaponInfo::m_hiddenByScience is captured at addSuperweapon
     /// (InGameUI.cpp:559) and never cleared (srj :568-570).
     fn latch_eva_superweapon_science_hidden(&mut self, source_id: ObjectId) -> bool {
-        if let Some(&hidden) = self.eva_superweapon_science_hidden.get(&source_id) {
+        if let Some(&hidden) = self.script_hud.eva_superweapon_science_hidden.get(&source_id) {
             return hidden;
         }
         if !self.objects.contains_key(&source_id) {
             return false;
         }
         let hidden = self.compute_eva_hidden_by_science_now(source_id);
-        self.eva_superweapon_science_hidden
+        self.script_hud.eva_superweapon_science_hidden
             .insert(source_id, hidden);
         hidden
     }
 
     #[cfg(test)]
     fn eva_science_hidden_latched(&self, source_id: ObjectId) -> bool {
-        self.eva_superweapon_science_hidden
+        self.script_hud.eva_superweapon_science_hidden
             .get(&source_id)
             .copied()
             .unwrap_or(false)
@@ -664,7 +664,7 @@ impl GameLogic {
 
     #[cfg(test)]
     fn clear_eva_science_hidden_latch(&mut self, source_id: ObjectId) {
-        self.eva_superweapon_science_hidden.remove(&source_id);
+        self.script_hud.eva_superweapon_science_hidden.remove(&source_id);
         if let Some(obj) = self.objects.get_mut(&source_id) {
             obj.special_powers.authored_public_timer_registered.clear();
             obj.special_powers.authored_public_timer_hidden_by_science.clear();
@@ -676,7 +676,7 @@ impl GameLogic {
         source_id: ObjectId,
         module_index: u32,
     ) -> bool {
-        if self.script_superweapon_hidden_objects.contains(&source_id) {
+        if self.script_hud.script_superweapon_hidden_objects.contains(&source_id) {
             return true;
         }
         self.latch_eva_superweapon_science_hidden_for_module(source_id, module_index)
@@ -924,7 +924,7 @@ impl GameLogic {
             ("scud", _) => EvaEvent::SuperweaponReadyEnemyScudStorm,
             _ => return,
         };
-        self.eva_announcements.request(event);
+        self.feedback.eva_announcements.request(event);
         #[cfg(test)] { self.observations.announcements.eva_superweapon_ready = self.observations.announcements.eva_superweapon_ready.saturating_add(1); }
     }
 
@@ -1339,7 +1339,7 @@ impl GameLogic {
         if let Some(object) = self.objects.get_mut(&vehicle_id) {
             if !object.status.disabled_unmanned {
                 object.apply_kill_pilot_unmanned_at_frame(
-                    &mut self.health_events,
+                    &mut self.feedback.health_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     self.frame,
                 );
@@ -1357,7 +1357,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         let Some(object) = self.objects.get(&vehicle_id) else { return Ok(false) };
         let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
-        if let Some(source) = object.last_damage_source.filter(|id| self.objects.get(id).is_some()) {
+        if let Some(source) = object.damage.last_damage_source.filter(|id| self.objects.get(id).is_some()) {
             self.score_the_kill_experience_with_effects_and_interpreter(
                 source, vehicle_id, None, effects,
             )?;
@@ -1387,7 +1387,7 @@ impl GameLogic {
         energy_bonus: i32,
         has_power_plant_update: bool,
     ) -> bool {
-        if !self.objects.get(&object_id).is_some_and(|obj| obj.overcharge_enabled) {
+        if !self.objects.get(&object_id).is_some_and(|obj| obj.production.overcharge_enabled) {
             return false;
         }
         if has_power_plant_update {
@@ -1413,7 +1413,7 @@ impl GameLogic {
                     (
                         obj.thing().template.energy_bonus.unwrap_or(0),
                         obj.thing().template.power_plant_update.is_some(),
-                        obj.overcharge_enabled,
+                        obj.production.overcharge_enabled,
                     )
                 })
             })
@@ -1458,7 +1458,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, object)| object.overcharge_enabled)
+            .filter(|(_, object)| object.production.overcharge_enabled)
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -1653,7 +1653,7 @@ impl GameLogic {
                     crate::game_logic::host_radar_stealth_vision::live_object_kind_of_cpp_mask(
                         object.thing().template.kind_of.iter(),
                     );
-                let tunnel = object.is_tunnel_network;
+                let tunnel = object.passengers.is_tunnel_network;
                 if let Some(player) = self.players.get_mut(&owner) {
                     player
                         .academy_stats

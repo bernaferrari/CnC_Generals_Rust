@@ -106,7 +106,7 @@ impl Body {
 
     fn from_object(world: &GameLogic, o: &Object) -> Option<Self> {
         // A prize on the ground is walked around like a wreck.
-        let prize = world.air_drops.lies_there(o.id);
+        let prize = world.field_operations.air_drops.lies_there(o.id);
         let wreck = prize || o.is_kind_of(KindOf::Hulk);
         let role = GroundRole::of(o).or(wreck.then_some(GroundRole::Vehicle))?;
         if !prize && !collidable(o, world.frame) || o.status.destroyed || (!wreck && !o.is_alive())
@@ -273,8 +273,8 @@ impl GameLogic {
         // A retry may have deliberately routed around parked armor.
         // Preserve its bends until the unit is moving freely again.
         if reserved_leg(o)
-            || self.fieldcraft.room.awaiting_route(o)
-            || self.fieldcraft.room.stalled(o.id, self.frame)
+            || self.field_operations.fieldcraft.room.awaiting_route(o)
+            || self.field_operations.fieldcraft.room.stalled(o.id, self.frame)
         {
             return None;
         }
@@ -315,7 +315,7 @@ impl GameLogic {
         if grid.is_static_blocked(grid.world_to_grid(at)) {
             return None;
         }
-        if !grid.ground_leg_clear(at, next, o.ground_surfaces(), o.crusher_level > 0) {
+        if !grid.ground_leg_clear(at, next, o.ground_surfaces(), o.collision.crusher_level > 0) {
             return None;
         }
         // Never immediately undo a route around a burning road.
@@ -334,7 +334,7 @@ impl GameLogic {
             // keeping the nose clear of a wall.
             let heading = Vec3::new(way.x, 0., way.y);
             if grid
-                .steering_contact(at, next, way, radii, o.crusher_level > 0)
+                .steering_contact(at, next, way, radii, o.collision.crusher_level > 0)
                 .is_some()
                 || !grid.can_enter_heading(o, heading, next.xz().distance(at.xz()))
             {
@@ -350,7 +350,7 @@ fn occupied_post_after_a_full_steering_window_stays_blocked() {
     let mut template = ThingTemplate::new("ReturningWalker");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
     let mut walker = Object::new(template, ObjectId(1), Team::USA);
-    walker.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     walker.set_position(Vec3::new(8., 0., 12.));
     let post = Vec2::new(24., 12.);
     let mut peer = Body::from_object(&GameLogic::new(), &walker).unwrap();
@@ -404,7 +404,7 @@ fn check_waiting_formation(formation_size: usize) {
     for i in 0..MASS_ORDER as u32 {
         let id = ObjectId(i + 1);
         let mut actor = Object::new(template.clone(), id, Team::USA);
-        actor.loco_appearance = LocomotorAppearance::Treads;
+        actor.locomotor.loco_appearance = LocomotorAppearance::Treads;
         let at = Vec3::new(
             100. + (i % 12) as f32 * 32.,
             0.,
@@ -417,14 +417,14 @@ fn check_waiting_formation(formation_size: usize) {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let post = at + Vec3::X * 180.;
-        actor.requested_destination = Some(post);
+        actor.navigation.requested_destination = Some(post);
         actor.movement.target_position = Some(post);
-        actor.waiting_for_path = id == waiting;
+        actor.navigation.waiting_for_path = id == waiting;
         posts.push((id, post.xz()));
         world.objects.insert(id, actor);
     }
     world
-        .fieldcraft
+        .field_operations.fieldcraft
         .room
         .assign(posts.into_iter().take(formation_size));
     let mut crowd = Crowd::survey(&world);
@@ -437,7 +437,7 @@ fn check_waiting_formation(formation_size: usize) {
             .near(crowd.bodies[slot].at, 1.)
             .any(|b| b.id == waiting)
     );
-    world.objects.get_mut(&waiting).unwrap().waiting_for_path = false;
+    world.objects.get_mut(&waiting).unwrap().navigation.waiting_for_path = false;
     world.look_ahead(&mut crowd);
     assert!(crowd.plans[slot].is_some());
 }
@@ -456,18 +456,18 @@ fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
     let start = Vec3::new(105., 0., 105.);
     let bend = start + Vec3::Z * 36.;
     let goal = start + Vec3::X * 70.;
-    unit.loco_appearance = LocomotorAppearance::LegsTwo;
+    unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     unit.set_position(start);
     unit.movement.set_path_coords(vec![start, bend, goal]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-    unit.is_exact_path = true;
+    unit.navigation.is_exact_path = true;
     world.objects.insert(id, unit);
     let advance = |world: &mut GameLogic| {
         world.cut_corners(&[id]);
         world.objects[&id].movement.current_path_position()
     };
     assert_eq!(advance(&mut world), Some(bend));
-    world.objects.get_mut(&id).unwrap().is_exact_path = false;
+    world.objects.get_mut(&id).unwrap().navigation.is_exact_path = false;
     assert_eq!(
         advance(&mut world),
         Some(bend),
@@ -486,11 +486,11 @@ fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
         1,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.requested_destination = Some(start - Vec3::X * 50.);
-    unit.waiting_for_path = true;
+    unit.navigation.requested_destination = Some(start - Vec3::X * 50.);
+    unit.navigation.waiting_for_path = true;
     world.share_berths(&[id]);
     assert_eq!(advance(&mut world), Some(bend), "pending redirect");
-    world.objects.get_mut(&id).unwrap().waiting_for_path = false;
+    world.objects.get_mut(&id).unwrap().navigation.waiting_for_path = false;
     let bank = start + Vec3::X * 30.;
     let cell = world.pathfinding_system.grid.world_to_grid(bank);
     world

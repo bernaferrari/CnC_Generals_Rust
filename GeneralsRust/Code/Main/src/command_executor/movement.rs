@@ -56,8 +56,8 @@ impl<'a> CommandExecutor<'a> {
             id: obj.id,
             position: obj.get_position(),
             bounding_radius: Self::bounding_circle_radius(obj),
-            formation_id: obj.formation_id,
-            formation_offset: obj.formation_offset,
+            formation_id: obj.navigation.formation_id,
+            formation_offset: obj.navigation.formation_offset,
             alive: obj.is_alive(),
             held_or_contained: obj.status.disabled_held || obj.contained_by.is_some(),
             disabled_held: obj.status.disabled_held,
@@ -82,7 +82,7 @@ impl<'a> CommandExecutor<'a> {
                 generals_sim::object::BodyDamageType::ReallyDamaged
                     | generals_sim::object::BodyDamageType::Rubble
             ),
-            move_priority: obj.selected_locomotor_definition.map(|loco| loco.move_priority),
+            move_priority: obj.locomotor.selected_locomotor_definition.map(|loco| loco.move_priority),
         }
     }
 
@@ -175,7 +175,7 @@ impl<'a> CommandExecutor<'a> {
                 let hulk = o.is_kind_of(crate::game_logic::KindOf::Hulk);
                 let body = hulk || (fact.alive && (fact.infantry || fact.vehicle) && !fact.held_or_contained);
                 // Where he will be, if he is on his way.
-                let at = o.requested_destination.filter(|_| {
+                let at = o.navigation.requested_destination.filter(|_| {
                     o.owner_player_id == Some(self.current_player_id) && o.ai_state() == AIState::Moving
                 }).unwrap_or(o.get_position());
                 // A reserved destination or a stationary infantry screen can
@@ -194,7 +194,7 @@ impl<'a> CommandExecutor<'a> {
             })
             .collect();
         let grid = &self.game_logic.pathfinding_system.grid;
-        let ways = |id: ObjectId| self.game_logic.host_object(id).map(|unit| unit.locomotor_surfaces)
+        let ways = |id: ObjectId| self.game_logic.host_object(id).map(|unit| unit.locomotor.locomotor_surfaces)
             .filter(|&surfaces| surfaces != 0).unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
         // What all of them can stand on, or else what any of them can.
         let common = ground.iter().fold(u32::MAX, |all, m| all & ways(m.id));
@@ -730,7 +730,7 @@ impl<'a> CommandExecutor<'a> {
             if self
                 .game_logic
                 .host_object(unit_id)
-                .is_some_and(|u| u.forbid_player_commands)
+                .is_some_and(|u| u.orders.forbid_player_commands)
             {
                 continue;
             }
@@ -888,13 +888,13 @@ impl<'a> CommandExecutor<'a> {
             let fid0 = units
                 .first()
                 .and_then(|id| self.game_logic.host_object(*id))
-                .map(|o| o.formation_id)
+                .map(|o| o.navigation.formation_id)
                 .unwrap_or(0);
             fid0 == 0
                 || !units.iter().all(|&id| {
                     self.game_logic
                         .host_object(id)
-                        .map(|o| o.formation_id == fid0 && fid0 != 0)
+                        .map(|o| o.navigation.formation_id == fid0 && fid0 != 0)
                         .unwrap_or(false)
                 })
         };
@@ -970,7 +970,7 @@ impl<'a> CommandExecutor<'a> {
             if self
                 .game_logic
                 .host_object(unit_id)
-                .is_some_and(|u| u.forbid_player_commands)
+                .is_some_and(|u| u.orders.forbid_player_commands)
             {
                 continue;
             }

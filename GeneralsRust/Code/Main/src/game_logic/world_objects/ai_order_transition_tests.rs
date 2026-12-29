@@ -70,7 +70,7 @@ fn move_order_keeps_raw_ai_goal_and_publishes_installed_destination() {
     assert!(path_goal.is_some());
 
     let frame = publish(&mut logic);
-    assert_eq!(actor(&frame, oid).move_destination, path_goal);
+    assert_eq!(actor(&frame, oid).orders.move_destination, path_goal);
 }
 
 #[test]
@@ -121,8 +121,8 @@ fn attack_command_sets_target_and_state_in_the_same_frame() {
 
     let frame = publish(&mut logic);
     let published = actor(&frame, oid);
-    assert_eq!(published.attack_target, Some(vid));
-    assert_eq!(published.ai_state_ordinal, AIState::Attacking.to_ordinal());
+    assert_eq!(published.orders.attack_target, Some(vid));
+    assert_eq!(published.orders.ai_state_ordinal, AIState::Attacking.to_ordinal());
 }
 
 #[test]
@@ -182,9 +182,9 @@ fn attack_path_installs_and_publishes_its_victim() {
     let path_len = host.movement.path.len();
     let frame = publish(&mut logic);
     let published = actor(&frame, uid);
-    assert_eq!(published.attack_target, Some(vid));
-    assert_eq!(published.move_destination, path_goal);
-    assert_eq!(usize::from(published.path_len), path_len);
+    assert_eq!(published.orders.attack_target, Some(vid));
+    assert_eq!(published.orders.move_destination, path_goal);
+    assert_eq!(usize::from(published.motion.path_len), path_len);
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn path_approach_preserves_the_requested_state() {
         AIState::Gathering
     );
     assert_eq!(
-        actor(&publish(&mut logic), oid).ai_state_ordinal,
+        actor(&publish(&mut logic), oid).orders.ai_state_ordinal,
         AIState::Gathering.to_ordinal()
     );
 }
@@ -284,7 +284,7 @@ fn troop_crawler_assault_engages_from_the_receiving_world() {
         frame
             .objects
             .iter()
-            .any(|row| row.id != enemy && row.attack_target == Some(enemy))
+            .any(|row| row.id != enemy && row.orders.attack_target == Some(enemy))
     );
 }
 
@@ -349,7 +349,7 @@ fn laser_guided_preparation_engages_with_the_secondary_weapon() {
         if logic.host_object(mid).is_some_and(|object| {
             object.target == Some(eid)
                 && object.ai_state() == crate::game_logic::AIState::Attacking
-                && object.active_weapon_slot == 1
+                && object.firing.active_weapon_slot == 1
         }) {
             break;
         }
@@ -366,15 +366,15 @@ fn laser_guided_preparation_engages_with_the_secondary_weapon() {
             .host_objects()
             .lookup(&mid)
             .unwrap()
-            .active_weapon_slot,
+            .firing.active_weapon_slot,
         1
     );
 
     let frame = publish(&mut logic);
     let published = actor(&frame, mid);
-    assert_eq!(published.attack_target, Some(eid));
-    assert_eq!(published.ai_state_ordinal, AIState::Attacking.to_ordinal());
-    assert_eq!(published.active_weapon_slot, 1);
+    assert_eq!(published.orders.attack_target, Some(eid));
+    assert_eq!(published.orders.ai_state_ordinal, AIState::Attacking.to_ordinal());
+    assert_eq!(published.weapon.active_weapon_slot, 1);
 }
 
 #[test]
@@ -421,7 +421,7 @@ fn private_attack_object_publishes_the_actor_target() {
     // AIUpdate.cpp:3395 installs the goal before entering the attack state.
     // Diagnostic decision recording does not postpone the host transition.
     assert_eq!(logic.host_objects().lookup(&uid).unwrap().target, Some(vid));
-    assert_eq!(actor(&publish(&mut logic), uid).attack_target, Some(vid));
+    assert_eq!(actor(&publish(&mut logic), uid).orders.attack_target, Some(vid));
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn transfer_attack_retargets_the_original_attacker() {
         o.status.attacking = true;
     }
     let before = publish(&mut logic);
-    assert_eq!(actor(&before, attacker).attack_target, Some(from));
+    assert_eq!(actor(&before, attacker).orders.attack_target, Some(from));
     assert_eq!(logic.transfer_attack(from, to), 1);
 
     assert_eq!(
@@ -469,10 +469,10 @@ fn transfer_attack_retargets_the_original_attacker() {
     );
 
     assert_eq!(
-        actor(&publish(&mut logic), attacker).attack_target,
+        actor(&publish(&mut logic), attacker).orders.attack_target,
         Some(to)
     );
-    assert_eq!(actor(&before, attacker).attack_target, Some(from));
+    assert_eq!(actor(&before, attacker).orders.attack_target, Some(from));
 }
 
 #[test]
@@ -511,7 +511,7 @@ fn engagement_publishes_the_selected_target() {
 
     // AIAttackState::onEnter installs the victim (AIStates.cpp).
     assert_eq!(logic.host_objects().lookup(&uid).unwrap().target, Some(vid));
-    assert_eq!(actor(&publish(&mut logic), uid).attack_target, Some(vid));
+    assert_eq!(actor(&publish(&mut logic), uid).orders.attack_target, Some(vid));
 }
 
 #[test]
@@ -581,14 +581,14 @@ fn idle_mood_publishes_the_auto_acquired_target() {
         // C++ AutoAcquireEnemiesWhenIdle is a BITFIELD parsed from INI
         // (AIUpdate.cpp; AUTO_ACQUIRE_* flags) — get_next_mood_target gates
         // called_during_idle on AUTO_ACQUIRE_IDLE, not the legacy bool.
-        o.auto_acquire_idle_bits |=
+        o.orders.auto_acquire_idle_bits |=
             game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
         // AIIdleState::onEnter arms resetNextMoodCheckTime (now + forceIdleFrames),
         // and getNextMoodTarget returns NULL until then (AIUpdate.cpp:4543). The
         // victim arrives and the owner is nudged with
         // AIUpdateInterface::wakeUpAndAttemptToTarget (AIUpdate.cpp:4428).
-        o.next_mood_check_time = 0;
-        o.randomly_offset_mood_check = true;
+        o.orders.next_mood_check_time = 0;
+        o.orders.randomly_offset_mood_check = true;
     }
     // PartitionManager::update runs each frame; the new Objects are in its
     // cells before the mood scan queries them.
@@ -600,7 +600,7 @@ fn idle_mood_publishes_the_auto_acquired_target() {
 
     // AIStates.cpp:1417-1427 enters the attack during the owning mood update.
     assert_eq!(logic.host_objects().lookup(&oid).unwrap().target, Some(vid));
-    assert_eq!(actor(&publish(&mut logic), oid).attack_target, Some(vid));
+    assert_eq!(actor(&publish(&mut logic), oid).orders.attack_target, Some(vid));
 }
 
 #[test]
@@ -636,7 +636,7 @@ fn support_guard_publishes_its_engagement() {
         Some(vid),
         "host engage immediate"
     );
-    assert_eq!(actor(&publish(&mut logic), oid).attack_target, Some(vid));
+    assert_eq!(actor(&publish(&mut logic), oid).orders.attack_target, Some(vid));
 }
 
 #[test]
@@ -671,7 +671,7 @@ fn stop_attack_clears_the_current_target_without_rewriting_the_previous_frame() 
         o.status.attacking = true;
     }
     let before = publish(&mut logic);
-    assert_eq!(actor(&before, oid).attack_target, Some(vid));
+    assert_eq!(actor(&before, oid).orders.attack_target, Some(vid));
     logic.stop_attack_decision_aware_for_test(oid);
 
     // Host engagement clears same-frame so combat cannot keep firing.
@@ -680,8 +680,8 @@ fn stop_attack_clears_the_current_target_without_rewriting_the_previous_frame() 
         "host target must clear immediately on stop"
     );
 
-    assert_eq!(actor(&publish(&mut logic), oid).attack_target, None);
-    assert_eq!(actor(&before, oid).attack_target, Some(vid));
+    assert_eq!(actor(&publish(&mut logic), oid).orders.attack_target, None);
+    assert_eq!(actor(&before, oid).orders.attack_target, Some(vid));
 }
 
 #[test]
@@ -839,7 +839,7 @@ fn target_choice_publishes_the_exact_attack_receipt() {
         })
         .collect();
     assert_eq!(receipts, [(a, Some(b))]);
-    assert_eq!(actor(&frame, a).attack_target, Some(b));
+    assert_eq!(actor(&frame, a).orders.attack_target, Some(b));
 }
 
 #[test]
@@ -870,7 +870,7 @@ fn destination_and_stop_publish_the_receiving_movement_goal() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    let events = logic.movement_events.drain_for_host_boundary();
+    let events = logic.feedback.movement_events.drain_for_host_boundary();
     assert!(!events.is_empty(), "move log should hold destination");
 
     let waypoint = Vec3::new(50.0, 0.0, 25.0);
@@ -879,7 +879,7 @@ fn destination_and_stop_publish_the_receiving_movement_goal() {
     assert_eq!(events[0].destination, Some(waypoint.to_array()));
 
     let before = publish(&mut logic);
-    assert_eq!(actor(&before, a).move_destination, Some(waypoint));
+    assert_eq!(actor(&before, a).orders.move_destination, Some(waypoint));
     logic
         .host_object_mut(a)
         .unwrap()
@@ -892,8 +892,8 @@ fn destination_and_stop_publish_the_receiving_movement_goal() {
             .target_position
             .is_none()
     );
-    assert_eq!(actor(&publish(&mut logic), a).move_destination, None);
-    assert_eq!(actor(&before, a).move_destination, Some(waypoint));
+    assert_eq!(actor(&publish(&mut logic), a).orders.move_destination, None);
+    assert_eq!(actor(&before, a).orders.move_destination, Some(waypoint));
 }
 
 #[test]
@@ -943,13 +943,13 @@ fn ordinary_object_writes_feed_later_frames_and_leave_earlier_frames_frozen() {
     let updated = publish(&mut logic);
     assert_eq!(actor(&updated, oid).health_current, 60.0);
     assert_eq!(
-        actor(&updated, oid).move_destination,
+        actor(&updated, oid).orders.move_destination,
         Some(Vec3::new(11.0, 0.0, 5.0))
     );
-    assert_eq!(actor(&updated, oid).attack_target, Some(victim));
+    assert_eq!(actor(&updated, oid).orders.attack_target, Some(victim));
     assert_eq!(actor(&initial, oid).health_current, 80.0);
-    assert_eq!(actor(&initial, oid).move_destination, None);
-    assert_eq!(actor(&initial, oid).attack_target, None);
+    assert_eq!(actor(&initial, oid).orders.move_destination, None);
+    assert_eq!(actor(&initial, oid).orders.attack_target, None);
 
     if let Some(o) = logic.objects.get_mut(&oid) {
         o.health.current = 1.0;
@@ -965,7 +965,7 @@ fn ordinary_object_writes_feed_later_frames_and_leave_earlier_frames_frozen() {
         "ordinary query must read the same canonical body"
     );
     assert_eq!(actor(&updated, oid).health_current, 60.0);
-    assert_eq!(actor(&updated, oid).attack_target, Some(victim));
+    assert_eq!(actor(&updated, oid).orders.attack_target, Some(victim));
 
     // Split-borrow: mutate store field while reading frame.
     let frame = logic.frame;
@@ -1024,7 +1024,7 @@ fn attack_receipts_and_published_targets_stay_with_the_receiving_world() {
         assert_eq!(object.target, Some(target));
         assert_eq!(object.ai_state(), crate::game_logic::AIState::Attacking);
         assert!(object.status.attacking);
-        logic.attack_events.complete_boundary();
+        logic.events.attack_events.complete_boundary();
     }
     let (mut owner, attacker, first, second) = world();
     let (mut peer, peer_attacker, peer_first, peer_second) = world();
@@ -1036,7 +1036,7 @@ fn attack_receipts_and_published_targets_stay_with_the_receiving_world() {
     order(&mut peer, peer_attacker, peer_second);
 
     let peer_frame = publish(&mut peer);
-    assert_eq!(actor(&peer_frame, attacker).attack_target, Some(second));
+    assert_eq!(actor(&peer_frame, attacker).orders.attack_target, Some(second));
     let peer_receipts = peer_frame
         .events
         .iter()
@@ -1055,7 +1055,7 @@ fn attack_receipts_and_published_targets_stay_with_the_receiving_world() {
     let (mut peer, peer_attacker, peer_first, _) = world();
     order(&mut peer, peer_attacker, peer_first);
     builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
-    assert!(peer.attack_events.take_completed().is_empty());
+    assert!(peer.events.attack_events.take_completed().is_empty());
     assert_eq!(peer.host_object(attacker).unwrap().target, Some(second));
     owner
         .host_object_mut(attacker)
@@ -1063,14 +1063,14 @@ fn attack_receipts_and_published_targets_stay_with_the_receiving_world() {
         .stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     assert!(owner.host_object(attacker).unwrap().target.is_none());
     assert!(!owner.host_object(attacker).unwrap().status.attacking);
-    owner.attack_events.complete_boundary();
+    owner.events.attack_events.complete_boundary();
     let frame = publish(&mut owner);
-    assert_eq!(actor(&frame, attacker).attack_target, None);
+    assert_eq!(actor(&frame, attacker).orders.attack_target, None);
     assert_eq!(
-        actor(&publish(&mut peer), attacker).attack_target,
+        actor(&publish(&mut peer), attacker).orders.attack_target,
         Some(second)
     );
-    assert_eq!(actor(&peer_frame, attacker).attack_target, Some(second));
+    assert_eq!(actor(&peer_frame, attacker).orders.attack_target, Some(second));
     let targeted = frame
         .events
         .iter()
@@ -1129,7 +1129,7 @@ fn idle_order_clears_the_target_and_enters_idle() {
         );
     }
     let before = publish(&mut logic);
-    assert_eq!(actor(&before, oid).attack_target, Some(vid));
+    assert_eq!(actor(&before, oid).orders.attack_target, Some(vid));
     assert!(logic.private_idle_for_test(oid));
 
     // AIUpdate.cpp:3067 clears the state machine and enters Idle immediately.
@@ -1138,12 +1138,12 @@ fn idle_order_clears_the_target_and_enters_idle() {
     assert_eq!(idle.ai_state(), AIState::Idle);
 
     let frame = publish(&mut logic);
-    assert_eq!(actor(&frame, oid).attack_target, None);
+    assert_eq!(actor(&frame, oid).orders.attack_target, None);
     assert_eq!(
-        actor(&frame, oid).ai_state_ordinal,
+        actor(&frame, oid).orders.ai_state_ordinal,
         AIState::Idle.to_ordinal()
     );
-    assert_eq!(actor(&before, oid).attack_target, Some(vid));
+    assert_eq!(actor(&before, oid).orders.attack_target, Some(vid));
 }
 
 #[test]
@@ -1177,7 +1177,7 @@ fn private_stop_clears_published_engagement() {
         o.status.attacking = true;
     }
     let before = publish(&mut logic);
-    assert_eq!(actor(&before, oid).attack_target, Some(vid));
+    assert_eq!(actor(&before, oid).orders.attack_target, Some(vid));
     assert!(logic.private_stop(oid));
     assert!(
         logic.host_objects().lookup(&oid).unwrap().target.is_none(),
@@ -1185,8 +1185,8 @@ fn private_stop_clears_published_engagement() {
     );
 
     assert!(!logic.host_object(oid).unwrap().status.attacking);
-    assert_eq!(actor(&publish(&mut logic), oid).attack_target, None);
-    assert_eq!(actor(&before, oid).attack_target, Some(vid));
+    assert_eq!(actor(&publish(&mut logic), oid).orders.attack_target, None);
+    assert_eq!(actor(&before, oid).orders.attack_target, Some(vid));
 }
 
 #[test]
@@ -1217,15 +1217,15 @@ fn ai_state_changes_appear_in_the_next_frame() {
     );
 
     let before = publish(&mut logic);
-    assert_eq!(actor(&before, id).ai_state_ordinal, 10);
+    assert_eq!(actor(&before, id).orders.ai_state_ordinal, 10);
     logic.host_object_mut(id).unwrap().set_ai_state(
         AIState::Idle,
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert_eq!(logic.host_object(id).unwrap().ai_state(), AIState::Idle);
-    assert_eq!(actor(&publish(&mut logic), id).ai_state_ordinal, 0);
-    assert_eq!(actor(&before, id).ai_state_ordinal, 10);
+    assert_eq!(actor(&publish(&mut logic), id).orders.ai_state_ordinal, 0);
+    assert_eq!(actor(&before, id).orders.ai_state_ordinal, 10);
 }
 
 #[test]
@@ -1256,15 +1256,15 @@ fn position_and_object_guards_are_exclusive_in_each_frame() {
     );
 
     let location = publish(&mut logic);
-    assert_eq!(actor(&location, oid).guard_position, Some(position));
-    assert_eq!(actor(&location, oid).guard_target, None);
+    assert_eq!(actor(&location, oid).orders.guard_position, Some(position));
+    assert_eq!(actor(&location, oid).orders.guard_target, None);
     assert!(logic.unit_command_set_guard_radius(oid, 175.0));
     let wider = publish(&mut logic);
-    assert_eq!(actor(&wider, oid).guard_position, Some(position));
-    assert_eq!(actor(&wider, oid).guard_radius, 175.0);
+    assert_eq!(actor(&wider, oid).orders.guard_position, Some(position));
+    assert_eq!(actor(&wider, oid).orders.guard_radius, 175.0);
     assert!(logic.unit_command_set_guard_radius(oid, 80.0));
-    assert_eq!(actor(&publish(&mut logic), oid).guard_radius, 80.0);
-    assert_eq!(actor(&wider, oid).guard_radius, 175.0);
+    assert_eq!(actor(&publish(&mut logic), oid).orders.guard_radius, 80.0);
+    assert_eq!(actor(&wider, oid).orders.guard_radius, 175.0);
 
     logic.host_object_mut(oid).unwrap().set_guard_target(
         Some(tid),
@@ -1272,9 +1272,9 @@ fn position_and_object_guards_are_exclusive_in_each_frame() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     let object = publish(&mut logic);
-    assert_eq!(actor(&object, oid).guard_position, None);
-    assert_eq!(actor(&object, oid).guard_target, Some(tid));
-    assert_eq!(actor(&location, oid).guard_position, Some(position));
+    assert_eq!(actor(&object, oid).orders.guard_position, None);
+    assert_eq!(actor(&object, oid).orders.guard_target, Some(tid));
+    assert_eq!(actor(&location, oid).orders.guard_position, Some(position));
 
     logic.host_object_mut(oid).unwrap().set_guard_target(
         None,
@@ -1282,9 +1282,9 @@ fn position_and_object_guards_are_exclusive_in_each_frame() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     let cleared = publish(&mut logic);
-    assert_eq!(actor(&cleared, oid).guard_position, None);
-    assert_eq!(actor(&cleared, oid).guard_target, None);
-    assert_eq!(actor(&object, oid).guard_target, Some(tid));
+    assert_eq!(actor(&cleared, oid).orders.guard_position, None);
+    assert_eq!(actor(&cleared, oid).orders.guard_target, None);
+    assert_eq!(actor(&object, oid).orders.guard_target, Some(tid));
 }
 
 #[test]
@@ -1320,15 +1320,15 @@ fn target_location_publishes_and_can_be_cleared() {
         logic.host_object(oid).unwrap().target_location,
         Some(destination)
     );
-    assert_eq!(actor(&before, oid).target_location, Some(destination));
+    assert_eq!(actor(&before, oid).orders.target_location, Some(destination));
 
     logic.host_object_mut(oid).unwrap().set_target_location(
         None,
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert_eq!(actor(&publish(&mut logic), oid).target_location, None);
-    assert_eq!(actor(&before, oid).target_location, Some(destination));
+    assert_eq!(actor(&publish(&mut logic), oid).orders.target_location, None);
+    assert_eq!(actor(&before, oid).orders.target_location, Some(destination));
 }
 
 #[test]
@@ -1352,7 +1352,7 @@ fn combat_intent_publishes_the_receiving_flags_and_targets() {
     {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.force_attack = true;
-        obj.show_health_bar = false;
+        obj.appearance.show_health_bar = false;
         obj.target_location = Some(Vec3::new(10.0, 0.0, 10.0));
         obj.set_guard_position_data(Some(Vec3::new(1.0, 0.0, 1.0)));
         obj.set_guard_target_data(Some(guard));
@@ -1362,14 +1362,14 @@ fn combat_intent_publishes_the_receiving_flags_and_targets() {
 
     let frame = publish(&mut logic);
     let published = actor(&frame, id);
-    assert!(published.force_attack);
-    assert!(!published.show_health_bar);
-    assert_eq!(published.guard_target, Some(guard));
-    assert_eq!(published.guard_position, None);
+    assert!(published.orders.force_attack);
+    assert!(!published.indicators.show_health_bar);
+    assert_eq!(published.orders.guard_target, Some(guard));
+    assert_eq!(published.orders.guard_position, None);
     assert_eq!(
-        published.ai_state_ordinal,
+        published.orders.ai_state_ordinal,
         AIState::GuardingObject.to_ordinal()
     );
-    assert_eq!(published.occupant_count, 1);
-    assert_eq!(published.target_location, Some(Vec3::new(10.0, 0.0, 10.0)));
+    assert_eq!(published.occupants.occupant_count, 1);
+    assert_eq!(published.orders.target_location, Some(Vec3::new(10.0, 0.0, 10.0)));
 }

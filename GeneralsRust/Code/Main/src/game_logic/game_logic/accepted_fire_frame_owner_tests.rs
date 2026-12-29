@@ -72,12 +72,12 @@ fn accepted_fire_frame_foreign_drain_cannot_stamp_other_worlds_normal_shot() {
         target,
         other_target,
     );
-    assert_eq!(first.objects[&source].last_fire_sim_time, 10.0);
-    assert_eq!(second.objects[&other_source].last_fire_sim_time, 10.0);
-    assert_eq!(second.objects[&other_source].last_fire_frame, 300);
+    assert_eq!(first.objects[&source].firing.last_fire_sim_time, 10.0);
+    assert_eq!(second.objects[&other_source].firing.last_fire_sim_time, 10.0);
+    assert_eq!(second.objects[&other_source].firing.last_fire_frame, 300);
     // Real acceptance, ammo, cues and immediate damage use the driving frame.
     assert_eq!(
-        first.objects[&source].last_fire_frame, 100,
+        first.objects[&source].firing.last_fire_frame, 100,
         "normal accepted fire must use its driving world, after a foreign ordinary drain"
     );
 }
@@ -102,11 +102,11 @@ fn accepted_fire_frame_own_drain_control_keeps_timestamps_ammo_and_damage_order(
         target,
         other_target,
     );
-    assert_eq!(first.objects[&source].last_fire_frame, 100);
-    assert_eq!(second.objects[&other_source].last_fire_frame, 300);
+    assert_eq!(first.objects[&source].firing.last_fire_frame, 100);
+    assert_eq!(second.objects[&other_source].firing.last_fire_frame, 300);
     // Same f32 time deliberately accompanies two distinct actual frames.
-    assert_eq!(first.objects[&source].last_fire_sim_time, 10.0);
-    assert_eq!(second.objects[&other_source].last_fire_sim_time, 10.0);
+    assert_eq!(first.objects[&source].firing.last_fire_sim_time, 10.0);
+    assert_eq!(second.objects[&other_source].firing.last_fire_sim_time, 10.0);
 }
 
 #[test]

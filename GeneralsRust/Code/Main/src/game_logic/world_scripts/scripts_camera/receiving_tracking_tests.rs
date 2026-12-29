@@ -64,10 +64,10 @@ fn authored_tracking_moves_only_receiving_same_id_and_retains_removed_target_thr
             let (mut peer, peer_id, _) = world(210.);
             assert_eq!(id, peer_id);
             let peer_before = peer.capture_camera_continuation().unwrap();
-            authored_tracking(&mut owner, &peer.mission_scripts);
+            authored_tracking(&mut owner, &peer.scripting.mission_scripts);
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
             let owner_before = owner.capture_camera_continuation().unwrap();
-            authored_tracking(&mut peer, &owner.mission_scripts);
+            authored_tracking(&mut peer, &owner.scripting.mission_scripts);
             assert_eq!(owner.capture_camera_continuation().unwrap(), owner_before);
             let first = Vec3::new(100., 15., 0.);
             let foreign = Vec3::new(0., 25., 100.);
@@ -149,8 +149,8 @@ fn authored_tracking_moves_only_receiving_same_id_and_retains_removed_target_thr
                 assert_eq!(owner.is_script_camera_time_frozen(), frame < 7);
             }
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_camera);
-            assert_camera_queues_empty(&peer.mission_scripts);
-            assert_camera_queues_empty(&owner.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
+            assert_camera_queues_empty(&owner.scripting.mission_scripts);
         },
     );
 }
@@ -164,7 +164,7 @@ fn authored_tracking_freeze_angle_invalidates_id_but_keeps_last_target_and_origi
             let (mut owner, id, _) = world(110.);
             let (mut peer, peer_id, _) = world(210.);
             assert_eq!(id, peer_id);
-            authored_tracking(&mut owner, &peer.mission_scripts);
+            authored_tracking(&mut owner, &peer.scripting.mission_scripts);
             let target = Vec3::new(100., 15., 0.);
             position(&mut owner, id, target);
             owner.headless_camera_view_offer(33).unwrap();
@@ -178,7 +178,7 @@ fn authored_tracking_freeze_angle_invalidates_id_but_keeps_last_target_and_origi
                 true,
             ));
             owner.frame += 1;
-            let receiving_engine = run(&mut owner, engine(Arc::clone(&peer.mission_scripts), list));
+            let receiving_engine = run(&mut owner, engine(Arc::clone(&peer.scripting.mission_scripts), list));
             owner.install_owned_script_engine(receiving_engine);
             assert_eq!(
                 owner.session_view.camera.rotation_registers.legacy_id(),
@@ -204,7 +204,7 @@ fn authored_tracking_freeze_angle_invalidates_id_but_keeps_last_target_and_origi
                 angle_to(target).to_bits()
             );
             assert!(!owner.is_script_camera_time_frozen());
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }

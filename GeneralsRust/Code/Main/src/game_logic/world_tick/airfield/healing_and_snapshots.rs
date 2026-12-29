@@ -186,7 +186,7 @@ impl GameLogic {
                     && o.is_alive()
                     && (o.needs_return_to_base_rearm()
                         || o.airfield_rearm_ready_frame().is_some()
-                        || aircraft_has_countermeasures_upgrade(&o.applied_upgrades))
+                        || aircraft_has_countermeasures_upgrade(&o.upgrades.applied_upgrades))
             })
             .map(|(id, _)| *id)
             .collect();
@@ -200,7 +200,7 @@ impl GameLogic {
                 };
                 (
                     af_id,
-                    aircraft_has_countermeasures_upgrade(&jet.applied_upgrades),
+                    aircraft_has_countermeasures_upgrade(&jet.upgrades.applied_upgrades),
                     Self::object_is_produced_at_helipad(jet),
                 )
             };

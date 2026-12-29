@@ -14,7 +14,7 @@ impl GameLogic {
 
     pub(in crate::game_logic) fn uses_owned_transport_contain_callback(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|object| {
-            object.is_helix_transport
+            object.passengers.is_helix_transport
                 || matches!(
                     object.get_template().contain_module.kind,
                     ContainModuleKind::Transport | ContainModuleKind::InternetHack
@@ -32,9 +32,9 @@ impl GameLogic {
         let Some(passenger) = self.objects.get(&rider) else { return false };
         let (hull_birth, rider_birth) = (hull.visual_object_generation, passenger.visual_object_generation);
         let epoch = self.visual_world_epoch;
-        let helix = hull.is_helix_transport;
+        let helix = hull.passengers.is_helix_transport;
         if !self.uses_owned_transport_contain_callback(container)
-            || (helix && hull.overlord_portable_occupant == Some(rider))
+            || (helix && hull.passengers.overlord_portable_occupant == Some(rider))
         {
             return true;
         }
@@ -99,12 +99,12 @@ impl GameLogic {
     ) -> bool {
         let transport = self.uses_owned_transport_contain_callback(container_id);
         let Some(container) = self.objects.get_mut(&container_id) else { return false };
-        if container.is_helix_transport {
+        if container.passengers.is_helix_transport {
             return self.remove_owned_helix_occupant(container_id, rider, killing_passenger, effects);
         }
         if transport || !container.is_garrison_contain() {
             let removed = container.remove_occupant_with_partition_owner(
-                rider, &mut self.ownership_events, &mut self.partition_manager,
+                rider, &mut self.events.ownership_events, &mut self.partition_manager,
             );
             if removed {
                 if killing_passenger {
@@ -148,7 +148,7 @@ impl GameLogic {
         if self.spawn_identity_matches(container_id, container_birth, epoch) {
             if let Some(container) = self.objects.get_mut(&container_id) {
                 container.restore_garrison_original_team_if_empty_with_partition_owner(
-                    &mut self.ownership_events, &mut self.partition_manager,
+                    &mut self.events.ownership_events, &mut self.partition_manager,
                 );
             }
         }
@@ -193,7 +193,7 @@ impl GameLogic {
     ) -> bool {
         use gamelogic::contain_module_overrides::ContainModuleDataKind;
         let Some(container) = self.objects.get(&container_id) else { return false };
-        if container.overlord_portable_occupant == Some(rider)
+        if container.passengers.overlord_portable_occupant == Some(rider)
             || !container.contained_unit_ids().contains(&rider)
         {
             return false;
@@ -264,7 +264,7 @@ impl GameLogic {
         }
         if let Some(velocity) = velocity {
             object.apply_motive_force(velocity * object.physics_get_mass(), self.frame);
-            object.shock.pitch_rate = object.center_of_mass_offset * pitch;
+            object.shock.pitch_rate = object.physics.center_of_mass_offset * pitch;
         }
         if let Some(container) = self.objects.get_mut(&container_id) {
             if container.contained_unit_ids().is_empty() {
@@ -298,14 +298,14 @@ impl GameLogic {
                 let Some(object) = self.objects.get_mut(&rider) else {
                     return true;
                 };
-                object.ignored_obstacle_id = Some(container_id);
-                object.collision_interaction.ignore_collisions_with = Some(container_id);
+                object.blocking.ignored_obstacle_id = Some(container_id);
+                object.collision.collision_interaction.ignore_collisions_with = Some(container_id);
                 self.path_approach_with_state_ignoring(rider, destination, AIState::Moving, Some(container_id));
             }
         }
         self.reset_rider_mood_check_on_exit(container_id, rider);
         if let Some(container) = self.objects.get_mut(&container_id) {
-            container.frame_exit_not_busy = self.frame.wrapping_add(delay);
+            container.passengers.frame_exit_not_busy = self.frame.wrapping_add(delay);
         }
         self.refresh_battle_bus_armed_riders_weapon_set(container_id);
         self.transfer_kell_snipe_reload_from_bike(container_id, rider);
@@ -426,7 +426,7 @@ impl GameLogic {
         let flash_muzzle = self
             .objects
             .get(&garrisoned_id)
-            .is_some_and(|a| !occupant_weapon_is_poison(a, slot, self.weapon_definitions.as_ref()));
+            .is_some_and(|a| !occupant_weapon_is_poison(a, slot, self.combat_rules.weapon_definitions.as_ref()));
         let aim_at = self.objects.get(&target_id).map(|t| t.get_position());
         self.ensure_garrison_gun_effect_with_effects(
             Some(cid),
@@ -463,7 +463,7 @@ impl GameLogic {
         let payload_name = roster.template_name.clone();
         let count = roster.count;
         if !self.templates.contains_key(&payload_name)
-            && !(self.receiving_module_content.is_some()
+            && !(self.object_content.receiving_module_content.is_some()
                 && self.ensure_host_spawn_template(&payload_name))
         {
             return Ok(());
@@ -536,7 +536,7 @@ impl GameLogic {
             if !added {
                 continue;
             }
-            self.tunnel_network
+            self.infrastructure.tunnel_network
                 .stamp_contained_by_frame(occupant_id, self.frame);
             if let Some(occupant) = self.objects.get_mut(&occupant_id) {
                 let containment_actor_id = occupant.id;
@@ -600,7 +600,7 @@ impl GameLogic {
             // OpenContain::m_playerEnteredMask is module-owned state. Raw
             // TransportSlotCount alone does not install an OpenContain module.
             if container.thing().template.contain_module.kind != ContainModuleKind::None {
-                container.player_who_entered = Some(player_id);
+                container.passengers.player_who_entered = Some(player_id);
             }
         }
     }
@@ -613,7 +613,7 @@ impl GameLogic {
             return;
         }
         self.objects.for_each_awake_mut(|_, obj| {
-            if obj.player_who_entered.is_none() && obj.containment_door.remaining() == 0 {
+            if obj.passengers.player_who_entered.is_none() && obj.passengers.containment_door.remaining() == 0 {
                 return;
             }
             // UpdateModule's default disabled mask is empty: GameLogic skips
@@ -623,7 +623,7 @@ impl GameLogic {
             {
                 return;
             }
-            obj.player_who_entered = None;
+            obj.passengers.player_who_entered = None;
             obj.tick_containment_door();
         });
     }
@@ -894,7 +894,7 @@ impl GameLogic {
                     container.set_team_and_owner_with_partition_owner(
                         original_team,
                         original_owner,
-                        &mut self.ownership_events,
+                        &mut self.events.ownership_events,
                         &mut self.partition_manager,
                     );
                 }
@@ -1117,11 +1117,11 @@ impl GameLogic {
         let yaw = container.get_orientation();
         // OpenContain::exitObjectViaDoor reads its own rally state, even
         // when another behavior wins Object::getObjectExitInterface.
-        let rally = container.open_contain_rally_point;
+        let rally = container.passengers.open_contain_rally_point;
         let is_garrison = container.is_garrison_contain();
         let is_cave = container.is_cave_style_container();
         let is_tunnel = container.is_tunnel_network_style_container();
-        let is_helix = container.is_helix_transport;
+        let is_helix = container.passengers.is_helix_transport;
         let container_layer = container.pathfind_layer;
         let door_open_time = container.thing().template.contain_module.door_open_time;
         let mut exit_count = 1i32;
@@ -1156,20 +1156,20 @@ impl GameLogic {
                         origin.z + local.x * sin + local.y * cos,
                     )
                 };
-                (to_world(door), to_world(walk), container.exit_path_cursor)
+                (to_world(door), to_world(walk), container.passengers.exit_path_cursor)
             } else {
                 let start = if enclosing {
                     origin
                 } else {
                     unit_pos.unwrap_or(origin)
                 };
-                (start, origin, container.exit_path_cursor)
+                (start, origin, container.passengers.exit_path_cursor)
             }
         } else {
             let number_exits = container.transport_number_of_exit_paths();
             exit_count = number_exits;
             self.open_contain_exit_path(
-                container, container.exit_path_cursor, number_exits, presentation_effects.pristine_bones,
+                container, container.passengers.exit_path_cursor, number_exits, presentation_effects.pristine_bones,
             )
         };
         if snap_garrison_to_ground {
@@ -1184,7 +1184,7 @@ impl GameLogic {
             }
         }
         if is_cave {
-            if self.cave_system.index_holding_unit(unit_id).is_some() {
+            if self.infrastructure.cave_system.index_holding_unit(unit_id).is_some() {
                 match self.exit_cave_unit_with_effects(unit_id, container_id, presentation_effects) {
                     Ok(true) => {}
                     Ok(false) => return,
@@ -1195,7 +1195,7 @@ impl GameLogic {
                 }
             }
         } else if is_tunnel {
-            if self.tunnel_network.player_holding_unit(unit_id).is_some()
+            if self.infrastructure.tunnel_network.player_holding_unit(unit_id).is_some()
                 && !self.exit_tunnel_network_unit_with_effects(unit_id, container_id, presentation_effects)
             {
                 return;
@@ -1212,7 +1212,7 @@ impl GameLogic {
         let mut door_end = end;
         if exit_count > 1 {
             if let Some(c) = self.objects.get_mut(&container_id) {
-                c.exit_path_cursor = next;
+                c.passengers.exit_path_cursor = next;
             }
         }
         if is_garrison || exit_count > 0 {
@@ -1283,18 +1283,18 @@ impl GameLogic {
                     self.pathfinding_system.grid.clear_path_position_square(
                         container_id.0,
                         radius,
-                        container.pathfind_cur_cell,
+                        container.navigation.pathfind_cur_cell,
                         container.pathfind_layer,
                     );
-                    container.pathfind_cur_cell = (-1, -1);
+                    container.navigation.pathfind_cur_cell = (-1, -1);
                 }
                 self.pathfinding_system.grid.clear_path_goal_square(
                     container_id.0,
                     radius,
-                    container.pathfind_goal_cell,
-                    container.pathfind_goal_layer,
+                    container.navigation.pathfind_goal_cell,
+                    container.navigation.pathfind_goal_layer,
                 );
-                container.pathfind_goal_cell = (-1, -1);
+                container.navigation.pathfind_goal_cell = (-1, -1);
             }
             self.update_owned_pathfinder_position(container_id);
             if let Some(position) = self
@@ -1307,9 +1307,9 @@ impl GameLogic {
         }
         if !is_garrison && !skip_follow {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.ignored_obstacle_id = None;
-                unit.collision_interaction.ignore_collisions_with = None;
-                unit.ignore_collisions_until_frame = self.frame.saturating_add(30);
+                unit.blocking.ignored_obstacle_id = None;
+                unit.collision.collision_interaction.ignore_collisions_with = None;
+                unit.collision.ignore_collisions_until_frame = self.frame.saturating_add(30);
             }
         }
         if is_garrison || !skip_follow {
@@ -1371,7 +1371,7 @@ impl GameLogic {
                     unit.physics_motion.allow_to_fall = false;
                     unit.set_destination_with_operation(
                         dest,
-                        &mut self.movement_events.writer(self.frame),
+                        &mut self.feedback.movement_events.writer(self.frame),
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                         self.frame,
                         &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -1387,7 +1387,7 @@ impl GameLogic {
                 } else {
                     unit.set_destination_with_operation(
                         dest,
-                        &mut self.movement_events.writer(self.frame),
+                        &mut self.feedback.movement_events.writer(self.frame),
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                         self.frame,
                         &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -1401,7 +1401,7 @@ impl GameLogic {
                     self.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
-                unit.last_command_source =
+                unit.orders.last_command_source =
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                 unit.status.moving = true;
             }
@@ -1411,9 +1411,9 @@ impl GameLogic {
             // OpenContain only. GarrisonContain::exitObjectViaDoor does not
             // call ignoreObstacle or setIgnoreCollisionTime.
             if !is_garrison && skip_follow {
-                unit.ignored_obstacle_id = None;
-                unit.collision_interaction.ignore_collisions_with = None;
-                unit.ignore_collisions_until_frame = self.frame.saturating_add(30);
+                unit.blocking.ignored_obstacle_id = None;
+                unit.collision.collision_interaction.ignore_collisions_with = None;
+                unit.collision.ignore_collisions_until_frame = self.frame.saturating_add(30);
             }
             if go_aggressive && !is_garrison && !is_helix {
                 unit.set_ai_attitude(
@@ -1452,7 +1452,7 @@ impl GameLogic {
             if let Some(container) = self.objects.get_mut(&container_id) {
                 if container.uses_transport_contain_exit_busy() {
                     let delay = container.transport_exit_delay_frames();
-                    container.frame_exit_not_busy = self.frame.saturating_add(delay);
+                    container.passengers.frame_exit_not_busy = self.frame.saturating_add(delay);
                 }
                 if container.contained_units().is_empty() {
                     let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();

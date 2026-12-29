@@ -68,7 +68,7 @@ impl CnCGameEngine {
         &self,
         manager: &mut crate::assets::manager::AssetManager,
     ) -> Result<crate::assets::ReceivingStartupContent, String> {
-        let current = self.game_logic.receiving_module_content.as_ref().ok_or("nothing was loaded yet")?;
+        let current = self.game_logic.object_content.receiving_module_content.as_ref().ok_or("nothing was loaded yet")?;
         let (sciences, actions) = (current.science_facts(), current.action_definitions_shared());
         manager.reload_weapons()?;
         let objects = super::object_ini_boot::capture_receiving_object_sources(

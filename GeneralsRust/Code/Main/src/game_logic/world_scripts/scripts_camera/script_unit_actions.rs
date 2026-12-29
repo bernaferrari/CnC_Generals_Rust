@@ -168,7 +168,7 @@ impl GameLogic {
         // and only executes when a slot with that button name exists in the object's command set.
         if is_named {
             let set_name = source
-                .command_set_override
+                .orders.command_set_override
                 .as_deref()
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)

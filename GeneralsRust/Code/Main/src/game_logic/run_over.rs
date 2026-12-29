@@ -79,14 +79,14 @@ impl Object {
 
     /// Drives over men who are not his.
     pub(super) fn rams(&self) -> bool {
-        self.crusher_level > 0 && self.is_kind_of(KindOf::Vehicle) && !self.is_kind_of(KindOf::Aircraft)
+        self.collision.crusher_level > 0 && self.is_kind_of(KindOf::Vehicle) && !self.is_kind_of(KindOf::Aircraft)
             && self.is_alive() && !self.status.disabled_unmanned && !self.is_disabled() && self.contained_by.is_none()
             && !self.is_significantly_above_terrain()
     }
 
     /// A body leaves the bumper with the speed of the vehicle, in units per second.
     fn bowl_over(&mut self, speed: Vec3) {
-        if self.slow_death.is_none() || self.drawable_hidden { return; }
+        if self.slow_death.is_none() || self.appearance.drawable_hidden { return; }
         self.set_physical_velocity(speed);
         self.physics_motion.allow_to_fall = true;
         self.set_extra_friction(0.);
@@ -174,14 +174,14 @@ impl GameLogic {
     /// A player sent this vehicle against a man on foot: it does not stop
     /// short of him to shoot. One or two of a group are enough for that.
     pub(crate) fn order_to_ram(&mut self, driver: ObjectId, man: ObjectId) {
-        let room = &mut self.fieldcraft.room;
+        let room = &mut self.field_operations.fieldcraft.room;
         if let Some(old) = room.rams.remove(&driver) {
             room.ram_claims.remove(&(old, driver));
         }
         let fits = self.objects.get(&driver).zip(self.objects.get(&man)).is_some_and(|(o, m)| {
             o.rams() && m.walks_about() && self.may_ram(o, m) && o.get_position().distance(m.get_position()) < 260.
         });
-        let room = &mut self.fieldcraft.room;
+        let room = &mut self.field_operations.fieldcraft.room;
         if fits && room.ram_claims.range((man, ObjectId(0))..=(man, ObjectId(u32::MAX)))
             .take(2).count() < 2 {
             room.rams.insert(driver, man);
@@ -191,18 +191,18 @@ impl GameLogic {
 
     /// Whether he is still after the man he was sent to run down.
     pub(super) fn out_to_ram(&self, driver: &Object, man: ObjectId) -> bool {
-        self.motion_rules.enhanced() && self.fieldcraft.room.rams.get(&driver.id) == Some(&man)
+        self.motion_rules.enhanced() && self.field_operations.fieldcraft.room.rams.get(&driver.id) == Some(&man)
             && self.objects.get(&man).is_some_and(|m| m.walks_about() && self.may_ram(driver, m))
     }
 
     /// After everybody has moved: who was hit, who is pushed, who jumps.
     pub(super) fn run_over(&mut self, dt: f32, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
         if !self.motion_rules.enhanced() { return Ok(()); }
-        if !self.fieldcraft.room.rams.is_empty() {
-            let mut rams = std::mem::take(&mut self.fieldcraft.room.rams);
+        if !self.field_operations.fieldcraft.room.rams.is_empty() {
+            let mut rams = std::mem::take(&mut self.field_operations.fieldcraft.room.rams);
             rams.retain(|id, man| self.objects.get(id).is_some_and(|o| o.is_alive() && o.target == Some(*man)));
-            self.fieldcraft.room.ram_claims.retain(|(man, id)| rams.get(id) == Some(man));
-            self.fieldcraft.room.rams = rams;
+            self.field_operations.fieldcraft.room.ram_claims.retain(|(man, id)| rams.get(id) == Some(man));
+            self.field_operations.fieldcraft.room.rams = rams;
         }
         let mut pedestrians = None;
         let mut near = Vec::new();
@@ -290,7 +290,7 @@ impl GameLogic {
         let context = super::object::DamageHitContext::new(Some(o), None, DamageType::Crush);
         let hull = Bumper::of(o);
         let size = (hull.half.x * hull.half.y / 130.).clamp(0.4, 2.);
-        let tracked = o.loco_appearance == super::LocomotorAppearance::Treads;
+        let tracked = o.locomotor.loco_appearance == super::LocomotorAppearance::Treads;
         // The ordinary death keeps the man and his weight. A body that is
         // swapped for a stain cannot be thrown.
         self.apply_owned_damage_with_effects(man, super::host_squish_collide::SQUISH_HUGE_DAMAGE, Some(driver), DamageType::Crush,
@@ -362,12 +362,12 @@ mod tests {
         let start = Vec3::new(300., 0., 300.);
         let driver = world.create_object_for_player("Tank", 0, start).unwrap();
         let o = world.objects.get_mut(&driver).unwrap();
-        o.crusher_level = 2;
+        o.collision.crusher_level = 2;
         o.movement.max_speed = 30.;
         o.set_physical_velocity(Vec3::X * speed);
         let men = men.iter().map(|&[x, z]| {
             let id = world.create_object_for_player("Man", side, start + Vec3::new(x, 0., z)).unwrap();
-            world.objects.get_mut(&id).unwrap().has_squish_collide = true;
+            world.objects.get_mut(&id).unwrap().collision.has_squish_collide = true;
             id
         }).collect();
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();

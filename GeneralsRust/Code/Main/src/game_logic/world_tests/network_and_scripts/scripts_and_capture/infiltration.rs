@@ -80,7 +80,7 @@ fn hijack_transfers_vehicle_and_updates_team_color() {
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(target.team, Team::USA);
-    assert_eq!(target.team_color, Team::USA.get_color());
+    assert_eq!(target.appearance.team_color, Team::USA.get_color());
     assert!(
         target.status.hijacked,
         "hijack residual must set OBJECT_STATUS_HIJACKED"
@@ -264,7 +264,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
     game_logic.process_commands();
 
     // Not yet: out of range.
-    assert_eq!(game_logic.saboteur.power_plants, 0);
+    assert_eq!(game_logic.unit_abilities.saboteur.power_plants, 0);
     assert_eq!(
         game_logic
             .get_player_mut_by_team(Team::USA)
@@ -276,7 +276,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
     game_logic
         .update_ai(&[saboteur_id, target_id], 1.0 / 60.0)
         .expect("receiving AI operation succeeds");
-    assert_eq!(game_logic.saboteur.power_plants, 0);
+    assert_eq!(game_logic.unit_abilities.saboteur.power_plants, 0);
 
     {
         let ai_entry_frame = game_logic.frame;
@@ -302,7 +302,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
         .expect("receiving AI operation succeeds");
 
     assert!(
-        game_logic.saboteur.power_plants >= 1,
+        game_logic.unit_abilities.saboteur.power_plants >= 1,
         "power sabotage residual must apply on reach"
     );
     let until = game_logic
@@ -401,7 +401,7 @@ fn saboteur_military_factory_disables_production() {
         .expect("receiving AI operation succeeds");
 
     assert!(
-        game_logic.saboteur.military_disables >= 1,
+        game_logic.unit_abilities.saboteur.military_disables >= 1,
         "military factory sabotage counter"
     );
     let factory = game_logic.host_object(target_id).expect("factory");
@@ -439,7 +439,7 @@ fn sabotage_command_rejects_non_saboteur_units() {
     game_logic.process_commands();
     let tank = game_logic.host_object(tank_id).expect("tank");
     assert_ne!(tank.ai_state(), AIState::SpecialAbility);
-    assert_eq!(game_logic.saboteur.sabotages, 0);
+    assert_eq!(game_logic.unit_abilities.saboteur.sabotages, 0);
 }
 
 #[test]
@@ -631,8 +631,8 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         let (t, health_events, ownership_events, partition_manager) = {
             let crate::game_logic::GameLogic {
                 objects,
-                health_events,
-                ownership_events,
+                feedback,
+                events,
                 partition_manager,
                 ..
             } = &mut game_logic;
@@ -640,8 +640,8 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
                 objects
                     .get_mut(&foreign_tank_id)
                     .expect("foreign tank object"),
-                health_events,
-                ownership_events,
+                &mut feedback.health_events,
+                &mut events.ownership_events,
                 partition_manager,
             )
         };
@@ -683,15 +683,15 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         let (t, health_events, ownership_events, partition_manager) = {
             let crate::game_logic::GameLogic {
                 objects,
-                health_events,
-                ownership_events,
+                feedback,
+                events,
                 partition_manager,
                 ..
             } = &mut game_logic;
             (
                 objects.get_mut(&tank_id).expect("own tank object"),
-                health_events,
-                ownership_events,
+                &mut feedback.health_events,
+                &mut events.ownership_events,
                 partition_manager,
             )
         };
@@ -817,7 +817,7 @@ fn hijack_command_rejects_allied_vehicle_before_movement() {
     assert_eq!(hijacker.target, None);
     assert!(
         !game_logic
-            .pending_special_abilities
+            .tactical_powers.pending_special_abilities
             .contains_key(&hijacker_id),
         "C++ ActionManager.cpp:849-854 rejects non-ENEMIES before aiEnter"
     );
@@ -847,7 +847,7 @@ fn hijack_contact_revalidates_enemy_relationship() {
     let target_id = game_logic
         .create_object_for_player("TestTank", 1, Vec3::ZERO)
         .expect("target should be created");
-    game_logic.pending_special_abilities.insert(
+    game_logic.tactical_powers.pending_special_abilities.insert(
         hijacker_id,
         crate::game_logic::PendingSpecialAbility::Hijack { target_id },
     );
@@ -885,7 +885,7 @@ fn hijack_contact_revalidates_enemy_relationship() {
     assert_eq!(hijacker.ai_state(), AIState::Idle);
     assert!(
         !game_logic
-            .pending_special_abilities
+            .tactical_powers.pending_special_abilities
             .contains_key(&hijacker_id)
     );
 }
@@ -909,7 +909,7 @@ fn run_slice78_contact_hijack(template_name: &str, transport_kind: bool) -> (Gam
         .expect("target should exist")
         .occupants
         .push(crate::game_logic::ObjectId(999_999));
-    game_logic.pending_special_abilities.insert(
+    game_logic.tactical_powers.pending_special_abilities.insert(
         hijacker_id,
         crate::game_logic::PendingSpecialAbility::Hijack { target_id },
     );

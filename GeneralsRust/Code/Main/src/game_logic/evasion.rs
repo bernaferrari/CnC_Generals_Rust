@@ -34,11 +34,11 @@ impl GameLogic {
         let now = self.frame;
         let hit: Vec<_> = self.objects.registered().filter_map(|(_, o)| {
             let when = o.active_body_ledger.last_damage_timestamp.filter(|&t| t + 16 > now)?;
-            let by = o.last_damage_source.filter(|_| drives(o))?;
+            let by = o.damage.last_damage_source.filter(|_| drives(o))?;
             // Whoever is busy with an order carries on with it.
             (o.ai_state() == AIState::Idle && o.target.is_none() && !o.status.using_ability).then_some((o.id, by, when))
         }).collect();
-        let mut dodges = std::mem::take(&mut self.fieldcraft.room.dodges);
+        let mut dodges = std::mem::take(&mut self.field_operations.fieldcraft.room.dodges);
         for (id, by, when) in hit {
             if let Some(d) = dodges.get_mut(&id) {
                 d.hit = when;
@@ -53,7 +53,7 @@ impl GameLogic {
         dodges.retain(|&id, d| {
             let Some(o) = self.objects.get(&id).filter(|o| drives(o)) else { return false };
             // Anybody else's order settles where he belongs.
-            if o.last_command_source != super::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT || o.target.is_some() { return false; }
+            if o.orders.last_command_source != super::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT || o.target.is_some() { return false; }
             if o.ai_state() == AIState::Moving || now < d.hit + QUIET + id.0 % 40 { return true; }
             if o.ai_state() == AIState::Idle && o.get_position().xz().distance(d.post.xz()) > 12. {
                 let post = d.post;
@@ -61,7 +61,7 @@ impl GameLogic {
             }
             false
         });
-        self.fieldcraft.room.dodges = dodges;
+        self.field_operations.fieldcraft.room.dodges = dodges;
     }
 
     /// Where he stands, and where he is better off. None if he can answer.
@@ -90,7 +90,7 @@ impl GameLogic {
         // He is as safe as he gets already.
         if guard.is_some() && goal.distance(at.xz()) < 45. { return None; }
         let grid = &self.pathfinding_system.grid;
-        let surfaces = if me.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { me.locomotor_surfaces };
+        let surfaces = if me.locomotor.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { me.locomotor.locomotor_surfaces };
         [0., 0.5, -0.5, 1., -1., 1.5, -1.5].into_iter().find_map(|turn| {
             let to = match guard {
                 Some((_, _, spot, _)) => spot + Vec2::from_angle(turn).rotate(goal - spot),
@@ -137,7 +137,7 @@ mod tests {
         world.objects.get_mut(&gunship).unwrap().status.airborne_target = true;
         world.frame = 100;
         let o = world.objects.get_mut(&tank).unwrap();
-        o.last_damage_source = Some(gunship);
+        o.damage.last_damage_source = Some(gunship);
         o.active_body_ledger.last_damage_timestamp = Some(100);
         let (_, to) = world.refuge(tank, gunship).expect("he cannot answer");
         assert!(to.x > start.x + 60., "away from it: {to}");
@@ -147,7 +147,7 @@ mod tests {
         world.frame = 120;
         world.objects.get_mut(&tank).unwrap().active_body_ledger.last_damage_timestamp = Some(120);
         world.dodge();
-        assert_eq!(world.fieldcraft.room.dodges[&tank].post, start);
+        assert_eq!(world.field_operations.fieldcraft.room.dodges[&tank].post, start);
         // One who can shoot back stays.
         world.objects.get_mut(&tank).unwrap().weapon.as_mut().unwrap().can_target_air = true;
         assert!(world.refuge(tank, gunship).is_none());

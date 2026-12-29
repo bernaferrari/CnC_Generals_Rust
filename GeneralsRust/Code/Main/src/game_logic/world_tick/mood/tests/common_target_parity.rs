@@ -14,7 +14,7 @@ fn adjust_goal_to_ground(
         .unwrap_or_else(|error| error.into_inner());
     let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
         ground_loan.geometry(),
-        logic.map_loaded,
+        logic.map_load.map_loaded,
         logic.terrain.as_ref(),
         &logic.pathfinding_system.grid,
     );
@@ -31,7 +31,7 @@ fn rebuild_dynamic_obstacles(logic: &mut GameLogic) {
         .unwrap_or_else(|error| error.into_inner());
     let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
         ground_loan.geometry(),
-        logic.map_loaded,
+        logic.map_load.map_loaded,
         logic.terrain.as_ref(),
         &logic.pathfinding_system.grid,
     );
@@ -200,10 +200,10 @@ fn detected_stealthed_idle_requires_stealthed_bit() {
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(glam::Vec3::ZERO);
-        o.ai_attitude = 0;
-        o.vision_range = 200.0;
-        o.next_mood_check_time = 0;
-        o.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
+        o.orders.ai_attitude = 0;
+        o.vision.vision_range = 200.0;
+        o.orders.next_mood_check_time = 0;
+        o.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
         o.status.stealthed = true;
         o.status.detected = true;
         crate::fixture_content::arm_with_stats(
@@ -231,8 +231,8 @@ fn detected_stealthed_idle_requires_stealthed_bit() {
             "DETECTED must not lift the STEALTHED idle veto"
     );
     if let Some(o) = logic.objects.get_mut(&aid) {
-        o.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE | AUTO_ACQUIRE_IDLE_STEALTHED;
-        o.next_mood_check_time = 0;
+        o.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE | AUTO_ACQUIRE_IDLE_STEALTHED;
+        o.orders.next_mood_check_time = 0;
     }
     assert_eq!(
         logic.get_next_mood_target(aid, true, true),
@@ -242,9 +242,9 @@ fn detected_stealthed_idle_requires_stealthed_bit() {
     let granted_id = ObjectId(2603);
     let mut granted = Object::new(granted_template, granted_id, Team::USA);
     granted.set_position(glam::Vec3::ZERO);
-    granted.ai_attitude = 0;
-    granted.vision_range = 200.0;
-    granted.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
+    granted.orders.ai_attitude = 0;
+    granted.vision.vision_range = 200.0;
+    granted.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
     granted.status.stealthed = true;
     crate::fixture_content::arm_with_stats(
         &mut granted,
@@ -273,7 +273,7 @@ fn mood_scan_ignores_insignificant_buildings() {
         guard_outer_modifier_ai: 2.2,
         ..Default::default()
     });
-    let mut definitions = logic.ai_definitions.data().clone();
+    let mut definitions = logic.map_definitions.ai_definitions.data().clone();
     definitions.attack_ignore_insignificant_buildings = true;
     logic.set_ai_definition_base(definitions);
     logic.frame = 100;
@@ -285,10 +285,10 @@ fn mood_scan_ignores_insignificant_buildings() {
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(glam::Vec3::ZERO);
-        o.ai_attitude = 0;
-        o.vision_range = 200.0;
-        o.next_mood_check_time = 0;
-        o.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE | AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS;
+        o.orders.ai_attitude = 0;
+        o.vision.vision_range = 200.0;
+        o.orders.next_mood_check_time = 0;
+        o.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE | AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS;
         crate::fixture_content::arm_with_stats(
             &mut o,
             Weapon {
@@ -314,7 +314,7 @@ fn mood_scan_ignores_insignificant_buildings() {
             "ATTACK_BUILDINGS + ignore-insig must skip civilian huts"
     );
     if let Some(o) = logic.objects.get_mut(&aid) {
-        o.next_mood_check_time = 0;
+        o.orders.next_mood_check_time = 0;
     }
     let mut inf_t = ThingTemplate::new("MoodHutInf");
     inf_t.add_kind_of(KindOf::Infantry);
@@ -354,10 +354,10 @@ fn resting_infantry_keep_watch_and_wake_on_orders_and_impact() {
             ..Default::default()
         },
     );
-    sentry.auto_acquire_idle_bits =
+    sentry.orders.auto_acquire_idle_bits =
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
     sentry.set_auto_acquire_when_idle(true);
-    sentry.mood_attack_check_rate = 30;
+    sentry.orders.mood_attack_check_rate = 30;
     world.objects.insert(id, sentry);
     world.settle_ground_units();
     assert!(
@@ -380,10 +380,10 @@ fn resting_infantry_keep_watch_and_wake_on_orders_and_impact() {
     assert!(world.objects.is_resting(&id), "checking for loose debris woke a sentry");
     world.frame = 30;
     world.tick_mood_auto_acquire_for_test(&[id]);
-    assert_eq!(world.objects[&id].next_mood_check_time, 31);
+    assert_eq!(world.objects[&id].orders.next_mood_check_time, 31);
     world.frame = 31;
     world.tick_mood_auto_acquire_for_test(&[id]);
-    assert_eq!(world.objects[&id].next_mood_check_time, 61);
+    assert_eq!(world.objects[&id].orders.next_mood_check_time, 61);
     assert!(
         world.objects.is_resting(&id),
             "scheduling a scan is not movement"
@@ -799,7 +799,7 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
         // AIIdleState::onEnter resets the mood check at spawn
         // (AIStates.cpp:1297-1298, AIUpdate.cpp:4443-4448).
         assert_eq!(
-            (o.next_mood_check_time, o.randomly_offset_mood_check),
+            (o.orders.next_mood_check_time, o.orders.randomly_offset_mood_check),
             (53, true),
                 "spawn starts in Idle and must arm resetNextMoodCheckTime"
         );
@@ -813,12 +813,12 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert!(o.idle_mood_reset_pending);
-        o.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
-        o.mood_attack_check_rate = 30;
-        o.requested_victim_id = Some(ObjectId(4));
+        assert!(o.orders.idle_mood_reset_pending);
+        o.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
+        o.orders.mood_attack_check_rate = 30;
+        o.navigation.requested_victim_id = Some(ObjectId(4));
         o.target = Some(jet_id);
-        o.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionOnPath;
+        o.locomotor.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionOnPath;
     }
     logic
         .host_object_mut(jet_id)
@@ -828,10 +828,10 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
         .push(id);
     logic.apply_pending_idle_mood_reset(id);
     let o = logic.host_object(id).expect("ranger");
-    assert_eq!(o.next_mood_check_time, 53);
-    assert!(o.randomly_offset_mood_check);
-    assert!(!o.idle_mood_reset_pending);
-    assert_eq!(o.requested_victim_id, Some(ObjectId(4)));
+    assert_eq!(o.orders.next_mood_check_time, 53);
+    assert!(o.orders.randomly_offset_mood_check);
+    assert!(!o.orders.idle_mood_reset_pending);
+    assert_eq!(o.navigation.requested_victim_id, Some(ObjectId(4)));
     assert!(o.target.is_none());
     assert!(
         logic
@@ -842,11 +842,11 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
             .is_empty()
     );
     assert_eq!(
-        o.locomotor_goal_type,
+        o.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::None
     );
     assert!(logic.get_next_mood_target(id, true, true).is_none());
-    assert!(logic.host_object(id).unwrap().randomly_offset_mood_check);
+    assert!(logic.host_object(id).unwrap().orders.randomly_offset_mood_check);
 
     let frame = logic.frame;
     if let Some(o) = logic.host_object_mut(id) {
@@ -855,7 +855,7 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert!(!o.idle_mood_reset_pending, "already idle must not rearm");
+        assert!(!o.orders.idle_mood_reset_pending, "already idle must not rearm");
     }
 
     logic.frame = 53;
@@ -864,9 +864,9 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
     logic.logic_random.seed_random(0xC0FFEE);
     assert!(logic.get_next_mood_target(id, true, true).is_none());
     let o = logic.host_object(id).expect("ranger");
-    assert!(!o.randomly_offset_mood_check);
+    assert!(!o.orders.randomly_offset_mood_check);
     assert_eq!(
-        o.next_mood_check_time,
+        o.orders.next_mood_check_time,
         (53i32 + 30).wrapping_add(jitter) as u32
     );
 }
@@ -910,7 +910,7 @@ fn owned_idle_entry_commits_mood_now_and_doinit_consumes_only_receiving_leaf() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.target = Some(jet_id);
-        unit.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionOnPath;
+        unit.locomotor.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionOnPath;
     }
     logic
         .host_object_mut(jet_id)
@@ -926,22 +926,22 @@ fn owned_idle_entry_commits_mood_now_and_doinit_consumes_only_receiving_leaf() {
     );
     {
         let unit = logic.host_object(id).expect("ranger");
-        assert_eq!(unit.next_mood_check_time, 53);
-        assert!(unit.randomly_offset_mood_check);
-        assert!(!unit.idle_mood_reset_pending);
+        assert_eq!(unit.orders.next_mood_check_time, 53);
+        assert!(unit.orders.randomly_offset_mood_check);
+        assert!(!unit.orders.idle_mood_reset_pending);
         assert!(unit.unit_ai_runtime.machine().idle_initialized);
     }
 
     logic.apply_pending_idle_mood_reset(id);
     let unit = logic.host_object(id).expect("ranger");
     assert_eq!(
-        unit.next_mood_check_time, 53,
+        unit.orders.next_mood_check_time, 53,
             "doInit does not re-enter Idle"
     );
     assert!(!unit.unit_ai_runtime.machine().idle_initialized);
     assert!(unit.target.is_none());
     assert_eq!(
-        unit.locomotor_goal_type,
+        unit.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::None
     );
     assert!(
@@ -970,8 +970,8 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
     )
     .expect("authored infantry locomotor");
     let unit = logic.host_object_mut(id).expect("ranger");
-    unit.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
-    unit.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    unit.locomotor.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
+    unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(unit, &binding);
     let radius = logic.host_object(id).expect("ranger").selection_radius;
     let cell_size = logic.pathfinding_system.grid.grid_size();
@@ -988,7 +988,7 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
     logic.apply_pending_idle_mood_reset(id);
     let (stored, snapped_pos) = {
         let o = logic.host_object(id).expect("ranger");
-        (o.pathfind_goal_cell, o.get_position())
+        (o.navigation.pathfind_goal_cell, o.get_position())
     };
     assert_eq!(stored, (cell.x, cell.y));
     assert_eq!(logic.pathfinding_system.grid.ground_goal_unit(cell), id.0);
@@ -1021,7 +1021,7 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
     logic.apply_pending_idle_mood_reset(id);
     let o = logic.host_object(id).expect("ranger");
     assert_eq!(o.get_position(), start, "later frames must not slide");
-    assert_eq!(o.pathfind_goal_cell, (cell.x, cell.y));
+    assert_eq!(o.navigation.pathfind_goal_cell, (cell.x, cell.y));
     let far = glam::Vec3::new(80.0, 0.0, 80.0);
     let frame = logic.frame;
     if let Some(o) = logic.host_object_mut(id) {
@@ -1041,10 +1041,10 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
     logic.apply_pending_idle_mood_reset(id);
     assert_eq!(logic.pathfinding_system.grid.ground_goal_unit(cell), 0);
     let o = logic.host_object(id).expect("ranger");
-    assert_ne!(o.pathfind_goal_cell, (cell.x, cell.y));
+    assert_ne!(o.navigation.pathfind_goal_cell, (cell.x, cell.y));
     let moved = crate::game_logic::pathfinding::GridPos::new(
-        o.pathfind_goal_cell.0,
-        o.pathfind_goal_cell.1,
+        o.navigation.pathfind_goal_cell.0,
+        o.navigation.pathfind_goal_cell.1,
     );
     assert_eq!(logic.pathfinding_system.grid.ground_goal_unit(moved), id.0);
 }
@@ -1064,8 +1064,8 @@ fn finished_move_does_not_keep_the_old_idle_goal() {
     let idle_cell = {
         let o = logic.host_object(id).expect("ranger");
         crate::game_logic::pathfinding::GridPos::new(
-            o.pathfind_goal_cell.0,
-            o.pathfind_goal_cell.1,
+            o.navigation.pathfind_goal_cell.0,
+            o.navigation.pathfind_goal_cell.1,
         )
     };
     let far = glam::Vec3::new(80.0, 0.0, 80.0);
@@ -1092,7 +1092,7 @@ fn finished_move_does_not_keep_the_old_idle_goal() {
     );
     let o = logic.host_object(id).expect("ranger");
     assert_eq!(
-        (o.pathfind_goal_cell.0, o.pathfind_goal_cell.1),
+        (o.navigation.pathfind_goal_cell.0, o.navigation.pathfind_goal_cell.1),
         (idle_cell.x, idle_cell.y),
             "the stale field is what the rebuild must ignore"
     );
@@ -1106,9 +1106,9 @@ fn ground_movement_keeps_the_cpp_exceptions() {
     // Retail Comanche authors KindOf PRODUCED_AT_HELIPAD.
     heli_template.add_kind_of(KindOf::ProducedAtHelipad);
     let mut heli = Object::new(heli_template, ObjectId(1), Team::USA);
-    heli.loco_appearance = crate::game_logic::object::LocomotorAppearance::Thrust;
-    heli.cur_locomotor_name = Some("ComancheLocomotor".into());
-    heli.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    heli.locomotor.loco_appearance = crate::game_logic::object::LocomotorAppearance::Thrust;
+    heli.locomotor.cur_locomotor_name = Some("ComancheLocomotor".into());
+    heli.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     assert!(GameLogic::object_is_produced_at_helipad(&heli));
     assert!(
         !PathfindingGrid::is_doing_ground_movement(&heli),
@@ -1119,19 +1119,19 @@ fn ground_movement_keeps_the_cpp_exceptions() {
     assert!(PathfindingGrid::is_doing_ground_movement_full(&heli));
 
     let mut tank = Object::new(ThingTemplate::new("Tank"), ObjectId(2), Team::USA);
-    tank.locomotor_set_names = vec!["Basic".into()];
+    tank.locomotor.locomotor_set_names = vec!["Basic".into()];
     assert!(!PathfindingGrid::is_doing_ground_movement(&tank));
     assert!(
         !PathfindingGrid::is_doing_ground_movement_full(&tank),
             "a set with no current locomotor is not ground movement"
     );
-    tank.cur_locomotor_name = Some("Basic".into());
+    tank.locomotor.cur_locomotor_name = Some("Basic".into());
     tank.status.disabled_held = true;
     assert!(!PathfindingGrid::is_doing_ground_movement(&tank));
     assert!(!PathfindingGrid::is_doing_ground_movement_full(&tank));
     tank.status.disabled_held = false;
     tank.set_position(glam::Vec3::new(0.0, 5.0, 0.0));
-    tank.ground_height = 0.0;
+    tank.surface.ground_height = 0.0;
     tank.physics_motion.allow_to_fall = true;
     assert!(!PathfindingGrid::is_doing_ground_movement(&tank));
     assert!(!PathfindingGrid::is_doing_ground_movement_full(&tank));

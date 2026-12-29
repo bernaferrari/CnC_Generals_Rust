@@ -410,7 +410,7 @@ mod tests {
         let mut tmpl = ThingTemplate::new("GenericDebrisChunk");
         tmpl.shadow_type = 0; // SHADOW_NONE on template
         let mut obj = Object::new(tmpl, ObjectId(77), Team::USA);
-        obj.debris_draw = Some(DebrisDrawState {
+        obj.appearance.debris_draw = Some(DebrisDrawState {
             model_name: "EXDebris01".into(),
             anim_initial: String::new(),
             anim_flying: String::new(),
@@ -428,7 +428,7 @@ mod tests {
             .iter()
             .find(|o| o.id == ObjectId(77))
             .expect("debris object frozen");
-        assert_eq!(ro.shadow_type_bits, SHADOW_DECAL);
-        assert!(ro.shadows_enabled);
+        assert_eq!(ro.shadow.type_bits, SHADOW_DECAL);
+        assert!(ro.shadow.enabled);
     }
 }

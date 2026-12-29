@@ -34,9 +34,9 @@ fn select_tertiary_slot_is_concrete_and_temporary_locked() {
     let (mut logic, id) = three_slot_logic();
     assert!(logic.unit_command_select_weapon_slot(id, WeaponSlotType::Tertiary));
     let object = logic.host_object(id).expect("selected object");
-    assert_eq!(object.active_weapon_slot, 2);
-    assert_eq!(object.weapon_lock_slot, 2);
-    assert_eq!(object.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(object.firing.active_weapon_slot, 2);
+    assert_eq!(object.firing.weapon_lock_slot, 2);
+    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
     assert_eq!(object.weapon_slot(2).map(|weapon| weapon.damage), Some(3.0));
     assert!(object.weapon_slot(3).is_none(), "unknown slots fail closed");
 }
@@ -69,8 +69,8 @@ fn player_tertiary_fire_order_replaces_an_existing_nested_attack() {
 
     let object = logic.host_object(id).expect("object");
     assert_eq!(object.target, Some(target_id));
-    assert_eq!(object.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(object.weapon_lock_slot, 2);
+    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(object.firing.weapon_lock_slot, 2);
     assert!(!object.status.is_aiming_weapon);
     assert!(!object.status.is_firing_weapon);
     assert_eq!(object.attack_substate(), AttackSubState::AimAtTarget);
@@ -82,12 +82,12 @@ fn switch_weapons_cycles_to_tertiary_when_it_is_next_available_slot() {
     logic
         .host_object_mut(id)
         .expect("object")
-        .active_weapon_slot = 1;
+        .firing.active_weapon_slot = 1;
     assert!(logic.unit_command_switch_weapons(id));
     let object = logic.host_object(id).expect("object");
-    assert_eq!(object.active_weapon_slot, 2);
-    assert_eq!(object.weapon_lock_slot, 2);
-    assert_eq!(object.weapon_lock_type, WeaponLockType::LockedPermanently);
+    assert_eq!(object.firing.active_weapon_slot, 2);
+    assert_eq!(object.firing.weapon_lock_slot, 2);
+    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
 }
 
 /// Path fail must not set_destination (straight-line through obstacles).
@@ -108,7 +108,7 @@ fn attack_move_path_fail_does_not_set_destination() {
             damage: 10.0,
             ..Weapon::default()
         });
-        unit.deploy_style = Some(HostDeployStyleData {
+        unit.squad.deploy_style = Some(HostDeployStyleData {
             state: HostDeployStyleState::ReadyToAttack,
             ready_frame: 0,
             pack_frames: 30,
@@ -126,9 +126,9 @@ fn attack_move_path_fail_does_not_set_destination() {
         let unit = logic.host_object(id).expect("unit");
         (
             unit.ai_state().clone(),
-            unit.requested_destination,
-            unit.attack_move_retry_count,
-            unit.attack_move_sleep_until,
+            unit.navigation.requested_destination,
+            unit.navigation.attack_move_retry_count,
+            unit.navigation.attack_move_sleep_until,
             unit.movement.target_position,
         )
     };
@@ -228,7 +228,7 @@ fn set_rally_point_uses_open_contain_owner_without_building_data() {
 
     assert!(logic.unit_command_set_rally_point_with_effects(id, dest, &mut Default::default()));
     let object = logic.host_object(id).expect("transport remains admitted");
-    assert_eq!(object.open_contain_rally_point, Some(dest));
+    assert_eq!(object.passengers.open_contain_rally_point, Some(dest));
     assert!(object.building_data.is_none());
 }
 
@@ -246,7 +246,7 @@ fn production_exit_interface_keeps_priority_over_open_contain() {
         object.building_data.as_ref().and_then(|b| b.rally_point),
         Some(dest)
     );
-    assert_eq!(object.open_contain_rally_point, None);
+    assert_eq!(object.passengers.open_contain_rally_point, None);
 }
 
 /// Player attack/move replaces AI_HUNT; hunt does not resume.
@@ -316,7 +316,7 @@ fn player_attack_ends_hunt_and_releases_temp_lock() {
     assert_eq!(hunter.ai_state(), AIState::Attacking);
     assert_eq!(hunter.target, Some(enemy_id));
     assert_eq!(
-        hunter.weapon_lock_type,
+        hunter.firing.weapon_lock_type,
         WeaponLockType::NotLocked,
         "AIHuntState::onExit releases LOCKED_TEMPORARILY"
     );
@@ -349,7 +349,7 @@ fn player_move_ends_hunt_and_does_not_resume() {
     assert!(!hunter.is_hunting(), "player move must end Hunt");
     assert_eq!(hunter.ai_state(), AIState::Moving);
     assert_eq!(
-        hunter.weapon_lock_type,
+        hunter.firing.weapon_lock_type,
         WeaponLockType::NotLocked,
         "AIHuntState::onExit releases LOCKED_TEMPORARILY"
     );

@@ -111,9 +111,9 @@ fn actual_empty_named_terminal_identity_survives_pending_and_completed_encoded_c
         "no completed waypoint is not an empty-labelled completion"
     );
     source.apply_owned_named_waypoint("Walker", "Route", Some(false), None);
-    assert_eq!(source.host_object(id).unwrap().pending_waypoint_id, Some(2));
+    assert_eq!(source.host_object(id).unwrap().navigation.pending_waypoint_id, Some(2));
     assert_eq!(
-        source.host_object(id).unwrap().pending_waypoint_labels,
+        source.host_object(id).unwrap().navigation.pending_waypoint_labels,
         ["", "", ""]
     );
     assert!(
@@ -122,7 +122,7 @@ fn actual_empty_named_terminal_identity_survives_pending_and_completed_encoded_c
     );
     let mut restored = encoded_restore(&source, ["", "", ""]);
     assert_eq!(
-        restored.host_object(id).unwrap().pending_waypoint_id,
+        restored.host_object(id).unwrap().navigation.pending_waypoint_id,
         Some(2)
     );
     let mut finished = false;
@@ -133,11 +133,11 @@ fn actual_empty_named_terminal_identity_survives_pending_and_completed_encoded_c
         let a = source.host_object(id).unwrap();
         let b = restored.host_object(id).unwrap();
         assert_eq!(
-            (a.pending_waypoint_id, a.completed_waypoint_id),
-            (b.pending_waypoint_id, b.completed_waypoint_id)
+            (a.navigation.pending_waypoint_id, a.navigation.completed_waypoint_id),
+            (b.navigation.pending_waypoint_id, b.navigation.completed_waypoint_id)
         );
         assert_eq!(a.get_position(), b.get_position());
-        if a.completed_waypoint_id == Some(2) {
+        if a.navigation.completed_waypoint_id == Some(2) {
             finished = true;
             break;
         }
@@ -159,13 +159,13 @@ fn actual_empty_named_terminal_identity_survives_pending_and_completed_encoded_c
     );
     assert!(!reached(&mut peer, ""));
     assert_eq!(
-        peer.host_object(peer_id).unwrap().completed_waypoint_id,
+        peer.host_object(peer_id).unwrap().navigation.completed_waypoint_id,
         None
     );
     let mut completed = encoded_restore(&source, ["", "", ""]);
     assert!(reached(&mut completed, ""));
     assert_eq!(
-        completed.host_object(id).unwrap().completed_waypoint_id,
+        completed.host_object(id).unwrap().navigation.completed_waypoint_id,
         Some(2)
     );
     completed.begin_host_waypoint_ai_observations(&[id]);
@@ -180,19 +180,19 @@ fn actual_exact_path_exit_publishes_original_start_identity_including_empty_slot
     let mut owner = world(["", "", ""]);
     let id = actor(&mut owner);
     owner.apply_owned_named_waypoint("Walker", "Route", Some(true), None);
-    assert_eq!(owner.host_object(id).unwrap().pending_waypoint_id, Some(1));
+    assert_eq!(owner.host_object(id).unwrap().navigation.pending_waypoint_id, Some(1));
     assert!(!reached(&mut owner, "Route"));
     // An actual replacement script command exits Exact, rather than manually
     // stamping a completion. CPP Exact.onExit reports its admitted start.
     owner.apply_owned_named_waypoint("Walker", "Destination", None, None);
     assert_eq!(
-        owner.host_object(id).unwrap().completed_waypoint_id,
+        owner.host_object(id).unwrap().navigation.completed_waypoint_id,
         Some(1)
     );
     assert!(reached(&mut owner, "Route"));
     assert!(reached(&mut owner, ""));
     assert_eq!(
-        owner.host_object(id).unwrap().completed_waypoint_labels,
+        owner.host_object(id).unwrap().navigation.completed_waypoint_labels,
         ["Route", "", ""]
     );
 }
@@ -204,10 +204,10 @@ fn actual_exact_stop_exits_once_and_cyclic_follow_is_not_a_terminal_completion()
     owner.apply_owned_named_waypoint("Walker", "Route", Some(true), None);
     assert_eq!(owner.unit_command_stop(id).expect("result"), true);
     assert_eq!(
-        owner.host_object(id).unwrap().completed_waypoint_id,
+        owner.host_object(id).unwrap().navigation.completed_waypoint_id,
         Some(1)
     );
-    assert_eq!(owner.host_object(id).unwrap().pending_waypoint_id, None);
+    assert_eq!(owner.host_object(id).unwrap().navigation.pending_waypoint_id, None);
     assert!(reached(&mut owner, "Route"));
     let mut map = MapData::new();
     map.width = 64;
@@ -259,18 +259,18 @@ fn actual_completed_magic_id_and_magic_labels_roundtrip_at_owner_boundaries() {
     let id = actor(&mut source);
     source.apply_owned_named_waypoint("Walker", "Route", Some(false), None);
     assert_eq!(
-        source.host_object(id).unwrap().pending_waypoint_id,
+        source.host_object(id).unwrap().navigation.pending_waypoint_id,
         Some(waypoint)
     );
     let mut pending = encoded_restore_with_terminal(&source, labels, waypoint);
     assert_eq!(
-        pending.host_object(id).unwrap().pending_waypoint_id,
+        pending.host_object(id).unwrap().navigation.pending_waypoint_id,
         Some(waypoint)
     );
     let mut completed = false;
     for _ in 1..=900 {
         advance_waypoint_world(&mut pending, id);
-        if pending.host_object(id).unwrap().completed_waypoint_id == Some(waypoint) {
+        if pending.host_object(id).unwrap().navigation.completed_waypoint_id == Some(waypoint) {
             completed = true;
             break;
         }
@@ -280,7 +280,7 @@ fn actual_completed_magic_id_and_magic_labels_roundtrip_at_owner_boundaries() {
     // Those bytes must remain data, even alongside magic within label strings.
     let mut restored = encoded_restore_with_terminal(&pending, labels, waypoint);
     assert_eq!(
-        restored.host_object(id).unwrap().completed_waypoint_id,
+        restored.host_object(id).unwrap().navigation.completed_waypoint_id,
         Some(waypoint)
     );
     assert!(reached(&mut restored, "TMAI"));
@@ -303,27 +303,27 @@ fn actual_air_scatter_exits_exact_before_quick_path_overwrites_its_mode() {
     for world in [&mut owner, &mut peer] {
         world.apply_owned_named_waypoint("Walker", "Route", Some(true), None);
     }
-    assert!(owner.host_object(id).unwrap().is_exact_path);
+    assert!(owner.host_object(id).unwrap().navigation.is_exact_path);
     assert_eq!(owner.host_object(id).unwrap().ai_state(), AIState::Moving);
-    assert_eq!(owner.host_object(id).unwrap().pending_waypoint_id, Some(1));
+    assert_eq!(owner.host_object(id).unwrap().navigation.pending_waypoint_id, Some(1));
     assert!(owner.unit_command_move_to_moving(id, Vec3::new(60., 50., 20.)));
     assert_eq!(
-        owner.host_object(id).unwrap().completed_waypoint_id,
+        owner.host_object(id).unwrap().navigation.completed_waypoint_id,
         Some(1)
     );
-    assert_eq!(owner.host_object(id).unwrap().pending_waypoint_id, None);
+    assert_eq!(owner.host_object(id).unwrap().navigation.pending_waypoint_id, None);
     assert!(
-        !owner.host_object(id).unwrap().is_exact_path,
+        !owner.host_object(id).unwrap().navigation.is_exact_path,
         "actual flying quick path was accepted"
     );
-    assert_eq!(peer.host_object(id).unwrap().completed_waypoint_id, None);
-    assert_eq!(peer.host_object(id).unwrap().pending_waypoint_id, Some(1));
+    assert_eq!(peer.host_object(id).unwrap().navigation.completed_waypoint_id, None);
+    assert_eq!(peer.host_object(id).unwrap().navigation.pending_waypoint_id, Some(1));
     for frame in 1..=120 {
         owner.set_current_frame(frame);
         owner.begin_host_waypoint_ai_observations(&[id]);
         owner.update_movement_for_test(&[id], 1. / 30.);
         assert_eq!(
-            owner.host_object(id).unwrap().completed_waypoint_id,
+            owner.host_object(id).unwrap().navigation.completed_waypoint_id,
             None,
             "unrelated scatter arrival must not republish the outgoing Exact receipt"
         );
@@ -342,7 +342,7 @@ fn actual_retained_dead_ai_clears_completed_waypoint_on_next_movement_wake() {
         let mut finished = false;
         for _ in 1..=900 {
             advance_waypoint_world(owner, id);
-            if owner.host_object(id).unwrap().completed_waypoint_id == Some(2) {
+            if owner.host_object(id).unwrap().navigation.completed_waypoint_id == Some(2) {
                 finished = true;
                 break;
             }
@@ -375,7 +375,7 @@ fn actual_retained_dead_ai_clears_completed_waypoint_on_next_movement_wake() {
         .expect("no DestroyDie authored: Body remains registered");
     assert!(corpse.status.on_die_started);
     assert!(!corpse.is_alive());
-    assert_eq!(corpse.completed_waypoint_id, Some(2));
+    assert_eq!(corpse.navigation.completed_waypoint_id, Some(2));
     assert!(
         reached(&mut source, ""),
         "completion survives until next AI observation, not death itself"
@@ -389,11 +389,11 @@ fn actual_retained_dead_ai_clears_completed_waypoint_on_next_movement_wake() {
         &token,
         &corpse.visual_draw_identity_token
     ));
-    assert_eq!(corpse.completed_waypoint_id, None);
-    assert!(corpse.completed_waypoint_labels.is_empty());
+    assert_eq!(corpse.navigation.completed_waypoint_id, None);
+    assert!(corpse.navigation.completed_waypoint_labels.is_empty());
     assert!(!reached(&mut source, ""));
     assert_eq!(
-        peer.host_object(peer_id).unwrap().completed_waypoint_id,
+        peer.host_object(peer_id).unwrap().navigation.completed_waypoint_id,
         Some(2)
     );
     assert!(
@@ -411,9 +411,9 @@ fn advance_waypoint_world(world: &mut GameLogic, id: ObjectId) {
         waypoint_motion_debug(world, id)
     );
     let actor = world.host_object(id).expect("waypoint receiver");
-    if actor.completed_waypoint_id.is_some() {
+    if actor.navigation.completed_waypoint_id.is_some() {
         assert!(
-            !actor.waiting_for_path,
+            !actor.navigation.waiting_for_path,
             "completion cannot bypass unresolved path admission"
         );
     }
@@ -429,16 +429,16 @@ fn waypoint_motion_debug(world: &GameLogic, id: ObjectId) -> String {
         world.get_current_frame(),
         actor.get_position(),
         actor.ai_state(),
-        actor.cur_locomotor_name,
+        actor.locomotor.cur_locomotor_name,
         actor.movement.max_speed,
         actor.movement.velocity,
         actor.movement.target_position,
         actor.movement.path,
         actor.movement.path.cursor_ordinal(&actor.movement.path_cursor),
-        actor.waiting_for_path,
-        actor.requested_destination,
-        actor.pending_waypoint_id,
-        actor.completed_waypoint_id
+        actor.navigation.waiting_for_path,
+        actor.navigation.requested_destination,
+        actor.navigation.pending_waypoint_id,
+        actor.navigation.completed_waypoint_id
     )
 }
 
@@ -447,10 +447,10 @@ fn actual_ordinary_waypoint_cancellation_does_not_publish_terminal_arrival() {
     let mut owner = world(["", "", ""]);
     let id = actor(&mut owner);
     owner.apply_owned_named_waypoint("Walker", "Route", Some(false), None);
-    assert_eq!(owner.host_object(id).unwrap().pending_waypoint_id, Some(2));
+    assert_eq!(owner.host_object(id).unwrap().navigation.pending_waypoint_id, Some(2));
     assert!(owner.unit_command_move_to_moving(id, Vec3::new(80., 0., 20.)));
-    assert_eq!(owner.host_object(id).unwrap().pending_waypoint_id, None);
-    assert_eq!(owner.host_object(id).unwrap().completed_waypoint_id, None);
+    assert_eq!(owner.host_object(id).unwrap().navigation.pending_waypoint_id, None);
+    assert_eq!(owner.host_object(id).unwrap().navigation.completed_waypoint_id, None);
     assert!(
         !reached(&mut owner, ""),
         "ordinary Follow has no completion on interrupted exit"
@@ -503,7 +503,7 @@ fn aircraft_linked_patrol_repeats_and_resumes_the_active_leg_from_typed_save() {
 
     let cursor = |world: &GameLogic| {
         let actor = world.host_object(id).unwrap();
-        assert!(actor.completed_waypoint_id.is_none());
+        assert!(actor.navigation.completed_waypoint_id.is_none());
         actor.unit_ai_runtime.linked_waypoint().expect("active aircraft waypoint")
     };
     let jet = owner.host_object(id).unwrap();
@@ -547,6 +547,6 @@ fn aircraft_linked_patrol_repeats_and_resumes_the_active_leg_from_typed_save() {
 
     assert!(owner.unit_command_move_to_moving(id, Vec3::new(92., 40., 68.)));
     assert!(owner.host_object(id).unwrap().unit_ai_runtime.linked_waypoint().is_none());
-    assert!(owner.host_object(id).unwrap().completed_waypoint_id.is_none());
+    assert!(owner.host_object(id).unwrap().navigation.completed_waypoint_id.is_none());
     assert_eq!(cursor(&restored), 1);
 }

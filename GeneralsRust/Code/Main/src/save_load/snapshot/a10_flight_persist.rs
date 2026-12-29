@@ -514,7 +514,7 @@ mod tests {
             );
             assert!(
                 restored.objects[&transport_id]
-                    .a10_strike_transport
+                    .flights.a10_strike_transport
                     .is_some()
             );
         }

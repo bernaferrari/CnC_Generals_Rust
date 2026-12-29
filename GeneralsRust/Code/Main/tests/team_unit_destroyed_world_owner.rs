@@ -144,7 +144,7 @@ fn world(map: &std::path::Path) -> (GameLogic, ObjectId, ObjectId) {
         "both map-admitted members belong to the team"
     );
     assert_eq!(
-        game.host_object(survivor).unwrap().requested_destination,
+        game.host_object(survivor).unwrap().navigation.requested_destination,
         None,
         "fixture action has not run before death"
     );
@@ -181,14 +181,14 @@ fn resident_team_death_subroutine_runs_synchronously_in_its_receiving_world() {
         owner
             .host_object(owner_survivor)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         Some(Vec3::new(180.0, 0.0, 210.0)),
         "OnUnitDestroyed must synchronously run the receiving map's team script"
     );
     assert_eq!(
         peer.host_object(peer_survivor)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         None,
         "same-ID peer script state remains isolated"
     );
@@ -206,7 +206,7 @@ fn resident_team_death_subroutine_runs_synchronously_in_its_receiving_world() {
     assert_eq!(
         peer.host_object(peer_survivor)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         Some(Vec3::new(300.0, 0.0, 320.0)),
         "peer callback must use its own map waypoint"
     );
@@ -214,7 +214,7 @@ fn resident_team_death_subroutine_runs_synchronously_in_its_receiving_world() {
         owner
             .host_object(owner_survivor)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         Some(Vec3::new(180.0, 0.0, 210.0)),
         "the second callback cannot overwrite the first world"
     );
@@ -285,7 +285,7 @@ fn scripted_death_runs_the_callback_on_the_already_borrowed_interpreter() {
         owner
             .host_object(owner_survivor)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         Some(Vec3::new(180.0, 0.0, 210.0)),
         "the nested death callback uses the interpreter already executing the kill"
     );
@@ -293,7 +293,7 @@ fn scripted_death_runs_the_callback_on_the_already_borrowed_interpreter() {
     assert_eq!(
         peer.host_object(peer_survivor)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         None
     );
 }

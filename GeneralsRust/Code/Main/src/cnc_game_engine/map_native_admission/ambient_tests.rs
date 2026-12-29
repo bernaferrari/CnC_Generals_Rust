@@ -93,7 +93,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                     world
                         .host_object_mut(victim)
                         .unwrap()
-                        .custom_indicator_color = Some(0xffff0000);
+                        .appearance.custom_indicator_color = Some(0xffff0000);
                     (caster, victim)
                 };
             let (caster, victim) = create_actors(&mut playing, &mut attempt.effects());
@@ -130,7 +130,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                 let object = world.host_object(victim).unwrap();
                 assert_eq!(object.is_selection_flashing(), has_drawable);
                 assert_eq!(
-                    object.selection_flash.color,
+                    object.appearance.selection_flash.color,
                     has_drawable.then_some([0.25, -0.25, -0.25])
                 );
                 assert!(object.is_undetected_defector());
@@ -138,7 +138,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                 world
                     .host_object_mut(victim)
                     .unwrap()
-                    .defection_helper
+                    .interactions.defection_helper
                     .as_mut()
                     .unwrap()
                     .flash_phase = 1.75;
@@ -150,7 +150,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                 let helper = world
                     .host_object(victim)
                     .unwrap()
-                    .defection_helper
+                    .interactions.defection_helper
                     .as_ref()
                     .unwrap();
                 assert_eq!(helper.flash_this_frame, has_drawable);
@@ -174,11 +174,11 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                     .update_ai_with_effects(&[victim], 1.0 / 30.0, &mut attempt.effects())
                     .unwrap();
                 let object = world.host_object(victim).unwrap();
-                let helper = object.defection_helper.as_ref().unwrap();
+                let helper = object.interactions.defection_helper.as_ref().unwrap();
                 assert!(!helper.undetected_defector);
                 assert_eq!(helper.final_white_flash, has_drawable);
                 assert_eq!(
-                    object.selection_flash.color,
+                    object.appearance.selection_flash.color,
                     has_drawable.then_some([1.0; 3])
                 );
                 if has_drawable {
@@ -284,7 +284,7 @@ End
                         .unwrap()
                         .unwrap();
                     let object = world.host_object_mut(source).unwrap();
-                    object.custom_indicator_color = Some(0xffff00ff);
+                    object.appearance.custom_indicator_color = Some(0xffff00ff);
                     object.target = Some(target);
                     object.restore_ai_state(AIState::Capturing);
                     (source, target)
@@ -312,7 +312,7 @@ End
                     world
                         .update_ai_with_effects(&[source], 1.0 / 30.0, &mut attempt.effects())
                         .unwrap();
-                    let channel = world.host_object(source).unwrap().capture_channel.unwrap();
+                    let channel = world.host_object(source).unwrap().interactions.capture_channel.unwrap();
                     assert_eq!(channel.phase, CaptureChannelPhase::Preparing);
                     if offset != 0 {
                         let queued: Vec<_> = world
@@ -325,7 +325,7 @@ End
                     }
                     if emit {
                         assert_eq!(
-                            world.host_object(target).unwrap().selection_flash.color,
+                            world.host_object(target).unwrap().appearance.selection_flash.color,
                             Some([0.375, -0.375, 0.375]),
                         );
                     }
@@ -350,15 +350,15 @@ End
             }
             assert!(expected_phase > 2.0, "the fixture must cross a flash edge");
             assert_eq!(
-                playing.host_object(bound.0).unwrap().capture_flash_phase,
+                playing.host_object(bound.0).unwrap().interactions.capture_flash_phase,
                 expected_phase,
             );
             assert_eq!(
-                playing.host_object(silent.0).unwrap().capture_flash_phase,
+                playing.host_object(silent.0).unwrap().interactions.capture_flash_phase,
                 0.0
             );
             assert_eq!(
-                peer.host_object(unbound.0).unwrap().capture_flash_phase,
+                peer.host_object(unbound.0).unwrap().interactions.capture_flash_phase,
                 0.0
             );
         },
@@ -721,7 +721,7 @@ fn authored_jet_ai_controls_ambient_without_overriding_script() {
                     "AmbientPlacement2",
                     ScriptActionType::DisableObjectSound,
                 );
-                world.host_object_mut(actor).unwrap().waiting_for_path = true;
+                world.host_object_mut(actor).unwrap().navigation.waiting_for_path = true;
                 world
                     .tick_jet_ai_update_all_with_effects(&mut attempt.effects())
                     .unwrap();
@@ -752,13 +752,13 @@ fn authored_jet_ai_controls_ambient_without_overriding_script() {
                     mixer.process_request_list();
                     resumed
                 };
-                world.host_object_mut(actor).unwrap().waiting_for_path = false;
+                world.host_object_mut(actor).unwrap().navigation.waiting_for_path = false;
                 world
                     .tick_jet_ai_update_all_with_effects(&mut attempt.effects())
                     .unwrap();
                 let playing = device.lock().unwrap().contains_audio_handle(resumed);
                 assert!(!playing, "parked aircraft stops the resumed ambient");
-                world.host_object_mut(actor).unwrap().waiting_for_path = true;
+                world.host_object_mut(actor).unwrap().navigation.waiting_for_path = true;
                 world
                     .tick_jet_ai_update_all_with_effects(&mut attempt.effects())
                     .unwrap();

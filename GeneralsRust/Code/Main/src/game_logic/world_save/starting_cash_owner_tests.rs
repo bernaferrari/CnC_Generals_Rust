@@ -168,11 +168,11 @@ fn authored_deposit_emits_money_audio_once_and_neutral_emits_none() {
         || {
             use crate::game_logic::host_economy_log::{self, HostMoneyAudio, HostMoneyAudioEvent};
             let mut world = configured(12_500);
-            world.economy_events.take_money_audio();
+            world.events.economy_events.take_money_audio();
             let input = rows_for(&world, "Civilian", Some(700));
             let id = prepare(&mut world, &input);
             assert_eq!(
-                world.economy_events.take_money_audio(),
+                world.events.economy_events.take_money_audio(),
                 vec![HostMoneyAudioEvent {
                     player_id: id,
                     kind: HostMoneyAudio::Deposit
@@ -180,7 +180,7 @@ fn authored_deposit_emits_money_audio_once_and_neutral_emits_none() {
             );
             let input = rows_for(&world, "Civilian", Some(0));
             prepare(&mut world, &input);
-            assert!(world.economy_events.take_money_audio().is_empty());
+            assert!(world.events.economy_events.take_money_audio().is_empty());
         },
     );
 }
@@ -442,7 +442,7 @@ fn two_worlds_with_same_ids_keep_cash_across_foreign_reset_and_clone() {
                 "foreign reset cannot change initial cash"
             );
             first.reset();
-            first.game_mode = GameMode::Skirmish;
+            first.match_rules.game_mode = GameMode::Skirmish;
             first.add_player(Player::new(0, Team::USA, "Bootstrap", true));
             let input = rows_for(&first, "AfterReset", None);
             let id = prepare(&mut first, &input);

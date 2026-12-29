@@ -252,7 +252,7 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
             resumed.previous_health.to_bits(),
             original.previous_health.to_bits()
         );
-        assert_eq!(resumed.last_damage_source, original.last_damage_source);
+        assert_eq!(resumed.damage.last_damage_source, original.damage.last_damage_source);
         assert_eq!(
             resumed.last_healing_timestamp,
             original.last_healing_timestamp

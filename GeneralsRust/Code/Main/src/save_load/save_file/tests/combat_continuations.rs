@@ -123,10 +123,10 @@ fn subdual_archive_round_trip_uses_typed_subd_without_legacy_frame() {
 #[test]
 fn supply_drop_archive_round_trip_uses_typed_oclt_without_legacy_frame() {
     let mut source = GameLogic::new();
-    source.supply_drop_zones.set_next_drop(ObjectId(7), 3630);
-    source.supply_drop_zones.flights_started = 2;
-    source.supply_drop_zones.cash_total = 1500;
-    source.supply_drop_zones.supply_lines_boost_cash_total = 150;
+    source.income.supply_drop_zones.set_next_drop(ObjectId(7), 3630);
+    source.income.supply_drop_zones.flights_started = 2;
+    source.income.supply_drop_zones.cash_total = 1500;
+    source.income.supply_drop_zones.supply_lines_boost_cash_total = 150;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.supply_drops.is_some());
@@ -148,13 +148,13 @@ fn supply_drop_archive_round_trip_uses_typed_oclt_without_legacy_frame() {
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
     assert_eq!(
-        receiving.supply_drop_zones.peek_next_drop(ObjectId(7)),
+        receiving.income.supply_drop_zones.peek_next_drop(ObjectId(7)),
         Some(3630)
     );
-    assert_eq!(receiving.supply_drop_zones.flights_started(), 2);
-    assert_eq!(receiving.supply_drop_zones.cash_total(), 1500);
+    assert_eq!(receiving.income.supply_drop_zones.flights_started(), 2);
+    assert_eq!(receiving.income.supply_drop_zones.cash_total(), 1500);
     assert_eq!(
-        receiving.supply_drop_zones.supply_lines_boost_cash_total(),
+        receiving.income.supply_drop_zones.supply_lines_boost_cash_total(),
         150
     );
 }
@@ -364,14 +364,14 @@ fn money_crate_archive_round_trips_object_components_and_pickup_history() {
         .unwrap();
     let money = spawn_saved_crate(&mut source, "ArchiveMoneyCrate");
     let salvage = spawn_saved_crate(&mut source, "ArchiveSalvageCrate");
-    source.host_money_crates.register_supply_drop_crate(money);
-    source.host_money_crates.register_salvage_crate(salvage, 50);
-    source.host_money_crates.pickups = 2;
-    source.host_money_crates.cash_total = 300;
-    source.host_money_crates.unit_pickups = 1;
-    source.host_money_crates.building_pickups = 1;
-    source.host_money_crates.supply_lines_boost_cash_total = 25;
-    source.host_money_crates.record_money_pickup_anim(
+    source.income.host_money_crates.register_supply_drop_crate(money);
+    source.income.host_money_crates.register_salvage_crate(salvage, 50);
+    source.income.host_money_crates.pickups = 2;
+    source.income.host_money_crates.cash_total = 300;
+    source.income.host_money_crates.unit_pickups = 1;
+    source.income.host_money_crates.building_pickups = 1;
+    source.income.host_money_crates.supply_lines_boost_cash_total = 25;
+    source.income.host_money_crates.record_money_pickup_anim(
         crate::game_logic::host_money_crate::HostMoneyPickUpAnim {
             template: "MoneyPickUp".into(),
             position: Vec3::new(1.0, 2.0, 3.0),
@@ -383,7 +383,7 @@ fn money_crate_archive_round_trips_object_components_and_pickup_history() {
             picker_id: ObjectId(7),
         },
     );
-    source.host_money_crates.record_money_floating_text(
+    source.income.host_money_crates.record_money_floating_text(
         crate::game_logic::host_money_crate::HostMoneyFloatingText {
             text: "+$250".into(),
             text_key: "GUI:AddCash".into(),
@@ -395,8 +395,8 @@ fn money_crate_archive_round_trips_object_components_and_pickup_history() {
             picker_id: ObjectId(7),
         },
     );
-    source.host_money_crates.record_above_terrain_unit_reject();
-    source.host_money_crates.record_forbidden_kindof_reject();
+    source.income.host_money_crates.record_above_terrain_unit_reject();
+    source.income.host_money_crates.record_forbidden_kindof_reject();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.money_crate_pickup_history.is_some());
@@ -416,7 +416,7 @@ fn money_crate_archive_round_trips_object_components_and_pickup_history() {
     for id in [money, salvage] {
         assert_eq!(
             decoded.snapshot.objects[&id].money_crate.as_ref(),
-            source.host_money_crates.get(id)
+            source.income.host_money_crates.get(id)
         );
     }
 
@@ -428,76 +428,76 @@ fn money_crate_archive_round_trips_object_components_and_pickup_history() {
         .unwrap();
     let replaced = spawn_saved_crate(&mut receiving, "ArchiveMoneyCrate");
     assert_eq!(replaced, money);
-    receiving.host_money_crates.register_salvage_crate(replaced, 999);
+    receiving.income.host_money_crates.register_salvage_crate(replaced, 999);
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    assert_eq!(receiving.host_money_crates.crate_count(), 2);
-    assert_eq!(receiving.host_money_crates.pickups, 2);
+    assert_eq!(receiving.income.host_money_crates.crate_count(), 2);
+    assert_eq!(receiving.income.host_money_crates.pickups, 2);
     assert_eq!(
-        receiving.host_money_crates.get(money),
-        source.host_money_crates.get(money)
+        receiving.income.host_money_crates.get(money),
+        source.income.host_money_crates.get(money)
     );
-    assert_eq!(receiving.host_money_crates.cash_total, 300);
+    assert_eq!(receiving.income.host_money_crates.cash_total, 300);
     assert_eq!(
         receiving
-            .host_money_crates
+            .income.host_money_crates
             .get(salvage)
             .unwrap()
             .money_provided,
         50
     );
-    assert_eq!(receiving.host_money_crates.unit_pickups, 1);
-    assert_eq!(receiving.host_money_crates.building_pickups, 1);
+    assert_eq!(receiving.income.host_money_crates.unit_pickups, 1);
+    assert_eq!(receiving.income.host_money_crates.building_pickups, 1);
     assert_eq!(
-        receiving.host_money_crates.supply_lines_boost_cash_total,
+        receiving.income.host_money_crates.supply_lines_boost_cash_total,
         25
     );
     assert_eq!(
         receiving
-            .host_money_crates
+            .income.host_money_crates
             .money_pickup_animation_history
             .len(),
         1
     );
     assert_eq!(
-        receiving.host_money_crates.money_pickup_animation_history[0]
+        receiving.income.host_money_crates.money_pickup_animation_history[0]
             .position
             .z
             .to_bits(),
         3.0f32.to_bits()
     );
-    assert_eq!(receiving.host_money_crates.money_floating_texts.len(), 1);
+    assert_eq!(receiving.income.host_money_crates.money_floating_texts.len(), 1);
     assert_eq!(
-        receiving.host_money_crates.money_floating_texts[0].color_rgba,
+        receiving.income.host_money_crates.money_floating_texts[0].color_rgba,
         (0, 255, 0, 255)
     );
-    assert_eq!(receiving.host_money_crates.above_terrain_unit_rejects, 1);
-    assert_eq!(receiving.host_money_crates.forbidden_kindof_rejects, 1);
+    assert_eq!(receiving.income.host_money_crates.above_terrain_unit_rejects, 1);
+    assert_eq!(receiving.income.host_money_crates.forbidden_kindof_rejects, 1);
 
-    let payout = receiving.host_money_crates.get(money).unwrap().money_provided;
+    let payout = receiving.income.host_money_crates.get(money).unwrap().money_provided;
     let starting_funds = receiving.get_player(0).unwrap().resources.supplies;
     receiving.update_money_crate_collides();
-    assert_eq!(receiving.host_money_crates.pickups, 3);
-    assert_eq!(receiving.host_money_crates.cash_total, 300 + payout);
-    assert!(!receiving.host_money_crates.contains(money));
-    assert!(receiving.host_money_crates.contains(salvage));
+    assert_eq!(receiving.income.host_money_crates.pickups, 3);
+    assert_eq!(receiving.income.host_money_crates.cash_total, 300 + payout);
+    assert!(!receiving.income.host_money_crates.contains(money));
+    assert!(receiving.income.host_money_crates.contains(salvage));
     receiving.update_money_crate_collides();
-    assert_eq!(receiving.host_money_crates.cash_total, 300 + payout);
+    assert_eq!(receiving.income.host_money_crates.cash_total, 300 + payout);
     assert_eq!(
         receiving.get_player(0).unwrap().resources.supplies,
         starting_funds + payout
     );
-    assert!(source.host_money_crates.contains(money));
+    assert!(source.income.host_money_crates.contains(money));
     assert_eq!(source.get_player(0).unwrap().resources.supplies, starting_funds);
-    assert_eq!(source.host_money_crates.cash_total, 300);
+    assert_eq!(source.income.host_money_crates.cash_total, 300);
 }
 
 #[test]
 fn money_crate_archive_rejects_invalid_component_before_restore() {
     let mut source = GameLogic::new();
     let id = spawn_saved_crate(&mut source, "ArchiveVeterancyCrate");
-    source.host_money_crates.register_level_up_crate(id, 12.5, 1);
+    source.income.host_money_crates.register_level_up_crate(id, 12.5, 1);
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let state = snapshot.objects.get_mut(&id).unwrap().money_crate.as_mut().unwrap();
@@ -507,9 +507,9 @@ fn money_crate_archive_rejects_invalid_component_before_restore() {
     let mut receiving = GameLogic::new();
     let same_id = spawn_saved_crate(&mut receiving, "ArchiveVeterancyCrate");
     assert_eq!(same_id, id);
-    receiving.host_money_crates.register_level_up_crate(same_id, 5.0, 2);
+    receiving.income.host_money_crates.register_level_up_crate(same_id, 5.0, 2);
     assert!(builder.restore_from_snapshot(&snapshot, &mut receiving).is_err());
-    let state = receiving.host_money_crates.get(same_id).unwrap();
+    let state = receiving.income.host_money_crates.get(same_id).unwrap();
     assert_eq!(state.veterancy_effect_range, 5.0);
     assert_eq!(state.veterancy_levels, 2);
 }

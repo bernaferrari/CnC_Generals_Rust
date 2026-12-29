@@ -86,7 +86,7 @@ impl HostScriptExecutionDriver<'_> {
         let player = self.world.get_player(id)?;
         let facts = self
             .world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()?
             .science_facts_ref();
         Some((player, facts, facts.science(science)?))

@@ -89,7 +89,7 @@ fn preferred_hit(world: &mut GameLogic, victim: ObjectId, source: ObjectId) {
     ));
     let object = world.host_object(victim).unwrap();
     assert_eq!(object.health.current, 99.0);
-    assert_eq!(object.last_damage_source, Some(source));
+    assert_eq!(object.damage.last_damage_source, Some(source));
 }
 
 #[test]
@@ -111,14 +111,14 @@ fn lethal_crush_uses_current_source_without_replacing_preferred_body_history() {
             HostDeathType::Crushed
         ));
         let object = owner.host_object(victim).unwrap();
-        assert_eq!(object.last_damage_source, Some(preferred));
+        assert_eq!(object.damage.last_damage_source, Some(preferred));
         assert!(object.status.on_die_started);
         assert!(object.front_crushed);
         assert!(!object.back_crushed);
         assert!(!peer.host_object(peer_victim).unwrap().status.on_die_started);
         peer.frame += 100;
         assert_eq!(
-            owner.host_object(victim).unwrap().last_damage_source,
+            owner.host_object(victim).unwrap().damage.last_damage_source,
             Some(preferred)
         );
     }
@@ -151,9 +151,9 @@ fn initial_topple_direction_uses_incoming_source_and_preserves_history() {
         HostDeathType::Normal
     ));
     let object = owner.host_object(victim).unwrap();
-    assert_eq!(object.last_damage_source, Some(preferred));
+    assert_eq!(object.damage.last_damage_source, Some(preferred));
     let topple = object
-        .structure_topple_data
+        .collapse.structure_topple_data
         .as_ref()
         .expect("authored topple admitted");
     assert!(
@@ -177,13 +177,13 @@ fn inactive_body_delivers_incoming_source_without_manufacturing_hit_history() {
     ));
     let object = owner.host_object(victim).unwrap();
     // InactiveBody.cpp:77-84 — onDie(damageInfo) only; never stamps ActiveBody hit history.
-    assert_eq!(object.last_damage_source, None);
+    assert_eq!(object.damage.last_damage_source, None);
     assert_eq!(object.last_damage_timestamp, None);
     assert!(object.status.on_die_started);
     assert_eq!(object.status.death_type, HostDeathType::Detonated);
     // StructureToppleUpdate reads OnDieInput.source/direction from the lethal hit.
     let topple = object
-        .structure_topple_data
+        .collapse.structure_topple_data
         .as_ref()
         .expect("inactive onDie forwards incoming damage context");
     assert!(topple.dir_x < -0.9);
@@ -203,7 +203,7 @@ fn invalid_current_source_does_not_reuse_preferred_crusher() {
         HostDeathType::Crushed
     ));
     let object = owner.host_object(victim).unwrap();
-    assert_eq!(object.last_damage_source, Some(preferred));
+    assert_eq!(object.damage.last_damage_source, Some(preferred));
     // CPP release behavior: absent incoming dealer produces TOTAL_CRUSH.
     assert!(object.front_crushed && object.back_crushed);
 }
@@ -271,7 +271,7 @@ fn missing_incoming_source_id_does_not_reuse_captured_pose_or_preferred_history(
             .destroyed
     );
     let object = owner.host_object(victim).unwrap();
-    assert_eq!(object.last_damage_source, Some(preferred));
+    assert_eq!(object.damage.last_damage_source, Some(preferred));
     // CPP CrushDie release behavior resolves the current source ID and uses
     // TOTAL_CRUSH when absent. Neither the captured east pose nor A is valid.
     assert!(object.front_crushed && object.back_crushed);
@@ -291,7 +291,7 @@ fn retained_mark_adapter_does_not_fabricate_current_input_from_body_history() {
     {
         let object = owner.host_object_mut(victim).unwrap();
         assert_eq!(object.last_damage_info_type, Some(DamageType::Flame));
-        assert_eq!(object.last_damage_source, Some(preferred));
+        assert_eq!(object.damage.last_damage_source, Some(preferred));
         object.status.death_type = HostDeathType::Crushed;
     }
     // Compatibility-boundary control only: this old mark API has no accepted
@@ -304,7 +304,7 @@ fn retained_mark_adapter_does_not_fabricate_current_input_from_body_history() {
     assert!(!object.front_crushed);
     assert!(object.back_crushed);
     assert_eq!(object.last_damage_info_type, Some(DamageType::Flame));
-    assert_eq!(object.last_damage_source, Some(preferred));
+    assert_eq!(object.damage.last_damage_source, Some(preferred));
 }
 
 #[test]

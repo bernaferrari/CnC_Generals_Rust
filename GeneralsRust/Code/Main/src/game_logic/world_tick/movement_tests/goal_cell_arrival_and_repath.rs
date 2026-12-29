@@ -8,14 +8,14 @@ fn explicit_goal_does_not_use_path_extra_distance() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9530), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::Treads);
-    unit.loco_appearance = LocomotorAppearance::Treads;
-    unit.allow_invalid_position = true;
-    unit.locomotor_goal_type = LocoGoalType::PositionExplicit;
-    unit.is_braking = false;
-    unit.braking = 10.0;
-    unit.path_extra_distance = 100.0;
+    unit.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    unit.navigation.allow_invalid_position = true;
+    unit.locomotor.locomotor_goal_type = LocoGoalType::PositionExplicit;
+    unit.locomotor.is_braking = false;
+    unit.locomotor.braking = 10.0;
+    unit.navigation.path_extra_distance = 100.0;
     unit.movement.max_speed = 20.0;
-    unit.ground_height = 0.0;
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.target_position = Some(Vec3::new(5.0, 0.0, 0.0));
     unit.set_status_moving(true);
@@ -23,10 +23,10 @@ fn explicit_goal_does_not_use_path_extra_distance() {
     logic.update_movement_for_test(&[ObjectId(9530)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9530)).expect("tank");
     assert!(
-        obj.is_braking,
+        obj.locomotor.is_braking,
         "explicit distance 0 must still be inside the slow-down, not cleared by path extra"
     );
-    assert!(obj.cur_max_blocked_speed > 1_000.0);
+    assert!(obj.blocking.cur_max_blocked_speed > 1_000.0);
 }
 
 #[test]
@@ -35,18 +35,18 @@ fn idle_hover_keeps_the_first_maintain_point() {
     let mut tmpl = ThingTemplate::new("Hover");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9531), Team::USA);
-    unit.loco_appearance = LocomotorAppearance::Hover;
-    unit.maintain_pos_valid = true;
-    unit.maintain_pos = Some(Vec3::new(4.0, 6.0, 8.0));
-    unit.ground_height = 0.0;
+    unit.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    unit.locomotor.maintain_pos_valid = true;
+    unit.locomotor.maintain_pos = Some(Vec3::new(4.0, 6.0, 8.0));
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.target_position = Some(Vec3::ZERO);
     unit.set_status_moving(true);
     logic.objects.insert(ObjectId(9531), unit);
     logic.update_movement_for_test(&[ObjectId(9531)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9531)).expect("hover");
-    assert_eq!(obj.maintain_pos, Some(Vec3::new(4.0, 6.0, 8.0)));
-    assert!(obj.maintain_pos_valid);
+    assert_eq!(obj.locomotor.maintain_pos, Some(Vec3::new(4.0, 6.0, 8.0)));
+    assert!(obj.locomotor.maintain_pos_valid);
 }
 
 #[test]
@@ -55,15 +55,15 @@ fn idle_hover_keeps_its_ignored_obstacle() {
     let mut tmpl = ThingTemplate::new("Hover");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9532), Team::USA);
-    unit.loco_appearance = LocomotorAppearance::Hover;
-    unit.ignored_obstacle_id = Some(ObjectId(7));
-    unit.ground_height = 0.0;
+    unit.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    unit.blocking.ignored_obstacle_id = Some(ObjectId(7));
+    unit.surface.ground_height = 0.0;
     unit.movement.target_position = Some(Vec3::ZERO);
     unit.set_status_moving(true);
     logic.objects.insert(ObjectId(9532), unit);
     logic.update_movement_for_test(&[ObjectId(9532)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9532)).expect("hover");
-    assert_eq!(obj.ignored_obstacle_id, Some(ObjectId(7)));
+    assert_eq!(obj.blocking.ignored_obstacle_id, Some(ObjectId(7)));
 }
 
 #[test]
@@ -72,16 +72,16 @@ fn idle_wing_keeps_a_queued_repath() {
     let mut tmpl = ThingTemplate::new("Jet");
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut unit = Object::new(tmpl, ObjectId(9534), Team::USA);
-    unit.loco_appearance = LocomotorAppearance::Wings;
-    unit.queue_for_path_frame = 15;
-    unit.ground_height = 0.0;
+    unit.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    unit.navigation.queue_for_path_frame = 15;
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.target_position = Some(Vec3::ZERO);
     unit.set_status_moving(true);
     logic.objects.insert(ObjectId(9534), unit);
     logic.update_movement_for_test(&[ObjectId(9534)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9534)).expect("jet");
-    assert_eq!(obj.queue_for_path_frame, 15);
+    assert_eq!(obj.navigation.queue_for_path_frame, 15);
 }
 
 #[test]
@@ -91,11 +91,11 @@ fn moving_unit_already_on_goal_finishes_once() {
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut unit = Object::new(tmpl, ObjectId(9535), Team::USA);
     bind_fixture_locomotor(&mut unit, "RaptorJetLocomotor");
-    unit.loco_appearance = LocomotorAppearance::Wings;
+    unit.locomotor.loco_appearance = LocomotorAppearance::Wings;
     unit.set_ai_state(AIState::Moving, logic.frame, &mut ObjectAudio::record(&mut Vec::new()));
-    unit.queue_for_path_frame = 15;
-    unit.ignored_obstacle_id = Some(ObjectId(7));
-    unit.ground_height = 0.0;
+    unit.navigation.queue_for_path_frame = 15;
+    unit.blocking.ignored_obstacle_id = Some(ObjectId(7));
+    unit.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     // C++ InternalMoveToState requires an installed Path, even at its goal.
     unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::ZERO]);
@@ -106,18 +106,18 @@ fn moving_unit_already_on_goal_finishes_once() {
     logic.objects.insert(ObjectId(9535), unit);
     logic.update_movement_for_test(&[ObjectId(9535)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9535)).expect("jet");
-    assert_eq!(obj.queue_for_path_frame, 0);
-    assert!(obj.ignored_obstacle_id.is_none());
+    assert_eq!(obj.navigation.queue_for_path_frame, 0);
+    assert!(obj.blocking.ignored_obstacle_id.is_none());
     assert!(!obj.status.moving);
     assert!(obj.movement.target_position.is_none());
     if let Some(obj) = logic.objects.get_mut(&ObjectId(9535)) {
-        obj.queue_for_path_frame = 15;
-        obj.ignored_obstacle_id = Some(ObjectId(7));
+        obj.navigation.queue_for_path_frame = 15;
+        obj.blocking.ignored_obstacle_id = Some(ObjectId(7));
     }
     logic.update_movement_for_test(&[ObjectId(9535)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9535)).expect("jet");
-    assert_eq!(obj.queue_for_path_frame, 15);
-    assert_eq!(obj.ignored_obstacle_id, Some(ObjectId(7)));
+    assert_eq!(obj.navigation.queue_for_path_frame, 15);
+    assert_eq!(obj.blocking.ignored_obstacle_id, Some(ObjectId(7)));
 }
 
 #[test]
@@ -127,13 +127,13 @@ fn arrival_without_a_goal_cell_does_not_snap() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9601), Team::USA);
     unit.selection_radius = 8.0;
-    unit.pathfind_goal_cell = (-1, -1);
+    unit.navigation.pathfind_goal_cell = (-1, -1);
     unit.set_position(Vec3::new(3.0, 0.0, 3.0));
     logic.objects.insert(ObjectId(9601), unit);
     logic.apply_arrival_goal_snap(ObjectId(9601), Some(Vec3::new(80.0, 0.0, 80.0)));
     let obj = logic.objects.get(&ObjectId(9601)).expect("ranger");
     assert!(
-        !obj.final_position.is_pending(),
+        !obj.navigation.final_position.is_pending(),
         "goalPosition fails when the goal cell was never registered"
     );
 }
@@ -168,16 +168,16 @@ fn arrival_snaps_to_the_stored_goal_cell_not_the_waypoint() {
             .adjust_coord_to_ground_cell(cell, center, &ground_source)
     });
     if let Some(obj) = logic.objects.get_mut(&ObjectId(9602)) {
-        obj.pathfind_goal_cell = (cell.x, cell.y);
+        obj.navigation.pathfind_goal_cell = (cell.x, cell.y);
         obj.set_position(adjusted);
     }
     logic.apply_arrival_goal_snap(ObjectId(9602), Some(Vec3::new(80.0, 0.0, 80.0)));
     let obj = logic.objects.get(&ObjectId(9602)).expect("ranger");
-    assert!(!obj.final_position.is_pending());
-    assert!((obj.final_position.target().x - adjusted.x).abs() < 0.01);
-    assert!((obj.final_position.target().z - adjusted.z).abs() < 0.01);
+    assert!(!obj.navigation.final_position.is_pending());
+    assert!((obj.navigation.final_position.target().x - adjusted.x).abs() < 0.01);
+    assert!((obj.navigation.final_position.target().z - adjusted.z).abs() < 0.01);
     assert!(
-        obj.final_position.target().x < 40.0,
+        obj.navigation.final_position.target().x < 40.0,
         "the far waypoint must not choose the cell"
     );
 }
@@ -191,8 +191,8 @@ fn installed_path_registers_the_goal_cell() {
     hand_locomotor(&mut unit, LocomotorAppearance::Other);
     bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
     unit.selection_radius = 8.0;
-    unit.pathfind_goal_cell = (-1, -1);
-    unit.is_final_goal = true;
+    unit.navigation.pathfind_goal_cell = (-1, -1);
+    unit.navigation.is_final_goal = true;
     unit.set_position(Vec3::new(3.0, 0.0, 3.0));
     logic.objects.insert(ObjectId(9603), unit);
     let dest = Vec3::new(80.0, 0.0, 80.0);
@@ -214,8 +214,8 @@ fn installed_path_registers_the_goal_cell() {
         .pathfinding_system
         .grid
         .cell_for_unit_position(dest, center);
-    assert_eq!(obj.pathfind_goal_cell, (cell.x, cell.y));
-    assert_ne!(obj.pathfind_goal_cell, (-1, -1));
+    assert_eq!(obj.navigation.pathfind_goal_cell, (cell.x, cell.y));
+    assert_ne!(obj.navigation.pathfind_goal_cell, (-1, -1));
 }
 
 #[test]
@@ -225,9 +225,9 @@ fn safe_path_does_not_register_a_goal_cell() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9604), Team::USA);
     unit.selection_radius = 8.0;
-    unit.pathfind_goal_cell = (-1, -1);
-    unit.is_safe_path = true;
-    unit.is_final_goal = false;
+    unit.navigation.pathfind_goal_cell = (-1, -1);
+    unit.navigation.is_safe_path = true;
+    unit.navigation.is_final_goal = false;
     unit.set_position(Vec3::new(3.0, 0.0, 3.0));
     logic.objects.insert(ObjectId(9604), unit);
     let dest = Vec3::new(80.0, 0.0, 80.0);
@@ -240,7 +240,7 @@ fn safe_path_does_not_register_a_goal_cell() {
     ));
     let obj = logic.objects.get(&ObjectId(9604)).expect("ranger");
     assert_eq!(
-        obj.pathfind_goal_cell,
+        obj.navigation.pathfind_goal_cell,
         (-1, -1),
         "doPathfind returns before updateGoal on a safe path"
     );
@@ -253,7 +253,7 @@ fn non_final_path_does_not_register_a_goal_cell() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9605), Team::USA);
     unit.selection_radius = 8.0;
-    unit.pathfind_goal_cell = (-1, -1);
+    unit.navigation.pathfind_goal_cell = (-1, -1);
     unit.set_position(Vec3::new(3.0, 0.0, 3.0));
     logic.objects.insert(ObjectId(9605), unit);
     let dest = Vec3::new(80.0, 0.0, 80.0);
@@ -266,7 +266,7 @@ fn non_final_path_does_not_register_a_goal_cell() {
     ));
     let obj = logic.objects.get(&ObjectId(9605)).expect("ranger");
     assert_eq!(
-        obj.pathfind_goal_cell,
+        obj.navigation.pathfind_goal_cell,
         (-1, -1),
         "requestPath(..., false) must not updateGoal"
     );
@@ -280,8 +280,8 @@ fn waited_path_removes_the_goal_when_not_adjusting() {
     let mut unit = Object::new(tmpl, ObjectId(9608), Team::USA);
     bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
     unit.selection_radius = 8.0;
-    unit.is_final_goal = true;
-    unit.pathfind_goal_cell = (-1, -1);
+    unit.navigation.is_final_goal = true;
+    unit.navigation.pathfind_goal_cell = (-1, -1);
     unit.set_position(Vec3::new(3.0, 0.0, 3.0));
     logic.objects.insert(ObjectId(9608), unit);
     let dest = Vec3::new(80.0, 0.0, 80.0);
@@ -295,10 +295,10 @@ fn waited_path_removes_the_goal_when_not_adjusting() {
     let cell = {
         let obj = logic.objects.get(&ObjectId(9608)).expect("ranger");
         let cell = crate::game_logic::pathfinding::GridPos::new(
-            obj.pathfind_goal_cell.0,
-            obj.pathfind_goal_cell.1,
+            obj.navigation.pathfind_goal_cell.0,
+            obj.navigation.pathfind_goal_cell.1,
         );
-        assert_ne!(obj.pathfind_goal_cell, (-1, -1));
+        assert_ne!(obj.navigation.pathfind_goal_cell, (-1, -1));
         assert_eq!(logic.pathfinding_system.grid.ground_goal_unit(cell), 9608);
         cell
     };
@@ -307,7 +307,7 @@ fn waited_path_removes_the_goal_when_not_adjusting() {
     }
     logic.on_waited_path_arrived(ObjectId(9608));
     let obj = logic.objects.get(&ObjectId(9608)).expect("ranger");
-    assert_eq!(obj.pathfind_goal_cell, (-1, -1));
+    assert_eq!(obj.navigation.pathfind_goal_cell, (-1, -1));
     assert_eq!(logic.pathfinding_system.grid.ground_goal_unit(cell), 0);
 }
 
@@ -318,11 +318,11 @@ fn failed_move_path_returns_to_idle() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9609), Team::USA);
     unit.set_ai_state(AIState::Moving, logic.frame, &mut ObjectAudio::record(&mut Vec::new()));
-    unit.waiting_for_path = true;
+    unit.navigation.waiting_for_path = true;
     logic.objects.insert(ObjectId(9609), unit);
     logic.on_waited_path_failed(ObjectId(9609)).unwrap();
     let obj = logic.objects.get(&ObjectId(9609)).expect("ranger");
-    assert!(!obj.waiting_for_path);
+    assert!(!obj.navigation.waiting_for_path);
     assert_eq!(obj.ai_state(), AIState::Idle);
 
     let mut attacker = Object::new(ThingTemplate::new("Ranger"), ObjectId(9610), Team::USA);
@@ -331,11 +331,11 @@ fn failed_move_path_returns_to_idle() {
         logic.frame,
         &mut ObjectAudio::record(&mut Vec::new()),
     );
-    attacker.waiting_for_path = true;
+    attacker.navigation.waiting_for_path = true;
     logic.objects.insert(ObjectId(9610), attacker);
     logic.on_waited_path_failed(ObjectId(9610)).unwrap();
     let obj = logic.objects.get(&ObjectId(9610)).expect("attacker");
-    assert!(!obj.waiting_for_path);
+    assert!(!obj.navigation.waiting_for_path);
     assert_eq!(obj.ai_state(), AIState::Attacking);
 }
 
@@ -343,38 +343,38 @@ fn failed_move_path_returns_to_idle() {
 fn fast_repath_waits_one_logic_second() {
     let mut unit = Object::new(ThingTemplate::new("Ranger"), ObjectId(9620), Team::USA);
     assert!(unit.begin_request_move_path(Vec3::new(10.0, 0.0, 0.0), 100));
-    assert_eq!(unit.path_timestamp, 0);
+    assert_eq!(unit.navigation.path_timestamp, 0);
     assert!(unit.begin_request_move_path(Vec3::new(20.0, 0.0, 0.0), 102));
-    assert_eq!(unit.queue_for_path_frame, 0);
-    unit.path_timestamp = 100;
+    assert_eq!(unit.navigation.queue_for_path_frame, 0);
+    unit.navigation.path_timestamp = 100;
     assert!(!unit.begin_request_move_path(Vec3::new(20.0, 0.0, 0.0), 102));
-    assert_eq!(unit.queue_for_path_frame, 132);
-    assert!(unit.waiting_for_path);
-    unit.queue_for_path_frame = 0;
+    assert_eq!(unit.navigation.queue_for_path_frame, 132);
+    assert!(unit.navigation.waiting_for_path);
+    unit.navigation.queue_for_path_frame = 0;
     assert!(unit.begin_request_move_path(Vec3::new(30.0, 0.0, 0.0), 103));
     unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0)]);
-    unit.is_blocked_and_stuck = true;
-    unit.is_blocked = true;
-    unit.num_frames_blocked = 12;
-    unit.path_timestamp = 200;
+    unit.blocking.is_blocked_and_stuck = true;
+    unit.blocking.is_blocked = true;
+    unit.blocking.num_frames_blocked = 12;
+    unit.navigation.path_timestamp = 200;
     assert!(!unit.begin_request_move_path(Vec3::new(40.0, 0.0, 0.0), 202));
-    assert_eq!(unit.queue_for_path_frame, 232);
-    assert_eq!(unit.ignore_collisions_until_frame, 262);
-    assert_eq!(unit.num_frames_blocked, 0);
-    assert!(!unit.is_blocked);
-    assert!(!unit.is_blocked_and_stuck);
+    assert_eq!(unit.navigation.queue_for_path_frame, 232);
+    assert_eq!(unit.collision.ignore_collisions_until_frame, 262);
+    assert_eq!(unit.blocking.num_frames_blocked, 0);
+    assert!(!unit.blocking.is_blocked);
+    assert!(!unit.blocking.is_blocked_and_stuck);
     assert_eq!(unit.movement.path.len(), 2);
     unit.movement.clear_path();
-    unit.is_blocked_and_stuck = true;
-    unit.is_blocked = true;
-    unit.num_frames_blocked = 8;
-    unit.ignore_collisions_until_frame = 0;
-    unit.path_timestamp = 300;
+    unit.blocking.is_blocked_and_stuck = true;
+    unit.blocking.is_blocked = true;
+    unit.blocking.num_frames_blocked = 8;
+    unit.collision.ignore_collisions_until_frame = 0;
+    unit.navigation.path_timestamp = 300;
     assert!(!unit.begin_request_move_path(Vec3::new(50.0, 0.0, 0.0), 302));
-    assert_eq!(unit.ignore_collisions_until_frame, 0);
-    assert_eq!(unit.num_frames_blocked, 8);
-    assert!(unit.is_blocked);
-    assert!(unit.is_blocked_and_stuck);
+    assert_eq!(unit.collision.ignore_collisions_until_frame, 0);
+    assert_eq!(unit.blocking.num_frames_blocked, 8);
+    assert!(unit.blocking.is_blocked);
+    assert!(unit.blocking.is_blocked_and_stuck);
 }
 
 #[test]
@@ -383,10 +383,10 @@ fn flying_non_aircraft_gets_a_two_node_quick_path() {
     logic.frame = 15;
     let id = ObjectId(9641);
     let mut unit = Object::new(ThingTemplate::new("Hover"), id, Team::USA);
-    unit.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     unit.movement.max_speed = 20.0;
-    unit.num_frames_blocked = 9;
-    unit.is_blocked_and_stuck = true;
+    unit.blocking.num_frames_blocked = 9;
+    unit.blocking.is_blocked_and_stuck = true;
     unit.set_position(Vec3::new(10.0, 5.0, 10.0));
     logic.objects.insert(id, unit);
     let dest = Vec3::new(80.0, 20.0, 40.0);
@@ -395,42 +395,42 @@ fn flying_non_aircraft_gets_a_two_node_quick_path() {
     assert_eq!(obj.movement.path.len(), 2);
     assert_eq!(obj.movement.path[0], Vec3::new(10.0, 20.0, 10.0));
     assert_eq!(obj.movement.path[1], dest);
-    assert_eq!(obj.path_timestamp, 15);
-    assert_eq!(obj.num_frames_blocked, 0);
-    assert!(!obj.is_blocked_and_stuck);
-    assert!(!obj.waiting_for_path);
+    assert_eq!(obj.navigation.path_timestamp, 15);
+    assert_eq!(obj.blocking.num_frames_blocked, 0);
+    assert!(!obj.blocking.is_blocked_and_stuck);
+    assert!(!obj.navigation.waiting_for_path);
     let mut approach = Object::new(ThingTemplate::new("Ranger"), ObjectId(9642), Team::USA);
     let first = Vec3::new(20.0, 0.0, 0.0);
     assert!(approach.begin_request_approach_path(first, 10));
     let kept = vec![Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0)];
     approach.movement.set_path_coords(kept.clone());
-    approach.path_timestamp = 10;
+    approach.navigation.path_timestamp = 10;
     assert!(!approach.begin_request_approach_path(Vec3::new(40.0, 0.0, 0.0), 12));
-    assert_eq!(approach.queue_for_path_frame, 72);
+    assert_eq!(approach.navigation.queue_for_path_frame, 72);
     assert_eq!(approach.movement.path.coords(), kept);
     let jet_id = ObjectId(9643);
     let mut jet_tmpl = ThingTemplate::new("Jet");
     jet_tmpl.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(jet_tmpl, jet_id, Team::USA);
-    jet.loco_appearance = LocomotorAppearance::Wings;
-    jet.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     jet.movement.max_speed = 40.0;
     jet.set_position(Vec3::new(0.0, 30.0, 0.0));
     logic.objects.insert(jet_id, jet);
     let jet_dest = Vec3::new(90.0, 40.0, 20.0);
     assert!(logic.assign_unit_path(jet_id, jet_dest, &[]));
     let jet = logic.objects.get(&jet_id).expect("jet");
-    assert!(!jet.waiting_for_path);
+    assert!(!jet.navigation.waiting_for_path);
     assert!(jet.movement.path.len() >= 2);
     assert!((jet.movement.path[0].y - jet_dest.y).abs() < 0.01);
     assert_eq!(jet.movement.path.last().copied(), Some(jet_dest));
     {
         let jet = logic.objects.get_mut(&jet_id).expect("jet");
         jet.movement.path_cursor = jet.movement.path.cursor_at_ordinal(1);
-        jet.num_frames_blocked = 4;
-        jet.is_blocked_and_stuck = true;
+        jet.blocking.num_frames_blocked = 4;
+        jet.blocking.is_blocked_and_stuck = true;
     }
-    let stamp = logic.objects.get(&jet_id).expect("jet").path_timestamp;
+    let stamp = logic.objects.get(&jet_id).expect("jet").navigation.path_timestamp;
     let kept = logic
         .objects
         .get(&jet_id)
@@ -441,9 +441,9 @@ fn flying_non_aircraft_gets_a_two_node_quick_path() {
     assert!(logic.assign_unit_path(jet_id, jet_dest, &[]));
     let jet = logic.objects.get(&jet_id).expect("jet");
     assert_eq!(jet.movement.path.cursor_ordinal(&jet.movement.path_cursor), 1);
-    assert_eq!(jet.path_timestamp, stamp);
-    assert_eq!(jet.num_frames_blocked, 4);
-    assert!(jet.is_blocked_and_stuck);
+    assert_eq!(jet.navigation.path_timestamp, stamp);
+    assert_eq!(jet.blocking.num_frames_blocked, 4);
+    assert!(jet.blocking.is_blocked_and_stuck);
     assert_eq!(jet.movement.path, kept);
 }
 
@@ -456,7 +456,7 @@ fn parachute_non_final_goal_keeps_the_raw_line() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, id, Team::USA);
     unit.set_status_parachuting(true);
-    unit.is_final_goal = false;
+    unit.navigation.is_final_goal = false;
     unit.movement.max_speed = 20.0;
     unit.set_position(Vec3::new(10.0, 0.0, 10.0));
     logic.objects.insert(id, unit);
@@ -474,7 +474,7 @@ fn ultra_accurate_path_ends_on_the_ordered_point() {
     let id = ObjectId(9701);
     let mut unit = Object::new(ThingTemplate::new("Dozer"), id, Team::USA);
     bind_fixture_locomotor(&mut unit, "AmericaVehicleDozerLocomotor");
-    unit.ultra_accurate = true;
+    unit.locomotor.ultra_accurate = true;
     unit.movement.max_speed = 10.0;
     logic.objects.insert(id, unit);
     let ordered = Vec3::new(43.0, 1.0, 2.0);
@@ -490,14 +490,14 @@ fn ultra_accurate_path_ends_on_the_ordered_point() {
         let unit = logic.objects.get(&id).unwrap();
         assert_eq!(unit.movement.path.last().copied(), Some(ordered));
         assert_eq!(
-            unit.locomotor_goal_type,
+            unit.locomotor.locomotor_goal_type,
             crate::game_logic::object::LocoGoalType::PositionOnPath
         );
-        assert_eq!(unit.locomotor_goal_angle, 0.0);
+        assert_eq!(unit.locomotor.locomotor_goal_angle, 0.0);
     }
     if let Some(unit) = logic.objects.get_mut(&id) {
         unit.set_locomotor_goal_none();
-        unit.locomotor_goal_angle = 1.5;
+        unit.locomotor.locomotor_goal_angle = 1.5;
     }
     assert!(logic.apply_computed_unit_path(
         id,
@@ -510,10 +510,10 @@ fn ultra_accurate_path_ends_on_the_ordered_point() {
         let unit = logic.objects.get(&id).unwrap();
         assert_eq!(unit.movement.path.last().copied(), Some(snapped));
         assert_eq!(
-            unit.locomotor_goal_type,
+            unit.locomotor.locomotor_goal_type,
             crate::game_logic::object::LocoGoalType::PositionOnPath
         );
-        assert_eq!(unit.locomotor_goal_angle, 0.0);
+        assert_eq!(unit.locomotor.locomotor_goal_angle, 0.0);
     }
 }
 
@@ -527,14 +527,14 @@ fn stuck_failed_search_snaps_and_waits_one_second() {
     let mut unit = Object::new(tmpl, id, Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::Other);
     unit.movement.max_speed = 20.0;
-    unit.is_final_goal = true;
+    unit.navigation.is_final_goal = true;
     unit.set_position(Vec3::new(10.0, 0.0, 10.0));
     let kept = vec![Vec3::new(10.0, 0.0, 10.0), Vec3::new(20.0, 0.0, 10.0)];
     unit.movement.set_path_coords(kept.clone());
-    unit.num_frames_blocked = 8;
-    unit.path_extra_distance = 100.0;
-    unit.desired_speed = 5.0;
-    unit.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionExplicit;
+    unit.blocking.num_frames_blocked = 8;
+    unit.navigation.path_extra_distance = 100.0;
+    unit.locomotor.desired_speed = 5.0;
+    unit.locomotor.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionExplicit;
     logic.objects.insert(id, unit);
     let w = logic.pathfinding_system.grid.width();
     let h = logic.pathfinding_system.grid.height();
@@ -556,14 +556,14 @@ fn stuck_failed_search_snaps_and_waits_one_second() {
     assert!(logic.assign_unit_path_for_test(id, far, &[]));
     let unit = logic.objects.get(&id).expect("ranger");
     assert!(!unit.movement.path.is_empty());
-    assert!(!unit.final_position.is_pending());
-    assert_eq!(unit.queue_for_path_frame, 0);
-    assert!(!unit.waiting_for_path);
-    assert!(unit.retry_path, "AIUpdate.cpp:1717 after findClosestPath");
-    assert!(!unit.is_blocked_and_stuck);
-    assert_eq!(unit.num_frames_blocked, 0);
+    assert!(!unit.navigation.final_position.is_pending());
+    assert_eq!(unit.navigation.queue_for_path_frame, 0);
+    assert!(!unit.navigation.waiting_for_path);
+    assert!(unit.blocking.retry_path, "AIUpdate.cpp:1717 after findClosestPath");
+    assert!(!unit.blocking.is_blocked_and_stuck);
+    assert_eq!(unit.blocking.num_frames_blocked, 0);
     assert_eq!(
-        unit.locomotor_goal_type,
+        unit.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::PositionOnPath
     );
     let mut stuck_tmpl = ThingTemplate::new("Ranger");
@@ -571,33 +571,33 @@ fn stuck_failed_search_snaps_and_waits_one_second() {
     let mut stuck = Object::new(stuck_tmpl, ObjectId(9714), Team::USA);
     hand_locomotor(&mut stuck, LocomotorAppearance::Other);
     stuck.movement.max_speed = 20.0;
-    stuck.is_final_goal = true;
+    stuck.navigation.is_final_goal = true;
     stuck.set_position(Vec3::new(10.0, 0.0, 10.0));
     stuck.movement.set_path_coords(kept.clone());
-    stuck.is_blocked_and_stuck = true;
-    stuck.num_frames_blocked = 8;
-    stuck.path_extra_distance = 100.0;
-    stuck.desired_speed = 5.0;
+    stuck.blocking.is_blocked_and_stuck = true;
+    stuck.blocking.num_frames_blocked = 8;
+    stuck.navigation.path_extra_distance = 100.0;
+    stuck.locomotor.desired_speed = 5.0;
     logic.objects.insert(ObjectId(9714), stuck);
     assert!(!logic.assign_unit_path_for_test(ObjectId(9714), far, &[]));
     let stuck = logic.objects.get(&ObjectId(9714)).expect("stuck");
     assert!(stuck.movement.path.is_empty());
-    assert!(!stuck.final_position.is_pending());
-    assert_eq!(stuck.queue_for_path_frame, 30);
-    assert!(stuck.waiting_for_path);
-    assert_eq!(stuck.requested_destination, Some(far));
-    assert_eq!(stuck.path_extra_distance, 100.0);
-    assert_eq!(stuck.desired_speed, 5.0);
+    assert!(!stuck.navigation.final_position.is_pending());
+    assert_eq!(stuck.navigation.queue_for_path_frame, 30);
+    assert!(stuck.navigation.waiting_for_path);
+    assert_eq!(stuck.navigation.requested_destination, Some(far));
+    assert_eq!(stuck.navigation.path_extra_distance, 100.0);
+    assert_eq!(stuck.locomotor.desired_speed, 5.0);
 
     let mut open_tmpl = ThingTemplate::new("Ranger");
     open_tmpl.add_kind_of(KindOf::Infantry);
     let mut open = Object::new(open_tmpl, ObjectId(9712), Team::USA);
     hand_locomotor(&mut open, LocomotorAppearance::Other);
     open.movement.max_speed = 20.0;
-    open.is_final_goal = true;
+    open.navigation.is_final_goal = true;
     open.set_position(Vec3::new(10.0, 0.0, 10.0));
-    open.num_frames_blocked = 6;
-    open.is_blocked_and_stuck = true;
+    open.blocking.num_frames_blocked = 6;
+    open.blocking.is_blocked_and_stuck = true;
     logic.objects.insert(ObjectId(9712), open);
     // Stuck without a path: there is nothing to snap back from (the snap needs
     // m_path, AIUpdate.cpp:1733), so findClosestPath runs with blocked=TRUE
@@ -605,29 +605,29 @@ fn stuck_failed_search_snaps_and_waits_one_second() {
     assert!(logic.assign_unit_path_for_test(ObjectId(9712), far, &[]));
     let open = logic.objects.get(&ObjectId(9712)).expect("open");
     assert!(!open.movement.path.is_empty());
-    assert!(!open.final_position.is_pending());
-    assert_eq!(open.queue_for_path_frame, 0);
-    assert!(open.retry_path, "AIUpdate.cpp:1717 after findClosestPath");
-    assert_eq!(open.num_frames_blocked, 0);
-    assert!(!open.is_blocked_and_stuck);
+    assert!(!open.navigation.final_position.is_pending());
+    assert_eq!(open.navigation.queue_for_path_frame, 0);
+    assert!(open.blocking.retry_path, "AIUpdate.cpp:1717 after findClosestPath");
+    assert_eq!(open.blocking.num_frames_blocked, 0);
+    assert!(!open.blocking.is_blocked_and_stuck);
 
     let mut here_tmpl = ThingTemplate::new("Ranger");
     here_tmpl.add_kind_of(KindOf::Infantry);
     let mut here = Object::new(here_tmpl, ObjectId(9713), Team::USA);
     hand_locomotor(&mut here, LocomotorAppearance::Other);
     here.movement.max_speed = 20.0;
-    here.is_final_goal = true;
+    here.navigation.is_final_goal = true;
     here.set_position(Vec3::new(10.0, 0.0, 10.0));
     here.movement.set_path_coords(kept.clone());
-    here.num_frames_blocked = 4;
-    here.is_blocked_and_stuck = true;
+    here.blocking.num_frames_blocked = 4;
+    here.blocking.is_blocked_and_stuck = true;
     logic.objects.insert(ObjectId(9713), here);
     assert!(!logic.assign_unit_path_for_test(ObjectId(9713), Vec3::new(10.05, 0.0, 10.0), &[],));
     let here = logic.objects.get(&ObjectId(9713)).expect("here");
     assert_eq!(here.movement.path.coords(), kept);
-    assert!(!here.final_position.is_pending());
-    assert_eq!(here.num_frames_blocked, 0);
-    assert!(!here.is_blocked_and_stuck);
+    assert!(!here.navigation.final_position.is_pending());
+    assert_eq!(here.blocking.num_frames_blocked, 0);
+    assert!(!here.blocking.is_blocked_and_stuck);
 }
 
 #[test]
@@ -651,13 +651,13 @@ fn stopping_clears_the_moving_model_condition() {
 fn unpinched_pathfinder_cliff_sets_climb_or_rappel() {
     use crate::game_logic::host_enum_table_residual::{climbing_model_bit, rappelling_model_bit};
     let mut unit = Object::new(ThingTemplate::new("Infantry"), ObjectId(9721), Team::USA);
-    unit.cell_is_cliff = true;
+    unit.surface.cell_is_cliff = true;
     unit.stamp_internal_move_cliff_model(true);
     let climb = 1u128 << climbing_model_bit();
     let rappel = 1u128 << rappelling_model_bit();
     assert_ne!(unit.model_condition_bits & climb, 0);
     assert_eq!(unit.model_condition_bits & rappel, 0);
-    unit.moving_backwards = true;
+    unit.locomotor.moving_backwards = true;
     unit.stamp_internal_move_cliff_model(true);
     assert_eq!(unit.model_condition_bits & climb, 0);
     assert_ne!(unit.model_condition_bits & rappel, 0);
@@ -673,54 +673,54 @@ fn flying_projectile_repaths_to_a_moved_goal_every_frame() {
     let mut tmpl = ThingTemplate::new("Missile");
     tmpl.add_kind_of(KindOf::Projectile);
     let mut unit = Object::new(tmpl, id, Team::USA);
-    unit.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-    unit.loco_appearance = LocomotorAppearance::Thrust;
+    unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    unit.locomotor.loco_appearance = LocomotorAppearance::Thrust;
     unit.movement.max_speed = 40.0;
     unit.set_position(Vec3::new(0.0, 20.0, 0.0));
     unit.set_ai_state(AIState::Moving, logic.frame, &mut ObjectAudio::record(&mut Vec::new()));
     unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::new(10.0, 20.0, 0.0)]);
     let goal = Vec3::new(80.0, 30.0, 40.0);
-    unit.requested_destination = Some(goal);
-    unit.path_timestamp = 100;
+    unit.navigation.requested_destination = Some(goal);
+    unit.navigation.path_timestamp = 100;
 
     logic.objects.insert(id, unit);
     logic.frame = 50;
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
     let unit = logic.objects.get(&id).expect("missile");
-    assert_eq!(unit.path_timestamp, 50);
+    assert_eq!(unit.navigation.path_timestamp, 50);
     assert_eq!(unit.movement.path.last().copied(), Some(goal));
     assert_eq!(
-        unit.locomotor_goal_type,
+        unit.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::PositionOnPath
     );
     let close_id = ObjectId(9723);
     let mut close_tmpl = ThingTemplate::new("Missile");
     close_tmpl.add_kind_of(KindOf::Projectile);
     let mut close = Object::new(close_tmpl, close_id, Team::USA);
-    close.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-    close.loco_appearance = LocomotorAppearance::Thrust;
+    close.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    close.locomotor.loco_appearance = LocomotorAppearance::Thrust;
     close.movement.max_speed = 40.0;
     close.set_position(Vec3::new(0.0, 20.0, 0.0));
     close.set_ai_state(AIState::Moving, logic.frame, &mut ObjectAudio::record(&mut Vec::new()));
     let close_goal = Vec3::new(10.1, 20.0, 0.0);
     close.movement.set_path_coords(vec![Vec3::ZERO, close_goal]);
-    close.requested_destination = Some(close_goal);
-    close.path_timestamp = 100;
+    close.navigation.requested_destination = Some(close_goal);
+    close.navigation.path_timestamp = 100;
     logic.objects.insert(close_id, close);
     let _ = logic.update_movement(&[close_id], 1.0 / 30.0);
     let close = logic.objects.get(&close_id).expect("close");
-    assert_eq!(close.path_timestamp, 100);
+    assert_eq!(close.navigation.path_timestamp, 100);
     assert_eq!(close.movement.path.last().copied(), Some(close_goal));
     assert_eq!(
-        close.locomotor_goal_type,
+        close.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::PositionOnPath
     );
     let attack_id = ObjectId(9724);
     let mut attack_tmpl = ThingTemplate::new("Missile");
     attack_tmpl.add_kind_of(KindOf::Projectile);
     let mut attack = Object::new(attack_tmpl, attack_id, Team::USA);
-    attack.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-    attack.loco_appearance = LocomotorAppearance::Thrust;
+    attack.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    attack.locomotor.loco_appearance = LocomotorAppearance::Thrust;
     attack.movement.max_speed = 40.0;
     attack.set_position(Vec3::new(0.0, 20.0, 0.0));
     attack.set_ai_state(
@@ -730,16 +730,16 @@ fn flying_projectile_repaths_to_a_moved_goal_every_frame() {
     );
     let attack_path = vec![Vec3::ZERO, Vec3::new(12.0, 20.0, 0.0)];
     attack.movement.set_path_coords(attack_path.clone());
-    attack.requested_destination = Some(Vec3::new(90.0, 30.0, 10.0));
+    attack.navigation.requested_destination = Some(Vec3::new(90.0, 30.0, 10.0));
     attack.set_locomotor_goal_position_explicit(Vec3::new(4.0, 0.0, 0.0));
-    attack.path_timestamp = 100;
+    attack.navigation.path_timestamp = 100;
     logic.objects.insert(attack_id, attack);
     let _ = logic.update_movement(&[attack_id], 1.0 / 30.0);
     let attack = logic.objects.get(&attack_id).expect("attack");
     assert_eq!(attack.movement.path.coords(), attack_path);
-    assert_eq!(attack.path_timestamp, 100);
+    assert_eq!(attack.navigation.path_timestamp, 100);
     assert_eq!(
-        attack.locomotor_goal_type,
+        attack.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::PositionExplicit
     );
 }
@@ -764,27 +764,27 @@ fn field_detour_replaces_only_the_threatened_leg_and_respects_exact_orders() {
     );
     u.movement.set_path_coords(vec![start, via, goal]);
     u.movement.path_cursor = u.movement.path.cursor_at_ordinal(1);
-    u.requested_destination = Some(goal);
-    u.path_goal_position = Some(goal);
-    u.is_exact_path = true;
+    u.navigation.requested_destination = Some(goal);
+    u.navigation.path_goal_position = Some(goal);
+    u.navigation.is_exact_path = true;
     w.objects.insert(id, u);
     w.frame = 18;
     w.pathfinding_system.set_pathfind_cells_per_frame(10000);
-    w.landscape
+    w.environment.landscape
         .ground
         .deposit(glam::Vec2::splat(72.), Deposit::Heat, 4.);
     w.pathfinding_system
         .grid
-        .observe_landscape(&w.landscape.ground);
+        .observe_landscape(&w.environment.landscape.ground);
     w.reconsider_exposed_moves(&[id]);
     assert_eq!(w.objects[&id].movement.path.len(), 3);
-    w.objects.get_mut(&id).unwrap().is_exact_path = false;
+    w.objects.get_mut(&id).unwrap().navigation.is_exact_path = false;
     w.reconsider_exposed_moves(&[id]);
     let o = &w.objects[&id];
     assert!(o.movement.path.len() > 3, "{:?}", o.movement.path);
     assert!(o.movement.path.iter().any(|p| *p == via));
     assert_eq!(o.movement.path.last(), Some(&goal));
-    assert_eq!(o.requested_destination, Some(goal));
+    assert_eq!(o.navigation.requested_destination, Some(goal));
 }
 
 #[test]
@@ -806,12 +806,12 @@ fn field_detour_sees_around_a_turn_without_cutting_the_waypoint() {
     let cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.movement.path_cursor = cursor;
     unit.movement.target_position = Some(corner);
-    unit.requested_destination = Some(goal);
+    unit.navigation.requested_destination = Some(goal);
     world.objects.insert(id, unit);
     world.frame = 18;
     world.pathfinding_system.set_pathfind_cells_per_frame(10000);
-    world.landscape.ground.deposit(glam::Vec2::splat(72.), Deposit::Heat, 4.);
-    world.pathfinding_system.grid.observe_landscape(&world.landscape.ground);
+    world.environment.landscape.ground.deposit(glam::Vec2::splat(72.), Deposit::Heat, 4.);
+    world.pathfinding_system.grid.observe_landscape(&world.environment.landscape.ground);
     world.reconsider_exposed_moves(&[id]);
     let unit = &world.objects[&id];
     let route = &unit.movement.path;
@@ -821,7 +821,7 @@ fn field_detour_sees_around_a_turn_without_cutting_the_waypoint() {
     assert!(route.len() > 4);
     assert_eq!(route[route.len() - 2], via);
     assert_eq!(route.last(), Some(&goal));
-    assert_eq!(unit.requested_destination, Some(goal));
+    assert_eq!(unit.navigation.requested_destination, Some(goal));
 }
 
 #[test]
@@ -837,9 +837,9 @@ fn move_state_repaths_after_ten_frames_when_the_goal_moves() {
     let old = Vec3::new(30.0, 0.0, 0.0);
     let next = Vec3::new(120.0, 0.0, 40.0);
     unit.movement.set_path_coords(vec![Vec3::ZERO, old]);
-    unit.path_goal_position = Some(old);
-    unit.requested_destination = Some(next);
-    unit.path_timestamp = 0;
+    unit.navigation.path_goal_position = Some(old);
+    unit.navigation.requested_destination = Some(next);
+    unit.navigation.path_timestamp = 0;
     logic.objects.insert(id, unit);
     logic.frame = 5;
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
@@ -857,7 +857,7 @@ fn move_state_repaths_after_ten_frames_when_the_goal_moves() {
     logic.frame = 20;
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
     let unit = logic.objects.get(&id).expect("ranger");
-    assert_eq!(unit.path_goal_position, Some(next));
+    assert_eq!(unit.navigation.path_goal_position, Some(next));
     let last = unit.movement.path.last().copied().unwrap_or(Vec3::ZERO);
     assert!(
         last.distance(next) < 15.0,
@@ -880,7 +880,7 @@ fn arrival_clears_locomotor_goal_only_when_adjusting() {
     keep.movement.set_path_coords(vec![Vec3::ZERO, here]);
     keep.movement.path_cursor = keep.movement.path.cursor_at_ordinal(1);
     keep.set_status_parachuting(true);
-    keep.is_final_goal = true;
+    keep.navigation.is_final_goal = true;
     keep.set_locomotor_goal_position_explicit(explicit);
     logic.objects.insert(ObjectId(9726), keep);
     let _ = logic.update_movement(&[ObjectId(9726)], 1.0 / 30.0);
@@ -889,7 +889,7 @@ fn arrival_clears_locomotor_goal_only_when_adjusting() {
             .objects
             .get(&ObjectId(9726))
             .unwrap()
-            .locomotor_goal_type,
+            .locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::PositionExplicit
     );
     let mut clear_tmpl = ThingTemplate::new("Ranger");
@@ -901,7 +901,7 @@ fn arrival_clears_locomotor_goal_only_when_adjusting() {
     clear.set_ai_state(AIState::Moving, logic.frame, &mut ObjectAudio::record(&mut Vec::new()));
     clear.movement.set_path_coords(vec![Vec3::ZERO, here]);
     clear.movement.path_cursor = clear.movement.path.cursor_at_ordinal(1);
-    clear.is_final_goal = false;
+    clear.navigation.is_final_goal = false;
     clear.set_locomotor_goal_position_explicit(explicit);
     logic.objects.insert(ObjectId(9727), clear);
     let _ = logic.update_movement(&[ObjectId(9727)], 1.0 / 30.0);
@@ -910,7 +910,7 @@ fn arrival_clears_locomotor_goal_only_when_adjusting() {
             .objects
             .get(&ObjectId(9727))
             .unwrap()
-            .locomotor_goal_type,
+            .locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::None
     );
 }
@@ -928,7 +928,7 @@ fn zero_delta_arrival_keeps_goal_unless_adjusting() {
     keep.set_ai_state(AIState::Moving, logic.frame, &mut ObjectAudio::record(&mut Vec::new()));
     keep.movement.set_path_coords(vec![Vec3::ZERO, here]);
     keep.movement.path_cursor = keep.movement.path.cursor_at_ordinal(1);
-    keep.is_final_goal = false;
+    keep.navigation.is_final_goal = false;
     keep.set_adjust_destinations(false);
     keep.set_locomotor_goal_position_explicit(explicit);
     logic.objects.insert(ObjectId(9728), keep);
@@ -938,7 +938,7 @@ fn zero_delta_arrival_keeps_goal_unless_adjusting() {
             .objects
             .get(&ObjectId(9728))
             .unwrap()
-            .locomotor_goal_type,
+            .locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::PositionExplicit
     );
     let mut clear_tmpl = ThingTemplate::new("Ranger");
@@ -950,7 +950,7 @@ fn zero_delta_arrival_keeps_goal_unless_adjusting() {
     clear.movement.clear_path();
     clear.movement.target_position = Some(here);
     clear.set_status_parachuting(true);
-    clear.is_final_goal = true;
+    clear.navigation.is_final_goal = true;
     clear.set_locomotor_goal_position_explicit(explicit);
     logic.objects.insert(ObjectId(9729), clear);
     let _ = logic.update_movement(&[ObjectId(9729)], 1.0 / 30.0);
@@ -959,7 +959,7 @@ fn zero_delta_arrival_keeps_goal_unless_adjusting() {
             .objects
             .get(&ObjectId(9729))
             .unwrap()
-            .locomotor_goal_type,
+            .locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::PositionExplicit
     );
 }
@@ -967,18 +967,18 @@ fn zero_delta_arrival_keeps_goal_unless_adjusting() {
 #[test]
 fn entering_move_clears_blocked_frames() {
     let mut unit = Object::new(ThingTemplate::new("Ranger"), ObjectId(9640), Team::USA);
-    unit.num_frames_blocked = 12;
-    unit.is_blocked_and_stuck = true;
+    unit.blocking.num_frames_blocked = 12;
+    unit.blocking.is_blocked_and_stuck = true;
     unit.set_ai_state(AIState::Moving, 0, &mut ObjectAudio::record(&mut Vec::new()));
-    assert_eq!(unit.num_frames_blocked, 0);
-    assert!(!unit.is_blocked_and_stuck);
+    assert_eq!(unit.blocking.num_frames_blocked, 0);
+    assert!(!unit.blocking.is_blocked_and_stuck);
     assert!(unit.status.moving);
-    unit.num_frames_blocked = 9;
-    unit.is_blocked_and_stuck = true;
+    unit.blocking.num_frames_blocked = 9;
+    unit.blocking.is_blocked_and_stuck = true;
     unit.set_ai_state(AIState::Moving, 0, &mut ObjectAudio::record(&mut Vec::new()));
     assert_eq!(
-        unit.num_frames_blocked, 9,
+        unit.blocking.num_frames_blocked, 9,
         "staying in Moving is not another onEnter"
     );
-    assert!(unit.is_blocked_and_stuck);
+    assert!(unit.blocking.is_blocked_and_stuck);
 }

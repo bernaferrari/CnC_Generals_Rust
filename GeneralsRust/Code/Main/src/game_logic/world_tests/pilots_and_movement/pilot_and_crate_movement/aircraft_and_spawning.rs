@@ -24,7 +24,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
         .unwrap();
     {
         let h = logic.host_object_mut(helix_id).unwrap();
-        h.applied_upgrades
+        h.upgrades.applied_upgrades
             .insert("Upgrade_HelixNapalmBomb".to_string());
     }
     let enemy = logic
@@ -37,7 +37,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
         .expect("helix napalm activation")
         .expect("drop");
     let _ = zone;
-    assert!(logic.helix_napalm.projectile_spawns >= 1);
+    assert!(logic.bombs.helix_napalm.projectile_spawns >= 1);
     let bomb_id = logic
         .objects
         .registered()
@@ -50,7 +50,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
             b.template_name == NAPALM_BOMB_PROJECTILE
                 || b.template_name.to_ascii_lowercase().contains("napalm")
         );
-        assert!(b.height_die.is_some());
+        assert!(b.demise.height_die.is_some());
         assert!(b.get_position().y > NAPALM_BOMB_HEIGHT_DIE_TARGET + 5.0);
     }
 
@@ -80,7 +80,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     assert!(
-        enemy_hp_after < enemy_hp || logic.helix_napalm.blast_hits > 0,
+        enemy_hp_after < enemy_hp || logic.bombs.helix_napalm.blast_hits > 0,
         "death weapon residual should damage nearby or record blast"
     );
 }
@@ -181,7 +181,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     let members: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.angry_mob_member && o.angry_mob_nexus_id == Some(nid))
+        .filter(|o| o.squad.angry_mob_member && o.squad.angry_mob_nexus_id == Some(nid))
         .collect();
     assert_eq!(
         members.len() as u32,
@@ -203,7 +203,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     let members: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.angry_mob_member && o.angry_mob_nexus_id == Some(nid))
+        .filter(|o| o.squad.angry_mob_member && o.squad.angry_mob_nexus_id == Some(nid))
         .collect();
     assert_eq!(
         members.len() as u32,
@@ -222,7 +222,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     let members2 = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.angry_mob_member && o.angry_mob_nexus_id == Some(nid))
+        .filter(|o| o.squad.angry_mob_member && o.squad.angry_mob_nexus_id == Some(nid))
         .count();
     assert_eq!(members2 as u32, ANGRY_MOB_MAX_MEMBERS);
     let _ = ANGRY_MOB_INITIAL_MEMBERS;
@@ -247,7 +247,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     let mid = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.angry_mob_member)
+        .find(|o| o.squad.angry_mob_member)
         .unwrap()
         .id;
     let dest = logic
@@ -288,7 +288,7 @@ fn countermeasures_divert_spawns_flare_objects() {
         .unwrap();
     {
         let (o, fixture_partition_o) = logic.host_object_and_partition_mut(air).unwrap();
-        o.applied_upgrades
+        o.upgrades.applied_upgrades
             .insert(UPGRADE_AMERICA_COUNTERMEASURES.to_string());
         o.status.airborne_target = true;
         o.movement.velocity = Vec3::new(20.0, 0.0, 0.0);
@@ -386,7 +386,7 @@ fn aurora_fuel_air_impact_spawns_gas_object() {
         .unwrap();
     let hp_before = logic.host_object(building).unwrap().health.current;
 
-    let mid = logic.aurora_bombs.queue(
+    let mid = logic.bombs.aurora_bombs.queue(
         HostAuroraBombKind::FuelAir,
         src,
         Team::USA,
@@ -405,7 +405,7 @@ fn aurora_fuel_air_impact_spawns_gas_object() {
         .registered_values()
         .find(|o| o.template_name == AIRF_AURORA_BOMB_GAS_OBJECT)
         .expect("AirF_AuroraBombGas");
-    assert!(gas.fuel_air_gas_slow_death.is_some());
+    assert!(gas.demise.fuel_air_gas_slow_death.is_some());
     let gid = gas.id;
     // Immediate blast should not have nuked the building before gas SlowDeath FINAL.
     let hp_mid = logic.host_object(building).unwrap().health.current;
@@ -420,7 +420,7 @@ fn aurora_fuel_air_impact_spawns_gas_object() {
         logic.update_fuel_air_gas_slow_death().unwrap();
     }
     assert!(
-        logic.fuel_air_gas_reg.final_detonations > 0 || logic.fuel_air_gas_reg.midpoint_flames > 0,
+        logic.warheads.fuel_air_gas_reg.final_detonations > 0 || logic.warheads.fuel_air_gas_reg.midpoint_flames > 0,
         "gas SlowDeath must tick midpoint/final residual"
     );
     assert!(
@@ -429,7 +429,7 @@ fn aurora_fuel_air_impact_spawns_gas_object() {
             .map(|o| {
                 !o.is_alive()
                     || o.status.destroyed
-                    || o.fuel_air_gas_slow_death
+                    || o.demise.fuel_air_gas_slow_death
                         .as_ref()
                         .map(|d| d.is_complete())
                         .unwrap_or(false)

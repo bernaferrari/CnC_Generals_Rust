@@ -190,13 +190,13 @@ impl Object {
         );
         let grounded = !self.is_significantly_above_terrain() || self.status.deck_height_offset;
         if self
-            .jet_slow_death
+            .demise.jet_slow_death
             .as_ref()
             .map(|j| j.is_active() || j.done)
             .unwrap_or(false)
         {
             return SlowDeathStart {
-                defer_destruction: self.jet_slow_death.as_ref().is_some_and(|j| j.is_active()),
+                defer_destruction: self.demise.jet_slow_death.as_ref().is_some_and(|j| j.is_active()),
                 ..SlowDeathStart::default()
             };
         }
@@ -205,10 +205,10 @@ impl Object {
         self.apply_jet_death_phase(j.take_pending_effects());
         if j.started_on_ground {
             self.status.deck_height_offset = false;
-            self.jet_slow_death = Some(Box::new(j));
+            self.demise.jet_slow_death = Some(Box::new(j));
             return SlowDeathStart::default();
         }
-        self.jet_slow_death = Some(Box::new(j));
+        self.demise.jet_slow_death = Some(Box::new(j));
         // The crash timer moves this dead body; HP is never resurrected.
         self.status.destroyed = false;
         self.status.deck_height_offset = false;
@@ -255,14 +255,14 @@ impl Object {
             &self.template_name,
         );
         if self
-            .helicopter_slow_death
+            .demise.helicopter_slow_death
             .as_ref()
             .map(|h| h.is_active() || h.done)
             .unwrap_or(false)
         {
             return SlowDeathStart {
                 defer_destruction: self
-                    .helicopter_slow_death
+                    .demise.helicopter_slow_death
                     .as_ref()
                     .is_some_and(|h| h.is_active()),
                 ..SlowDeathStart::default()
@@ -272,7 +272,7 @@ impl Object {
             crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData::with_fx(fx);
         h.begin();
         self.apply_heli_death_phase(h.take_pending_effects());
-        self.helicopter_slow_death = Some(Box::new(h));
+        self.demise.helicopter_slow_death = Some(Box::new(h));
         // The crash timer moves this dead body; HP is never resurrected.
         self.status.destroyed = false;
         SlowDeathStart {
@@ -293,7 +293,7 @@ impl Object {
             self.death_effects.pending_death_audio_stop = true;
             if self.death_effects.pending_death_audio.is_none() {
                 if let Some(loop_name) = self
-                    .helicopter_slow_death
+                    .demise.helicopter_slow_death
                     .as_ref()
                     .and_then(|h| h.fx.death_loop_sound.clone())
                 {
@@ -408,11 +408,11 @@ impl Object {
     ) {
         // Enter the source move body directly. A blanket set_ai_state would
         // destroy inactive Face state even though AIFaceState::onExit is empty.
-        self.num_frames_blocked = 0;
-        self.is_blocked_and_stuck = false;
+        self.blocking.num_frames_blocked = 0;
+        self.blocking.is_blocked_and_stuck = false;
         self.set_status_moving(true);
         self.start_move_at_frame(frame);
-        self.try_one_more_repath = true;
+        self.blocking.try_one_more_repath = true;
         let _ = audio;
         self.unit_ai_runtime.enter_root(if dead_airfield {
             AIState::JetReturnToDeadAirfield
@@ -482,7 +482,7 @@ impl Object {
 
     /// C++ `getCurLocomotorSetType` token (jets + RiderChange).
     pub fn get_cur_locomotor_set_token(&self) -> Option<&str> {
-        if let Some(set) = self.cur_locomotor_set.as_deref() {
+        if let Some(set) = self.locomotor.cur_locomotor_set.as_deref() {
             if !set.is_empty() {
                 return Some(set);
             }
@@ -543,7 +543,7 @@ impl Object {
             return;
         };
         let already = self
-            .cur_locomotor_set
+            .locomotor.cur_locomotor_set
             .as_deref()
             .is_some_and(|cur| cur.eq_ignore_ascii_case(set));
         if already {
@@ -572,7 +572,7 @@ impl Object {
         }
         if self.jet_ai.attack_loco_expire_frame != 0 {
             self.choose_jet_locomotor_set(self.jet_attack_locomotor_token(), locomotors);
-        } else if self.cur_locomotor_set.as_deref().is_some_and(|s| {
+        } else if self.locomotor.cur_locomotor_set.as_deref().is_some_and(|s| {
             s.to_ascii_uppercase().contains("SUPERSONIC") || s.eq_ignore_ascii_case("SET_TAXIING")
         }) {
             self.choose_jet_locomotor_set("SET_NORMAL", locomotors);
@@ -831,7 +831,7 @@ impl Object {
         self.jet_ai.takeoff_max_lift = 0.0;
         self.jet_ai.takeoff_runway_end = Some([runway_end.x, runway_end.y, runway_end.z]);
         self.jet_ai.takeoff_runway_dist = runway_dist.max(1.0);
-        self.max_lift = 0.0;
+        self.locomotor.max_lift = 0.0;
         self.apply_taxiing_locomotor_set_for_surfaces_in(0, locomotors);
         // C++ JetTakeoffOrLandingState::onEnter (JetAIUpdate.cpp:725-726).
         self.set_precise_z_and_ultra_accurate(true);
@@ -853,7 +853,7 @@ impl Object {
             return false;
         }
         if self.jet_ai.takeoff_pause_armed && now < self.jet_ai.takeoff_pause_until {
-            self.max_lift = 0.0;
+            self.locomotor.max_lift = 0.0;
             return false;
         }
         if !self.jet_ai.allow_air_loco {
@@ -861,7 +861,7 @@ impl Object {
             // C++ onEnter selects the flight locomotor, clears its lift cap,
             // then captures damage-conditioned lift (JetAIUpdate.cpp:708-724).
             // Applying the complete binding above restores its authored lift.
-            self.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
+            self.locomotor.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
             self.jet_ai.takeoff_max_lift = self.max_lift_per_tick_squared();
             // C++ chooseLocomotorSet then setUsePreciseZPos (JetAIUpdate.cpp:709,725-726).
             self.set_precise_z_and_ultra_accurate(true);
@@ -878,7 +878,7 @@ impl Object {
         let progress = (1.0 - dist / self.jet_ai.takeoff_runway_dist.max(1.0)).clamp(0.0, 1.0);
         let ratio = progress * progress;
         let base = self.jet_ai.takeoff_max_lift.max(0.0);
-        self.max_lift = base * ratio;
+        self.locomotor.max_lift = base * ratio;
         if dist <= 8.0 || ratio >= 0.98 {
             self.finish_jet_takeoff();
             return true;
@@ -896,7 +896,7 @@ impl Object {
         // alive; never restore over JetSlowDeath's cap. The already selected
         // flight locomotor remains selected (onExit does not choose a set).
         if self.is_alive() {
-            self.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
+            self.locomotor.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
         }
         // C++ JetTakeoffOrLandingState::onExit (JetAIUpdate.cpp:886-887, :662-663).
         self.set_precise_z_and_ultra_accurate(false);

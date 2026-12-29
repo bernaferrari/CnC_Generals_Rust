@@ -283,7 +283,7 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
     if let Some(puc_obj) = logic.objects.get_mut(&caster) {
         puc_obj.apply_disabled_emp(
             abort_frame.saturating_add(300),
-            &mut logic.health_events,
+            &mut logic.feedback.health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
@@ -390,7 +390,7 @@ fn emp_pulse_spawns_effect_spheroid() {
         "EMP construction must not replace the authored physical radius"
     );
     assert_eq!(
-        sph.drawable_instance_scale.to_bits(),
+        sph.appearance.drawable_instance_scale.to_bits(),
         2.0_f32.to_bits(),
         "EMP constructor stores StartScale in its update module, not the Drawable"
     );
@@ -403,7 +403,7 @@ fn emp_pulse_spawns_effect_spheroid() {
     let expected_scale = initial + (target - initial) * 0.05;
     let sph = logic.host_object(sid).unwrap();
     assert_eq!(
-        sph.drawable_instance_scale.to_bits(),
+        sph.appearance.drawable_instance_scale.to_bits(),
         expected_scale.to_bits(),
         "EMPUpdate must publish its updated scale to the receiving Drawable"
     );
@@ -434,11 +434,11 @@ fn emp_pulse_spawns_effect_spheroid() {
     let saved = crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(&logic);
     let encoded = generals_save::codec::encode(&saved).unwrap();
     let decoded = generals_save::codec::decode_exact(&encoded).unwrap();
-    logic.host_object_mut(sid).unwrap().drawable_instance_scale = 7.0;
+    logic.host_object_mut(sid).unwrap().appearance.drawable_instance_scale = 7.0;
     crate::save_load::snapshot::world_runtime_persist::restore_world_runtime(&decoded, &mut logic).unwrap();
     let restored = logic.host_object(sid).unwrap();
     assert_eq!(
-        restored.drawable_instance_scale.to_bits(),
+        restored.appearance.drawable_instance_scale.to_bits(),
         expected_scale.to_bits(),
         "encoded v18 Drawable instance scale must survive restoration"
     );
@@ -715,7 +715,7 @@ fn emp_pulse_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     // DeliverPayload residual may delay EMPUpdate honesty until bomb impact.
     for f in 0..400 {

@@ -37,8 +37,8 @@ fn session() -> Session {
     for id in [seeker, occupant] {
         let actor = world.host_object_mut(id).unwrap();
         actor.selection_radius = 1.0;
-        actor.crushable_level = 255;
-        actor.crusher_level = 0;
+        actor.collision.crushable_level = 255;
+        actor.collision.crusher_level = 0;
     }
     // The idle occupant owns its position and goal cell (updatePos/updateGoal).
     let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
@@ -73,7 +73,7 @@ impl Session {
     fn set_defector(&mut self, id: ObjectId, on: bool) {
         let mut helper = HostDefectionHelperData::default();
         helper.set_undetected_defector(on);
-        self.world.host_object_mut(id).unwrap().defection_helper = Some(helper);
+        self.world.host_object_mut(id).unwrap().interactions.defection_helper = Some(helper);
     }
 }
 

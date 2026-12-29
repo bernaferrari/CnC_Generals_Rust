@@ -130,7 +130,7 @@ fn actual_clone_admission_rebinds_runtime_attachments_with_new_birth_and_clean_s
         source
             .host_object(id)
             .unwrap()
-            .partition_last_affect_applied
+            .vision.partition_last_affect_applied
     );
     let copied = source.host_object(id).unwrap().clone();
     let old_birth = copied.visual_draw_identity_token.clone();
@@ -144,7 +144,7 @@ fn actual_clone_admission_rebinds_runtime_attachments_with_new_birth_and_clean_s
         &old_birth,
         &admitted.visual_draw_identity_token
     ));
-    assert!(!admitted.partition_last_affect_applied);
+    assert!(!admitted.vision.partition_last_affect_applied);
     receiver.set_fixture_object_position(id, Vec3::new(550.0, 0.0, 570.0));
     receiver.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     assert_eq!(

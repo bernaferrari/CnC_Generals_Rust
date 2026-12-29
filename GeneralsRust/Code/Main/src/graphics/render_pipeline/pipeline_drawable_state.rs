@@ -701,15 +701,15 @@ fn should_animate_for_presentation(
         return true;
     };
     generals_presentation::draw::DrawAnimationStatus {
-        script_underpowered: object.disabled_script_underpowered,
-        disabled: object.disabled,
-        produced_at_helipad: object.produced_at_helipad,
-        control_disabled: object.disabled_hacked
-            || object.disabled_paralyzed
-            || object.disabled_emp
-            || object.disabled_subdued
-            || object.disabled_unmanned,
-        underpowered: object.disabled_underpowered,
+        script_underpowered: object.disables.script_underpowered,
+        disabled: object.disables.disabled,
+        produced_at_helipad: object.production.produced_at_helipad,
+        control_disabled: object.disables.hacked
+            || object.disables.paralyzed
+            || object.disables.emp
+            || object.disables.subdued
+            || object.disables.unmanned,
+        underpowered: object.disables.underpowered,
     }
     .should_animate(consider_power)
 }
@@ -1100,8 +1100,8 @@ impl RenderPipeline {
                 num_frames,
                 object_id.0,
                 animation_object.is_some_and(|o| {
-                    o.stride_from_speed
-                        && o.moving
+                    o.motion.stride_from_speed
+                        && o.motion.moving
                         && matches!(
                             o.object_type,
                             crate::presentation_frame::PresentationObjectType::Infantry

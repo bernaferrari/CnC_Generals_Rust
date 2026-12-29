@@ -9,12 +9,12 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            !o.idle_worker_removed
+            !o.selection.idle_worker_removed
                 && Self::presentation_is_worker_like(o)
-                && o.move_destination.is_none()
-                && o.attack_target.is_none()
-                && !o.under_construction
-                && o.ai_state_ordinal == 0
+                && o.orders.move_destination.is_none()
+                && o.orders.attack_target.is_none()
+                && !o.construction.under_construction
+                && o.orders.ai_state_ordinal == 0
         })
     }
 
@@ -23,7 +23,7 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.under_construction)
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.construction.under_construction)
     }
 
     pub fn presentation_is_worker_like(o: &RenderableObject) -> bool {
@@ -73,7 +73,7 @@ impl PresentationFrame {
         // Fail-closed on sold UC residual count.
         self.objects
             .iter()
-            .filter(|o| o.team == player_team && !o.destroyed && !o.sold && o.under_construction)
+            .filter(|o| o.team == player_team && !o.destroyed && !o.construction.sold && o.construction.under_construction)
             .count() as u32
     }
 
@@ -85,7 +85,7 @@ impl PresentationFrame {
         // Sample label residual fail-closed on sold.
         self.objects
             .iter()
-            .find(|o| o.team == player_team && !o.destroyed && !o.sold)
+            .find(|o| o.team == player_team && !o.destroyed && !o.construction.sold)
             .map(|o| {
                 format!(
                     "{:.1},{:.1},{:.1}:{}",
@@ -100,7 +100,7 @@ impl PresentationFrame {
         let mut n = 0u32;
         for id in ids {
             if let Some(o) = self.objects.by_id(*id) {
-                if o.destroyed || o.sold {
+                if o.destroyed || o.construction.sold {
                     continue;
                 }
                 sum += o.position;
@@ -115,7 +115,7 @@ impl PresentationFrame {
         self.objects
             .iter()
             .find(|o| {
-                !o.destroyed && !o.sold && o.template_name.eq_ignore_ascii_case(template_name)
+                !o.destroyed && !o.construction.sold && o.template_name.eq_ignore_ascii_case(template_name)
             })
             .map(|o| o.position)
     }
@@ -146,7 +146,7 @@ impl PresentationFrame {
         if crate::unit_control::UnitControlSystem::presentation_is_always_selectable(o) {
             return true;
         }
-        !o.destroyed && !o.unselectable && o.selectable
+        !o.destroyed && !o.selection.unselectable && o.selection.selectable
     }
 
     /// C++ `Squad::getLiveObjects` then optional
@@ -246,8 +246,8 @@ impl PresentationFrame {
     /// intentionally different.
     #[inline]
     pub fn local_viewer_hides_stealthed(&self, object: &RenderableObject) -> bool {
-        object.effectively_stealthed
-            && !object.can_disguise_as_team
+        object.stealth.effectively_stealthed
+            && !object.stealth.can_disguise_as_team
             && !object.drawable_shroud.effectively_dead
             && self.local_is_alive
             && !self.local_stealth_viewer_sees_as_allied(object)
@@ -260,8 +260,8 @@ impl PresentationFrame {
     /// and treats an inactive viewer as ALLIES.
     #[inline]
     pub fn local_viewer_uses_friendly_stealth_look(&self, object: &RenderableObject) -> bool {
-        object.stealthed
-            && !object.can_disguise_as_team
+        object.stealth.stealthed
+            && !object.stealth.can_disguise_as_team
             && !object.drawable_shroud.effectively_dead
             && self.local_stealth_viewer_sees_as_allied(object)
     }
@@ -269,9 +269,9 @@ impl PresentationFrame {
     /// C++ StealthUpdate::calcStealthedStatusForPlayer's DISGUISED_ENEMY branch.
     #[cfg(feature = "game_client")]
     pub(super) fn local_viewer_sees_enemy_disguise(&self, object: &RenderableObject) -> bool {
-        object.stealthed
-            && object.can_disguise_as_team
-            && object.disguised
+        object.stealth.stealthed
+            && object.stealth.can_disguise_as_team
+            && object.stealth.disguised
             && !object.drawable_shroud.effectively_dead
             && self.local_is_alive
             && !self.local_stealth_viewer_sees_as_allied(object)
@@ -408,7 +408,7 @@ impl PresentationFrame {
     ) -> Vec<ObjectId> {
         use crate::game_logic::KindOf;
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            if o.contained_by.is_some() || !Self::presentation_is_mass_selectable(o) {
+            if o.occupants.contained_by.is_some() || !Self::presentation_is_mass_selectable(o) {
                 return false;
             }
             if Self::is_select_all_disqualified(o) {
@@ -469,7 +469,7 @@ impl PresentationFrame {
             if n.contains("dozer") || n.contains("worker") || n.contains("supply") {
                 return false;
             }
-            o.is_mobile || o.has_weapon || o.is_unit
+            o.is_mobile || o.weapon.present || o.is_unit
         })
     }
 
@@ -486,8 +486,8 @@ impl PresentationFrame {
             .filter(|o| {
                 o.team == player_team
                     && !o.destroyed
-                    && !o.sold
-                    && !o.under_construction
+                    && !o.construction.sold
+                    && !o.construction.under_construction
                     // Selectable OR known structure/building (construct
                     // same-frame may lag presentation_is_selectable flags).
                     // Sold residual fail-closed even on structure OR path.
@@ -521,12 +521,12 @@ impl PresentationFrame {
             .filter(|o| {
                 o.team == player_team
                     && !o.destroyed
-                    && !o.sold
-                    && !o.disabled
-                    && !o.under_construction
+                    && !o.construction.sold
+                    && !o.disables.disabled
+                    && !o.construction.under_construction
                     && (Self::object_has_kind(o, KindOf::Structure)
                         || o.object_type == PresentationObjectType::Building
-                        || o.can_produce
+                        || o.production.can_produce
                         || o.building_type.is_some())
             })
             .map(|o| o.id)
@@ -546,7 +546,7 @@ impl PresentationFrame {
             .iter()
             .filter(|o| {
                 // Fail-closed on sold/disabled construct builders.
-                if o.team != player_team || o.destroyed || o.sold || o.disabled {
+                if o.team != player_team || o.destroyed || o.construction.sold || o.disables.disabled {
                     return false;
                 }
                 if Self::object_has_kind(o, KindOf::Worker) {
@@ -570,10 +570,10 @@ impl PresentationFrame {
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
             !o.is_structure
-                && (o.moving
-                    || o.move_destination.is_some()
+                && (o.motion.moving
+                    || o.orders.move_destination.is_some()
                     // A resting unit retains the last path it followed.
-                    || o.velocity.length_squared() > 1e-6)
+                    || o.motion.velocity.length_squared() > 1e-6)
         })
     }
 
@@ -583,10 +583,10 @@ impl PresentationFrame {
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
             !o.is_structure
-                && (o.attacking
-                    || o.attack_target.is_some()
-                    || o.is_firing_weapon
-                    || o.is_aiming_weapon)
+                && (o.weapon.attacking
+                    || o.orders.attack_target.is_some()
+                    || o.weapon.is_firing_weapon
+                    || o.weapon.is_aiming_weapon)
         })
     }
 
@@ -595,10 +595,10 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.guard_position.is_some()
-                || o.guard_target.is_some()
+            o.orders.guard_position.is_some()
+                || o.orders.guard_target.is_some()
                 || matches!(
-                    AIState::from_ordinal(o.ai_state_ordinal),
+                    AIState::from_ordinal(o.orders.ai_state_ordinal),
                     AIState::GuardingArea | AIState::GuardingObject | AIState::GuardRetaliating
                 )
         })
@@ -609,13 +609,13 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.ai_state_ordinal == AIState::Patrolling.to_ordinal()
+            o.orders.ai_state_ordinal == AIState::Patrolling.to_ordinal()
         })
     }
 
     fn gathering(o: &RenderableObject) -> bool {
         matches!(
-            AIState::from_ordinal(o.ai_state_ordinal),
+            AIState::from_ordinal(o.orders.ai_state_ordinal),
             AIState::Gathering | AIState::ReturningResources
         )
     }
@@ -631,7 +631,7 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.effectively_stealthed)
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.stealth.effectively_stealthed)
     }
 
     pub fn alive_selectable_friendly_veteran_ids(
@@ -639,7 +639,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            !o.is_structure && !matches!(o.veterancy, PresentationVeterancy::Rookie)
+            !o.is_structure && !matches!(o.experience.veterancy, PresentationVeterancy::Rookie)
         })
     }
 
@@ -664,14 +664,14 @@ impl PresentationFrame {
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
             Self::supply_collector(o)
-                && o.ai_state_ordinal == AIState::Idle.to_ordinal()
-                && !o.moving
-                && !o.disabled
-                && !o.is_dozer_task_pending
-                && o.move_destination.is_none()
-                && o.attack_target.is_none()
-                && o.guard_target.is_none()
-                && o.guard_position.is_none()
+                && o.orders.ai_state_ordinal == AIState::Idle.to_ordinal()
+                && !o.motion.moving
+                && !o.disables.disabled
+                && !o.construction.is_dozer_task_pending
+                && o.orders.move_destination.is_none()
+                && o.orders.attack_target.is_none()
+                && o.orders.guard_target.is_none()
+                && o.orders.guard_position.is_none()
         })
     }
 
@@ -681,15 +681,15 @@ impl PresentationFrame {
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
             !o.is_structure
-                && o.occupant_count > 0
-                && (o.max_transport > 0
-                    || o.is_humvee_transport
-                    || o.is_troop_crawler_transport
-                    || o.is_combat_chinook_transport
-                    || o.is_helix_transport
-                    || o.is_battle_bus_transport
-                    || o.is_technical_transport
-                    || o.is_combat_cycle_transport)
+                && o.occupants.occupant_count > 0
+                && (o.transport.max_transport > 0
+                    || o.transport.is_humvee_transport
+                    || o.transport.is_troop_crawler_transport
+                    || o.transport.is_combat_chinook_transport
+                    || o.transport.is_helix_transport
+                    || o.transport.is_battle_bus_transport
+                    || o.transport.is_technical_transport
+                    || o.transport.is_combat_cycle_transport)
         })
     }
 
@@ -698,8 +698,8 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            (o.object_type == PresentationObjectType::Aircraft || o.airborne_target)
-                && o.ai_state_ordinal == AIState::Docked.to_ordinal()
+            (o.object_type == PresentationObjectType::Aircraft || o.orders.airborne_target)
+                && o.orders.ai_state_ordinal == AIState::Docked.to_ordinal()
         })
     }
 
@@ -708,7 +708,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            matches!(AIState::from_ordinal(o.ai_state_ordinal), AIState::Repairing | AIState::SeekingRepair)
+            matches!(AIState::from_ordinal(o.orders.ai_state_ordinal), AIState::Repairing | AIState::SeekingRepair)
         })
     }
 
@@ -718,8 +718,8 @@ impl PresentationFrame {
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
             !o.is_structure
-                && (o.ai_state_ordinal == AIState::Constructing.to_ordinal()
-                    || o.dozer_build_target.is_some())
+                && (o.orders.ai_state_ordinal == AIState::Constructing.to_ordinal()
+                    || o.construction.dozer_build_target.is_some())
         })
     }
 
@@ -735,12 +735,12 @@ impl PresentationFrame {
             if n.contains("dozer") || n.contains("supply") || n.contains("harvester") {
                 return false;
             }
-            let combat = o.is_mobile || o.has_weapon || o.is_unit;
+            let combat = o.is_mobile || o.weapon.present || o.is_unit;
             combat
-                && o.ai_state_ordinal == 0
-                && !o.moving
-                && !o.attacking
-                && o.attack_target.is_none()
+                && o.orders.ai_state_ordinal == 0
+                && !o.motion.moving
+                && !o.weapon.attacking
+                && o.orders.attack_target.is_none()
         })
     }
 
@@ -791,7 +791,7 @@ impl PresentationFrame {
                 self.is_owned_by_local(o)
                     && !o.destroyed
                     && o.is_structure
-                    && !o.under_construction
+                    && !o.construction.under_construction
                     && UnitControlSystem::presentation_is_selectable(o)
                     && o.health_max > 0.0
                     && o.health_current + 1e-3 < o.health_max
@@ -811,7 +811,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.is_structure && !o.production_queue.is_empty()
+            o.is_structure && !o.production.queue.is_empty()
         })
     }
 
@@ -820,7 +820,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.is_structure && o.special_power_ready
+            o.is_structure && o.special_power.ready
         })
     }
 
@@ -837,7 +837,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.object_type == PresentationObjectType::Aircraft || o.airborne_target
+            o.object_type == PresentationObjectType::Aircraft || o.orders.airborne_target
         })
     }
 
@@ -918,9 +918,9 @@ impl PresentationFrame {
                 let look = |offset: Vec3| project_position_to_screen(
                     view_projection, object.position + offset, viewport_width, viewport_height,
                 );
-                let radius = object.selection_radius * 0.6;
+                let radius = object.bounds.selection_radius * 0.6;
                 if let (Some(middle), Some(x), Some(z)) = (
-                    look(Vec3::Y * object.max_height_above_position * 0.5), look(Vec3::X * radius), look(Vec3::Z * radius),
+                    look(Vec3::Y * object.bounds.max_height_above_position * 0.5), look(Vec3::X * radius), look(Vec3::Z * radius),
                 ) {
                     body = middle;
                     reach = x.distance(screen_position).max(z.distance(screen_position));
@@ -987,14 +987,14 @@ impl PresentationFrame {
 
     fn presentation_can_player_garrison(&self, object: &RenderableObject) -> bool {
         use crate::game_logic::KindOf;
-        if object.drawable_hidden || object.destroyed || object.sold {
+        if object.drawable_hidden || object.destroyed || object.construction.sold {
             return false;
         }
-        if !object.capture_garrisonable && object.max_garrison == 0 {
+        if !object.capture.capture_garrisonable && object.occupants.max_garrison == 0 {
             return false;
         }
         let is_structure = Self::presentation_is_structure(object)
-            || object.capture_garrisonable
+            || object.capture.capture_garrisonable
             || Self::object_has_kind(object, KindOf::GarrisonableUntilDestroyed);
         if !is_structure {
             return false;
@@ -1005,7 +1005,7 @@ impl PresentationFrame {
         if self.is_enemy_of_local(object) {
             return false;
         }
-        object.occupant_count == 0 && object.garrisoned_units.is_empty()
+        object.occupants.occupant_count == 0 && object.occupants.garrisoned_units.is_empty()
     }
 
     /// C++ `addDrawableToList` + FireBase non-enclosing container prop
@@ -1019,13 +1019,13 @@ impl PresentationFrame {
         if object.drawable_hidden {
             return None;
         }
-        if UnitControlSystem::presentation_is_selectable(object) && object.contained_by.is_none() {
+        if UnitControlSystem::presentation_is_selectable(object) && object.occupants.contained_by.is_none() {
             if self.box_pick_hides_non_local(object) {
                 return None;
             }
             return Some(object);
         }
-        let container_id = object.contained_by?;
+        let container_id = object.occupants.contained_by?;
         let container = self
             .objects
             .iter()
@@ -1047,7 +1047,7 @@ impl PresentationFrame {
                 | PresentationObjectShroudStatus::Shrouded
                 | PresentationObjectShroudStatus::InvalidButPreviousValid
         ) || object.fow_visibility.visibility_alpha < 0.95;
-        let stealthed = object.stealthed && !object.detected;
+        let stealthed = object.stealth.stealthed && !object.stealth.detected;
         fogged || stealthed
     }
 
@@ -1134,7 +1134,7 @@ impl PresentationFrame {
         unique
             .into_iter()
             .filter_map(|object| {
-                if object.contained_by.is_some() {
+                if object.occupants.contained_by.is_some() {
                     return None;
                 }
                 if select_mine && self.is_owned_by_local(object) {
@@ -1166,7 +1166,7 @@ impl PresentationFrame {
         // Fail-closed on sold harvestable residual feed.
         self.objects
             .iter()
-            .filter(|o| !o.destroyed && !o.sold && Self::object_has_kind(o, KindOf::Harvestable))
+            .filter(|o| !o.destroyed && !o.construction.sold && Self::object_has_kind(o, KindOf::Harvestable))
             .collect()
     }
 
@@ -1177,7 +1177,7 @@ impl PresentationFrame {
         self.objects
             .iter()
             .filter(|o| {
-                !o.destroyed && !o.sold && !o.disabled && Self::object_has_kind(o, KindOf::Worker)
+                !o.destroyed && !o.construction.sold && !o.disables.disabled && Self::object_has_kind(o, KindOf::Worker)
             })
             .collect()
     }

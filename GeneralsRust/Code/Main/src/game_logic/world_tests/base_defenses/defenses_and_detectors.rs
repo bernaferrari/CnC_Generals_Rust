@@ -172,7 +172,7 @@ fn sentry_drone_detect_and_auto_fire() {
     game_logic
         .host_object_mut(producer_id)
         .expect("producer object")
-        .power_consumed = 0;
+        .production.power_consumed = 0;
 
     let sentry_id = game_logic
         .create_object(
@@ -202,7 +202,7 @@ fn sentry_drone_detect_and_auto_fire() {
             crate::game_logic::host_sentry_drone::SENTRY_STEALTH_DELAY_FRAMES
         );
 
-        assert!(s.innate_stealth, "sentry InnateStealth Yes");
+        assert!(s.concealment.innate_stealth, "sentry InnateStealth Yes");
         assert_eq!(
             s.stealth_update_data().map(|d| d.stealth_delay_frames),
             Some(crate::game_logic::host_sentry_drone::SENTRY_STEALTH_DELAY_FRAMES)
@@ -401,7 +401,7 @@ fn sentry_drone_detect_and_auto_fire() {
         .host_object(stealth_id)
         .map(|e| e.health.current)
         .unwrap_or(0.0);
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
 
     game_logic.set_current_frame(30);
     let _ = game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
@@ -416,7 +416,7 @@ fn sentry_drone_detect_and_auto_fire() {
         matches!(
             game_logic
                 .host_object(sentry_id)
-                .and_then(|s| s.deploy_style.as_ref())
+                .and_then(|s| s.squad.deploy_style.as_ref())
                 .map(|deploy| deploy.state),
             Some(crate::game_logic::host_deploy_style::HostDeployStyleState::Deploying)
         ),
@@ -456,7 +456,7 @@ fn sentry_drone_detect_and_auto_fire() {
         .host_object(stealth_id)
         .map(|e| e.health.current)
         .unwrap_or(0.0);
-    let logged = game_logic.health_events.drain_damage();
+    let logged = game_logic.feedback.health_events.drain_damage();
     let log_hit = logged
         .iter()
         .any(|e| e.target == stealth_id && e.amount > 0.0);
@@ -492,7 +492,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
             !s.status.stealthed,
             "sentry ctor is visible until StealthDelay"
         );
-        assert!(s.innate_stealth);
+        assert!(s.concealment.innate_stealth);
         assert_eq!(
             s.stealth_update_data().map(|d| d.stealth_delay_frames),
             Some(SENTRY_STEALTH_DELAY_FRAMES)
@@ -567,7 +567,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
             ..Default::default()
         });
         s.set_status_firing_weapon(true);
-        s.last_fire_slot = 0;
+        s.firing.last_fire_slot = 0;
         s.weapon.as_mut().unwrap().last_fire_frame = fire_frame;
     }
 
@@ -845,7 +845,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
     game_logic.set_current_frame(40);
-    assert_eq!(game_logic.host_object(hf_id).unwrap().vision_range, 100.0);
+    assert_eq!(game_logic.host_object(hf_id).unwrap().vision.vision_range, 100.0);
     assert!(
         game_logic.adjusted_vision_range_for_mood(hf_id) > 100.0,
         "actual supplied AIData must enable idle search radius"

@@ -373,7 +373,7 @@ impl CnCGameEngine {
         let Some(id) = self.ui_selection_seed_id() else { return };
         let Some(frame) = self.last_presentation_frame.as_ref() else { return };
         if !frame.objects.iter().any(|unit| unit.id == id && frame.is_owned_by_local(unit)
-            && !unit.destroyed && !unit.drawable_hidden && unit.contained_by.is_none())
+            && !unit.destroyed && !unit.drawable_hidden && unit.occupants.contained_by.is_none())
         {
             return;
         }
@@ -401,7 +401,7 @@ impl CnCGameEngine {
                 selected.contains(&unit.id)
                     && !unit.destroyed
                     && !unit.drawable_hidden
-                    && unit.contained_by.is_none()
+                    && unit.occupants.contained_by.is_none()
                     && !frame.box_pick_hides_non_local(unit)
                     && unit.position.is_finite()
             } else {
@@ -410,7 +410,7 @@ impl CnCGameEngine {
             if !include {
                 continue;
             }
-            let extent = Vec3::splat(unit.selection_radius.max(1.));
+            let extent = Vec3::splat(unit.bounds.selection_radius.max(1.));
             members.push((unit.position, extent.x));
             low = low.min(unit.position - extent);
             high = high.max(unit.position + extent);
@@ -1233,7 +1233,7 @@ impl CnCGameEngine {
                                 .objects
                                 .iter()
                                 .find(|o| o.id == id)
-                                .is_some_and(|a| a.has_weapon)
+                                .is_some_and(|a| a.weapon.present)
                         });
                         any_weapon
                             && !selected.iter().any(|&id| {
@@ -1381,7 +1381,7 @@ impl CnCGameEngine {
         let obj_locally_controlled = object.is_some_and(|o| frame.is_owned_by_local(o));
         // C++ `obj->isKindOf(KINDOF_MINE)` — own mines keep the move cursor.
         let obj_is_mine = object.is_some_and(|o| {
-            o.has_mine
+            o.explosives.has_mine
                 || crate::presentation_frame::PresentationFrame::object_has_kind(
                     o,
                     crate::game_logic::KindOf::Mine,

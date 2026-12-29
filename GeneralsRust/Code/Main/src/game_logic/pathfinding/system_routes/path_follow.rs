@@ -248,7 +248,7 @@ impl PathfindingSystem {
                 || obj.movement.velocity.length_squared() > 0.25
                 || obj.status.attacking
                 || obj.status.using_ability
-                || obj.deploy_style.as_ref().is_some_and(|d| d.is_busy())
+                || obj.squad.deploy_style.as_ref().is_some_and(|d| d.is_busy())
             {
                 continue;
             }

@@ -83,7 +83,7 @@ fn malformed_path_nodes_reject_before_world_replacement() {
     let valid = generals_save::named::encode(&*movement).unwrap();
     generals_save::named::decode_exact::<Movement>(&valid).unwrap();
     let survivor = Vec3::new(13., 0., 17.);
-    world.host_object_mut(id).unwrap().requested_destination = Some(survivor);
+    world.host_object_mut(id).unwrap().navigation.requested_destination = Some(survivor);
 
     for (position, layer) in [(Vec3::splat(f32::INFINITY), None), (Vec3::X, Some(u8::MAX))] {
         let movement = &mut saved.objects.get_mut(&id).unwrap().movement;
@@ -94,7 +94,7 @@ fn malformed_path_nodes_reject_before_world_replacement() {
         assert!(saved.to_bytes().is_err());
         let error = builder.restore_from_snapshot(&saved, &mut world).unwrap_err();
         assert!(error.to_string().contains("path node"), "{error}");
-        assert_eq!(world.host_object(id).unwrap().requested_destination, Some(survivor));
+        assert_eq!(world.host_object(id).unwrap().navigation.requested_destination, Some(survivor));
     }
 }
 

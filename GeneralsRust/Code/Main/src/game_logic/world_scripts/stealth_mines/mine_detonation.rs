@@ -233,7 +233,7 @@ impl GameLogic {
                             self.observations.support.mine_timed_detonations = self.observations.support.mine_timed_detonations.saturating_add(1);
                         }
                     }
-                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.mine_manual_detonations = self.mine_manual_detonations.saturating_add(1),
+                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.warheads.mine_manual_detonations = self.warheads.mine_manual_detonations.saturating_add(1),
                 }
             }
             return Ok(killed);
@@ -325,8 +325,8 @@ impl GameLogic {
                 }
             }
             HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => {
-                self.mine_manual_detonations =
-                    self.mine_manual_detonations.saturating_add(1);
+                self.warheads.mine_manual_detonations =
+                    self.warheads.mine_manual_detonations.saturating_add(1);
             }
         }
 
@@ -423,7 +423,7 @@ impl GameLogic {
 
         // Chem DemoTrap: spawn MediumPoisonField at detonation.
         if is_demo_trap && demo_profile.spawns_poison() {
-            let _ = self.toxin_tractor.spawn_medium_field(
+            let _ = self.contamination.toxin_tractor.spawn_medium_field(
                 mine_id,
                 mine_team,
                 blast_pos,

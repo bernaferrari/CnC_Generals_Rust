@@ -232,7 +232,7 @@ fn live_toxin_tick_damages_landed_aircraft() {
     );
     let field_object = logic.special_power_strikes.toxin_fields()[0].object_id.unwrap();
     assert_eq!(
-        logic.objects[&victim].last_damage_source,
+        logic.objects[&victim].damage.last_damage_source,
         Some(field_object),
         "even the spawn-frame tick is sourced by the residual field object"
     );
@@ -278,7 +278,7 @@ fn live_radiation_tick_admits_victim_by_bounding_sphere_not_center() {
     );
     let field_object = logic.special_power_strikes.radiation_fields()[0].object_id.unwrap();
     assert_eq!(
-        logic.objects[&victim].last_damage_source,
+        logic.objects[&victim].damage.last_damage_source,
         Some(field_object),
         "even the spawn-frame tick is sourced by the residual field object"
     );

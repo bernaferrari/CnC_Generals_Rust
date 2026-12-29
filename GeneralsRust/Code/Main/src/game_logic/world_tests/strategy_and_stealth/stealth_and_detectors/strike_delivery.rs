@@ -92,8 +92,8 @@ fn artillery_barrage_host_path_queues_and_applies_delayed_multi_shell_damage() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -117,7 +117,7 @@ fn artillery_barrage_host_path_queues_and_applies_delayed_multi_shell_damage() {
         "ArtilleryBarrage must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.special_power_ready);
+    assert!(!caster.powers.special_power_ready);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -177,7 +177,7 @@ fn artillery_barrage_host_path_queues_and_applies_delayed_multi_shell_damage() {
         .map(|o| o.health.current);
     // Epicenter residual damage = ARTILLERY_BARRAGE_DAMAGE (105) per shell hit.
     let center_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_center_id,
         health_before_center,
         center_hp.unwrap_or(0.0),
@@ -195,7 +195,7 @@ fn artillery_barrage_host_path_queues_and_applies_delayed_multi_shell_damage() {
         "enemy at center shell must take artillery residual damage, got {center_hp:?} dealt={center_dealt}"
     );
     let friend_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         friend_id,
         500.0,
         game_logic
@@ -292,8 +292,8 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -317,7 +317,7 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
         "CruiseMissile must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.special_power_ready);
+    assert!(!caster.powers.special_power_ready);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -375,13 +375,13 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
         .map(|o| o.health.current);
     // Epicenter residual damage = CRUISE_MISSILE_DAMAGE (2000) — lethal to 500 HP.
     let enemy_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         health_before,
         enemy_hp.unwrap_or(0.0),
     );
     let near_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         near_enemy_id,
         near_health_before,
         near_hp.unwrap_or(0.0),
@@ -403,7 +403,7 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
         "enemy inside MOAB radius must take CruiseMissile residual damage, got {near_hp:?} dealt={near_dealt}"
     );
     let friend_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         friend_id,
         500.0,
         game_logic
@@ -490,8 +490,8 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(200.0, 0.0, 100.0);
@@ -525,8 +525,8 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
         "Paradrop must queue a pending host mission"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.special_power_ready);
-    assert!(caster.special_power_cooldown_remaining > 0.0);
+    assert!(!caster.powers.special_power_ready);
+    assert!(caster.powers.special_power_cooldown_remaining > 0.0);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -543,7 +543,7 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
         "no infantry before drop delay"
     );
     assert!(
-        game_logic.host_paradrops.transports_spawned >= 1,
+        game_logic.deployments.host_paradrops.transports_spawned >= 1,
         "cargo plane residual should spawn on queue"
     );
     assert!(
@@ -650,8 +650,8 @@ fn gla_ambush_host_path_queues_and_spawns_infantry() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(200.0, 0.0, 100.0);
@@ -679,8 +679,8 @@ fn gla_ambush_host_path_queues_and_spawns_infantry() {
         "Ambush must spawn on the fire frame (C++ synchronous OCL)"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.special_power_ready);
-    assert!(caster.special_power_cooldown_remaining > 0.0);
+    assert!(!caster.powers.special_power_ready);
+    assert!(caster.powers.special_power_cooldown_remaining > 0.0);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -777,7 +777,7 @@ fn scud_storm_host_path_queues_and_completes() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -851,8 +851,8 @@ fn scud_storm_host_path_queues_and_completes() {
         game_logic.frame = f;
         let _ = game_logic.update_scud_storm_missile_flights();
         let _ = game_logic.update_special_power_strikes();
-        launched_seen = launched_seen.max(game_logic.scud_storm_missile_flight_reg.launched);
-        grounded_seen = grounded_seen.max(game_logic.scud_storm_missile_flight_reg.grounded);
+        launched_seen = launched_seen.max(game_logic.warheads.scud_storm_missile_flight_reg.launched);
+        grounded_seen = grounded_seen.max(game_logic.warheads.scud_storm_missile_flight_reg.grounded);
     }
     // The ClipSize 9 stagger is registry-accounted (multi_strike_applied);
     // the live salvo demonstrably launches and grounds in the bare world.
@@ -935,7 +935,7 @@ fn particle_cannon_host_path_queues_and_completes() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -971,7 +971,7 @@ fn particle_cannon_host_path_queues_and_completes() {
     );
 
     // Beam start: field spawn + first pulse (C++ orbital birth).
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     game_logic.frame = PARTICLE_BEAM_TRAVEL_FRAMES;
     let _ = game_logic.update_special_power_strikes();
     let _ = game_logic.update_special_power_strikes();
@@ -1001,7 +1001,7 @@ fn particle_cannon_host_path_queues_and_completes() {
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     let first_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         health_before,
         after_first,
@@ -1022,7 +1022,7 @@ fn particle_cannon_host_path_queues_and_completes() {
 
     // Second pulse at the fractional orbital schedule (record_beam_tick_complete
     // arms next_tick_frame via particle_next_pulse_frame, not a fixed interval).
-    game_logic.health_events.clear_damage();
+    game_logic.feedback.health_events.clear_damage();
     game_logic.frame = crate::game_logic::special_power_strikes::particle_next_pulse_frame(
         PARTICLE_BEAM_TRAVEL_FRAMES,
         1,
@@ -1035,7 +1035,7 @@ fn particle_cannon_host_path_queues_and_completes() {
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     let second_dealt = test_observed_damage_to(
-        &game_logic.health_events,
+        &game_logic.feedback.health_events,
         enemy_id,
         after_first,
         after_second,

@@ -17,15 +17,15 @@ pub(crate) struct OverlordAddon {
 impl OverlordAddon {
     fn from_object(object: &Object) -> Self {
         Self {
-            helix_transport: object.is_helix_transport,
-            redirection_active: object.overlord_redirection_active,
-            portable_occupant: object.overlord_portable_occupant,
+            helix_transport: object.passengers.is_helix_transport,
+            redirection_active: object.passengers.overlord_redirection_active,
+            portable_occupant: object.passengers.overlord_portable_occupant,
         }
     }
     pub(crate) fn apply(self, object: &mut Object) {
-        object.is_helix_transport = self.helix_transport;
-        object.overlord_redirection_active = self.redirection_active;
-        object.overlord_portable_occupant = self.portable_occupant;
+        object.passengers.is_helix_transport = self.helix_transport;
+        object.passengers.overlord_redirection_active = self.redirection_active;
+        object.passengers.overlord_portable_occupant = self.portable_occupant;
     }
 }
 
@@ -59,17 +59,17 @@ impl ObjectLifecycleComponents {
                 .then(|| ActiveBodyCrush::from_object(object)),
             physics: Some(physics),
             railed_dock: has_railed_dock(object).then(|| object.railed_dock.snapshot()),
-            path_follow: (object.path_extra_distance != 0.0
-                || object.is_exact_path
-                || object.is_attack_path)
+            path_follow: (object.navigation.path_extra_distance != 0.0
+                || object.navigation.is_exact_path
+                || object.navigation.is_attack_path)
                 .then_some(PathFollow {
-                    path_extra_distance: object.path_extra_distance,
-                    is_exact_path: object.is_exact_path,
-                    is_attack_path: object.is_attack_path,
+                    path_extra_distance: object.navigation.path_extra_distance,
+                    is_exact_path: object.navigation.is_exact_path,
+                    is_attack_path: object.navigation.is_attack_path,
                 }),
-            overlord_addon: (object.is_helix_transport
-                || object.overlord_portable_occupant.is_some()
-                || object.overlord_redirection_active)
+            overlord_addon: (object.passengers.is_helix_transport
+                || object.passengers.overlord_portable_occupant.is_some()
+                || object.passengers.overlord_redirection_active)
                 .then(|| OverlordAddon::from_object(object)),
         })
     }
@@ -99,9 +99,9 @@ impl ObjectLifecycleComponents {
             object.railed_dock = dock.snapshot().into();
         }
         if let Some(path) = &self.path_follow {
-            object.path_extra_distance = path.path_extra_distance;
-            object.is_exact_path = path.is_exact_path;
-            object.is_attack_path = path.is_attack_path;
+            object.navigation.path_extra_distance = path.path_extra_distance;
+            object.navigation.is_exact_path = path.is_exact_path;
+            object.navigation.is_attack_path = path.is_attack_path;
         }
         if let Some(addon) = &self.overlord_addon {
             addon.clone().apply(object);

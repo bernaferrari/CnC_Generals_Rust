@@ -32,13 +32,13 @@ fn artillery_barrage_flight_drops_shells() {
         logic
             .host_object(transport)
             .unwrap()
-            .artillery_barrage_transport
+            .flights.artillery_barrage_transport
             .is_some()
     );
     let cannons: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.artillery_barrage_transport.is_some())
+        .filter(|o| o.flights.artillery_barrage_transport.is_some())
         .collect();
     assert_eq!(
         cannons.len(),
@@ -116,7 +116,7 @@ fn artillery_barrage_delay_draws_use_each_receiving_world() {
 
     let schedule = |logic: &GameLogic| {
         let mut carriers: Vec<_> = logic.objects.registered().filter_map(|(id, object)| {
-            object.artillery_barrage_transport.as_ref().map(|carrier| (*id, carrier.delay_until_frame))
+            object.flights.artillery_barrage_transport.as_ref().map(|carrier| (*id, carrier.delay_until_frame))
         }).collect();
         carriers.sort_unstable_by_key(|(id, _)| *id);
         carriers.into_iter().map(|(_, delay)| delay).collect::<Vec<_>>()
@@ -168,7 +168,7 @@ fn artillery_barrage_l3_spawns_formation_size_36() {
     let n = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.artillery_barrage_transport.is_some())
+        .filter(|o| o.flights.artillery_barrage_transport.is_some())
         .count();
     assert_eq!(n, 36, "C++ SUPERWEAPON_ArtilleryBarrage3 FormationSize 36");
 }
@@ -328,15 +328,15 @@ fn chem_scud_storm_anthrax_primary_impact() {
     for f in 0..900 {
         logic.frame = f;
         let _ = logic.update_scud_storm_missile_flights();
-        if logic.scud_storm_missile_flight_reg.grounded >= 1 {
+        if logic.warheads.scud_storm_missile_flight_reg.grounded >= 1 {
             break;
         }
     }
-    assert!(logic.scud_storm_missile_flight_reg.grounded >= 1);
+    assert!(logic.warheads.scud_storm_missile_flight_reg.grounded >= 1);
     assert!(
-        logic.scud_storm_missile_flight_reg.launched >= 1
-            || logic.scud_storm_missile_flight_reg.ignition_fx >= 1
-            || logic.scud_storm_missile_flight_reg.exhaust_fx >= 1
+        logic.warheads.scud_storm_missile_flight_reg.launched >= 1
+            || logic.warheads.scud_storm_missile_flight_reg.ignition_fx >= 1
+            || logic.warheads.scud_storm_missile_flight_reg.exhaust_fx >= 1
     );
     let hp1 = logic
         .host_object(foe)
@@ -380,22 +380,22 @@ fn scud_storm_missile_ballistic_flight() {
         storm_id,
         Vec3::new(100.0, 0.0, 0.0)
     ));
-    assert!(logic.scud_storm_missile_flight_reg.scheduled >= 9);
-    assert_eq!(logic.scud_storm_missile_flight_reg.launched, 0);
+    assert!(logic.warheads.scud_storm_missile_flight_reg.scheduled >= 9);
+    assert_eq!(logic.warheads.scud_storm_missile_flight_reg.launched, 0);
     for f in 0..800 {
         logic.frame = f;
         let _ = logic.update_scud_storm_missile_flights();
-        if logic.scud_storm_missile_flight_reg.grounded >= 1
-            && logic.scud_storm_missile_flight_reg.launched >= 9
+        if logic.warheads.scud_storm_missile_flight_reg.grounded >= 1
+            && logic.warheads.scud_storm_missile_flight_reg.launched >= 9
         {
             break;
         }
     }
     assert!(
-        logic.scud_storm_missile_flight_reg.launched >= 9,
+        logic.warheads.scud_storm_missile_flight_reg.launched >= 9,
         "all 9 missiles should launch after stagger"
     );
-    assert!(logic.scud_storm_missile_flight_reg.grounded >= 1);
+    assert!(logic.warheads.scud_storm_missile_flight_reg.grounded >= 1);
     let hp1 = logic
         .host_object(foe)
         .map(|o| o.health.current)
@@ -411,7 +411,7 @@ fn scud_storm_missile_ballistic_flight() {
     assert!(
         !logic.special_power_strikes.toxin_fields().is_empty()
             || logic.special_power_strikes.toxin_fields_spawned_total() >= 1
-            || logic.scud_poison_zones.zones_spawned >= 1,
+            || logic.contamination.scud_poison_zones.zones_spawned >= 1,
         "scud impact should spawn poison field residual"
     );
 }
@@ -456,11 +456,11 @@ fn cruise_missile_moab_impact_not_neutron_field() {
     for f in 0..600 {
         logic.frame = f;
         let _ = logic.update_neutron_missile_flights();
-        if logic.neutron_missile_update_reg.grounded >= 1 {
+        if logic.warheads.neutron_missile_update_reg.grounded >= 1 {
             break;
         }
     }
-    assert!(logic.neutron_missile_update_reg.grounded >= 1);
+    assert!(logic.warheads.neutron_missile_update_reg.grounded >= 1);
     assert_eq!(
         logic
             .special_power_strikes
@@ -596,8 +596,8 @@ fn neutron_missile_resumes_flight_and_rng_after_encoded_world_restore() {
         let running_position = running.host_object(missile).map(|object| object.get_position());
         assert_eq!(running_position, restored.host_object(missile).map(|object| object.get_position()));
         if running_position.is_none() {
-            assert!(running.neutron_missile_update_reg.grounded > 0);
-            assert_eq!(restored.neutron_missile_update_reg.grounded, running.neutron_missile_update_reg.grounded);
+            assert!(running.warheads.neutron_missile_update_reg.grounded > 0);
+            assert_eq!(restored.warheads.neutron_missile_update_reg.grounded, running.warheads.neutron_missile_update_reg.grounded);
             return;
         }
     }
@@ -718,7 +718,7 @@ fn neutron_missile_delivery_decal_clears_when_killed_before_impact() {
         !logic
             .host_object(proj)
             .unwrap()
-            .radius_decal_update
+            .appearance.radius_decal_update
             .as_ref()
             .unwrap()
             .delivery_decal
@@ -735,14 +735,14 @@ fn neutron_missile_delivery_decal_clears_when_killed_before_impact() {
         logic
             .host_object(proj)
             .unwrap()
-            .radius_decal_update
+            .appearance.radius_decal_update
             .as_ref()
             .unwrap()
             .delivery_decal
             .is_empty()
     );
     assert_eq!(logic.special_power_strikes.neutron_slow_death_spawned_total(), 0);
-    assert_eq!(logic.radius_decal_update_reg.kills, 1);
+    assert_eq!(logic.behavior_modules.radius_decal_update_reg.kills, 1);
 }
 
 #[test]
@@ -819,21 +819,21 @@ fn neutron_missile_loft_reaches_ground() {
         logic
             .host_object(proj)
             .unwrap()
-            .radius_decal_update
+            .appearance.radius_decal_update
             .as_ref()
             .map(|d| !d.delivery_decal.is_empty())
             .unwrap_or(false)
-            || logic.radius_decal_update_reg.creates > 0,
+            || logic.behavior_modules.radius_decal_update_reg.creates > 0,
         "DeliveryDecal residual should install on neutron launch"
     );
     assert_eq!(
-        logic.radius_decal_update_reg.creates, 1,
+        logic.behavior_modules.radius_decal_update_reg.creates, 1,
         "retail creates the NeutronMissileUpdate decal only on the missile"
     );
     assert!(
         logic
             .host_object(launcher)
-            .and_then(|o| o.radius_decal_update.as_ref())
+            .and_then(|o| o.appearance.radius_decal_update.as_ref())
             .map(|d| d.delivery_decal.is_empty())
             .unwrap_or(true),
         "launcher must not receive a second delivery decal"
@@ -841,7 +841,7 @@ fn neutron_missile_loft_reaches_ground() {
     let decal = &logic
         .host_object(proj)
         .unwrap()
-        .radius_decal_update
+        .appearance.radius_decal_update
         .as_ref()
         .unwrap()
         .delivery_decal;
@@ -853,7 +853,7 @@ fn neutron_missile_loft_reaches_ground() {
         "SCCNuclearMissile_China"
     );
     assert_eq!(decal.birth_frame, 0, "created at projectileFire before flight");
-    let kills_before_impact = logic.radius_decal_update_reg.kills;
+    let kills_before_impact = logic.behavior_modules.radius_decal_update_reg.kills;
     let mut grounded = false;
     for f in 0..600 {
         logic.frame = f;
@@ -867,15 +867,15 @@ fn neutron_missile_loft_reaches_ground() {
             grounded = true;
             break;
         }
-        if logic.neutron_missile_update_reg.grounded >= 1 {
+        if logic.warheads.neutron_missile_update_reg.grounded >= 1 {
             grounded = true;
             break;
         }
     }
     assert!(grounded, "missile should complete loft/dive");
-    assert!(logic.neutron_missile_update_reg.launched >= 1);
+    assert!(logic.warheads.neutron_missile_update_reg.launched >= 1);
     assert_eq!(
-        logic.radius_decal_update_reg.kills,
+        logic.behavior_modules.radius_decal_update_reg.kills,
         kills_before_impact + 1,
         "detonate() clears exactly the missile delivery decal"
     );

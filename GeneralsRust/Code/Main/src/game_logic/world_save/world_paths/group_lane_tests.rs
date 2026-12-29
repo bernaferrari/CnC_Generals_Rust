@@ -64,8 +64,8 @@ fn shared_group_paths_in_admitted_world() {
         let name = "BasicHumanLocomotor";
         let binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(name)
             .expect("authored infantry locomotor");
-        unit.locomotor_set_names = vec![name.to_owned()];
-        unit.cur_locomotor_name = Some(name.to_owned());
+        unit.locomotor.locomotor_set_names = vec![name.to_owned()];
+        unit.locomotor.cur_locomotor_name = Some(name.to_owned());
         crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(
             &mut unit, &binding,
         );
@@ -83,7 +83,7 @@ fn shared_group_paths_in_admitted_world() {
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
@@ -167,11 +167,11 @@ fn occupied_click_world(adjust: bool) -> GameLogic {
     car_tmpl.add_kind_of(KindOf::Vehicle);
     let mut car = Object::new(car_tmpl, ObjectId(8700), Team::GLA);
     car.set_position(click);
-    car.crushable_level = 1;
+    car.collision.crushable_level = 1;
     car.owner_player_id = Some(1);
     logic.objects.insert(ObjectId(8700), car);
     let mut unit = ranger(8701, start);
-    unit.is_final_goal = true;
+    unit.navigation.is_final_goal = true;
     unit.set_adjust_destinations(adjust);
     unit.owner_player_id = Some(0);
     logic.objects.insert(ObjectId(8701), unit);
@@ -180,7 +180,7 @@ fn occupied_click_world(adjust: bool) -> GameLogic {
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );

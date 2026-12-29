@@ -4,18 +4,18 @@ use super::*;
 fn network_mode_helpers_match_lan_internet_multiplayer() {
     let mut game_logic = GameLogic::new();
 
-    game_logic.game_mode = GameMode::SinglePlayer;
+    game_logic.match_rules.game_mode = GameMode::SinglePlayer;
     assert!(!game_logic.isInNetworkGame());
 
-    game_logic.game_mode = GameMode::Multiplayer;
+    game_logic.match_rules.game_mode = GameMode::Multiplayer;
     assert!(game_logic.isInMultiplayerGame());
     assert!(game_logic.isInNetworkGame());
 
-    game_logic.game_mode = GameMode::Lan;
+    game_logic.match_rules.game_mode = GameMode::Lan;
     assert!(game_logic.isInLanGame());
     assert!(game_logic.isInNetworkGame());
 
-    game_logic.game_mode = GameMode::Internet;
+    game_logic.match_rules.game_mode = GameMode::Internet;
     assert!(game_logic.isInInternetGame());
     assert!(game_logic.isInNetworkGame());
 }
@@ -32,19 +32,19 @@ fn radar_force_keeps_ui_radar_visible_until_reverted() {
     let mut game_logic = GameLogic::new();
     game_logic.scripts_loaded = true;
 
-    game_logic.mission_scripts.push_radar_enabled(false);
+    game_logic.scripting.mission_scripts.push_radar_enabled(false);
     game_logic.evaluate_and_execute_scripts(0.0);
     let ui_state = game_logic.update_ui_state(0);
     assert!(!ui_state.radar_enabled);
     assert!(!ui_state.radar_forced);
 
-    game_logic.mission_scripts.push_radar_forced(true);
+    game_logic.scripting.mission_scripts.push_radar_forced(true);
     game_logic.evaluate_and_execute_scripts(0.0);
     let ui_state = game_logic.update_ui_state(0);
     assert!(ui_state.radar_enabled);
     assert!(ui_state.radar_forced);
 
-    game_logic.mission_scripts.push_radar_forced(false);
+    game_logic.scripting.mission_scripts.push_radar_forced(false);
     game_logic.evaluate_and_execute_scripts(0.0);
     let ui_state = game_logic.update_ui_state(0);
     assert!(!ui_state.radar_enabled);
@@ -234,9 +234,9 @@ fn clear_game_data_scrubs_map_and_player_state() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
 
-    game_logic.game_mode = GameMode::Skirmish;
-    game_logic.map_name = "Maps\\Test\\Test.map".to_string();
-    game_logic.map_loaded = true;
+    game_logic.match_rules.game_mode = GameMode::Skirmish;
+    game_logic.map_load.map_name = "Maps\\Test\\Test.map".to_string();
+    game_logic.map_load.map_loaded = true;
     game_logic.objects.insert(
         ObjectId(7),
         Object::new(
@@ -249,9 +249,9 @@ fn clear_game_data_scrubs_map_and_player_state() {
 
     game_logic.clearGameData();
 
-    assert_eq!(game_logic.game_mode, GameMode::None);
-    assert!(game_logic.map_name.is_empty());
-    assert!(!game_logic.map_loaded);
+    assert_eq!(game_logic.match_rules.game_mode, GameMode::None);
+    assert!(game_logic.map_load.map_name.is_empty());
+    assert!(!game_logic.map_load.map_loaded);
     assert!(game_logic.objects.registered_is_empty());
     assert!(game_logic.players.is_empty());
 }
@@ -264,7 +264,7 @@ fn map_fallback_reports_the_map_that_actually_loaded() {
 
     assert_eq!(loaded.as_deref(), Some("TestMap"));
     assert_eq!(game_logic.get_current_map_name(), "TestMap");
-    assert!(game_logic.map_loaded);
+    assert!(game_logic.map_load.map_loaded);
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn corrupt_selected_map_uses_and_reports_the_loaded_fallback() {
 
     assert_eq!(loaded.as_deref(), Some("TestMap"));
     assert_eq!(game_logic.get_current_map_name(), "TestMap");
-    assert!(game_logic.map_loaded);
+    assert!(game_logic.map_load.map_loaded);
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn map_fallback_failure_leaves_no_active_map_identity_or_playable_world() {
 
     assert_eq!(loaded, None);
     assert!(game_logic.get_current_map_name().is_empty());
-    assert!(!game_logic.map_loaded);
+    assert!(!game_logic.map_load.map_loaded);
     assert!(!game_logic.isInGame());
 }
 
@@ -434,7 +434,7 @@ fn shell_game_state_tracks_in_game_status() {
         "GAME_SHELL should report shell state before the map is marked loaded"
     );
 
-    game_logic.map_loaded = true;
+    game_logic.map_load.map_loaded = true;
     assert!(game_logic.isInShellGame());
 
     game_logic.start_new_game(GameMode::Skirmish).unwrap();

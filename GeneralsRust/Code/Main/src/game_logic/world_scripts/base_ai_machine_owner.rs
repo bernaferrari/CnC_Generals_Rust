@@ -55,7 +55,7 @@ impl GameLogic {
             let attack_move_idle = if state == AIState::AttackMoving {
                 Some((
                     self.logic_random.next_int(0, 60) as u16,
-                    self.ai_definitions.data().force_idle_frames_count,
+                    self.map_definitions.ai_definitions.data().force_idle_frames_count,
                 ))
             } else {
                 None
@@ -78,8 +78,8 @@ impl GameLogic {
                 // AIAttackMoveToState::onExit first resets its child to Idle.
                 unit.unit_ai_runtime
                     .record_idle_entry_body(self.frame, offset);
-                unit.next_mood_check_time = self.frame.wrapping_add(delay);
-                unit.randomly_offset_mood_check = true;
+                unit.orders.next_mood_check_time = self.frame.wrapping_add(delay);
+                unit.orders.randomly_offset_mood_check = true;
             }
             if state == AIState::Panic {
                 unit.exit_base_ai_panic_owned();
@@ -137,8 +137,8 @@ impl GameLogic {
                 );
             }
             if crate::game_logic::host_supply_gather::is_live_dock_ai_state(&state) {
-                unit.can_path_through_units = false;
-                unit.ignored_obstacle_id = None;
+                unit.collision.can_path_through_units = false;
+                unit.blocking.ignored_obstacle_id = None;
             }
             // Inner and AttackAggressor clear the Team target after the child exits.
             if retaliate_phase.is_some_and(|phase| {
@@ -289,7 +289,7 @@ impl GameLogic {
         }
 
         let offset = self.logic_random.next_int(0, 60) as u16;
-        let mood_delay = self.ai_definitions.data().force_idle_frames_count;
+        let mood_delay = self.map_definitions.ai_definitions.data().force_idle_frames_count;
         let frame = self.frame;
         let Some(unit) = self.objects.get_mut(&id) else {
             return Ok(false);
@@ -313,8 +313,8 @@ impl GameLogic {
             // receiving derived machine enters its initial Idle state.
             unit.set_weapon_condition_at_frame(8, true, frame);
         }
-        unit.next_mood_check_time = frame.wrapping_add(mood_delay);
-        unit.randomly_offset_mood_check = true;
+        unit.orders.next_mood_check_time = frame.wrapping_add(mood_delay);
+        unit.orders.randomly_offset_mood_check = true;
         Ok(true)
     }
     fn commit_base_ai_idle_entry_owned(&mut self, id: ObjectId) -> bool {
@@ -322,14 +322,14 @@ impl GameLogic {
             return false;
         }
         let offset = self.logic_random.next_int(0, 60) as u16;
-        let mood_delay = self.ai_definitions.data().force_idle_frames_count;
+        let mood_delay = self.map_definitions.ai_definitions.data().force_idle_frames_count;
         let unit = self
             .objects
             .get_mut(&id)
             .expect("no callbacks during Idle entry");
         unit.enter_base_ai_idle_control(self.frame, offset);
-        unit.next_mood_check_time = self.frame.wrapping_add(mood_delay);
-        unit.randomly_offset_mood_check = true;
+        unit.orders.next_mood_check_time = self.frame.wrapping_add(mood_delay);
+        unit.orders.randomly_offset_mood_check = true;
         true
     }
 
@@ -356,7 +356,7 @@ impl GameLogic {
         }
         let birth = std::sync::Arc::clone(&unit.visual_draw_identity_token);
         let offset = self.logic_random.next_int(0, 60) as u16;
-        let delay = self.ai_definitions.data().force_idle_frames_count;
+        let delay = self.map_definitions.ai_definitions.data().force_idle_frames_count;
         let Some(unit) = self
             .objects
             .get_mut(&id)
@@ -369,8 +369,8 @@ impl GameLogic {
         }
         unit.unit_ai_runtime
             .record_idle_entry_body(self.frame, offset);
-        unit.next_mood_check_time = self.frame.wrapping_add(delay);
-        unit.randomly_offset_mood_check = true;
+        unit.orders.next_mood_check_time = self.frame.wrapping_add(delay);
+        unit.orders.randomly_offset_mood_check = true;
         true
     }
 
@@ -422,7 +422,7 @@ impl GameLogic {
         let command_source = self
             .objects
             .get(&id)
-            .and_then(|unit| unit.attack_move_command_src);
+            .and_then(|unit| unit.orders.attack_move_command_src);
         let Some(unit) = self
             .objects
             .get_mut(&id)
@@ -446,7 +446,7 @@ impl GameLogic {
         }
         if let (Some(source), Some(unit)) = (command_source, self.objects.get_mut(&id)) {
             if std::sync::Arc::ptr_eq(&unit.visual_draw_identity_token, &birth) {
-                unit.last_command_source = source;
+                unit.orders.last_command_source = source;
             }
         }
         if let Some(goal) = move_goal {
@@ -505,9 +505,9 @@ impl GameLogic {
         let unit = self.objects.get_mut(&id).ok_or_else(|| {
             GameLogicError::Configuration("Jet return lost its receiving actor".into())
         })?;
-        unit.last_command_source = crate::game_logic::HUNT_CMD_FROM_AI;
+        unit.orders.last_command_source = crate::game_logic::HUNT_CMD_FROM_AI;
         let birth = std::sync::Arc::clone(&unit.visual_draw_identity_token);
-        unit.return_to_base_requested = true;
+        unit.flights.return_to_base_requested = true;
         unit.enter_jet_return_control(
             false,
             None,

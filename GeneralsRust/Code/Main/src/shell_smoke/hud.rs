@@ -44,7 +44,7 @@ pub(super) fn evaluate_selection(host: &HostSession, logic: &GameLogic) -> (bool
                 selection_count: pres.selected.len(),
             });
             let local_player_side = logic.player_template_identity(id).and_then(|identity| {
-                let template = identity.resolve_in(logic.player_template_definitions.as_ref()?)?;
+                let template = identity.resolve_in(logic.player_setup.player_template_definitions.as_ref()?)?;
                 Some(template.get_side().to_owned())
             });
             let mut bar = game_client::gui::control_bar::ControlBar::new();

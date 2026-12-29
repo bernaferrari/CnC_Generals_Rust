@@ -29,7 +29,7 @@ impl GameLogic {
         };
         let identity = self.live_draw_playback_identity(object);
         let modules: Vec<_> = object
-            .temporary_weapon_runtime
+            .powers.temporary_weapon_runtime
             .damaged
             .iter()
             .map(|runtime| runtime.module_source_index)
@@ -102,7 +102,7 @@ impl GameLogic {
         // object. The stable birth token, not that lazy stamp, identifies it.
         let identity = object.visual_draw_identity_token.clone();
         let epoch = self.visual_world_epoch;
-        let modules: Vec<_> = object.temporary_weapon_runtime.damaged.iter()
+        let modules: Vec<_> = object.powers.temporary_weapon_runtime.damaged.iter()
             .map(|runtime| runtime.module_source_index).collect();
         let mut hits = 0u32;
         for module in modules {
@@ -436,7 +436,7 @@ impl GameLogic {
 
     fn fire_when_owned_upgrade_tags(&self, source: ObjectId) -> Option<(Vec<String>, Vec<String>)> {
         let object = self.objects.get(&source)?;
-        let object_tags = object.applied_upgrades.iter().cloned().collect();
+        let object_tags = object.upgrades.applied_upgrades.iter().cloned().collect();
         let player_tags = object
             .owner_player_id
             .and_then(|pid| self.players.get(&pid))

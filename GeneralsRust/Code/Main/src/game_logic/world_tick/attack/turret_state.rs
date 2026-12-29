@@ -349,7 +349,7 @@ impl GameLogic {
                         // attack order still standing there makes it fire.
                         let slot = self.objects.get(&unit_id).filter(|u| u.target_location.is_some()).and_then(|u| {
                             u.selected_weapon_slot().filter(|&slot| {
-                                u.is_within_attack_range_pos_for_slot_with_solo_set(slot, pos, &self.solo_weapon_bonus_set)
+                                u.is_within_attack_range_pos_for_slot_with_solo_set(slot, pos, &self.combat_rules.solo_weapon_bonus_set)
                             })
                         });
                         if let Some(slot) = slot
@@ -538,7 +538,7 @@ impl GameLogic {
                         use crate::assets::pristine_bones::GunProbe;
                         let draws = o.get_template()
                             .authored_draw_models_for_conditions(o.model_condition_bits);
-                        let scale = o.drawable_instance_scale;
+                        let scale = o.appearance.drawable_instance_scale;
                         for (alt, rt) in [
                             (false, primary.then_some(&mut o.turret_runtime)),
                             (true, o.alt_turret_runtime.as_deref_mut().filter(|_| alternate)),
@@ -553,7 +553,7 @@ impl GameLogic {
                                 }
                             }));
                             if let Some(gun) = gun {
-                                self.max_gun_reach = self.max_gun_reach.max(gun.sweep_radius());
+                                self.frame_scratch.max_gun_reach = self.frame_scratch.max_gun_reach.max(gun.sweep_radius());
                             }
                             rt.gun = gun;
                             rt.gun_probe_frame = (pending && gun.is_none())
@@ -769,7 +769,7 @@ impl GameLogic {
                             .selected_weapon_slot()
                             .and_then(|s| {
                                 u.weapon_slot(s).map(|w| {
-                                    u.attack_range_with_solo_set(w.range, &self.solo_weapon_bonus_set)
+                                    u.attack_range_with_solo_set(w.range, &self.combat_rules.solo_weapon_bonus_set)
                                 })
                             })
                             .unwrap_or(1.0)
@@ -800,10 +800,10 @@ impl GameLogic {
                 let owner = self.objects.get(&unit_id);
                 match (owner, target_id.and_then(|id| self.objects.get(&id))) {
                     (Some(owner), Some(target)) => owner.is_within_attack_range_for_slot_with_solo_set(
-                        slot, target, &self.solo_weapon_bonus_set,
+                        slot, target, &self.combat_rules.solo_weapon_bonus_set,
                     ),
                     (Some(owner), None) => owner.is_within_attack_range_pos_for_slot_with_solo_set(
-                        slot, victim_pos, &self.solo_weapon_bonus_set,
+                        slot, victim_pos, &self.combat_rules.solo_weapon_bonus_set,
                     ),
                     _ => return Ok(AttackAimResult::Failure),
                 }

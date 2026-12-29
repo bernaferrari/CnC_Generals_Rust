@@ -53,12 +53,12 @@ fn cave_index_shares_inventory_and_set_cave_index() {
     let unit = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(5.0, 0.0, 0.0))
         .expect("ranger");
-    assert!(logic.cave_system.record_enter(0, unit, a, Team::USA).0);
-    assert!(logic.cave_system.is_in_network(0, unit));
+    assert!(logic.infrastructure.cave_system.record_enter(0, unit, a, Team::USA).0);
+    assert!(logic.infrastructure.cave_system.is_in_network(0, unit));
     assert!(!logic.try_set_cave_index(b, 2));
     let _ = logic.exit_cave_unit(unit, b);
     assert!(logic.try_set_cave_index(b, 2));
-    assert_eq!(logic.host_object(b).unwrap().cave_index, 2);
+    assert_eq!(logic.host_object(b).unwrap().passengers.cave_index, 2);
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn first_occupant_captures_network_ranger_capture_does_not_kick() {
     let unit = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(1.0, 0.0, 0.0))
         .expect("ranger");
-    let (ok, ev) = logic.cave_system.record_enter(4, unit, a, Team::USA);
+    let (ok, ev) = logic.infrastructure.cave_system.record_enter(4, unit, a, Team::USA);
     assert!(ok);
     logic
         .apply_cave_capture_event_with_effects(4, ev, a, &mut Default::default())
@@ -81,7 +81,7 @@ fn first_occupant_captures_network_ranger_capture_does_not_kick() {
     assert_eq!(logic.host_object(a).unwrap().team, Team::USA);
     assert_eq!(logic.host_object(b).unwrap().team, Team::USA);
     logic.on_capture_kick_passengers(a, Team::USA, Team::China);
-    assert!(logic.cave_system.is_in_network(4, unit));
+    assert!(logic.infrastructure.cave_system.is_in_network(4, unit));
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn last_cave_destroy_caves_in_instead_of_eject() {
     let unit = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .expect("ranger");
-    assert!(logic.cave_system.record_enter(1, unit, a, Team::USA).0);
+    assert!(logic.infrastructure.cave_system.record_enter(1, unit, a, Team::USA).0);
     if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(unit) {
         u.set_contained_by_with_partition_owner(Some(a), true, fixture_partition_u);
     }
@@ -229,8 +229,8 @@ fn last_cave_destroy_caves_in_instead_of_eject() {
     }
     let _ = logic.mark_object_for_destruction(a, None);
     logic.process_destroy_list();
-    assert_eq!(logic.cave_system.cave_ins, 1);
-    assert_eq!(logic.cave_system.cave_in_kills, 1);
+    assert_eq!(logic.infrastructure.cave_system.cave_ins, 1);
+    assert_eq!(logic.infrastructure.cave_system.cave_in_kills, 1);
     let u = logic.host_object(unit);
     assert!(u.is_none() || u.is_some_and(|o| o.status.destroyed || o.health.current <= 0.0));
 }
@@ -248,7 +248,7 @@ fn occupant_death_leaves_cave_system_pool_and_reverts_team() {
     let unit = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .expect("ranger");
-    let (ok, ev) = logic.cave_system.record_enter(7, unit, a, Team::USA);
+    let (ok, ev) = logic.infrastructure.cave_system.record_enter(7, unit, a, Team::USA);
     assert!(ok);
     logic
         .apply_cave_capture_event_with_effects(7, ev, a, &mut Default::default())
@@ -266,10 +266,10 @@ fn occupant_death_leaves_cave_system_pool_and_reverts_team() {
     let _ = logic.mark_object_for_destruction(unit, None);
     logic.process_destroy_list();
     assert!(
-        !logic.cave_system.is_in_network(7, unit),
+        !logic.infrastructure.cave_system.is_in_network(7, unit),
         "dying occupant must leave CaveSystem pool"
     );
-    assert_eq!(logic.cave_system.contain_count(7), 0);
+    assert_eq!(logic.infrastructure.cave_system.contain_count(7), 0);
     assert_eq!(logic.host_object(a).unwrap().team, Team::Neutral);
     assert_eq!(logic.host_object(b).unwrap().team, Team::Neutral);
 }
@@ -328,8 +328,8 @@ fn ini_cave_index_registers_on_create() {
     let id = logic
         .create_object("IniCave", Team::Neutral, Vec3::ZERO)
         .expect("ini cave");
-    assert_eq!(logic.host_object(id).unwrap().cave_index, 5);
-    assert_eq!(logic.cave_system.index_of(id), Some(5));
+    assert_eq!(logic.host_object(id).unwrap().passengers.cave_index, 5);
+    assert_eq!(logic.infrastructure.cave_system.index_of(id), Some(5));
 }
 
 #[test]
@@ -341,8 +341,8 @@ fn set_cave_index_runs_on_the_receiving_host() {
     let a = create_cave(&mut logic, "CaveScriptA", Vec3::ZERO, 0);
     let b = create_cave(&mut logic, "CaveScriptB", Vec3::new(40.0, 0.0, 0.0), 0);
     assert!(logic.set_host_object_name(b, "NamedCave"));
-    assert_eq!(logic.cave_system.index_of(a), Some(0));
-    assert_eq!(logic.cave_system.index_of(b), Some(0));
+    assert_eq!(logic.infrastructure.cave_system.index_of(a), Some(0));
+    assert_eq!(logic.infrastructure.cave_system.index_of(b), Some(0));
 
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
@@ -368,9 +368,9 @@ fn set_cave_index_runs_on_the_receiving_host() {
     list.append_script(Box::new(script));
     dispatch_engine.set_script_list_for_player(0, Some(Box::new(list))).unwrap();
     logic.update_local_script_engine_with_owner(&dispatch_engine).unwrap();
-    assert_eq!(logic.host_object(b).unwrap().cave_index, 2);
-    assert_eq!(logic.cave_system.index_of(b), Some(2));
-    assert_eq!(logic.cave_system.index_of(a), Some(0));
+    assert_eq!(logic.host_object(b).unwrap().passengers.cave_index, 2);
+    assert_eq!(logic.infrastructure.cave_system.index_of(b), Some(2));
+    assert_eq!(logic.infrastructure.cave_system.index_of(a), Some(0));
 }
 
 #[test]
@@ -392,15 +392,15 @@ fn dozer_bridge_repair_spawns_scaffold() {
     if let Some(o) = logic.host_object_mut(id) {
         o.health.current = 1.0;
     }
-    logic.bridge_behavior.register_span(
+    logic.infrastructure.bridge_behavior.register_span(
         id,
         Vec3::new(-20.0, 0.0, -20.0),
         Vec3::new(20.0, 0.0, -20.0),
         Vec3::new(-20.0, 0.0, 20.0),
         Vec3::new(20.0, 0.0, 20.0),
     );
-    assert!(logic.bridge_behavior.create_scaffolding(id));
-    assert!(logic.bridge_behavior.is_scaffold_in_motion(id));
+    assert!(logic.infrastructure.bridge_behavior.create_scaffolding(id));
+    assert!(logic.infrastructure.bridge_behavior.is_scaffold_in_motion(id));
 }
 
 #[test]
@@ -428,7 +428,7 @@ fn bridge_rubble_restamps_and_splat_kills() {
     let unit = logic.host_object(uid).expect("unit");
     assert!(unit.health.current <= 0.0 || unit.status.destroyed);
     assert_eq!(unit.status.death_type, HostDeathType::Splatted);
-    assert!(logic.bridge_behavior.rubble_restamps > 0 && logic.bridge_behavior.splat_kills > 0);
+    assert!(logic.infrastructure.bridge_behavior.rubble_restamps > 0 && logic.infrastructure.bridge_behavior.splat_kills > 0);
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn bridge_scaffold_pose_uses_receiving_world_after_same_id_attachment_mismatch()
     receiving.spawn_bridge_scaffolding(receiving_span);
     foreign.spawn_bridge_scaffolding(foreign_span);
     let scaffold_id = receiving
-        .bridge_behavior
+        .infrastructure.bridge_behavior
         .span(receiving_span)
         .and_then(|span| {
             span.scaffold_anims
@@ -557,7 +557,7 @@ fn spawn_linked_bridge(logic: &mut GameLogic) -> (ObjectId, ObjectId, ObjectId) 
     let t1 = logic
         .create_object("TestBridgeTower", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .expect("t1");
-    logic.bridge_behavior.register_span(
+    logic.infrastructure.bridge_behavior.register_span(
         span,
         Vec3::new(-20.0, 0.0, -8.0),
         Vec3::new(-20.0, 0.0, 8.0),
@@ -565,7 +565,7 @@ fn spawn_linked_bridge(logic: &mut GameLogic) -> (ObjectId, ObjectId, ObjectId) 
         Vec3::new(20.0, 0.0, 8.0),
     );
     logic
-        .bridge_behavior
+        .infrastructure.bridge_behavior
         .bind_towers(span, [t0, t1, ObjectId(0), ObjectId(0)]);
     (span, t0, t1)
 }
@@ -577,9 +577,9 @@ fn repair_complete_removes_scaffolding() {
     let mut logic = GameLogic::new();
     let (span, tower, _) = spawn_linked_bridge(&mut logic);
     logic.spawn_bridge_scaffolding(span);
-    assert!(logic.bridge_behavior.is_scaffold_present(span));
+    assert!(logic.infrastructure.bridge_behavior.is_scaffold_present(span));
     let scaffold_ids = logic
-        .bridge_behavior
+        .infrastructure.bridge_behavior
         .span(span)
         .map(|s| s.scaffold_ids.clone())
         .unwrap_or_default();
@@ -589,7 +589,7 @@ fn repair_complete_removes_scaffolding() {
         .create_object("TestDozer", Team::USA, Vec3::new(0.0, 0.0, 12.0))
         .expect("dozer");
     if let Some((d, attack_events)) = logic.host_object_and_attack_events_mut(dozer) {
-        d.worker_ai_update = false;
+        d.orders.worker_ai_update = false;
         d.set_dozer_task_repair_target(Some(tower));
         d.set_target(
             Some(tower),
@@ -600,16 +600,16 @@ fn repair_complete_removes_scaffolding() {
     }
     logic.dozer_internal_task_complete(dozer, true);
     assert!(
-        logic.bridge_behavior.is_scaffold_present(span),
+        logic.infrastructure.bridge_behavior.is_scaffold_present(span),
         "DozerAIUpdate's scaffold cleanup is commented out in C++"
     );
     if let Some(d) = logic.host_object_mut(dozer) {
-        d.worker_ai_update = true;
+        d.orders.worker_ai_update = true;
         d.set_dozer_task_repair_target(Some(tower));
     }
     logic.dozer_internal_task_complete(dozer, true);
     assert!(
-        !logic.bridge_behavior.is_scaffold_present(span),
+        !logic.infrastructure.bridge_behavior.is_scaffold_present(span),
         "repair-complete must clear scaffold_present"
     );
     // CPP BridgeBehavior1262 reverses each scaffold's motion. Removal is
@@ -820,6 +820,6 @@ fn ordinary_repair_command_rejects_bridge_and_tower() {
                 .dozer_task_repair_target()
                 .is_none()
         );
-        assert!(!logic.bridge_behavior.is_scaffold_present(span));
+        assert!(!logic.infrastructure.bridge_behavior.is_scaffold_present(span));
     }
 }

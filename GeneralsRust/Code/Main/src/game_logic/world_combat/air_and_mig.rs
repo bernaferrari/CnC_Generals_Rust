@@ -13,7 +13,7 @@ impl GameLogic {
         if !obj.authors_overlord_tank_gun() {
             return false;
         }
-        obj.applied_upgrades
+        obj.upgrades.applied_upgrades
             .insert(UPGRADE_CHINA_URANIUM_SHELLS.to_string());
         true
     }
@@ -29,7 +29,7 @@ impl GameLogic {
         if !obj.authors_battlemaster_tank_gun() || obj.selected_native_weapon_rule(0).is_some() {
             return;
         }
-        let uranium = has_uranium_shells_upgrade(&obj.applied_upgrades);
+        let uranium = has_uranium_shells_upgrade(&obj.upgrades.applied_upgrades);
         let weapon = battlemaster_weapon(uranium, false, false);
         super::tanks_and_upgrades::refresh_weapon(&mut obj.weapon, weapon);
     }
@@ -43,7 +43,7 @@ impl GameLogic {
         if !obj.authors_battlemaster_tank_gun() {
             return false;
         }
-        obj.applied_upgrades
+        obj.upgrades.applied_upgrades
             .insert(UPGRADE_CHINA_URANIUM_SHELLS.to_string());
         self.refresh_battlemaster_weapon(object_id);
         true

@@ -398,7 +398,7 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
     {
         let h = game_logic.host_object_mut(helix_id).unwrap();
         h.set_special_power_ready(true);
-        h.special_power_cooldown_remaining = 0.0;
+        h.powers.special_power_cooldown_remaining = 0.0;
         // Production Helix requires upgrade; TestHelix residual unlocks without it,
         // but still record the upgrade tag for BlackNapalm path symmetry.
         h.apply_upgrade_tag(UPGRADE_HELIX_NAPALM_BOMB);
@@ -594,7 +594,7 @@ fn helix_napalm_bomb_requires_upgrade_on_production_helix() {
     {
         let h = game_logic.host_object_mut(helix_id).unwrap();
         h.set_special_power_ready(true);
-        h.special_power_cooldown_remaining = 0.0;
+        h.powers.special_power_cooldown_remaining = 0.0;
         // No Upgrade_HelixNapalmBomb.
     }
 
@@ -731,7 +731,7 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
         "rebel must receive Camouflage upgrade tag"
     );
     assert!(
-        rebel.innate_stealth,
+        rebel.concealment.innate_stealth,
         "Camouflage residual enables innate re-cloak"
     );
     assert!(
@@ -762,7 +762,7 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
 
     let worker = game_logic.host_object(worker_id).expect("worker after");
     assert!(
-        !worker.innate_stealth,
+        !worker.concealment.innate_stealth,
         "fail-closed: workers author no StealthUpgrade, so no CAN_STEALTH"
     );
     assert!(

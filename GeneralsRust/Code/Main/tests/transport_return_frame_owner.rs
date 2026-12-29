@@ -83,11 +83,11 @@ fn transport_return_path_admission_preserves_each_receiving_frame() {
         (&peer, peer_id, peer_frame),
     ] {
         let object = logic.host_object(id).unwrap();
-        assert!(object.waiting_for_path || !object.movement.path.is_empty());
+        assert!(object.navigation.waiting_for_path || !object.movement.path.is_empty());
         assert_eq!(
             object.ai_state(),
             generals_main::game_logic::AIState::Moving
         );
-        assert_eq!(object.donut_timer, frame.wrapping_add(75));
+        assert_eq!(object.locomotor.donut_timer, frame.wrapping_add(75));
     }
 }

@@ -333,7 +333,7 @@ impl GameLogic {
                 if let Some(template) = self.templates.get_mut(name) {
                     starter.fill_missing_vision(template);
                 } else {
-                    let template = starter.template(name, &self.locomotor_definitions);
+                    let template = starter.template(name, &self.combat_rules.locomotor_definitions);
                     self.templates.insert(name.into(), template);
                 }
             }

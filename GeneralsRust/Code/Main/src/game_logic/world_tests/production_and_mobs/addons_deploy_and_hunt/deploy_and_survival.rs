@@ -12,7 +12,7 @@ fn unauthored_tree_named_template_does_not_install_highlander_body() {
         .create_object("Tree01UnauthoredBody", Team::Neutral, Vec3::ZERO)
         .expect("tree");
     assert!(
-        !game_logic.host_object(id).unwrap().highlander_body,
+        !game_logic.host_object(id).unwrap().damage.highlander_body,
         "template-name peel must not stand in for authored Body = HighlanderBody"
     );
 }
@@ -29,7 +29,7 @@ fn authored_highlander_body_installs_without_template_name_peel() {
     let id = game_logic
         .create_object("PlainAuthoredRock", Team::Neutral, Vec3::ZERO)
         .expect("rock");
-    assert!(game_logic.host_object(id).unwrap().highlander_body);
+    assert!(game_logic.host_object(id).unwrap().damage.highlander_body);
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn highlander_body_clamps_normal_and_penalty_damage_unresistable_kills() {
     {
         let o = game_logic.host_object_mut(id).unwrap();
         assert!(
-            o.highlander_body,
+            o.damage.highlander_body,
             "create_object must install HighlanderBody"
         );
         o.template_mut().armor = 0.0;
@@ -83,7 +83,7 @@ fn highlander_body_clamps_normal_and_penalty_damage_unresistable_kills() {
         .expect("penalty highlander");
     {
         let penalty = game_logic.host_object_mut(penalty_id).unwrap();
-        assert!(penalty.highlander_body);
+        assert!(penalty.damage.highlander_body);
         penalty.template_mut().armor = 0.0;
         penalty.health.maximum = 50.0;
         penalty.health.current = 50.0;
@@ -153,13 +153,13 @@ fn deploy_style_sentry_must_unpack_before_fire_and_pack_before_move() {
         .expect("sentry");
     {
         let o = game_logic.host_object_mut(id).unwrap();
-        assert!(o.deploy_style.is_some(), "install DeployStyle residual");
+        assert!(o.squad.deploy_style.is_some(), "install DeployStyle residual");
         assert!(o.deploy_style_allows_move());
         assert!(!o.deploy_style_allows_fire());
     }
     // Fire blocked until unpack completes.
     assert!(!game_logic.ensure_deploy_style_ready_to_fire(id));
-    assert!(game_logic.deploy_style_reg.deploys > 0);
+    assert!(game_logic.behavior_modules.deploy_style_reg.deploys > 0);
     // Advance unpack 30 frames.
     for f in 1..=30 {
         game_logic.frame = f;
@@ -173,7 +173,7 @@ fn deploy_style_sentry_must_unpack_before_fire_and_pack_before_move() {
 
     // Move while deployed starts pack and blocks path.
     assert!(!game_logic.assign_unit_path(id, Vec3::new(100.0, 0.0, 0.0), &[]));
-    assert!(game_logic.deploy_style_reg.undeploys > 0);
+    assert!(game_logic.behavior_modules.deploy_style_reg.undeploys > 0);
     // Pack completes → can path.
     let start = game_logic.frame;
     for f in 1..=30 {
@@ -404,13 +404,13 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     assert_eq!(launcher_after_oor.target, Some(target_id));
     assert!(matches!(
         launcher_after_oor
-            .deploy_style
+            .squad.deploy_style
             .as_ref()
             .map(|deploy| deploy.state),
         Some(HostDeployStyleState::ReadyToMove)
     ));
     assert_eq!(
-        logic.deploy_style_reg.deploys, 0,
+        logic.behavior_modules.deploy_style_reg.deploys, 0,
         "an out-of-range attack must preserve the approach instead of unpacking"
     );
 
@@ -421,7 +421,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     assert!(matches!(
         logic
             .host_object(launcher_id)
-            .and_then(|object| object.deploy_style.as_ref())
+            .and_then(|object| object.squad.deploy_style.as_ref())
             .map(|deploy| deploy.state),
         Some(HostDeployStyleState::Deploying)
     ));
@@ -482,8 +482,8 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
         &mut logic.objects,
         102,
         Some(&logic.players),
-        &mut logic.health_events,
-        &mut logic.ownership_events,
+        &mut logic.feedback.health_events,
+        &mut logic.events.ownership_events,
     );
     logic.combat_system.update_projectiles_with_relationships(
         LOGIC_FRAME_TIMESTEP,
@@ -492,8 +492,8 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
         102,
         Some(&logic.players),
         Some(&logic.team_factory),
-        &mut logic.health_events,
-        &mut logic.ownership_events,
+        &mut logic.feedback.health_events,
+        &mut logic.events.ownership_events,
     );
     assert!(
         logic.host_object(target_id).unwrap().health.current < hp_before,
@@ -573,7 +573,7 @@ fn deploy_style_sentry_auto_target_loss_clears_pending_attack() {
     assert_eq!(sentry_after_acquire.target, Some(target_id));
     assert!(matches!(
         sentry_after_acquire
-            .deploy_style
+            .squad.deploy_style
             .as_ref()
             .map(|deploy| deploy.state),
         Some(HostDeployStyleState::Deploying)
@@ -593,7 +593,7 @@ fn deploy_style_sentry_auto_target_loss_clears_pending_attack() {
     assert!(!sentry_after_loss.status.attacking);
     assert!(matches!(
         sentry_after_loss
-            .deploy_style
+            .squad.deploy_style
             .as_ref()
             .map(|deploy| deploy.state),
         Some(HostDeployStyleState::Deploying)
@@ -652,7 +652,7 @@ fn deploy_style_must_center_turret_before_pack() {
     {
         let entered = logic.host_object(id).unwrap();
         assert_eq!(entered.ai_state(), AIState::Idle);
-        assert!(!entered.idle_mood_reset_pending);
+        assert!(!entered.orders.idle_mood_reset_pending);
     }
     logic.set_current_frame(30);
     logic.tick_deploy_style_updates();
@@ -660,7 +660,7 @@ fn deploy_style_must_center_turret_before_pack() {
         matches!(
             logic
                 .host_object(id)
-                .and_then(|o| o.deploy_style.as_ref())
+                .and_then(|o| o.squad.deploy_style.as_ref())
                 .map(|d| d.state),
             Some(HostDeployStyleState::ReadyToAttack)
         ),
@@ -682,7 +682,7 @@ fn deploy_style_must_center_turret_before_pack() {
         matches!(
             logic
                 .host_object(id)
-                .and_then(|o| o.deploy_style.as_ref())
+                .and_then(|o| o.squad.deploy_style.as_ref())
                 .map(|d| d.state),
             Some(HostDeployStyleState::AligningTurrets)
         ),
@@ -699,7 +699,7 @@ fn deploy_style_must_center_turret_before_pack() {
         matches!(
             logic
                 .host_object(id)
-                .and_then(|o| o.deploy_style.as_ref())
+                .and_then(|o| o.squad.deploy_style.as_ref())
                 .map(|d| d.state),
             Some(HostDeployStyleState::AligningTurrets)
         ),
@@ -716,7 +716,7 @@ fn deploy_style_must_center_turret_before_pack() {
         matches!(
             logic
                 .host_object(id)
-                .and_then(|o| o.deploy_style.as_ref())
+                .and_then(|o| o.squad.deploy_style.as_ref())
                 .map(|d| d.state),
             Some(HostDeployStyleState::Undeploying)
         ),

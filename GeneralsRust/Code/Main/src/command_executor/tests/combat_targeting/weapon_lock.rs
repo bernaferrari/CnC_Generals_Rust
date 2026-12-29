@@ -39,9 +39,9 @@ fn weapon_lock_forces_slot_and_release() {
             exec.execute_set_weapon_lock(&[id], 1, 2).unwrap() == CommandResult::Success);
     }
     let u = logic.host_object(id).unwrap();
-    assert_eq!(u.weapon_lock_type, WeaponLockType::LockedPermanently);
-    assert_eq!(u.weapon_lock_slot, 1);
-    assert_eq!(u.active_weapon_slot, 1);
+    assert_eq!(u.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
+    assert_eq!(u.firing.weapon_lock_slot, 1);
+    assert_eq!(u.firing.active_weapon_slot, 1);
     // GameLogicDispatch.cpp:614-629 — lock_type 0 is not a release: the
     // request is invalid, the permanent lock and selected slot survive.
     let invalid = CommandExecutor::new(&mut logic, 0)
@@ -49,16 +49,16 @@ fn weapon_lock_forces_slot_and_release() {
         .unwrap();
     assert!(invalid == CommandResult::InvalidCommand);
     assert_eq!(
-        logic.host_object(id).unwrap().weapon_lock_type,
+        logic.host_object(id).unwrap().firing.weapon_lock_type,
         WeaponLockType::LockedPermanently
     );
-    assert_eq!(logic.host_object(id).unwrap().active_weapon_slot, 1);
+    assert_eq!(logic.host_object(id).unwrap().firing.active_weapon_slot, 1);
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(
             exec.execute_release_weapon_lock(&[id], 2) == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(id).unwrap().weapon_lock_type,
+    assert_eq!(logic.host_object(id).unwrap().firing.weapon_lock_type,
         WeaponLockType::NotLocked
     );
 }
@@ -105,7 +105,7 @@ fn move_to_releases_temporary_but_not_permanent_weapon_lock() {
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(
         exec.execute_move_to(&[id], Vec3::new(40.0, 0.0, 0.0), &[]) == CommandResult::Success);
-    assert_eq!(logic.host_object(id).unwrap().weapon_lock_type,
+    assert_eq!(logic.host_object(id).unwrap().firing.weapon_lock_type,
         WeaponLockType::NotLocked
     );
 
@@ -117,8 +117,8 @@ fn move_to_releases_temporary_but_not_permanent_weapon_lock() {
     assert!(
         exec.execute_move_to(&[id], Vec3::new(80.0, 0.0, 0.0), &[]) == CommandResult::Success);
     let u = logic.host_object(id).unwrap();
-    assert_eq!(u.weapon_lock_type, WeaponLockType::LockedPermanently);
-    assert_eq!(u.weapon_lock_slot, 1);
+    assert_eq!(u.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
+    assert_eq!(u.firing.weapon_lock_slot, 1);
 }
 
 #[test]
@@ -173,12 +173,12 @@ fn do_weapon_locks_the_requested_secondary_slot_before_targeting() {
     assert!(result == CommandResult::Success);
 
     let unit = logic.host_object(unit_id).expect("unit");
-    assert_eq!(unit.active_weapon_slot, 1);
-    assert_eq!(unit.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(unit.weapon_lock_slot, 1);
+    assert_eq!(unit.firing.active_weapon_slot, 1);
+    assert_eq!(unit.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(unit.firing.weapon_lock_slot, 1);
     assert_eq!(unit.target_location, Some(target));
     assert_eq!(unit.ai_state(), AIState::AttackingGround);
-    assert_eq!(unit.max_shots_to_fire, 1);
+    assert_eq!(unit.firing.max_shots_to_fire, 1);
 }
 
 // WeaponSet.cpp:1035-1064 — a temporary lock request for an installed slot
@@ -247,11 +247,11 @@ fn do_weapon_preserves_permanent_slot_and_still_fires() {
         .unwrap();
     assert!(result == CommandResult::Success);
     let object = logic.host_object(attacker).unwrap();
-    assert_eq!(object.weapon_lock_type, WeaponLockType::LockedPermanently);
-    assert_eq!(object.active_weapon_slot, 0);
+    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
+    assert_eq!(object.firing.active_weapon_slot, 0);
     assert_eq!(object.ai_state(), AIState::AttackingGround);
     logic.update_combat(&[attacker], 1.0 / 30.0).unwrap();
-    assert_eq!(logic.host_object(attacker).unwrap().last_fire_slot, 0);
+    assert_eq!(logic.host_object(attacker).unwrap().firing.last_fire_slot, 0);
     assert_eq!(logic.host_object(victim).unwrap().health.current, 83.0);
 }
 
@@ -323,19 +323,19 @@ fn do_weapon_uses_the_real_tertiary_slot_without_secondary_aliasing() {
 
     let _ = logic.host_object_mut(unit_id).expect("unit");
     let unit = logic.objects.get_mut(&unit_id).expect("unit");
-    assert_eq!(unit.active_weapon_slot, 2);
-    assert_eq!(unit.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(unit.weapon_lock_slot, 2);
+    assert_eq!(unit.firing.active_weapon_slot, 2);
+    assert_eq!(unit.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(unit.firing.weapon_lock_slot, 2);
     assert!(unit.fire_at(
         target,
         1.0,
         logic.frame,
         &mut logic.combat_system,
-        &mut logic.attack_events,
+        &mut logic.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     ));
-    assert_eq!(unit.last_fire_slot, 2);
-    assert!((unit.last_fire_damage - 73.0).abs() < f32::EPSILON);
+    assert_eq!(unit.firing.last_fire_slot, 2);
+    assert!((unit.firing.last_fire_damage - 73.0).abs() < f32::EPSILON);
     assert_eq!(
         unit.secondary_weapon
             .as_ref()
@@ -378,8 +378,8 @@ fn do_weapon_rejects_unrepresented_slots_without_primary_fallback() {
     assert!(result == CommandResult::InvalidCommand);
 
     let unit = logic.host_object(unit_id).expect("unit");
-    assert_eq!(unit.active_weapon_slot, 0);
-    assert_eq!(unit.weapon_lock_type, WeaponLockType::NotLocked);
+    assert_eq!(unit.firing.active_weapon_slot, 0);
+    assert_eq!(unit.firing.weapon_lock_type, WeaponLockType::NotLocked);
     assert_eq!(unit.target_location, None);
 
     for invalid in [WeaponSlot::AntiAir, WeaponSlot::Slot(3), WeaponSlot::Slot(u32::MAX)] {
@@ -394,7 +394,7 @@ fn do_weapon_rejects_unrepresented_slots_without_primary_fallback() {
         assert!(result == CommandResult::InvalidCommand, "{invalid:?}");
         let unit = logic.host_object(unit_id).expect("unit");
         assert_eq!(unit.target_location, None);
-        assert_eq!(unit.weapon_lock_type, WeaponLockType::NotLocked);
+        assert_eq!(unit.firing.weapon_lock_type, WeaponLockType::NotLocked);
     }
 }
 
@@ -489,7 +489,7 @@ fn do_weapon_locks_the_whole_selection_then_orders_one_group_attack() {
         assert_eq!(result, CommandResult::InvalidCommand);
         {
             let unit = logic.host_object(near).unwrap();
-            assert_eq!(unit.weapon_lock_type, WeaponLockType::NotLocked);
+            assert_eq!(unit.firing.weapon_lock_type, WeaponLockType::NotLocked);
             assert_eq!(unit.target, None);
             assert_eq!(unit.target_location, None);
         }
@@ -504,23 +504,23 @@ fn do_weapon_locks_the_whole_selection_then_orders_one_group_attack() {
             for dual in [far, other] {
                 let unit = logic.host_object(dual).unwrap();
                 assert_eq!(
-                    unit.weapon_lock_type,
+                    unit.firing.weapon_lock_type,
                     WeaponLockType::LockedTemporarily
                 );
-                assert_eq!(unit.weapon_lock_slot, 1);
-                assert_eq!(unit.max_shots_to_fire, 2);
+                assert_eq!(unit.firing.weapon_lock_slot, 1);
+                assert_eq!(unit.firing.max_shots_to_fire, 2);
             }
             let near_unit = logic.host_object(near).unwrap();
-            assert_eq!(near_unit.weapon_lock_type, WeaponLockType::NotLocked);
-            assert_eq!(near_unit.active_weapon_slot, 0);
-            assert_eq!(near_unit.max_shots_to_fire, 2);
+            assert_eq!(near_unit.firing.weapon_lock_type, WeaponLockType::NotLocked);
+            assert_eq!(near_unit.firing.active_weapon_slot, 0);
+            assert_eq!(near_unit.firing.max_shots_to_fire, 2);
         }
         if object_target {
             for member in [far, near, other] {
                 assert_eq!(logic.host_object(member).unwrap().target, Some(victim));
             }
-            logic.attack_events.complete_boundary();
-            let events = logic.attack_events.take_completed();
+            logic.events.attack_events.complete_boundary();
+            let events = logic.events.attack_events.take_completed();
             let index = |id| {
                 events
                     .iter()
@@ -536,7 +536,7 @@ fn do_weapon_locks_the_whole_selection_then_orders_one_group_attack() {
             let result = order(&mut logic, vec![far], WeaponTarget::Object(ObjectId(999)));
             assert_eq!(result, CommandResult::InvalidTarget);
             assert_eq!(
-                logic.host_object(far).unwrap().weapon_lock_type,
+                logic.host_object(far).unwrap().firing.weapon_lock_type,
                 WeaponLockType::LockedTemporarily,
                 "the rejected command leaves the earlier temporary lock alone"
             );
@@ -571,8 +571,8 @@ fn set_emoticon_stores_name_and_duration() {
             exec.execute_set_emoticon(&[id], "Emoticon_Alert", 60) == CommandResult::Success);
     }
     let u = logic.host_object(id).unwrap();
-    assert_eq!(u.emoticon.name, "Emoticon_Alert");
-    assert_eq!(u.emoticon.frames_left, 60);
+    assert_eq!(u.appearance.emoticon.name, "Emoticon_Alert");
+    assert_eq!(u.appearance.emoticon.frames_left, 60);
 }
 
 #[test]
@@ -753,7 +753,7 @@ fn targetless_do_weapon_locks_slot_and_attacks_own_position() {
     let unit = logic.host_object(unit_id).unwrap();
     assert_eq!(unit.ai_state(), AIState::AttackingGround);
     assert_eq!(unit.target_location, Some(pos));
-    assert_eq!(unit.max_shots_to_fire, 1);
+    assert_eq!(unit.firing.max_shots_to_fire, 1);
 }
 
 #[test]
@@ -877,7 +877,7 @@ fn authored_and_do_command_button_dispatch_from_parsed_command_field() {
             .unwrap();
         assert_eq!(res, CommandResult::Success);
     }
-    assert_eq!(logic.host_object(unit_id).unwrap().weapon_lock_slot, 1);
+    assert_eq!(logic.host_object(unit_id).unwrap().firing.weapon_lock_slot, 1);
 
     // 2. FIRE_WEAPON (no target) via non-heuristic button name
     {
@@ -888,7 +888,7 @@ fn authored_and_do_command_button_dispatch_from_parsed_command_field() {
         assert_eq!(res, CommandResult::Success);
     }
     assert_eq!(logic.host_object(unit_id).unwrap().ai_state(), AIState::AttackingGround);
-    assert_eq!(logic.host_object(unit_id).unwrap().max_shots_to_fire, 2);
+    assert_eq!(logic.host_object(unit_id).unwrap().firing.max_shots_to_fire, 2);
 
     // 3. UNIT_BUILD via non-heuristic button name
     {
@@ -938,7 +938,7 @@ fn authored_and_do_command_button_dispatch_from_parsed_command_field() {
             .unwrap();
         assert_eq!(res, CommandResult::Success);
     }
-    assert!(logic.hacker_income.is_hacking(hacker_id));
+    assert!(logic.income.hacker_income.is_hacking(hacker_id));
 
     // 6. SELL via non-heuristic button name
     {

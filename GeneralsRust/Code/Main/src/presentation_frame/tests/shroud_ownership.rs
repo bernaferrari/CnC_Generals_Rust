@@ -130,7 +130,7 @@ fn world_with_enemy() -> (GameLogic, ObjectId) {
     config.slots[1].faction = "China".into();
     config.slots[1].player_name = "Enemy".into();
     config.slots[1].team = 1;
-    logic.initial_skirmish_admission = Some(Box::new(
+    logic.player_setup.initial_skirmish_admission = Some(Box::new(
         crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
             config,
             source: None,

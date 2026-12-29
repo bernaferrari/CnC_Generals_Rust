@@ -7,10 +7,10 @@ fn active_shroud_upgrade_sets_shroud_range() {
     let id = logic
         .create_object("TestTank", Team::USA, Vec3::ZERO)
         .expect("tank");
-    assert_eq!(logic.host_object(id).unwrap().shroud_range, 0.0);
+    assert_eq!(logic.host_object(id).unwrap().vision.shroud_range, 0.0);
     assert!(logic.apply_active_shroud_upgrade(id, 175.0));
-    assert!((logic.host_object(id).unwrap().shroud_range - 175.0).abs() < 0.01);
-    assert!(logic.active_shroud_upgrade_reg.applies >= 1);
+    assert!((logic.host_object(id).unwrap().vision.shroud_range - 175.0).abs() < 0.01);
+    assert!(logic.behavior_modules.active_shroud_upgrade_reg.applies >= 1);
 }
 
 #[test]
@@ -44,18 +44,18 @@ End
     let id = logic
         .create_object("GLAVehicleBattleBus", Team::GLA, Vec3::ZERO)
         .expect("bus");
-    assert!(logic.host_object(id).unwrap().animation_steering.is_some());
-    assert!(logic.animation_steering_reg.installed >= 1);
+    assert!(logic.host_object(id).unwrap().collapse.animation_steering.is_some());
+    assert!(logic.behavior_modules.animation_steering_reg.installed >= 1);
 
     {
         let o = logic.host_object_mut(id).unwrap();
-        o.physics_turning = PhysicsTurningType::TurnNegative;
+        o.physics.physics_turning = PhysicsTurningType::TurnNegative;
     }
     logic.set_current_frame(0);
     logic.update_animation_steering();
     assert_eq!(
         logic.host_object(id).and_then(|o| o
-            .animation_steering
+            .collapse.animation_steering
             .as_ref()
             .map(|a| a.current_turn_anim)),
         Some(SteeringAnimation::CenterToRight)
@@ -63,18 +63,18 @@ End
 
     {
         let o = logic.host_object_mut(id).unwrap();
-        o.physics_turning = PhysicsTurningType::TurnNone;
+        o.physics.physics_turning = PhysicsTurningType::TurnNone;
     }
     logic.set_current_frame(u64::from(BATTLE_BUS_MIN_TRANSITION_FRAMES));
     logic.update_animation_steering();
     assert_eq!(
         logic.host_object(id).and_then(|o| o
-            .animation_steering
+            .collapse.animation_steering
             .as_ref()
             .map(|a| a.current_turn_anim)),
         Some(SteeringAnimation::RightToCenter)
     );
-    assert_eq!(logic.animation_steering_reg.transitions, 2);
+    assert_eq!(logic.behavior_modules.animation_steering_reg.transitions, 2);
 }
 
 #[test]
@@ -117,7 +117,7 @@ End
         let decoy = world
             .create_object("BattleBusNamedDecoy", Team::GLA, Vec3::X)
             .unwrap();
-        assert!(world.host_object(decoy).unwrap().animation_steering.is_none());
+        assert!(world.host_object(decoy).unwrap().collapse.animation_steering.is_none());
         (world, id)
     };
     let (mut owner, id) = fixture(45);
@@ -125,28 +125,28 @@ End
     assert_eq!(id, peer_id);
     for (world, expected_frames) in [(&mut owner, 2), (&mut peer, 3)] {
         let object = world.host_object_mut(id).unwrap();
-        let data = object.animation_steering.as_ref().expect("authored steering");
+        let data = object.collapse.animation_steering.as_ref().expect("authored steering");
         assert_eq!(data.transition_frames, expected_frames);
-        object.physics_turning = PhysicsTurningType::TurnNegative;
-        object.has_drawable = false;
+        object.physics.physics_turning = PhysicsTurningType::TurnNegative;
+        object.visuals.has_drawable = false;
         world.update_animation_steering();
         let object = world.host_object_mut(id).unwrap();
         assert_eq!(
-            object.animation_steering.as_ref().unwrap().current_turn_anim,
+            object.collapse.animation_steering.as_ref().unwrap().current_turn_anim,
             SteeringAnimation::Invalid
         );
-        object.has_drawable = true;
+        object.visuals.has_drawable = true;
         world.update_animation_steering();
         let object = world.host_object_mut(id).unwrap();
-        let data = object.animation_steering.as_ref().unwrap();
+        let data = object.collapse.animation_steering.as_ref().unwrap();
         assert_eq!(data.current_turn_anim, SteeringAnimation::CenterToRight);
         assert_eq!(data.next_transition_frame, expected_frames);
-        object.physics_turning = PhysicsTurningType::TurnNone;
+        object.physics.physics_turning = PhysicsTurningType::TurnNone;
         world.set_current_frame(2);
         world.update_animation_steering();
     }
     let turn = |world: &GameLogic| {
-        world.host_object(id).unwrap().animation_steering.as_ref().unwrap().current_turn_anim
+        world.host_object(id).unwrap().collapse.animation_steering.as_ref().unwrap().current_turn_anim
     };
     assert_eq!(turn(&owner), SteeringAnimation::RightToCenter);
     assert_eq!(turn(&peer), SteeringAnimation::CenterToRight);
@@ -179,14 +179,14 @@ fn passengers_fire_upgrade_helix_battle_bunker() {
         .expect("helix");
     {
         let o = logic.host_object_mut(id).unwrap();
-        o.is_helix_transport = true;
-        o.passengers_allowed_to_fire = false;
+        o.passengers.is_helix_transport = true;
+        o.passengers.passengers_allowed_to_fire = false;
     }
     let n = logic
         .apply_passengers_fire_upgrade_to_team(Team::China.into(), UPGRADE_HELIX_BATTLE_BUNKER);
     assert!(n >= 1);
-    assert!(logic.host_object(id).unwrap().passengers_allowed_to_fire);
-    assert!(logic.passengers_fire_upgrade_reg.applies >= 1);
+    assert!(logic.host_object(id).unwrap().passengers.passengers_allowed_to_fire);
+    assert!(logic.behavior_modules.passengers_fire_upgrade_reg.applies >= 1);
 }
 
 #[test]
@@ -203,7 +203,7 @@ fn enemy_near_wall_sets_model_condition_on_scan() {
         .create_object("AmericaWallSegment", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("wall");
     {
-        logic.host_object_mut(wall).unwrap().vision_range = 200.0;
+        logic.host_object_mut(wall).unwrap().vision.vision_range = 200.0;
         if let Some(en) = logic.host_objects_mut().proximity_updates_mut(wall).and_then(|state| state.enemy_near.as_mut()) {
             en.vision_range = 200.0;
             en.scan_delay = 0;
@@ -246,8 +246,8 @@ fn base_regenerate_structure_heals_after_delay() {
     let id = logic
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("cc");
-    assert!(logic.host_object(id).unwrap().base_regenerate.is_some());
-    assert!(logic.base_regenerate_reg.installed >= 1);
+    assert!(logic.host_object(id).unwrap().healing.base_regenerate.is_some());
+    assert!(logic.behavior_modules.base_regenerate_reg.installed >= 1);
 
     {
         let o = logic.host_object_mut(id).unwrap();
@@ -270,7 +270,7 @@ fn base_regenerate_structure_heals_after_delay() {
     logic.update_base_regenerate().unwrap();
     let after = logic.host_object(id).unwrap().health.current;
     assert!(after > 500.0, "must heal after delay (after={after})");
-    assert!(logic.base_regenerate_reg.heal_ticks >= 1);
+    assert!(logic.behavior_modules.base_regenerate_reg.heal_ticks >= 1);
     let _ = BASE_REGEN_HEAL_RATE_FRAMES;
 }
 
@@ -290,7 +290,7 @@ fn default_auto_heal_trainable_heals_after_start_delay() {
         .create_object("USA_Ranger", Team::USA, Vec3::ZERO)
         .expect("ranger");
     assert!(
-        logic.host_object(id).unwrap().default_auto_heal.is_some(),
+        logic.host_object(id).unwrap().healing.default_auto_heal.is_some(),
         "trainable units inherit ModuleTag_DefaultAutoHealBehavior"
     );
 
@@ -300,7 +300,7 @@ fn default_auto_heal_trainable_heals_after_start_delay() {
     {
         let o = logic.host_object_mut(id).unwrap();
         o.health.current = 50.0;
-        if let Some(ah) = o.default_auto_heal.as_mut() {
+        if let Some(ah) = o.healing.default_auto_heal.as_mut() {
             ah.on_damage(0);
         }
     }
@@ -325,7 +325,7 @@ fn default_auto_heal_trainable_heals_after_start_delay() {
     {
         let activated = logic.host_object(id).unwrap();
         assert!(
-            activated.default_auto_heal.as_ref().unwrap().upgrade_active,
+            activated.healing.default_auto_heal.as_ref().unwrap().upgrade_active,
             "elite rank must activate the veterancy self-heal module"
         );
         assert!(
@@ -351,7 +351,7 @@ fn default_auto_heal_trainable_heals_after_start_delay() {
     {
         let o = logic.host_object_mut(id).unwrap();
         o.health.current = 50.0;
-        if let Some(ah) = o.default_auto_heal.as_mut() {
+        if let Some(ah) = o.healing.default_auto_heal.as_mut() {
             ah.on_damage(damage_frame);
         }
     }
@@ -385,7 +385,7 @@ fn default_auto_heal_trainable_heals_after_start_delay() {
         )
         .expect("cc");
     assert!(
-        logic.host_object(cc).unwrap().default_auto_heal.is_none(),
+        logic.host_object(cc).unwrap().healing.default_auto_heal.is_none(),
         "C++ drops DefaultAutoHeal when !isTrainable"
     );
 }
@@ -416,7 +416,7 @@ fn status_bits_upgrade_booby_trap_sets_bit() {
             .unwrap()
             .has_object_status_bit("BOOBY_TRAPPED")
     );
-    assert!(logic.status_bits_upgrade_reg.applies >= 1);
+    assert!(logic.behavior_modules.status_bits_upgrade_reg.applies >= 1);
 }
 
 #[test]
@@ -449,14 +449,14 @@ fn tensile_formation_avalanche_damage_slide_and_rubble() {
         logic.tensile_formation_registry().enables > 0
             || logic
                 .host_object(a)
-                .and_then(|o| o.tensile_formation.as_ref().map(|t| t.enabled))
+                .and_then(|o| o.squad.tensile_formation.as_ref().map(|t| t.enabled))
                 .unwrap_or(false),
         "damage must enable tensile formation"
     );
     // Advance life to rubble.
     {
         let o = logic.host_object_mut(a).unwrap();
-        if let Some(tf) = o.tensile_formation.as_mut() {
+        if let Some(tf) = o.squad.tensile_formation.as_mut() {
             tf.enabled = true;
             tf.life = TENSILE_LIFE_MAX;
         }
@@ -467,7 +467,7 @@ fn tensile_formation_avalanche_damage_slide_and_rubble() {
         logic.tensile_formation_registry().rubbles > 0
             || logic
                 .host_object(a)
-                .and_then(|o| o.tensile_formation.as_ref().map(|t| t.rubble))
+                .and_then(|o| o.squad.tensile_formation.as_ref().map(|t| t.rubble))
                 .unwrap_or(false),
         "life>300 must rubble"
     );
@@ -492,7 +492,7 @@ fn tensile_update_rubble_sets_body_rubble_without_destroy_object() {
     {
         let o = logic.host_object_mut(a).unwrap();
         assert_ne!(o.body_damage_state, BodyDamageType::Rubble);
-        let tf = o.tensile_formation.as_mut().expect("tensile module");
+        let tf = o.squad.tensile_formation.as_mut().expect("tensile module");
         tf.enabled = true;
         tf.life = TENSILE_LIFE_MAX;
     }
@@ -503,7 +503,7 @@ fn tensile_update_rubble_sets_body_rubble_without_destroy_object() {
         .host_object(a)
         .expect("rubble object must remain present");
     assert!(
-        o.tensile_formation.as_ref().unwrap().rubble,
+        o.squad.tensile_formation.as_ref().unwrap().rubble,
         "life>300 must rubble"
     );
     assert_eq!(
@@ -524,7 +524,7 @@ fn tensile_update_rubble_sets_body_rubble_without_destroy_object() {
         let rubble = frame.objects.iter().find(|row| row.id == a).unwrap();
         assert_eq!(rubble.health_current, 0.0);
         assert_eq!(
-            rubble.body_damage_state,
+            rubble.damage.body_damage_state,
             BodyDamageType::Rubble.ordinal()
         );
     }
@@ -614,7 +614,7 @@ fn attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallback() {
     // Drop only the authored Die modules; keep the admitted receiving
     // definition bound so create reuses this exact template.
     let definition = game_logic
-        .receiving_object_definitions
+        .object_content.receiving_object_definitions
         .as_ref()
         .and_then(|definitions| definitions.get(name))
         .cloned();

@@ -427,7 +427,7 @@ fn closest_search_tunnels_from_an_invalid_surface_until_goal_or_valid_exit() {
     use generals_sim::pathfinding::PathfindCellType;
     let (mut world, mut finder, mover, _) = make_world();
     let surfaces = generals_sim::pathfinding::SURFACE_WATER;
-    world.host_object_mut(mover).unwrap().locomotor_surfaces = surfaces;
+    world.host_object_mut(mover).unwrap().locomotor.locomotor_surfaces = surfaces;
     let from = Vec3::new(25.0, 0.0, 55.0);
     let goal = Vec3::new(75.0, 0.0, 55.0);
     let ground = PathfindingGround::Flat(0.0);
@@ -808,7 +808,7 @@ fn closest_search_does_not_readmit_an_already_open_neighbor() {
     let mover = world.create_object_for_player("Mover", 0, from).unwrap();
     // The original skips line seeding for downhill-only locomotors. Keep
     // this test focused on ordinary neighbor admission on flat ground.
-    world.host_object_mut(mover).unwrap().downhill_only = true;
+    world.host_object_mut(mover).unwrap().locomotor.downhill_only = true;
     let mut finder = PathfindingSystem::new(140.0, 120.0);
     for (x, y) in [(3, 3), (4, 2), (10, 8)] {
         finder
@@ -898,13 +898,13 @@ fn closest_seed_respects_receiving_world_occupants() {
         let enemy = world
             .create_object_for_player("Mover", 1, enemy_pos)
             .unwrap();
-        world.host_object_mut(mover).unwrap().crusher_level = crusher;
+        world.host_object_mut(mover).unwrap().collision.crusher_level = crusher;
         world
             .host_object_mut(mover)
             .unwrap()
             .status
             .disabled_unmanned = unmanned;
-        world.host_object_mut(enemy).unwrap().crushable_level = 1;
+        world.host_object_mut(enemy).unwrap().collision.crushable_level = 1;
         let mut finder = PathfindingSystem::new(140.0, 120.0);
         for (x, y) in [
             (3, 6),

@@ -91,8 +91,8 @@ fn cancelling_production_publishes_the_owners_refund_once() {
             .is_empty()
     );
     let evs = {
-        logic.economy_events.complete_boundary();
-        logic.economy_events.take_completed()
+        logic.events.economy_events.complete_boundary();
+        logic.events.economy_events.take_completed()
     };
     assert!(
         evs.iter()
@@ -149,8 +149,8 @@ fn sale_start_sets_percent_and_status_immediately() {
     assert!(!object.status.under_construction);
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let sold = frame.objects.iter().find(|row| row.id == oid).unwrap();
-    assert!(sold.sold && sold.unselectable && !sold.under_construction);
-    assert!((sold.construction_percent - 0.999).abs() < 1e-4);
+    assert!(sold.construction.sold && sold.selection.unselectable && !sold.construction.under_construction);
+    assert!((sold.construction.construction_percent - 0.999).abs() < 1e-4);
 }
 
 #[test]
@@ -218,8 +218,8 @@ fn selling_retains_signed_owner_percent_until_retirement() {
     for _ in 0..2 {
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let sold = frame.objects.iter().find(|row| row.id == oid).unwrap();
-        assert!(sold.sold && sold.unselectable);
-        assert_eq!(sold.construction_percent, 0.0);
+        assert!(sold.construction.sold && sold.selection.unselectable);
+        assert_eq!(sold.construction.construction_percent, 0.0);
         assert_eq!(
             logic.host_object(oid).unwrap().construction.percent,
             host_pct
@@ -396,7 +396,7 @@ fn body_heal_commits_and_records_absolute_health() {
         (logic.host_objects().lookup(&oid).unwrap().health.current - 100.0).abs() < 1e-3,
         "body healing commits synchronously"
     );
-    let evs = logic.health_events.drain_heal();
+    let evs = logic.feedback.health_events.drain_heal();
     assert!(
         evs.iter()
             .any(|e| e.target == oid && (e.health - 100.0).abs() < 1e-3),

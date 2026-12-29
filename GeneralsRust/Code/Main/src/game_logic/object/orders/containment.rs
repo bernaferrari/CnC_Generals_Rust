@@ -51,7 +51,7 @@ impl Object {
         if self.thing.template.contain_module.kind
             == crate::game_logic::ContainModuleKind::InternetHack
         {
-            return self.max_transport > 0;
+            return self.passengers.max_transport > 0;
         }
         // `RailedTransportContain` is not a generic vehicle transport in
         // retail (the AutoFerry, for example, is KINDOF_TRANSPORT).  Its
@@ -72,19 +72,19 @@ impl Object {
             .kind
             .is_mobile_container()
         {
-            return self.max_transport > 0;
+            return self.passengers.max_transport > 0;
         }
-        if self.is_helix_transport
-            || self.is_battle_bus_transport
-            || self.is_technical_transport
-            || self.is_combat_cycle_transport
-            || self.is_humvee_transport
-            || self.is_troop_crawler_transport
-            || self.is_combat_chinook_transport
-            || self.is_listening_outpost_transport
+        if self.passengers.is_helix_transport
+            || self.passengers.is_battle_bus_transport
+            || self.passengers.is_technical_transport
+            || self.passengers.is_combat_cycle_transport
+            || self.passengers.is_humvee_transport
+            || self.passengers.is_troop_crawler_transport
+            || self.passengers.is_combat_chinook_transport
+            || self.passengers.is_listening_outpost_transport
             || self.chinook_ai.is_some()
         {
-            return self.max_transport > 0;
+            return self.passengers.max_transport > 0;
         }
         // Vehicle residual transport: any KINDOF_VEHICLE is a real container
         // (host residual; C++ TransportContain admission still applies through
@@ -159,7 +159,7 @@ impl Object {
         {
             return false;
         }
-        if self.is_helix_transport && self.overlord_portable_occupant == Some(victim.id) {
+        if self.passengers.is_helix_transport && self.passengers.overlord_portable_occupant == Some(victim.id) {
             return false;
         }
         if self.is_garrison_contain() {
@@ -307,7 +307,7 @@ impl Object {
         {
             return ContainAdmission::InfantryOnly;
         }
-        if self.is_combat_chinook_style_container() || self.is_helix_transport {
+        if self.is_combat_chinook_style_container() || self.passengers.is_helix_transport {
             return ContainAdmission::InfantryOrVehicle;
         }
         ContainAdmission::Unsupported
@@ -356,14 +356,14 @@ impl Object {
             | ContainModuleKind::Tunnel
             | ContainModuleKind::Parachute => false,
             ContainModuleKind::None => {
-                self.is_helix_transport
-                    || self.is_battle_bus_transport
-                    || self.is_technical_transport
-                    || self.is_combat_cycle_transport
-                    || self.is_humvee_transport
-                    || self.is_troop_crawler_transport
-                    || self.is_combat_chinook_transport
-                    || self.is_listening_outpost_transport
+                self.passengers.is_helix_transport
+                    || self.passengers.is_battle_bus_transport
+                    || self.passengers.is_technical_transport
+                    || self.passengers.is_combat_cycle_transport
+                    || self.passengers.is_humvee_transport
+                    || self.passengers.is_troop_crawler_transport
+                    || self.passengers.is_combat_chinook_transport
+                    || self.passengers.is_listening_outpost_transport
             }
         }
     }
@@ -396,14 +396,14 @@ impl Object {
             self.thing.template.contain_module.kind,
             ContainModuleKind::Transport | ContainModuleKind::RailedTransport
         ) || self.is_overlord_style_container()
-            || self.is_helix_transport
-            || self.is_battle_bus_transport
-            || self.is_technical_transport
-            || self.is_combat_cycle_transport
-            || self.is_humvee_transport
-            || self.is_troop_crawler_transport
-            || self.is_combat_chinook_transport
-            || self.is_listening_outpost_transport
+            || self.passengers.is_helix_transport
+            || self.passengers.is_battle_bus_transport
+            || self.passengers.is_technical_transport
+            || self.passengers.is_combat_cycle_transport
+            || self.passengers.is_humvee_transport
+            || self.passengers.is_troop_crawler_transport
+            || self.passengers.is_combat_chinook_transport
+            || self.passengers.is_listening_outpost_transport
     }
 
     /// C++ OpenContain relationship gate with ownership-aware relationship
@@ -485,7 +485,7 @@ impl Object {
     /// native HelixContain slot or authored OverlordContain.
     pub(crate) fn admits_ocl_portable_structure(&self) -> bool {
         let contain = &self.thing().template.contain_module;
-        (self.is_helix_transport && contain.is_helix_contain) || contain.is_overlord_contain
+        (self.passengers.is_helix_transport && contain.is_helix_contain) || contain.is_overlord_contain
     }
 
     /// Install residual HelixContain transport (Slots=5).
@@ -493,9 +493,9 @@ impl Object {
     /// `PassengersFireUpgrade` (Battle Bunker) sets the flag later.
     /// HelixContain still applies WEAPONBONUSCONDITION_GARRISONED on enter.
     pub fn install_helix_transport(&mut self) {
-        self.is_helix_transport = true;
-        self.max_transport = crate::game_logic::host_overlord_addons::HELIX_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = false;
+        self.passengers.is_helix_transport = true;
+        self.passengers.max_transport = crate::game_logic::host_overlord_addons::HELIX_TRANSPORT_SLOTS;
+        self.passengers.passengers_allowed_to_fire = false;
         // Helix can hold infantry / vehicle / portable structure.
         // Fail-closed: allow_inside matrix simplified to transport capacity.
     }
@@ -503,7 +503,7 @@ impl Object {
     /// C++ OverlordContain::onBodyDamageStateChange (OverlordContain.cpp:140-153)
     /// mirrors the hull state only onto a contained portable rider.
     pub fn has_portable_overlord_addon(&self) -> bool {
-        self.overlord_portable_occupant.is_some()
+        self.passengers.overlord_portable_occupant.is_some()
     }
 
     pub fn apply_overlord_addon_set_damage_state(
@@ -517,7 +517,7 @@ impl Object {
             return;
         }
         let target = self
-            .body_damage_policy
+            .damage.body_damage_policy
             .health_for_state(self.health.maximum.max(0.0), new_state);
         self.internal_change_health(target - self.health.current);
     }
@@ -550,7 +550,7 @@ impl Object {
     /// `TheGlobalData->m_maxTunnelCapacity`); GameLogic enforces the
     /// per-player shared pool count.
     pub fn install_tunnel_network(&mut self, capacity: usize) {
-        self.is_tunnel_network = true;
+        self.passengers.is_tunnel_network = true;
         if let Some(bd) = self.building_data.as_mut() {
             bd.max_garrison = capacity;
         } else {
@@ -568,15 +568,15 @@ impl Object {
 
     /// True when this structure is a GLA Tunnel Network residual entrance.
     pub fn is_tunnel_network_style_container(&self) -> bool {
-        self.is_tunnel_network || self.thing.template.contain_module.kind.is_tunnel_contain()
+        self.passengers.is_tunnel_network || self.thing.template.contain_module.kind.is_tunnel_contain()
     }
 
     /// C++ CaveContain: CaveIndex-shared CaveSystem tracker.
     /// `capacity` is the receiving session's GameData `MaxTunnelCapacity`
     /// (CaveSystem trackers share TunnelTracker::getContainMax).
     pub fn install_cave_contain(&mut self, cave_index: i32, capacity: usize) {
-        self.is_cave_contain = true;
-        self.cave_index = cave_index;
+        self.passengers.is_cave_contain = true;
+        self.passengers.cave_index = cave_index;
         if let Some(bd) = self.building_data.as_mut() {
             bd.max_garrison = capacity;
         } else {
@@ -587,7 +587,7 @@ impl Object {
     }
 
     pub fn is_cave_style_container(&self) -> bool {
-        self.is_cave_contain || self.thing.template.contain_module.kind.is_cave_contain()
+        self.passengers.is_cave_contain || self.thing.template.contain_module.kind.is_cave_contain()
     }
 
     /// Install residual GLA Technical transport:
@@ -596,20 +596,20 @@ impl Object {
     /// (`PassengersAllowedToFire` unset in retail).
     /// Fail-closed: not chassis reskin / W3D gunner matrix.
     pub fn install_technical_transport(&mut self) {
-        self.is_technical_transport = true;
-        self.max_transport = crate::game_logic::host_technical::TECHNICAL_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = false;
-        self.armed_riders_upgrade_weapon_set = false;
+        self.passengers.is_technical_transport = true;
+        self.passengers.max_transport = crate::game_logic::host_technical::TECHNICAL_TRANSPORT_SLOTS;
+        self.passengers.passengers_allowed_to_fire = false;
+        self.passengers.armed_riders_upgrade_weapon_set = false;
     }
 
     /// True when this vehicle is a GLA Technical residual transport.
     pub fn is_technical_style_container(&self) -> bool {
-        self.is_technical_transport
+        self.passengers.is_technical_transport
     }
 
     /// True when this vehicle is a GLA Combat Cycle residual transport.
     pub fn is_combat_cycle_style_container(&self) -> bool {
-        self.is_combat_cycle_transport
+        self.passengers.is_combat_cycle_transport
     }
 
     /// True only for the parsed, bounded RiderChangeContain path.  The
@@ -631,15 +631,15 @@ impl Object {
     /// AllowInsideKindOf=INFANTRY.
     /// Fail-closed: not multi-exit-path / drone ObjectCreationUpgrade matrix.
     pub fn install_humvee_transport(&mut self) {
-        self.is_humvee_transport = true;
-        self.max_transport = crate::game_logic::host_humvee::HUMVEE_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = true;
-        self.armed_riders_upgrade_weapon_set = false;
+        self.passengers.is_humvee_transport = true;
+        self.passengers.max_transport = crate::game_logic::host_humvee::HUMVEE_TRANSPORT_SLOTS;
+        self.passengers.passengers_allowed_to_fire = true;
+        self.passengers.armed_riders_upgrade_weapon_set = false;
     }
 
     /// True when this vehicle is an America Humvee residual transport.
     pub fn is_humvee_style_container(&self) -> bool {
-        self.is_humvee_transport
+        self.passengers.is_humvee_transport
     }
 
     /// Install residual China Troop Crawler transport:
@@ -648,15 +648,15 @@ impl Object {
     /// Passengers do **not** fire from inside (`PassengersAllowedToFire` unset).
     /// Fail-closed: not multi-exit-path / HealthRegen / wounded retrieve matrix.
     pub fn install_troop_crawler_transport(&mut self) {
-        self.is_troop_crawler_transport = true;
-        self.max_transport = crate::game_logic::host_troop_crawler::TROOP_CRAWLER_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = false;
-        self.armed_riders_upgrade_weapon_set = false;
+        self.passengers.is_troop_crawler_transport = true;
+        self.passengers.max_transport = crate::game_logic::host_troop_crawler::TROOP_CRAWLER_TRANSPORT_SLOTS;
+        self.passengers.passengers_allowed_to_fire = false;
+        self.passengers.armed_riders_upgrade_weapon_set = false;
     }
 
     /// True when this vehicle is a China Troop Crawler residual transport.
     pub fn is_troop_crawler_style_container(&self) -> bool {
-        self.is_troop_crawler_transport
+        self.passengers.is_troop_crawler_transport
     }
 
     /// Install residual Air Force Combat Chinook transport:
@@ -664,10 +664,10 @@ impl Object {
     /// ArmedRidersUpgradeMyWeaponSet=Yes, AllowInsideKindOf=INFANTRY VEHICLE.
     /// Fail-closed: leftover dual-world ropes/drawable still require OBJECT_REGISTRY.
     pub fn install_combat_chinook_transport(&mut self, frame: u32) {
-        self.is_combat_chinook_transport = true;
-        self.max_transport = crate::game_logic::host_combat_chinook::COMBAT_CHINOOK_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = true;
-        self.armed_riders_upgrade_weapon_set = true;
+        self.passengers.is_combat_chinook_transport = true;
+        self.passengers.max_transport = crate::game_logic::host_combat_chinook::COMBAT_CHINOOK_TRANSPORT_SLOTS;
+        self.passengers.passengers_allowed_to_fire = true;
+        self.passengers.armed_riders_upgrade_weapon_set = true;
         self.thing
             .template
             .contain_module
@@ -693,9 +693,9 @@ impl Object {
 
     /// Vanilla AmericaVehicleChinook: TransportContain Slots=8 + ChinookAI, no passenger fire.
     pub fn install_chinook_transport(&mut self) {
-        self.max_transport = crate::game_logic::host_combat_chinook::COMBAT_CHINOOK_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = false;
-        self.armed_riders_upgrade_weapon_set = false;
+        self.passengers.max_transport = crate::game_logic::host_combat_chinook::COMBAT_CHINOOK_TRANSPORT_SLOTS;
+        self.passengers.passengers_allowed_to_fire = false;
+        self.passengers.armed_riders_upgrade_weapon_set = false;
         {
             use game_engine::common::system::kind_of::KindOfMask;
             let contain = &mut self.thing.template.contain_module;
@@ -713,7 +713,7 @@ impl Object {
 
     /// True when this vehicle is an AirF Combat Chinook residual transport.
     pub fn is_combat_chinook_style_container(&self) -> bool {
-        self.is_combat_chinook_transport
+        self.passengers.is_combat_chinook_transport
     }
 
     /// Install residual China Listening Outpost transport + detect residual:
@@ -722,11 +722,11 @@ impl Object {
     /// StealthDetectorUpdate DetectionRange=300, InnateStealth=Yes.
     /// Fail-closed: not multi-door exit / IR FX / RIDERS_ATTACKING uncloak matrix.
     pub fn install_listening_outpost_transport(&mut self, frame: u32) {
-        self.is_listening_outpost_transport = true;
-        self.max_transport =
+        self.passengers.is_listening_outpost_transport = true;
+        self.passengers.max_transport =
             crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = true;
-        self.armed_riders_upgrade_weapon_set = true;
+        self.passengers.passengers_allowed_to_fire = true;
+        self.passengers.armed_riders_upgrade_weapon_set = true;
         // Detector residual (DetectionRange = 300).
         self.detector.enabled = true;
         self.detector.range =
@@ -740,7 +740,7 @@ impl Object {
 
     /// True when this vehicle is a China Listening Outpost residual transport.
     pub fn is_listening_outpost_style_container(&self) -> bool {
-        self.is_listening_outpost_transport
+        self.passengers.is_listening_outpost_transport
     }
 
     /// This unit's own TransportContain, when its definition has one.
@@ -757,10 +757,10 @@ impl Object {
         let fire = authored_yes(contain, "PassengersAllowedToFire");
         let armed = authored_yes(contain, "ArmedRidersUpgradeMyWeaponSet");
         let slots = contain.attribute("Slots").and_then(|v| v.trim().parse().ok());
-        self.passengers_allowed_to_fire = fire;
-        self.armed_riders_upgrade_weapon_set = armed;
+        self.passengers.passengers_allowed_to_fire = fire;
+        self.passengers.armed_riders_upgrade_weapon_set = armed;
         if let Some(slots) = slots {
-            self.max_transport = slots;
+            self.passengers.max_transport = slots;
         }
     }
 
@@ -845,8 +845,8 @@ impl Object {
     /// C++ `Object::isAboveTerrain` residual for DelayExitInAir.
     pub fn is_above_terrain_for_exit(&self) -> bool {
         self.status.airborne_target
-            || (self.ground_height_from_terrain
-                && self.get_position().y > self.ground_height + 0.01)
+            || (self.surface.ground_height_from_terrain
+                && self.get_position().y > self.surface.ground_height + 0.01)
             || self.get_position().y > 0.5
     }
 
@@ -855,7 +855,7 @@ impl Object {
         if self.transport_delay_exit_in_air() && self.is_above_terrain_for_exit() {
             return true;
         }
-        frame < self.frame_exit_not_busy
+        frame < self.passengers.frame_exit_not_busy
     }
 
     /// TransportContain-style vehicles that honor ExitDelay / DelayExitInAir.
@@ -874,7 +874,7 @@ impl Object {
             || self.is_combat_chinook_style_container()
             || self.is_listening_outpost_style_container()
             || self.is_technical_style_container()
-            || self.is_helix_transport
+            || self.passengers.is_helix_transport
     }
 
     /// Retained transport capacity.  Capacity comes only from an authored
@@ -884,7 +884,7 @@ impl Object {
         if self.thing.template.contain_module.kind
             == crate::game_logic::ContainModuleKind::InternetHack
         {
-            return self.max_transport;
+            return self.passengers.max_transport;
         }
         if self.is_kind_of(KindOf::Structure)
             && !self.is_kind_of(KindOf::PortableStructure)
@@ -897,7 +897,7 @@ impl Object {
         if self.is_kind_of(KindOf::PortableStructure)
             && self.thing.template.contain_module.kind == crate::game_logic::ContainModuleKind::Transport
         {
-            return self.max_transport;
+            return self.passengers.max_transport;
         }
         let is_railed_transport =
             self.thing.template.dock_kind == crate::game_logic::DockKind::RailedTransport;
@@ -911,7 +911,7 @@ impl Object {
         // the generic vehicle footprint capacity when a custom object omitted
         // RailedTransportContain.
         if is_railed_transport {
-            return self.max_transport;
+            return self.passengers.max_transport;
         }
         if self
             .thing
@@ -919,23 +919,23 @@ impl Object {
             .contain_module
             .kind
             .is_mobile_container()
-            || self.is_helix_transport
-            || self.is_battle_bus_transport
-            || self.is_technical_transport
-            || self.is_combat_cycle_transport
-            || self.is_humvee_transport
-            || self.is_troop_crawler_transport
-            || self.is_combat_chinook_transport
-            || self.is_listening_outpost_transport
+            || self.passengers.is_helix_transport
+            || self.passengers.is_battle_bus_transport
+            || self.passengers.is_technical_transport
+            || self.passengers.is_combat_cycle_transport
+            || self.passengers.is_humvee_transport
+            || self.passengers.is_troop_crawler_transport
+            || self.passengers.is_combat_chinook_transport
+            || self.passengers.is_listening_outpost_transport
         {
-            return self.max_transport;
+            return self.passengers.max_transport;
         }
         // Vehicle residual: a plain KINDOF_VEHICLE with no authored contain
         // module and no named installer keeps a minimal two-slot transport
         // floor (host MoveToAndEvacuate/Exit residual fixtures and late
         // bootstrap).  Authored zero-capacity modules above stay at 0.
         if self.is_kind_of(KindOf::Vehicle) {
-            return self.max_transport.max(2);
+            return self.passengers.max_transport.max(2);
         }
         0
     }

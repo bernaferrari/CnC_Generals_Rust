@@ -169,7 +169,7 @@ fn spectre_howitzer_blast_hits_allies_and_dies_typed_explosion() {
     // The guns alone did not finish it. The next hit will.
     logic.objects.get_mut(&enemy).unwrap().health.current = 1.0;
     // No gunship is up in this world, so put its shell on the way by hand.
-    logic.falling.push((logic.frame + 10, caster, aim));
+    logic.gunnery.falling.push((logic.frame + 10, caster, aim));
     for _ in 0..240 {
         logic.frame += 1;
         logic.land_howitzer_shells(&mut Default::default()).unwrap();
@@ -227,7 +227,7 @@ fn spectre_deployment_tier_drives_module_template_and_ship_orbit() {
     let g = logic.host_object(ship).unwrap();
     assert_eq!(g.template_name, "AirF_AmericaJetSpectreGunship1");
     assert_eq!(
-        g.spectre_gunship_update.as_ref().unwrap().orbit_frames,
+        g.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
         300,
         "AirF LEVEL1 OrbitTime 10000 ms"
     );
@@ -247,7 +247,7 @@ fn spectre_deployment_tier_drives_module_template_and_ship_orbit() {
     let g2 = logic.host_object(ship2).unwrap();
     assert_eq!(g2.template_name, SPECTRE_GUNSHIP_TEMPLATE);
     assert_eq!(
-        g2.spectre_gunship_update.as_ref().unwrap().orbit_frames,
+        g2.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
         450
     );
 
@@ -269,7 +269,7 @@ fn spectre_deployment_tier_drives_module_template_and_ship_orbit() {
     let g3 = logic.host_object(ship3).unwrap();
     assert_eq!(g3.template_name, "AirF_AmericaJetSpectreGunship3");
     assert_eq!(
-        g3.spectre_gunship_update.as_ref().unwrap().orbit_frames,
+        g3.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
         600
     );
 }

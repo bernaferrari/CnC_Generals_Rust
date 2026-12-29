@@ -105,7 +105,7 @@ impl GameLogic {
             let Some(deadline) = object.timed_disable_deadline(effect) else {
                 return;
             };
-            object.queue_timed_disable_reenabled_audio(effect, &mut self.health_events);
+            object.queue_timed_disable_reenabled_audio(effect, &mut self.feedback.health_events);
             if effect != TimedDisable::Held {
                 object.pause_authored_powers_for_disable(false);
             }

@@ -18,12 +18,12 @@ fn aircraft(world: &mut GameLogic, goal: Vec3) -> ObjectId {
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
     object.object_type = ObjectType::Aircraft;
-    object.loco_appearance = LocomotorAppearance::Wings;
-    object.cur_locomotor_name = Some("GoalAirLocomotor".into());
-    object.locomotor_surfaces = LOCO_SURFACE_AIR;
+    object.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    object.locomotor.cur_locomotor_name = Some("GoalAirLocomotor".into());
+    object.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
     object.selection_radius = 8.0;
     object.movement.target_position = Some(goal);
-    object.pathfind_goal_cell = (
+    object.navigation.pathfind_goal_cell = (
         (goal.x / 10.0 + 0.5).floor() as i32,
         (goal.z / 10.0 + 0.5).floor() as i32,
     );
@@ -322,13 +322,13 @@ fn bridge_goal_replacement_keeps_only_the_current_owner() {
             second_id = Some(id);
         }
         let unit = world.host_object_mut(id).unwrap();
-        unit.cur_locomotor_name = Some("GroundLocomotor".into());
-        unit.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+        unit.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
         unit.selection_radius = 2.0;
         unit.movement.target_position = Some(goal);
-        unit.pathfind_goal_cell = (8, 5);
-        unit.pathfind_goal_layer = layer as u8;
-        unit.pathfind_goal_on_ground = false;
+        unit.navigation.pathfind_goal_cell = (8, 5);
+        unit.navigation.pathfind_goal_layer = layer as u8;
+        unit.navigation.pathfind_goal_on_ground = false;
         grid.update_path_goal_cell(PathGoalUpdate {
             unit_id: id.0,
             radius: 2.0,
@@ -379,8 +379,8 @@ fn bridge_end_ground_occupancy_uses_live_minor_radius() {
         .create_object_for_player("AsymmetricBridgeUnit", 0, Vec3::new(42.0, 20.0, 50.0))
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.cur_locomotor_name = Some("GroundLocomotor".into());
-    actor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+    actor.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+    actor.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
     actor.pathfind_layer = grid.layer_for_destination(actor.get_position(), &ground) as u8;
     let actor = world.host_object(id).unwrap();
     let footprint = grid.path_position_footprint(actor);
@@ -397,8 +397,8 @@ fn bridge_end_ground_occupancy_uses_live_minor_radius() {
         .create_object_for_player("AsymmetricBridgeUnit", 0, Vec3::new(35.0, 20.0, 50.0))
         .unwrap();
     let near = world.host_object_mut(near_id).unwrap();
-    near.cur_locomotor_name = Some("GroundLocomotor".into());
-    near.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+    near.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+    near.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
     near.pathfind_layer = grid.layer_for_destination(near.get_position(), &ground) as u8;
     let near = world.host_object(near_id).unwrap();
     let footprint = grid.path_position_footprint(near);
@@ -423,10 +423,10 @@ fn ignored_goal_keeps_its_owner_and_tracks_the_receiving_player() {
         .create_object_for_player("GoalOwnerUnit", 0, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.cur_locomotor_name = Some("GroundLocomotor".into());
-    actor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+    actor.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+    actor.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
     actor.selection_radius = 2.0;
-    actor.pathfind_goal_cell = (5, 5);
+    actor.navigation.pathfind_goal_cell = (5, 5);
     let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
     let cell = GridPos::new(5, 5);
     grid.update_ground_goal_cell(id.0, 2.0, false, (-1, -1), Vec3::new(50.0, 0.0, 50.0));
@@ -464,11 +464,11 @@ fn ground_goal_refresh_preserves_last_writer_without_resurrection() {
         .unwrap();
     for id in [first, second] {
         let actor = world.host_object_mut(id).unwrap();
-        actor.cur_locomotor_name = Some("GroundLocomotor".into());
-        actor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+        actor.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+        actor.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
         actor.selection_radius = 2.0;
-        actor.pathfind_goal_cell = (5, 5);
-        actor.pathfind_goal_on_ground = true;
+        actor.navigation.pathfind_goal_cell = (5, 5);
+        actor.navigation.pathfind_goal_on_ground = true;
     }
     let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
     let cell = GridPos::new(5, 5);

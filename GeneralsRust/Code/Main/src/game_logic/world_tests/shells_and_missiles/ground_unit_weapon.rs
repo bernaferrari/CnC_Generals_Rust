@@ -91,7 +91,7 @@ fn humvee_create_primary_comes_from_authored_weapon_set() {
         .expect("humvee");
     let obj = game_logic.host_object(id).expect("humvee");
     assert!(
-        obj.is_humvee_transport,
+        obj.passengers.is_humvee_transport,
         "transport residual still installed"
     );
     let prim = obj.weapon.clone().expect("authored primary");
@@ -295,7 +295,7 @@ fn helix_minigun_intended_only() {
         .expect("helix");
     {
         let h = game_logic.host_object(helix_id).expect("helix");
-        assert!(h.is_helix_transport);
+        assert!(h.passengers.is_helix_transport);
         let w = h.weapon.as_ref().expect("Helix must bind minigun residual");
         assert!((w.damage - HELIX_MINIGUN_DAMAGE).abs() < 0.01);
         assert!((w.range - HELIX_MINIGUN_RANGE).abs() < 1.0);
@@ -428,7 +428,7 @@ fn battle_drone_attach_fire_and_repair() {
     {
         let m = game_logic.host_object(master_id).unwrap();
         assert!(
-            m.applied_upgrades.iter().any(
+            m.upgrades.applied_upgrades.iter().any(
                 |u| u.to_ascii_lowercase().contains("battledrone") || u.contains("BattleDrone")
             ),
             "master tagged with BattleDrone upgrade residual"

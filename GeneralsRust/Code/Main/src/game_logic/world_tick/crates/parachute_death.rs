@@ -67,7 +67,7 @@ impl GameLogic {
             terrain: self.terrain.as_ref(),
         };
         if !object.height_treats_as_airborne(
-            position.y - terrain.raw_ground(position, object.ground_height),
+            position.y - terrain.raw_ground(position, object.surface.ground_height),
         ) {
             return Ok(());
         }

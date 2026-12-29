@@ -101,7 +101,7 @@ fn ammo(world: &GameLogic, id: ObjectId, slot: u32, role: Role) -> u32 {
     world
         .host_object(id)
         .unwrap()
-        .temporary_weapon_runtime
+        .powers.temporary_weapon_runtime
         .damaged
         .iter()
         .find_map(|runtime| {

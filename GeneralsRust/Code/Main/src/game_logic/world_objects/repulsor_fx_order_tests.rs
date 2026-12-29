@@ -14,7 +14,7 @@ fn lethal_damage_observes_repulsor_policy_after_actual_fx_callback() {
                 let mut world = GameLogic::new();
                 // ActiveBody.cpp:307 — m_curDamageFX is the session armor
                 // DamageFX definition, not a process-global catalog.
-                world.damage_fx_definitions.add_damage_fx(
+                world.combat_rules.damage_fx_definitions.add_damage_fx(
                     FX.into(),
                     game_engine::common::ini::ini_damage_fx::DamageFX::new(),
                 );
@@ -57,7 +57,7 @@ fn lethal_damage_observes_repulsor_policy_after_actual_fx_callback() {
                     "read live policy after FX, not ingress policy"
                 );
                 assert_eq!(
-                    world.objects[&id].repulsor_until_frame,
+                    world.objects[&id].blocking.repulsor_until_frame,
                     if initial { 0 } else { 60 }
                 );
                 assert!(
@@ -83,7 +83,7 @@ fn owned_repulsor_definitions_admit_and_reset_without_touching_another_match() {
             enabled.enable_repulsors = true;
             first.set_ai_definition_base(enabled);
             second.set_ai_definition_base(game_engine::common::ini::AIData::default());
-            let mut draft = first.ai_definitions.map_override_draft();
+            let mut draft = first.map_definitions.ai_definitions.map_override_draft();
             draft.push_override();
             draft.get_active_mut().unwrap().enable_repulsors = false;
             first.admit_ai_map_overrides(draft).unwrap();

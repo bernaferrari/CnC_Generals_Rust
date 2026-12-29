@@ -64,14 +64,14 @@ fn stalled_display(strike: bool) {
     stop.object_loop_stop_only = true;
     payload.game_logic.queued_audio_events.push(order);
     payload.game_logic.queued_audio_events.push(stop);
-    payload.game_logic.economy_events.record(0, 321, 7);
-    payload.game_logic.economy_events.record_money_audio(
+    payload.game_logic.events.economy_events.record(0, 321, 7);
+    payload.game_logic.events.economy_events.record_money_audio(
         0,
         crate::game_logic::host_economy_log::HostMoneyAudio::Deposit,
     );
     payload
         .game_logic
-        .eva_announcements
+        .feedback.eva_announcements
         .request_named("LowPower");
     payload.game_logic.queue_radar_message("first tick");
     let start = payload.game_logic.get_frame();

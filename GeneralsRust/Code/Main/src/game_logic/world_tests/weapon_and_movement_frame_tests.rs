@@ -21,7 +21,7 @@ fn clip_statuses(
         .iter()
         .find(|row| row.id == id)
         .unwrap()
-        .projectile_clip_statuses
+        .weapon.projectile_clip_statuses
 }
 
 #[test]
@@ -151,8 +151,8 @@ fn same_frame_publication_uses_current_shroud_and_each_worlds_weapon() {
     let frame = world.get_frame();
     let before = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let initial = before.objects.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(initial.projectile_clip_statuses[0], clip(7, 10));
-    assert!(initial.gaining_subdual);
+    assert_eq!(initial.weapon.projectile_clip_statuses[0], clip(7, 10));
+    assert!(initial.damage.gaining_subdual);
     {
         let mut shroud = world.world_services.shroud().lock().unwrap();
         shroud.mark_host_vision_ready();
@@ -166,21 +166,21 @@ fn same_frame_publication_uses_current_shroud_and_each_worlds_weapon() {
         ObjectVisibility::FOGGED.visibility_alpha
     );
     assert_ne!(initial.fow_visibility, fogged.fow_visibility);
-    assert_eq!(fogged.projectile_clip_statuses[0], clip(7, 10));
+    assert_eq!(fogged.weapon.projectile_clip_statuses[0], clip(7, 10));
 
     let actor = world.host_object_mut(id).unwrap();
     actor.weapon.as_mut().unwrap().ammo = Some(5);
     actor.subdual_damage = 11.0;
     let foreign = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
     let same_id = foreign.objects.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(same_id.projectile_clip_statuses[0], clip(8, 10));
-    assert!(!same_id.gaining_subdual);
+    assert_eq!(same_id.weapon.projectile_clip_statuses[0], clip(8, 10));
+    assert!(!same_id.damage.gaining_subdual);
     let revised = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let own = revised.objects.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(own.projectile_clip_statuses[0], clip(5, 10));
-    assert!(own.gaining_subdual);
+    assert_eq!(own.weapon.projectile_clip_statuses[0], clip(5, 10));
+    assert!(own.damage.gaining_subdual);
     assert_eq!(own.fow_visibility, fogged.fow_visibility);
-    assert_eq!(initial.projectile_clip_statuses[0], clip(7, 10));
+    assert_eq!(initial.weapon.projectile_clip_statuses[0], clip(7, 10));
     assert_eq!(world.get_frame(), frame);
     assert_eq!(peer.get_frame(), frame);
 }
@@ -237,31 +237,31 @@ fn weapon_frame_uses_receiving_stats_slots_and_upgrade_flags() {
     let armed = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let row = &armed.objects[0];
     assert_eq!(row.id, id);
-    assert!(row.has_weapon && row.has_secondary_weapon);
+    assert!(row.weapon.present && row.weapon_set.has_secondary_weapon);
     assert_eq!(
-        (row.weapon_damage, row.weapon_range, row.weapon_min_range),
+        (row.weapon.damage, row.weapon.range, row.weapon.min_range),
         (33.0, 140.0, 4.0)
     );
     // WeaponTemplate::parseShotDelay rounds 750 ms up to 23 logic frames.
-    assert_eq!((row.weapon_reload_time, row.weapon_ammo), (23.0 / 30.0, 12));
-    assert!(row.weapon_can_target_air && row.weapon_can_target_ground);
-    assert_eq!(row.weapon_projectile_speed, projectile_speed);
+    assert_eq!((row.weapon.reload_time, row.weapon.ammo), (23.0 / 30.0, 12));
+    assert!(row.weapon.can_target_air && row.weapon.can_target_ground);
+    assert_eq!(row.weapon.projectile_speed, projectile_speed);
     assert_eq!(
-        (row.secondary_weapon_damage, row.secondary_weapon_range),
+        (row.weapon_set.secondary_weapon_damage, row.weapon_set.secondary_weapon_range),
         (9.0, 80.0)
     );
-    assert_eq!(row.projectile_clip_statuses[0], clip(12, 15));
-    assert_eq!(row.active_weapon_slot, 1);
+    assert_eq!(row.weapon.projectile_clip_statuses[0], clip(12, 15));
+    assert_eq!(row.weapon.active_weapon_slot, 1);
 
     let actor = world.host_object_mut(id).unwrap();
     actor.set_weapon_condition_at_frame(3, true, 1);
-    actor.armed_riders_upgrade_weapon_set = true;
+    actor.passengers.armed_riders_upgrade_weapon_set = true;
     let upgraded = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(upgraded.objects[0].weapon_set_player_upgrade);
-    assert!(upgraded.objects[0].armed_riders_upgrade_weapon_set);
-    assert!(!row.weapon_set_player_upgrade && !row.armed_riders_upgrade_weapon_set);
-    assert!(!unarmed.objects[0].has_weapon);
-    assert_eq!(unarmed.objects[0].projectile_clip_statuses, [None; 3]);
+    assert!(upgraded.objects[0].weapon_set.player_upgrade);
+    assert!(upgraded.objects[0].weapon_set.armed_riders_upgrade_weapon_set);
+    assert!(!row.weapon_set.player_upgrade && !row.weapon_set.armed_riders_upgrade_weapon_set);
+    assert!(!unarmed.objects[0].weapon.present);
+    assert_eq!(unarmed.objects[0].weapon.projectile_clip_statuses, [None; 3]);
 }
 
 #[test]
@@ -271,22 +271,22 @@ fn frame_keeps_the_weapon_bonus_values_present_at_publication() {
     actor.apply_weapon_bonus_frenzy(2, 999);
     actor.bonuses.horde = true;
     actor.bonuses.nationalism = true;
-    actor.battle_plan_sight_scalar_applied = 1.25;
+    actor.upgrades.battle_plan_sight_scalar_applied = 1.25;
     let initial = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let actor = world.host_object_mut(id).unwrap();
     actor.apply_weapon_bonus_frenzy(2, 777);
-    actor.battle_plan_sight_scalar_applied = 1.5;
+    actor.upgrades.battle_plan_sight_scalar_applied = 1.5;
     let current = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     for frame in [&initial, &current] {
         let row = &frame.objects[0];
-        assert!(row.weapon_bonus_frenzy);
-        assert_eq!(row.weapon_bonus_frenzy_level, 2);
-        assert!(row.weapon_bonus_horde && row.weapon_bonus_nationalism);
+        assert!(row.bonuses.frenzy);
+        assert_eq!(row.bonuses.frenzy_level, 2);
+        assert!(row.bonuses.horde && row.bonuses.nationalism);
     }
-    assert_eq!(initial.objects[0].weapon_bonus_frenzy_until_frame, 999);
-    assert_eq!(current.objects[0].weapon_bonus_frenzy_until_frame, 777);
-    assert_eq!(initial.objects[0].battle_plan_sight_scalar_applied, 1.25);
-    assert_eq!(current.objects[0].battle_plan_sight_scalar_applied, 1.5);
+    assert_eq!(initial.objects[0].bonuses.frenzy_until_frame, 999);
+    assert_eq!(current.objects[0].bonuses.frenzy_until_frame, 777);
+    assert_eq!(initial.objects[0].vision.battle_plan_sight_scalar_applied, 1.25);
+    assert_eq!(current.objects[0].vision.battle_plan_sight_scalar_applied, 1.5);
 }
 
 #[test]
@@ -333,17 +333,17 @@ fn published_object_values_stay_frozen_during_later_mutable_borrows() {
         .iter()
         .find(|row| row.id == carrier)
         .unwrap();
-    assert_eq!(old.projectile_clip_statuses, [None; 3]);
-    assert_eq!(old.occupant_count, 0);
-    assert!(old.garrisoned_units.is_empty());
+    assert_eq!(old.weapon.projectile_clip_statuses, [None; 3]);
+    assert_eq!(old.occupants.occupant_count, 0);
+    assert!(old.occupants.garrisoned_units.is_empty());
     assert!(old.path_waypoints.is_empty());
-    assert_eq!(old.move_destination, None);
-    assert_eq!(row.projectile_clip_statuses[0], clip(5, 8));
-    assert_eq!(row.occupant_count, 1);
-    assert_eq!(row.garrisoned_units, [passenger]);
+    assert_eq!(old.orders.move_destination, None);
+    assert_eq!(row.weapon.projectile_clip_statuses[0], clip(5, 8));
+    assert_eq!(row.occupants.occupant_count, 1);
+    assert_eq!(row.occupants.garrisoned_units, [passenger]);
     assert_eq!(row.path_waypoints.as_ref(), &path[..]);
-    assert_eq!(row.path_index, 1);
-    assert_eq!(row.move_destination, Some(goal));
+    assert_eq!(row.motion.path_index, 1);
+    assert_eq!(row.orders.move_destination, Some(goal));
 
     world
         .with_host_object_mut(carrier, |actor| {
@@ -358,8 +358,8 @@ fn published_object_values_stay_frozen_during_later_mutable_borrows() {
             .iter()
             .find(|actor| actor.id == carrier)
             .unwrap()
-            .move_destination,
+            .orders.move_destination,
         None
     );
-    assert_eq!(row.move_destination, Some(goal));
+    assert_eq!(row.orders.move_destination, Some(goal));
 }

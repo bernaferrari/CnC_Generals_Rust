@@ -251,8 +251,8 @@ fn attack_mood_uses_each_worlds_exact_controller_type() {
     let ai_unit = create(&mut ai_world, UNIT, 1, 0.0);
     let human_unit = create(&mut human_world, UNIT, 1, 0.0);
     assert_eq!(ai_unit, human_unit);
-    ai_world.host_object_mut(ai_unit).unwrap().ai_attitude = -2;
-    human_world.host_object_mut(human_unit).unwrap().ai_attitude = -2;
+    ai_world.host_object_mut(ai_unit).unwrap().orders.ai_attitude = -2;
+    human_world.host_object_mut(human_unit).unwrap().orders.ai_attitude = -2;
 
     assert!(!ai_world.mood_allows_attack(ai_unit));
     assert!(human_world.mood_allows_attack(human_unit));
@@ -707,8 +707,8 @@ fn passive_target_selection_uses_the_receiving_controlling_player() {
     assert_eq!((ai_drone, ai_target), (human_drone, human_target));
     for (world, drone) in [(&mut ai_world, ai_drone), (&mut human_world, human_drone)] {
         let object = world.host_object_mut(drone).unwrap();
-        object.ai_attitude = -1;
-        object.last_damage_source = None;
+        object.orders.ai_attitude = -1;
+        object.damage.last_damage_source = None;
     }
     human_world.get_player_mut(1).unwrap().is_human = true;
     assert_eq!(ai_world.get_next_mood_target(ai_drone, false, true), None);
@@ -738,58 +738,58 @@ fn mood_scan_scheduling_wraps_and_remains_session_owned() {
     assert_eq!(id, peer_id);
     for session in [&mut first, &mut peer] {
         let object = session.host_object_mut(id).unwrap();
-        object.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
-        object.next_mood_check_time = 1;
-        object.mood_attack_check_rate = 5;
-        object.randomly_offset_mood_check = false;
+        object.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
+        object.orders.next_mood_check_time = 1;
+        object.orders.mood_attack_check_rate = 5;
+        object.orders.randomly_offset_mood_check = false;
     }
     first.set_current_frame(u64::from(u32::MAX - 2));
     assert_eq!(first.get_next_mood_target(id, true, true), None);
-    assert_eq!(first.host_object(id).unwrap().next_mood_check_time, 2);
-    assert_eq!(peer.host_object(peer_id).unwrap().next_mood_check_time, 1);
+    assert_eq!(first.host_object(id).unwrap().orders.next_mood_check_time, 2);
+    assert_eq!(peer.host_object(peer_id).unwrap().orders.next_mood_check_time, 1);
 
     // The original uses an ordinary unsigned comparison, so a wrapped low
     // deadline is already due while the current frame is still high.
     first.set_current_frame(u64::from(u32::MAX - 1));
     assert_eq!(first.get_next_mood_target(id, true, true), None);
-    assert_eq!(first.host_object(id).unwrap().next_mood_check_time, 3);
+    assert_eq!(first.host_object(id).unwrap().orders.next_mood_check_time, 3);
     first.set_current_frame(0);
     assert_eq!(first.get_next_mood_target(id, true, true), None);
-    assert_eq!(first.host_object(id).unwrap().next_mood_check_time, 3);
+    assert_eq!(first.host_object(id).unwrap().orders.next_mood_check_time, 3);
     first.set_current_frame(3);
     assert_eq!(first.get_next_mood_target(id, true, true), None);
-    assert_eq!(first.host_object(id).unwrap().next_mood_check_time, 8);
+    assert_eq!(first.host_object(id).unwrap().orders.next_mood_check_time, 8);
 
     let object = first.host_object_mut(id).unwrap();
-    object.next_mood_check_time = 1;
-    object.mood_attack_check_rate = 0;
+    object.orders.next_mood_check_time = 1;
+    object.orders.mood_attack_check_rate = 0;
     first.set_current_frame(100);
     first.get_next_mood_target(id, true, true);
-    assert_eq!(first.host_object(id).unwrap().next_mood_check_time, 100);
+    assert_eq!(first.host_object(id).unwrap().orders.next_mood_check_time, 100);
 
     let object = first.host_object_mut(id).unwrap();
-    object.next_mood_check_time = 1;
-    object.mood_attack_check_rate = 6;
-    object.randomly_offset_mood_check = true;
+    object.orders.next_mood_check_time = 1;
+    object.orders.mood_attack_check_rate = 6;
+    object.orders.randomly_offset_mood_check = true;
     first.set_current_frame(u64::from(u32::MAX - 2));
     first.get_next_mood_target(id, true, true);
     let object = first.host_object(id).unwrap();
-    assert!(!object.randomly_offset_mood_check);
+    assert!(!object.orders.randomly_offset_mood_check);
     assert!(
-        object.next_mood_check_time <= 6,
+        object.orders.next_mood_check_time <= 6,
         "jitter stays within the wrapped 0..=6 window"
     );
-    assert_eq!(peer.host_object(peer_id).unwrap().next_mood_check_time, 1);
+    assert_eq!(peer.host_object(peer_id).unwrap().orders.next_mood_check_time, 1);
 
     // AIUpdate converts the authored unsigned interval to Int before shifting.
     // Its signed range remains meaningful even when the high bit is set.
     let object = first.host_object_mut(id).unwrap();
-    object.next_mood_check_time = 1;
-    object.mood_attack_check_rate = 0x8000_0000;
-    object.randomly_offset_mood_check = true;
+    object.orders.next_mood_check_time = 1;
+    object.orders.mood_attack_check_rate = 0x8000_0000;
+    object.orders.randomly_offset_mood_check = true;
     first.set_current_frame(1000);
     first.get_next_mood_target(id, true, true);
-    let next = first.host_object(id).unwrap().next_mood_check_time;
+    let next = first.host_object(id).unwrap().orders.next_mood_check_time;
     let jitter = next.wrapping_sub(1000_u32.wrapping_add(0x8000_0000)) as i32;
     assert!(
         jitter.unsigned_abs() >= 0x4000_0000,

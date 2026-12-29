@@ -1111,8 +1111,8 @@ impl CnCGameEngine {
             let original_mode = recorder.get_game_mode();
             match crate::skirmish_config::replay_admission::config_from_recorded_info(
                 recorded,
-                game_logic.player_template_definitions.as_ref(),
-                game_logic.multiplayer_definitions.as_deref(),
+                game_logic.player_setup.player_template_definitions.as_ref(),
+                game_logic.player_setup.multiplayer_definitions.as_deref(),
             )? {
                 Some(config) => {
                     crate::skirmish_config::apply_skirmish_config_for_mode(

@@ -57,11 +57,11 @@ fn malformed_waypoint_identity_rejects_before_any_live_ai_order_mutation() {
         .stamp_pending_waypoint(77, ["Keep".into(), "".into(), "".into()]);
     assert!(restore_test_team_record(current, &mut receiving).is_err());
     assert_eq!(
-        receiving.host_object(id).unwrap().pending_waypoint_id,
+        receiving.host_object(id).unwrap().navigation.pending_waypoint_id,
         Some(77)
     );
     assert_eq!(
-        receiving.host_object(id).unwrap().pending_waypoint_labels,
+        receiving.host_object(id).unwrap().navigation.pending_waypoint_labels,
         ["Keep", "", ""]
     );
 }
@@ -74,9 +74,9 @@ fn malformed_path_cursor_rejects_before_live_mutation() {
     payload.orders[0].path_cursor_ordinal = 3;
     let (mut receiver, receiver_id) = world();
     assert_eq!(receiver_id, id);
-    receiver.host_object_mut(id).unwrap().requested_destination = Some(Vec3::Z);
+    receiver.host_object_mut(id).unwrap().navigation.requested_destination = Some(Vec3::Z);
     assert!(restore_test_team_record(payload, &mut receiver).is_err());
-    assert_eq!(receiver.host_object(id).unwrap().requested_destination, Some(Vec3::Z));
+    assert_eq!(receiver.host_object(id).unwrap().navigation.requested_destination, Some(Vec3::Z));
 }
 
 #[test]
@@ -102,11 +102,11 @@ fn receiving_graph_missing_or_changed_waypoint_rejects_before_mutating_live_ai()
             .stamp_pending_waypoint_labels(["Keep"]);
         assert!(restore_test_team_record(corrupt, &mut receiving).is_err());
         assert_eq!(
-            receiving.host_object(id).unwrap().pending_waypoint_labels,
+            receiving.host_object(id).unwrap().navigation.pending_waypoint_labels,
             ["Keep"]
         );
         assert_eq!(
-            receiving.host_object(id).unwrap().completed_waypoint_id,
+            receiving.host_object(id).unwrap().navigation.completed_waypoint_id,
             None
         );
     }
@@ -224,7 +224,7 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
         receiving
             .host_object(incoming_id)
             .unwrap()
-            .pending_waypoint_id,
+            .navigation.pending_waypoint_id,
         Some(0)
     );
 }

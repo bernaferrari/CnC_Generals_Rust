@@ -491,30 +491,30 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
                 "recentering":center.turret_ai.turret_idle_recentering
             },
             "weapons":weapons,"selected_slot":center.selected_weapon_slot(),
-            "weapon_fire_status":format!("{:?}",center.weapon_fire_status),
-            "lock_type":format!("{:?}",center.weapon_lock_type),"lock_slot":center.weapon_lock_slot,
-            "barrel_configuration":center.weapon_instances.iter().map(|b|json!({
+            "weapon_fire_status":format!("{:?}",center.firing.weapon_fire_status),
+            "lock_type":format!("{:?}",center.firing.weapon_lock_type),"lock_slot":center.firing.weapon_lock_slot,
+            "barrel_configuration":center.firing.weapon_instances.iter().map(|b|json!({
                 "shots_per_barrel":b.shots_per_barrel,"barrel_count":b.barrel_count})).collect::<Vec<_>>(),
             "saved_barrel_cursors":(0..3).map(|slot|center.weapon_barrel_cursor_for_snapshot(slot)).collect::<Vec<_>>(),
-            "pre_attack_target":center.pre_attack_target.map(|id|id.0),
-            "pre_attack_ready_at":float(center.pre_attack_ready_at),
-            "consecutive_shot_target":center.consecutive_shot_target.map(|id|id.0),
-            "max_shots":center.max_shots_to_fire,
+            "pre_attack_target":center.firing.pre_attack_target.map(|id|id.0),
+            "pre_attack_ready_at":float(center.firing.pre_attack_ready_at),
+            "consecutive_shot_target":center.firing.consecutive_shot_target.map(|id|id.0),
+            "max_shots":center.firing.max_shots_to_fire,
             "scatter_unused":scatter_unused,"scatter_inited":scatter_inited
         },
         "body_observations":{
             "attack_substate":format!("{:?}",center.attack_substate()),
             "aiming":center.status.is_aiming_weapon,"firing":center.status.is_firing_weapon,
-            "consecutive_shots_at_target":center.consecutive_shots_at_target,
-            "weapon_fire_status":format!("{:?}",center.weapon_fire_status),
-            "fire_intent_count":center.fire_intent_count,
-            "last_fire_sim_time":float(center.last_fire_sim_time)
+            "consecutive_shots_at_target":center.firing.consecutive_shots_at_target,
+            "weapon_fire_status":format!("{:?}",center.firing.weapon_fire_status),
+            "fire_intent_count":center.firing.fire_intent_count,
+            "last_fire_sim_time":float(center.firing.last_fire_sim_time)
         },
         "runtime_observations":{
             // The restore stages raw cursor values until draw topology exists.
             // Keep the representation difference visible without mistaking it
             // for loss of the strict saved_barrel_cursors above.
-            "raw_barrel_cursors":center.weapon_instances.iter().map(|b|json!({
+            "raw_barrel_cursors":center.firing.weapon_instances.iter().map(|b|json!({
                 "current_barrel":b.current_barrel,"shots_left_on_barrel":b.shots_left_on_barrel})).collect::<Vec<_>>(),
             "host_ai_player_count":logic.host_ai_player_count(),
             "controllers":([0,1].map(|id|json!({"player_id":id,"active":logic.is_host_ai_active(id),

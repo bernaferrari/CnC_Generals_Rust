@@ -793,7 +793,7 @@ fn transferred_prototype_updates_siblings_and_recruits_for_its_current_owner() {
     let candidate = owner
         .create_object_for_player(UNIT, 2, glam::Vec3::new(180.0, 0.0, 180.0))
         .expect("receiver's recruitable unit");
-    owner.host_object_mut(candidate).unwrap().is_recruitable = true;
+    owner.host_object_mut(candidate).unwrap().orders.is_recruitable = true;
     let mut recruit = ScriptAction::new(ScriptActionType::RecruitTeam);
     recruit
         .add_parameter(Parameter::with_string(

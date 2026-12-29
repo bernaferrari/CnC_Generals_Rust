@@ -197,7 +197,7 @@ fn curated_receiving_body_uses_own_maximum_initial_and_saved_reset_baseline() {
     );
     first.apply_receiving_module_overrides(&["Object USA_Ranger\nReplaceModule AuthoredBody\nBody = ActiveBody MapAuthoredBody\nMaxHealth = 55f\nInitialHealth = 31F\nEnd\nEnd\nEnd\n".into()]).unwrap();
     let map_definition = first
-        .receiving_object_definitions
+        .object_content.receiving_object_definitions
         .as_ref()
         .unwrap()
         .get("USA_Ranger")

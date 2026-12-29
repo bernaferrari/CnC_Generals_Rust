@@ -349,7 +349,7 @@ fn actual_radiation_producers_deliver_fear_to_their_receiving_world() {
                     .unwrap();
                 match mode {
                     0 => {
-                        world.nuke_cannon_registry.spawn_radiation_zone(
+                        world.contamination.nuke_cannon_registry.spawn_radiation_zone(
                             source,
                             Team::China,
                             position,
@@ -368,7 +368,7 @@ fn actual_radiation_producers_deliver_fear_to_their_receiving_world() {
                         world.update_nuclear_radiation_fields().unwrap();
                     }
                     _ => {
-                        world.nuclear_tanks.spawn_radiation_zone(
+                        world.bombs.nuclear_tanks.spawn_radiation_zone(
                             source,
                             Team::China,
                             position,

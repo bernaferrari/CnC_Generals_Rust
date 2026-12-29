@@ -245,7 +245,7 @@ fn team_sighting_hook_uses_receiving_map_status() {
         (&mut large, peer),
         (&mut both_off, third),
     ] {
-        world.host_object_mut(id).unwrap().vision_range = 100.0;
+        world.host_object_mut(id).unwrap().vision.vision_range = 100.0;
     }
     let initial_small = small.get_player(1).unwrap().resources.supplies;
     let initial_large = large.get_player(1).unwrap().resources.supplies;
@@ -282,8 +282,8 @@ fn team_sighting_hook_requires_strictly_inside_vision_range() {
     let (mut edge, source, _) = world_with_target(edge_root.path(), 20, true, target_position);
     let (mut inside, peer, _) = world_with_target(inside_root.path(), 20, true, target_position);
     assert_eq!(source, peer);
-    edge.host_object_mut(source).unwrap().vision_range = 20.0;
-    inside.host_object_mut(peer).unwrap().vision_range = 20.01;
+    edge.host_object_mut(source).unwrap().vision.vision_range = 20.0;
+    inside.host_object_mut(peer).unwrap().vision.vision_range = 20.01;
     let edge_before = edge.get_player(1).unwrap().resources.supplies;
     let inside_before = inside.get_player(1).unwrap().resources.supplies;
     inside.update();
@@ -536,7 +536,7 @@ fn team_garrison_neutral_target_must_be_empty() {
         // Construct an occupied container in both directions; the selection
         // being tested must observe the count before issuing a new order.
         assert!(game.host_object_mut(near).unwrap().add_occupant(occupant));
-        game.host_object_mut(near).unwrap().player_who_entered = Some(owner_id);
+        game.host_object_mut(near).unwrap().passengers.player_who_entered = Some(owner_id);
         game.host_object_mut(occupant).unwrap().contained_by = Some(near);
         targets.push((near, far));
     }

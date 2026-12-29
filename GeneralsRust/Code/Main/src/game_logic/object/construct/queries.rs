@@ -20,7 +20,7 @@ impl Object {
             return false;
         }
         if self
-            .jet_slow_death
+            .demise.jet_slow_death
             .as_ref()
             .map(|j| j.is_active())
             .unwrap_or(false)
@@ -28,7 +28,7 @@ impl Object {
             return false;
         }
         if self
-            .helicopter_slow_death
+            .demise.helicopter_slow_death
             .as_ref()
             .map(|h| h.is_active())
             .unwrap_or(false)
@@ -43,7 +43,7 @@ impl Object {
     pub fn host_skip_dead_locomotor(&self) -> bool {
         !self.is_alive()
             && self
-                .selected_locomotor_definition
+                .locomotor.selected_locomotor_definition
                 .is_none_or(|definition| !definition.locomotor_works_when_dead)
     }
 

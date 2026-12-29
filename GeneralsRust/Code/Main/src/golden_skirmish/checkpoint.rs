@@ -81,7 +81,7 @@ pub(super) fn restore_mid_match(
     let loaded = (|| {
         mgr.init().map_err(|error| error.to_string())?;
         let info = SaveGameInfo {
-            pristine_map_name: logic.map_definition_source.clone(),
+            pristine_map_name: logic.map_load.map_definition_source.clone(),
             filename: "golden_mid".into(),
             display_name: "Golden Mid".into(),
             description: "golden mid-match".into(),

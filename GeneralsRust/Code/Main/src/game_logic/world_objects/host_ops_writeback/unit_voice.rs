@@ -40,7 +40,7 @@ impl GameLogic {
                     return None;
                 }
                 let slot = forced_slot.or_else(|| {
-                    let ordinal = obj.selected_weapon_slot().unwrap_or(obj.active_weapon_slot);
+                    let ordinal = obj.selected_weapon_slot().unwrap_or(obj.firing.active_weapon_slot);
                     generals_sim::weapon::WeaponSlotType::from_u32(u32::from(ordinal))
                 })?;
                 let weapon = obj.borrow_selected_native_weapon_rule(slot as u8)?;

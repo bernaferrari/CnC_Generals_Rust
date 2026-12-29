@@ -18,7 +18,7 @@ const MAX_NEXT_DROPS: usize = (16 * 1024 * 1024 - 24) / 8;
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<SupplyDropZoneRegistrySnapshot>> {
-    let payload = game_logic.supply_drop_zones.snapshot();
+    let payload = game_logic.income.supply_drop_zones.snapshot();
     if payload.drops == 0
         && payload.flights_started == 0
         && payload.cash_total == 0
@@ -36,11 +36,11 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(payload) = saved else {
-        game_logic.supply_drop_zones.clear();
+        game_logic.income.supply_drop_zones.clear();
         return Ok(());
     };
     validate_typed_payload(payload)?;
-    game_logic.supply_drop_zones = HostSupplyDropZoneRegistry::from_snapshot(payload);
+    game_logic.income.supply_drop_zones = HostSupplyDropZoneRegistry::from_snapshot(payload);
     Ok(())
 }
 
@@ -73,8 +73,8 @@ mod tests {
         let mut source = GameLogic::new();
         let zone = ObjectId(7);
         // 1:59 of a 2:00 cycle: 30 frames remaining of 3600.
-        source.supply_drop_zones.set_next_drop(zone, 3630);
-        source.supply_drop_zones.flights_started = 2;
+        source.income.supply_drop_zones.set_next_drop(zone, 3630);
+        source.income.supply_drop_zones.flights_started = 2;
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
@@ -84,23 +84,23 @@ mod tests {
         );
 
         let mut restored = GameLogic::new();
-        restored.supply_drop_zones.set_next_drop(ObjectId(99), 1);
+        restored.income.supply_drop_zones.set_next_drop(ObjectId(99), 1);
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
-        assert_eq!(restored.supply_drop_zones.peek_next_drop(zone), Some(3630));
+        assert_eq!(restored.income.supply_drop_zones.peek_next_drop(zone), Some(3630));
         assert_eq!(
             restored
-                .supply_drop_zones
+                .income.supply_drop_zones
                 .remaining_ocl_timer_seconds(zone, 3600),
             1,
             "ControlBar OCL timer must keep remaining seconds"
         );
-        assert_eq!(restored.supply_drop_zones.flights_started(), 2);
+        assert_eq!(restored.income.supply_drop_zones.flights_started(), 2);
         assert!(
             restored
-                .supply_drop_zones
+                .income.supply_drop_zones
                 .peek_next_drop(ObjectId(99))
                 .is_none()
         );
@@ -109,11 +109,11 @@ mod tests {
     #[test]
     fn absent_suffix_clears_stale_supply_drop_timer() {
         let mut logic = GameLogic::new();
-        logic.supply_drop_zones.set_next_drop(ObjectId(3), 100);
+        logic.income.supply_drop_zones.set_next_drop(ObjectId(3), 100);
         apply(None, &mut logic).expect("apply");
         assert!(
             logic
-                .supply_drop_zones
+                .income.supply_drop_zones
                 .peek_next_drop(ObjectId(3))
                 .is_none()
         );
@@ -148,14 +148,14 @@ mod tests {
         payload.next_drops.push(payload.next_drops[0]);
         snapshot.lifecycle_records.supply_drops = Some(payload);
         let mut receiving = GameLogic::new();
-        receiving.supply_drop_zones.set_next_drop(ObjectId(3), 100);
+        receiving.income.supply_drop_zones.set_next_drop(ObjectId(3), 100);
         let error = match snapshot.lifecycle_records.validate() {
             Err(error) => error,
             Ok(_) => panic!("duplicate typed OCLT rows must be rejected"),
         };
         assert!(error.to_string().contains("duplicate"), "{error}");
         assert_eq!(
-            receiving.supply_drop_zones.peek_next_drop(ObjectId(3)),
+            receiving.income.supply_drop_zones.peek_next_drop(ObjectId(3)),
             Some(100)
         );
     }

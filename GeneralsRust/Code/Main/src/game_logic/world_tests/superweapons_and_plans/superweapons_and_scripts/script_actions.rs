@@ -528,15 +528,15 @@ fn script_idle_all_units_and_resume_supply_write_live() {
         .create_object_for_player("IdleInfantry", 1, Vec3::new(50.0, 0.0, 0.0))
         .unwrap();
     assert!(logic.unit_command_move_to(opponent, far));
-    let opponent_goal = logic.host_object(opponent).unwrap().requested_destination;
+    let opponent_goal = logic.host_object(opponent).unwrap().navigation.requested_destination;
     assert!(opponent_goal.is_some());
     execute_owned_fixture_action(&mut logic, ScriptActionType::IdleAllUnits, Vec::new());
     assert_eq!(
-        logic.host_object(tank).unwrap().last_command_source,
+        logic.host_object(tank).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        logic.host_object(opponent).unwrap().requested_destination,
+        logic.host_object(opponent).unwrap().navigation.requested_destination,
         opponent_goal
     );
     let tank_pos = logic.host_object(tank).expect("tank").get_position();
@@ -717,7 +717,7 @@ fn script_move_towards_nearest_writes_live() {
     let dest_pos = logic.host_object(dest).expect("cc").get_position();
     let moving = logic
         .host_object(scout)
-        .and_then(|o| o.requested_destination);
+        .and_then(|o| o.navigation.requested_destination);
     assert!(
         moving
             .map(|p| (p - dest_pos).length() < 2.0)
@@ -737,7 +737,7 @@ fn script_move_towards_nearest_writes_live() {
     let dest_pos = logic.host_object(dest).expect("cc").get_position();
     let moving = logic
         .host_object(scout)
-        .and_then(|o| o.requested_destination);
+        .and_then(|o| o.navigation.requested_destination);
     assert!(
         moving
             .map(|p| (p - dest_pos).length() < 2.0)
@@ -805,7 +805,7 @@ fn script_named_use_command_button_stops_live_unit() {
     );
     if let Some(obj) = logic.host_object_mut(id) {
         obj.name = "Hero".into();
-        obj.command_set_override = Some("HeroCommandSet".into());
+        obj.orders.command_set_override = Some("HeroCommandSet".into());
     }
     logic.edit_own_command_definitions_for_test(|_, manager| {
         manager

@@ -69,7 +69,7 @@ impl GameLogic {
                     }
                 }
             } else {
-                object.lifetime_update = Some(generals_sim::object::lifetime::LifetimeTimer {
+                object.demise.lifetime_update = Some(generals_sim::object::lifetime::LifetimeTimer {
                     expire_at_frame: expires_frame,
                     active: true,
                 });

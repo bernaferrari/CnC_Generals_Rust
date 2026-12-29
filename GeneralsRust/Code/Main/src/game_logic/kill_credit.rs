@@ -94,12 +94,12 @@ impl GameLogic {
         let bounty = self
             .players
             .get_mut(&owner)
-            .map(|player| player.do_bounty_for_kill(cost, &mut self.economy_events))
+            .map(|player| player.do_bounty_for_kill(cost, &mut self.events.economy_events))
             .unwrap_or(0);
         if bounty > 0 {
-            self.cash_bounty.record_last_damage_source_kill();
+            self.income.cash_bounty.record_last_damage_source_kill();
             if self.get_draw_icon_ui() {
-                self.cash_bounty.record_floating_text(
+                self.income.cash_bounty.record_floating_text(
                     super::host_cash_bounty::HostCashBountyFloatingText::new(
                         killer_id,
                         victim_id,
@@ -109,7 +109,7 @@ impl GameLogic {
                     ),
                 );
             }
-            self.cash_bounty.record_bounty_award(bounty);
+            self.income.cash_bounty.record_bounty_award(bounty);
         }
     }
 }

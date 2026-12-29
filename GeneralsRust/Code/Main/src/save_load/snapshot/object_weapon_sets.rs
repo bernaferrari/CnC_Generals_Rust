@@ -24,18 +24,18 @@ impl ObjectWeaponSetSnapshot {
         Self {
             weapon_condition_flags: object.weapon_condition_flags(),
             drawable_model_conditions: object.model_condition_bits,
-            armor_crate_upgrade: object.armor_crate_upgrade,
-            armor_set_player_upgrade: object.armor_set_player_upgrade,
-            weapon_bonus_veteran: object.weapon_bonus_veteran,
-            weapon_bonus_elite: object.weapon_bonus_elite,
-            weapon_bonus_hero: object.weapon_bonus_hero,
-            weapon_bonus_player_upgrade: object.weapon_bonus_player_upgrade,
+            armor_crate_upgrade: object.upgrades.armor_crate_upgrade,
+            armor_set_player_upgrade: object.upgrades.armor_set_player_upgrade,
+            weapon_bonus_veteran: object.upgrades.weapon_bonus_veteran,
+            weapon_bonus_elite: object.upgrades.weapon_bonus_elite,
+            weapon_bonus_hero: object.upgrades.weapon_bonus_hero,
+            weapon_bonus_player_upgrade: object.upgrades.weapon_bonus_player_upgrade,
             // RiderChangeContain::xfer omits the constructor's scuttle timer.
             rider_change: RiderChangeState {
                 scuttled_on_frame: 0,
                 ..(*object.rider_change).clone()
             },
-            combat_cycle_rider: object.combat_cycle_rider,
+            combat_cycle_rider: object.passengers.combat_cycle_rider,
         }
     }
 
@@ -50,26 +50,26 @@ impl ObjectWeaponSetSnapshot {
 
     pub(super) fn apply(&self, object: &mut Object) {
         object.restore_weapon_condition_flags(self.weapon_condition_flags);
-        object.armor_crate_upgrade = self.armor_crate_upgrade;
+        object.upgrades.armor_crate_upgrade = self.armor_crate_upgrade;
         object.set_armor_set_player_upgrade(self.armor_set_player_upgrade);
-        object.weapon_bonus_veteran = self.weapon_bonus_veteran;
-        object.weapon_bonus_elite = self.weapon_bonus_elite;
-        object.weapon_bonus_hero = self.weapon_bonus_hero;
-        object.weapon_bonus_player_upgrade = self.weapon_bonus_player_upgrade;
+        object.upgrades.weapon_bonus_veteran = self.weapon_bonus_veteran;
+        object.upgrades.weapon_bonus_elite = self.weapon_bonus_elite;
+        object.upgrades.weapon_bonus_hero = self.weapon_bonus_hero;
+        object.upgrades.weapon_bonus_player_upgrade = self.weapon_bonus_player_upgrade;
         object.rider_change = RiderChangeState {
             scuttled_on_frame: object.rider_change.scuttled_on_frame,
             ..self.rider_change.clone()
         }
         .into();
-        object.combat_cycle_rider = self.combat_cycle_rider;
+        object.passengers.combat_cycle_rider = self.combat_cycle_rider;
 
         const CRATE_UPGRADES: [&str; 2] =
             ["ARMORSET_CRATEUPGRADE_ONE", "ARMORSET_CRATEUPGRADE_TWO"];
         for (index, token) in CRATE_UPGRADES.into_iter().enumerate() {
             if usize::from(self.armor_crate_upgrade) == index + 1 {
-                object.applied_upgrades.insert(token.to_owned());
+                object.upgrades.applied_upgrades.insert(token.to_owned());
             } else {
-                object.applied_upgrades.remove(token);
+                object.upgrades.applied_upgrades.remove(token);
             }
         }
         object.validate_armor_and_damage_fx();
@@ -100,9 +100,9 @@ mod tests {
             tech.apply_salvage_armor_upgrade();
             tech.experience.level = VeterancyLevel::Elite;
             tech.set_weapon_condition_at_frame(1, true, 0);
-            tech.weapon_bonus_elite = true;
+            tech.upgrades.weapon_bonus_elite = true;
             tech.set_weapon_condition_at_frame(3, true, 0);
-            tech.weapon_bonus_player_upgrade = true;
+            tech.upgrades.weapon_bonus_player_upgrade = true;
             tech.set_weapon_condition_at_frame(7, true, 0);
             tech.set_weapon_condition_at_frame(6, true, 0);
             tech.set_weapon_condition_at_frame(8, true, 0);
@@ -115,7 +115,7 @@ mod tests {
             tech.rider_change.model_condition_mask = 1u128 << rider1;
             tech.model_condition_bits |= 1u128 << rider1;
             tech.rider_change.active_slot = Some(2);
-            tech.combat_cycle_rider = 2;
+            tech.passengers.combat_cycle_rider = 2;
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -132,7 +132,7 @@ mod tests {
         assert!(loaded.test_weapon_condition(4));
         assert!(loaded.test_weapon_condition(5));
         assert_eq!(
-            loaded.armor_crate_upgrade, 1,
+            loaded.upgrades.armor_crate_upgrade, 1,
             "ARMORSET_CRATEUPGRADE_ONE must survive load"
         );
         assert!(
@@ -140,13 +140,13 @@ mod tests {
             "WEAPONSET_ELITE must survive load"
         );
         assert!(
-            loaded.weapon_bonus_elite,
+            loaded.upgrades.weapon_bonus_elite,
             "WEAPONBONUSCONDITION_ELITE must survive load"
         );
         assert!(!loaded.test_weapon_condition(0));
         assert!(!loaded.test_weapon_condition(2));
         assert!(loaded.test_weapon_condition(3));
-        assert!(loaded.weapon_bonus_player_upgrade);
+        assert!(loaded.upgrades.weapon_bonus_player_upgrade);
         assert!(loaded.test_weapon_condition(7));
         assert!(loaded.test_weapon_condition(6));
         assert!(loaded.test_weapon_condition(8));
@@ -160,7 +160,7 @@ mod tests {
             Some("WEAPON_RIDER2")
         );
         assert_eq!(loaded.rider_change.active_slot, Some(2));
-        assert_eq!(loaded.combat_cycle_rider, 2);
+        assert_eq!(loaded.passengers.combat_cycle_rider, 2);
         assert_eq!(loaded.experience.level, VeterancyLevel::Elite);
     }
 }

@@ -560,7 +560,7 @@ fn guard_acquires_by_exact_team_identity_in_each_world() {
         {
             let object = world.host_object_mut(guard).unwrap();
             object.team_instance_name = "SourceRoster".into();
-            object.vision_range = 120.0;
+            object.vision.vision_range = 120.0;
             object.weapon = Some(Weapon {
                 range: 120.0,
                 damage: 1.0,

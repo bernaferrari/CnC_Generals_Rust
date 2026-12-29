@@ -62,7 +62,7 @@ fn world(inside: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     world.host_object_mut(peer).unwrap().name = "Peer".into();
     // C++ early scripts still execute while script time is frozen. This keeps
     // the control bounded to the production script phase of public update().
-    world.script_time_frozen_by_script = true;
+    world.script_view.script_time_frozen_by_script = true;
     world.initialize_receiving_named_cache_for_fixture();
     (world, ids[0], ids[1], ids[2])
 }
@@ -124,7 +124,7 @@ fn install_condition(world: &mut GameLogic, unit: &str, kind: ConditionType) {
     list.append_script(Box::new(script));
     let mut engine = ScriptEngine::new_in_published_world().unwrap();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        world.mission_scripts.clone(),
+        world.scripting.mission_scripts.clone(),
     ))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))

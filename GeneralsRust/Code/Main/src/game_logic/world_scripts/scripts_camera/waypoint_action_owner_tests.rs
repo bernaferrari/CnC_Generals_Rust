@@ -61,7 +61,7 @@ fn prepare_modifier(
     ) {
         execute(world, foreign, vec![action_move_for_modifier()]);
         assert!(world.session_view.scripted.motion.active);
-        assert!(world.pending_camera_look_toward.is_none());
+        assert!(world.script_view.pending_camera_look_toward.is_none());
     }
 }
 fn assert_effect(world: &GameLogic, kind: ScriptActionType, x: f32, ground: f32) {
@@ -82,15 +82,15 @@ fn assert_effect(world: &GameLogic, kind: ScriptActionType, x: f32, ground: f32)
                 }
             );
             assert_eq!(
-                world.pending_camera_zoom_reset,
+                world.script_view.pending_camera_zoom_reset,
                 kind == ScriptActionType::ResetCamera
             );
             if kind == ScriptActionType::ResetCamera {
                 assert_eq!(
                     (
-                        world.pending_camera_zoom_reset_duration,
-                        world.pending_camera_zoom_reset_ease_in,
-                        world.pending_camera_zoom_reset_ease_out
+                        world.script_view.pending_camera_zoom_reset_duration,
+                        world.script_view.pending_camera_zoom_reset_ease_in,
+                        world.script_view.pending_camera_zoom_reset_ease_out
                     ),
                     (2.5, 0.25, 0.75)
                 );
@@ -110,7 +110,7 @@ fn assert_effect(world: &GameLogic, kind: ScriptActionType, x: f32, ground: f32)
             assert_eq!(native.camera_pitch_target, Some(0.6));
             assert!(native.camera_zoom_target.is_some());
             assert!(world.peek_pending_camera_focus().is_none());
-            assert!(world.pending_camera_look_toward.is_none());
+            assert!(world.script_view.pending_camera_look_toward.is_none());
             let dx = look.x - camera.x;
             let dy = look.z - camera.z;
             let expected = (f64::from(dx / (dx * dx + dy * dy).sqrt()).acos() as f32)
@@ -118,7 +118,7 @@ fn assert_effect(world: &GameLogic, kind: ScriptActionType, x: f32, ground: f32)
             assert_eq!(motion.angles[2].to_bits(), expected.to_bits());
         }
         ScriptActionType::CameraLookTowardWaypoint => {
-            let request = world.pending_camera_look_toward.as_ref().unwrap();
+            let request = world.script_view.pending_camera_look_toward.as_ref().unwrap();
             assert_eq!(request.position, look);
             assert_eq!(
                 (
@@ -134,7 +134,7 @@ fn assert_effect(world: &GameLogic, kind: ScriptActionType, x: f32, ground: f32)
         ScriptActionType::CameraModLookToward | ScriptActionType::CameraModFinalLookToward => {
             assert!(motion.active);
             assert!(
-                world.pending_camera_look_toward.is_none(),
+                world.script_view.pending_camera_look_toward.is_none(),
                 "path writes its actual angle table"
             );
             let destination = motion.points[motion.num_waypoints];
@@ -158,7 +158,7 @@ fn assert_effect(world: &GameLogic, kind: ScriptActionType, x: f32, ground: f32)
             );
         }
         ScriptActionType::CameraAddShakerAt => {
-            let request = world.pending_camera_add_shakers.last().unwrap();
+            let request = world.script_view.pending_camera_add_shakers.last().unwrap();
             assert_eq!(
                 (
                     request.position,
@@ -187,13 +187,13 @@ fn assert_missing_effect(world: &GameLogic, kind: ScriptActionType) {
         assert_eq!(motion.total_time_ms, 3000);
         assert_eq!(motion.elapsed_ms, 0, "script walk never advances viewclock");
     }
-    assert!(world.pending_camera_look_toward.is_none());
-    assert!(world.pending_camera_add_shakers.is_empty());
+    assert!(world.script_view.pending_camera_look_toward.is_none());
+    assert!(world.script_view.pending_camera_add_shakers.is_empty());
     if matches!(
         kind,
         ScriptActionType::ResetCamera | ScriptActionType::MoveCameraTo
     ) {
-        assert!(!world.pending_camera_zoom_reset);
+        assert!(!world.script_view.pending_camera_zoom_reset);
     }
     if kind == ScriptActionType::SetupCamera {
         assert!(world.peek_pending_camera_focus().is_none());
@@ -210,13 +210,13 @@ fn receiving_action(kind: ScriptActionType) {
     *first.world_services.terrain().write().unwrap() = receiving_terrain(111., 60);
     *second.world_services.terrain().write().unwrap() = receiving_terrain(411., 140);
     *missing.world_services.terrain().write().unwrap() = TerrainLogic::new();
-    prepare_modifier(&mut first, &second.mission_scripts, kind);
-    prepare_modifier(&mut second, &first.mission_scripts, kind);
-    prepare_modifier(&mut missing, &second.mission_scripts, kind);
+    prepare_modifier(&mut first, &second.scripting.mission_scripts, kind);
+    prepare_modifier(&mut second, &first.scripting.mission_scripts, kind);
+    prepare_modifier(&mut missing, &second.scripting.mission_scripts, kind);
     let peer_before = second.capture_camera_continuation().unwrap();
     execute(
         &mut first,
-        &second.mission_scripts,
+        &second.scripting.mission_scripts,
         vec![selected_action(kind)],
     );
     assert_effect(&first, kind, 111., 37.5);
@@ -224,7 +224,7 @@ fn receiving_action(kind: ScriptActionType) {
     let first_before = first.capture_camera_continuation().unwrap();
     execute(
         &mut second,
-        &first.mission_scripts,
+        &first.scripting.mission_scripts,
         vec![selected_action(kind)],
     );
     assert_effect(&second, kind, 411., 87.5);
@@ -232,7 +232,7 @@ fn receiving_action(kind: ScriptActionType) {
     let second_before = second.capture_camera_continuation().unwrap();
     execute(
         &mut missing,
-        &second.mission_scripts,
+        &second.scripting.mission_scripts,
         vec![selected_action(kind)],
     );
     assert_missing_effect(&missing, kind);
@@ -248,9 +248,9 @@ fn receiving_action(kind: ScriptActionType) {
         "encoded camera continuation retains the receiving authored result"
     );
     assert_effect(&restored, kind, 111., 37.5);
-    assert_camera_queues_empty(&first.mission_scripts);
-    assert_camera_queues_empty(&second.mission_scripts);
-    assert_camera_queues_empty(&missing.mission_scripts);
+    assert_camera_queues_empty(&first.scripting.mission_scripts);
+    assert_camera_queues_empty(&second.scripting.mission_scripts);
+    assert_camera_queues_empty(&missing.scripting.mission_scripts);
 }
 
 #[test]

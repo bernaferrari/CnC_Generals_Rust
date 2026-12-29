@@ -17,7 +17,7 @@ fn ignite_now(world: &mut GameLogic, id: generals_main::game_logic::ObjectId) {
     // FireSpreadUpdate wake gates on, alongside the private module state.
     object.apply_status_bits_upgrade_masks(&["AFLAME"], &[]);
     let fire = object
-        .fire_spread
+        .damage.fire_spread
         .as_mut()
         .expect("spread source admits FlammableUpdate and FireSpreadUpdate");
     fire.state = HostFlammableState::Aflame;
@@ -29,7 +29,7 @@ fn ignite_now(world: &mut GameLogic, id: generals_main::game_logic::ObjectId) {
 fn is_lit(world: &GameLogic, id: generals_main::game_logic::ObjectId) -> bool {
     world
         .host_object(id)
-        .and_then(|object| object.fire_spread.as_ref().map(|fire| fire.is_aflame()))
+        .and_then(|object| object.damage.fire_spread.as_ref().map(|fire| fire.is_aflame()))
         .unwrap_or(false)
 }
 
@@ -76,7 +76,7 @@ fn authored_ocl_embers_and_partition_tie_drive_world_spread() {
     {
         let spread = world
             .host_object(source)
-            .and_then(|object| object.fire_spread.as_ref())
+            .and_then(|object| object.damage.fire_spread.as_ref())
             .expect("spread module installed from authored modules");
         assert!(spread.spread_enabled);
         assert_eq!(spread.min_spread_delay, 15, "500ms authored fixed delay");
@@ -89,12 +89,12 @@ fn authored_ocl_embers_and_partition_tie_drive_world_spread() {
     for id in [first, second] {
         let fire = world
             .host_object(id)
-            .and_then(|object| object.fire_spread.as_ref())
+            .and_then(|object| object.damage.fire_spread.as_ref())
             .expect("flammable-only neighbor installs flammable state");
         assert!(!fire.spread_enabled, "flammable-only neighbor cannot spread");
     }
     assert!(
-        world.host_object(decoy).unwrap().fire_spread.is_none(),
+        world.host_object(decoy).unwrap().damage.fire_spread.is_none(),
         "DogwoodTree-shaped name without authored modules installs nothing"
     );
 
@@ -172,7 +172,7 @@ fn authored_random_force_embers_launch_with_authored_physics() {
         ember_position.y,
         ember.movement.velocity.y
     );
-    assert_eq!(ember.physics_mass, 2.0, "authored PhysicsBehavior Mass");
+    assert_eq!(ember.physics.physics_mass, 2.0, "authored PhysicsBehavior Mass");
     // parseFrictionPerSec stores ExtraFriction / 30 per frame.
     assert!(
         (ember.physics_motion.extra_friction - 1.0).abs() < 1e-6,
@@ -186,7 +186,7 @@ fn authored_random_force_embers_launch_with_authored_physics() {
     );
     // Convert the pending or integrated launch speed to the authored
     // distance per frame, including at most one tick of gravity.
-    let launch = (ember.pending_velocity_change.y + ember.movement.velocity.y) * LOGIC_FRAME_TIMESTEP;
+    let launch = (ember.physics.pending_velocity_change.y + ember.movement.velocity.y) * LOGIC_FRAME_TIMESTEP;
     let min_launch = 2.0 * 60.0f32.to_radians().sin() / 2.0;
     let max_launch = 4.0 * 70.0f32.to_radians().sin() / 2.0;
     assert!(
@@ -260,7 +260,7 @@ fn missing_receiving_ember_ocl_does_not_synthesize_a_gameplay_object() {
     ignite_now(&mut world, tree);
     world
         .host_object_mut(tree)
-        .and_then(|object| object.fire_spread.as_mut())
+        .and_then(|object| object.damage.fire_spread.as_mut())
         .expect("tree admits FlammableUpdate and FireSpreadUpdate")
         .spread_try_range = 0.0;
 
@@ -279,7 +279,7 @@ fn missing_receiving_ember_ocl_does_not_synthesize_a_gameplay_object() {
         "no synthesized particle may stand in for the missing authored list"
     );
     let source = world.host_object(tree).expect("source stays live");
-    assert!(source.fire_spread.as_ref().unwrap().next_spread_frame > 0);
+    assert!(source.damage.fire_spread.as_ref().unwrap().next_spread_frame > 0);
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn due_spread_uses_object_aflame_status_and_does_not_rearm_itself() {
     // lit: private state back to Normal while the Object bit stays set —
     // only the status bit may gate the wake, not the module state.
     lit.host_object_mut(lit_source)
-        .and_then(|object| object.fire_spread.as_mut())
+        .and_then(|object| object.damage.fire_spread.as_mut())
         .unwrap()
         .state = HostFlammableState::Normal;
     // out: private state stays Aflame while the Object bit is cleared —
@@ -334,7 +334,7 @@ fn due_spread_uses_object_aflame_status_and_does_not_rearm_itself() {
         ember.is_some(),
         "AFLAME-bit source births embers on its due wake"
     );
-    let lit_next = lit.host_object(lit_source).unwrap().fire_spread.as_ref().unwrap().next_spread_frame;
+    let lit_next = lit.host_object(lit_source).unwrap().damage.fire_spread.as_ref().unwrap().next_spread_frame;
     assert!(
         lit_next != u32::MAX && lit_next > 0,
         "due clock rearmed after the wake, got {lit_next}"
@@ -346,7 +346,7 @@ fn due_spread_uses_object_aflame_status_and_does_not_rearm_itself() {
             .all(|object| object.template_name != "EmberFixtureActor"),
         "extinguished source births no ember"
     );
-    let out_next = out.host_object(out_source).unwrap().fire_spread.as_ref().unwrap().next_spread_frame;
+    let out_next = out.host_object(out_source).unwrap().damage.fire_spread.as_ref().unwrap().next_spread_frame;
     assert_eq!(
         out_next,
         u32::MAX,
@@ -365,7 +365,7 @@ fn due_spread_uses_object_aflame_status_and_does_not_rearm_itself() {
             .all(|object| object.template_name != "EmberFixtureActor")
     );
     assert_eq!(
-        out.host_object(out_source).unwrap().fire_spread.as_ref().unwrap().next_spread_frame,
+        out.host_object(out_source).unwrap().damage.fire_spread.as_ref().unwrap().next_spread_frame,
         u32::MAX
     );
 }

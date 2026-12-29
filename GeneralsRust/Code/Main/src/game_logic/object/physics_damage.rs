@@ -84,7 +84,7 @@ impl PhysicsDamageServices<'_> {
         })
         .with_last_damage_observations(
             self.sources.observe(source),
-            self.sources.observe(victim.last_damage_source),
+            self.sources.observe(victim.damage.last_damage_source),
         );
         let supplied = source.and_then(|id| {
             self.sources

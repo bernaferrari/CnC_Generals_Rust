@@ -66,10 +66,10 @@ impl GameLogic {
         let epoch = self.visual_world_epoch;
         let mut bus_snapshots = Vec::new();
         for (id, o) in self.objects.awake() {
-            if !o.is_battle_bus_transport {
+            if !o.passengers.is_battle_bus_transport {
                 continue;
             }
-            let Some(body) = o.battle_bus_body.as_ref() else {
+            let Some(body) = o.damage.battle_bus_body.as_ref() else {
                 continue;
             };
             bus_snapshots.push((
@@ -84,7 +84,7 @@ impl GameLogic {
         for (bus_id, _, pending, _) in &bus_snapshots {
             let Some(occupants) = pending else { continue };
             if let Some(bus) = self.objects.get_mut(bus_id) {
-                if let Some(body) = bus.battle_bus_body.as_mut() {
+                if let Some(body) = bus.damage.battle_bus_body.as_mut() {
                     body.pending_passenger_damage = false;
                 }
             }
@@ -94,7 +94,7 @@ impl GameLogic {
                     passenger_hits.push((*pid, dmg));
                 }
             }
-            self.battle_bus.record_undeath_detonate();
+            self.transports.battle_bus.record_undeath_detonate();
         }
 
         for (pid, dmg) in passenger_hits {
@@ -131,12 +131,12 @@ impl GameLogic {
             let Some(bus) = self.objects.get_mut(bus_id) else {
                 continue;
             };
-            let throw = bus.battle_bus_body.as_ref().and_then(|body| {
+            let throw = bus.damage.battle_bus_body.as_ref().and_then(|body| {
                 if !body.is_in_first_death {
                     return None;
                 }
                 let pos = bus.get_position();
-                let ground = bus.ground_height;
+                let ground = bus.surface.ground_height;
                 let mut y = pos.y + body.throw_vz;
                 let mut velocity = body.throw_vz - 0.5;
                 if velocity < 0.0 && y <= ground {
@@ -150,7 +150,7 @@ impl GameLogic {
                 if !self.set_owned_object_position_with_effects(*bus_id, position, frame, presentation_effects) {
                     continue;
                 }
-                if let Some(body) = self.objects.get_mut(bus_id).and_then(|bus| bus.battle_bus_body.as_mut()) {
+                if let Some(body) = self.objects.get_mut(bus_id).and_then(|bus| bus.damage.battle_bus_body.as_mut()) {
                     body.throw_vz = velocity;
                 }
             }
@@ -196,9 +196,9 @@ impl GameLogic {
             if !self.spawn_identity_matches(bus_id, birth, epoch) {
                 continue;
             }
-            self.battle_bus.record_empty_hulk_destruction();
+            self.transports.battle_bus.record_empty_hulk_destruction();
             if let Some(bus) = self.objects.get_mut(&bus_id) {
-                if let Some(body) = bus.battle_bus_body.as_mut() {
+                if let Some(body) = bus.damage.battle_bus_body.as_mut() {
                     body.mark_real_death();
                 }
             }
@@ -216,7 +216,7 @@ impl GameLogic {
     /// Host Y is up; sample terrain (XZ ground) and fall back to the object's ground cache.
     fn vehicle_is_significantly_above_terrain(&self, vehicle: &crate::game_logic::Object) -> bool {
         let pos = vehicle.get_position();
-        let terrain_y = self.terrain_height_at(pos).unwrap_or(vehicle.ground_height);
+        let terrain_y = self.terrain_height_at(pos).unwrap_or(vehicle.surface.ground_height);
         vehicle.height_treats_as_airborne(pos.y - terrain_y)
     }
 
@@ -233,7 +233,7 @@ impl GameLogic {
         let riders: Vec<_> = self
             .objects
             .registered()
-            .filter(|(_, rider)| rider.hijacker.update_active)
+            .filter(|(_, rider)| rider.interactions.hijacker.update_active)
             .map(|(id, rider)| {
                 (
                     *id,
@@ -254,27 +254,27 @@ impl GameLogic {
             else {
                 continue;
             };
-            if !rider.hijacker.in_vehicle {
+            if !rider.interactions.hijacker.in_vehicle {
                 if let Some(hijacker) = self
                     .objects
                     .get_mut(&rider_id)
-                    .and_then(|rider| rider.hijacker.present_mut())
+                    .and_then(|rider| rider.interactions.hijacker.present_mut())
                 {
                     hijacker.clear_airborne_when_idle();
                 }
                 continue;
             }
-            let vehicle_id = rider.hijacker.vehicle_id;
+            let vehicle_id = rider.interactions.hijacker.vehicle_id;
             // C++ deliberately tests target existence, not effectively-dead.
             // Keep following a retained wreck until the registry removes it.
             let vehicle = vehicle_id.and_then(|id| self.objects.get(&id));
             let Some(vehicle) = vehicle else {
                 let eject_pos = rider
-                    .hijacker
+                    .interactions.hijacker
                     .eject_pos
                     .map(glam::Vec3::from_array)
                     .unwrap_or(rider.get_position());
-                let was_airborne = rider.hijacker.was_airborne;
+                let was_airborne = rider.interactions.hijacker.was_airborne;
                 let has_ai = rider.has_ai_update_interface();
                 {
                     let Some(rider) = self.objects.get_mut(&rider_id) else {
@@ -312,7 +312,7 @@ impl GameLogic {
                     .filter(|rider| same_rider(rider))
                 {
                     // Source module completion follows the optional containment.
-                    rider.hijacker.clear_on_eject();
+                    rider.interactions.hijacker.clear_on_eject();
                 }
                 continue;
             };
@@ -347,7 +347,7 @@ impl GameLogic {
             else {
                 continue;
             };
-            rider.hijacker.record_vehicle_pose(airborne, eject_pos.to_array());
+            rider.interactions.hijacker.record_vehicle_pose(airborne, eject_pos.to_array());
             let highest = if hijacker_veterancy_rank(vehicle_level)
                 > hijacker_veterancy_rank(rider.experience.level)
             {

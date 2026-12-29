@@ -50,7 +50,7 @@ fn receiving(rate: Option<f32>) -> GameLogic {
     world
         .admit_receiving_module_content(producer(&text))
         .unwrap();
-    assert!(world.receiving_template_baseline.is_some());
+    assert!(world.object_content.receiving_template_baseline.is_some());
     world
 }
 fn frame(world: &mut GameLogic, id: ObjectId) -> PresentationFrame {
@@ -66,7 +66,7 @@ fn frame(world: &mut GameLogic, id: ObjectId) -> PresentationFrame {
 }
 fn rate(world: &GameLogic, name: &str) -> f32 {
     world
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(name)
@@ -126,7 +126,7 @@ fn receiving_factory_and_frozen_frame_keep_same_name_same_id_peer_data_after_for
     assert_eq!(a, b);
     assert_eq!(first.host_object(a).unwrap().health.current, 40.0);
     let plan = first
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(NAME)
@@ -138,7 +138,7 @@ fn receiving_factory_and_frozen_frame_keep_same_name_same_id_peer_data_after_for
     assert!(Arc::ptr_eq(
         &plan,
         &first
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -164,7 +164,7 @@ fn captured_missing_admission_rejects_while_uncaptured_programmatic_template_is_
         error.contains("absent from its originating module content"),
         "{error}"
     );
-    assert!(captured.receiving_module_content.is_none());
+    assert!(captured.object_content.receiving_module_content.is_none());
     assert!(captured.objects.registered_is_empty());
     assert!(
         captured
@@ -195,7 +195,7 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
     let mut world = receiving(Some(2.5));
     let baseline = world.templates[NAME].asset_scale;
     let peer = world
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(NAME)
@@ -210,7 +210,7 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
     assert_eq!(world.templates["ReceivingMapOnly"].asset_scale, 5.0);
     assert!(
         world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template("ReceivingMapOnly")
@@ -219,7 +219,7 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
     assert!(!Arc::ptr_eq(
         &peer,
         &world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -233,7 +233,7 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
     assert!(!world.templates.contains_key("ReceivingMapOnly"));
     assert!(
         world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template("ReceivingMapOnly")
@@ -242,7 +242,7 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
     assert!(Arc::ptr_eq(
         &peer,
         &world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -257,14 +257,14 @@ fn rejected_receiving_map_tail_keeps_both_catalogs_and_host_templates_unchanged(
         .apply_receiving_module_overrides(&[format!("Object {NAME}\nScale = 3\nEnd")])
         .unwrap();
     let plan = world
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(NAME)
         .unwrap();
     let definition = Arc::clone(
         world
-            .receiving_object_definitions
+            .object_content.receiving_object_definitions
             .as_ref()
             .unwrap()
             .get(NAME)
@@ -277,7 +277,7 @@ fn rejected_receiving_map_tail_keeps_both_catalogs_and_host_templates_unchanged(
     assert!(Arc::ptr_eq(
         &plan,
         &world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -286,7 +286,7 @@ fn rejected_receiving_map_tail_keeps_both_catalogs_and_host_templates_unchanged(
     assert!(Arc::ptr_eq(
         &definition,
         world
-            .receiving_object_definitions
+            .object_content.receiving_object_definitions
             .as_ref()
             .unwrap()
             .get(NAME)
@@ -305,7 +305,7 @@ fn encoded_snapshot_rebinds_to_receiving_catalog_without_reparsing_or_peer_subst
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = receiving(Some(2.5));
     let expected = restored
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(NAME)
@@ -318,7 +318,7 @@ fn encoded_snapshot_rebinds_to_receiving_catalog_without_reparsing_or_peer_subst
     assert!(Arc::ptr_eq(
         &expected,
         &restored
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -523,7 +523,7 @@ fn actual_receiving_factory_frame_installs_typed_client_data_and_authored_empty_
                 [entry],
                 0,
                 world
-                    .receiving_module_content
+                    .object_content.receiving_module_content
                     .as_mut()
                     .unwrap()
                     .module_factory_mut(),

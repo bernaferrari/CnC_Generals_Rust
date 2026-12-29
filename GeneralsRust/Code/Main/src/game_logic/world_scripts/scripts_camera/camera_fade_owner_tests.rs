@@ -212,8 +212,8 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 logic_frame: 0,
                 visual_plan: None,
             };
-            world.weapon_discharge_log.record(receipt.clone());
-            world.health_events.record_applied_damage(
+            world.gunnery.weapon_discharge_log.record(receipt.clone());
+            world.feedback.health_events.record_applied_damage(
                 ObjectId(901),
                 5.0,
                 None,
@@ -224,7 +224,7 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                     maximum: 40.0,
                 },
             );
-            let completed = world.health_events.drain_for_host_boundary();
+            let completed = world.feedback.health_events.drain_for_host_boundary();
             assert_eq!(
                 completed.len(),
                 1,
@@ -235,7 +235,7 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 .unwrap()
                 .capture_continuation(Vec::new());
             world.with_owned_script_engine(|engine, world| {
-        assert!(world.session_scripts.is_none());
+        assert!(world.scripting.session_scripts.is_none());
         let query = PresentationFrame::try_build_from_logic(world, 0);
         assert!(matches!(query, Err(ref error) if error.contains("receiving interpreter is unavailable or lent")), "a loaned native query must reject before constructing a frame");
         let publication = PresentationFrame::try_publish(world, 0, None, true);
@@ -255,7 +255,7 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 vec![receipt],
                 "failed native publication must retain the actual owned discharge transport"
             );
-            let damage = world.health_events.take_last_damage();
+            let damage = world.feedback.health_events.take_last_damage();
             assert_eq!(
                 damage.len(),
                 1,

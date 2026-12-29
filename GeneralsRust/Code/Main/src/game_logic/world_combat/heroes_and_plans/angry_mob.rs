@@ -37,7 +37,7 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let name = kind.projectile_name();
-        if self.receiving_module_content.is_some() {
+        if self.object_content.receiving_module_content.is_some() {
             if !self.ensure_host_spawn_template(name) {
                 return None;
             }

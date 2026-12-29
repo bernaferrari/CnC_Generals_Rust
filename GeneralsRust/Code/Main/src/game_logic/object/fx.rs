@@ -51,7 +51,7 @@ impl Object {
     ) {
         let position = object.get_position();
         let id = object.id;
-        let Some(fire) = object.fire_spread.as_mut() else {
+        let Some(fire) = object.damage.fire_spread.as_mut() else {
             return;
         };
         if !fire.burning_sound_name.is_empty() {
@@ -110,7 +110,7 @@ impl Object {
             BodyStateFx::BoneStateChange {
                 new_state, frame, ..
             } => {
-                if let Some(bfx) = object.bone_fx_damage.as_mut() {
+                if let Some(bfx) = object.damage.bone_fx_damage.as_mut() {
                     let old = new_state;
                     bfx.on_body_damage_state_change(&object.template_name, old, new_state, frame);
                 }
@@ -120,7 +120,7 @@ impl Object {
             // objects use the receiving session operations below.
             BodyStateFx::BoneParticleRetirement(_) => {}
             BodyStateFx::FlammableIgnition { frame } => {
-                if let Some(fire) = object.fire_spread.as_mut() {
+                if let Some(fire) = object.damage.fire_spread.as_mut() {
                     fire.burning_sound_active = false;
                     fire.start_fire_spreading_with_draw(
                         frame,
@@ -209,7 +209,7 @@ impl crate::game_logic::GameLogic {
         let source = self
             .objects
             .get(&id)
-            .and_then(|object| object.last_damage_source);
+            .and_then(|object| object.damage.last_damage_source);
         self.fire_owned_fx_list_die_from_source_with_effects(id, source, presentation_effects);
     }
 
@@ -321,7 +321,7 @@ impl crate::game_logic::GameLogic {
             BodyStateFx::BoneStateChange {
                 new_state, frame, ..
             } => {
-                if let Some(bfx) = object.bone_fx_damage.as_mut() {
+                if let Some(bfx) = object.damage.bone_fx_damage.as_mut() {
                     bfx.change_body_state_with_random(new_state, frame, |lo, hi| {
                         random.next_real(lo, hi)
                     });
@@ -395,7 +395,7 @@ impl crate::game_logic::GameLogic {
             BodyStateFx::BoneStateChange {
                 new_state, frame, ..
             } => {
-                if let Some(bfx) = object.bone_fx_damage.as_mut() {
+                if let Some(bfx) = object.damage.bone_fx_damage.as_mut() {
                     bfx.change_body_state_with_random(new_state, frame, |lo, hi| {
                         view.logic_random.next_real(lo, hi)
                     });
@@ -499,7 +499,7 @@ impl crate::game_logic::GameLogic {
         &self,
         id: crate::game_logic::ObjectId,
     ) -> Option<HostFxObjectPose> {
-        let killer = self.objects.get(&id)?.last_damage_source?;
+        let killer = self.objects.get(&id)?.damage.last_damage_source?;
         self.objects.get(&killer).map(|object| {
             Self::observe_host_fx_object(
                 object,

@@ -138,9 +138,9 @@ impl CnCGameEngine {
         let observer_roster = self.receiving_observer_roster();
         let camera_rules = self.game_logic.camera_input_rules();
         self.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.upgrade_definitions,
+            &self.game_logic.map_definitions.upgrade_definitions,
             self.game_logic
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions_shared()),
         );
@@ -167,14 +167,14 @@ impl CnCGameEngine {
                     .unwrap_or(false)
             };
             let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-                &mut logic.lighting_definitions,
+                &mut logic.combat_rules.lighting_definitions,
                 &mut self.render_pipeline,
             );
             let preferences = self.ui_manager.options_preferences_mut();
             let control_bar = &mut self.control_bar;
             let viewport = &mut logic.session_view.camera;
             let common = logic.world_services.common();
-            let show_markers = &mut logic.show_behind_building_markers;
+            let show_markers = &mut logic.display_options.show_behind_building_markers;
             let mut driver = |menu_audio: &mut dyn game_client::gui::menu_audio::MenuAudioEffects, owner: &game_client::gui::window_manager::WindowManagerOwner,
                               campaign: &mut game_client::gui::campaign_manager::CampaignManager,
                               main_menu: &mut game_client::gui::shell::main_menu::MainMenu,

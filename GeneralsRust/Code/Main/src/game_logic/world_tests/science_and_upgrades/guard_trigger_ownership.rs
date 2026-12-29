@@ -74,7 +74,7 @@ fn same_named_guard_area_occupancy_is_owned_by_each_world() {
     first.frame = 100;
     populate(&mut first, true);
     assert_eq!(scan(&first, &first_polygon), Some(ObjectId(88)));
-    assert_eq!(first.frame_objects_changed_trigger_areas.get(), 100);
+    assert_eq!(first.area_queries.frame_objects_changed_trigger_areas.get(), 100);
     first.frame += first.host_guard_enemy_scan_rate().max(1) + 1;
     assert_eq!(
         scan(&first, &first_polygon),
@@ -88,28 +88,28 @@ fn same_named_guard_area_occupancy_is_owned_by_each_world() {
         None,
         "constructing another world must not invalidate this world's cache"
     );
-    assert_eq!(first.frame_objects_changed_trigger_areas.get(), 100);
+    assert_eq!(first.area_queries.frame_objects_changed_trigger_areas.get(), 100);
     second.frame = 20000;
     populate(&mut second, false);
     assert_eq!(scan(&second, &second_polygon), None);
     assert_eq!(
-        second.frame_objects_changed_trigger_areas.get(),
+        second.area_queries.frame_objects_changed_trigger_areas.get(),
         second.frame
     );
-    assert_eq!(first.frame_objects_changed_trigger_areas.get(), 100);
+    assert_eq!(first.area_queries.frame_objects_changed_trigger_areas.get(), 100);
     assert_eq!(
         scan(&first, &first_polygon),
         None,
         "same-name/same-ID other-world scan must not manufacture a local trigger change"
     );
-    assert_eq!(first.frame_objects_changed_trigger_areas.get(), 100);
+    assert_eq!(first.area_queries.frame_objects_changed_trigger_areas.get(), 100);
     second.reset();
     assert_eq!(
         scan(&first, &first_polygon),
         None,
         "resetting another world must not invalidate this world's occupancy cache"
     );
-    assert_eq!(first.frame_objects_changed_trigger_areas.get(), 100);
+    assert_eq!(first.area_queries.frame_objects_changed_trigger_areas.get(), 100);
 }
 
 #[test]
@@ -119,10 +119,10 @@ fn guard_area_stamp_and_occupancy_reset_before_same_id_recreation() {
     logic.frame = 100;
     populate(&mut logic, true);
     assert_eq!(scan(&logic, &area), Some(ObjectId(88)));
-    assert_eq!(logic.frame_objects_changed_trigger_areas.get(), 100);
+    assert_eq!(logic.area_queries.frame_objects_changed_trigger_areas.get(), 100);
     logic.reset();
     assert_eq!(
-        logic.frame_objects_changed_trigger_areas.get(),
+        logic.area_queries.frame_objects_changed_trigger_areas.get(),
         0,
         "CPP GameLogic::reset clears the last trigger-change frame"
     );
@@ -133,7 +133,7 @@ fn guard_area_stamp_and_occupancy_reset_before_same_id_recreation() {
         Some(ObjectId(88)),
         "first scan after local reset refreshes same-name/same-ID occupancy"
     );
-    assert_eq!(logic.frame_objects_changed_trigger_areas.get(), logic.frame);
+    assert_eq!(logic.area_queries.frame_objects_changed_trigger_areas.get(), logic.frame);
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn snapshot_restore_invalidates_guard_occupancy_before_same_id_recreation() {
     assert_eq!(scan(&logic, &area), Some(ObjectId(88)));
     logic.frame = 20000;
     assert_eq!(scan(&logic, &area), None);
-    assert_eq!(logic.frame_objects_changed_trigger_areas.get(), 100);
+    assert_eq!(logic.area_queries.frame_objects_changed_trigger_areas.get(), 100);
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder
@@ -164,5 +164,5 @@ fn snapshot_restore_invalidates_guard_occupancy_before_same_id_recreation() {
         Some(ObjectId(88)),
         "same restored names/IDs/positions must refresh this world's ephemeral cache"
     );
-    assert_eq!(logic.frame_objects_changed_trigger_areas.get(), logic.frame);
+    assert_eq!(logic.area_queries.frame_objects_changed_trigger_areas.get(), logic.frame);
 }

@@ -211,7 +211,7 @@ impl GameLogic {
             let Some(object) = self.host_object_mut(id) else {
                 return;
             };
-            object.last_command_source =
+            object.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
             self.host_script_issue_follow_waypoint_path(
                 &[id],

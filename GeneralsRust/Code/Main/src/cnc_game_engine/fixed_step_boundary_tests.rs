@@ -322,8 +322,8 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
         assert!(!other.has_radar());
         assert_eq!(
             (
-                logic.host_radar.online_transitions,
-                logic.host_radar.offline_transitions
+                logic.recon.host_radar.online_transitions,
+                logic.recon.host_radar.offline_transitions
             ),
             expected_transitions,
             "restoring a provider must not invent another online edge"
@@ -337,10 +337,10 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
         // frame's RadarUpdate phase. C++ compares that processed frame > 1.
         let completed = logic.get_frame().saturating_sub(1) > 1;
         assert_eq!(
-            dish.radar_extension.is_complete(), completed,
+            dish.vision.radar_extension.is_complete(), completed,
             "C++ strict frame > deadline"
         );
-        assert_eq!(dish.radar_extension.deadline(), if completed { 0 } else { 1 });
+        assert_eq!(dish.vision.radar_extension.deadline(), if completed { 0 } else { 1 });
         use crate::game_logic::host_enum_table_residual::{
             host_model_condition_has, radar_extending_model_bit, radar_upgraded_model_bit,
         };
@@ -392,22 +392,22 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
     assert!(restored.objects.registered_is_empty());
     assert_eq!(
         (
-            restored.host_radar.online_transitions,
-            restored.host_radar.offline_transitions
+            restored.recon.host_radar.online_transitions,
+            restored.recon.host_radar.offline_transitions
         ),
         (1, 1)
     );
     let restored_transitions = (
-        restored.host_radar.online_transitions,
-        restored.host_radar.offline_transitions,
+        restored.recon.host_radar.online_transitions,
+        restored.recon.host_radar.offline_transitions,
     );
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore pending radar timer");
     assert_eq!(
         (
-            restored.host_radar.online_transitions,
-            restored.host_radar.offline_transitions
+            restored.recon.host_radar.online_transitions,
+            restored.recon.host_radar.offline_transitions
         ),
         restored_transitions
     );

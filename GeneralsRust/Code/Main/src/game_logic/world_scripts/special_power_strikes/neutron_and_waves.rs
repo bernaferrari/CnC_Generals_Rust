@@ -85,7 +85,7 @@ impl GameLogic {
                     if inner < reach {
                         let outer = neutron_front(age as f32).0;
                         if age == 1 {
-                            self.atmosphere.release_pressure(
+                            self.environment.atmosphere.release_pressure(
                                 meta.position,
                                 meta.source_object.0,
                                 reach,
@@ -150,7 +150,7 @@ impl GameLogic {
                 }
                 #[cfg(feature = "game_client")]
                 let fx_operation_environment = (hit.topple_speed > 0.0
-                    && self.objects.get(&id).is_some_and(|o| o.topple_data.is_some()))
+                    && self.objects.get(&id).is_some_and(|o| o.collapse.topple_data.is_some()))
                     .then(|| self.observe_object_fx_environment_for(id));
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
@@ -160,9 +160,9 @@ impl GameLogic {
                 }
                 if hit.topple_speed > 0.0 {
                     // C++ Object::topple: any ToppleUpdate that isAbleToBeToppled.
-                    let has = obj.topple_data.is_some();
+                    let has = obj.collapse.topple_data.is_some();
                     let able = obj
-                        .topple_data
+                        .collapse.topple_data
                         .as_ref()
                         .map(|t| t.is_able_to_be_toppled())
                         .unwrap_or(false);
@@ -311,7 +311,7 @@ impl GameLogic {
             if !is_wave_guide(object) {
                 continue;
             }
-            let Some(guide) = &object.wave_guide_data else {
+            let Some(guide) = &object.collapse.wave_guide_data else {
                 uninitialized.push((id, object.get_orientation()));
                 continue;
             };
@@ -333,7 +333,7 @@ impl GameLogic {
                 facing,
                 ..Default::default()
             };
-            object.wave_guide_data = Some(Box::new(guide));
+            object.collapse.wave_guide_data = Some(Box::new(guide));
             object.status.disabled_default = true;
         }
 
@@ -341,7 +341,7 @@ impl GameLogic {
             // Preserve the waiting-clock update only when no guide is moving.
             for id in waiting {
                 if let Some(guide) = self.objects.get_mut(&id)
-                    .and_then(|object| object.wave_guide_data.as_mut())
+                    .and_then(|object| object.collapse.wave_guide_data.as_mut())
                 {
                     guide.ensure_active(frame.max(1));
                 }
@@ -384,7 +384,7 @@ impl GameLogic {
             let binding = self
                 .objects
                 .get(&gid)
-                .and_then(|obj| obj.wave_guide_data.as_ref())
+                .and_then(|obj| obj.collapse.wave_guide_data.as_ref())
                 .filter(|wg| !wg.initialized)
                 .map(|_| {
                     let owner = self.world_services.terrain();
@@ -393,7 +393,7 @@ impl GameLogic {
                 });
             if let Some(obj) = self.objects.get_mut(&gid) {
                 let cur = obj.get_position();
-                if let Some(wg) = obj.wave_guide_data.as_mut() {
+                if let Some(wg) = obj.collapse.wave_guide_data.as_mut() {
                     if !wg.initialized {
                         match binding {
                             Some(generals_sim::terrain::WaveGuide1Bind::Follow {
@@ -445,7 +445,7 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&gid) else { continue };
                 let p = obj.get_position();
                 let team = obj.team;
-                if let Some(wg) = obj.wave_guide_data.as_mut() {
+                if let Some(wg) = obj.collapse.wave_guide_data.as_mut() {
                     if wg.reached_destination(p.x, p.z) {
                         wg.mark_done();
                         destroy_ids.push((gid, team));
@@ -466,7 +466,7 @@ impl GameLogic {
             let preferred = self
                 .objects
                 .get(&gid)
-                .and_then(|o| o.wave_guide_data.as_ref())
+                .and_then(|o| o.collapse.wave_guide_data.as_ref())
                 .map(|w| w.preferred_height)
                 .unwrap_or(crate::game_logic::host_wave_guide::WAVE_PREFERRED_HEIGHT);
 
@@ -481,8 +481,8 @@ impl GameLogic {
                 }
                 if self.motion_rules.enhanced() && frame.is_multiple_of(3) {
                     let p = glam::Vec2::new(wx, wy);
-                    self.landscape.ground.wet(p, 0.35);
-                    self.landscape.ground.wave(p, glam::Vec2::from_angle(facing) * 2.);
+                    self.environment.landscape.ground.wet(p, 0.35);
+                    self.environment.landscape.ground.wave(p, glam::Vec2::from_angle(facing) * 2.);
                 }
             }
 
@@ -557,7 +557,7 @@ impl GameLogic {
                     if let Some(wg) = self
                         .objects
                         .get_mut(&gid)
-                        .and_then(|o| o.wave_guide_data.as_mut())
+                        .and_then(|o| o.collapse.wave_guide_data.as_mut())
                     {
                         wg.damage_applications = wg.damage_applications.saturating_add(1);
                     }

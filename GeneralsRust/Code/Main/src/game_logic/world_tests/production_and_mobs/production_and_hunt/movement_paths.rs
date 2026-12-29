@@ -23,7 +23,7 @@ fn finished_move_clears_the_ignored_obstacle() {
     {
         let ai_entry_frame = logic.frame;
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
         unit.set_ai_state(
             AIState::Repairing,
             ai_entry_frame,
@@ -32,7 +32,7 @@ fn finished_move_clears_the_ignored_obstacle() {
         unit.movement.path.push(Vec3::new(10.0, 0.0, 0.0));
         unit.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         assert_eq!(
-            unit.ignored_obstacle_id,
+            unit.blocking.ignored_obstacle_id,
             Some(building),
             "a pack or repair stop must keep the building ignore"
         );
@@ -56,12 +56,12 @@ fn finished_move_clears_the_ignored_obstacle() {
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
         unit.movement.target_position = Some(Vec3::ZERO);
         unit.set_locomotor_goal_position_on_path();
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
     }
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
     {
         let unit = logic.host_object(id).expect("same admitted mover");
-        assert_eq!(unit.ignored_obstacle_id, None);
+        assert_eq!(unit.blocking.ignored_obstacle_id, None);
         assert_eq!(unit.ai_state(), AIState::Idle);
         assert!(unit.movement.path.is_empty());
     }
@@ -84,15 +84,15 @@ fn finished_move_clears_the_ignored_obstacle() {
         unit.movement.set_path_coords(vec![near]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
         unit.movement.target_position = Some(near);
-        unit.close_enough_dist = Some(2.0);
+        unit.navigation.close_enough_dist = Some(2.0);
         unit.set_locomotor_goal_position_on_path();
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
     }
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
     {
         let unit = logic.host_object(id).expect("same admitted mover");
         assert_eq!(
-            unit.ignored_obstacle_id, None,
+            unit.blocking.ignored_obstacle_id, None,
             "arriving inside close-enough distance must drop the ignore"
         );
     }
@@ -125,12 +125,12 @@ fn repair_abort_clears_the_ignored_obstacle() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(building);
+        unit.blocking.ignored_obstacle_id = Some(building);
     }
     logic.update_support_states_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("unit");
     assert_eq!(
-        unit.ignored_obstacle_id, None,
+        unit.blocking.ignored_obstacle_id, None,
         "a unit that cannot repair must drop the building ignore"
     );
     assert!(unit.target.is_none());
@@ -227,7 +227,7 @@ fn full_truck_returns_to_the_supply_center_approach() {
         "path must end at the dock approach {approach:?}, end={end:?} path={:?}",
         unit.movement.path
     );
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     logic
         .host_object_mut(warehouse)
         .expect("warehouse")
@@ -357,7 +357,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
         unit.set_status_moving(false);
         unit.movement.clear_path();
         unit.movement.target_position = None;
-        unit.ignored_obstacle_id = Some(center);
+        unit.blocking.ignored_obstacle_id = Some(center);
     }
     logic.terrain = Some(crate::game_logic::terrain::TerrainData::flat(
         Vec3::new(-1000.0, 0.0, -1000.0),
@@ -379,7 +379,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
         regrouped.supply.truck_state,
         crate::game_logic::SupplyTruckState::Regrouping
     );
-    assert!(regrouped.ignored_obstacle_id.is_none());
+    assert!(regrouped.blocking.ignored_obstacle_id.is_none());
     let regroup = regrouped
         .movement
         .path
@@ -417,7 +417,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
         unit.supply.force_pending = true;
         unit.movement.clear_path();
         unit.movement.target_position = None;
-        unit.ignored_obstacle_id = Some(center);
+        unit.blocking.ignored_obstacle_id = Some(center);
     }
     logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
     let close = logic.host_object(truck).expect("truck");
@@ -426,7 +426,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
         "a truck already inside the bounding-sphere gap must not path, path={:?}",
         close.movement.path
     );
-    assert!(close.ignored_obstacle_id.is_none());
+    assert!(close.blocking.ignored_obstacle_id.is_none());
     assert_eq!(
         close.supply.truck_state,
         crate::game_logic::SupplyTruckState::Regrouping
@@ -497,7 +497,7 @@ fn repair_approach_crosses_the_buildings_obstacle() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         obj.movement.clear_path();
-        obj.waiting_for_path = false;
+        obj.navigation.waiting_for_path = false;
     }
     logic.force_map_loaded_for_path_test(true);
     logic.update();
@@ -564,7 +564,7 @@ fn finished_repair_releases_the_dozer() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_dozer_task_repair_target(Some(pad_id));
-        unit.ignored_obstacle_id = Some(pad_id);
+        unit.blocking.ignored_obstacle_id = Some(pad_id);
         unit.movement.set_path_coords(vec![Vec3::new(20.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
@@ -581,7 +581,7 @@ fn finished_repair_releases_the_dozer() {
     );
     let unit = logic.host_object(dozer).expect("dozer");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.dozer_task_repair_target().is_none());
 }
@@ -629,14 +629,14 @@ fn dead_repair_target_releases_the_dozer() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_dozer_task_repair_target(Some(pad_id));
-        unit.ignored_obstacle_id = Some(pad_id);
+        unit.blocking.ignored_obstacle_id = Some(pad_id);
         unit.movement.set_path_coords(vec![Vec3::new(30.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[dozer], 1.0 / 30.0);
     let unit = logic.host_object(dozer).expect("dozer");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.dozer_task_repair_target().is_none());
 }
@@ -676,7 +676,7 @@ fn repair_without_a_target_does_not_keep_the_task() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_dozer_task_repair_target(Some(pad_id));
-        unit.ignored_obstacle_id = Some(pad_id);
+        unit.blocking.ignored_obstacle_id = Some(pad_id);
         unit.movement.set_path_coords(vec![Vec3::new(40.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
@@ -684,7 +684,7 @@ fn repair_without_a_target_does_not_keep_the_task() {
     let unit = logic.host_object(dozer).expect("dozer");
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert!(unit.dozer_task_repair_target().is_none());
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.target.is_none());
 }
@@ -708,7 +708,7 @@ fn seeker_without_a_pad_goes_idle() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.ignored_obstacle_id = Some(id);
+        unit.blocking.ignored_obstacle_id = Some(id);
         unit.movement.set_path_coords(vec![Vec3::new(40.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
         unit.health.current = 50.0;
@@ -716,7 +716,7 @@ fn seeker_without_a_pad_goes_idle() {
     logic.update_support_states_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("tank");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.ignored_obstacle_id.is_none());
+    assert!(unit.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.target.is_none());
 }
@@ -756,8 +756,8 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
         let (unit, attack_events) = logic.host_object_and_attack_events_mut(tank).expect("tank");
         // C++ requestPath requires an active locomotor with nonzero valid
         // surfaces; synthetic vehicles default to an immobile fixture.
-        unit.cur_locomotor_name = Some("GattlingTankLocomotor".into());
-        unit.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         unit.set_order_target(
             Some(pad),
             attack_events,
@@ -797,7 +797,7 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
     );
     let end = unit.movement.path.last().copied().expect("rally path");
     assert!(end.distance(rally) < 0.1, "the way ends at the rally point itself, end={end:?}");
-    assert_eq!(unit.ignored_obstacle_id, Some(pad));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(pad));
 }
 
 #[test]
@@ -834,8 +834,8 @@ fn passthrough_rally_snapshots_the_pad() {
         let (unit, attack_events) = logic.host_object_and_attack_events_mut(tank).expect("tank");
         // C++ requestPath requires an active locomotor with nonzero valid
         // surfaces; synthetic vehicles default to an immobile fixture.
-        unit.cur_locomotor_name = Some("GattlingTankLocomotor".into());
-        unit.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         unit.set_order_target(
             Some(pad),
             attack_events,
@@ -885,8 +885,8 @@ fn contact_attack_ignores_the_victim() {
         let unit = logic.host_object_mut(attacker).expect("attacker");
         // C++ attack-path requests use the attacker's active locomotor
         // surfaces; a newly-created test object otherwise has mask zero.
-        unit.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        unit.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         crate::fixture_content::arm_with_stats(
             unit,
             crate::game_logic::Weapon {
@@ -911,7 +911,7 @@ fn contact_attack_ignores_the_victim() {
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
@@ -926,7 +926,7 @@ fn contact_attack_ignores_the_victim() {
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
@@ -948,7 +948,7 @@ fn contact_attack_ignores_the_victim() {
     assert!(logic.assign_unit_attack_path(attacker, Some(building), Vec3::new(120.0, 0.0, 0.0)));
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(attacker).expect("attacker");
-    assert_eq!(unit.ignored_obstacle_id, Some(building));
+    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
     let enters_victim_footprint = unit.movement.path.iter().any(|wp| {
         let cell = logic.pathfinding_system.grid.world_to_grid(*wp);
         logic.pathfinding_system.grid.cell_type(cell)
@@ -967,7 +967,7 @@ fn contact_attack_ignores_the_victim() {
         "contact attack should jam the final node to the victim position: {:?}",
         unit.movement.path
     );
-    assert_eq!(unit.path_extra_distance, 100.0);
+    assert_eq!(unit.navigation.path_extra_distance, 100.0);
 }
 
 #[test]
@@ -1041,10 +1041,10 @@ fn ranged_attack_does_not_keep_a_stale_ignore() {
     assert_eq!(logic.pathfinding_system.ignore_obstacle(), None);
     let unit = logic.host_object(attacker).expect("attacker");
     assert_eq!(
-        unit.ignored_obstacle_id, None,
+        unit.blocking.ignored_obstacle_id, None,
         "firing scan should succeed; the fail fallback is not this case"
     );
-    assert_eq!(unit.path_extra_distance, 0.0);
+    assert_eq!(unit.navigation.path_extra_distance, 0.0);
     let end = unit.movement.path.last().copied().expect("firing path");
     let end_x = logic.pathfinding_system.grid.world_to_grid(end).x;
     assert!(
@@ -1074,15 +1074,15 @@ fn intermediate_path_keeps_the_next_segment_distance() {
     ]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.path_extra_distance - 70.0).abs() < 0.01);
-    unit.path_extra_distance = 100.0;
-    unit.is_attack_path = false;
+    assert!((unit.navigation.path_extra_distance - 70.0).abs() < 0.01);
+    unit.navigation.path_extra_distance = 100.0;
+    unit.navigation.is_attack_path = false;
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.path_extra_distance - 70.0).abs() < 0.01);
-    unit.path_extra_distance = 100.0;
-    unit.is_attack_path = true;
+    assert!((unit.navigation.path_extra_distance - 70.0).abs() < 0.01);
+    unit.navigation.path_extra_distance = 100.0;
+    unit.navigation.is_attack_path = true;
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.path_extra_distance - 100.0).abs() < 0.01);
+    assert!((unit.navigation.path_extra_distance - 100.0).abs() < 0.01);
 }
 
 #[test]
@@ -1111,7 +1111,7 @@ fn intermediate_path_distance_follows_optimized_links_after_cursor() {
     unit.movement.path = PathRoute::from_nodes(nodes, false).expect("valid optimized route");
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.path_extra_distance - 70.0).abs() < 0.01);
+    assert!((unit.navigation.path_extra_distance - 70.0).abs() < 0.01);
 }
 
 #[test]
@@ -1131,11 +1131,11 @@ fn exact_waypoint_path_sums_five_links() {
     let unit = logic.host_object_mut(id).expect("unit");
     unit.movement.set_path_coords(points);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
-    unit.is_exact_path = true;
-    unit.is_attack_path = false;
-    unit.path_extra_distance = 100.0;
+    unit.navigation.is_exact_path = true;
+    unit.navigation.is_attack_path = false;
+    unit.navigation.path_extra_distance = 100.0;
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.path_extra_distance - 51.0).abs() < 0.01);
+    assert!((unit.navigation.path_extra_distance - 51.0).abs() < 0.01);
 }
 
 #[test]
@@ -1155,7 +1155,7 @@ fn non_final_hop_keeps_the_obstacle_corner() {
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_loaded,
+            logic.map_load.map_loaded,
             logic.terrain.as_ref(),
             grid,
         );
@@ -1177,8 +1177,8 @@ fn non_final_hop_keeps_the_obstacle_corner() {
         let unit = logic.host_object_mut(unit).expect("unit");
         // C++ requestPath asserts that a unit has at least one valid locomotor
         // surface before invoking Pathfinder::findPath.
-        unit.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        unit.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     }
     logic.force_map_loaded_for_path_test(true);
     let ok = logic.assign_unit_path(unit, Vec3::new(160.0, 0.0, 0.0), &[corner]);
@@ -1251,7 +1251,7 @@ fn live_corner_refreshes_the_extra_distance() {
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
         unit.movement.target_position = Some(Vec3::new(10.0, 0.0, 0.0));
         unit.movement.max_speed = 0.0;
-        unit.path_extra_distance = 0.0;
+        unit.navigation.path_extra_distance = 0.0;
         unit.set_status_moving(true);
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1263,9 +1263,9 @@ fn live_corner_refreshes_the_extra_distance() {
     let unit = logic.host_object(id).expect("unit");
     assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 2);
     assert!(
-        (unit.path_extra_distance - 80.0).abs() < 0.01,
+        (unit.navigation.path_extra_distance - 80.0).abs() < 0.01,
         "live corner must keep the next segment plus the one after, extra={}",
-        unit.path_extra_distance
+        unit.navigation.path_extra_distance
     );
 }
 
@@ -1282,16 +1282,16 @@ fn click_move_sets_follow_path_extra_distance() {
         .expect("unit");
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.path_extra_distance = 100.0;
-        unit.is_attack_path = true;
-        unit.is_exact_path = true;
+        unit.navigation.path_extra_distance = 100.0;
+        unit.navigation.is_attack_path = true;
+        unit.navigation.is_exact_path = true;
     }
     logic.force_map_loaded_for_path_test(true);
     logic.move_object_with_pathfinding_for_test(id, Vec3::new(200.0, 0.0, 0.0), None);
     let unit = logic.host_object(id).expect("unit");
-    assert!(!unit.is_attack_path, "a click move is not a contact attack");
+    assert!(!unit.navigation.is_attack_path, "a click move is not a contact attack");
     assert!(
-        !unit.is_exact_path,
+        !unit.navigation.is_exact_path,
         "a click move is not an exact waypoint path"
     );
     let path = &unit.movement.path;
@@ -1310,9 +1310,9 @@ fn click_move_sets_follow_path_extra_distance() {
         0.0
     };
     assert!(
-        (unit.path_extra_distance - expected).abs() < 0.01,
+        (unit.navigation.path_extra_distance - expected).abs() < 0.01,
         "click move must replace a leftover contact 100, extra={} expected={expected} path={path:?}",
-        unit.path_extra_distance
+        unit.navigation.path_extra_distance
     );
 }
 
@@ -1329,8 +1329,8 @@ fn aircraft_quick_path_restores_a_false_adjust_flag() {
         .expect("jet");
     {
         let jet = logic.host_object_mut(id).expect("jet");
-        jet.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-        jet.loco_appearance = crate::game_logic::LocomotorAppearance::Wings;
+        jet.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+        jet.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Wings;
     }
     logic.pathfinding_system.set_adjust_goal(false);
     assert!(logic.assign_unit_path_for_test(id, Vec3::new(80.0, 30.0, 0.0), &[]));
@@ -1355,14 +1355,14 @@ fn queued_waypoint_drops_the_exact_path_formula() {
         let unit = logic.host_object_mut(id).expect("unit");
         unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::new(40.0, 0.0, 0.0)]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-        unit.is_exact_path = true;
-        unit.path_extra_distance = 100.0;
+        unit.navigation.is_exact_path = true;
+        unit.navigation.path_extra_distance = 100.0;
         unit.set_status_moving(true);
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.append_unit_waypoint_for_test(id, Vec3::new(120.0, 0.0, 0.0)));
     let unit = logic.host_object(id).expect("unit");
-    assert!(!unit.is_exact_path);
+    assert!(!unit.navigation.is_exact_path);
     let path = &unit.movement.path;
     let index = unit.movement.path.cursor_ordinal(&unit.movement.path_cursor);
     let expected = if index + 1 < path.len() {
@@ -1379,9 +1379,9 @@ fn queued_waypoint_drops_the_exact_path_formula() {
         0.0
     };
     assert!(
-        (unit.path_extra_distance - expected).abs() < 0.01,
+        (unit.navigation.path_extra_distance - expected).abs() < 0.01,
         "queued waypoint must use the follow-path distance, extra={} expected={expected} path={path:?}",
-        unit.path_extra_distance
+        unit.navigation.path_extra_distance
     );
 }
 
@@ -1402,8 +1402,8 @@ fn path_installs_drop_the_exact_path_formula() {
         .expect("unit");
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.is_exact_path = true;
-        unit.path_extra_distance = 100.0;
+        unit.navigation.is_exact_path = true;
+        unit.navigation.path_extra_distance = 100.0;
         unit.request_path(
             Vec3::new(30.0, 0.0, 0.0),
             Some(vec![
@@ -1412,13 +1412,13 @@ fn path_installs_drop_the_exact_path_formula() {
                 Vec3::new(30.0, 0.0, 0.0),
             ]),
         );
-        assert!(!unit.is_exact_path);
+        assert!(!unit.navigation.is_exact_path);
         assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 0);
         assert_eq!(
             unit.movement.target_position,
             Some(Vec3::new(10.0, 0.0, 0.0))
         );
-        assert!((unit.path_extra_distance - 50.0).abs() < 0.01);
+        assert!((unit.navigation.path_extra_distance - 50.0).abs() < 0.01);
     }
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     {
@@ -1435,8 +1435,8 @@ fn path_installs_drop_the_exact_path_formula() {
     }
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.is_exact_path = true;
-        unit.path_extra_distance = 100.0;
+        unit.navigation.is_exact_path = true;
+        unit.navigation.path_extra_distance = 100.0;
         unit.apply_move_away_path(
             id,
             &crate::game_logic::pathfinding::PathRoute::from_coords(vec![
@@ -1446,8 +1446,8 @@ fn path_installs_drop_the_exact_path_formula() {
             ]),
             0,
         );
-        assert!(!unit.is_exact_path);
-        assert!((unit.path_extra_distance - 30.0).abs() < 0.01);
+        assert!(!unit.navigation.is_exact_path);
+        assert!((unit.navigation.path_extra_distance - 30.0).abs() < 0.01);
     }
 }
 
@@ -1471,12 +1471,12 @@ fn projectile_precise_z_starts_on_the_last_segment() {
         ]);
         shell.movement.path_cursor = shell.movement.path.cursor_at_ordinal(1);
         shell.refresh_follow_path_extra_distance();
-        assert!(!shell.precise_z_pos);
+        assert!(!shell.locomotor.precise_z_pos);
         shell.movement.path_cursor = shell.movement.path.cursor_at_ordinal(2);
         shell.refresh_follow_path_extra_distance();
-        assert!(shell.precise_z_pos);
+        assert!(shell.locomotor.precise_z_pos);
         shell.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-        assert!(!shell.precise_z_pos);
+        assert!(!shell.locomotor.precise_z_pos);
     }
 }
 
@@ -1496,15 +1496,15 @@ fn extra_distance_uses_the_easy_goal_metric() {
     let last = Vec3::new(20.0, 0.0, 20.0);
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
         unit.movement.set_path_coords(vec![here, middle, last]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-        unit.path_extra_distance = 0.0;
+        unit.navigation.path_extra_distance = 0.0;
     }
     logic.register_path_goal(id, last);
     let unit = logic.host_object_mut(id).expect("unit");
     let strict = unit.host_locomotor_distance_to_goal(here, last);
-    unit.path_extra_distance = 80.0;
+    unit.navigation.path_extra_distance = 80.0;
     let easy = unit.host_locomotor_distance_to_goal(here, last);
     assert!(
         (strict - 40.0).abs() < 0.01,
@@ -1528,11 +1528,11 @@ fn attack_path_request_preserves_the_exact_path_flag() {
         .create_object_for_player("AttackReqInf", 0, Vec3::ZERO)
         .expect("unit");
     let unit = logic.host_object_mut(id).expect("unit");
-    unit.is_exact_path = true;
+    unit.navigation.is_exact_path = true;
     assert!(unit.begin_request_attack_path(None, Vec3::new(40.0, 0.0, 0.0), 10));
-    assert!(unit.is_attack_path);
+    assert!(unit.navigation.is_attack_path);
     assert!(
-        unit.is_exact_path,
+        unit.navigation.is_exact_path,
         "CPP requestAttackPath changes attack-path state but preserves the exact-path flag"
     );
 }
@@ -1550,22 +1550,22 @@ fn saved_object_keeps_path_extra_distance() {
         .expect("unit");
     let envelope = {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.path_extra_distance = 80.0;
-        unit.is_exact_path = true;
-        unit.is_attack_path = false;
+        unit.navigation.path_extra_distance = 80.0;
+        unit.navigation.is_exact_path = true;
+        unit.navigation.is_attack_path = false;
         unit.capture_object_lifecycle()
             .expect("valid lifecycle capture")
     };
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.path_extra_distance = 0.0;
-        unit.is_exact_path = false;
-        unit.is_attack_path = true;
+        unit.navigation.path_extra_distance = 0.0;
+        unit.navigation.is_exact_path = false;
+        unit.navigation.is_attack_path = true;
         unit.apply_object_lifecycle(&envelope)
             .expect("apply");
-        assert!((unit.path_extra_distance - 80.0).abs() < 0.01);
-        assert!(unit.is_exact_path);
-        assert!(!unit.is_attack_path);
+        assert!((unit.navigation.path_extra_distance - 80.0).abs() < 0.01);
+        assert!(unit.navigation.is_exact_path);
+        assert!(!unit.navigation.is_attack_path);
     }
 }
 
@@ -1592,8 +1592,8 @@ fn live_arrival_clears_the_ignored_obstacle() {
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
         unit.movement.target_position = Some(goal);
         unit.movement.max_speed = 0.0;
-        unit.ignored_obstacle_id = Some(ObjectId(9));
-        unit.queue_for_path_frame = 60;
+        unit.blocking.ignored_obstacle_id = Some(ObjectId(9));
+        unit.navigation.queue_for_path_frame = 60;
         unit.set_status_moving(true);
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1604,8 +1604,8 @@ fn live_arrival_clears_the_ignored_obstacle() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("unit");
     assert!(unit.movement.path.is_empty() || !unit.status.moving);
-    assert_eq!(unit.ignored_obstacle_id, None);
-    assert_eq!(unit.queue_for_path_frame, 0);
+    assert_eq!(unit.blocking.ignored_obstacle_id, None);
+    assert_eq!(unit.navigation.queue_for_path_frame, 0);
 }
 
 #[test]
@@ -1624,18 +1624,18 @@ fn live_air_hold_clears_the_ignore_and_the_queue() {
     {
         let ai_entry_frame = logic.frame;
         let unit = logic.host_object_mut(id).expect("jet");
-        unit.cur_locomotor_name =
+        unit.locomotor.cur_locomotor_name =
             Some(crate::game_logic::locomotor_bootstrap::RAPTOR_JET_LOCOMOTOR.into());
-        unit.loco_appearance = LocomotorAppearance::Wings;
+        unit.locomotor.loco_appearance = LocomotorAppearance::Wings;
         unit.movement.set_path_coords(vec![Vec3::ZERO, goal]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
         unit.movement.target_position = Some(goal);
         unit.movement.max_speed = 0.0;
-        unit.ignored_obstacle_id = Some(ObjectId(9));
-        unit.queue_for_path_frame = 60;
-        unit.can_path_through_units = true;
+        unit.blocking.ignored_obstacle_id = Some(ObjectId(9));
+        unit.navigation.queue_for_path_frame = 60;
+        unit.collision.can_path_through_units = true;
         unit.set_precise_z_pos(true);
-        unit.locomotor_goal_type = crate::game_logic::LocoGoalType::PositionOnPath;
+        unit.locomotor.locomotor_goal_type = crate::game_logic::LocoGoalType::PositionOnPath;
         unit.set_status_moving(true);
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1646,13 +1646,13 @@ fn live_air_hold_clears_the_ignore_and_the_queue() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("jet");
     assert!(unit.movement.path.is_empty());
-    assert_eq!(unit.ignored_obstacle_id, None);
-    assert_eq!(unit.queue_for_path_frame, 0);
-    assert!(!unit.can_path_through_units);
-    assert!(!unit.precise_z_pos);
+    assert_eq!(unit.blocking.ignored_obstacle_id, None);
+    assert_eq!(unit.navigation.queue_for_path_frame, 0);
+    assert!(!unit.collision.can_path_through_units);
+    assert!(!unit.locomotor.precise_z_pos);
     assert!(!unit.status.moving);
     assert_eq!(
-        unit.locomotor_goal_type,
+        unit.locomotor.locomotor_goal_type,
         crate::game_logic::LocoGoalType::None
     );
 }
@@ -1673,7 +1673,7 @@ fn rolling_ground_move_redirects_without_stopping_or_waiting_for_retry() {
     let path = logic.route_for_points(vec![start, old]);
     {
         let unit = logic.host_object_mut(id).unwrap();
-        unit.cur_locomotor_name = Some("ConstructionDozerLocomotor".into());
+        unit.locomotor.cur_locomotor_name = Some("ConstructionDozerLocomotor".into());
         unit.set_ai_state(
             AIState::Moving,
             30,
@@ -1681,15 +1681,15 @@ fn rolling_ground_move_redirects_without_stopping_or_waiting_for_retry() {
         );
         unit.movement.path = path;
         unit.movement.target_position = Some(old);
-        unit.requested_destination = Some(old);
+        unit.navigation.requested_destination = Some(old);
         unit.movement.velocity = Vec3::X * 3.;
-        unit.path_timestamp = 29;
+        unit.navigation.path_timestamp = 29;
     }
     for goal in [Vec3::new(240., 0., 130.), Vec3::new(225., 0., 155.)] {
         assert!(logic.assign_player_move_path(id, goal, &[]));
         let unit = logic.host_object(id).unwrap();
-        assert_eq!(unit.requested_destination, Some(goal));
-        assert_eq!(unit.queue_for_path_frame, 0);
+        assert_eq!(unit.navigation.requested_destination, Some(goal));
+        assert_eq!(unit.navigation.queue_for_path_frame, 0);
         assert_eq!(unit.movement.velocity, Vec3::X * 3.);
         assert_eq!(unit.movement.target_position, Some(old));
         assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
@@ -1700,6 +1700,6 @@ fn rolling_ground_move_redirects_without_stopping_or_waiting_for_retry() {
     assert!(logic.unit_command_stop(id).unwrap());
     logic.process_pathfind_queue().unwrap();
     let unit = logic.host_object(id).unwrap();
-    assert!(!unit.waiting_for_path);
+    assert!(!unit.navigation.waiting_for_path);
     assert!(unit.movement.target_position.is_none());
 }

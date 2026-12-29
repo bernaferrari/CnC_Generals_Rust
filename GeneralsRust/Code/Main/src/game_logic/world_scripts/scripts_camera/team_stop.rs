@@ -55,7 +55,7 @@ impl GameLogic {
         for id in &members {
             if let Some(object) = self.host_object_mut(ObjectId(*id)) {
                 if object.has_ai_update_interface() {
-                    object.is_recruitable = true;
+                    object.orders.is_recruitable = true;
                 }
             }
         }

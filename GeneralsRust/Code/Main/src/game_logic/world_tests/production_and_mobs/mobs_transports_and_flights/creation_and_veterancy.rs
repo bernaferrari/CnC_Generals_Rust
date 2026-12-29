@@ -130,7 +130,7 @@ fn map_placed_create_modules_run_on_build_complete() {
         let mut ini = game_engine::common::ini::INI::new();
         ini.with_inline_source(&format!("Upgrade {name}\nType = {upgrade_type}\nEnd\n"), |ini| {
             ini.read_line()?;
-            logic.upgrade_definitions.parse_upgrade_definition(ini)
+            logic.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         })
         .expect("upgrade def");
     }
@@ -188,7 +188,7 @@ fn grant_upgrade_create_branches_player_vs_object_type() {
         let mut ini = game_engine::common::ini::INI::new();
         ini.with_inline_source(&format!("Upgrade {name}\nType = {upgrade_type}\nEnd\n"), |ini| {
             ini.read_line()?;
-            logic.upgrade_definitions.parse_upgrade_definition(ini)
+            logic.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         })
         .expect("upgrade def");
     }

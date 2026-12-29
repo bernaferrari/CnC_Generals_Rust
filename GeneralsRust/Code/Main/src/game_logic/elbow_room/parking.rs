@@ -154,14 +154,14 @@ impl GameLogic {
             }
             let on_the_way = o.ai_state() == AIState::Moving
                 && !reserved_leg(o)
-                && o.requested_destination
+                && o.navigation.requested_destination
                     .zip(shuffle.to)
                     .is_some_and(|(goal, to)| goal.xz().distance(to) < 12.);
             if on_the_way && now < shuffle.since + MOVE_TIMEOUT_FRAMES {
                 return true;
             }
             if on_the_way {
-                self.fieldcraft.halt.push(id);
+                self.field_operations.fieldcraft.halt.push(id);
             }
             *shuffle = Shuffle {
                 to: None,
@@ -175,9 +175,9 @@ impl GameLogic {
     /// Move the most displaced hulls first so the outer row clears space.
     pub(in crate::game_logic) fn make_room(&mut self) {
         let now = self.frame;
-        let mut shuffles = std::mem::take(&mut self.fieldcraft.room.shuffles);
+        let mut shuffles = std::mem::take(&mut self.field_operations.fieldcraft.room.shuffles);
         self.expire_parking_moves(&mut shuffles);
-        let room = &self.fieldcraft.room;
+        let room = &self.field_operations.fieldcraft.room;
         let mut hulls: Vec<_> = self
             .objects
             .registered()
@@ -213,7 +213,7 @@ impl GameLogic {
                 );
             }
         }
-        self.fieldcraft.room.shuffles = shuffles;
+        self.field_operations.fieldcraft.room.shuffles = shuffles;
     }
 }
 

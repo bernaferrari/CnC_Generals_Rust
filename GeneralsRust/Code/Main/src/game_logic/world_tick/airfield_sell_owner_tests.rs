@@ -87,7 +87,7 @@ End
         frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    airfield.last_command_source =
+    airfield.orders.last_command_source =
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
     (world, rack)
 }
@@ -97,8 +97,8 @@ fn aircraft(world: &mut GameLogic, template: &str, ground: f32, height: f32) -> 
         .create_object_for_player(template, 0, Vec3::new(100.0, height, 100.0))
         .unwrap();
     let (object, partition) = world.host_object_and_partition_mut(id).unwrap();
-    object.ground_height = ground;
-    object.ground_height_from_terrain = true;
+    object.surface.ground_height = ground;
+    object.surface.ground_height_from_terrain = true;
     object.set_position_with_partition_owner(
         Vec3::new(100.0, height, 100.0),
         0,
@@ -174,7 +174,7 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
     assert_eq!(world.host_object(rack).unwrap().construction.percent, 0.999);
     assert_eq!(world.host_object(rack).unwrap().ai_state(), AIState::Idle);
     assert_eq!(
-        world.host_object(rack).unwrap().last_command_source,
+        world.host_object(rack).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
     );
     assert_instant_die(&world, slots[0]);
@@ -479,7 +479,7 @@ fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking
         {
             let (object, partition) = world.host_object_and_partition_mut(jet).unwrap();
             object.selection_radius = 8.0;
-            object.crusher_level = 2;
+            object.collision.crusher_level = 2;
             object.movement.velocity = Vec3::new(4.0, 0.0, 0.0);
             object.set_position_with_partition_owner(
                 position - Vec3::new(if entry == 2 { 0.0 } else { 20.0 }, 1.0, 0.0),
@@ -864,8 +864,8 @@ fn loaded_map_jet_taxis_through_its_own_airfield_to_the_runway() {
     let taxi = fixture_locomotor_binding("BasicJetTaxiLocomotor").unwrap();
     let jet = world.host_object_mut(id).unwrap();
     apply_host_locomotor_binding(jet, &taxi);
-    jet.cur_locomotor_name = Some("BasicJetTaxiLocomotor".into());
-    jet.cur_locomotor_set = Some("SET_TAXIING".into());
+    jet.locomotor.cur_locomotor_name = Some("BasicJetTaxiLocomotor".into());
+    jet.locomotor.cur_locomotor_set = Some("SET_TAXIING".into());
 
     // The exact runway marks lie in cells unavailable to ground traffic.
     for mark in [info.runway_start, info.runway_end] {
@@ -877,7 +877,7 @@ fn loaded_map_jet_taxis_through_its_own_airfield_to_the_runway() {
     world.tick_jet_ai_update_all().unwrap();
     let jet = world.host_object(id).unwrap();
     assert!(jet.jet_ai.taxi_to_takeoff);
-    assert!(!jet.waiting_for_path);
+    assert!(!jet.navigation.waiting_for_path);
     assert_eq!(jet.movement.path.last(), Some(&info.runway_start));
     // Drive real locomotor ticks instead of moving the jet to the runway.
     for _ in 0..180 {
@@ -896,7 +896,7 @@ fn loaded_map_jet_taxis_through_its_own_airfield_to_the_runway() {
         info.runway_start,
         jet.movement.target_position
     );
-    assert!(!jet.waiting_for_path && jet.jet_ai.has_pending_command);
+    assert!(!jet.navigation.waiting_for_path && jet.jet_ai.has_pending_command);
     let roll_goal = info.runway_end.with_y(info.runway_approach.y);
     assert_eq!(jet.movement.path.last(), Some(&roll_goal));
 }
@@ -958,7 +958,7 @@ fn player_move_during_taxi_survives_a_world_snapshot_and_flies_after_takeoff() {
     restored.tick_jet_ai_update_all().unwrap();
     let jet = restored.host_object(id).unwrap();
     assert!(!jet.jet_ai.takeoff_in_progress && !jet.jet_ai.has_pending_command);
-    assert_eq!(jet.requested_destination, Some(destination));
+    assert_eq!(jet.navigation.requested_destination, Some(destination));
     assert_eq!(jet.ai_state(), AIState::Moving);
 }
 

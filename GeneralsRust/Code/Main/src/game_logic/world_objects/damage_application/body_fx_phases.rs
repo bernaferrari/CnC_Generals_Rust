@@ -63,8 +63,8 @@ impl GameLogic {
                         fx_override,
                         frame,
                         context,
-                        &mut self.health_events,
-                        Some(&mut self.ownership_events),
+                        &mut self.feedback.health_events,
+                        Some(&mut self.events.ownership_events),
                         |effect| {
                             Self::apply_body_player_effect(players, frame, source_players, effect)
                         },
@@ -102,7 +102,7 @@ impl GameLogic {
                             }
                             let (source, secondary) = resolve_armor_or_body_fx_secondary(
                                 &effect,
-                                object.last_damage_source,
+                                object.damage.last_damage_source,
                                 source,
                                 begin_armor_source,
                                 begin_secondaries,
@@ -116,7 +116,7 @@ impl GameLogic {
                                 self.world_services.shroud(),
                                 &mut self.combat_particles,
                                 frame,
-                                &self.damage_fx_definitions,
+                                &self.combat_rules.damage_fx_definitions,
                                 view,
                             );
                         },
@@ -224,7 +224,7 @@ impl GameLogic {
                                         self.world_services.shroud(),
                                         &mut self.combat_particles,
                                         self.frame,
-                                        &self.damage_fx_definitions,
+                                        &self.combat_rules.damage_fx_definitions,
                                         view,
                                     );
                                 },
@@ -273,7 +273,7 @@ impl GameLogic {
                                         self.world_services.shroud(),
                                         &mut self.combat_particles,
                                         self.frame,
-                                        &self.damage_fx_definitions,
+                                        &self.combat_rules.damage_fx_definitions,
                                         view,
                                     );
                                 },
@@ -416,7 +416,7 @@ impl GameLogic {
                                 self.world_services.shroud(),
                                 &mut self.combat_particles,
                                 self.frame,
-                                &self.damage_fx_definitions,
+                                &self.combat_rules.damage_fx_definitions,
                                 view,
                             )
                         },
@@ -502,7 +502,7 @@ impl GameLogic {
                                 self.world_services.shroud(),
                                 &mut self.combat_particles,
                                 self.frame,
-                                &self.damage_fx_definitions,
+                                &self.combat_rules.damage_fx_definitions,
                                 view,
                             )
                         },

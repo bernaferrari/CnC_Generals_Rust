@@ -91,13 +91,13 @@ fn stealth_opacity_continues_from_real_archive_in_interleaved_worlds() {
         let original = source.host_object(id).unwrap();
         let loaded = restored.host_object(id).unwrap();
         assert_eq!(loaded.stealth_update.pulse_phase, original.stealth_update.pulse_phase);
-        assert_eq!(loaded.camo_friendly_opacity, original.camo_friendly_opacity);
+        assert_eq!(loaded.appearance.camo_friendly_opacity, original.appearance.camo_friendly_opacity);
         let rendered = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut restored, 0).unwrap()
             .unit_render_inputs()
             .into_iter()
             .find(|input| input.id == id)
             .expect("restored friendly stealth is renderable");
-        assert!((rendered.presentation_opacity - original.camo_friendly_opacity).abs() < 1e-5);
+        assert!((rendered.presentation_opacity - original.appearance.camo_friendly_opacity).abs() < 1e-5);
         let phase = restored.host_object(id).unwrap().stealth_update.pulse_phase;
         let random = restored.session_view.client_random.seed_words();
         let _ = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut restored, 0).unwrap();

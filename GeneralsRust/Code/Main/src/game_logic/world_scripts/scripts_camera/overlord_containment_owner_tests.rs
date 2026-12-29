@@ -10,8 +10,8 @@ fn world_with_authored_deaths(
     definitions: Option<(ThingTemplate, ThingTemplate)>,
 ) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut owner = GameLogic::new();
-    owner.world_min = Vec3::ZERO;
-    owner.world_max = Vec3::splat(1000.0);
+    owner.bounds.world_min = Vec3::ZERO;
+    owner.bounds.world_max = Vec3::splat(1000.0);
     owner.add_player(Player::new(1, Team::China, "OverlordOwner", true));
     let mut infantry = ThingTemplate::new("PhysicalBunkerInfantry");
     infantry
@@ -64,8 +64,8 @@ fn world_with_authored_deaths(
 }
 fn world_with_authored_death_source(source: &str) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut owner = GameLogic::new();
-    owner.world_min = Vec3::ZERO;
-    owner.world_max = Vec3::splat(1000.0);
+    owner.bounds.world_min = Vec3::ZERO;
+    owner.bounds.world_max = Vec3::splat(1000.0);
     // Die OCLs resolve through the world's receiving catalog only; a global
     // store entry is never selected at execution.
     owner
@@ -117,7 +117,7 @@ fn overlord_enter_uses_actual_payload_roster_and_preserves_same_id_peer() {
     let (mut owner, unit, hull, payload) = world();
     let (peer, peer_unit, peer_hull, peer_payload) = world();
     assert_eq!((unit, hull, payload), (peer_unit, peer_hull, peer_payload));
-    assert_eq!(owner.host_object(payload).unwrap().max_transport, 5);
+    assert_eq!(owner.host_object(payload).unwrap().passengers.max_transport, 5);
     enter(&mut owner, unit, hull);
     assert_eq!(
         owner.host_object(hull).unwrap().contained_units(),
@@ -162,7 +162,7 @@ fn overlord_delete_detaches_payload_and_riders_before_physical_removal() {
     enter(&mut owner, unit, hull);
     owner.destroy_object(hull).unwrap();
     assert!(owner.host_object(hull).unwrap().status.destroyed);
-    assert!(!owner.host_object(hull).unwrap().overlord_redirection_active);
+    assert!(!owner.host_object(hull).unwrap().passengers.overlord_redirection_active);
     assert!(
         owner
             .host_object(hull)
@@ -195,11 +195,11 @@ fn overlord_redirection_phase_survives_typed_lifecycle_record() {
     owner
         .host_object_mut(hull)
         .unwrap()
-        .overlord_redirection_active = false;
+        .passengers.overlord_redirection_active = false;
     owner
         .host_object_mut(hull)
         .unwrap()
-        .overlord_portable_occupant = None;
+        .passengers.overlord_portable_occupant = None;
     owner
         .host_object_mut(hull)
         .unwrap()
@@ -207,11 +207,11 @@ fn overlord_redirection_phase_survives_typed_lifecycle_record() {
         .unwrap();
     assert_eq!(owner.redirected_containment_owner(hull), payload);
     let outer = owner.host_object_mut(hull).unwrap();
-    outer.overlord_redirection_active = false;
+    outer.passengers.overlord_redirection_active = false;
     let saved_inactive = outer
         .capture_object_lifecycle()
         .expect("valid lifecycle capture");
-    outer.overlord_redirection_active = true;
+    outer.passengers.overlord_redirection_active = true;
     outer
         .apply_object_lifecycle(&saved_inactive)
         .unwrap();
@@ -227,12 +227,12 @@ fn overlord_on_die_deactivates_then_completes_installed_payload_before_removal()
             .objects
             .get_mut(&hull)
             .unwrap()
-            .kill(0, &mut owner.health_events)
+            .kill(0, &mut owner.feedback.health_events)
     );
     let _ = owner.mark_object_for_destruction(hull, None);
-    assert!(!owner.host_object(hull).unwrap().overlord_redirection_active);
+    assert!(!owner.host_object(hull).unwrap().passengers.overlord_redirection_active);
     assert_eq!(
-        owner.host_object(hull).unwrap().overlord_portable_occupant,
+        owner.host_object(hull).unwrap().passengers.overlord_portable_occupant,
         None
     );
     assert!(
@@ -344,7 +344,7 @@ fn authored_payload_contain_death_precedes_instant_death_creation_callback() {
             .objects
             .get_mut(&hull)
             .unwrap()
-            .kill(0, &mut owner.health_events)
+            .kill(0, &mut owner.feedback.health_events)
     );
     let _ = owner.mark_object_for_destruction(hull, None);
     let rider_witness = owner
@@ -422,7 +422,7 @@ fn active_overlord_restore_rejects_wrong_child_and_admits_object_rosters() {
     let valid = saved.objects[&hull].lifecycle.clone();
     for wrong_child in [None, Some(hull), Some(unit), Some(foreign)] {
         let mut malformed = owner.host_object(hull).unwrap().clone();
-        malformed.overlord_portable_occupant = wrong_child;
+        malformed.passengers.overlord_portable_occupant = wrong_child;
         *saved.objects.get_mut(&hull).unwrap().lifecycle = malformed
             .capture_object_lifecycle()
             .expect("valid lifecycle capture");

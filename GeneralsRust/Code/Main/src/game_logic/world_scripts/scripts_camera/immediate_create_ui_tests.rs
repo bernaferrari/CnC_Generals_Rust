@@ -77,7 +77,7 @@ fn immediate_creation_callback_inherits_ui_before_parent_next_action() {
                 ],
                 true,
             ));
-            let interpreter = engine(peer.mission_scripts.clone(), list);
+            let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
             let before = owner.host_objects().registered_len();
             let peer_before = peer.host_objects().registered_len();
             let mut ui = RecordingUi::default();
@@ -107,10 +107,10 @@ fn immediate_creation_callback_inherits_ui_before_parent_next_action() {
                 owner.session_view.pending_letterbox_visibility.is_empty(),
                 "delivered nested UI cannot be replayed by native drain"
             );
-            assert!(!owner.cinematic_letterbox);
+            assert!(!owner.cinematics.cinematic_letterbox);
             assert_eq!(peer.host_objects().registered_len(), peer_before);
             assert!(peer.session_view.pending_letterbox_visibility.is_empty());
-            assert_camera_queues_empty(&peer.mission_scripts);
+            assert_camera_queues_empty(&peer.scripting.mission_scripts);
         },
     );
 }

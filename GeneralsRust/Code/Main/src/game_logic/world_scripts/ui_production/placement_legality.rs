@@ -618,7 +618,7 @@ impl GameLogic {
             .get(template_name)
             .is_some_and(|template| template.is_kind_of(KindOf::CannotBuildNearSupplies))
         {
-            let border = if self.map_loaded {
+            let border = if self.map_load.map_loaded {
                 self.world_services
                     .common()
                     .system
@@ -667,7 +667,7 @@ impl GameLogic {
         };
         // C++ SHROUD_REVEALED: require CELLSHROUD_CLEAR for human build.
         // When fog_of_war is off or no shroud grid is initialized, fail-open (clear).
-        let shrouded = if !checks(LOCAL_LEGAL_SHROUD_REVEALED) || !self.skirmish_rules.fog_of_war {
+        let shrouded = if !checks(LOCAL_LEGAL_SHROUD_REVEALED) || !self.match_rules.skirmish_rules.fog_of_war {
             false
         } else {
             let player_id = builder_id
@@ -759,7 +759,7 @@ impl GameLogic {
         let grid = &self.pathfinding_system.grid;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            self.map_loaded,
+            self.map_load.map_loaded,
             self.terrain.as_ref(),
             grid,
         );
@@ -768,7 +768,7 @@ impl GameLogic {
         }
 
         let (min, max) = self.world_bounds();
-        let (edge, allowed_variation) = if self.map_loaded {
+        let (edge, allowed_variation) = if self.map_load.map_loaded {
             let data = self
                 .world_services
                 .common()
@@ -836,7 +836,7 @@ impl GameLogic {
                     {
                         high = high.max(height);
                         low = low.min(height);
-                    } else if self.map_loaded {
+                    } else if self.map_load.map_loaded {
                         return Err(LBC_RESTRICTED_TERRAIN);
                     }
                     Ok(())

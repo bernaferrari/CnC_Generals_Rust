@@ -131,7 +131,7 @@ fn receiving_special_power_radius(
     template_name: &str,
 ) -> f32 {
     world
-        .receiving_module_content
+        .object_content.receiving_module_content
         .as_ref()
         .and_then(|content| {
             content

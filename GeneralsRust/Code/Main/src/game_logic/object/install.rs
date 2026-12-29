@@ -408,7 +408,7 @@ impl Object {
 
     pub(in crate::game_logic) fn reset_unmanned_veterancy_and_healing(&mut self, frame: u32) {
         self.set_rider_change_veterancy_level_inner(VeterancyLevel::Rookie, None, None, frame);
-        if let Some(heal) = self.default_auto_heal.as_mut() {
+        if let Some(heal) = self.healing.default_auto_heal.as_mut() {
             heal.undo_upgrade();
         }
     }
@@ -547,11 +547,11 @@ impl Object {
     /// retained on this object's template.  A vehicle-looking template with
     /// no authored DeployStyle behavior must remain an ordinary mobile unit.
     pub fn install_deploy_style_if_needed(&mut self) {
-        if self.deploy_style.is_some() {
+        if self.squad.deploy_style.is_some() {
             return;
         }
         if let Some(metadata) = self.get_template().deploy_style_metadata.as_ref() {
-            self.deploy_style = Some(
+            self.squad.deploy_style = Some(
                 crate::game_logic::host_deploy_style::HostDeployStyleData::from_metadata(metadata),
             );
         }
@@ -559,7 +559,7 @@ impl Object {
 
     /// C++ TensileFormationUpdate install (AvalancheChunk peels).
     pub fn install_tensile_formation_if_needed(&mut self) {
-        if self.tensile_formation.is_some() {
+        if self.squad.tensile_formation.is_some() {
             return;
         }
         if let Some(data) =
@@ -567,13 +567,13 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.tensile_formation = Some(Box::new(data));
+            self.squad.tensile_formation = Some(Box::new(data));
         }
     }
 
     pub fn install_fire_spread_if_needed(&mut self) {
-        if self.fire_spread.is_none() {
-            self.fire_spread =
+        if self.damage.fire_spread.is_none() {
+            self.damage.fire_spread =
                 crate::game_logic::host_fire_spread::fire_spread_from_authored(
                     self.get_template(),
                 ).map(Box::new);
@@ -582,16 +582,16 @@ impl Object {
 
     /// C++ Object::setShroudRange (ActiveShroudUpgrade).
     pub fn set_shroud_range(&mut self, new_range: f32) {
-        self.shroud_range =
+        self.vision.shroud_range =
             crate::game_logic::host_active_shroud_upgrade::apply_active_shroud_range(
-                self.shroud_range,
+                self.vision.shroud_range,
                 new_range,
             );
     }
 
     pub fn install_animation_steering_if_needed(&mut self) {
-        if self.animation_steering.is_none() {
-            self.animation_steering =
+        if self.collapse.animation_steering.is_none() {
+            self.collapse.animation_steering =
                 crate::game_logic::host_animation_steering::authored_animation_steering(
                     self.get_template(),
                 );
@@ -605,20 +605,20 @@ impl Object {
             .get_template()
             .authored_module_data::<FloatUpdateModuleData>("FloatUpdate")
             .map(|data| FloatUpdateState::new(data.enabled));
-        self.float_update = state;
+        self.collapse.float_update = state;
     }
 
     pub(in crate::game_logic) fn install_authored_prone_update(&mut self) {
         use generals_sim::object::prone_update::{ProneUpdateModuleData, ProneUpdateState};
 
-        self.prone_update = self
+        self.collapse.prone_update = self
             .get_template()
             .authored_module_data::<ProneUpdateModuleData>("ProneUpdate")
             .map(|data| ProneUpdateState::new(data.damage_to_frames_ratio));
     }
 
     pub fn install_radius_decal_update_if_needed(&mut self) {
-        if self.radius_decal_update.is_some() {
+        if self.appearance.radius_decal_update.is_some() {
             return;
         }
         if let Some(data) =
@@ -626,12 +626,12 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.radius_decal_update = Some(Box::new(data));
+            self.appearance.radius_decal_update = Some(Box::new(data));
         }
     }
 
     pub fn install_spectre_gunship_deployment_if_needed(&mut self) {
-        if self.spectre_gunship_deployment.is_some() {
+        if self.powers.spectre_gunship_deployment.is_some() {
             return;
         }
         if let Some(data) =
@@ -639,12 +639,12 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.spectre_gunship_deployment = Some(Box::new(data));
+            self.powers.spectre_gunship_deployment = Some(Box::new(data));
         }
     }
 
     pub fn install_spectre_gunship_update_if_needed(&mut self) {
-        if self.spectre_gunship_update.is_some() {
+        if self.powers.spectre_gunship_update.is_some() {
             return;
         }
         if let Some(data) =
@@ -652,12 +652,12 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.spectre_gunship_update = Some(Box::new(data));
+            self.powers.spectre_gunship_update = Some(Box::new(data));
         }
     }
 
     pub fn install_smart_bomb_target_homing_if_needed(&mut self) {
-        if self.smart_bomb_target_homing.is_some() {
+        if self.flights.smart_bomb_target_homing.is_some() {
             return;
         }
         if let Some(data) =
@@ -665,13 +665,13 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.smart_bomb_target_homing = Some(data);
+            self.flights.smart_bomb_target_homing = Some(data);
         }
     }
 
     pub fn set_smart_bomb_target(&mut self, target: glam::Vec3) -> bool {
         self.install_smart_bomb_target_homing_if_needed();
-        self.smart_bomb_target_homing
+        self.flights.smart_bomb_target_homing
             .as_mut()
             .map(|h| h.set_target_position(target))
             .unwrap_or(false)
@@ -750,7 +750,7 @@ impl Object {
             Some(crate::game_logic::host_deliver_payload::CargoPayload::Anthrax(_))
         );
         let rd = self
-            .radius_decal_update
+            .appearance.radius_decal_update
             .get_or_insert_with(Default::default);
         let tmpl =
             crate::game_logic::host_radius_decal_update::default_delivery_decal_template_for_host(
@@ -767,7 +767,7 @@ impl Object {
 
     /// C++ HeadOffMapState::onEnter killDeliveryDecal.
     pub fn kill_delivery_radius_decal(&mut self) {
-        if let Some(rd) = self.radius_decal_update.as_mut() {
+        if let Some(rd) = self.appearance.radius_decal_update.as_mut() {
             rd.kill_radius_decal();
         }
         self.status.attacking = false;
@@ -776,20 +776,20 @@ impl Object {
     /// C++ ModuleFactory constructs BaseRegenerateUpdate only when the
     /// template authors the module (empty INI body); no KindOf or name peel.
     pub fn install_base_regenerate_if_needed(&mut self) {
-        if self.base_regenerate.is_some() {
+        if self.healing.base_regenerate.is_some() {
             return;
         }
         if self
             .get_template()
             .authors_behavior_module("BaseRegenerateUpdate")
         {
-            self.base_regenerate =
+            self.healing.base_regenerate =
                 Some(crate::game_logic::host_base_regenerate::HostBaseRegenerateData::new());
         }
     }
 
     pub fn install_default_auto_heal_if_needed(&mut self) {
-        if self.default_auto_heal.is_some() {
+        if self.healing.default_auto_heal.is_some() {
             return;
         }
         if let Some(data) =
@@ -798,18 +798,18 @@ impl Object {
                 self.is_trainable(),
             )
         {
-            self.default_auto_heal = Some(data);
+            self.healing.default_auto_heal = Some(data);
         }
     }
 
     pub fn notify_base_regenerate_damage(&mut self, current_frame: u32, is_healing: bool) {
-        if let Some(br) = self.base_regenerate.as_mut() {
+        if let Some(br) = self.healing.base_regenerate.as_mut() {
             br.on_damage(current_frame, is_healing);
         }
     }
 
     pub fn has_fire_spread(&self) -> bool {
-        self.fire_spread.is_some()
+        self.damage.fire_spread.is_some()
     }
 
     pub(in crate::game_logic) fn try_ignite_fire_spread_with_body_fx(
@@ -818,7 +818,7 @@ impl Object {
         body_fx: &mut crate::game_logic::object::BodyStateFxReceiver<'_>,
     ) -> bool {
         let can_ignite = self
-            .fire_spread
+            .damage.fire_spread
             .as_ref()
             .is_some_and(|fire| fire.would_ignite());
         if !can_ignite {
@@ -830,7 +830,7 @@ impl Object {
     }
 
     pub fn has_tensile_formation(&self) -> bool {
-        self.tensile_formation.is_some()
+        self.squad.tensile_formation.is_some()
     }
 
     /// Health fraction for BODY_DAMAGED residual gate.
@@ -845,7 +845,7 @@ impl Object {
 
     /// True when DeployStyle residual allows firing this frame.
     pub fn deploy_style_allows_fire(&self) -> bool {
-        match self.deploy_style.as_ref() {
+        match self.squad.deploy_style.as_ref() {
             None => true,
             Some(d) => d.is_ready_to_attack(),
         }
@@ -853,7 +853,7 @@ impl Object {
 
     /// True when DeployStyle residual allows pathing this frame.
     pub fn deploy_style_allows_move(&self) -> bool {
-        match self.deploy_style.as_ref() {
+        match self.squad.deploy_style.as_ref() {
             None => true,
             Some(d) => d.is_ready_to_move(),
         }
@@ -867,7 +867,7 @@ impl Object {
         mode: crate::game_logic::host_command_button_hunt::HostCommandButtonHuntMode,
         current_frame: u32,
     ) {
-        self.command_button_hunt = Some(
+        self.orders.command_button_hunt = Some(
             crate::game_logic::host_command_button_hunt::HostCommandButtonHuntData::new(
                 mode,
                 current_frame,
@@ -876,20 +876,20 @@ impl Object {
     }
 
     pub fn clear_command_button_hunt(&mut self) {
-        if let Some(h) = self.command_button_hunt.as_mut() {
+        if let Some(h) = self.orders.command_button_hunt.as_mut() {
             h.clear();
         }
-        self.command_button_hunt = None;
+        self.orders.command_button_hunt = None;
     }
 
     pub fn flash_as_selected(&mut self) {
-        self.selection_flash
+        self.appearance.selection_flash
             .flash(crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES);
     }
 
     /// C++ `Drawable::flashAsSelected(&color)` — explicit envelope RGB (already saturated).
     pub fn flash_as_selected_with_color(&mut self, color: [f32; 3]) {
-        self.selection_flash.flash_with_color(
+        self.appearance.selection_flash.flash_with_color(
             crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
             color,
         );
@@ -897,13 +897,13 @@ impl Object {
 
     /// True while selection flash envelope residual is active.
     pub fn is_selection_flashing(&self) -> bool {
-        self.selection_flash.is_flashing()
+        self.appearance.selection_flash.is_flashing()
     }
 
     /// Tick selection flash residual once per logic frame.
     #[inline]
     pub fn tick_selection_flash(&mut self) {
-        self.selection_flash.tick();
+        self.appearance.selection_flash.tick();
     }
 
     #[cfg(test)]
@@ -1190,7 +1190,7 @@ impl Object {
         self.get_template()
             .energy_production
             .filter(|&base| base > 0)
-            .map(|_| self.power_provided)
+            .map(|_| self.production.power_provided)
             .filter(|&delta| delta != 0)
     }
 
@@ -1202,7 +1202,7 @@ impl Object {
         // Older compound setters also announce this edge after the canonical
         // status setter. Preserve one callback per actual aggregate transition.
         if self
-            .applied_modules.pending_radar_disabled_edges
+            .upgrades.applied_modules.pending_radar_disabled_edges
             .last()
             .is_some_and(|edge| edge.becoming_disabled == becoming_disabled)
         {
@@ -1216,15 +1216,15 @@ impl Object {
         if let Some(rules) = &self.thing.template.radar_upgrade_rules {
             for (module_index, rule) in rules.iter().enumerate().take(1) {
                 if self
-                    .applied_modules.radar_upgrade_executed
+                    .upgrades.applied_modules.radar_upgrade_executed
                     .get(module_index)
                     .copied()
                     .unwrap_or(false)
                 {
-                    self.applied_modules.radar_upgrade_contributors
+                    self.upgrades.applied_modules.radar_upgrade_contributors
                         .resize(rules.len(), Vec::new());
                     if let Some(owner) = self.owner_player_id {
-                        let contributions = &mut self.applied_modules.radar_upgrade_contributors[module_index];
+                        let contributions = &mut self.upgrades.applied_modules.radar_upgrade_contributors[module_index];
                         if becoming_disabled {
                             if let Some(position) = contributions.iter().position(|&id| id == owner)
                             {
@@ -1234,7 +1234,7 @@ impl Object {
                             contributions.push(owner);
                         }
                     }
-                    self.applied_modules.pending_radar_disabled_edges.push(
+                    self.upgrades.applied_modules.pending_radar_disabled_edges.push(
                         crate::game_logic::host_radar::RadarDisabledEdge {
                             player_id: self.owner_player_id,
                             becoming_disabled,
@@ -1253,7 +1253,7 @@ impl Object {
     pub(crate) fn take_radar_disabled_edges(
         &mut self,
     ) -> Vec<crate::game_logic::host_radar::RadarDisabledEdge> {
-        self.applied_modules
+        self.upgrades.applied_modules
             .present_mut()
             .map(|modules| std::mem::take(&mut modules.pending_radar_disabled_edges))
             .unwrap_or_default()
@@ -1341,8 +1341,8 @@ impl Object {
         self.set_status_parachute_open(true);
         // C++ ParachuteContain.cpp:385-386 — opening chute sets CloseEnoughDist 10
         // and CloseEnoughDist3D FALSE.
-        self.close_enough_dist = Some(10.0);
-        self.close_enough_dist_3d = false;
+        self.navigation.close_enough_dist = Some(10.0);
+        self.navigation.close_enough_dist_3d = false;
         self.status.parachute_pitch = 0.0;
         self.status.parachute_roll = 0.0;
         self.status.parachute_pitch_rate = parachute_initial_pitch_rate();
@@ -1468,7 +1468,7 @@ mod receiving_ejection_frame_tests {
                 .apply_eject_invulnerable_at(now + 60, now);
         }
         let first_pilot = first.objects.get_mut(&id).unwrap();
-        let first_timer = first_pilot.defection_helper.as_ref().unwrap();
+        let first_timer = first_pilot.interactions.defection_helper.as_ref().unwrap();
         assert_eq!(
             (first_timer.detection_start, first_timer.detection_end),
             (41, 101)
@@ -1479,7 +1479,7 @@ mod receiving_ejection_frame_tests {
         first_pilot.tick_eject_invulnerable(101);
         assert!(!first_pilot.is_eject_invulnerable());
         let second_pilot = second.objects.get(&id).unwrap();
-        let second_timer = second_pilot.defection_helper.as_ref().unwrap();
+        let second_timer = second_pilot.interactions.defection_helper.as_ref().unwrap();
         assert_eq!(
             (second_timer.detection_start, second_timer.detection_end),
             (900, 960)

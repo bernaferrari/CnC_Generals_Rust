@@ -157,17 +157,17 @@ fn cave_snapshot_postload_restores_receiving_passengers_and_original_team() {
     assert_eq!(receiving.cave_networks().cave_ids_for_index(7), vec![first, second]);
     assert_eq!(receiving.cave_networks().contained_for_index(7), vec![rider]);
     assert_eq!(receiving.host_object(rider).unwrap().contained_by, Some(first));
-    assert!(receiving.host_object(rider).unwrap().drawable_hidden);
+    assert!(receiving.host_object(rider).unwrap().appearance.drawable_hidden);
     assert_eq!(receiving.host_object(first).unwrap().owner_player_id, Some(players.rider));
     assert!(receiving.exit_cave_unit(rider, second));
     assert_eq!(receiving.host_object(first).unwrap().team_instance_identity(), original_team);
     assert_eq!(receiving.host_object(second).unwrap().team_instance_identity(), original_team);
     assert_eq!(receiving.host_object(rider).unwrap().contained_by, None);
-    assert!(!receiving.host_object(rider).unwrap().drawable_hidden);
+    assert!(!receiving.host_object(rider).unwrap().appearance.drawable_hidden);
     assert_eq!(source.cave_networks().contained_for_index(7), vec![rider]);
-    assert!(source.host_object(rider).unwrap().drawable_hidden);
+    assert!(source.host_object(rider).unwrap().appearance.drawable_hidden);
     assert!(peer.cave_networks().contained_for_index(7).is_empty());
-    assert!(!peer.host_object(peer_rider).unwrap().drawable_hidden);
+    assert!(!peer.host_object(peer_rider).unwrap().appearance.drawable_hidden);
 }
 
 #[test]
@@ -248,9 +248,9 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     let cave = create(&mut game);
     let peer_cave = create(&mut peer);
     assert_eq!(cave, peer_cave);
-    assert_eq!(game.host_object(cave).unwrap().cave_index, 7);
+    assert_eq!(game.host_object(cave).unwrap().passengers.cave_index, 7);
     assert!(game.host_object(cave).unwrap().status.under_construction);
-    assert!(game.host_object(cave).unwrap().cave_needs_build_complete);
+    assert!(game.host_object(cave).unwrap().passengers.cave_needs_build_complete);
     assert_eq!(game.cave_networks().index_of(cave), None);
     let builder = SnapshotBuilder::new();
     let snapshot = clone_bincode_snapshot(&builder.create_world_snapshot(&game).unwrap());
@@ -261,12 +261,12 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     builder
         .restore_from_snapshot(&direct, &mut restored)
         .unwrap();
-    assert_eq!(restored.host_object(cave).unwrap().cave_index, 7);
+    assert_eq!(restored.host_object(cave).unwrap().passengers.cave_index, 7);
     assert!(
         restored
             .host_object(cave)
             .unwrap()
-            .cave_needs_build_complete
+            .passengers.cave_needs_build_complete
     );
     assert!(
         restored
@@ -276,7 +276,7 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
             .under_construction
     );
     assert_eq!(restored.cave_networks().index_of(cave), None);
-    assert_eq!(peer.host_object(peer_cave).unwrap().cave_index, 7);
+    assert_eq!(peer.host_object(peer_cave).unwrap().passengers.cave_index, 7);
     assert_eq!(peer.cave_networks().index_of(peer_cave), None);
 
     let mut wrong_owner = clone_bincode_snapshot(&snapshot);
@@ -313,7 +313,7 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
         !restored
             .host_object(cave)
             .unwrap()
-            .cave_needs_build_complete
+            .passengers.cave_needs_build_complete
     );
     assert_eq!(restored.cave_networks().index_of(cave), Some(7));
     assert!(restored.try_set_cave_index(cave, 9));
@@ -323,12 +323,12 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     builder
         .restore_from_snapshot(&switched, &mut reloaded)
         .unwrap();
-    assert_eq!(reloaded.host_object(cave).unwrap().cave_index, 9);
+    assert_eq!(reloaded.host_object(cave).unwrap().passengers.cave_index, 9);
     assert!(
         !reloaded
             .host_object(cave)
             .unwrap()
-            .cave_needs_build_complete
+            .passengers.cave_needs_build_complete
     );
     assert_eq!(reloaded.cave_networks().index_of(cave), Some(9));
     let mut conflicting = clone_bincode_snapshot(&switched);
@@ -562,7 +562,7 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
         restored.host_authoritative_contained_units(b),
         vec![rider],
         "restored object index {}, tracker index {:?}, pool contains rider {}",
-        restored.host_object(b).unwrap().cave_index,
+        restored.host_object(b).unwrap().passengers.cave_index,
         restored.cave_networks().index_of(b),
         restored.cave_networks().is_in_network(7, rider),
     );

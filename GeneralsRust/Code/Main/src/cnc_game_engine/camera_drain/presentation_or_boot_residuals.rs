@@ -55,7 +55,7 @@ impl CnCGameEngine {
                 let is_barracks = name.contains("barracks")
                     || o.building_type
                         == Some(crate::presentation_frame::PresentationBuildingType::Barracks);
-                let is_producer = o.can_produce
+                let is_producer = o.production.can_produce
                     || is_barracks
                     || name.contains("warfactory")
                     || name.contains("airfield")
@@ -63,7 +63,7 @@ impl CnCGameEngine {
                 if !is_producer {
                     continue;
                 }
-                if o.under_construction {
+                if o.construction.under_construction {
                     unfinished.push(o.id);
                     continue;
                 }

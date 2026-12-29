@@ -87,7 +87,7 @@ fn deletion_phase_scene(recrew: bool) {
     {
         let v = world.objects.get_mut(&vehicle).unwrap();
         v.apply_kill_pilot_unmanned(
-            &mut world.health_events,
+            &mut world.feedback.health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         v.name.clear();
@@ -95,7 +95,7 @@ fn deletion_phase_scene(recrew: bool) {
         i.name = "RecrewNamedInfantry".into();
         i.movement.max_speed = 30.;
         // Exercise the actual collision's ignored-obstacle recrew admission.
-        i.ignored_obstacle_id = Some(vehicle);
+        i.blocking.ignored_obstacle_id = Some(vehicle);
     }
     assert!(world.can_execute_infantry_unmanned_recrew(infantry, vehicle));
     with_physical_retirement_view(

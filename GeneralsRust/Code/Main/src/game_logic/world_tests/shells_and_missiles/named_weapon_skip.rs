@@ -85,7 +85,7 @@ fn troop_crawler_named_non_assault_weapon_skips_assault_deploy_object_hit() {
         .expect("enemy");
     {
         let (c, attack_events) = game_logic.host_object_and_attack_events_mut(id).unwrap();
-        c.is_troop_crawler_transport = true;
+        c.passengers.is_troop_crawler_transport = true;
         c.attack_target(
             enemy,
             0,

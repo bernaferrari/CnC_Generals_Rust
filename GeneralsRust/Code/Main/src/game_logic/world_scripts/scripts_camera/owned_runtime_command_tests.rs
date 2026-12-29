@@ -51,14 +51,14 @@ fn team_attack_team_keeps_group_and_locomotor_and_uses_owned_victim_roster() {
     );
     let object = owner.host_object(unit).unwrap();
     assert_eq!(object.target, Some(target));
-    assert_eq!(object.formation_id, 19);
+    assert_eq!(object.navigation.formation_id, 19);
     assert_eq!(
-        object.cur_locomotor_set.as_deref(),
+        object.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_PANIC")
     );
-    assert_eq!(object.max_shots_to_fire, -1);
+    assert_eq!(object.firing.max_shots_to_fire, -1);
     assert_eq!(
-        object.last_command_source,
+        object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(peer.host_object(peer_unit).unwrap().target, None);
@@ -160,7 +160,7 @@ fn team_guard_supply_center_hands_the_calling_roster_to_its_controller() {
     assert_eq!(owner.ai_group_members_of(unit), Some(vec![unit]));
     assert_eq!(owner.ai_group_id_of(opponent), None);
     assert_eq!(
-        owner.host_object(unit).unwrap().last_command_source,
+        owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
 }
@@ -204,7 +204,7 @@ fn team_attack_area_creates_owned_group_and_uses_the_calling_players_polygon() {
     assert_eq!(owner.ai_group_members_of(unit).unwrap(), [unit]);
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.target, None);
-    assert_eq!(actor.attack_priority_set, None);
+    assert_eq!(actor.orders.attack_priority_set, None);
 
     owner
         .host_trigger_world
@@ -224,7 +224,7 @@ fn team_attack_area_creates_owned_group_and_uses_the_calling_players_polygon() {
     execute(&mut owner, "[Skirmish]MyInnerPerimeter");
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.target, None);
-    assert_eq!(actor.attack_priority_set, None);
+    assert_eq!(actor.orders.attack_priority_set, None);
     owner.host_object_mut(unit).unwrap().status.disabled_held = false;
 
     execute(&mut owner, "[Skirmish]MyInnerPerimeter");
@@ -232,9 +232,9 @@ fn team_attack_area_creates_owned_group_and_uses_the_calling_players_polygon() {
     assert_eq!(owner.ai_group_members_of(unit).unwrap(), [unit]);
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.target, Some(target));
-    assert_eq!(actor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
+    assert_eq!(actor.locomotor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
     assert_eq!(
-        actor.last_command_source,
+        actor.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(peer.ai_group_id_of(peer_unit), None);
@@ -282,17 +282,17 @@ fn named_waypoint_orders_read_owned_map_preserve_formation_and_use_script_source
         1
     );
     let object = owner.host_object(unit).unwrap();
-    assert_eq!(object.formation_id, 19);
+    assert_eq!(object.navigation.formation_id, 19);
     assert_eq!(
-        object.cur_locomotor_set.as_deref(),
+        object.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL")
     );
     assert_eq!(
-        object.last_command_source,
+        object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        object.requested_destination,
+        object.navigation.requested_destination,
         Some(Vec3::new(80.0, 0.0, 90.0))
     );
     assert_eq!(
@@ -307,12 +307,12 @@ fn named_waypoint_orders_read_owned_map_preserve_formation_and_use_script_source
         1
     );
     assert_eq!(
-        owner.host_object(unit).unwrap().last_command_source,
+        owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(peer.host_object(peer_unit).unwrap().formation_id, 19);
+    assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 19);
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().requested_destination,
+        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
         None
     );
 }
@@ -359,11 +359,11 @@ fn team_move_uses_the_receiving_world_for_colliding_object_ids() {
         1
     );
     assert_eq!(
-        owner.host_object(unit).unwrap().requested_destination,
+        owner.host_object(unit).unwrap().navigation.requested_destination,
         Some(Vec3::new(180.0, 0.0, 210.0))
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().requested_destination,
+        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
         None
     );
 }
@@ -440,14 +440,14 @@ fn team_move_this_team_uses_calling_team_identity() {
         owner
             .host_object(calling_unit)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         Some(Vec3::new(210.0, 0.0, 230.0))
     );
     assert_eq!(
         owner
             .host_object(condition_unit)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         None
     );
 }
@@ -524,14 +524,14 @@ fn team_move_this_team_prefers_calling_team_identity_over_condition_team() {
         owner
             .host_object(calling_unit)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         Some(Vec3::new(210.0, 0.0, 230.0))
     );
     assert_eq!(
         owner
             .host_object(condition_unit)
             .unwrap()
-            .requested_destination,
+            .navigation.requested_destination,
         None
     );
 }
@@ -593,7 +593,7 @@ fn team_transfer_updates_sibling_owner_views_and_preserves_selected_team_scope()
     );
     assert_eq!(owner.host_object(unit).unwrap().team, Team::China);
     assert_eq!(owner.host_object(sibling_unit).unwrap().team, Team::China);
-    assert_eq!(owner.host_object(unit).unwrap().formation_id, 19);
+    assert_eq!(owner.host_object(unit).unwrap().navigation.formation_id, 19);
     let factory = owner.team_factory.lock().unwrap();
     let team = factory.instances().find_by_id(team_id).unwrap();
     assert_eq!(team.read().unwrap().get_controlling_player_id(), Some(2));
@@ -668,7 +668,7 @@ fn command_button_hunt_validates_authored_button_then_arms_owned_real_update() {
         owner
             .host_object(unit)
             .unwrap()
-            .command_button_hunt
+            .orders.command_button_hunt
             .is_none()
     );
     assert_eq!(
@@ -685,7 +685,7 @@ fn command_button_hunt_validates_authored_button_then_arms_owned_real_update() {
     let hunt = owner
         .host_object(unit)
         .unwrap()
-        .command_button_hunt
+        .orders.command_button_hunt
         .as_ref()
         .unwrap();
     assert!(hunt.active);
@@ -693,7 +693,7 @@ fn command_button_hunt_validates_authored_button_then_arms_owned_real_update() {
     assert!(
         peer.host_object(peer_unit)
             .unwrap()
-            .command_button_hunt
+            .orders.command_button_hunt
             .is_none()
     );
 }
@@ -729,13 +729,13 @@ fn guard_object_rejects_missing_owner_target_and_preserves_group_and_locomotor()
     );
     let object = owner.host_object(unit).unwrap();
     assert_eq!(object.active_guard_target(), Some(target));
-    assert_eq!(object.formation_id, 19);
+    assert_eq!(object.navigation.formation_id, 19);
     assert_eq!(
-        object.cur_locomotor_set.as_deref(),
+        object.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_PANIC")
     );
     assert_eq!(
-        object.last_command_source,
+        object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
@@ -790,7 +790,7 @@ fn world_effects_deliver_to_the_driving_interpreter_hooks_before_next_action() {
     let mut engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     engine.set_action_handler(Some(Arc::new(
         crate::game_logic::mission_scripts::MissionScriptActionHandler::new(Arc::clone(
-            &owner.mission_scripts,
+            &owner.scripting.mission_scripts,
         )),
     )));
     for kind in [
@@ -820,10 +820,10 @@ fn world_effects_deliver_to_the_driving_interpreter_hooks_before_next_action() {
     assert!(owner.is_script_time_frozen());
     assert!(!peer.is_script_time_frozen());
     // after_action delivers the hook to the canonical host before proceeding.
-    assert_eq!(owner.pending_movie.as_deref(), Some("OwnedMovie.bik"));
-    assert!(peer.pending_movie.is_none());
-    assert!(owner.mission_scripts.drain_movie_requests().is_empty());
-    assert!(peer.mission_scripts.drain_movie_requests().is_empty());
+    assert_eq!(owner.cinematics.pending_movie.as_deref(), Some("OwnedMovie.bik"));
+    assert!(peer.cinematics.pending_movie.is_none());
+    assert!(owner.scripting.mission_scripts.drain_movie_requests().is_empty());
+    assert!(peer.scripting.mission_scripts.drain_movie_requests().is_empty());
 }
 
 #[test]
@@ -888,10 +888,10 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
         );
         match kind {
             ScriptActionType::NamedHideSpecialPowerDisplay => {
-                assert!(owner.script_superweapon_hidden_objects.contains(&unit))
+                assert!(owner.script_hud.script_superweapon_hidden_objects.contains(&unit))
             }
             ScriptActionType::NamedShowSpecialPowerDisplay => {
-                assert!(!owner.script_superweapon_hidden_objects.contains(&unit))
+                assert!(!owner.script_hud.script_superweapon_hidden_objects.contains(&unit))
             }
             ScriptActionType::UnitExecuteSequentialScript => {
                 assert!(engine.has_active_sequential_script_for_object(unit.0))
@@ -903,22 +903,22 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
                 owner
                     .host_object(building)
                     .unwrap()
-                    .structure_topple_data
+                    .collapse.structure_topple_data
                     .is_none()
             ),
             _ => unreachable!(),
         }
     }
-    assert_eq!(peer.host_object(peer_unit).unwrap().formation_id, 19);
-    assert!(!peer.script_superweapon_hidden_objects.contains(&peer_unit));
-    owner.session_scripts = Some(Box::new(
+    assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 19);
+    assert!(!peer.script_hud.script_superweapon_hidden_objects.contains(&peer_unit));
+    owner.scripting.session_scripts = Some(Box::new(
         crate::game_logic::script_execution::SessionScripts::Legacy(engine),
     ));
     assert!(owner.try_begin_structure_topple_instead_of_destroy(building));
     let data = owner
         .host_object(building)
         .unwrap()
-        .structure_topple_data
+        .collapse.structure_topple_data
         .as_ref()
         .unwrap();
     assert!(data.dir_x.abs() < 0.05 && (data.dir_y - 1.0).abs() < 0.05);
@@ -980,12 +980,12 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
         roster(&peer, "BorrowedKillTeam", foreign, 1);
         // Exercise the actual detached-interpreter phase, as a script walk does.
         let engine = owner.take_legacy_script_engine_for_test().unwrap();
-        let foreign_engine = peer.session_scripts.take().unwrap();
+        let foreign_engine = peer.scripting.session_scripts.take().unwrap();
         foreign_engine
             .interpreter()
             .set_topple_direction("BorrowedFallingHall", Some(glam::Vec3::new(-1.0, 0.0, 0.0)));
-        peer.session_scripts = Some(foreign_engine);
-        assert!(owner.session_scripts.is_none());
+        peer.scripting.session_scripts = Some(foreign_engine);
+        assert!(owner.scripting.session_scripts.is_none());
         let mut topple = ScriptAction::new(ScriptActionType::NamedSetToppleDirection);
         topple
             .add_parameter(Parameter::with_string(
@@ -1009,7 +1009,7 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
             owner
                 .host_object(building)
                 .unwrap()
-                .structure_topple_data
+                .collapse.structure_topple_data
                 .is_none()
         );
         let mut damage = ScriptAction::new(if team_kill {
@@ -1043,13 +1043,13 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
         );
         let object = owner.host_object(building).unwrap();
         assert!(object.status.on_die_started);
-        let data = object.structure_topple_data.as_ref().unwrap();
+        let data = object.collapse.structure_topple_data.as_ref().unwrap();
         assert!(data.dir_x.abs() < 0.05 && (data.dir_y - 1.0).abs() < 0.05);
         assert_eq!(peer.host_object(foreign).unwrap().health.current, 100.0);
         assert!(
             peer.host_object(foreign)
                 .unwrap()
-                .structure_topple_data
+                .collapse.structure_topple_data
                 .is_none()
         );
     }
@@ -1100,8 +1100,8 @@ fn team_move_admits_roster_order_before_waypoint_and_keeps_membership_when_missi
         vec![second, first],
         "AIGroup membership must keep Team roster order, not ObjectId registration order"
     );
-    assert_eq!(owner.host_object(first).unwrap().requested_destination, None);
-    assert_eq!(owner.host_object(second).unwrap().requested_destination, None);
+    assert_eq!(owner.host_object(first).unwrap().navigation.requested_destination, None);
+    assert_eq!(owner.host_object(second).unwrap().navigation.requested_destination, None);
 
     let mut map = game_engine::map_data::MapData::new();
     map.width = 64;
@@ -1147,12 +1147,12 @@ fn team_move_admits_roster_order_before_waypoint_and_keeps_membership_when_missi
     let second_dest = owner
         .host_object(second)
         .unwrap()
-        .requested_destination
+        .navigation.requested_destination
         .expect("newest roster member moves");
     let first_dest = owner
         .host_object(first)
         .unwrap()
-        .requested_destination
+        .navigation.requested_destination
         .expect("older roster member moves");
     for dest in [second_dest, first_dest] {
         assert!(

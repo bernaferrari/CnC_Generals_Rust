@@ -18,7 +18,7 @@ impl GameLogic {
         }
         let edge = self.objects.get_mut(&source_id).is_some_and(|source| {
             crate::game_logic::host_hero_abilities::capture_preparation_flash_edge(
-                &mut source.capture_flash_phase,
+                &mut source.interactions.capture_flash_phase,
                 remaining_frames,
                 preparation_frames,
             )
@@ -201,7 +201,7 @@ impl GameLogic {
             self.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
-        object.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
+        object.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
             crate::game_logic::CaptureChannelPhase::Preparing,
             preparation_time_ms,
         ));

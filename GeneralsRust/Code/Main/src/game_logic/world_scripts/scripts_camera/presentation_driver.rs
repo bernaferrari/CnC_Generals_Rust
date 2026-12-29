@@ -34,7 +34,7 @@ impl HostScriptExecutionDriver<'_> {
         event.set_player_index(player);
         let result = self.admit_owned_script_audio(&event, player);
         if result.is_ok() {
-            self.world.mission_scripts.admit_speech_caption(name);
+            self.world.scripting.mission_scripts.admit_speech_caption(name);
         }
         result
     }
@@ -142,7 +142,7 @@ impl HostScriptExecutionDriver<'_> {
                 self.world.admit_script_screen_shake(intensity);
                 Ok(())
             }
-            _ => self.world.mission_scripts.apply_camera_request(request),
+            _ => self.world.scripting.mission_scripts.apply_camera_request(request),
         }
     }
 
@@ -154,14 +154,14 @@ impl HostScriptExecutionDriver<'_> {
         // callback. Do not use an engine's retained presentation owner.
         match request {
             ScriptDisplayRequest::Text(text) => {
-                self.world.mission_scripts.push_message(text.into())
+                self.world.scripting.mission_scripts.push_message(text.into())
             }
             ScriptDisplayRequest::Cinematic {
                 text,
                 font,
                 duration_seconds,
             } => {
-                self.world.mission_scripts.push_cinematic_text(
+                self.world.scripting.mission_scripts.push_cinematic_text(
                     text.into(),
                     font.into(),
                     duration_seconds,
@@ -169,7 +169,7 @@ impl HostScriptExecutionDriver<'_> {
             }
             ScriptDisplayRequest::MilitaryCaption { text, duration_ms } => {
                 self.world
-                    .mission_scripts
+                    .scripting.mission_scripts
                     .push_military_caption(text.into(), duration_ms);
             }
         }
@@ -214,8 +214,8 @@ impl HostScriptExecutionDriver<'_> {
     }
 
     pub(super) fn apply_script_radar_visibility(&mut self, enabled: bool) -> GameLogicResult<()> {
-        self.world.radar_enabled = enabled;
-        self.world.mission_scripts.push_radar_enabled(enabled);
+        self.world.cinematics.radar_enabled = enabled;
+        self.world.scripting.mission_scripts.push_radar_enabled(enabled);
         Ok(())
     }
 }
@@ -236,7 +236,7 @@ impl ScriptCameraWorld for HostScriptExecutionDriver<'_> {
     }
 
     fn oversize_terrain(&mut self, amount: i32) -> GameLogicResult<()> {
-        self.world.mission_scripts.push_oversize_terrain(amount);
+        self.world.scripting.mission_scripts.push_oversize_terrain(amount);
         Ok(())
     }
 }
@@ -273,7 +273,7 @@ impl ScriptMapWorld for HostScriptExecutionDriver<'_> {
             }
             ScriptWorldRequest::RadarForced(forced) => {
                 self.world.set_radar_forced(forced);
-                self.world.mission_scripts.push_radar_forced(forced);
+                self.world.scripting.mission_scripts.push_radar_forced(forced);
                 Ok(())
             }
             _ => Err(GameLogicError::Configuration(
@@ -332,7 +332,7 @@ impl ScriptMapWorld for HostScriptExecutionDriver<'_> {
                 data.clear_alpha
             }
         });
-        self.world.mission_scripts.push_border_shroud_level(level);
+        self.world.scripting.mission_scripts.push_border_shroud_level(level);
         Ok(())
     }
 }
@@ -391,7 +391,7 @@ impl ScriptMediaWorld for HostScriptExecutionDriver<'_> {
     }
 
     fn movie(&mut self, name: &str, fullscreen: bool) -> GameLogicResult<()> {
-        let hooks = &self.world.mission_scripts;
+        let hooks = &self.world.scripting.mission_scripts;
         if fullscreen {
             hooks.push_movie_request(name.to_owned());
         } else {

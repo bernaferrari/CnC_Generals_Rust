@@ -48,7 +48,7 @@ impl GameLogic {
             if player.map_side.role != PlayerSideRole::Participant {
                 continue;
             }
-            let sides = &self.prepared_map_sides;
+            let sides = &self.player_setup.prepared_map_sides;
             let Some(list) = sides
                 .find_side_info(
                     &host_slot_script_name(player),
@@ -66,8 +66,8 @@ impl GameLogic {
             if id >= game_engine::common::game_common::MAX_PLAYER_COUNT {
                 continue;
             }
-            if self.loaded_script_lists.len() <= id {
-                self.loaded_script_lists.resize_with(id + 1, ScriptList::new);
+            if self.scripting.loaded_script_lists.len() <= id {
+                self.scripting.loaded_script_lists.resize_with(id + 1, ScriptList::new);
             }
             if let Some(interpreter) = self.script_interpreter() {
                 if let Err(error) = interpreter.install_script_list(
@@ -80,7 +80,7 @@ impl GameLogic {
                     continue;
                 }
             }
-            self.loaded_script_lists[id] = list;
+            self.scripting.loaded_script_lists[id] = list;
         }
     }
 
@@ -189,7 +189,7 @@ impl GameLogic {
             }
         });
         if let Some(blend) = blend_tile_data.as_ref() {
-            self.runtime_terrain_texture_classes = blend.texture_classes.clone();
+            self.terrain_visuals.runtime_terrain_texture_classes = blend.texture_classes.clone();
         }
         log::info!(
             "Fast legacy runtime sync heightmap parsed for '{}' in {:.2}s (parse_only={:.3}s, stage={:.2}s, blend={})",
@@ -315,7 +315,7 @@ impl GameLogic {
             "Fast sync roads",
         )?;
         // Roads already decoded with bridges (single ObjectsList pass).
-        self.runtime_road_segments = parsed_roads
+        self.terrain_visuals.runtime_road_segments = parsed_roads
             .into_iter()
             .map(crate::presentation_frame::PresentationRoadSegment::from)
             .collect();
@@ -324,7 +324,7 @@ impl GameLogic {
             map_path.display(),
             sync_started.elapsed().as_secs_f32(),
             stage_started.elapsed().as_secs_f32(),
-            self.runtime_road_segments.len()
+            self.terrain_visuals.runtime_road_segments.len()
         );
         stage_started = Instant::now();
         report_progress(
@@ -436,7 +436,7 @@ impl GameLogic {
                 let definitions =
                     game_engine::common::ini::get_global_data().map(|global| global.read().clone());
                 let source = self
-                    .map_definition_source
+                    .map_load.map_definition_source
                     .as_deref()
                     .unwrap_or_else(|| map_path.to_str().unwrap_or(""));
                 if terrain.map_state_mut().finalize(source, definitions.as_ref())
@@ -485,14 +485,14 @@ impl GameLogic {
             "Fast legacy runtime sync scripts admitted for '{}' in {:.2}s (lists={})",
             map_path.display(),
             scripts_started.elapsed().as_secs_f32(),
-            self.loaded_script_lists.len()
+            self.scripting.loaded_script_lists.len()
         );
         let sides_write_started = Instant::now();
         let general_name = if self.is_loading_saved_snapshot() {
             None
         } else if let Some(native) = native.as_mut() {
             let fallback = map_path.to_string_lossy();
-            let source = self.map_definition_source.as_deref().unwrap_or(&fallback);
+            let source = self.map_load.map_definition_source.as_deref().unwrap_or(&fallback);
             let contents = self.read_receiving_map_text(source);
             native.admit_map_text(contents.as_deref())?
         } else {
@@ -506,7 +506,7 @@ impl GameLogic {
             }
         }
         // Borrow via take — ScriptList deep-clone of Lone Eagle lists was multi-second.
-        let script_lists = std::mem::take(&mut self.loaded_script_lists);
+        let script_lists = std::mem::take(&mut self.scripting.loaded_script_lists);
         let prepared_team_definitions = self.sync_legacy_sides_list_from_dicts(
             &sides_data.side_dicts,
             &sides_data.team_dicts,
@@ -514,7 +514,7 @@ impl GameLogic {
             &script_lists,
             general_name.as_deref(),
         );
-        self.loaded_script_lists = script_lists;
+        self.scripting.loaded_script_lists = script_lists;
         self.install_skirmish_side_scripts();
         log::info!(
             "Fast legacy runtime sync sides write finished for '{}' in {:.2}s (stage={:.2}s, sides_dicts={:.2}s)",
@@ -546,9 +546,9 @@ impl GameLogic {
         if self.skirmish_or_ai_replay() {
             // PlayerList establishes relationships after TeamFactory has
             // admitted the sides, and before map objects are loaded.
-            let side_dicts: Vec<Dict> = (0..self.prepared_map_sides.get_num_sides())
+            let side_dicts: Vec<Dict> = (0..self.player_setup.prepared_map_sides.get_num_sides())
                 .filter_map(|i| {
-                    self.prepared_map_sides
+                    self.player_setup.prepared_map_sides
                         .get_side_info(i)
                         .map(|side| side.get_dict().clone())
                 })
@@ -619,7 +619,7 @@ impl GameLogic {
 
             // The temporary Core adapter gets facts from the receiving world.
             // Retain the old nonblocking lookup only for unconverted callers.
-            let template_from_store = match &self.player_template_definitions {
+            let template_from_store = match &self.player_setup.player_template_definitions {
                 Some(store) => store
                     .find_template(&faction)
                     .map(LogicPlayerTemplate::from_common),
@@ -729,7 +729,7 @@ impl GameLogic {
     }
 
     pub(in super::super) fn sync_legacy_player_list_from_sides(&self) {
-        let sides_guard = &self.prepared_map_sides;
+        let sides_guard = &self.player_setup.prepared_map_sides;
 
         let side_dicts: Vec<Dict> = (0..sides_guard.get_num_sides())
             .filter_map(|index| {
@@ -849,14 +849,14 @@ impl GameLogic {
     }
 
     pub(in super::super) fn transfer_side_build_lists_to_players(&mut self) {
-        let owners: Vec<_> = (0..self.prepared_map_sides.get_num_sides())
+        let owners: Vec<_> = (0..self.player_setup.prepared_map_sides.get_num_sides())
             .map(|index| self.host_player_id_for_side_index(index as u32))
             .collect();
         for (index, owner) in owners.into_iter().enumerate() {
             let ordinary = owner.and_then(|id| self.ai_manager.ai_players.get_mut(&id))
                 .filter(|ai| ai.ordinary_timing.is_some());
             let mut ordinary_rows = ordinary.map(|ai| &mut ai.building_queue);
-            let Some(side) = self.prepared_map_sides.get_side_info_mut(index) else {
+            let Some(side) = self.player_setup.prepared_map_sides.get_side_info_mut(index) else {
                 continue;
             };
             let mut node = side.take_build_list();
@@ -889,8 +889,8 @@ impl GameLogic {
     }
 
     pub(in super::super) fn host_player_id_for_side_index(&self, side_index: u32) -> Option<u32> {
-        if self.prepared_map_sides.get_num_sides() > 0 {
-            let side = self.prepared_map_sides.get_side_info(side_index as usize)?;
+        if self.player_setup.prepared_map_sides.get_num_sides() > 0 {
+            let side = self.player_setup.prepared_map_sides.get_side_info(side_index as usize)?;
             let name = side.get_dict().get_ascii_string(key_player_name());
             return self.players.iter().find_map(|(&id, player)| {
                 (player.script_identity() == Some(name.as_str())).then_some(id)
@@ -909,7 +909,7 @@ impl GameLogic {
         replace_default_money: bool,
         general_name: Option<&str>,
     ) {
-        let sides_guard = &self.prepared_map_sides;
+        let sides_guard = &self.player_setup.prepared_map_sides;
         let side_dicts: Vec<Dict> = (0..sides_guard.get_num_sides())
             .filter_map(|index| {
                 sides_guard
@@ -945,7 +945,7 @@ impl GameLogic {
             let Some(pid) = pid else {
                 continue;
             };
-            let controller = self.prepared_player_controllers.for_side(&name);
+            let controller = self.player_setup.prepared_player_controllers.for_side(&name);
             if let Some(player) = self.players.get_mut(&pid) {
                 // Retained Civilians were initialized and received the authored
                 // deposit above. The relationship pass must not deposit twice.
@@ -955,7 +955,7 @@ impl GameLogic {
                     player.apply_map_side_dict(
                         dict,
                         replace_default_money,
-                        &mut self.economy_events,
+                        &mut self.events.economy_events,
                     );
                 }
                 if let Some(controller) = controller {
@@ -1156,7 +1156,7 @@ impl GameLogic {
         team_dicts: &[Dict],
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        if self.session_scripts.is_none() {
+        if self.scripting.session_scripts.is_none() {
             log::error!("Team admission requires this map's script interpreter");
             return false;
         }
@@ -1505,7 +1505,7 @@ mod map_singleton_owner_tests {
             !definitions.is_empty(),
             "player admission creates its default team"
         );
-        owner.session_scripts = None;
+        owner.scripting.session_scripts = None;
         assert!(
             !owner.sync_legacy_team_factory_from_team_dicts(&[definition(
                 "FirstSingleton",

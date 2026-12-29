@@ -43,7 +43,7 @@ impl GameLogic {
                     .target_id
                     .and_then(|target| self.objects.get(&target).map(|object| object.get_position()))
                     .unwrap_or(projectile.target_position),
-                self.projectile_definitions
+                self.combat_rules.projectile_definitions
                     .missile_distance_scatter_when_jammed(&projectile.projectile_object_name),
             ))
         })() else {
@@ -81,42 +81,42 @@ impl GameLogic {
     pub fn hero_abilities(
         &self,
     ) -> &crate::game_logic::host_hero_abilities::HostHeroAbilityRegistry {
-        &self.hero_abilities
+        &self.unit_abilities.hero_abilities
     }
 
     /// Restore leftover SpecialAbilityUpdate channels after load.
     pub fn hero_abilities_mut(
         &mut self,
     ) -> &mut crate::game_logic::host_hero_abilities::HostHeroAbilityRegistry {
-        &mut self.hero_abilities
+        &mut self.unit_abilities.hero_abilities
     }
 
     /// Host black market residual registry (deposits + honesty).
     pub fn black_markets(&self) -> &crate::game_logic::host_black_market::HostBlackMarketRegistry {
-        &self.black_markets
+        &self.income.black_markets
     }
 
     /// Host oil derrick residual registry (deposits + capture bonus + honesty).
     pub fn oil_derricks(&self) -> &crate::game_logic::host_oil_derrick::HostOilDerrickRegistry {
-        &self.oil_derricks
+        &self.income.oil_derricks
     }
 
     /// Host hacker income residual registry (deposits + honesty).
     pub fn hacker_income(
         &self,
     ) -> &crate::game_logic::host_hacker_income::HostHackerIncomeRegistry {
-        &self.hacker_income
+        &self.income.hacker_income
     }
 
     /// Host Supply Drop Zone residual registry (drops + honesty).
     pub fn supply_drop_zones(
         &self,
     ) -> &crate::game_logic::host_supply_drop_zone::HostSupplyDropZoneRegistry {
-        &self.supply_drop_zones
+        &self.income.supply_drop_zones
     }
 
     /// Host CommandCenter / RadarVan radar residual registry.
     pub fn host_radar(&self) -> &crate::game_logic::host_radar::HostRadarRegistry {
-        &self.host_radar
+        &self.recon.host_radar
     }
 }

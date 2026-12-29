@@ -131,8 +131,8 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
             }
         }
         if let Some((id, from, to)) = watch && (from..to).contains(&tick) && let Some(o) = world.host_objects().registered_values().find(|o| o.id.0 == id) {
-            let _ = writeln!(report, "{tag} watch {tick} {:?} {:?} at {:.1?} to {:.0?} path {} cur {:?} waits {} queued {} stamp {} blocked {} {} {} max {:.1} yields {:?}", o.ai_state(), o.supply.truck_state, o.get_position(), o.requested_destination,
-                o.movement.path.len(), o.movement.path_cursor.current(), o.waiting_for_path, o.queue_for_path_frame, o.path_timestamp, o.is_blocked, o.is_blocked_and_stuck, o.num_frames_blocked, o.cur_max_blocked_speed, o.movement_yield.is_moving_away());
+            let _ = writeln!(report, "{tag} watch {tick} {:?} {:?} at {:.1?} to {:.0?} path {} cur {:?} waits {} queued {} stamp {} blocked {} {} {} max {:.1} yields {:?}", o.ai_state(), o.supply.truck_state, o.get_position(), o.navigation.requested_destination,
+                o.movement.path.len(), o.movement.path_cursor.current(), o.navigation.waiting_for_path, o.navigation.queue_for_path_frame, o.navigation.path_timestamp, o.blocking.is_blocked, o.blocking.is_blocked_and_stuck, o.blocking.num_frames_blocked, o.blocking.cur_max_blocked_speed, o.movement_yield.is_moving_away());
         }
         if tick % 15 == 0 {
             for ((id, _), raised) in players.iter().zip(&mut raised) { raised.look(&world, *id, if plans { &tag } else { "" }, if plans { &mut report } else { &mut quiet }); quiet.clear(); }
@@ -141,14 +141,14 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
             stalls.look(&world, &tag, if tell_stalls { &mut report } else { &mut quiet });
             quiet.clear();
         }
-        let drops = &world.air_drops;
+        let drops = &world.field_operations.air_drops;
         let now = (drops.live.as_ref().map(|d| (std::mem::discriminant(&d.stage), d.holder, d.contested)), drops.last.as_ref().map(|t| t.frame));
         if now != drop_seen {
             if let Some(d) = &drops.live { let _ = writeln!(report, "{tag} drop at {}s: {:?} at {:.0},{:.0} {:?} held by {:?} for {} contested {}", tick / 30, d.prize, d.site.x, d.site.z, d.stage, d.holder, d.held, d.contested); }
             else if let Some(t) = &drops.last { let _ = writeln!(report, "{tag} drop ended at {}s: {:?} by {:?}", tick / 30, t.prize, t.by); }
             drop_seen = now;
         }
-        let open: Vec<_> = world.last_bases.cornered().map(|(id, _)| id).collect();
+        let open: Vec<_> = world.field_operations.last_bases.cornered().map(|(id, _)| id).collect();
         if open != cornered { let _ = writeln!(report, "{tag} exposed at {}s: {open:?}", tick / 30); cornered = open; }
         let over = world.current_victory_observation();
         if tick % TICKS_PER_MINUTE != 0 && !over.match_over { continue; }

@@ -40,15 +40,15 @@ impl Object {
     /// push an object can also wake a wreck.
     fn absorb_forces(&mut self) -> bool {
         let Some(loose) = self.loose.as_mut() else { return false };
-        let push = self.pending_velocity_change;
+        let push = self.physics.pending_velocity_change;
         let rates = Vec3::new(self.shock.roll_rate, self.shock.yaw_rate, self.shock.pitch_rate) * HZ;
-        self.pending_velocity_change = Vec3::ZERO;
+        self.physics.pending_velocity_change = Vec3::ZERO;
         self.shock.clear_rotation_rates();
         // Torque alone can wake a wreck. An invalid channel must never
         // corrupt a valid impulse on the other channel.
         let finite = |v: Vec3| if v.length_squared().is_finite() { v } else { Vec3::ZERO };
         let (push, rates) = (finite(push), finite(rates));
-        self.last_velocity_change = push;
+        self.physics.last_velocity_change = push;
         // A collapsed deck releases a stationary wreck without an impulse.
         // Wake it through the same path as an external push, with no added speed.
         let lost_support = self.physics_motion.allow_to_fall && loose.asleep();
@@ -63,13 +63,13 @@ impl Object {
 
     pub(super) fn uses_loose_motion(&self) -> bool {
         self.loose.is_some()
-            || (self.debris_draw.is_some() && self.pending_velocity_change.length_squared() >= 1e-6 * HZ * HZ)
+            || (self.appearance.debris_draw.is_some() && self.physics.pending_velocity_change.length_squared() >= 1e-6 * HZ * HZ)
     }
 
     pub(super) fn needs_loose_step(&self) -> bool {
         self.loose.as_ref().is_none_or(|body| !body.asleep())
             || self.physics_motion.allow_to_fall
-            || self.pending_velocity_change != Vec3::ZERO
+            || self.physics.pending_velocity_change != Vec3::ZERO
             || self.shock.roll_rate != 0.
             || self.shock.yaw_rate != 0.
             || self.shock.pitch_rate != 0.
@@ -82,8 +82,8 @@ impl Object {
             // OCL launch forces are authored per tick. Preserve their direction,
             // but keep a torn-off panel low and a heavy part near its source.
             let limit = 48. / size.max(0.8);
-            self.pending_velocity_change = self.pending_velocity_change.clamp_length_max(limit);
-            self.pending_velocity_change.y = self.pending_velocity_change.y.min(0.55 * limit);
+            self.physics.pending_velocity_change = self.physics.pending_velocity_change.clamp_length_max(limit);
+            self.physics.pending_velocity_change.y = self.physics.pending_velocity_change.y.min(0.55 * limit);
             self.set_loose(Vec3::new(2.3, 0.7, 1.5) * size);
         }
         self.absorb_forces()
@@ -103,7 +103,7 @@ impl GameLogic {
         // The roster is newest first, including when IDs are reused. Allocate
         // only for the excess and retire those pieces oldest first.
         let excess: Vec<_> = self.objects.candidates(Self::DEBRIS)
-            .filter(|(_, o)| o.debris_draw.is_some() && !o.kill_when_resting_on_ground
+            .filter(|(_, o)| o.appearance.debris_draw.is_some() && !o.collision.kill_when_resting_on_ground
                 && o.slow_death.is_none() && !o.status.destroyed)
             .skip(WRECKAGE_KEPT)
             .map(|(&id, _)| id)
@@ -134,7 +134,7 @@ impl GameLogic {
         let mass = object.physics_get_mass();
 
         let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
-        let fallback = if object.pathfind_layer == ground { object.ground_height } else { 0. };
+        let fallback = if object.pathfind_layer == ground { object.surface.ground_height } else { 0. };
         #[cfg(feature = "game_client")]
         let start_center = from + turn * (Vec3::Y * body.half.y);
         let landing = {
@@ -165,7 +165,7 @@ impl GameLogic {
                     }
                     GroundProbe::Corner { y } if y < height => {
                         let patch = ContactSurface::at(
-                            self.ground_surface.as_ref(), &self.landscape.ground, at, on_deck,
+                            self.environment.ground_surface.as_ref(), &self.environment.landscape.ground, at, on_deck,
                         );
                         Ground {
                             height,
@@ -218,21 +218,21 @@ impl GameLogic {
         // Scrap has no health of its own, so it is never "alive". What matters
         // is that it may go and has not begun to. Heavy pieces stay as cover.
         let finished = asleep
-            && object.debris_draw.is_some()
-            && object.kill_when_resting_on_ground
+            && object.appearance.debris_draw.is_some()
+            && object.collision.kill_when_resting_on_ground
             && object.slow_death.is_none()
             && !object.status.destroyed;
 
         if landing.speed > HEAVY_LANDING && mass >= 15. {
-            object.landing_bounce.audio_pending = u32::from(!object.landing_bounce.sound_name.is_empty()).into();
-            object.landing_bounce.volume = (landing.speed / 60.).clamp(0.2, 1.);
+            object.collision.landing_bounce.audio_pending = u32::from(!object.collision.landing_bounce.sound_name.is_empty()).into();
+            object.collision.landing_bounce.volume = (landing.speed / 60.).clamp(0.2, 1.);
             #[cfg(feature = "game_client")]
             if !landing.splash
                 && self.layer_below(landing.at.with_y(start_center.y.max(center.y)), fallback, true).0 == ground
             {
                 use generals_sim::environment::{Receiver, blast::SurfaceImpact};
                 let weight = (mass / 50.).clamp(0.3, 1.4);
-                self.surface_impacts.push(SurfaceImpact::new(
+                self.frame_scratch.surface_impacts.push(SurfaceImpact::new(
                     landing.at, Receiver::Terrain, 6. + 5. * weight,
                     (landing.speed / 260. * weight).min(0.35),
                 ));
@@ -259,7 +259,7 @@ impl GameLogic {
         let reach = 1.25 * radius.max(1.);
         for id in self.impact_candidates(at, reach) {
             let Some(object) = self.objects.get(&id) else { continue };
-            if object.loose.is_none() || object.drawable_hidden || object.contained_by.is_some()
+            if object.loose.is_none() || object.appearance.drawable_hidden || object.contained_by.is_some()
                 || object.slow_death.as_ref().is_some_and(|d| d.begin_frame == frame)
             {
                 continue;
@@ -348,7 +348,7 @@ mod tests {
         o.set_ground_height_residual(height, true);
         w.step_loose_body(WRECK, &mut Default::default()).unwrap();
         let o = &w.objects[&WRECK];
-        (o.get_position(), o.physical_velocity(), o.pathfind_layer, o.ground_height)
+        (o.get_position(), o.physical_velocity(), o.pathfind_layer, o.surface.ground_height)
     }
 
     #[test]
@@ -401,10 +401,10 @@ mod tests {
         w.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
         let falling = &w.objects[&WRECK];
         assert!(falling.get_position().y < at.y);
-        assert_eq!(falling.ground_height, 0.);
+        assert_eq!(falling.surface.ground_height, 0.);
         assert!(falling.physical_velocity().y < 0.);
         assert_eq!(falling.physical_velocity().with_y(0.), Vec3::ZERO);
-        assert_eq!(falling.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(falling.physics.pending_velocity_change, Vec3::ZERO);
         assert!(!falling.physics_motion.allow_to_fall);
         assert!(falling.needs_loose_step());
     }
@@ -419,13 +419,13 @@ mod tests {
         assert_eq!(o.loose.as_ref().unwrap().spin, Vec3::Y * 3.);
         assert_eq!(o.shock.yaw_rate, 0.);
         o.loose.as_mut().unwrap().rest();
-        o.pending_velocity_change = Vec3::X * 0.5;
+        o.physics.pending_velocity_change = Vec3::X * 0.5;
         o.shock.pitch_rate = f32::INFINITY;
         assert!(o.admit_loose_body());
         assert!(o.admit_loose_body());
         assert_eq!(o.physical_velocity(), Vec3::X * 0.5);
         assert!(o.loose.as_ref().unwrap().valid());
-        assert_eq!(o.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(o.physics.pending_velocity_change, Vec3::ZERO);
     }
 
     #[test]
@@ -503,7 +503,7 @@ mod tests {
         w.objects.get_mut(&WRECK).unwrap().set_position(Vec3::new(101.75, 4., 100.));
         assert!(w.apply_immobile_collide_bounce(WRECK, ObjectId(82), 1.).unwrap());
         let o = &w.objects[&WRECK];
-        assert_eq!(o.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(o.physics.pending_velocity_change, Vec3::ZERO);
         assert_eq!(o.movement.velocity, v);
         assert_eq!(o.physical_velocity(), v);
     }
@@ -515,7 +515,7 @@ mod tests {
             let map: Vec<_> = (0..41 * 41).map(|i| {
                 if i % 41 < 10 { left as u8 } else { right as u8 }
             }).collect();
-            w.ground_surface = Some(GroundSurface::new(41, 0, map.into()));
+            w.environment.ground_surface = Some(GroundSurface::new(41, 0, map.into()));
             w.step_loose_body(WRECK, &mut Default::default()).unwrap();
             w.objects[&WRECK].physical_velocity()
         };

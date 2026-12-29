@@ -24,9 +24,9 @@ pub(super) struct AiDataView {
 impl AiDataView {
     pub(super) fn from_world(world: &GameLogic) -> Self {
         Self {
-            definitions: world.ai_definitions.snapshot(),
+            definitions: world.map_definitions.ai_definitions.snapshot(),
             sciences: world
-                .receiving_module_content
+                .object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.science_facts()),
         }
@@ -88,7 +88,7 @@ impl<'a> AiWorldView<'a> {
     ) -> Option<&'a game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions>
     {
         self.world
-            .receiving_module_content
+            .object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
     }
@@ -158,7 +158,7 @@ impl<'a> AiWorldView<'a> {
     }
 
     pub(super) fn has_admitted_map_build_list(&self) -> bool {
-        self.world.map_definition_source.is_some()
+        self.world.map_load.map_definition_source.is_some()
             && (self.world.isInGame() || self.world.is_loading_map())
     }
     /// C++ BuildAssistant::isPossibleToMakeUnit(factory, thing).

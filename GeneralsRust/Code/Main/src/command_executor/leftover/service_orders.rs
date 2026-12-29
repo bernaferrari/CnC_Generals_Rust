@@ -53,8 +53,8 @@ impl<'a> CommandExecutor<'a> {
             return Ok(CommandResult::InvalidTarget);
         };
         let benefactor = target
-            .sole_healing_benefactor
-            .filter(|_| self.game_logic.frame <= target.sole_healing_benefactor_expiration_frame);
+            .healing.sole_healing_benefactor
+            .filter(|_| self.game_logic.frame <= target.healing.sole_healing_benefactor_expiration_frame);
         let mut any = false;
         for &unit_id in units {
             let Some(unit) = self.game_logic.host_object(unit_id) else {
@@ -154,8 +154,8 @@ impl<'a> CommandExecutor<'a> {
                         // request.
                         && (!is_aircraft
                             || unit.status.airborne_target
-                            || (unit.ground_height_from_terrain
-                                && unit.get_position().y > unit.ground_height + 0.01))
+                            || (unit.surface.ground_height_from_terrain
+                                && unit.get_position().y > unit.surface.ground_height + 0.01))
                 })
                 .unwrap_or(false);
             if can {
@@ -300,8 +300,8 @@ mod tests {
         }
         let target = logic.host_object_mut(building).unwrap();
         target.health.current = 100.0;
-        target.sole_healing_benefactor = Some(escort);
-        target.sole_healing_benefactor_expiration_frame = frame;
+        target.healing.sole_healing_benefactor = Some(escort);
+        target.healing.sole_healing_benefactor_expiration_frame = frame;
         assert_eq!(
             CommandExecutor::new(&mut logic, 0)
                 .execute_repair(&[dozer], building)

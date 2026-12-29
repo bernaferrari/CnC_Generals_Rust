@@ -55,28 +55,28 @@ impl GameLogic {
         let (wide, left) = (info.bounding_circle_radius() * 0.8, o.health.current / o.health.maximum.max(1.));
         let out = from - center;
         // Several hits of one tick count as the most violent of them.
-        let same = self.knocks.iter().find(|k| k.id == victim && k.tick == now);
+        let same = self.gunnery.knocks.iter().find(|k| k.id == victim && k.tick == now);
         let knock = super::gunnery::Knock {
             id: victim, tick: now, left,
             cause: same.map_or(cause, |k| k.cause.max(cause)), lost: lost + same.map_or(0., |k| k.lost),
             // Where the line from the shooter meets the wall, a little above the ground.
             at: center + out.with_y(0.).clamp_length_max(wide) + Vec3::Y * (out.y.clamp(0., 60.) * (wide / out.length().max(1.)).min(1.) + 4.),
         };
-        self.knocks.retain(|k| now < k.tick + 30 && (k.id != victim || k.tick != now));
-        self.knocks.push(knock);
+        self.gunnery.knocks.retain(|k| now < k.tick + 30 && (k.id != victim || k.tick != now));
+        self.gunnery.knocks.push(knock);
         self.alarm_crew(victim, from, left);
         let Some(o) = self.objects.get_mut(&victim) else { return };
         if (from - center).with_y(0.).length_squared() < 0.0001 {
             // A centered detonation has no preferred side.
-            for face in &mut o.section_damage {
+            for face in &mut o.damage.section_damage {
                 *face += lost * 0.25;
             }
             return;
         }
         let side = section_of(center, from);
-        let before = o.section_damage[side];
+        let before = o.damage.section_damage[side];
         let after = before + lost;
-        o.section_damage[side] = after;
+        o.damage.section_damage[side] = after;
         if !o.health.is_alive() {
             return;
         }
@@ -95,7 +95,7 @@ impl GameLogic {
             return;
         };
         if self.airflow_clear(start, face, |id| id != victim) {
-            self.landscape
+            self.environment.landscape
                 .transport
                 .shed(face, normal * 3., material, if cause.throws() { 0.3 } else { 0.1 } * breaks as f32);
         }
@@ -168,7 +168,7 @@ impl GameLogic {
             Some(cache) => cache.blast_barriers(&self.partition_manager, from, aim, include),
             None => self.blast_barriers(from, aim, include),
         };
-        let pit = self.landscape.ground.sample(glam::Vec2::new(root.x, root.z));
+        let pit = self.environment.landscape.ground.sample(glam::Vec2::new(root.x, root.z));
         let cover = if root.y <= pit.height + 6. && from.y < aim.y + 12. {
             (pit.cover() - height * 0.2).max(0.)
         } else { 0. };
@@ -225,9 +225,9 @@ impl GameLogic {
         from: Vec3, to: Vec3, through_deck: f32,
     ) -> f32 {
         let base = Self::transmission_over_ground_with_grid(&self.pathfinding_system.grid, geometry, from, to, through_deck);
-        if base == 0. || self.landscape.ground.is_empty() { return base; }
+        if base == 0. || self.environment.landscape.ground.is_empty() { return base; }
         base * Self::ridge_transmission(from, to, |p| {
-            let cell = self.landscape.ground.sample(glam::Vec2::new(p.x,p.z));
+            let cell = self.environment.landscape.ground.sample(glam::Vec2::new(p.x,p.z));
             if cell.rubble + cell.relief > 0. { cell.height - cell.water } else { f32::NEG_INFINITY }
         })
     }
@@ -274,7 +274,7 @@ impl GameLogic {
         for hit in hits {
             let Some(&(id, _)) = objects.get(hit.target_index) else { continue };
             let Some(body) = self.objects.get(&id) else { continue };
-            if !hit.set_burned && hit.damage <= 0. && body.topple_data.is_none() { continue; }
+            if !hit.set_burned && hit.damage <= 0. && body.collapse.topple_data.is_none() { continue; }
             let height = super::partition_geometry::max_height_above(body.geometry_info());
             let aim = body.get_position() + Vec3::Y * (height * 0.5).clamp(0.5, 3.);
             let mut transmission = self.pressure_over_ground(geometry, from, aim);
@@ -361,7 +361,7 @@ impl GameLogic {
                 .unwrap_or(Vec3::X);
             game_client::terrain::tree_buffer::CrownLoad::from_pressure(away, load)
         });
-        self.landscape.transport.shed_branches(branches);
+        self.environment.landscape.transport.shed_branches(branches);
     }
 
     /// Enhanced: a crashing aircraft that reaches the ground lands on whatever
@@ -400,7 +400,7 @@ impl GameLogic {
         admit: impl Fn(ObjectId) -> bool,
     ) -> Vec<(ObjectId, f32)> {
         let Some(wreck) = self.objects.get(&id) else { return Vec::new() };
-        let surface = self.ground_surface.as_ref();
+        let surface = self.environment.ground_surface.as_ref();
         let mut striker = wreck.physical_profile(surface, self.frame);
         let reach = striker.radius;
         striker.integrity = 1.;
@@ -571,10 +571,10 @@ End
         use glam::Vec3Swizzles;
         let mut w = world(MotionRules::Enhanced);
         let id = spawn(&mut w, "Tank", Vec3::ZERO);
-        w.landscape.ground.spill(CENTER.xz(), 1.);
+        w.environment.landscape.ground.spill(CENTER.xz(), 1.);
         w.frame = 6;
         w.exchange_with_bodies(&mut Default::default()).unwrap();
-        assert!(w.landscape.carried[&id.0].fuel > 0.);
+        assert!(w.environment.landscape.carried[&id.0].fuel > 0.);
         let mut restored = world(MotionRules::Enhanced);
         let builder = crate::save_load::SnapshotBuilder::new();
         let bytes =
@@ -583,7 +583,7 @@ End
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .unwrap();
-        assert_eq!(restored.landscape, w.landscape);
+        assert_eq!(restored.environment.landscape, w.environment.landscape);
         let dest = CENTER + Vec3::X * 18.;
         for game in [&mut w, &mut restored] {
             assert!(game.set_owned_object_position_with_effects(
@@ -591,9 +591,9 @@ End
             ));
             game.frame = 12;
             game.exchange_with_bodies(&mut Default::default()).unwrap();
-            assert!(game.landscape.ground.sample(dest.xz()).fuel > 0.);
+            assert!(game.environment.landscape.ground.sample(dest.xz()).fuel > 0.);
         }
-        assert_eq!(restored.landscape, w.landscape);
+        assert_eq!(restored.environment.landscape, w.environment.landscape);
     }
 
     #[test]
@@ -623,7 +623,7 @@ End
         w.drop_structure(wall, glam::Vec2::X, &mut Default::default()).unwrap();
         assert!(health(&w, front) < 100.);
         assert_eq!(health(&w, back), 100.);
-        assert!(w.landscape.ground.iter().any(|(p, c)| p.x > CENTER.x && c.rubble > 0.));
+        assert!(w.environment.landscape.ground.iter().any(|(p, c)| p.x > CENTER.x && c.rubble > 0.));
     }
 
     #[test]
@@ -650,7 +650,7 @@ End
         let upper = spawn(&mut world, "Tank", Vec3::Y * 25.);
         let tank = world.objects.get_mut(&upper).unwrap();
         tank.pathfind_layer = 2;
-        tank.ground_height = tank.get_position().y;
+        tank.surface.ground_height = tank.get_position().y;
         let body = tank.physical_profile(None, 0);
         assert_eq!((body.mobility, body.support), (Mobility::Chassis, Support::Deck));
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
@@ -693,7 +693,7 @@ End
             let trunk = world.objects.get_mut(&tree).unwrap();
             assert!(!trunk.try_topple_from_crusher(2, CENTER.x - 5., CENTER.z, 1.), "not killed at once");
             assert_eq!(
-                trunk.topple_data.as_ref().map(|t| t.state),
+                trunk.collapse.topple_data.as_ref().map(|t| t.state),
                 Some(crate::game_logic::host_topple::HostToppleState::Falling)
             );
             for _ in 0..300 {
@@ -703,9 +703,9 @@ End
             let fallen = world.objects.get(&tree).map(|o| {
                 (
                     o.is_alive() && !o.status.destroyed,
-                    o.topple_data.as_ref().is_some_and(|t| !t.kill_when_toppled && t.state == crate::game_logic::host_topple::HostToppleState::Down),
-                    o.topple_data.as_ref().map(|t| t.lean_radians).unwrap_or(0.),
-                    o.topple_data.as_ref().map(|t| (t.state, t.kill_when_toppled, t.angular_velocity)),
+                    o.collapse.topple_data.as_ref().is_some_and(|t| !t.kill_when_toppled && t.state == crate::game_logic::host_topple::HostToppleState::Down),
+                    o.collapse.topple_data.as_ref().map(|t| t.lean_radians).unwrap_or(0.),
+                    o.collapse.topple_data.as_ref().map(|t| (t.state, t.kill_when_toppled, t.angular_velocity)),
                 )
             });
             states.push(fallen);
@@ -727,7 +727,7 @@ End
             let tank = spawn(&mut world, "Tank", Vec3::new(-4., 0., 0.));
             {
                 let tank = world.objects.get_mut(&tank).unwrap();
-                tank.crusher_level = 2;
+                tank.collision.crusher_level = 2;
                 tank.movement.velocity = Vec3::X * 90.;
             }
             world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
@@ -738,7 +738,7 @@ End
                 world.update_ai(&[tree], 1. / 30.).unwrap();
                 let down = world.objects.get(&tree).is_none_or(|o| {
                     o.status.destroyed
-                        || o.topple_data.as_ref().is_some_and(|t| t.state == crate::game_logic::host_topple::HostToppleState::Down)
+                        || o.collapse.topple_data.as_ref().is_some_and(|t| t.state == crate::game_logic::host_topple::HostToppleState::Down)
                 });
                 if down {
                     landed = Some(frame);

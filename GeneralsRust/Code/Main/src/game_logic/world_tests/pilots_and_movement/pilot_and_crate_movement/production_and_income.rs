@@ -72,8 +72,8 @@ fn command_center_radar_enables_player_has_radar() {
     );
 
     // UI: forced off + script radar not hidden + local has_radar → radar online.
-    game_logic.radar_forced = false;
-    game_logic.radar_enabled = true;
+    game_logic.cinematics.radar_forced = false;
+    game_logic.cinematics.radar_enabled = true;
     let ui = game_logic.update_ui_state(0);
     assert!(
         ui.radar_enabled,

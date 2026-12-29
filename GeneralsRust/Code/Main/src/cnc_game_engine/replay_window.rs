@@ -12,7 +12,7 @@ fn mission_restart_request(
     challenge_cash: Option<u32>,
 ) -> Result<HostStartRequest, String> {
     let map = world
-        .map_definition_source
+        .map_load.map_definition_source
         .as_deref()
         .filter(|source| !source.trim().is_empty())
         .unwrap_or_else(|| world.get_current_map_name());
@@ -55,7 +55,7 @@ pub(super) fn skirmish_restart_request(
     fps: i32,
 ) -> Result<HostStartRequest, String> {
     let initial = world
-        .initial_skirmish_admission
+        .player_setup.initial_skirmish_admission
         .as_deref()
         .ok_or("Restart requires the original skirmish setup")?;
     initial.validate()?;
@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn mission_restart_captures_the_restored_world_before_clear() {
         let mut world = GameLogic::new();
-        world.map_definition_source = Some("Maps/MD_CHI02/MD_CHI02.map".into());
+        world.map_load.map_definition_source = Some("Maps/MD_CHI02/MD_CHI02.map".into());
         world.add_player(Player::new(7, Team::China, "Commander", true));
         assert!(world.select_local_player(Some(7)));
         world.admit_campaign_session(true, false);
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn mission_restart_keeps_the_selected_general_and_challenge_cash() {
         let mut world = GameLogic::new();
-        world.map_definition_source = Some("Maps/Challenge/Exact.map".into());
+        world.map_load.map_definition_source = Some("Maps/Challenge/Exact.map".into());
         world.admit_campaign_session(true, true);
         world.add_player(Player::new(2, Team::China, "General", true));
         assert!(world.select_local_player(Some(2)));

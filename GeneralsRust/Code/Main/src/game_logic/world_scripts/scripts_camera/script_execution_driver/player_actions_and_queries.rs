@@ -64,7 +64,7 @@ impl HostScriptExecutionDriver<'_> {
     pub(super) fn drive_local_victory_state(
         &self,
     ) -> generals_sim::scripting::world::ScriptOwnerQuery<(bool, bool, bool)> {
-        let victory = &self.world.victory_conditions;
+        let victory = &self.world.victory.victory_conditions;
         let players = &self.world.players;
         let local = self.world.local_player_id();
         let (won, lost) =
@@ -311,14 +311,14 @@ impl HostScriptExecutionDriver<'_> {
             .filter(|id| self.world.players.contains_key(id)) else {
             return ScriptOwnerQuery::Missing;
         };
-        let science = self.world.receiving_module_content.as_ref()
+        let science = self.world.object_content.receiving_module_content.as_ref()
             .and_then(|content| content.science_facts_ref().science(science));
         ScriptOwnerQuery::Present((id as usize, science))
     }
 
     pub(super) fn drive_player_can_purchase_science(&self, player: u32, science: &str) -> ScriptOwnerQuery<bool> {
         let Some((player, content)) = self.world.get_player(player)
-            .zip(self.world.receiving_module_content.as_ref()) else {
+            .zip(self.world.object_content.receiving_module_content.as_ref()) else {
             return ScriptOwnerQuery::Missing;
         };
         ScriptOwnerQuery::Present(player.science_purchase_cost_with_facts(
@@ -519,7 +519,7 @@ impl HostScriptExecutionDriver<'_> {
 
         let player = self.world.get_player(player_id)?;
         if let Some(identity) = self.world.player_template_identity(player_id) {
-            let template = identity.resolve_in(self.world.player_template_definitions.as_ref()?)?;
+            let template = identity.resolve_in(self.world.player_setup.player_template_definitions.as_ref()?)?;
             return Some(template.get_side());
         }
         Some(if player.is_observer {

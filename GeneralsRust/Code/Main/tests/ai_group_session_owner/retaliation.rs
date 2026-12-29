@@ -195,7 +195,7 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     );
     assert_eq!(unit.target, Some(attacker));
     assert_eq!(
-        unit.last_damage_source,
+        unit.damage.last_damage_source,
         Some(attacker),
         "consuming the Guard trigger must retain ActiveBody last DamageInfo"
     );
@@ -219,7 +219,7 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
         .restore_from_snapshot(&snapshot, &mut peer)
         .unwrap();
     let restored = peer.host_object(actor).unwrap();
-    assert_eq!(restored.last_damage_source, Some(attacker));
+    assert_eq!(restored.damage.last_damage_source, Some(attacker));
     assert_eq!(restored.clearable_last_attacker(), None);
     let timestamp = restored.last_damage_timestamp.unwrap();
     // C++ retains a known attacker when a source-less hit arrives next frame.
@@ -230,7 +230,7 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
         &mut generals_main::game_logic::HostHealthEvents::default(),
     );
     assert_eq!(
-        peer.host_object(actor).unwrap().last_damage_source,
+        peer.host_object(actor).unwrap().damage.last_damage_source,
         Some(attacker)
     );
     assert_eq!(
@@ -250,7 +250,7 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     );
     assert_eq!(peer.get_current_frame(), before_frame);
     assert_eq!(
-        peer.host_object(actor).unwrap().last_damage_source,
+        peer.host_object(actor).unwrap().damage.last_damage_source,
         Some(attacker)
     );
     assert_eq!(
@@ -270,7 +270,7 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     );
     assert_eq!(peer.get_current_frame(), before_frame);
     assert_eq!(
-        peer.host_object(actor).unwrap().last_damage_source,
+        peer.host_object(actor).unwrap().damage.last_damage_source,
         Some(attacker)
     );
     generals_main::save_load::SnapshotBuilder::new()
@@ -292,7 +292,7 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
         None
     );
     assert_eq!(
-        world.host_object(actor).unwrap().last_damage_source,
+        world.host_object(actor).unwrap().damage.last_damage_source,
         Some(attacker)
     );
 }
@@ -404,7 +404,7 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
         None
     );
     assert_eq!(
-        peer.host_object(actor).unwrap().last_damage_source,
+        peer.host_object(actor).unwrap().damage.last_damage_source,
         Some(new_attacker)
     );
     // C++ healing replaces LastDamageInfo and clears m_lastDamageCleared.
@@ -416,7 +416,7 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
         &mut generals_main::game_logic::HostHealthEvents::default(),
     );
     assert_eq!(
-        peer.host_object(actor).unwrap().last_damage_source,
+        peer.host_object(actor).unwrap().damage.last_damage_source,
         Some(original)
     );
     assert_eq!(
@@ -476,7 +476,7 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
         None
     );
     assert_eq!(
-        peer.host_object(actor).unwrap().last_damage_source,
+        peer.host_object(actor).unwrap().damage.last_damage_source,
         Some(allied_attacker)
     );
 
@@ -563,7 +563,7 @@ fn guard_aggressor_load_restarts_the_original_chase_deadline() {
         .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     world.host_object_mut(attacker).unwrap().health.current = 10_000.0;
-    world.host_object_mut(actor).unwrap().last_damage_source = Some(attacker);
+    world.host_object_mut(actor).unwrap().damage.last_damage_source = Some(attacker);
     for _ in 0..60 {
         world.update_with_dt(1.0 / 30.0);
         if world.host_object(actor).unwrap().guard_chase_phase() == GuardChasePhase::Aggressor {
@@ -642,7 +642,7 @@ fn guard_aggressor_attack_keeps_the_receiving_guard_parent() {
         .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     owner.host_object_mut(victim).unwrap().health.current = 10_000.0;
-    owner.host_object_mut(actor).unwrap().last_damage_source = Some(victim);
+    owner.host_object_mut(actor).unwrap().damage.last_damage_source = Some(victim);
     for _ in 0..60 {
         owner.update_with_dt(1.0 / 30.0);
         if owner.host_object(actor).unwrap().target == Some(victim) {

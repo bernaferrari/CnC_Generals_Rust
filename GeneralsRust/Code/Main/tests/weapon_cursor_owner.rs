@@ -52,7 +52,7 @@ fn world_with_upgrade_bonus(
     game.host_object_mut(id).unwrap().bonuses.solo = 16;
     game.host_object_mut(id)
         .unwrap()
-        .weapon_bonus_player_upgrade = upgrade_radius.is_some();
+        .upgrades.weapon_bonus_player_upgrade = upgrade_radius.is_some();
     (game, id)
 }
 
@@ -557,7 +557,7 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
     source
         .host_object_mut(carrier)
         .unwrap()
-        .passengers_allowed_to_fire = true;
+        .passengers.passengers_allowed_to_fire = true;
     source
         .host_object_mut(attacker)
         .unwrap()
@@ -579,7 +579,7 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
             !receiving
                 .host_object(receiver_carrier)
                 .unwrap()
-                .passengers_allowed_to_fire
+                .passengers.passengers_allowed_to_fire
         );
         let receiver = receiving.host_object(receiver).unwrap();
         assert_eq!(receiver.target_location, Some(target));
@@ -834,19 +834,19 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         !default
             .host_object(default_carrier)
             .unwrap()
-            .passengers_allowed_to_fire
+            .passengers.passengers_allowed_to_fire
     );
     assert!(
         enabled
             .host_object(carrier)
             .unwrap()
-            .passengers_allowed_to_fire
+            .passengers.passengers_allowed_to_fire
     );
     assert!(
         !disabled
             .host_object(peer_carrier)
             .unwrap()
-            .passengers_allowed_to_fire
+            .passengers.passengers_allowed_to_fire
     );
     let mut enemy_ids = Vec::new();
     for world in [&mut enabled, &mut disabled] {
@@ -882,7 +882,7 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         restored
             .host_object(carrier)
             .unwrap()
-            .passengers_allowed_to_fire
+            .passengers.passengers_allowed_to_fire
     );
     assert_eq!(
         restored.host_object(passenger).unwrap().contained_by,
@@ -930,7 +930,7 @@ fn helix_passenger_receives_authored_garrisoned_bonus() {
         .create_object_for_player("CursorHelix", 1, glam::Vec3::ZERO)
         .unwrap();
     let carrier = world.host_object_mut(helix).unwrap();
-    assert!(carrier.is_helix_transport);
+    assert!(carrier.passengers.is_helix_transport);
     carrier.bonuses.solo = generals_sim::weapon::WeaponBonusConditionType::SoloAiEasy as u8;
     assert_eq!(
         world
@@ -1111,7 +1111,7 @@ fn passenger_firing_inherits_the_receiving_carriers_damage_bonus() {
             world
                 .host_object(carrier)
                 .unwrap()
-                .passengers_allowed_to_fire
+                .passengers.passengers_allowed_to_fire
         );
         world
             .templates
@@ -1156,7 +1156,7 @@ fn passenger_firing_inherits_the_receiving_carriers_damage_bonus() {
         owner
             .host_object(carrier)
             .unwrap()
-            .passengers_allowed_to_fire,
+            .passengers.passengers_allowed_to_fire,
         owner.host_object(enemy).unwrap().health.current
     );
     assert_eq!(peer.host_object(enemy).unwrap().health.current, 90.0);
@@ -1206,8 +1206,8 @@ fn contained_weapon_combines_distinct_source_and_carrier_conditions() {
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 50.0);
     game.host_object_mut(passenger)
         .unwrap()
-        .weapon_bonus_veteran = true;
-    game.host_object_mut(carrier).unwrap().weapon_bonus_hero = true;
+        .upgrades.weapon_bonus_veteran = true;
+    game.host_object_mut(carrier).unwrap().upgrades.weapon_bonus_hero = true;
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 65.0);
 }
 
@@ -1288,7 +1288,7 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
         source
             .host_object_mut(carrier)
             .unwrap()
-            .passengers_allowed_to_fire = changed;
+            .passengers.passengers_allowed_to_fire = changed;
         source
             .templates
             .get_mut("Enemy")
@@ -1320,7 +1320,7 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
                 restored
                     .host_object(carrier)
                     .unwrap()
-                    .passengers_allowed_to_fire,
+                    .passengers.passengers_allowed_to_fire,
                 changed
             );
             assert_eq!(
@@ -1330,7 +1330,7 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
             assert_eq!(
                 peer.host_object(peer_carrier)
                     .unwrap()
-                    .passengers_allowed_to_fire,
+                    .passengers.passengers_allowed_to_fire,
                 !authored
             );
             for _ in 0..30 {
@@ -1353,7 +1353,7 @@ fn rejected_passenger_fire_continuation_preserves_running_session() {
     source
         .host_object_mut(carrier)
         .unwrap()
-        .passengers_allowed_to_fire = true;
+        .passengers.passengers_allowed_to_fire = true;
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     snapshot.objects.get_mut(&carrier).unwrap().id.0 = 0;
@@ -1368,7 +1368,7 @@ fn rejected_passenger_fire_continuation_preserves_running_session() {
         !running
             .host_object(carrier)
             .unwrap()
-            .passengers_allowed_to_fire
+            .passengers.passengers_allowed_to_fire
     );
     assert_eq!(running.weapon_cursor_radii(passenger, Primary).unwrap(), before);
 }

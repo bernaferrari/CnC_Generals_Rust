@@ -50,7 +50,7 @@ fn enclosing_boarding_leaves_only_the_receiving_worlds_group() {
         owner.ai_group_members_of(second).as_deref(),
         Some(&[second][..])
     );
-    assert_eq!(owner.host_object(first).unwrap().formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
     assert_eq!(peer.ai_group_id_of(peer_first), Some(peer_group));
     assert_eq!(peer.ai_group_id_of(peer_second), Some(peer_group));
     assert_eq!(peer.host_object(peer_first).unwrap().contained_by, None);
@@ -160,7 +160,7 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
     for _ in 0..180 {
         if owner
             .host_object(hijacker)
-            .is_some_and(|actor| actor.hijacker.in_vehicle)
+            .is_some_and(|actor| actor.interactions.hijacker.in_vehicle)
         {
             break;
         }
@@ -171,17 +171,17 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
         .host_object(hijacker)
         .expect("retained riding hijacker");
     assert!(
-        rider.hijacker.in_vehicle,
+        rider.interactions.hijacker.in_vehicle,
         "the real Hijack ability completed"
     );
     assert_eq!(rider.ai_state(), generals_main::game_logic::AIState::Idle);
-    assert!(rider.drawable_hidden);
+    assert!(rider.appearance.drawable_hidden);
     assert_eq!(owner.ai_group_id_of(hijacker), None);
     let remaining_owner_members = owner.ai_group_members_of(first).unwrap();
     assert!(remaining_owner_members.contains(&second));
     assert!(!remaining_owner_members.contains(&hijacker));
     assert!(peer.ai_group_id_of(peer_hijacker).is_some());
-    assert!(!peer.host_object(peer_hijacker).unwrap().hijacker.in_vehicle);
+    assert!(!peer.host_object(peer_hijacker).unwrap().interactions.hijacker.in_vehicle);
 }
 
 #[test]
@@ -197,18 +197,18 @@ fn script_guard_exits_attack_move_in_the_receiving_world() {
         let frame = session.get_current_frame() as u32;
         let actor = session.host_object_mut(first).unwrap();
         actor.set_ai_state(AIState::AttackMoving, frame, &mut ObjectAudio::queue(&mut audio));
-        actor.randomly_offset_mood_check = false;
+        actor.orders.randomly_offset_mood_check = false;
     }
     guard_position(&mut owner, "HuntTeam", "OwnedWaypoint");
     let actor = owner.host_object(first).unwrap();
     assert_eq!(actor.ai_state(), AIState::GuardingArea);
     assert!(
-        actor.randomly_offset_mood_check,
+        actor.orders.randomly_offset_mood_check,
         "AttackMove exit enters the child Idle body"
     );
     let other = peer.host_object(first).unwrap();
     assert_eq!(other.ai_state(), AIState::AttackMoving);
-    assert!(!other.randomly_offset_mood_check);
+    assert!(!other.orders.randomly_offset_mood_check);
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn locked_attack_move_parent_allows_child_attack_to_finish() {
         serde_json::to_value(AIState::AttackMoving).unwrap()
     );
     assert_eq!(
-        receiver.host_object(actor).unwrap().requested_destination,
+        receiver.host_object(actor).unwrap().navigation.requested_destination,
         Some(goal)
     );
     assert_eq!(

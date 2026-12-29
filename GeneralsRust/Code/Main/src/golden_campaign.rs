@@ -513,7 +513,7 @@ fn run_campaign_mission(
     let mut local_victory_observed = false;
     let mut first_caption_frame = None;
     let mut first_caption_label = None;
-    let failures_before = logic.mission_script_failures;
+    let failures_before = logic.scripting.mission_script_failures;
     let script_counter_before = logic.mission_script_counter;
     let frame_before = logic.get_frame();
     for _ in 0..frames {
@@ -527,7 +527,7 @@ fn run_campaign_mission(
         } else {
             logic.update_with_script_effects(Default::default())?;
         }
-        if logic.mission_script_failures != failures_before {
+        if logic.scripting.mission_script_failures != failures_before {
             return Err(generals_sim::GameLogicError::Configuration(format!(
                 "Campaign {host_map_identity} script execution failed at frame {}",
                 logic.get_frame()

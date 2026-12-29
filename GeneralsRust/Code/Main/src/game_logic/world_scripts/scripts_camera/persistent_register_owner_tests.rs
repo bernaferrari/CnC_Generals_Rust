@@ -90,7 +90,7 @@ fn row(rows: &mut Vec<String>, scenario: &str, phase: &str, owner: &GameLogic) {
         u8::from(registers.active()),
         camera.rotation.time.start,
         camera.rotation.time.end,
-        owner.visual_speed_multiplier as i32,
+        owner.script_view.visual_speed_multiplier as i32,
         camera.camera_yaw_radians.to_bits(),
         words[0],
         words[1],
@@ -104,7 +104,7 @@ fn receiving(saved: &[u8]) -> GameLogic {
     receiving
         .admit_camera_continuation(GameLogic::decode_camera_continuation(saved).unwrap())
         .unwrap();
-    let interpreter = engine(receiving.mission_scripts.clone(), ScriptList::new());
+    let interpreter = engine(receiving.scripting.mission_scripts.clone(), ScriptList::new());
     receiving.install_owned_script_engine(interpreter);
     receiving
 }
@@ -126,12 +126,12 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
         let (mut owner, _, b) = fixture();
         let (mut peer, peer_a, _) = fixture();
         peer.set_fixture_object_position(peer_a, Vec3::new(210., 25., 230.));
-        track(&mut peer, &owner.mission_scripts, "FocusScout", 0.132, 0.);
+        track(&mut peer, &owner.scripting.mission_scripts, "FocusScout", 0.132, 0.);
         offer(&mut peer);
         let peer_before = peer.capture_camera_continuation().unwrap();
         track(
             &mut owner,
-            &peer.mission_scripts,
+            &peer.scripting.mission_scripts,
             "FocusScout",
             if scenario == "inactive_replacement" {
                 0.033
@@ -170,7 +170,7 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
             "scalar_overlay" | "scalar_freeze" => {
                 actions(
                     &mut owner,
-                    &peer.mission_scripts,
+                    &peer.scripting.mission_scripts,
                     vec![reals(
                         ScriptActionType::RotateCamera,
                         &[0.25, 0.132, 0., 0.],
@@ -179,7 +179,7 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
                 if scenario == "scalar_freeze" {
                     actions(
                         &mut owner,
-                        &peer.mission_scripts,
+                        &peer.scripting.mission_scripts,
                         vec![Box::new(ScriptAction::new(
                             ScriptActionType::CameraModFreezeAngle,
                         ))],
@@ -205,14 +205,14 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
                     0.,
                     0.,
                     false,
-                    owner.visual_speed_multiplier
+                    owner.script_view.visual_speed_multiplier
                 ));
                 row(&mut rows, scenario, "scalar_prefix_return", &owner);
             }
             "tracking_freeze" => {
                 actions(
                     &mut owner,
-                    &peer.mission_scripts,
+                    &peer.scripting.mission_scripts,
                     vec![Box::new(ScriptAction::new(
                         ScriptActionType::CameraModFreezeAngle,
                     ))],
@@ -224,7 +224,7 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
         if scenario == "disabled_expiry" {
             track(
                 &mut owner,
-                &peer.mission_scripts,
+                &peer.scripting.mission_scripts,
                 "ReplacementScout",
                 0.033,
                 0.,
@@ -236,7 +236,7 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
         }
         track(
             &mut owner,
-            &peer.mission_scripts,
+            &peer.scripting.mission_scripts,
             "ReplacementScout",
             0.132,
             0.066,
@@ -298,11 +298,11 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
 fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_expiry() {
     let (mut source, a, _) = fixture();
     let (peer, _, _) = fixture();
-    source.visual_speed_multiplier = 5.;
-    track(&mut source, &peer.mission_scripts, "FocusScout", 0.132, 0.);
+    source.script_view.visual_speed_multiplier = 5.;
+    track(&mut source, &peer.scripting.mission_scripts, "FocusScout", 0.132, 0.);
     actions(
         &mut source,
-        &peer.mission_scripts,
+        &peer.scripting.mission_scripts,
         vec![ints(
             ScriptActionType::CameraModSetFinalSpeedMultiplier,
             &[2],
@@ -324,7 +324,7 @@ fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_e
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
         .unwrap();
     restored
-        .install_owned_script_engine(engine(restored.mission_scripts.clone(), ScriptList::new()));
+        .install_owned_script_engine(engine(restored.scripting.mission_scripts.clone(), ScriptList::new()));
     assert_eq!(
         restored
             .session_view
@@ -348,7 +348,7 @@ fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_e
         );
         assert_eq!(source.session_view.camera.camera_yaw_radians, 0.);
         assert_eq!(
-            source.visual_speed_multiplier, 5.,
+            source.script_view.visual_speed_multiplier, 5.,
             "safe unavailable policy does not fabricate angle/time samples"
         );
         assert_eq!(
@@ -363,7 +363,7 @@ fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_e
 fn rejected_and_disabled_offers_do_not_observe_first_tracking_target() {
     let (mut owner, _, _) = fixture();
     let (peer, _, _) = fixture();
-    track(&mut owner, &peer.mission_scripts, "FocusScout", 0.132, 0.);
+    track(&mut owner, &peer.scripting.mission_scripts, "FocusScout", 0.132, 0.);
     owner.is_paused = true;
     offer(&mut owner);
     owner.is_paused = false;

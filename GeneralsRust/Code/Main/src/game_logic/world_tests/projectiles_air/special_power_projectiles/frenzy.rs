@@ -479,7 +479,7 @@ fn frenzy_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .special_power_ready
+            .powers.special_power_ready
     );
     assert!(
         game_logic.frenzies().activation_count() > 0,

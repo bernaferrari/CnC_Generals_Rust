@@ -87,8 +87,8 @@ fn enter_rejected_noncontainer_preserves_ai_after_script_preparation() {
         frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.pending_move = Some(old);
-    unit.last_command_source = 99;
+    unit.navigation.pending_move = Some(old);
+    unit.orders.last_command_source = 99;
     assert_eq!(
         execute(
             &mut a,
@@ -103,10 +103,10 @@ fn enter_rejected_noncontainer_preserves_ai_after_script_preparation() {
     let unit = a.host_object(id).unwrap();
     assert_eq!(unit.ai_state(), AIState::AttackMoving);
     assert_eq!(unit.target, Some(target));
-    assert_eq!(unit.pending_move, Some(old));
-    assert_eq!(unit.last_command_source, 99);
-    assert_eq!(unit.formation_id, 19);
-    assert_eq!(b.host_object(foreign).unwrap().formation_id, 19);
+    assert_eq!(unit.navigation.pending_move, Some(old));
+    assert_eq!(unit.orders.last_command_source, 99);
+    assert_eq!(unit.navigation.formation_id, 19);
+    assert_eq!(b.host_object(foreign).unwrap().navigation.formation_id, 19);
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn false_evacuation_orders_passenger_without_detection_or_instant_unload() {
     assert!(rider.status.stealthed);
     assert!(!rider.status.detected);
     assert_eq!(
-        rider.last_command_source,
+        rider.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
@@ -284,7 +284,7 @@ fn shell_named_move_replays_after_chinook_takeoff() {
     );
     let unit = world.host_object(transport).unwrap();
     assert!(unit.movement.path.is_empty());
-    assert_eq!(unit.requested_destination, None);
+    assert_eq!(unit.navigation.requested_destination, None);
     assert_eq!(unit.chinook_ai.as_ref().unwrap().dest, [70.0, 70.0, 30.0]);
 
     // Arrival at the vertical takeoff target finishes before the saved
@@ -293,10 +293,10 @@ fn shell_named_move_replays_after_chinook_takeoff() {
     world.tick_chinook_ai(1.0 / 30.0).unwrap();
     let unit = world.host_object(transport).unwrap();
     assert_eq!(unit.chinook_ai.as_ref().unwrap().flight_status, ChinookFlightStatus::Flying);
-    assert_eq!(unit.requested_destination, None);
+    assert_eq!(unit.navigation.requested_destination, None);
     world.tick_chinook_ai(1.0 / 30.0).unwrap();
     assert_eq!(
-        world.host_object(transport).unwrap().requested_destination,
+        world.host_object(transport).unwrap().navigation.requested_destination,
         Some(Vec3::new(110.0, 0.0, 120.0))
     );
 }
@@ -397,7 +397,7 @@ fn pending_exit_survives_world_snapshot_and_busy_door() {
     let container = transport(&mut a);
     load(&mut a, id, container);
     a.frame = 10;
-    a.host_object_mut(container).unwrap().frame_exit_not_busy = 20;
+    a.host_object_mut(container).unwrap().passengers.frame_exit_not_busy = 20;
     evacuate(&mut a);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&a).unwrap();
@@ -408,7 +408,7 @@ fn pending_exit_survives_world_snapshot_and_busy_door() {
         assert_eq!(owner.host_object(id).unwrap().ai_state(), AIState::Exiting);
         assert_eq!(owner.host_object(id).unwrap().target, Some(container));
         assert_eq!(
-            owner.host_object(id).unwrap().last_command_source,
+            owner.host_object(id).unwrap().orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
         owner.frame = 19;
@@ -495,7 +495,7 @@ fn passenger_exit_waits_for_the_previous_riders_transport_door() {
         owner.host_object(second).unwrap().ai_state(),
         AIState::Exiting
     );
-    let next = owner.host_object(container).unwrap().frame_exit_not_busy;
+    let next = owner.host_object(container).unwrap().passengers.frame_exit_not_busy;
     assert_eq!(next, 18, "a quarter second between passengers");
     owner.frame = next;
     let _ = owner.update_support_states(&[second], 1.0 / 30.0);
@@ -559,7 +559,7 @@ fn enter_group_preparation_does_not_write_foreign_core_object_with_same_id() {
                 ),
                 1
             );
-            assert_eq!(world.host_object(id).unwrap().formation_id, 19);
+            assert_eq!(world.host_object(id).unwrap().navigation.formation_id, 19);
             assert_eq!(
                 foreign.read().unwrap().get_group_id(),
                 Some(913),

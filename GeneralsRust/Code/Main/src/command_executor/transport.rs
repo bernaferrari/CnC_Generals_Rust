@@ -290,7 +290,7 @@ impl<'a> CommandExecutor<'a> {
                 } else if selected_obj.is_cave_style_container() {
                     self.game_logic
                         .cave_networks()
-                        .contained_for_index(selected_obj.cave_index)
+                        .contained_for_index(selected_obj.passengers.cave_index)
                 } else {
                     selected_obj.contained_units()
                 };
@@ -425,7 +425,7 @@ impl<'a> CommandExecutor<'a> {
                 // height. Raw ground belongs to this world, including zero.
                 let dest_y = self
                     .game_logic
-                    .evacuation_surface_height(pos, obj.ground_height);
+                    .evacuation_surface_height(pos, obj.surface.ground_height);
                 airborne_jobs.push((unit_id, Vec3::new(pos.x, dest_y, pos.z)));
             } else {
                 ground_containers.push(unit_id);
@@ -520,13 +520,13 @@ impl<'a> CommandExecutor<'a> {
             }
             if source != crate::game_logic::HUNT_CMD_FROM_PLAYER {
                 if let Some(object) = self.game_logic.host_object_mut(unit_id) {
-                    object.last_command_source = source;
+                    object.orders.last_command_source = source;
                 }
             }
             if self.game_logic.apply_locked_transport_command(unit_id) {
                 if source == crate::game_logic::HUNT_CMD_FROM_PLAYER {
                     if let Some(object) = self.game_logic.host_object_mut(unit_id) {
-                        object.last_command_source = source;
+                        object.orders.last_command_source = source;
                     }
                 }
                 any = true;

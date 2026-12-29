@@ -66,12 +66,12 @@ impl WorldStep {
         // An intermediate frame is relative to the original collection.
         // Keep the last stopped pose even if its first delivery was skipped.
         // Woken rows already appear in awake(), exactly once.
-        let stopped = logic.worker_pose_changes.iter().flat_map(|c| &c.settled)
+        let stopped = logic.snapshot_cache.worker_pose_changes.iter().flat_map(|c| &c.settled)
             .filter(|id| logic.host_objects().is_resting(id))
             .filter_map(|id| logic.host_object(*id).map(|obj| (id, obj)));
         for (&id, obj) in logic.host_objects().awake().chain(stopped) {
             let Some(row) = base.objects.by_id(id) else { continue };
-            if row.drawable_hidden || row.contained_by.is_some() { continue; }
+            if row.drawable_hidden || row.occupants.contained_by.is_some() { continue; }
             // A tank at a sight boundary may be PartialClear for many ticks.
             // An intermediate pose must use the same test as the full scene.
             let (view, status) = super::build::object_visibility(
@@ -81,7 +81,7 @@ impl WorldStep {
                 || matches!(status, ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded)
                 || (obj.owner_player_id != Some(base.local_player_id)
                     && obj.status.stealthed && !obj.status.detected);
-            if obj.drawable_hidden || obj.retired_blast_shell() || obj.contained_by.is_some() || obscured {
+            if obj.appearance.drawable_hidden || obj.retired_blast_shell() || obj.contained_by.is_some() || obscured {
                 effects.hidden.insert(InterpKey::Object(id));
                 continue;
             }
@@ -104,7 +104,7 @@ impl WorldStep {
         drop(shroud);
         // A retired object is absent from awake(), so its old drawable
         // otherwise pops back at its collection position during a burst.
-        if let Some(changes) = &logic.worker_pose_changes {
+        if let Some(changes) = &logic.snapshot_cache.worker_pose_changes {
             effects.hidden.extend(changes.retired.iter().copied().map(InterpKey::Object));
         }
         let flights = logic.combat_system().get_projectiles();
@@ -490,7 +490,7 @@ mod tests {
         assert_eq!(base.objects[0].position, Vec3::ZERO);
         // Beyond the spawn ticks the AI no longer snaps units to cell centers.
         logic.frame = 10;
-        logic.worker_pose_changes = Some(Default::default());
+        logic.snapshot_cache.worker_pose_changes = Some(Default::default());
         let actor = logic.host_object_mut(id).unwrap();
         actor.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         crate::fixture_content::arm_with_stats(actor, crate::game_logic::Weapon {
@@ -623,9 +623,9 @@ mod tests {
         use crate::presentation_frame::FrozenObjectPose;
         let mut frame = crowd();
         let frame = Arc::make_mut(&mut frame);
-        frame.objects[0].local_lean = [0.3, -0.2];
-        frame.objects[1].topple_lean_radians = 0.4;
-        frame.objects[1].topple_dir_y = 1.;
+        frame.objects[0].collapse.local_lean = [0.3, -0.2];
+        frame.objects[1].collapse.lean_radians = 0.4;
+        frame.objects[1].collapse.dir_y = 1.;
         frame.objects[2].mesh_scale = 0.;
         frame.objects[3].mesh_scale = f32::NAN;
         frame.object_poses.insert(ObjectId(2), FrozenObjectPose::Tumble(Mat4::from_rotation_x(0.2)));
@@ -774,7 +774,7 @@ mod tests {
             .map(|i| {
                 let mut row = seed.clone();
                 row.id.0 = i;
-                row.command_set_name = format!("CommandSet{}", i % 4);
+                row.commands.command_set_name = format!("CommandSet{}", i % 4);
                 row
             })
             .collect();
@@ -784,9 +784,9 @@ mod tests {
                 let mut names = Vec::new();
                 for id in frame.selected.clone() {
                     if let Some(o) = frame.objects.iter().find(|o| {
-                        o.id == id && !o.destroyed && !o.sold && !o.unselectable && !o.masked
+                        o.id == id && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked
                     }) {
-                        names.push(o.command_set_name.clone());
+                        names.push(o.commands.command_set_name.clone());
                     }
                 }
                 names

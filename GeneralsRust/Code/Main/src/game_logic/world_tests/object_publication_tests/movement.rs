@@ -24,8 +24,8 @@ fn locomotor_advances_the_pose_that_is_published() {
             "BasicHumanLocomotor",
         )
         .expect("authored locomotor");
-        o.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
-        o.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        o.locomotor.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
+        o.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
         crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(o, &binding);
         o.movement.max_speed = 60.0;
         o.movement.velocity = glam::Vec3::ZERO;
@@ -140,7 +140,7 @@ fn waypoint_emits_its_final_destination() {
         logic.append_unit_waypoint(id, dest),
         "append waypoint should succeed for mobile unit"
     );
-    let events = logic.movement_events.drain_for_host_boundary();
+    let events = logic.feedback.movement_events.drain_for_host_boundary();
     assert!(
         events.iter().any(|e| {
             e.unit == id
@@ -180,7 +180,7 @@ fn set_destination_emits_the_mobile_object_receipt() {
         &mut events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    let ev = logic.movement_events.drain_for_host_boundary();
+    let ev = logic.feedback.movement_events.drain_for_host_boundary();
     assert_eq!(ev.len(), 1);
     assert_eq!(ev[0].unit, a);
     assert_eq!(ev[0].destination, Some([10.0, 0.0, 0.0]));
@@ -291,7 +291,7 @@ fn path_assignment_leaves_a_published_moving_state() {
     );
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.ai_state_ordinal, AIState::Moving.to_ordinal());
+    assert_eq!(row.orders.ai_state_ordinal, AIState::Moving.to_ordinal());
 }
 
 #[test]
@@ -324,7 +324,7 @@ fn appending_a_waypoint_publishes_a_moving_state() {
     );
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.ai_state_ordinal, AIState::Moving.to_ordinal());
+    assert_eq!(row.orders.ai_state_ordinal, AIState::Moving.to_ordinal());
 }
 
 #[test]
@@ -355,7 +355,7 @@ fn gathering_is_published_after_the_ai_order() {
     );
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.ai_state_ordinal, AIState::Gathering.to_ordinal());
+    assert_eq!(row.orders.ai_state_ordinal, AIState::Gathering.to_ordinal());
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn repairing_is_published_for_the_receiving_worker() {
     );
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.ai_state_ordinal, AIState::Repairing.to_ordinal());
+    assert_eq!(row.orders.ai_state_ordinal, AIState::Repairing.to_ordinal());
 }
 
 #[test]
@@ -410,13 +410,13 @@ fn front_crush_publishes_the_front_condition_without_back_crush() {
         let o = logic.host_object_mut(oid).expect("o");
         o.front_crushed = true;
         o.back_crushed = false;
-        o.crusher_level = 1;
-        o.crushable_level = 1;
+        o.collision.crusher_level = 1;
+        o.collision.crushable_level = 1;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert!(row.front_crushed && !row.back_crushed);
+    assert!(row.damage.front_crushed && !row.damage.back_crushed);
     assert!(logic.host_object(oid).unwrap().front_crushed);
 }
 
@@ -441,14 +441,14 @@ fn publication_preserves_the_waiting_path_request() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.waiting_for_path = true;
+        o.navigation.waiting_for_path = true;
         o.movement.max_speed = 12.0;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.move_max_speed, 12.0);
+    assert_eq!(row.motion.move_max_speed, 12.0);
     let o = logic.host_object(oid).unwrap();
-    assert!(o.waiting_for_path);
+    assert!(o.navigation.waiting_for_path);
 }
 
 #[test]
@@ -469,24 +469,24 @@ fn publication_preserves_locomotor_request_flags_and_frame_stamps() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.locomotor_surfaces = 0b101; // ground|cliff
-        o.is_attack_path = true;
-        o.is_braking = true;
-        o.is_blocked_and_stuck = false;
-        o.is_safe_path = true;
-        o.queue_for_path_frame = 3;
-        o.path_timestamp = 42;
-        o.waiting_for_path = true;
+        o.locomotor.locomotor_surfaces = 0b101; // ground|cliff
+        o.navigation.is_attack_path = true;
+        o.locomotor.is_braking = true;
+        o.blocking.is_blocked_and_stuck = false;
+        o.navigation.is_safe_path = true;
+        o.navigation.queue_for_path_frame = 3;
+        o.navigation.path_timestamp = 42;
+        o.navigation.waiting_for_path = true;
         o.movement.max_speed = 15.0;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.move_max_speed, 15.0);
+    assert_eq!(row.motion.move_max_speed, 15.0);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.locomotor_surfaces, 0b101);
-    assert!(o.is_attack_path && o.is_braking && o.is_safe_path && o.waiting_for_path);
-    assert_eq!((o.queue_for_path_frame, o.path_timestamp), (3, 42));
+    assert_eq!(o.locomotor.locomotor_surfaces, 0b101);
+    assert!(o.navigation.is_attack_path && o.locomotor.is_braking && o.navigation.is_safe_path && o.navigation.waiting_for_path);
+    assert_eq!((o.navigation.queue_for_path_frame, o.navigation.path_timestamp), (3, 42));
 }
 
 #[test]
@@ -510,22 +510,22 @@ fn publication_preserves_blocked_path_state_and_exact_peer_ids() {
         .expect("other");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.cur_max_blocked_speed = 3.5;
-        o.num_frames_blocked = 7;
-        o.is_blocked = true;
+        o.blocking.cur_max_blocked_speed = 3.5;
+        o.blocking.num_frames_blocked = 7;
+        o.blocking.is_blocked = true;
         o.movement_yield.move_away_from = Some(other);
-        o.requested_victim_id = Some(other);
+        o.navigation.requested_victim_id = Some(other);
         o.movement.max_speed = 10.0;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.move_max_speed, 10.0);
+    assert_eq!(row.motion.move_max_speed, 10.0);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!((o.cur_max_blocked_speed, o.num_frames_blocked), (3.5, 7));
-    assert!(o.is_blocked);
+    assert_eq!((o.blocking.cur_max_blocked_speed, o.blocking.num_frames_blocked), (3.5, 7));
+    assert!(o.blocking.is_blocked);
     assert_eq!(
-        (o.movement_yield.move_away_from, o.requested_victim_id),
+        (o.movement_yield.move_away_from, o.navigation.requested_victim_id),
         (Some(other), Some(other))
     );
 }
@@ -561,10 +561,10 @@ fn published_path_retains_the_receiving_velocity_and_cursor() {
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert_eq!(row.velocity.x, 3.0);
-    assert_eq!(row.move_max_speed, 12.5);
-    assert_eq!(row.path_index, 1);
-    assert_eq!(row.path_len, 2);
+    assert_eq!(row.motion.velocity.x, 3.0);
+    assert_eq!(row.motion.move_max_speed, 12.5);
+    assert_eq!(row.motion.path_index, 1);
+    assert_eq!(row.motion.path_len, 2);
     assert_eq!(row.path_waypoints.len(), 2);
     let owner = logic.host_object(oid).unwrap();
     assert_eq!(
@@ -598,7 +598,7 @@ fn attitude_is_isolated_across_publication_restore_and_peer_reset() {
             .host_objects()
             .lookup(&id)
             .expect("admitted host Object")
-            .ai_attitude,
+            .orders.ai_attitude,
         2,
         "construction must not publish another owner"
     );
@@ -608,10 +608,10 @@ fn attitude_is_isolated_across_publication_restore_and_peer_reset() {
         .set_ai_attitude_i8(-2);
     let original = publish(&mut first);
     let foreign = publish(&mut second);
-    assert_eq!(actor(&original, id).ai_attitude, 2);
-    assert_eq!(actor(&foreign, peer_id).ai_attitude, -2);
+    assert_eq!(actor(&original, id).orders.ai_attitude, 2);
+    assert_eq!(actor(&foreign, peer_id).orders.ai_attitude, -2);
     first.host_object_mut(id).unwrap().set_ai_attitude_i8(1);
-    assert_eq!(actor(&publish(&mut first), id).ai_attitude, 1);
+    assert_eq!(actor(&publish(&mut first), id).orders.ai_attitude, 1);
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&first).unwrap();
@@ -620,21 +620,21 @@ fn attitude_is_isolated_across_publication_restore_and_peer_reset() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert_eq!(actor(&publish(&mut restored), id).ai_attitude, 1);
+    assert_eq!(actor(&publish(&mut restored), id).orders.ai_attitude, 1);
     restored.host_object_mut(id).unwrap().set_ai_attitude_i8(-2);
     second.reset();
     drop(second);
-    assert_eq!(actor(&publish(&mut first), id).ai_attitude, 1);
+    assert_eq!(actor(&publish(&mut first), id).orders.ai_attitude, 1);
 
     first.host_object_mut(id).unwrap().set_ai_attitude_i8(127);
-    assert_eq!(first.host_object(id).unwrap().ai_attitude, 2);
+    assert_eq!(first.host_object(id).unwrap().orders.ai_attitude, 2);
     first
         .host_object_mut(id)
         .unwrap()
         .set_ai_attitude(crate::game_logic::host_strategy_center::HostAiAttitude::Passive);
-    assert_eq!(first.host_object(id).unwrap().ai_attitude, -1);
-    assert_eq!(actor(&original, id).ai_attitude, 2);
-    assert_eq!(actor(&foreign, peer_id).ai_attitude, -2);
+    assert_eq!(first.host_object(id).unwrap().orders.ai_attitude, -1);
+    assert_eq!(actor(&original, id).orders.ai_attitude, 2);
+    assert_eq!(actor(&foreign, peer_id).orders.ai_attitude, -2);
 }
 
 fn admit_mood_rate_actor(world: &mut GameLogic, name: &str, ai_body: &str) -> ObjectId {
@@ -662,11 +662,11 @@ fn authored_mood_attack_check_rate_controls_idle_scan_frame_schedule() {
     let id = admit_mood_rate_actor(&mut world, "MoodRate250", "MoodAttackCheckRate = 250\n");
 
     // INI durations are milliseconds rounded up to logic frames: 250ms * 30fps = 7.5 -> 8.
-    assert_eq!(world.host_object(id).unwrap().mood_attack_check_rate, 8);
+    assert_eq!(world.host_object(id).unwrap().orders.mood_attack_check_rate, 8);
     world.frame = 10;
-    world.host_object_mut(id).unwrap().randomly_offset_mood_check = false;
+    world.host_object_mut(id).unwrap().orders.randomly_offset_mood_check = false;
     assert!(world.get_next_mood_target(id, true, true).is_none());
-    assert_eq!(world.host_object(id).unwrap().next_mood_check_time, 18);
+    assert_eq!(world.host_object(id).unwrap().orders.next_mood_check_time, 18);
 }
 
 #[test]
@@ -676,11 +676,11 @@ fn default_mood_attack_check_rate_is_cpp_two_seconds_before_scan_scheduling() {
 
     // AIUpdateModuleData's constructor default is LOGICFRAMES_PER_SECOND * 2 (60),
     // not the legacy one-second host residual.
-    assert_eq!(world.host_object(id).unwrap().mood_attack_check_rate, 60);
+    assert_eq!(world.host_object(id).unwrap().orders.mood_attack_check_rate, 60);
     world.frame = 4;
-    world.host_object_mut(id).unwrap().randomly_offset_mood_check = false;
+    world.host_object_mut(id).unwrap().orders.randomly_offset_mood_check = false;
     assert!(world.get_next_mood_target(id, true, true).is_none());
-    assert_eq!(world.host_object(id).unwrap().next_mood_check_time, 64);
+    assert_eq!(world.host_object(id).unwrap().orders.next_mood_check_time, 64);
 }
 
 #[test]
@@ -701,18 +701,18 @@ fn publication_preserves_the_owners_mood_configuration() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.idle_since_frame = 120;
-        o.mood_attack_check_rate = 45;
+        o.orders.idle_since_frame = 120;
+        o.orders.mood_attack_check_rate = 45;
         o.set_auto_acquire_when_idle(false);
-        o.attack_priority_set = Some("Soldier".into());
+        o.orders.attack_priority_set = Some("Soldier".into());
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.idle_since_frame, 120);
-    assert_eq!(o.mood_attack_check_rate, 45);
+    assert_eq!(o.orders.idle_since_frame, 120);
+    assert_eq!(o.orders.mood_attack_check_rate, 45);
     assert!(!o.auto_acquire_when_idle());
-    assert_eq!(o.attack_priority_set.as_deref(), Some("Soldier"));
+    assert_eq!(o.orders.attack_priority_set.as_deref(), Some("Soldier"));
 }
 
 #[test]
@@ -733,35 +733,35 @@ fn publication_preserves_motive_force_and_collision_state() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.motive_force_expires = 12;
-        o.physics_mass = 2.5;
-        o.pending_velocity_change = glam::Vec3::new(1.0, 0.0, 0.5);
-        o.forward_friction = 0.15;
-        o.lateral_friction = 0.2;
-        o.z_friction = 0.1;
-        o.can_path_through_units = true;
-        o.ignore_collisions_until_frame = 40;
-        o.is_panicking = true;
+        o.physics.motive_force_expires = 12;
+        o.physics.physics_mass = 2.5;
+        o.physics.pending_velocity_change = glam::Vec3::new(1.0, 0.0, 0.5);
+        o.physics.forward_friction = 0.15;
+        o.physics.lateral_friction = 0.2;
+        o.physics.z_friction = 0.1;
+        o.collision.can_path_through_units = true;
+        o.collision.ignore_collisions_until_frame = 40;
+        o.orders.is_panicking = true;
         o.movement_yield.move_away_frames = 5;
-        o.aerodynamic_friction = 0.05;
+        o.physics.aerodynamic_friction = 0.05;
         o.physics_motion.extra_friction = 0.02;
         o.physics_motion.apply_friction_2d_when_airborne = true;
-        o.center_of_mass_offset = -0.5;
-        o.pitch_roll_yaw_factor = 1.2;
-        o.immune_to_falling_damage = true;
+        o.physics.center_of_mass_offset = -0.5;
+        o.physics.pitch_roll_yaw_factor = 1.2;
+        o.collision.immune_to_falling_damage = true;
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.motive_force_expires, 12);
+    assert_eq!(o.physics.motive_force_expires, 12);
     assert!(o.is_motive(11));
     assert!(!o.is_motive(12));
-    assert_eq!(o.physics_mass, 2.5);
-    assert_eq!(o.pending_velocity_change, Vec3::new(1.0, 0.0, 0.5));
-    assert!(o.can_path_through_units && o.is_panicking);
-    assert_eq!(o.ignore_collisions_until_frame, 40);
-    assert_eq!(o.aerodynamic_friction, 0.05);
-    assert!(o.immune_to_falling_damage);
+    assert_eq!(o.physics.physics_mass, 2.5);
+    assert_eq!(o.physics.pending_velocity_change, Vec3::new(1.0, 0.0, 0.5));
+    assert!(o.collision.can_path_through_units && o.orders.is_panicking);
+    assert_eq!(o.collision.ignore_collisions_until_frame, 40);
+    assert_eq!(o.physics.aerodynamic_friction, 0.05);
+    assert!(o.collision.immune_to_falling_damage);
 }
 
 #[test]
@@ -785,26 +785,26 @@ fn publication_preserves_landing_and_pending_bounce_audio() {
         .expect("other");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.kill_when_resting_on_ground = true;
-        o.landing_bounce.events = 3;
-        o.landing_bounce.fall_dy = 12.0;
-        o.landing_bounce.sound_name = "Module:Bounce".into();
-        o.landing_bounce.volume = 0.75;
-        o.landing_bounce.audio_pending = 2;
-        o.allow_collide_force = false;
-        o.collision_interaction.last_collidee = Some(other);
-        o.collision_interaction.ignore_collisions_with = Some(other);
+        o.collision.kill_when_resting_on_ground = true;
+        o.collision.landing_bounce.events = 3;
+        o.collision.landing_bounce.fall_dy = 12.0;
+        o.collision.landing_bounce.sound_name = "Module:Bounce".into();
+        o.collision.landing_bounce.volume = 0.75;
+        o.collision.landing_bounce.audio_pending = 2;
+        o.collision.allow_collide_force = false;
+        o.collision.collision_interaction.last_collidee = Some(other);
+        o.collision.collision_interaction.ignore_collisions_with = Some(other);
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert!(o.kill_when_resting_on_ground);
-    assert_eq!((o.landing_bounce.events, o.landing_bounce.audio_pending), (3, 2));
-    assert_eq!(o.landing_bounce.fall_dy, 12.0);
-    assert_eq!(o.landing_bounce.sound_name, "Module:Bounce");
-    assert_eq!(o.landing_bounce.volume, 0.75);
-    assert!(!o.allow_collide_force);
-    assert_eq!(o.collision_interaction.last_collidee, Some(other));
+    assert!(o.collision.kill_when_resting_on_ground);
+    assert_eq!((o.collision.landing_bounce.events, o.collision.landing_bounce.audio_pending), (3, 2));
+    assert_eq!(o.collision.landing_bounce.fall_dy, 12.0);
+    assert_eq!(o.collision.landing_bounce.sound_name, "Module:Bounce");
+    assert_eq!(o.collision.landing_bounce.volume, 0.75);
+    assert!(!o.collision.allow_collide_force);
+    assert_eq!(o.collision.collision_interaction.last_collidee, Some(other));
 }
 
 #[test]
@@ -827,32 +827,32 @@ fn publication_preserves_locomotor_height_turning_and_path_state() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.is_approach_path = true;
-        o.on_invalid_movement_terrain = true;
+        o.navigation.is_approach_path = true;
+        o.surface.on_invalid_movement_terrain = true;
         o.physics_motion.was_airborne_last_frame = true;
-        o.moving_backwards = true;
-        o.no_slow_down_as_approaching_dest = true;
-        o.turn_pivot_offset = -0.5;
-        o.wander_width_factor = 0.2;
-        o.loco_preferred_height = 40.0;
-        o.loco_preferred_height_damping = 0.7;
-        o.loco_appearance = LocomotorAppearance::Wings;
-        o.loco_behavior_z = LocomotorBehaviorZ::AbsoluteHeight;
-        o.min_turn_speed = 5.5;
-        o.physics_turning = crate::game_logic::PhysicsTurningType::TurnPositive;
+        o.locomotor.moving_backwards = true;
+        o.locomotor.no_slow_down_as_approaching_dest = true;
+        o.locomotor.turn_pivot_offset = -0.5;
+        o.locomotor.wander_width_factor = 0.2;
+        o.locomotor.loco_preferred_height = 40.0;
+        o.locomotor.loco_preferred_height_damping = 0.7;
+        o.locomotor.loco_appearance = LocomotorAppearance::Wings;
+        o.locomotor.loco_behavior_z = LocomotorBehaviorZ::AbsoluteHeight;
+        o.locomotor.min_turn_speed = 5.5;
+        o.physics.physics_turning = crate::game_logic::PhysicsTurningType::TurnPositive;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert!(row.moving_backwards);
+    assert!(row.motion.moving_backwards);
     let o = logic.host_object(oid).unwrap();
 
-    assert!(o.is_approach_path && o.physics_motion.was_airborne_last_frame && o.moving_backwards);
-    assert_eq!((o.turn_pivot_offset, o.loco_preferred_height), (-0.5, 40.0));
-    assert_eq!(o.loco_appearance, LocomotorAppearance::Wings);
-    assert_eq!(o.loco_behavior_z, LocomotorBehaviorZ::AbsoluteHeight);
-    assert_eq!(o.min_turn_speed, 5.5);
+    assert!(o.navigation.is_approach_path && o.physics_motion.was_airborne_last_frame && o.locomotor.moving_backwards);
+    assert_eq!((o.locomotor.turn_pivot_offset, o.locomotor.loco_preferred_height), (-0.5, 40.0));
+    assert_eq!(o.locomotor.loco_appearance, LocomotorAppearance::Wings);
+    assert_eq!(o.locomotor.loco_behavior_z, LocomotorBehaviorZ::AbsoluteHeight);
+    assert_eq!(o.locomotor.min_turn_speed, 5.5);
     assert_eq!(
-        o.physics_turning,
+        o.physics.physics_turning,
         crate::game_logic::PhysicsTurningType::TurnPositive
     );
 }
@@ -878,30 +878,30 @@ fn publication_preserves_target_requests_and_pending_actor_state() {
         .expect("v");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.requested_victim_id = Some(victim);
-        o.requested_destination = Some(glam::Vec3::new(9.0, 0.0, 8.0));
+        o.navigation.requested_victim_id = Some(victim);
+        o.navigation.requested_destination = Some(glam::Vec3::new(9.0, 0.0, 8.0));
         o.set_prev_victim_pos(Some(glam::Vec3::new(1.0, 2.0, 3.0)));
-        o.crate_created = Some(ObjectId(99));
+        o.orders.crate_created = Some(ObjectId(99));
         o.set_guard_retaliate_victim(Some(victim));
         o.set_guard_retaliate_anchor(Some(glam::Vec3::new(4.0, 0.0, 5.0)));
-        o.path_timestamp = 77;
+        o.navigation.path_timestamp = 77;
         o.disguise.pending_template = Some("FakeTank".into());
         o.disguise.pending_team = Some(Team::GLA);
         o.set_weapon_condition_at_frame(5, true, 0);
-        o.armor_crate_upgrade = 1;
-        o.selection_flash.remaining = 15;
+        o.upgrades.armor_crate_upgrade = 1;
+        o.appearance.selection_flash.remaining = 15;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.selection_flash_remaining, 15);
+    assert_eq!(row.selection.flash_remaining, 15);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.requested_victim_id, Some(victim));
-    assert_eq!(o.requested_destination, Some(Vec3::new(9.0, 0.0, 8.0)));
+    assert_eq!(o.navigation.requested_victim_id, Some(victim));
+    assert_eq!(o.navigation.requested_destination, Some(Vec3::new(9.0, 0.0, 8.0)));
     assert_eq!(o.prev_victim_pos(), Some(Vec3::new(1.0, 2.0, 3.0)));
-    assert_eq!(o.crate_created, Some(ObjectId(99)));
+    assert_eq!(o.orders.crate_created, Some(ObjectId(99)));
     assert_eq!(o.guard_retaliate_victim(), Some(victim));
-    assert_eq!(o.path_timestamp, 77);
+    assert_eq!(o.navigation.path_timestamp, 77);
     assert_eq!(o.disguise.pending_template.as_deref(), Some("FakeTank"));
     assert_eq!(o.disguise.pending_team, Some(Team::GLA));
     assert_eq!(o.weapon_crate_upgrade(), 2);

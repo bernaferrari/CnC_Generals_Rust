@@ -248,7 +248,7 @@ fn human_power_plant_completes_in_its_cpp_build_time_while_worlds_take_turns() {
                         // AIStates.cpp:1887-1916 checks the end of the selected
                         // path, which can differ from the requested dock.
                         let delta = actor.get_position() - dock_path_end[index].expect("dock path");
-                        let tolerance = actor.close_enough_dist.unwrap_or(1.0);
+                        let tolerance = actor.navigation.close_enough_dist.unwrap_or(1.0);
                         assert!(delta.x.hypot(delta.z) < tolerance,
                             "world {index}: dozer began construction {delta:?} from its dock");
                         assert!((percent - 1.0 / expected as f32).abs() < 1e-6,

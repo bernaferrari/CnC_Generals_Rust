@@ -17,7 +17,7 @@ use crate::{read_or_recover, write_or_recover};
 // Host weather, replay, terrain, and bridge subsystem state.
 impl GameLogic {
     pub fn weather_state(&self) -> &RuntimeWeatherState {
-        &self.weather_state
+        &self.environment.weather_state
     }
 
     /// The sky above this world right now: the forecast for its seed and
@@ -30,13 +30,13 @@ impl GameLogic {
         use generals_sim::sky::{Land, Sky};
         if !self.motion_rules.enhanced() { return Sky::default(); }
         let seed = self.logic_base_seed;
-        let sky = match &self.ground_surface {
+        let sky = match &self.environment.ground_surface {
             Some(ground) if !self.isInShellGame() => {
-                Sky::at(frame, seed, Land { aridity: ground.aridity, snowy: self.weather_state.is_snowy() })
+                Sky::at(frame, seed, Land { aridity: ground.aridity, snowy: self.environment.weather_state.is_snowy() })
             }
             _ => Sky::default(),
         };
-        let asked = &self.weather_state;
+        let asked = &self.environment.weather_state;
         sky.authored(&asked.current_weather, asked.intensity)
     }
 
@@ -49,7 +49,7 @@ impl GameLogic {
         duration_remaining: f32,
         next_change_time: f32,
     ) {
-        self.weather_state.set_weather(
+        self.environment.weather_state.set_weather(
             current_weather,
             intensity,
             duration_remaining,
@@ -60,7 +60,7 @@ impl GameLogic {
     /// C++ `WorldHeightMap::ParseWorldDictDataChunk` writes `m_weather` when
     /// WorldInfo carries `TheKey_weather` (`WEATHER_NORMAL=0` / `WEATHER_SNOWY=1`).
     pub fn apply_world_info_weather(&mut self, weather: Option<i32>) {
-        self.weather_state.apply_world_info_weather(weather);
+        self.environment.weather_state.apply_world_info_weather(weather);
     }
 
     pub(in super::super) fn apply_spawned_object_weather(
@@ -69,11 +69,11 @@ impl GameLogic {
         object_weather: i32,
     ) {
         let follow = self.lighting_rules().force_models_to_follow_weather;
-        let world_is_snow = follow && self.weather_state.is_snowy();
+        let world_is_snow = follow && self.environment.weather_state.is_snowy();
         let snow = super::script_loader::resolve_object_weather_snow(object_weather, world_is_snow);
         let snow_b = crate::game_logic::host_enum_table_residual::snow_model_bit();
         if let Some(created) = self.objects.get_mut(&id) {
-            created.object_weather = object_weather;
+            created.appearance.object_weather = object_weather;
             if snow {
                 created.model_condition_bits |= 1u128 << snow_b;
             } else {
@@ -174,7 +174,7 @@ impl GameLogic {
         }
 
         if let Some(veterancy) = get_int(well_known_keys::key_object_veterancy()) {
-            let health_bonus = self.veterancy_health_bonus;
+            let health_bonus = self.combat_rules.veterancy_health_bonus;
             self.with_object_veterancy_feedback_and_locomotors(
                 id,
                 |created, audio, feedback, locomotors| {
@@ -245,7 +245,7 @@ impl GameLogic {
 
         if let Some(visual_range) = get_int(well_known_keys::key_object_visual_range()) {
             if let Some(created) = self.objects.get_mut(&id) {
-                created.vision_range = (visual_range as f32).max(0.0);
+                created.vision.vision_range = (visual_range as f32).max(0.0);
             }
         }
 
@@ -286,7 +286,7 @@ impl GameLogic {
         if let Some(time_val) = get_int(well_known_keys::key_object_time()) {
             let night_b = crate::game_logic::host_enum_table_residual::night_model_bit();
             if let Some(created) = self.objects.get_mut(&id) {
-                created.object_time = time_val;
+                created.appearance.object_time = time_val;
                 match time_val {
                     1 => created.model_condition_bits &= !(1u128 << night_b),
                     2 => created.model_condition_bits |= 1u128 << night_b,
@@ -304,7 +304,7 @@ impl GameLogic {
 
     /// Authored presentation intent; an explicit Client loan delivers physical snow.
     pub fn set_weather_visible(&mut self, visible: bool) {
-        self.weather_state.set_visible(visible);
+        self.environment.weather_state.set_visible(visible);
     }
 
     pub fn queue_pending_special_ability(
@@ -324,12 +324,12 @@ impl GameLogic {
         if Self::special_ability_exclusive_pending(ability) {
             self.abort_special_ability_on_new_order_with_effects(object_id, effects);
         }
-        self.pending_special_abilities.insert(object_id, ability);
+        self.tactical_powers.pending_special_abilities.insert(object_id, ability);
     }
 
     /// Live pending special-ability command (C++ SpecialAbilityUpdate target).
     pub fn pending_special_ability(&self, object_id: ObjectId) -> Option<PendingSpecialAbility> {
-        self.pending_special_abilities.get(&object_id).copied()
+        self.tactical_powers.pending_special_abilities.get(&object_id).copied()
     }
 
     /// Load-time pending ability insert. Does not abort an already-restored leftover channel.
@@ -338,7 +338,7 @@ impl GameLogic {
         object_id: ObjectId,
         ability: PendingSpecialAbility,
     ) {
-        self.pending_special_abilities.insert(object_id, ability);
+        self.tactical_powers.pending_special_abilities.insert(object_id, ability);
     }
 
     /// C++ GameLogic.cpp:1436-1459 always adds a ReplayObserver side/team.
@@ -369,7 +369,7 @@ impl GameLogic {
         let mut observer = Player::new(id, Team::Neutral, "ReplayObserver", true);
         // C++ GameLogic.cpp:2222-2230 selects this human observer only in GAME_REPLAY.
         // Admission alone must preserve the local participant in a live match.
-        observer.resources.supplies = self.skirmish_rules.starting_cash;
+        observer.resources.supplies = self.match_rules.skirmish_rules.starting_cash;
         observer.map_side.role = PlayerSideRole::ReplayObserver;
         observer.map_side.map_player_name = "ReplayObserver".into();
         observer.is_alive = false;
@@ -461,7 +461,7 @@ impl GameLogic {
         d.set_int(key_player_night_color(), packed(night));
 
         {
-            let sides = &mut self.prepared_map_sides;
+            let sides = &mut self.player_setup.prepared_map_sides;
             if let Some(index) = sides.find_side_info(
                 "ReplayObserver",
                 game_engine::common::well_known_keys::key_player_name,
@@ -521,7 +521,7 @@ impl GameLogic {
                         .find_template("FactionObserver")
                         .map(|common| std::sync::Arc::new(LogicPlayerTemplate::from_common(common)))
                 };
-            let observer_template = match &self.player_template_definitions {
+            let observer_template = match &self.player_setup.player_template_definitions {
                 Some(templates) => from_store(templates),
                 None => {
                     game_engine::common::ini::ensure_player_templates_loaded();
@@ -546,7 +546,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Select only an already admitted observer on a detached restore owner.
     /// No default Player, Core publication, UI, or shroud mutation occurs here.
     pub(crate) fn select_admitted_replay_observer_local(&mut self) -> Result<(), String> {
-        if !matches!(self.game_mode, GameMode::Replay) {
+        if !matches!(self.match_rules.game_mode, GameMode::Replay) {
             return Ok(());
         }
         let id = self
@@ -557,7 +557,7 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     pub fn apply_replay_observer_as_local_player(&mut self) {
-        if !matches!(self.game_mode, GameMode::Replay) {
+        if !matches!(self.match_rules.game_mode, GameMode::Replay) {
             return;
         }
         let observer_id = self.ensure_replay_observer_player();
@@ -583,7 +583,7 @@ if let Ok(mut list) = __arc_bind.write() {
 
     /// C++ GameLogic.cpp:1479-1532 — MultiplayerScripts.scb when numTeams > 1.
     pub fn install_multiplayer_scripts_if_needed(&mut self) {
-        if !self.install_multiplayer_scripts {
+        if !self.player_setup.install_multiplayer_scripts {
             return;
         }
         let Some(scripts) = load_multiplayer_scripts_scb(self) else {
@@ -594,7 +594,7 @@ if let Ok(mut list) = __arc_bind.write() {
             return;
         }
         {
-            let sides = &mut self.prepared_map_sides;
+            let sides = &mut self.player_setup.prepared_map_sides;
             if let Some(side) = sides.get_side_info_mut(0) {
                 let mut dest = side
                     .get_script_list()
@@ -607,18 +607,18 @@ if let Ok(mut list) = __arc_bind.write() {
                 side.set_script_list(Some(Box::new(dest)));
             }
         }
-        if self.loaded_script_lists.is_empty() {
-            self.loaded_script_lists.push(scripts);
+        if self.scripting.loaded_script_lists.is_empty() {
+            self.scripting.loaded_script_lists.push(scripts);
         } else {
-            let dest = &mut self.loaded_script_lists[0];
+            let dest = &mut self.scripting.loaded_script_lists[0];
             let mut next = scripts.get_script();
             while let Some(script) = next {
                 dest.add_script(Box::new(script.clone()), 0);
                 next = script.get_next();
             }
         }
-        if let Some(scripts) = self.session_scripts.as_deref() {
-            for (index, list) in self.loaded_script_lists.iter().enumerate() {
+        if let Some(scripts) = self.scripting.session_scripts.as_deref() {
+            for (index, list) in self.scripting.loaded_script_lists.iter().enumerate() {
                 let list = Some(Box::new(list.clone()));
                 let _ = match scripts {
                     crate::game_logic::script_execution::SessionScripts::Receiving(interpreter) => {
@@ -647,16 +647,16 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     pub fn will_install_multiplayer_scripts(&self) -> bool {
-        self.install_multiplayer_scripts
+        self.player_setup.install_multiplayer_scripts
     }
 
     pub fn set_install_multiplayer_scripts(&mut self, install: bool) {
-        self.install_multiplayer_scripts = install;
+        self.player_setup.install_multiplayer_scripts = install;
     }
 
     pub fn loaded_script_names(&self) -> Vec<String> {
         let mut names = Vec::new();
-        for list in &self.loaded_script_lists {
+        for list in &self.scripting.loaded_script_lists {
             let mut cur = list.get_script();
             while let Some(script) = cur {
                 names.push(script.get_name().to_string());
@@ -809,7 +809,7 @@ if let Ok(mut list) = __arc_bind.write() {
         let water_surface =
             self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions());
         let underwater = water_surface.is_some()
-            || (!self.map_loaded
+            || (!self.map_load.map_loaded
                 && self
                     .terrain
                     .as_ref()
@@ -993,13 +993,13 @@ if let Ok(mut list) = __arc_bind.write() {
     pub(crate) fn terrain_road_segments(
         &self,
     ) -> Arc<[crate::presentation_frame::PresentationRoadSegment]> {
-        Arc::clone(&self.runtime_road_segments)
+        Arc::clone(&self.terrain_visuals.runtime_road_segments)
     }
 
     pub fn terrain_texture_classes_snapshot(
         &self,
     ) -> Vec<super::script_loader::BlendTileTextureClass> {
-        self.runtime_terrain_texture_classes.clone()
+        self.terrain_visuals.runtime_terrain_texture_classes.clone()
     }
 
     /// Export terrain/pathing passability as a compact grid mask for save/load parity.
@@ -1154,8 +1154,8 @@ if let Ok(mut list) = __arc_bind.write() {
 
         self.terrain = Some(super::terrain::TerrainData::from_coarse_heights(
             samples,
-            self.world_min,
-            self.world_max,
+            self.bounds.world_min,
+            self.bounds.world_max,
         ));
         #[cfg(feature = "game_client")]
         {
@@ -1166,7 +1166,7 @@ if let Ok(mut list) = __arc_bind.write() {
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -1198,7 +1198,7 @@ if let Ok(mut list) = __arc_bind.write() {
         } else {
             self.pathfinding_system.grid.reclassify_ground();
             let ground_source =
-                if self.map_loaded || terrain.geometry().height_map.has_height_map() {
+                if self.map_load.map_loaded || terrain.geometry().height_map.has_height_map() {
                     crate::game_logic::pathfinding::PathfindingGround::receiving(terrain.geometry())
                 } else {
                     crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)
@@ -1208,7 +1208,7 @@ if let Ok(mut list) = __arc_bind.write() {
         let wall_height = self.pathfind_ai_rules().wall_height;
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            self.map_loaded,
+            self.map_load.map_loaded,
             self.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
@@ -1250,7 +1250,7 @@ if let Ok(mut list) = __arc_bind.write() {
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
@@ -1494,7 +1494,7 @@ if let Ok(mut list) = __arc_bind.write() {
             .collect();
         for (id, template_name) in jobs {
             let source_index = self
-                .spawned_map_object_ids
+                .map_load.spawned_map_object_ids
                 .iter()
                 .find_map(|(object, index)| (*object == id).then_some(*index));
             self.register_landmark_bridge_object_with_effects_checked(
@@ -1589,7 +1589,7 @@ if let Ok(mut list) = __arc_bind.write() {
             game_engine::common::ascii_string::AsciiString::from(template_name),
             generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
         );
-        self.bridge_behavior.register_span(
+        self.infrastructure.bridge_behavior.register_span(
             id,
             Vec3::new(info.from_left.x, info.from_left.z, info.from_left.y),
             Vec3::new(info.from_right.x, info.from_right.z, info.from_right.y),
@@ -1678,7 +1678,7 @@ if let Ok(mut list) = __arc_bind.write() {
 
             tower_ids[index] = tower_id.0;
         }
-        self.bridge_behavior
+        self.infrastructure.bridge_behavior
             .bind_towers(bridge_id, tower_ids.map(ObjectId));
         let owner = self.world_services.terrain().clone();
         if let Ok(mut terrain) = owner.write() {

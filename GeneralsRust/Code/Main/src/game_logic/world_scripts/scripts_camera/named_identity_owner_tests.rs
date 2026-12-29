@@ -61,7 +61,7 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
                 owner
                     .host_object(target)
                     .unwrap()
-                    .attack_priority_set
+                    .orders.attack_priority_set
                     .as_deref(),
                 Some("ReceivingPriority")
             );
@@ -100,13 +100,13 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
                 owner
                     .host_object(donor)
                     .unwrap()
-                    .attack_priority_set
+                    .orders.attack_priority_set
                     .is_none()
             );
             assert!(
                 peer.host_object(peer_donor)
                     .unwrap()
-                    .attack_priority_set
+                    .orders.attack_priority_set
                     .is_none()
             );
         },

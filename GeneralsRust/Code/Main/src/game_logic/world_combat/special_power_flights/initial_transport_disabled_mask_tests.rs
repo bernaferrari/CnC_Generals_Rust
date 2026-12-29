@@ -41,14 +41,14 @@ fn source_transport_none_mask_defers_every_disabled_bit_then_runs_when_cleared()
                 world
                     .update_initial_transport_payloads_with_effects(&mut Default::default())
                     .unwrap();
-                assert!(!world.objects[&id].initial_transport_payload_created);
+                assert!(!world.objects[&id].passengers.initial_transport_payload_created);
                 assert!(world.objects[&id].occupants.is_empty());
                 set(world.objects.get_mut(&id).unwrap(), false);
                 world.frame = 2;
                 world
                     .update_initial_transport_payloads_with_effects(&mut Default::default())
                     .unwrap();
-                assert!(world.objects[&id].initial_transport_payload_created);
+                assert!(world.objects[&id].passengers.initial_transport_payload_created);
                 assert_eq!(world.objects[&id].occupants.len(), 8);
             }
         },
@@ -67,7 +67,7 @@ fn dying_still_due_transport_is_not_silently_filtered_by_generic_alive_check() {
             world
                 .update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
-            assert!(world.objects[&id].initial_transport_payload_created);
+            assert!(world.objects[&id].passengers.initial_transport_payload_created);
         },
     );
 }

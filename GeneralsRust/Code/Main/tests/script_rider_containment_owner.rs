@@ -127,7 +127,7 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
         let rider = world
             .host_object(bike)
             .unwrap()
-            .overlord_portable_occupant
+            .passengers.overlord_portable_occupant
             .expect("GrantUpgradeCreate admitted the real portable add-on");
         assert_eq!(world.host_object(rider).unwrap().contained_by, Some(bike));
         return (world, bike, rider);
@@ -155,7 +155,7 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
     };
     if contain_kind == "helix" {
         assert_eq!(
-            world.host_object(bike).unwrap().overlord_portable_occupant,
+            world.host_object(bike).unwrap().passengers.overlord_portable_occupant,
             Some(rider)
         );
         assert_eq!(world.host_object(rider).unwrap().contained_by, Some(bike));
@@ -245,7 +245,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
         restored_helix
             .host_object(helix_id)
             .unwrap()
-            .overlord_portable_occupant,
+            .passengers.overlord_portable_occupant,
         Some(helix_rider)
     );
     run_toggle(
@@ -270,7 +270,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
     helix
         .host_object_mut(helix_id)
         .unwrap()
-        .overlord_portable_occupant = None;
+        .passengers.overlord_portable_occupant = None;
     run_toggle(&mut helix, ScriptActionType::PlayerDisableFactories);
     assert!(
         !helix
@@ -310,7 +310,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
         restored_overlord
             .host_object(overlord_id)
             .unwrap()
-            .overlord_portable_occupant,
+            .passengers.overlord_portable_occupant,
         Some(overlord_rider)
     );
     assert!(

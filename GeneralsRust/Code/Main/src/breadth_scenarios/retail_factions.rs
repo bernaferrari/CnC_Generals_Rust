@@ -69,7 +69,7 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, sides: [&str; 2]) -> Re
     world.with_own_services_mut(|world| {
         let mut config = definitions.skirmish_config(&path);
         let store = world
-            .player_template_definitions
+            .player_setup.player_template_definitions
             .as_ref()
             .ok_or("missing PlayerTemplate catalog")?;
         for (slot, name) in config.slots.iter_mut().zip(sides) {

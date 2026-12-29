@@ -27,7 +27,7 @@ fn building_world(team: Team) -> GameLogic {
     let mut object = Object::new(template, PARENT, team);
     object.owner_player_id = (team != Team::Neutral).then_some(2);
     object.set_position(Vec3::new(80.0, 3.0, 80.0));
-    object.shroud_clearing_range = 0.0;
+    object.vision.shroud_clearing_range = 0.0;
     world.add_object(object);
     world
         .world_services
@@ -348,7 +348,7 @@ fn dirty_fog_orphan_refresh_uses_the_frozen_pose_after_object_id_reuse() {
     let mut replacement = Object::new(world.templates["FogBuilding"].clone(), PARENT, Team::China);
     replacement.owner_player_id = Some(2);
     replacement.set_position(Vec3::new(220.0, 0.0, 205.0));
-    replacement.shroud_clearing_range = 0.0;
+    replacement.vision.shroud_clearing_range = 0.0;
     world.add_object(replacement);
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -476,7 +476,7 @@ fn retired_fog_memory_and_reused_id_have_distinct_visibility_across_worlds_and_r
     let mut replacement = Object::new(a.templates["FogBuilding"].clone(), PARENT, Team::China);
     replacement.owner_player_id = Some(2);
     replacement.set_position(Vec3::new(80.0, 3.0, 80.0));
-    replacement.shroud_clearing_range = 0.0;
+    replacement.vision.shroud_clearing_range = 0.0;
     a.add_object(replacement);
     a.update_main_crate_vision();
     assert_eq!(status(&a), Some(ObjectShroudStatus::Shrouded));

@@ -285,7 +285,7 @@ fn missing_building(frame: &crate::presentation_frame::PresentationFrame, name: 
     let label = |name: &str| frame.hud_templates.get(name).map(|t| t.label.as_str());
     // Every general has his own variant of a building under the same label.
     let owned = |wanted: &String| frame.objects.iter().any(|o| {
-        !o.destroyed && !o.under_construction && !o.sold && frame.is_owned_by_local(o)
+        !o.destroyed && !o.construction.under_construction && !o.construction.sold && frame.is_owned_by_local(o)
             && (o.template_name == *wanted || label(&o.template_name).is_some_and(|l| Some(l) == label(wanted)))
     });
     frame.hud_templates.get(name)?.needs.iter()
@@ -511,12 +511,12 @@ fn rising_sites(engine: &CnCGameEngine) -> Vec<Rising> {
     let Some(frame) = engine.last_presentation_frame.as_ref() else { return Vec::new() };
     let mut rising: Vec<Rising> = Vec::new();
     for site in frame.objects.iter().filter(|o| {
-        o.under_construction && !o.destroyed && !o.sold && frame.is_owned_by_local(o)
+        o.construction.under_construction && !o.destroyed && !o.construction.sold && frame.is_owned_by_local(o)
     }) {
         let manned = frame.objects.iter().any(|o| {
-            !o.destroyed && o.is_dozer_task_pending && o.dozer_build_target == Some(site.id)
+            !o.destroyed && o.construction.is_dozer_task_pending && o.construction.dozer_build_target == Some(site.id)
         });
-        let built = site.construction_percent.clamp(0., 1.);
+        let built = site.construction.construction_percent.clamp(0., 1.);
         if let Some(same) = rising.iter_mut().find(|r| r.template == site.template_name) {
             same.count += 1;
             same.built = same.built.max(built);
@@ -726,7 +726,7 @@ impl GeneralsGpuiHostView {
                     .presentation_ro(id)
                     .filter(|o| frame.is_owned_by_local(o))
                 {
-                    for (i, order) in producer.production_queue.iter().enumerate() {
+                    for (i, order) in producer.production.queue.iter().enumerate() {
                         let (count, active) = production
                             .entry((order.is_upgrade, order.template_name.as_str()))
                             .or_insert((0usize, None::<f32>));

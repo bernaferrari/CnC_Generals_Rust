@@ -88,7 +88,7 @@ fn aggregate_health_and_offset_use_ordinary_authored_children() {
     let mean = (world.host_object(children[0]).unwrap().get_position()
         + world.host_object(children[1]).unwrap().get_position()) / 2.0;
     let expected = mean - parent_object.get_position();
-    assert_eq!(parent_object.health_box_offset, [expected.x, expected.y, expected.z]);
+    assert_eq!(parent_object.appearance.health_box_offset, [expected.x, expected.y, expected.z]);
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn aggregate_selection_and_self_tasking_are_instance_scoped() {
         .objects
         .get_mut(&children_a[1])
         .unwrap()
-        .mob_member_self_tasking = true;
+        .squad.mob_member_self_tasking = true;
     world_a.compute_spawn_behavior_aggregate(parent_a);
 
     // SpawnBehavior.cpp:877-897: unselected spawns are selected in roster
@@ -135,7 +135,7 @@ fn aggregate_selection_and_self_tasking_are_instance_scoped() {
 fn self_tasking_count_recounts_first_slaved_flag_and_missing_children() {
     let (mut world, parent, children) = session();
     for child in &children {
-        world.objects.get_mut(child).unwrap().mob_member_self_tasking = true;
+        world.objects.get_mut(child).unwrap().squad.mob_member_self_tasking = true;
     }
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(
@@ -143,7 +143,7 @@ fn self_tasking_count_recounts_first_slaved_flag_and_missing_children() {
         2
     );
 
-    world.objects.get_mut(&children[0]).unwrap().mob_member_self_tasking = false;
+    world.objects.get_mut(&children[0]).unwrap().squad.mob_member_self_tasking = false;
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(
         world.host_object(parent).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,

@@ -907,8 +907,8 @@ impl CnCGameEngine {
                                     *slot = Some(player.team);
                                 }
                             }
-                            let game = self.game_logic.initial_skirmish_admission.as_deref();
-                            let settings = self.game_logic.multiplayer_definitions.as_deref();
+                            let game = self.game_logic.player_setup.initial_skirmish_admission.as_deref();
+                            let settings = self.game_logic.player_setup.multiplayer_definitions.as_deref();
                             let occupied = slots.into_iter().enumerate()
                                 .filter_map(|(index, team)| team.map(|team| (index, team)));
                             for (row, (index, faction)) in roster.rows.iter_mut().zip(occupied) {

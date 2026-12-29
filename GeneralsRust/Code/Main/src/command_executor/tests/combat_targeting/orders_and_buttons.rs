@@ -30,7 +30,7 @@ fn attack_move_sets_is_attack_path_flag() {
         assert!(matches!(exec.execute_attack_move(&[id], Vec3::new(90.0, 0.0, 0.0), -1), Ok(CommandResult::Success)));
     }
     let u = logic.host_object(id).unwrap();
-    assert!(!u.is_attack_path);
+    assert!(!u.navigation.is_attack_path);
     assert_eq!(u.ai_state(), AIState::AttackMoving);
 }
 
@@ -89,10 +89,10 @@ fn follow_waypoint_as_team_preserves_offsets() {
         "as-team should preserve formation separation, ga={ga:?} gb={gb:?} sep={sep}"
     );
     // Formation id preserved.
-    assert_eq!(logic.host_object(a).unwrap().formation_id,
-        logic.host_object(b).unwrap().formation_id
+    assert_eq!(logic.host_object(a).unwrap().navigation.formation_id,
+        logic.host_object(b).unwrap().navigation.formation_id
     );
-    assert_ne!(logic.host_object(a).unwrap().formation_id, 0);
+    assert_ne!(logic.host_object(a).unwrap().navigation.formation_id, 0);
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn surrender_stops_and_flags_unit() {
         assert!(exec.execute_surrender(&[id], true) == CommandResult::Success);
     }
     let o = logic.host_object(id).unwrap();
-    assert!(o.is_surrendered);
+    assert!(o.orders.is_surrendered);
     assert!(o.target.is_none());
 }
 
@@ -277,9 +277,9 @@ fn attack_team_engages_member_of_team() {
         unit.target,
         unit.ai_state()
     );
-    assert_eq!(unit.max_shots_to_fire, -1);
+    assert_eq!(unit.firing.max_shots_to_fire, -1);
     assert_eq!(
-        unit.attack_priority_set.as_deref(),
+        unit.orders.attack_priority_set.as_deref(),
         Some("AIGroup.AttackTeam.GLA")
     );
 }

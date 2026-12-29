@@ -157,7 +157,7 @@ mod tests {
     fn malformed_turret_runtime_rejects_before_any_owner_field_changes() {
         let mut owner = Object::new(ThingTemplate::new("InvalidTurret"), ObjectId(1), Team::USA);
         owner.turret_ai.turret_enabled = true;
-        owner.path_extra_distance = 7.0;
+        owner.navigation.path_extra_distance = 7.0;
         owner.turret_runtime.enable_sweep_until = 40;
         let mut bad = Persist {
             runtime: owner.turret_runtime.clone(),
@@ -172,7 +172,7 @@ mod tests {
         });
         envelope.behaviors.turret_runtime = Some(bad);
         assert!(owner.apply_object_lifecycle(&envelope).is_err());
-        assert_eq!(owner.path_extra_distance, 7.0);
+        assert_eq!(owner.navigation.path_extra_distance, 7.0);
         assert_eq!(owner.turret_runtime.enable_sweep_until, 40);
 
     }

@@ -26,7 +26,7 @@ impl GameLogic {
 
     /// Residual honesty: manual detonations (demo trap command residual).
     pub fn mine_manual_detonations(&self) -> u32 {
-        self.mine_manual_detonations
+        self.warheads.mine_manual_detonations
     }
 
     #[cfg(test)]
@@ -119,12 +119,12 @@ impl GameLogic {
     #[cfg(test)]
     /// Host Microwave Tank residual registry.
     pub fn microwave_registry(&self) -> &crate::game_logic::host_microwave::HostMicrowaveRegistry {
-        &self.microwaves
+        &self.warheads.microwaves
     }
 
     #[cfg(test)]
     /// Host EMP Pulse residual registry (activate + honesty).
     pub fn emp_pulses(&self) -> &crate::game_logic::host_emp_pulse::HostEmpPulseRegistry {
-        &self.emp_pulses
+        &self.tactical_powers.emp_pulses
     }
 }

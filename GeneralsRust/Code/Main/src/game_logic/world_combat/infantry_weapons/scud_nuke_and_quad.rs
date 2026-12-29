@@ -116,7 +116,7 @@ impl GameLogic {
             let _ = self.mark_object_for_destruction_with_effects(id, killer, presentation_effects);
         }
 
-        self.scud_poison_zones.record_area_blast(hits);
+        self.contamination.scud_poison_zones.record_area_blast(hits);
 
         // Toxin / Anthrax: spawn MediumPoisonField DoT (Beta/Gamma tier).
         if toxin_warhead {
@@ -142,7 +142,7 @@ impl GameLogic {
                 })
                 .unwrap_or(AnthraxFieldTier::None);
             let source_id = source.unwrap_or(ObjectId(0));
-            let _ = self.scud_poison_zones.spawn_zone(
+            let _ = self.contamination.scud_poison_zones.spawn_zone(
                 source_id,
                 source_team,
                 impact,
@@ -180,7 +180,7 @@ impl GameLogic {
             quad_ground_stats, quad_weapon_names_for_tier,
         };
 
-        let catalog = self.weapon_definitions.as_ref();
+        let catalog = self.combat_rules.weapon_definitions.as_ref();
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return false;
         };
@@ -253,14 +253,14 @@ impl GameLogic {
             .collect();
 
         let plans = self
-            .scud_poison_zones
+            .contamination.scud_poison_zones
             .plan_due_ticks(self.frame, &object_positions);
         let frame = self.frame;
 
         for plan in plans {
             let (total_damage, applications, destroyed) =
                 self.apply_poison_zone_tick(&plan, presentation_effects)?;
-            self.scud_poison_zones.record_tick_complete(
+            self.contamination.scud_poison_zones.record_tick_complete(
                 plan.zone_id,
                 total_damage,
                 applications,
@@ -269,7 +269,7 @@ impl GameLogic {
             );
         }
 
-        self.scud_poison_zones.prune_expired(frame);
+        self.contamination.scud_poison_zones.prune_expired(frame);
         Ok(())
     }
 
@@ -292,7 +292,7 @@ impl GameLogic {
             use crate::game_logic::world_objects::contamination_field_objects::ContaminationFieldObjectKind;
 
             let pending: Vec<(u32, ObjectId, Team, Vec3, u32)> = self
-                .nuke_cannon_registry
+                .contamination.nuke_cannon_registry
                 .active_zones()
                 .iter()
                 .filter(|zone| zone.object_id.is_none())
@@ -317,7 +317,7 @@ impl GameLogic {
                     MEDIUM_RADIATION_FIELD_MAX_HEALTH,
                     presentation_effects,
                 ) {
-                    self.nuke_cannon_registry
+                    self.contamination.nuke_cannon_registry
                         .bind_radiation_object(zone_id, object_id);
                 }
             }
@@ -340,7 +340,7 @@ impl GameLogic {
             .collect();
 
         let plans = self
-            .nuke_cannon_registry
+            .contamination.nuke_cannon_registry
             .plan_due_ticks_with_geometry(self.frame, &object_positions);
         let frame = self.frame;
 
@@ -348,7 +348,7 @@ impl GameLogic {
             if self.motion_rules.enhanced() {
                 // The dose in the ground does the harm from here on.
                 use crate::game_logic::host_nuke_cannon::{MEDIUM_RADIATION_DAMAGE_PER_TICK, MEDIUM_RADIATION_RADIUS};
-                let at = self.nuke_cannon_registry.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
+                let at = self.contamination.nuke_cannon_registry.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
                 if let Some(at) = at {
                     self.surface_impact(at, MEDIUM_RADIATION_RADIUS, crate::game_logic::combat::DamageType::Radiation, MEDIUM_RADIATION_DAMAGE_PER_TICK, false,
                         crate::game_logic::landscape::claim(plan.source_object, plan.source_team));
@@ -373,7 +373,7 @@ impl GameLogic {
                 destroyed += u32::from(killed);
             }
 
-            self.nuke_cannon_registry.record_tick_complete(
+            self.contamination.nuke_cannon_registry.record_tick_complete(
                 plan.zone_id,
                 total_damage,
                 applications,
@@ -382,7 +382,7 @@ impl GameLogic {
             );
         }
 
-        self.nuke_cannon_registry.prune_expired(frame);
+        self.contamination.nuke_cannon_registry.prune_expired(frame);
         Ok(())
     }
 }

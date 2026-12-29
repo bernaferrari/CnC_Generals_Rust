@@ -343,7 +343,7 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
             };
             use gamelogic::scripting::engine::ScriptEngine;
             let (mut world, id) = world();
-            world.bridge_behavior.register_span(
+            world.infrastructure.bridge_behavior.register_span(
                 id,
                 Vec3::new(10.0, 5.0, 10.0),
                 Vec3::new(10.0, 5.0, 30.0),

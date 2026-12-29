@@ -83,8 +83,8 @@ impl GameLogic {
         // Zero is reserved for an unseen Object marker. A malformed restored
         // counter is normalized by the setter below; keep this defensive guard
         // too because this is the only allocator.
-        let sequence = self.next_weapon_discharge_sequence.max(1);
-        self.next_weapon_discharge_sequence = sequence.saturating_add(1).max(1);
+        let sequence = self.gunnery.next_weapon_discharge_sequence.max(1);
+        self.gunnery.next_weapon_discharge_sequence = sequence.saturating_add(1).max(1);
         let visual_plan = pending.as_ref().and_then(|capture| {
             self.freeze_pending_weapon_visual_plan(
                 source,
@@ -188,14 +188,14 @@ impl GameLogic {
         }
         // A callback may destroy the source; its already accepted effect is
         // still published, but a replacement with the same ID is never changed.
-        self.weapon_discharge_log.record(event.clone());
+        self.gunnery.weapon_discharge_log.record(event.clone());
         event
     }
 
     /// The next unused logical sequence for v4 save capture.
     #[inline]
     pub fn weapon_discharge_next_sequence_for_snapshot(&self) -> u64 {
-        self.next_weapon_discharge_sequence.max(1)
+        self.gunnery.next_weapon_discharge_sequence.max(1)
     }
 
     /// Restore the next unused logical sequence. Presentation events are
@@ -203,8 +203,8 @@ impl GameLogic {
     /// durable per-object markers establish the no-replay baseline instead.
     #[inline]
     pub fn restore_weapon_discharge_next_sequence(&mut self, next_sequence: u64) {
-        self.next_weapon_discharge_sequence = next_sequence.max(1);
-        self.weapon_discharge_log.clear();
+        self.gunnery.next_weapon_discharge_sequence = next_sequence.max(1);
+        self.gunnery.weapon_discharge_log.clear();
     }
 
     fn play_dispatch_fire_fx_with_effects(
@@ -267,7 +267,7 @@ impl GameLogic {
     pub fn take_weapon_discharges_for_presentation(
         &mut self,
     ) -> Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent> {
-        self.weapon_discharge_log.take_for_presentation()
+        self.gunnery.weapon_discharge_log.take_for_presentation()
     }
 }
 
@@ -374,8 +374,8 @@ mod tests {
             ..Weapon::default()
         });
         assert!(object.set_weapon_barrel_count_for_slot(0, 3));
-        object.weapon_instances[0].current_barrel = 2;
-        object.weapon_instances[0].shots_left_on_barrel = 1;
+        object.firing.weapon_instances[0].current_barrel = 2;
+        object.firing.weapon_instances[0].shots_left_on_barrel = 1;
         logic.objects.insert(source, object);
 
         let first = logic

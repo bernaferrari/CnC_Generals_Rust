@@ -67,7 +67,7 @@ fn alt_tank(logic: &mut GameLogic, id: ObjectId, active_slot: u8) {
     alt_rt.has_authored_turret = true;
     alt_rt.controlled_weapon_slots = 1 << 1;
     unit.alt_turret_runtime = Some(Box::new(alt_rt));
-    unit.active_weapon_slot = active_slot;
+    unit.firing.active_weapon_slot = active_slot;
     logic.objects.insert(id, unit);
 }
 
@@ -99,7 +99,7 @@ fn set_turret_target_object_routes_by_active_slot() {
         assert_eq!(obj.turret_ai.turret_target_id, None, "primary untouched");
     }
     // Primary slot still drives TURRET_MAIN.
-    logic.objects.get_mut(&id).unwrap().active_weapon_slot = 0;
+    logic.objects.get_mut(&id).unwrap().firing.active_weapon_slot = 0;
     logic.set_turret_target_object(id, Some(victim), false);
     assert_eq!(logic.objects.get(&id).unwrap().turret_ai.turret_target_id, Some(victim));
 }

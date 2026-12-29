@@ -80,8 +80,8 @@ impl GameLogic {
             )));
         }
         if self.attach_parachute_rider_owned(chute_id, rider_id, effects)? {
-            self.car_bomb.record_airborne_parachute_put();
-            self.usa_pilot.record_air_ejection();
+            self.bombs.car_bomb.record_airborne_parachute_put();
+            self.unit_abilities.usa_pilot.record_air_ejection();
         }
         Ok(())
     }
@@ -173,7 +173,7 @@ impl GameLogic {
         self.objects
             .get_mut(&chute_id)
             .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?
-            .parachute_attachments
+            .flights.parachute_attachments
             .as_mut()
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
@@ -324,7 +324,7 @@ impl GameLogic {
             .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?;
         let mut position = chute.get_position()
             + chute
-                .parachute_attachments
+                .flights.parachute_attachments
                 .as_ref()
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(
@@ -346,7 +346,7 @@ impl GameLogic {
             terrain: self.terrain.as_ref(),
         };
         let altitude =
-            rider.get_position().y - terrain.raw_ground(rider.get_position(), rider.ground_height);
+            rider.get_position().y - terrain.raw_ground(rider.get_position(), rider.surface.ground_height);
         if altitude < 0. {
             position.y -= altitude;
             if !self.set_owned_object_position_with_effects(rider_id, position, self.frame, effects)
@@ -368,7 +368,7 @@ impl GameLogic {
                 .objects
                 .get(&chute_id)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?;
-            let cache = chute.parachute_attachments.as_ref().ok_or_else(|| {
+            let cache = chute.flights.parachute_attachments.as_ref().ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
                     "ParachuteContain source attachment state unavailable".into(),
                 )
@@ -401,7 +401,7 @@ impl GameLogic {
     ) {
         let chute = self.objects.get(&chute_id).expect("receiving parachute");
         let cache = chute
-            .parachute_attachments
+            .flights.parachute_attachments
             .as_ref()
             .expect("source attachment state");
         let transform = chute.get_transform_matrix();
@@ -417,7 +417,7 @@ impl GameLogic {
         let Some(cache) = self
             .objects
             .get_mut(&chute_id)
-            .and_then(|object| object.parachute_attachments.as_mut())
+            .and_then(|object| object.flights.parachute_attachments.as_mut())
         else {
             return;
         };
@@ -438,7 +438,7 @@ impl GameLogic {
         let cache = self
             .objects
             .get(&chute)
-            .and_then(|object| object.parachute_attachments.as_ref())
+            .and_then(|object| object.flights.parachute_attachments.as_ref())
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
                     "ParachuteContain source attachment state unavailable".into(),
@@ -456,7 +456,7 @@ impl GameLogic {
                 .objects
                 .get_mut(&chute)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(chute.0))?
-                .parachute_attachments
+                .flights.parachute_attachments
                 .as_mut()
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(
@@ -483,7 +483,7 @@ impl GameLogic {
                         || (*rider_obj.geometry_info(), rider_obj.thing().template.asset_scale),
                         |t| (t.geometry_info, t.asset_scale),
                     );
-                    let grown = if size > 0. { rider_obj.drawable_instance_scale / size } else { 1. };
+                    let grown = if size > 0. { rider_obj.appearance.drawable_instance_scale / size } else { 1. };
                     Vec3::Y * geometry.max_height_above_position() * grown
                 }
             };
@@ -491,7 +491,7 @@ impl GameLogic {
                 .objects
                 .get_mut(&chute)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(chute.0))?
-                .parachute_attachments
+                .flights.parachute_attachments
                 .as_mut()
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(

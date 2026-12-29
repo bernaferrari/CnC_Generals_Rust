@@ -160,7 +160,7 @@ impl GameLogic {
                     if let Some(child) = self.host_object_mut(child_id) {
                         let mass = child.physics_get_mass();
                         child.apply_motive_force(velocity * mass, frame);
-                        child.shock.pitch_rate = child.center_of_mass_offset * 0.04;
+                        child.shock.pitch_rate = child.physics.center_of_mass_offset * 0.04;
                     }
                 }
                 if exit.is_queue() { self.update_owned_pathfinder_position(child_id); }
@@ -282,7 +282,7 @@ impl GameLogic {
         }
         if self
             .host_object(orphan_id)
-            .is_some_and(|orphan| orphan.slaved_update.is_some())
+            .is_some_and(|orphan| orphan.squad.slaved_update.is_some())
             && !self.enslave_owned_drone(orphan_id, parent_id, (parent_birth, epoch))
         {
             return Err(generals_sim::GameLogicError::InvalidObject(parent_id.0));
@@ -578,7 +578,7 @@ End
         let first = world.create_object("RailRider", Team::GLA, Vec3::ZERO).unwrap();
         let second = world.create_object("RailRider", Team::GLA, Vec3::ZERO).unwrap();
         world.host_object_mut(parent).unwrap().producer_id = Some(rail);
-        world.host_object_mut(rail).unwrap().has_drawable = true;
+        world.host_object_mut(rail).unwrap().visuals.has_drawable = true;
         world.host_object_mut(rail).unwrap().railed_dock.dock_open = open;
         for rider in [first, second] {
             assert!(world.objects.get_mut(&rail).unwrap().add_occupant(rider));

@@ -20,7 +20,7 @@ impl GameLogic {
         let Some(crate_object) = self.objects.get(&crate_id) else {
             return Ok(false);
         };
-        if crate_object.status.destroyed || crate_object.status.no_collisions || self.air_drops.guards(crate_id) {
+        if crate_object.status.destroyed || crate_object.status.no_collisions || self.field_operations.air_drops.guards(crate_id) {
             return Ok(false);
         }
         let Some(picker) = self.objects.get(&picker_id) else {
@@ -70,7 +70,7 @@ impl GameLogic {
                 && (!base.is_human_only_pickup || player.is_human)
                 && (base.pickup_science == SCIENCE_INVALID
                     || self
-                        .receiving_module_content
+                        .object_content.receiving_module_content
                         .as_ref()
                         .is_some_and(|content| {
                             content
@@ -151,7 +151,7 @@ impl GameLogic {
     ) {
         let completed = &self.players[&player_id].completed_upgrades;
         let enhanced = self.motion_rules.enhanced();
-        let definitions = &self.upgrade_definitions;
+        let definitions = &self.map_definitions.upgrade_definitions;
         let boost = if enhanced {
             // Enhanced allows a later completed row to win.
             data.upgrade_boosts.iter().find_map(|row| {
@@ -165,7 +165,7 @@ impl GameLogic {
             // MoneyCrateCollide.cpp:54-70 rechecks the same cached template
             // on every iteration, so only the first amount can ever win.
             data.upgrade_boosts.first().and_then(|row| {
-                let name = self.host_money_crates.classic_upgrade(|| {
+                let name = self.income.host_money_crates.classic_upgrade(|| {
                     let upgrade = definitions.find_upgrade(&row.upgrade_type)?;
                     Some(upgrade.get_name().as_str().to_owned())
                 })?;
@@ -186,7 +186,7 @@ impl GameLogic {
             player.credit_supplies(amount, economy);
             player.add_money_earned(amount);
         }
-        self.host_money_crates.record_authored_money_pickup(
+        self.income.host_money_crates.record_authored_money_pickup(
             crate_id,
             amount,
             supply_lines_boost,
@@ -211,7 +211,7 @@ impl GameLogic {
         let picker = &self.objects[&picker_id];
         let position = self.objects[&crate_id].get_position();
         let can_upgrade_armor =
-            kinds & KindOfMask::ARMOR_SALVAGER.bits() != 0 && picker.armor_crate_upgrade < 2;
+            kinds & KindOfMask::ARMOR_SALVAGER.bits() != 0 && picker.upgrades.armor_crate_upgrade < 2;
         let can_upgrade_weapon =
             kinds & KindOfMask::WEAPON_SALVAGER.bits() != 0 && picker.weapon_crate_upgrade() < 2;
         let can_gain_level =
@@ -227,7 +227,7 @@ impl GameLogic {
             }
             Some(true)
         } else if can_gain_level && self.test_authored_salvage_chance(data.level_chance) {
-            let health_bonus = self.veterancy_health_bonus;
+            let health_bonus = self.combat_rules.veterancy_health_bonus;
             self.with_object_veterancy_feedback_and_locomotors(
                 picker_id,
                 |picker, audio, feedback, locomotors| {
@@ -282,7 +282,7 @@ impl GameLogic {
             player.credit_supplies(amount, economy);
             player.add_money_earned(amount);
             let color = player.color_rgb;
-            self.host_money_crates.record_money_floating_text(
+            self.income.host_money_crates.record_money_floating_text(
                 HostMoneyCrateRegistry::salvage_money_floating_text(
                     crate_id, picker_id, position, amount, self.frame, color,
                 ),

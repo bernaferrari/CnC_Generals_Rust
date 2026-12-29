@@ -37,15 +37,15 @@ fn receiving_frame_freezes_movement_color_selection_and_body_state() {
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = frame.objects.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(row.velocity, Vec3::new(3.5, 0.0, -2.25));
-    assert_eq!(row.move_max_speed, 18.5);
+    assert_eq!(row.motion.velocity, Vec3::new(3.5, 0.0, -2.25));
+    assert_eq!(row.motion.move_max_speed, 18.5);
     assert!(row.selected);
     assert_eq!(
         row.team_color,
         [25.0 / 255.0, 51.0 / 255.0, 76.0 / 255.0, 1.0]
     );
     assert_eq!(
-        row.body_damage_state,
+        row.damage.body_damage_state,
         BodyDamageType::ReallyDamaged.ordinal()
     );
     assert_eq!(row.health_current, 88.0);

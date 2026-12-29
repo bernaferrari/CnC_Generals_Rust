@@ -12,7 +12,7 @@ fn world(offset: Vec3) -> GameLogic {
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
     let mut victim = Object::new(template, VICTIM, Team::USA);
     victim.set_position(offset);
-    victim.physics_mass = 1.0;
+    victim.physics.physics_mass = 1.0;
     world.objects.insert(VICTIM, victim);
     let mut source = Object::new(ThingTemplate::new("OwnedShockSource"), SOURCE, Team::China);
     source.set_position(Vec3::ZERO);
@@ -61,7 +61,7 @@ fn assert_shock_acceleration(world: &GameLogic, expected: Vec3) {
     // PhysicsUpdate.cpp:342-349 admits shock as a force. The observable at
     // damage admission is pending acceleration; velocity changes only in the
     // next Physics Euler phase.
-    let actual = world.objects[&VICTIM].pending_velocity_change / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+    let actual = world.objects[&VICTIM].physics.pending_velocity_change / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
     assert!(
         (actual - expected).length() < 0.001,
         "expected {expected:?}, got {actual:?}"
@@ -147,7 +147,7 @@ fn battle_bus_second_life_consumes_one_logic_rng_draw_like_cpp() {
         .unwrap()
         .unwrap();
     assert!(!res.destroyed);
-    assert!(world.objects[&VICTIM].armor_set_second_life);
+    assert!(world.objects[&VICTIM].upgrades.armor_set_second_life);
     let after_seed = world.logic_random.snapshot().seed_words();
     assert_ne!(
         after_seed, before_seed,
@@ -170,7 +170,7 @@ fn stationary_rider_change_kill_pilot_evacuates_scuttles_and_kills_rider() {
     let mut bike_tmpl = ThingTemplate::new("GLAVehicleCombatBike");
     bike_tmpl.add_kind_of(KindOf::Vehicle).set_health(150.0);
     let mut bike = Object::new(bike_tmpl, VICTIM, Team::GLA);
-    bike.is_combat_cycle_transport = true;
+    bike.passengers.is_combat_cycle_transport = true;
     bike.status.moving = false;
     let rider_id = ObjectId(903);
     let mut rider_tmpl = ThingTemplate::new("GLAInfantryRebel");
@@ -286,7 +286,7 @@ fn near_misses_follow_the_detonation_instead_of_the_aim_point() {
     for (id, at) in [(903, Vec3::X * 3.), (904, origin - Vec3::X * 3.)] {
         let mut soldier = Object::new(template.clone(), ObjectId(id), Team::USA);
         soldier.set_position(at);
-        soldier.physics_mass = 1.;
+        soldier.physics.physics_mass = 1.;
         world.objects.insert(ObjectId(id), soldier);
     }
     let mut event = blast_event();
@@ -295,10 +295,10 @@ fn near_misses_follow_the_detonation_instead_of_the_aim_point() {
         *radius_source_pose = Some((origin, (1., 0.)));
     }
     world.apply_owned_combat_damage_with_effects(&event, &mut Default::default()).unwrap();
-    assert_eq!(world.objects[&ObjectId(903)].pending_velocity_change, Vec3::ZERO);
+    assert_eq!(world.objects[&ObjectId(903)].physics.pending_velocity_change, Vec3::ZERO);
     let shaken = &world.objects[&ObjectId(904)];
     assert_eq!(shaken.health.current, 100.);
-    assert!(shaken.pending_velocity_change.x < 0. && shaken.pending_velocity_change.y > 0.);
+    assert!(shaken.physics.pending_velocity_change.x < 0. && shaken.physics.pending_velocity_change.y > 0.);
 }
 
 #[test]
@@ -311,12 +311,12 @@ fn enhanced_near_miss_shakes_infantry_without_damage_and_classic_ignores_it() {
         template.add_kind_of(kind).set_health(100.0);
         let mut soldier = Object::new(template, ObjectId(903), Team::USA);
         soldier.set_position(Vec3::new(3.0, 0.0, 0.0));
-        soldier.physics_mass = 1.0;
+        soldier.physics.physics_mass = 1.0;
         world.objects.insert(ObjectId(903), soldier);
         blast(&mut world);
         let soldier = &world.objects[&ObjectId(903)];
         assert_eq!(soldier.health.current, 100.0, "a near miss never damages");
-        soldier.pending_velocity_change / generals_sim::time::LOGIC_FRAMES_PER_SECOND
+        soldier.physics.pending_velocity_change / generals_sim::time::LOGIC_FRAMES_PER_SECOND
     };
     let push = shaken(MotionRules::Enhanced, KindOf::Infantry);
     assert!(
@@ -418,7 +418,7 @@ fn combined_field_breaks_support_toward_the_epicenter_before_instant_release() {
             &mut Default::default(),
         )
         .unwrap();
-    let pieces = world.landscape.transport.patches();
+    let pieces = world.environment.landscape.transport.patches();
     assert_eq!(pieces.len(), 6);
     assert!(
         pieces
@@ -441,10 +441,10 @@ fn facade_sheds_once_per_damage_band_and_balanced_support_settles_vertically() {
     }
     let wall = world.host_object(shelter).unwrap();
     assert_eq!(
-        wall.section_damage[0],
+        wall.damage.section_damage[0],
         wall.health.maximum - wall.health.current
     );
-    let pieces = world.landscape.transport.patches();
+    let pieces = world.environment.landscape.transport.patches();
     assert_eq!(pieces.len(), 1);
     // Shelter is 0.6 units wide along X and 6 along Z.
     let reach = pieces[0].at.x - wall.get_position().x;
@@ -475,7 +475,7 @@ fn enhanced_structures_remember_which_side_a_blast_broke() {
             .update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
         shelter_blast(&mut world, shooter);
-        let sections = world.host_object(shelter).unwrap().section_damage;
+        let sections = world.host_object(shelter).unwrap().damage.section_damage;
         if rules.enhanced() {
             assert!(sections[0] > 0. && sections[1..] == [0.; 3], "{sections:?}");
             assert_eq!(weakened_side(&sections), Some([1., 0.]));
@@ -506,14 +506,14 @@ fn blast_load_fells_exposed_trees_outward_and_spares_sheltered_or_distant_trees(
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
     shelter_blast(&mut world, shooter);
-    let fall = |id| world.objects[&id].topple_data.as_ref().unwrap();
+    let fall = |id| world.objects[&id].collapse.topple_data.as_ref().unwrap();
     assert_eq!(fall(open).state, HostToppleState::Falling);
     assert!(fall(open).dir_x > 0.99 && fall(near).dir_y < -0.99);
     assert!(fall(near).angular_velocity > fall(open).angular_velocity);
     for id in [hidden, far] {
         assert!(
             world.objects[&id]
-                .topple_data
+                .collapse.topple_data
                 .as_ref()
                 .is_none_or(|t| t.is_able_to_be_toppled())
         );
@@ -528,7 +528,7 @@ fn blast_load_fells_exposed_trees_outward_and_spares_sheltered_or_distant_trees(
         let tree = &world.objects[&id];
         assert!(tree.is_alive());
         assert_eq!(
-            tree.topple_data.as_ref().unwrap().state,
+            tree.collapse.topple_data.as_ref().unwrap().state,
             HostToppleState::Down
         );
     }
@@ -623,10 +623,10 @@ fn aurora_dive_and_delayed_fuel_air_use_the_same_cover_and_pressure() {
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         let bomb = HostAuroraBombKind::Standard;
         if dive {
-            world.aurora_bombs.queue(bomb, launcher, Team::USA, CENTER, 0);
+            world.bombs.aurora_bombs.queue(bomb, launcher, Team::USA, CENTER, 0);
             world.frame = bomb.impact_delay_frames() - 1;
             world.update_aurora_bombs().unwrap();
-            assert!(world.atmosphere.fronts().is_empty());
+            assert!(world.environment.atmosphere.fronts().is_empty());
             world.frame += 1;
             world.update_aurora_bombs().unwrap();
         } else {
@@ -639,7 +639,7 @@ fn aurora_dive_and_delayed_fuel_air_use_the_same_cover_and_pressure() {
         assert!(exposed > 0. && (health(&world, open) - health(&world, wall)).abs() < 0.01);
         assert!((sheltered - exposed * GameLogic::wall_transmission(bomb.radius(), 1)).abs() < 0.01,
             "dive={dive}, exposed={exposed}, sheltered={sheltered}");
-        assert_eq!(world.atmosphere.fronts().len(), 1);
+        assert_eq!(world.environment.atmosphere.fronts().len(), 1);
     }
 }
 
@@ -654,16 +654,16 @@ fn empty_river_accepts_missile_toxin_and_transports_it_beyond_the_blast() {
         SOURCE, None, Team::GLA, at, 80., 8., DamageType::Toxin,
     ).unwrap();
     assert_eq!(hits, 0);
-    let cell = world.landscape.ground.sample(at.xz());
+    let cell = world.environment.landscape.ground.sample(at.xz());
     assert_eq!((cell.gas, cell.dissolved), (0., 1.));
-    assert!(world.atmosphere.fronts().is_empty());
+    assert!(world.environment.atmosphere.fronts().is_empty());
     let next = at + Vec3::X * SPAN;
-    assert_eq!(world.landscape.ground.sample(next.xz()).dissolved, 0.);
+    assert_eq!(world.environment.landscape.ground.sample(next.xz()).dissolved, 0.);
     world.advance_landscape(3, 0.);
-    assert!(world.landscape.ground.sample(next.xz()).dissolved > 0.);
+    assert!(world.environment.landscape.ground.sample(next.xz()).dissolved > 0.);
     world.surface_impact(next, 4., DamageType::HazardCleanup, 0., false, Default::default());
-    assert_eq!(world.landscape.ground.sample(next.xz()).dissolved, 0.);
-    assert!(world.landscape.ground.sample(at.xz()).dissolved > 0.);
+    assert_eq!(world.environment.landscape.ground.sample(next.xz()).dissolved, 0.);
+    assert!(world.environment.landscape.ground.sample(at.xz()).dissolved > 0.);
 }
 
 #[test]
@@ -679,12 +679,12 @@ fn scud_field_seeds_river_once_without_a_target_or_field_template() {
     assert!(world.special_power_strikes.toxin_fields().iter()
         .any(|f| f.id == field && f.object_id.is_none()));
     assert!(world.special_power_strikes.toxin_spawned_this_frame().is_empty());
-    let once = world.landscape.spreads.clone();
+    let once = world.environment.landscape.spreads.clone();
     assert_eq!(once.len(), 1);
     world.spawn_anthrax_toxin_field_objects_for_new_fields();
-    assert_eq!(world.landscape.spreads, once, "a field is laid once");
+    assert_eq!(world.environment.landscape.spreads, once, "a field is laid once");
     // It creeps outward from where the missile came down.
     for frame in 1..30 { world.frame = frame; world.advance_landscape(frame, 0.); }
-    let cell = world.landscape.ground.sample(at.xz());
+    let cell = world.environment.landscape.ground.sample(at.xz());
     assert!(cell.dissolved > 0. && cell.gas == 0.);
 }

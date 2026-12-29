@@ -25,7 +25,7 @@ fn exact_waypoint_path_sets_exact_flag_and_path() {
             exec.execute_follow_waypoint_path(&[id], &wps, true, false).unwrap() == CommandResult::Success);
     }
     let u = logic.host_object(id).unwrap();
-    assert!(u.is_exact_path, "exact follow must stamp is_exact_path");
+    assert!(u.navigation.is_exact_path, "exact follow must stamp is_exact_path");
     assert!(
         u.movement.path.len() >= 2,
         "exact path keeps waypoints: {:?}",
@@ -197,8 +197,8 @@ fn attack_move_sets_max_shots_and_path_flag() {
     }
     let u = logic.host_object(id).unwrap();
     assert_eq!(u.ai_state(), AIState::AttackMoving);
-    assert!(!u.is_attack_path);
-    assert_eq!(u.max_shots_to_fire, 5);
+    assert!(!u.navigation.is_attack_path);
+    assert_eq!(u.firing.max_shots_to_fire, 5);
     assert!(u.auto_acquire_when_idle());
 }
 
@@ -372,7 +372,7 @@ fn guard_area_stamps_radius() {
             ) == CommandResult::Success);
     }
     let u = logic.host_object(id).unwrap();
-    assert!((u.guard_radius - 150.0).abs() < 0.1, "r={}", u.guard_radius);
+    assert!((u.orders.guard_radius - 150.0).abs() < 0.1, "r={}", u.orders.guard_radius);
 }
 
 #[test]
@@ -469,7 +469,7 @@ fn attack_follow_waypoint_uses_move_path_until_combat_acquisition() {
     // AIUpdate::requestPath clears m_isAttackPath (AIUpdate.cpp:472).
     // Combat acquisition later requests a victim-specific attack path.
     assert!(
-        !u.is_attack_path,
+        !u.navigation.is_attack_path,
         "following is not a victim-specific attack path"
     );
     assert_eq!(u.ai_state(), AIState::AttackMoving);
@@ -477,6 +477,6 @@ fn attack_follow_waypoint_uses_move_path_until_combat_acquisition() {
         !u.movement.path.is_empty(),
         "attack-follow installs a route"
     );
-    assert_eq!(u.attack_move_retry_count, 5);
-    assert_eq!(u.attack_move_sleep_until, 0);
+    assert_eq!(u.navigation.attack_move_retry_count, 5);
+    assert_eq!(u.navigation.attack_move_sleep_until, 0);
 }

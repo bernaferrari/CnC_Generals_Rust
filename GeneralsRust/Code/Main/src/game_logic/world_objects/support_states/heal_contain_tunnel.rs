@@ -21,7 +21,7 @@ impl GameLogic {
             crate::game_logic::buildings::BuildingBehavior::sweep_dead_garrison_occupants_with_partition_owner(
                 &mut self.objects,
                 self.frame,
-                &mut self.ownership_events, &mut self.partition_manager);
+                &mut self.events.ownership_events, &mut self.partition_manager);
         for cid in dirty_garrisons {
             self.recalc_garrison_apparent_controller_with_effects(cid, effects)?;
         }
@@ -49,7 +49,7 @@ impl GameLogic {
         for (container_id, frames, occupants) in heal_jobs {
             for unit_id in occupants {
                 let enter_frame = self
-                    .tunnel_network
+                    .infrastructure.tunnel_network
                     .contained_by_frame(unit_id)
                     .unwrap_or(self.frame);
                 let contained_frames = self.frame.wrapping_sub(enter_frame);
@@ -66,7 +66,7 @@ impl GameLogic {
                         effects,
                     )?;
                     if amount > 0.0 {
-                        self.tunnel_network.record_heal_tick();
+                        self.infrastructure.tunnel_network.record_heal_tick();
                         self.record_heal_pad_heal();
                     }
                 }
@@ -77,8 +77,8 @@ impl GameLogic {
                 // HealContain, even while its door countdown is active. The
                 // receiving exit operation removes the passenger exactly once.
                 self.walk_unit_via_open_contain_exit_with_effects(unit_id, container_id, effects);
-                self.tunnel_network.clear_contained_by_frame(unit_id);
-                self.tunnel_network.record_heal_auto_exit();
+                self.infrastructure.tunnel_network.clear_contained_by_frame(unit_id);
+                self.infrastructure.tunnel_network.record_heal_auto_exit();
             }
         }
 
@@ -104,10 +104,10 @@ impl GameLogic {
             tunnel_ticks.push((obj.tunnel_system_key(), frames));
         }
         for (player_id, frames) in tunnel_ticks {
-            let passengers = self.tunnel_network.contained_for_player(player_id);
+            let passengers = self.infrastructure.tunnel_network.contained_for_player(player_id);
             for unit_id in passengers {
                 let enter_frame = self
-                    .tunnel_network
+                    .infrastructure.tunnel_network
                     .contained_by_frame(unit_id)
                     .unwrap_or(self.frame);
                 let contained_frames = self.frame.wrapping_sub(enter_frame);
@@ -117,7 +117,7 @@ impl GameLogic {
                     // CPP TunnelTracker::healObject leaves source invalid.
                     self.apply_owned_healing_with_effects(unit_id, amount, None, effects)?;
                     if amount > 0.0 {
-                        self.tunnel_network.record_heal_tick();
+                        self.infrastructure.tunnel_network.record_heal_tick();
                     }
                 }
             }
@@ -152,7 +152,7 @@ impl GameLogic {
         for (frames, occupants) in garrison_jobs {
             for unit_id in occupants {
                 let enter_frame = self
-                    .tunnel_network
+                    .infrastructure.tunnel_network
                     .contained_by_frame(unit_id)
                     .unwrap_or(self.frame);
                 let contained_frames = self.frame.wrapping_sub(enter_frame);
@@ -174,17 +174,17 @@ impl GameLogic {
     /// C++ `TunnelTracker::getCurNemesis` object-validity half.
     pub(super) fn resolved_tunnel_nemesis(&mut self, player_id: u32) -> Option<ObjectId> {
         let Some(id) = self
-            .tunnel_network
+            .infrastructure.tunnel_network
             .get_cur_nemesis_id(player_id, self.frame)
         else {
             return None;
         };
         let Some(obj) = self.objects.get(&id) else {
-            self.tunnel_network.clear_nemesis(player_id);
+            self.infrastructure.tunnel_network.clear_nemesis(player_id);
             return None;
         };
         if !obj.is_alive() || obj.status.effectively_dead || obj.is_effectively_stealthed() {
-            self.tunnel_network.clear_nemesis(player_id);
+            self.infrastructure.tunnel_network.clear_nemesis(player_id);
             return None;
         }
         Some(id)
@@ -215,7 +215,7 @@ impl GameLogic {
             if let Some(vid) = obj.target {
                 writes.push((player_id, vid, false));
             }
-            let Some(src) = obj.last_damage_source else {
+            let Some(src) = obj.damage.last_damage_source else {
                 continue;
             };
             let Some(ts) = obj.last_damage_timestamp else {
@@ -293,7 +293,7 @@ impl GameLogic {
             if from_damage && self.tn_guard_pool_has_occupants(player_id) && able_guard.is_none() {
                 continue;
             }
-            self.tunnel_network
+            self.infrastructure.tunnel_network
                 .update_nemesis(player_id, src, v, s, inf, air, self.frame);
             if let Some(gid) = able_guard {
                 self.set_host_team_common_target(gid, Some(src));
@@ -303,7 +303,7 @@ impl GameLogic {
         // C++ AITNGuardIdleState::update (AITNGuard.cpp:682-707):
         // lookForInnerTarget → findBestTunnel(nemesis) + isExitBusy +
         // exitObjectInAHurry; else if not contained → Return / enter nearest.
-        let players: Vec<u32> = self.tunnel_network.occupant_player_ids();
+        let players: Vec<u32> = self.infrastructure.tunnel_network.occupant_player_ids();
         for player_id in players {
             let Some(nemesis) = self.resolved_tunnel_nemesis(player_id) else {
                 continue;
@@ -311,7 +311,7 @@ impl GameLogic {
             let Some(nemesis_pos) = self.objects.get(&nemesis).map(|o| o.get_position()) else {
                 continue;
             };
-            let passengers = self.tunnel_network.contained_for_player(player_id);
+            let passengers = self.infrastructure.tunnel_network.contained_for_player(player_id);
             let mut sally: Vec<(ObjectId, ObjectId)> = Vec::new();
             for uid in passengers {
                 let Some(unit) = self.objects.get(&uid) else {
@@ -345,7 +345,7 @@ impl GameLogic {
                 if !self.spawn_identity_matches(uid, birth, epoch) {
                     continue;
                 }
-                self.tunnel_network.mark_sally(uid);
+                self.infrastructure.tunnel_network.mark_sally(uid);
                 let (start, mut door_end, layer, yaw, next_exit, exit_count) = self
                     .objects
                     .get(&exit_tunnel)
@@ -353,7 +353,7 @@ impl GameLogic {
                         let n = container.transport_number_of_exit_paths();
                         let (start, end, next) =
                             self.open_contain_exit_path(
-                                container, container.exit_path_cursor, n, effects.pristine_bones,
+                                container, container.passengers.exit_path_cursor, n, effects.pristine_bones,
                             );
                         (
                             start,
@@ -368,7 +368,7 @@ impl GameLogic {
                 // OpenContain.cpp only advances m_whichExitPath when numberExits > 1.
                 if exit_count > 1 {
                     if let Some(container) = self.objects.get_mut(&exit_tunnel) {
-                        container.exit_path_cursor = next_exit;
+                        container.passengers.exit_path_cursor = next_exit;
                     }
                 }
                 if let Some(container) = self.objects.get_mut(&exit_tunnel) {
@@ -392,7 +392,7 @@ impl GameLogic {
                     // OpenContain.cpp:1086 setLayer before adjustToPossibleDestination.
                     self.set_owned_pathfinder_layer(uid, layer);
                     if let Some(unit) = self.objects.get_mut(&uid) {
-                        unit.ignored_obstacle_id = None;
+                        unit.blocking.ignored_obstacle_id = None;
                     }
                 }
                 let _ = self.adjust_to_possible_destination(uid, &mut door_end);
@@ -405,12 +405,12 @@ impl GameLogic {
                     unit.movement.target_position = Some(door_end);
                     // AI_FOLLOW_EXITPRODUCTION_PATH (AIStates.cpp:3250-3273).
                     unit.set_can_path_through_units(true);
-                    unit.is_attack_path = false;
+                    unit.navigation.is_attack_path = false;
                     unit.set_adjust_destinations(false);
                     unit.refresh_follow_path_extra_distance();
-                    unit.collision_interaction.ignore_collisions_with = None;
-                    unit.ignore_collisions_until_frame = self.frame.saturating_add(30);
-                    unit.ignored_obstacle_id = None;
+                    unit.collision.collision_interaction.ignore_collisions_with = None;
+                    unit.collision.ignore_collisions_until_frame = self.frame.saturating_add(30);
+                    unit.blocking.ignored_obstacle_id = None;
                     // Install the temporary overlay before changing its host
                     // locomotion state so the nested Guard remains suspended.
                     unit.unit_ai_runtime
@@ -430,7 +430,7 @@ impl GameLogic {
 
         // C++ AITNGuardIdleState no-target → AITNGuardReturnState
         // findBestTunnel(owner pos) + AIEnterState.
-        let returning: Vec<ObjectId> = self.tunnel_network.sally_unit_ids();
+        let returning: Vec<ObjectId> = self.infrastructure.tunnel_network.sally_unit_ids();
         for uid in returning {
             let Some((player_id, entering, pos)) = self.objects.get(&uid).and_then(|unit| {
                 if !unit.is_alive() || unit.status.effectively_dead {
@@ -445,7 +445,7 @@ impl GameLogic {
                     unit.get_position(),
                 ))
             }) else {
-                self.tunnel_network.clear_sally(uid);
+                self.infrastructure.tunnel_network.clear_sally(uid);
                 continue;
             };
             // AIStateMachine::updateStateMachine suspends the base Guard
@@ -474,7 +474,7 @@ impl GameLogic {
                 o.target = Some(best);
                 o.set_order_target_with_operation(
                     Some(best),
-                    &mut self.attack_events,
+                    &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     self.frame,
                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -484,7 +484,7 @@ impl GameLogic {
                     self.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
-                o.ignored_obstacle_id = Some(best);
+                o.blocking.ignored_obstacle_id = Some(best);
             }
             if let Some(tpos) = self.objects.get(&best).map(|t| t.get_position()) {
                 self.path_approach_with_state_ignoring(uid, tpos, AIState::Entering, Some(best));
@@ -494,7 +494,7 @@ impl GameLogic {
 
     /// C++ `findBestTunnel` (AITNGuard.cpp:84-105).
     fn find_best_tunnel(&self, player_id: u32, pos: glam::Vec3) -> Option<ObjectId> {
-        let registered = self.tunnel_network.tunnel_ids_for(player_id);
+        let registered = self.infrastructure.tunnel_network.tunnel_ids_for(player_id);
         let mut candidates: Vec<(ObjectId, f32, f32)> = Vec::new();
         if !registered.is_empty() {
             for &tid in registered {
@@ -553,7 +553,7 @@ impl GameLogic {
     }
 
     fn tn_guard_pool_has_occupants(&self, player_id: u32) -> bool {
-        self.tunnel_network
+        self.infrastructure.tunnel_network
             .contained_for_player(player_id)
             .into_iter()
             .any(|uid| self.is_tunnel_network_guard_unit(uid))
@@ -566,7 +566,7 @@ impl GameLogic {
         player_id: u32,
         victim_id: ObjectId,
     ) -> Option<ObjectId> {
-        for uid in self.tunnel_network.contained_for_player(player_id) {
+        for uid in self.infrastructure.tunnel_network.contained_for_player(player_id) {
             if !self.is_tunnel_network_guard_unit(uid) {
                 continue;
             }
@@ -664,7 +664,7 @@ impl GameLogic {
                     if let Some(obj) = self.objects.get_mut(&object_id) {
                         obj.set_order_target_with_operation(
                             Some(next),
-                            &mut self.attack_events,
+                            &mut self.events.attack_events,
                             &mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ),
@@ -759,7 +759,7 @@ impl GameLogic {
         // End the old leg even when the collector is already home or has no
         // building left. An idle collector can retry when a new center opens.
         if let Some(obj) = self.objects.get_mut(&object_id) {
-            obj.ignored_obstacle_id = None;
+            obj.blocking.ignored_obstacle_id = None;
             obj.supply.truck_state = SupplyTruckState::Regrouping;
             obj.supply.force_pending = true;
             obj.supply.next_dock_action_frame = 0;

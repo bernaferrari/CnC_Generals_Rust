@@ -142,7 +142,7 @@ impl GameLogic {
                 u.set_status_aiming_weapon(true);
                 u.note_attack_target_with_operation(
                     victim_id,
-                    &mut self.attack_events,
+                    &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     self.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -287,15 +287,15 @@ impl GameLogic {
             if !vic.is_alive() || vic.status.destroyed {
                 return Ok(AttackFireResult::Failure);
             }
-            let pre_continue = atk.pre_attack_target == Some(victim_id)
-                && atk.pre_attack_ready_at > current_time + 1e-6;
+            let pre_continue = atk.firing.pre_attack_target == Some(victim_id)
+                && atk.firing.pre_attack_ready_at > current_time + 1e-6;
             let Some(slot) = atk.selected_weapon_slot() else {
                 return Ok(AttackFireResult::Failure);
             };
             let range_ok = atk.is_within_attack_range_for_slot_with_solo_set(
                 slot,
                 vic,
-                &self.solo_weapon_bonus_set,
+                &self.combat_rules.solo_weapon_bonus_set,
             );
             if range_ok && self.screened(atk, vic) {
                 return Ok(AttackFireResult::Continue);
@@ -311,7 +311,7 @@ impl GameLogic {
             let Some(atk) = self.objects.get(&unit_id) else {
                 return Ok(AttackFireResult::Failure);
             };
-            if atk.pre_attack_ready_at <= 0.0 {
+            if atk.firing.pre_attack_ready_at <= 0.0 {
                 return Ok(AttackFireResult::Failure);
             }
         }
@@ -338,7 +338,7 @@ impl GameLogic {
             u.set_status_firing_weapon(true);
             u.note_attack_target_with_operation(
                 victim_id,
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -379,14 +379,14 @@ impl GameLogic {
                 victim_infantry,
                 self.frame,
                 &mut self.combat_system.fire_sound_loop_events,
-                &mut self.attack_events,
-                self.weapon_definitions
+                &mut self.events.attack_events,
+                self.combat_rules.weapon_definitions
                     .as_ref()
-                    .map(|_| &self.projectile_definitions),
+                    .map(|_| &self.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                &self.solo_weapon_bonus_set,
+                &self.combat_rules.solo_weapon_bonus_set,
                 rates,
                 bonuses,
                 &self.logic_random,
@@ -412,7 +412,7 @@ impl GameLogic {
             let Some(u) = self.objects.get(&unit_id) else {
                 return Ok(AttackFireResult::Failure);
             };
-            if u.pre_attack_ready_at > current_time + 1e-6 {
+            if u.firing.pre_attack_ready_at > current_time + 1e-6 {
                 Ok(AttackFireResult::Continue)
             } else {
                 Ok(AttackFireResult::Failure)

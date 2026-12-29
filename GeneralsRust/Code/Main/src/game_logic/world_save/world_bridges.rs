@@ -140,7 +140,7 @@ impl GameLogic {
                         .ok_or(GameLogicError::InvalidObject(id.0))?
                         .set_orientation_with_partition_owner(angle, &mut self.partition_manager);
                     info.bridge_object_id = id.0;
-                    self.bridge_behavior
+                    self.infrastructure.bridge_behavior
                         .register_span(id, from_left, from_right, to_left, to_right);
                 } else {
                     // The original retains the geometric bridge even without
@@ -186,7 +186,7 @@ impl GameLogic {
                     }
                 };
                 let Some((id, span)) =
-                    saved.and_then(|id| self.bridge_behavior.span(id).map(|span| (id, span)))
+                    saved.and_then(|id| self.infrastructure.bridge_behavior.span(id).map(|span| (id, span)))
                 else {
                     removed.push((layer, source, info.bridge_object_id));
                     return;
@@ -194,7 +194,7 @@ impl GameLogic {
                 let towers = span.tower_ids;
                 if source.is_none() {
                     let [from_left, from_right, to_left, to_right] = bridge_deck_corners(info);
-                    self.bridge_behavior
+                    self.infrastructure.bridge_behavior
                         .register_span(id, from_left, from_right, to_left, to_right);
                 }
                 self.pathfinding_system
@@ -213,7 +213,7 @@ impl GameLogic {
                 let terrain = crate::read_or_recover(&owner);
                 let ground_source = PathfindingGround::for_terrain(
                     terrain.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -235,7 +235,7 @@ impl GameLogic {
         }
         // GameLogic::xfer calls Pathfinder::newMap after restoring the map
         // water and Objects. Classify both terrain and restored footprints.
-        if self.map_loaded && self.terrain.is_some() {
+        if self.map_load.map_loaded && self.terrain.is_some() {
             self.sync_structure_path_blocks();
         } else {
             self.refresh_owned_bridge_pathfinder_states();
@@ -252,7 +252,7 @@ impl GameLogic {
         let loan = crate::read_or_recover(owner);
         let ground = PathfindingGround::for_terrain(
             loan.geometry(),
-            self.map_loaded,
+            self.map_load.map_loaded,
             self.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
@@ -293,7 +293,7 @@ impl GameLogic {
                         object.health.current <= 0.0
                             || object.health.maximum <= 0.0
                             || object.body_damage_state == generals_sim::object::BodyDamageType::Rubble
-                            || self.bridge_behavior.is_scaffold_present(ObjectId(id))
+                            || self.infrastructure.bridge_behavior.is_scaffold_present(ObjectId(id))
                     })
                 };
                 (unclassified || destroyed != old_destroyed).then_some((layer, destroyed))
@@ -335,7 +335,7 @@ impl GameLogic {
             let ground_loan = crate::read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_loaded,
+                self.map_load.map_loaded,
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
@@ -349,7 +349,7 @@ impl GameLogic {
             .grid
             .deactivate_bridge_layer(bridge.get_layer() as u8);
         let _ = self.destroy_object_with_effects(id, effects);
-        self.bridge_behavior.unregister_span(id);
+        self.infrastructure.bridge_behavior.unregister_span(id);
         drop(bridge);
         true
     }

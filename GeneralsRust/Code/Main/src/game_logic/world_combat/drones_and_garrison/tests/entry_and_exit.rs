@@ -41,7 +41,7 @@ fn heal_contain_auto_exit_walks_exit_path() {
     if let Some((r, fixture_partition_r)) = logic.host_object_and_partition_mut(ranger_id) {
         r.set_contained_by_with_partition_owner(Some(barracks), true, fixture_partition_r);
     }
-    logic.tunnel_network.stamp_contained_by_frame(ranger_id, 0);
+    logic.infrastructure.tunnel_network.stamp_contained_by_frame(ranger_id, 0);
     logic.frame = 1;
     let _ = logic.update_support_states(&[ranger_id], 1.0 / 30.0);
     let r = logic.host_object(ranger_id).unwrap();
@@ -117,13 +117,13 @@ fn walk_unit_via_open_contain_exit_cycles_humvee_paths() {
         .unwrap();
     logic.walk_unit_via_open_contain_exit(a, transport);
     assert_eq!(
-        logic.host_object(transport).unwrap().exit_path_cursor.saved(),
+        logic.host_object(transport).unwrap().passengers.exit_path_cursor.saved(),
         2,
         "first rider consumes ExitStart01"
     );
     logic.walk_unit_via_open_contain_exit(b, transport);
     assert_eq!(
-        logic.host_object(transport).unwrap().exit_path_cursor.saved(),
+        logic.host_object(transport).unwrap().passengers.exit_path_cursor.saved(),
         3,
         "second rider consumes ExitStart02"
     );
@@ -183,7 +183,7 @@ End
         .create_object("MOOD_HV_P", Team::USA, Vec3::new(1.0, 0.0, 0.0))
         .unwrap();
     if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(rider) {
-        u.next_mood_check_time = 9999;
+        u.orders.next_mood_check_time = 9999;
         u.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_u);
     }
     logic.walk_unit_via_open_contain_exit_with_effects(
@@ -195,7 +195,7 @@ End
 },
     );
     let u = logic.host_object(rider).unwrap();
-    assert_eq!(u.next_mood_check_time, 77);
+    assert_eq!(u.orders.next_mood_check_time, 77);
     assert_eq!(u.ai_state(), AIState::Moving);
     audio::assert_events(&output, &[("MoodExit", transport), ("MoodFalling", rider)]);
 }
@@ -235,8 +235,8 @@ fn walk_unit_via_open_contain_exit_airborne_falls_without_invented_hull_kick() {
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let u = logic.host_object(rider).unwrap();
     assert!(u.physics_motion.allow_to_fall);
-    assert_eq!(u.motive_force_expires, 0);
-    assert_eq!(u.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(u.physics.motive_force_expires, 0);
+    assert_eq!(u.physics.pending_velocity_change, Vec3::ZERO);
 }
 
 #[test]
@@ -272,10 +272,10 @@ fn walk_unit_via_open_contain_exit_keep_velocity_applies_authored_kick() {
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let u = logic.host_object(rider).unwrap();
     assert_eq!(
-        u.motive_force_expires,
+        u.physics.motive_force_expires,
         crate::game_logic::MOTIVE_FRAMES_RESIDUAL
     );
-    assert!((u.pending_velocity_change.x - 9.0).abs() < 1e-4);
+    assert!((u.physics.pending_velocity_change.x - 9.0).abs() < 1e-4);
     assert!(!u.physics_motion.allow_to_fall);
 }
 
@@ -319,7 +319,7 @@ fn walk_unit_via_open_contain_exit_opens_and_closes_door() {
     );
     assert_eq!(bits & (1u128 << close_b), 0);
     assert_eq!(
-        logic.host_object(transport).unwrap().containment_door.remaining(),
+        logic.host_object(transport).unwrap().passengers.containment_door.remaining(),
         1,
         "C++ default DoorOpenTime is 1 frame"
     );
@@ -335,7 +335,7 @@ fn walk_unit_via_open_contain_exit_opens_and_closes_door() {
     );
     assert_ne!(bits & (1u128 << close_b), 0);
     assert_eq!(
-        logic.host_object(transport).unwrap().containment_door.remaining(),
+        logic.host_object(transport).unwrap().passengers.containment_door.remaining(),
         0
     );
 }
@@ -390,7 +390,7 @@ fn walk_unit_via_open_contain_exit_door_open_time_zero_skips() {
         .unwrap();
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let c = logic.host_object(transport).unwrap();
-    assert_eq!(c.containment_door.remaining(), 0);
+    assert_eq!(c.passengers.containment_door.remaining(), 0);
     assert_eq!(
         c.model_condition_bits & (1u128 << door_1_opening_model_bit()),
         0

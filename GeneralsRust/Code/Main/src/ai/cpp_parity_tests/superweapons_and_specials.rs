@@ -473,7 +473,7 @@ fn superweapon_value_aircraft_skip_uses_height_above_terrain_only() {
 
     {
         let object = logic.host_object_mut(id).expect("aircraft object");
-        object.ground_height = 1_000.0;
+        object.surface.ground_height = 1_000.0;
         object.status.airborne_target = true;
     }
     let ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
@@ -485,7 +485,7 @@ fn superweapon_value_aircraft_skip_uses_height_above_terrain_only() {
 
     {
         let object = logic.host_object_mut(id).expect("aircraft object");
-        object.ground_height = 0.0;
+        object.surface.ground_height = 0.0;
         object.status.airborne_target = false;
     }
     assert_eq!(

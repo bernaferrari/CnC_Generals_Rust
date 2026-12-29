@@ -316,7 +316,7 @@ fn actual_presentation_preserves_disabled_producer_zero_and_exact_missing_owner(
         (0, 0)
     );
     assert_eq!(
-        world.objects[&id].power_provided, 20,
+        world.objects[&id].production.power_provided, 20,
         "template output remains positive while disabled"
     );
     let zero = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();

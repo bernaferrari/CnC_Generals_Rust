@@ -149,7 +149,7 @@ impl GameLogic {
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            self.map_loaded,
+            self.map_load.map_loaded,
             self.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
@@ -160,7 +160,7 @@ impl GameLogic {
             target_pos,
             unit_radius,
             surfaces,
-            obj.crusher_level > 0,
+            obj.collision.crusher_level > 0,
             src_r,
             tgt_r,
             weapon_range,
@@ -183,7 +183,7 @@ impl GameLogic {
             .objects
             .lookup(&attacker_id)
             .map(|attacker| {
-                attacker.last_command_source
+                attacker.orders.last_command_source
                     == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
             })
             .unwrap_or(false);
@@ -238,7 +238,7 @@ impl GameLogic {
         name: &str,
     ) -> crate::game_logic::weapon_bootstrap::ReceivingWeaponRadii {
         use crate::game_logic::weapon_bootstrap::ReceivingWeaponRadii;
-        match self.weapon_definitions.as_ref() {
+        match self.combat_rules.weapon_definitions.as_ref() {
             Some(definitions) => definitions
                 .get(&name.trim().to_ascii_lowercase())
                 .map_or_else(ReceivingWeaponRadii::default, |weapon| {
@@ -264,7 +264,7 @@ impl GameLogic {
         let container = source.contained_by.and_then(|id| self.host_object(id));
         source.weapon_bonus_fields_with_owned_extra(
             container,
-            &self.solo_weapon_bonus_set,
+            &self.combat_rules.solo_weapon_bonus_set,
             definition.and_then(|weapon| weapon.extra_bonus.as_ref()),
         )
     }
@@ -279,8 +279,8 @@ impl GameLogic {
         source.select_combat_weapon_slot_for_source(
             target,
             current_time,
-            Some(&self.solo_weapon_bonus_set),
-            source.last_command_source,
+            Some(&self.combat_rules.solo_weapon_bonus_set),
+            source.orders.last_command_source,
             |rule| self.receiving_weapon_bonus_fields(source, Some(rule)),
         )
     }
@@ -295,7 +295,7 @@ impl GameLogic {
             .selected_weapon_name(slot)
             .or_else(|| source.authored_weapon_name_for_slot(slot));
         let definition = native.as_deref().or_else(|| {
-            self.weapon_definitions.as_ref().and_then(|definitions| {
+            self.combat_rules.weapon_definitions.as_ref().and_then(|definitions| {
                 name.and_then(|name| definitions.get(&name.trim().to_ascii_lowercase()))
                     .map(AsRef::as_ref)
             })
@@ -351,7 +351,7 @@ impl GameLogic {
     /// Resolve the effective definition in this session. An admitted zero is
     /// authoritative; seed data is only for sessions without a catalog.
     pub(crate) fn receiving_continue_attack_range(&self, name: &str) -> f32 {
-        match self.weapon_definitions.as_ref() {
+        match self.combat_rules.weapon_definitions.as_ref() {
             Some(definitions) => definitions
                 .get(&name.trim().to_ascii_lowercase())
                 .map_or(0.0, |weapon| weapon.continue_attack_range.max(0.0)),

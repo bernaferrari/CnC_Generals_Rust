@@ -25,8 +25,8 @@ fn rules_world(gravity: f32, ground: f32, structure: f32) -> (GameLogic, ObjectI
         )
         .unwrap();
     assert_eq!(
-        &world.objects[&id].physics_rules,
-        &world.physics_definitions.effective
+        &world.objects[&id].physics.physics_rules,
+        &world.combat_rules.physics_definitions.effective
     );
     let object = world.objects.get_mut(&id).unwrap();
     object.shock.stun_frames = 20;
@@ -48,7 +48,7 @@ fn same_id_physics_rules_keep_authored_values_and_independent_motion() {
     );
     assert_eq!(first.objects[&id].physics_ground_stiffness(), 0.5);
     assert_eq!(first.objects[&id].physics_structure_stiffness(), 0.5);
-    assert!((first.objects[&id].min_fall_speed_for_damage - 80.0f32.sqrt()).abs() < 0.0001);
+    assert!((first.objects[&id].collision.min_fall_speed_for_damage - 80.0f32.sqrt()).abs() < 0.0001);
     let first_before = first.objects[&id].get_position();
     second.frame = 900;
     second.tick_shock_stun_all();
@@ -80,7 +80,7 @@ fn hijacker_uses_the_vehicle_world_airborne_threshold() {
             &mut Default::default(),
             partition,
         );
-        vehicle.ground_height = 0.0;
+        vehicle.surface.ground_height = 0.0;
         assert_eq!(vehicle.is_significantly_above_terrain(), airborne);
 
         let rider_id = ObjectId(5523);
@@ -90,7 +90,7 @@ fn hijacker_uses_the_vehicle_world_airborne_threshold() {
         world.tick_hijacker_updates();
         let rider = &world.objects[&rider_id];
         assert_eq!(rider.get_position(), world.objects[&vehicle_id].get_position());
-        assert_eq!(rider.hijacker.was_airborne, airborne);
+        assert_eq!(rider.interactions.hijacker.was_airborne, airborne);
     }
 }
 
@@ -106,9 +106,9 @@ fn falling_columns_use_world_gravity_in_distance_per_second_squared() {
         let mut column = HostToppleData::default();
         assert!(!column.apply_toppling_force(1.0, 0.0, 0.5, TOPPLE_OPTIONS_NONE));
         column.fall_as_column(20.0, 0.5);
-        object.topple_data = Some(Box::new(column));
+        object.collapse.topple_data = Some(Box::new(column));
         assert!(!object.tick_topple());
-        speeds.push(object.topple_data.as_ref().unwrap().angular_velocity);
+        speeds.push(object.collapse.topple_data.as_ref().unwrap().angular_velocity);
     }
     assert!(speeds[1] > speeds[0], "stronger gravity should accelerate the same fall");
 }
@@ -133,7 +133,7 @@ fn receiving_rules_preserve_bounce_and_normal_saved_continuation() {
     source.tick_shock_stun_all();
     peer.tick_shock_stun_all();
     assert_ne!(
-        source.objects[&id].pending_velocity_change.y, peer.objects[&id].pending_velocity_change.y,
+        source.objects[&id].physics.pending_velocity_change.y, peer.objects[&id].physics.pending_velocity_change.y,
         "the impulse for the next step consumes the receiving authored stiffness"
     );
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -144,8 +144,8 @@ fn receiving_rules_preserve_bounce_and_normal_saved_continuation() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert_eq!(
-        &restored.objects[&id].physics_rules,
-        &restored.physics_definitions.effective
+        &restored.objects[&id].physics.physics_rules,
+        &restored.combat_rules.physics_definitions.effective
     );
     for frame in 32..36 {
         source.frame = frame;
@@ -176,7 +176,7 @@ fn receiving_rules_preserve_bounce_and_normal_saved_continuation() {
 #[test]
 fn physics_rule_admission_rejects_invalid_or_live_replacement_without_mutation() {
     let mut empty = GameLogic::new();
-    let previous = empty.physics_definitions.effective;
+    let previous = empty.combat_rules.physics_definitions.effective;
     assert!(
         empty
             .admit_physics_rules_base(PhysicsContentRules {
@@ -187,9 +187,9 @@ fn physics_rule_admission_rejects_invalid_or_live_replacement_without_mutation()
             })
             .is_err()
     );
-    assert_eq!(&previous, &empty.physics_definitions.effective);
+    assert_eq!(&previous, &empty.combat_rules.physics_definitions.effective);
     let (mut live, id) = rules_world(-1.0, 0.5, 0.5);
-    let previous = live.objects[&id].physics_rules;
+    let previous = live.objects[&id].physics.physics_rules;
     assert!(
         live.admit_physics_rules_base(PhysicsContentRules {
             gravity: -0.1,
@@ -199,8 +199,8 @@ fn physics_rule_admission_rejects_invalid_or_live_replacement_without_mutation()
         })
         .is_err()
     );
-    assert_eq!(&previous, &live.objects[&id].physics_rules);
-    assert_eq!(&previous, &live.physics_definitions.effective);
+    assert_eq!(&previous, &live.objects[&id].physics.physics_rules);
+    assert_eq!(&previous, &live.combat_rules.physics_definitions.effective);
 }
 
 #[test]
@@ -233,12 +233,12 @@ fn authored_stiffness_stays_raw_while_real_bounce_applies_cpp_limits() {
         // handleBounce rights the pose; evaluate it on a detached copy of the
         // admitted actor so no registered transform bypasses its partition owner.
         let mut object = world.objects[&id].clone();
-        assert_eq!(object.physics_rules.ground_stiffness, authored);
-        assert_eq!(object.physics_rules.structure_stiffness, authored);
+        assert_eq!(object.physics.physics_rules.ground_stiffness, authored);
+        assert_eq!(object.physics.physics_rules.structure_stiffness, authored);
         object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
         let force = object.compute_ground_bounce_force(1.0, -3.0, 0.0).unwrap();
-        assert!((force.y - 4.0 * object.physics_mass * consumed).abs() < 0.0001);
-        assert_eq!(object.physics_rules.ground_stiffness, authored);
+        assert!((force.y - 4.0 * object.physics.physics_mass * consumed).abs() < 0.0001);
+        assert_eq!(object.physics.physics_rules.ground_stiffness, authored);
         assert_eq!(object.physics_structure_stiffness(), consumed);
     }
 }
@@ -262,7 +262,7 @@ fn authored_fall_height_sign_and_zero_follow_cpp_fabs_expression() {
             .create_object("SignedFallHeightActor", Team::USA, Vec3::ZERO)
             .unwrap();
         assert_eq!(
-            world.objects[&id].min_fall_speed_for_damage,
+            world.objects[&id].collision.min_fall_speed_for_damage,
             (2.0 * rules.gravity * height).abs().sqrt()
         );
     }
@@ -275,10 +275,10 @@ fn cloned_and_replaced_actor_admission_rebinds_rules_without_rewriting_resolved_
     assert_eq!(id, receiver_id);
     let mut detached = source.objects[&id].clone();
     assert_eq!(
-        &detached.physics_rules,
-        &source.physics_definitions.effective
+        &detached.physics.physics_rules,
+        &source.combat_rules.physics_definitions.effective
     );
-    detached.min_fall_speed_for_damage = 17.0;
+    detached.collision.min_fall_speed_for_damage = 17.0;
     detached.movement.velocity = Vec3::new(3.25, -7.5, 1.0);
     let previous_generation = receiver.objects[&id].visual_object_generation;
     let previous_velocity = receiver.objects[&id].movement.velocity;
@@ -292,18 +292,18 @@ fn cloned_and_replaced_actor_admission_rebinds_rules_without_rewriting_resolved_
     receiver.process_destroy_list();
     receiver.add_object(detached);
     assert_eq!(
-        &receiver.objects[&id].physics_rules,
-        &receiver.physics_definitions.effective
+        &receiver.objects[&id].physics.physics_rules,
+        &receiver.combat_rules.physics_definitions.effective
     );
     assert_eq!(receiver.objects[&id].gravity_per_tick_squared(), -0.25);
     assert_eq!(
-        receiver.objects[&id].min_fall_speed_for_damage, 17.0,
+        receiver.objects[&id].collision.min_fall_speed_for_damage, 17.0,
         "admission cannot silently rewrite transferred module data"
     );
     assert_eq!(source.objects[&id].gravity_per_tick_squared(), -1.0);
     assert_eq!(
-        &source.objects[&id].physics_rules,
-        &source.physics_definitions.effective
+        &source.objects[&id].physics.physics_rules,
+        &source.combat_rules.physics_definitions.effective
     );
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiver).unwrap();
@@ -312,8 +312,8 @@ fn cloned_and_replaced_actor_admission_rebinds_rules_without_rewriting_resolved_
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert_eq!(
-        &restored.objects[&id].physics_rules,
-        &restored.physics_definitions.effective
+        &restored.objects[&id].physics.physics_rules,
+        &restored.combat_rules.physics_definitions.effective
     );
     assert_eq!(
         restored.objects[&id].movement.velocity,
@@ -321,7 +321,7 @@ fn cloned_and_replaced_actor_admission_rebinds_rules_without_rewriting_resolved_
         "normal save load retains actual Physics continuation while binding receiving rules"
     );
     assert_eq!(
-        restored.objects[&id].min_fall_speed_for_damage,
+        restored.objects[&id].collision.min_fall_speed_for_damage,
         20.0f32.sqrt(),
         "CPP module-data thresholds reconstruct from receiving definitions; they are not runtime Xfer fields"
     );

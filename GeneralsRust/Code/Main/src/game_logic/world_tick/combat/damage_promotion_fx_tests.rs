@@ -259,7 +259,7 @@ fn ordinary_hit(world: &mut GameLogic, source: ObjectId, victim: ObjectId) {
     world.objects.get_mut(&source).unwrap().set_target(
         Some(victim),
         world.frame,
-        &mut world.attack_events,
+        &mut world.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert_eq!(world.objects[&source].target, Some(victim));
@@ -280,7 +280,7 @@ fn ordinary_hit(world: &mut GameLogic, source: ObjectId, victim: ObjectId) {
     assert_eq!(cues[0].source, source);
     assert_eq!(cues[0].logic_frame, 100);
     let target = &world.objects[&victim];
-    assert_eq!(target.last_damage_source, Some(source));
+    assert_eq!(target.damage.last_damage_source, Some(source));
     assert_eq!(target.last_damage_timestamp, Some(100));
     assert_eq!(
         target.last_damage_fx_done,
@@ -549,7 +549,7 @@ fn normal_ground_kill_promotion_is_visible_to_damage_fx() {
             let target = &world.objects[&victim];
             assert_eq!(target.health.current, 0.0);
             assert!(target.kill_experience_awarded);
-            assert_eq!(target.last_damage_source, Some(source));
+            assert_eq!(target.damage.last_damage_source, Some(source));
             assert_eq!(target.last_damage_timestamp, Some(100));
             assert_eq!(
                 target.last_damage_fx_done,

@@ -65,7 +65,7 @@ fn initially_disabled_detector_does_not_scan() {
 #[test]
 fn tunnel_contain_capacity_comes_from_the_session_not_a_constant() {
     let mut world = GameLogic::new();
-    world.tunnel_network.set_capacity(3);
+    world.infrastructure.tunnel_network.set_capacity(3);
     admit(
         &mut world,
         "PlainBurrow",

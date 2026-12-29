@@ -247,7 +247,7 @@ impl FormationRoutes {
 
     fn survey(world: &GameLogic) -> FxHashMap<u32, Traffic> {
         let mut by_owner = FxHashMap::<u32, Traffic>::default();
-        let room = &world.fieldcraft.room;
+        let room = &world.field_operations.fieldcraft.room;
         if room.post_ids().len() < MASS_ORDER {
             return by_owner;
         }
@@ -270,7 +270,7 @@ impl FormationRoutes {
             traffic.count += 1;
             let from = actor.get_position();
             let area = footprint(actor);
-            if !actor.waiting_for_path {
+            if !actor.navigation.waiting_for_path {
                 let path = actor
                     .movement
                     .path
@@ -279,7 +279,7 @@ impl FormationRoutes {
                     .map(|(_, n)| n.position);
                 traffic.record(grid, from, path, area);
             }
-            if let Some(goal) = actor.requested_destination {
+            if let Some(goal) = actor.navigation.requested_destination {
                 let end = grid.world_to_grid(goal);
                 if grid.is_valid_pos(end) {
                     // Parked ranks need space on both sides to maneuver.
@@ -297,20 +297,20 @@ impl FormationRoutes {
         actor: &Object,
         goal: Vec3,
     ) -> Option<Vec<Vec3>> {
-        let room = &world.fieldcraft.room;
+        let room = &world.field_operations.fieldcraft.room;
         let grid = &world.pathfinding_system.grid;
         if actor.contained_by.is_some()
             || !actor.can_move()
-            || actor.is_blocked_and_stuck
-            || actor.ignored_obstacle_id.is_some()
+            || actor.blocking.is_blocked_and_stuck
+            || actor.blocking.ignored_obstacle_id.is_some()
             || actor.pathfind_layer != GROUND
-            || actor.locomotor_surfaces != 0 && actor.locomotor_surfaces & SURFACE_GROUND == 0
+            || actor.locomotor.locomotor_surfaces != 0 && actor.locomotor.locomotor_surfaces & SURFACE_GROUND == 0
             || !room.on_formation_move(actor)
         {
             return None;
         }
-        let strength = world.fieldcraft.experiment.lane_strength;
-        let price = world.fieldcraft.experiment.congestion_price;
+        let strength = world.field_operations.fieldcraft.experiment.lane_strength;
+        let price = world.field_operations.fieldcraft.experiment.congestion_price;
         let traffic = if strength != 0. || price > 0. {
             actor.owner_player_id.and_then(|owner| {
                 self.by_owner
@@ -537,7 +537,7 @@ mod tests {
                 0,
                 &mut ObjectAudio::record(&mut Vec::new()),
             );
-            tank.requested_destination = Some(to);
+            tank.navigation.requested_destination = Some(to);
             tank.movement.set_path_coords(vec![from, to]);
             world.objects.insert(id, tank);
             ids.push(id);
@@ -547,7 +547,7 @@ mod tests {
         let roads = FormationRoutes::survey(&world);
         assert_eq!(roads[&1].count, MASS_ORDER + 1);
         assert!(roads[&1].delay(&world.pathfinding_system.grid, left, right) > 0.);
-        world.fieldcraft.experiment.lane_strength = 1.;
+        world.field_operations.fieldcraft.experiment.lane_strength = 1.;
         let driver = &world.objects[&ids[0]];
         let mut batch = FormationRoutes::default();
         let path = batch.route(&world, driver, right).unwrap();
@@ -574,7 +574,7 @@ mod tests {
             .objects
             .get_mut(&ids[2])
             .unwrap()
-            .requested_destination = Some(right);
+            .navigation.requested_destination = Some(right);
         assert!(FormationRoutes::survey(&world).is_empty());
     }
 }

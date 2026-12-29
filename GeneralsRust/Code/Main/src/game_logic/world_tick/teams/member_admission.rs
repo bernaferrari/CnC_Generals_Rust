@@ -145,7 +145,7 @@ impl GameLogic {
             .is_some_and(|team| read_or_recover(team).get_name().as_str() == target.name);
         if !exact_matches
             && interpreter.is_none()
-            && self.session_scripts.is_none()
+            && self.scripting.session_scripts.is_none()
             && !factory.instances().snapshot().into_iter().any(|team| {
                 read_or_recover(&team).get_name().as_str() == target.name
             })
@@ -322,7 +322,7 @@ impl GameLogic {
         if let Some(error) = self.team_creation_error() {
             return Err(error);
         }
-        if interpreter.is_some() || self.session_scripts.is_some() {
+        if interpreter.is_some() || self.scripting.session_scripts.is_some() {
             return Ok(());
         }
         let factory = self

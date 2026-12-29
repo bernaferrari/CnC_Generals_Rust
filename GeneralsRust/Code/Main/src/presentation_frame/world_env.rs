@@ -781,7 +781,7 @@ impl PresentationWorldEnv {
             let geometry = terrain.geometry();
             let has_core_grid = geometry.height_map.has_height_map();
             let reused = logic
-                .cached_coarse_height_grid
+                .snapshot_cache.cached_coarse_height_grid
                 .as_ref()
                 .filter(|_| has_core_grid)
                 .and_then(|cached| cached.reuse(owner, geometry, bounds));
@@ -793,7 +793,7 @@ impl PresentationWorldEnv {
                 });
                 // Detached/no-map samplers have independent fallback sources.
                 // Keep their exact current query and drop any unloaded grid.
-                logic.cached_coarse_height_grid = has_core_grid
+                logic.snapshot_cache.cached_coarse_height_grid = has_core_grid
                     .then(|| CachedCoarseHeightGrid::new(owner, geometry, bounds, grid.clone()));
                 grid
             }

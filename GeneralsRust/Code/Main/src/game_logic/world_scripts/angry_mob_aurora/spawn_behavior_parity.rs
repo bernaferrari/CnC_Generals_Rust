@@ -135,7 +135,7 @@ fn live_members(logic: &GameLogic, nid: ObjectId) -> Vec<ObjectId> {
     parent.spawn_behavior.child_births().into_iter().filter_map(|(id, birth)| {
         let child = logic.host_object(id)?;
         (parent.spawn_behavior_child_birth_matches(id, &birth, child)
-            && child.angry_mob_member && child.is_alive() && !child.status.destroyed)
+            && child.squad.angry_mob_member && child.is_alive() && !child.status.destroyed)
             .then_some(id)
     }).collect()
 }
@@ -159,7 +159,7 @@ fn authored_slave_capability_binds_without_template_name_or_health_overrides() {
     let children = live_members(&world, parent);
     assert_eq!(children.len(), 1);
     let child = world.host_object(children[0]).unwrap();
-    assert_eq!(child.angry_mob_nexus_id, Some(parent));
+    assert_eq!(child.squad.angry_mob_nexus_id, Some(parent));
     assert_eq!(child.producer_id, Some(parent));
     assert_eq!(child.health.maximum, 73.0);
     assert_eq!(child.health.current, 41.0);
@@ -299,7 +299,7 @@ fn same_id_peer_and_save_continue_independent_rosters() {
         assert_eq!(live_members(world, nid).len(), 9);
         // The 20-frame queue delay rejects two sparse visits, at due+1
         // and due+16; the replacement succeeds on the third, due+31.
-        world.objects.get_mut(&nid).unwrap().production_exit_state.delay_frames = 20;
+        world.objects.get_mut(&nid).unwrap().production.production_exit_state.delay_frames = 20;
         for frame in due..=due + 31 {
             world.frame = frame;
             tick_spawn_modules(world, nid);
@@ -325,8 +325,8 @@ fn same_id_replacement_resets_only_receiving_world_combat_cadence() {
     assert_eq!(peer.angry_mobs().active_count(), 1);
     let old_members = live_members(&owner, nid);
     let frame = owner.frame;
-    owner.angry_mobs.record_tick_complete(nid, 4.0, 1, 0, frame, true);
-    peer.angry_mobs.record_tick_complete(peer_nid, 7.0, 1, 0, frame, true);
+    owner.unit_abilities.angry_mobs.record_tick_complete(nid, 4.0, 1, 0, frame, true);
+    peer.unit_abilities.angry_mobs.record_tick_complete(peer_nid, 7.0, 1, 0, frame, true);
 
     let old_generation = owner.host_object(nid).unwrap().visual_object_generation;
     let template = owner.host_object(nid).unwrap().get_template().clone();
@@ -390,7 +390,7 @@ fn aggregate_nexus_is_masked_and_not_a_weapon_target() {
         n.set_destination(
             glam::Vec3::new(80.0, 0.0, 0.0),
             logic.frame,
-            &mut logic.movement_events.writer(logic.frame),
+            &mut logic.feedback.movement_events.writer(logic.frame),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
@@ -418,8 +418,8 @@ fn aggregate_nexus_is_masked_and_not_a_weapon_target() {
     );
     assert_eq!(
         crate::game_logic::host_angry_mob::remap_angry_mob_selection_id(
-            member.angry_mob_member,
-            member.angry_mob_nexus_id,
+            member.squad.angry_mob_member,
+            member.squad.angry_mob_nexus_id,
             member.id,
         ),
         nid
@@ -442,7 +442,7 @@ fn set_member_frames(logic: &mut GameLogic, id: ObjectId, frames: i32) {
     let generation = logic.host_object(id).unwrap().visual_object_generation;
     let epoch = logic.visual_world_epoch;
     logic
-        .mob_member_slaved_updates
+        .unit_abilities.mob_member_slaved_updates
         .get_valid_mut(id, generation, epoch)
         .expect("constructed member module")
         .state.frames_to_wait = frames;
@@ -458,7 +458,7 @@ fn member_module(
 ) -> &generals_sim::object::mob_member_slaved_update::MobMemberSlavedUpdateRuntime {
     let generation = logic.host_object(id).unwrap().visual_object_generation;
     logic
-        .mob_member_slaved_updates
+        .unit_abilities.mob_member_slaved_updates
         .get_valid(id, generation, logic.visual_world_epoch)
         .expect("constructed member module")
 }
@@ -533,7 +533,7 @@ fn mob_member_save_restore_resumes_the_original_throttle_without_rng_draws() {
     let victim = members[1];
     let generation = source.host_object(member).unwrap().visual_object_generation;
     let state = source
-        .mob_member_slaved_updates
+        .unit_abilities.mob_member_slaved_updates
         .get_valid_mut(member, generation, source.visual_world_epoch)
         .unwrap();
     state.state.frames_to_wait = 14;
@@ -541,7 +541,7 @@ fn mob_member_save_restore_resumes_the_original_throttle_without_rng_draws() {
     state.state.catch_up_crisis_timer = 3;
     let original_color = state.state.personal_color_bits;
     let original_ratio = state.state.squirrelliness_ratio();
-    source.objects.get_mut(&member).unwrap().mob_member_self_tasking = true;
+    source.objects.get_mut(&member).unwrap().squad.mob_member_self_tasking = true;
     set_member_frames(&mut receiver, member, 1);
 
     let builder = SnapshotBuilder::new();
@@ -551,9 +551,9 @@ fn mob_member_save_restore_resumes_the_original_throttle_without_rng_draws() {
     builder.restore_from_snapshot(&decoded, &mut receiver).unwrap();
 
     let restored = receiver.host_object(member).unwrap();
-    assert!(restored.angry_mob_member);
-    assert_eq!(restored.angry_mob_nexus_id, Some(nexus));
-    assert!(restored.mob_member_self_tasking);
+    assert!(restored.squad.angry_mob_member);
+    assert_eq!(restored.squad.angry_mob_nexus_id, Some(nexus));
+    assert!(restored.squad.mob_member_self_tasking);
     let module = member_module(&receiver, member);
     assert_eq!(module.state.frames_to_wait, 14);
     assert_eq!(module.state.primary_victim, Some(victim));
@@ -598,7 +598,7 @@ fn mob_member_victim_memory_is_retained_then_evicted_only_by_master_idle() {
         Some(victim),
         "clearing the master's current victim does not evict member memory"
     );
-    assert_eq!(owner.host_object(mid).unwrap().mob_member_self_tasking, false);
+    assert_eq!(owner.host_object(mid).unwrap().squad.mob_member_self_tasking, false);
 
     clear_test_member_motion(&mut owner, mid);
     set_test_ai_state(&mut owner, nid, AIState::Idle);
@@ -625,26 +625,26 @@ fn mob_member_self_tasking_scan_acquires_only_through_ratio_and_master_ai_gates(
         world.set_fixture_object_position(mid, glam::Vec3::new(5.0, 0.0, 0.0));
         set_test_ai_state(world, nid, AIState::Moving);
         clear_test_member_motion(world, mid);
-        world.objects.get_mut(&mid).unwrap().last_command_source =
+        world.objects.get_mut(&mid).unwrap().orders.last_command_source =
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
         force_member_scan(world, mid);
     }
-    owner.objects.get_mut(&nid).unwrap().last_command_source =
+    owner.objects.get_mut(&nid).unwrap().orders.last_command_source =
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-    peer.objects.get_mut(&peer_nid).unwrap().last_command_source =
+    peer.objects.get_mut(&peer_nid).unwrap().orders.last_command_source =
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
     owner.update_angry_mob_member_follow();
     peer.update_angry_mob_member_follow();
     assert!(
-        owner.host_object(mid).unwrap().mob_member_self_tasking,
+        owner.host_object(mid).unwrap().squad.mob_member_self_tasking,
         "ratio + master-CMD_FROM_AI admission must permit autonomous acquisition"
     );
     assert_eq!(
-        owner.host_object(mid).unwrap().last_command_source,
+        owner.host_object(mid).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
     );
     assert!(
-        !peer.host_object(mid).unwrap().mob_member_self_tasking,
+        !peer.host_object(mid).unwrap().squad.mob_member_self_tasking,
         "a player/script master command forbids disobedience even at ratio 1.0"
     );
 }

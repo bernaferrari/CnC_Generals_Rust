@@ -45,7 +45,7 @@ fn evacuation_clears_occupancy_and_publishes_the_released_passenger() {
         .iter()
         .find(|row| row.id == bunker)
         .unwrap();
-    assert_eq!(inside.garrisoned_units, [inf]);
+    assert_eq!(inside.occupants.garrisoned_units, [inf]);
 
     assert!(logic.evacuate_container_now(bunker, false).unwrap());
     assert_eq!(logic.host_object(inf).unwrap().contained_by, Some(bunker));
@@ -65,7 +65,7 @@ fn evacuation_clears_occupancy_and_publishes_the_released_passenger() {
         .iter()
         .find(|row| row.id == bunker)
         .unwrap();
-    assert!(row.garrisoned_units.is_empty());
+    assert!(row.occupants.garrisoned_units.is_empty());
     let released = presentation
         .objects
         .iter()

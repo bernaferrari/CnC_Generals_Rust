@@ -192,17 +192,17 @@ fn live_team_wander_and_panic_ignore_foreign_same_label_terrain() {
     });
     let owner_unit = owner.host_object(owner_id).unwrap();
     let destination = owner_unit
-        .requested_destination
+        .navigation.requested_destination
         .expect("wander destination");
     assert_eq!((destination.x, destination.z), (140.0, 100.0));
     assert!(
-        owner_unit.waiting_for_path,
+        owner_unit.navigation.waiting_for_path,
         "the admitted map queues pathfinding"
     );
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .requested_destination
+            .navigation.requested_destination
             .is_none()
     );
 
@@ -215,22 +215,22 @@ fn live_team_wander_and_panic_ignore_foreign_same_label_terrain() {
         peer_unit.ai_state(),
         generals_main::game_logic::AIState::Panic
     );
-    assert!(peer_unit.is_panicking);
+    assert!(peer_unit.orders.is_panicking);
     assert_eq!(
-        peer_unit.requested_destination.unwrap(),
+        peer_unit.navigation.requested_destination.unwrap(),
         glam::Vec3::new(300.0, 0.0, 300.0)
     );
-    assert!((peer_unit.path_extra_distance - 41.0).abs() < 0.01);
-    assert!(!owner.host_object(owner_id).unwrap().is_panicking);
+    assert!((peer_unit.navigation.path_extra_distance - 41.0).abs() < 0.01);
+    assert!(!owner.host_object(owner_id).unwrap().orders.is_panicking);
 
     let after_foreign = owner
         .host_object(owner_id)
         .unwrap()
-        .requested_destination
+        .navigation.requested_destination
         .unwrap();
     drop(foreign_services);
     assert_eq!(
-        owner.host_object(owner_id).unwrap().requested_destination,
+        owner.host_object(owner_id).unwrap().navigation.requested_destination,
         Some(after_foreign)
     );
     });

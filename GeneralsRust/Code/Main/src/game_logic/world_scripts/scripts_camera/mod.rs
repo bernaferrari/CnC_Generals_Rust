@@ -186,7 +186,7 @@ fn host_query_player_who_entered(
     logic: &GameLogic,
     obj: &crate::game_logic::object::Object,
 ) -> String {
-    obj.player_who_entered
+    obj.passengers.player_who_entered
         .and_then(|id| logic.player_name(id))
         .unwrap_or_default()
 }

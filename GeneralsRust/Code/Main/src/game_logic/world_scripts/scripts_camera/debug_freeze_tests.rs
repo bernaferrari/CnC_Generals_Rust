@@ -52,7 +52,7 @@ fn receiving_debug_operation_uses_explicit_interpreter_loan_without_publishing()
     let before = world.capture_camera_continuation().unwrap();
     world
         .with_owned_script_engine(|engine, world| {
-            assert!(world.session_scripts.is_none());
+            assert!(world.scripting.session_scripts.is_none());
             assert!(world.script_debug_frozen(None).is_err());
             assert!(
                 world
@@ -79,7 +79,7 @@ fn receiving_debug_operation_uses_explicit_interpreter_loan_without_publishing()
 #[test]
 fn rejected_and_fast_camera_offers_do_not_query_an_unavailable_debug_owner() {
     let mut world = moving_world(true, false);
-    let _receiving_engine = world.session_scripts.take().unwrap();
+    let _receiving_engine = world.scripting.session_scripts.take().unwrap();
     let before = world.capture_camera_continuation().unwrap();
     assert!(
         !world
@@ -127,7 +127,7 @@ fn clear_game_debug_continue_preserves_script_and_camera_freeze_and_peer() {
 #[test]
 fn simulation_camera_short_circuit_does_not_invent_a_missing_debug_owner() {
     let mut world = moving_world(false, true);
-    let _receiving_engine = world.session_scripts.take().unwrap();
+    let _receiving_engine = world.scripting.session_scripts.take().unwrap();
     world.session_view.scripted.script_camera_freeze_time = true;
     assert!(world.simulation_frozen_with_interpreter(None).unwrap());
     world.session_view.scripted.script_camera_freeze_time = false;

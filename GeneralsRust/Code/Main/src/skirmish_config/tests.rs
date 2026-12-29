@@ -91,7 +91,7 @@ fn exact_skirmish_general_identities_bind_human_ai_and_slot_overrides() {
     let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
         .expect("retail skirmish definitions");
     let mut logic = definitions.boot_skirmish_world().expect("mounted skirmish world");
-    let templates = logic.player_template_definitions.as_ref().unwrap();
+    let templates = logic.player_setup.player_template_definitions.as_ref().unwrap();
     let air_force = SkirmishPlayerTemplateSelection::exact_template_name_in(
         "FactionAmericaAirForceGeneral",
         templates,
@@ -668,7 +668,7 @@ fn new_game_client_setup_applies_to_host_authority() {
     // before the menu's Start reaches NewGame (GameEngine.cpp:428-458).
     let palette = lobby_definition_tests::slot_palette(8);
     let mut logic = lobby_definition_tests::slot_world();
-    logic.multiplayer_definitions = Some(std::sync::Arc::new(palette.clone()));
+    logic.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(palette.clone()));
     let cfg = config_from_client_skirmish_setup(&lobby.lock().unwrap(), None, &palette).expect("client setup config");
     assert!(cfg.map.contains("Lone Eagle"), "{}", cfg.map);
     assert_eq!(cfg.rules.starting_cash, 20_000);

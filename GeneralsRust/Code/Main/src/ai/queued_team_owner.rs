@@ -432,7 +432,7 @@ impl GameLogic {
                 // call even when the admission or an authored action fails.
                 self.build_owned_specific_ai_team_with_effects(player, &name, false, None, ui);
                 let money = self.get_player(player).map_or(0, |p| p.resources.supplies);
-                let definitions = self.ai_definitions.data();
+                let definitions = self.map_definitions.ai_definitions.data();
                 if let Some(timing) = self
                     .ai_manager
                     .ai_players

@@ -551,7 +551,7 @@ fn authored_ecm_primary_only_pulses_its_target_and_stops_with_fire() {
     assert_eq!(world.objects[&first].subdual_damage, 0.0);
     assert_eq!(world.objects[&second].subdual_damage, 0.0);
     assert_eq!(world.objects[&source].weapon.as_ref().unwrap().last_fire_frame, 0);
-    assert!(world.weapon_lasers.is_empty());
+    assert!(world.weapon_fire.weapon_lasers.is_empty());
 
     engage(&mut world, source, first);
     for frame in 104..114 {
@@ -559,18 +559,18 @@ fn authored_ecm_primary_only_pulses_its_target_and_stops_with_fire() {
         step(&mut world, &[source, first, second]);
     }
     let shooter = &world.objects[&source];
-    let shots = shooter.fire_intent_count;
+    let shots = shooter.firing.fire_intent_count;
     assert!(shots >= 2 && shots <= 4, "100ms cadence: {shots} shots in ten frames");
     assert_eq!(world.objects[&first].subdual_damage, shots as f32 * 24.0);
     assert_eq!(world.objects[&first].health.current, 400.0);
     assert_eq!(world.objects[&second].subdual_damage, 0.0);
-    assert!(world.weapon_lasers.iter().any(|beam|
+    assert!(world.weapon_fire.weapon_lasers.iter().any(|beam|
         beam.laser_name == "ECMDisableStream" && beam.to_id == Some(first)));
-    assert!(!world.weapon_lasers.iter().any(|beam| beam.to_id == Some(second)));
+    assert!(!world.weapon_fire.weapon_lasers.iter().any(|beam| beam.to_id == Some(second)));
     // Weapon.cpp:2418-2449 raises grounded attached targets 10 units.
     let first_pos_y = world.objects[&first].get_position().y;
     assert!(world
-        .weapon_lasers
+        .weapon_fire.weapon_lasers
         .iter()
         .filter(|beam| beam.laser_name == "ECMDisableStream" && beam.to_id == Some(first))
         .all(|beam| (beam.to_pos().1 - (first_pos_y + 10.0)).abs() < 0.001));
@@ -582,7 +582,7 @@ fn authored_ecm_primary_only_pulses_its_target_and_stops_with_fire() {
         world.set_current_frame(frame);
         step(&mut world, &[source, first, second]);
     }
-    assert_eq!(world.objects[&source].fire_intent_count, shots);
+    assert_eq!(world.objects[&source].firing.fire_intent_count, shots);
     assert_eq!(world.objects[&first].subdual_damage, shots as f32 * 24.0);
 }
 
@@ -675,7 +675,7 @@ fn instant_laser_scatter_beyond_both_radii_misses_the_victim() {
 
     assert_eq!(hp(&world, victim), 500.0);
     let beams: Vec<_> = world
-        .weapon_lasers
+        .weapon_fire.weapon_lasers
         .iter()
         .filter(|beam| beam.laser_name == "ScatterCheckBeam")
         .collect();
@@ -835,17 +835,17 @@ fn armor_piercing_beam_steams_an_empty_river_once_without_a_kinetic_splash() {
     world.set_current_frame(100);
     world.unit_command_attack_position(shooter, at, 1).unwrap();
     step(&mut world, &[shooter]);
-    assert_eq!(world.weapon_lasers.len(), 1);
-    let aim = Vec3::from(world.weapon_lasers[0].to_pos());
+    assert_eq!(world.weapon_fire.weapon_lasers.len(), 1);
+    let aim = Vec3::from(world.weapon_fire.weapon_lasers[0].to_pos());
     let mut reference = GameLogic::new();
     crate::game_logic::atmosphere::river(&mut reference);
     reference.heat_surface(aim, 0., 50., shooter);
     assert!(
-        world.atmosphere.parcels().iter().any(|p| p.vapor > 0.),
+        world.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.),
         "aim {aim:?}"
     );
-    assert_eq!(world.atmosphere, reference.atmosphere);
-    assert_eq!(world.landscape, reference.landscape);
+    assert_eq!(world.environment.atmosphere, reference.environment.atmosphere);
+    assert_eq!(world.environment.landscape, reference.environment.landscape);
 }
 
 #[test]
@@ -886,7 +886,7 @@ fn coordinate_laser_near_scatter_splashes_at_the_scattered_aim() {
 
     assert_eq!(hp(&world, bystander), 500.0 - 25.0);
     let beams: Vec<_> = world
-        .weapon_lasers
+        .weapon_fire.weapon_lasers
         .iter()
         .filter(|beam| beam.laser_name == "ScatterCoordBeam")
         .collect();
@@ -1063,7 +1063,7 @@ fn delayed_direct_hit_honors_radius_damage_angle_at_impact() {
 End
 ".into(),
     ]).unwrap();
-    let replacement = world.weapon_definitions.as_ref().unwrap()
+    let replacement = world.combat_rules.weapon_definitions.as_ref().unwrap()
         .get_by_name("ConeDelayGun").unwrap();
     assert!(replacement.radius_damage_angle >= std::f32::consts::PI);
 
@@ -1135,7 +1135,7 @@ fn scatter_sequence_continues_identically_after_same_id_world_restore() {
     assert_eq!(peer.logic_random.seed_words(), exhausted_seed);
     let source = owner.objects.get_mut(&shooter).unwrap();
     let rule = source.selected_native_weapon_rule(0).unwrap();
-    source.weapon_instances[0].rebuild_scatter_targets(&rule);
+    source.firing.weapon_instances[0].rebuild_scatter_targets(&rule);
     assert!(draw(&mut owner, shooter).is_some());
     assert_eq!(draw(&mut peer, shooter), None);
 

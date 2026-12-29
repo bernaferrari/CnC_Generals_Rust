@@ -44,7 +44,7 @@ fn near_zero_prefix_count_and_retained_curve_survive_save_and_shortened_expiry()
         }
         let curve_before = source.session_view.camera.rotation;
         let frame_before = source.session_view.camera.camera_yaw_frame;
-        let current_before = source.visual_speed_multiplier;
+        let current_before = source.script_view.visual_speed_multiplier;
         let target = source.session_view.target;
         assert!(
             !source
@@ -88,13 +88,13 @@ fn near_zero_prefix_count_and_retained_curve_survive_save_and_shortened_expiry()
             let factor =
                 crate::presentation_frame::camera::motion::parabolic_ease(2. / 30., 0.25, 0.25);
             assert_eq!(
-                source.visual_speed_multiplier,
+                source.script_view.visual_speed_multiplier,
                 curve_before.time.sample(factor)
             );
             assert!(source.session_view.camera.rotation_registers.active());
         } else {
             assert_eq!(
-                source.visual_speed_multiplier, current_before,
+                source.script_view.visual_speed_multiplier, current_before,
                 "expired interpolation must not publish the endpoint"
             );
             assert!(!source.session_view.camera.rotation_registers.active());

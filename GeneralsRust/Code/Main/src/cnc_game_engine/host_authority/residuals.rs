@@ -337,7 +337,7 @@ impl CnCGameEngine {
         _power: &crate::command_system::SpecialPowerType,
     ) -> bool {
         self.last_presentation_frame.as_ref().is_some_and(|frame| {
-            frame.objects.matching(id, |o| !o.destroyed && o.health_current > 0.0 && o.special_power_ready).is_some()
+            frame.objects.matching(id, |o| !o.destroyed && o.health_current > 0.0 && o.special_power.ready).is_some()
         })
     }
 
@@ -442,7 +442,7 @@ impl CnCGameEngine {
                 pres.objects
                     .iter()
                     .find(|o| o.id == id)
-                    .map(|o| o.guard_radius)
+                    .map(|o| o.orders.guard_radius)
             });
         }
         let r = match self.with_native_camera_input_effects(|world, effects, _| {
@@ -471,7 +471,7 @@ impl CnCGameEngine {
         if self.last_presentation_frame.as_ref().is_some_and(|pres| {
             pres.objects
                 .iter()
-                .any(|o| o.id == id && !o.destroyed && !o.under_construction)
+                .any(|o| o.id == id && !o.destroyed && !o.construction.under_construction)
         }) {
             return true;
         }
@@ -926,7 +926,7 @@ impl CnCGameEngine {
             crate::save_load::campaign_header_from_campaign_manager(campaign_state.as_ref());
 
         SaveGameInfo {
-            pristine_map_name: self.host_game_logic().map_definition_source.clone(),
+            pristine_map_name: self.host_game_logic().map_load.map_definition_source.clone(),
             filename: slot.to_string(),
             display_name: display_name.to_string(),
             description: description.to_string(),

@@ -268,8 +268,8 @@ fn save_after_bridge_actor_retirement_drops_the_orphaned_span_on_load() {
                 .restore_game_snapshot(&decoded.snapshot, &mut restored)
                 .unwrap();
             assert_eq!(bridges(&restored), rows[1..]);
-            assert!(restored.bridge_behavior.span(retired).is_none());
-            assert!(restored.bridge_behavior.span(ObjectId(rows[1].1)).is_some());
+            assert!(restored.infrastructure.bridge_behavior.span(retired).is_none());
+            assert!(restored.infrastructure.bridge_behavior.span(ObjectId(rows[1].1)).is_some());
         },
     );
 }
@@ -582,7 +582,7 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                first.map_loaded,
+                                first.map_load.map_loaded,
                                 first.terrain.as_ref(),
                                 &first.pathfinding_system.grid,
                             );
@@ -603,7 +603,7 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                second.map_loaded,
+                                second.map_load.map_loaded,
                                 second.terrain.as_ref(),
                                 &second.pathfinding_system.grid,
                             );
@@ -629,7 +629,7 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                first.map_loaded,
+                                first.map_load.map_loaded,
                                 first.terrain.as_ref(),
                                 &first.pathfinding_system.grid,
                             );
@@ -676,16 +676,16 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                     Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
                 );
                 world.objects.get_mut(&id).unwrap().health.current = 300.0;
-                assert!(world.bridge_behavior.create_scaffolding(id));
+                assert!(world.infrastructure.bridge_behavior.create_scaffolding(id));
                 let motion = world
-                    .bridge_behavior
+                    .infrastructure.bridge_behavior
                     .span(id)
                     .unwrap()
                     .scaffold_motion_frames;
                 world.refresh_owned_bridge_pathfinder_states();
                 assert_eq!(
                     world
-                        .bridge_behavior
+                        .infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames,
@@ -696,7 +696,7 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                     world.pathfinding_system.grid.layer_cell_type(layer, pos),
                     Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
                 );
-                world.bridge_behavior.span_mut(id).unwrap().scaffold_present = false;
+                world.infrastructure.bridge_behavior.span_mut(id).unwrap().scaffold_present = false;
                 world.refresh_owned_bridge_pathfinder_states();
                 assert_ne!(
                     world.pathfinding_system.grid.layer_cell_type(layer, pos),
@@ -704,7 +704,7 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                 );
                 assert!(world.delete_owned_bridge_at(Vec3::new(50.0, 21.0, 50.0)));
                 assert!(bridges(&world).is_empty(), "unlink precedes destruction");
-                assert!(world.bridge_behavior.span(id).is_none());
+                assert!(world.infrastructure.bridge_behavior.span(id).is_none());
                 world.refresh_owned_bridge_pathfinder_states();
                 assert_eq!(
                     ({
@@ -715,7 +715,7 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                world.map_loaded,
+                                world.map_load.map_loaded,
                                 world.terrain.as_ref(),
                                 &world.pathfinding_system.grid,
                             );
@@ -820,7 +820,7 @@ fn a_unit_saved_while_crossing_a_bridge_still_holds_the_deck_and_not_the_ground(
                 mover.movement.path = route.clone();
                 mover.movement.path_cursor = cursor;
                 mover.movement.target_position = Some(goal);
-                mover.requested_destination = Some(goal);
+                mover.navigation.requested_destination = Some(goal);
                 mover.set_ai_state(
                     AIState::Moving,
                     frame,
@@ -852,7 +852,7 @@ fn a_unit_saved_while_crossing_a_bridge_still_holds_the_deck_and_not_the_ground(
             assert_eq!(mover.movement.path, route);
             assert_eq!(mover.movement.path_cursor, cursor);
             assert_eq!(mover.pathfind_layer, layer_id);
-            assert_eq!(mover.pathfind_cur_cell, (pose_cell.x, pose_cell.y));
+            assert_eq!(mover.navigation.pathfind_cur_cell, (pose_cell.x, pose_cell.y));
             let grid = &restored.pathfinding_system.grid;
             assert!(grid.layer_cell_type(layer_id, pose_cell).is_some());
             assert_eq!(grid.goal_unit_on_layer(goal_cell, layer), id.0);
@@ -876,7 +876,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
             let mut source = load(&path);
             let rows = bridges(&source);
             let id = ObjectId(rows[0].1);
-            assert!(source.bridge_behavior.create_scaffolding(id));
+            assert!(source.infrastructure.bridge_behavior.create_scaffolding(id));
             source.refresh_owned_bridge_pathfinder_states();
             let mut saves = SaveFileManager::with_save_directory(temp.path().join("save"));
             saves.init().unwrap();
@@ -889,7 +889,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                         display_name: "Bridge owner".into(),
                         description: "native reconstruction".into(),
                         map_name: path.to_string_lossy().into_owned(),
-                        pristine_map_name: source.map_definition_source.clone(),
+                        pristine_map_name: source.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         save_date: std::time::SystemTime::now(),
@@ -926,17 +926,17 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                 );
                 assert_eq!(
                     restored
-                        .bridge_behavior
+                        .infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames,
                     source
-                        .bridge_behavior
+                        .infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames
                 );
-                assert!(restored.bridge_behavior.is_scaffold_present(id));
+                assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(id));
                 let pos = restored
                     .pathfinding_system
                     .grid
@@ -949,12 +949,12 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                 let _ = restored.sync_host_bridge_rubble_and_scaffolds();
                 assert_eq!(
                     restored
-                        .bridge_behavior
+                        .infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames,
                     source
-                        .bridge_behavior
+                        .infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames
@@ -968,7 +968,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                restored.map_loaded,
+                                restored.map_load.map_loaded,
                                 restored.terrain.as_ref(),
                                 &restored.pathfinding_system.grid,
                             );
@@ -985,7 +985,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                source.map_loaded,
+                                source.map_load.map_loaded,
                                 source.terrain.as_ref(),
                                 &source.pathfinding_system.grid,
                             );
@@ -1044,7 +1044,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
         let overflow_ids: Vec<_> = expected.iter().filter(|row| row.1 == 1).map(|row| row.2).collect();
         assert_ne!(overflow_ids[0], overflow_ids[1]);
         let scaffold_id = ObjectId(expected.iter().find(|row| row.1 == 3).unwrap().2);
-        assert!(source.bridge_behavior.create_scaffolding(scaffold_id));
+        assert!(source.infrastructure.bridge_behavior.create_scaffolding(scaffold_id));
         source.refresh_owned_bridge_pathfinder_states();
         let mut saves = SaveFileManager::with_save_directory(temp.path().join("saves"));
         saves.init().unwrap();
@@ -1053,7 +1053,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
             display_name: "Coincident".into(),
             description: "bridge source identity".into(),
             map_name: path.to_string_lossy().into_owned(),
-            pristine_map_name: source.map_definition_source.clone(),
+            pristine_map_name: source.map_load.map_definition_source.clone(),
             campaign_side: None,
             mission_number: None,
             save_date: std::time::SystemTime::now(),
@@ -1078,7 +1078,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
         assert_eq!(ground_observation(&restored), ground_observation(&source));
         assert_eq!(flight_layer(&restored), 1);
         assert_eq!(flight_layer(&peer), 1);
-        assert!(restored.bridge_behavior.is_scaffold_present(scaffold_id));
+        assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(scaffold_id));
         let cell = restored.pathfinding_system.grid.world_to_grid(Vec3::new(50.0, 21.0, 50.0));
         assert_eq!(
             restored.pathfinding_system.grid.layer_cell_type(2, cell),
@@ -1094,7 +1094,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
             Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
         );
         for (_, _, id) in expected {
-            let span = restored.bridge_behavior.span(ObjectId(id)).unwrap();
+            let span = restored.infrastructure.bridge_behavior.span(ObjectId(id)).unwrap();
             assert!(span.point_on_deck(Vec3::new(50.0, 21.0, 50.0)));
         }
     });
@@ -1182,12 +1182,12 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
             prepare(&mut peer);
             assert!(peer.load_map(path.to_str().unwrap()));
             let source_ids: Vec<_> = source
-                .spawned_map_object_ids
+                .map_load.spawned_map_object_ids
                 .iter()
                 .map(|(id, _)| *id)
                 .collect();
             let peer_ids: Vec<_> = peer
-                .spawned_map_object_ids
+                .map_load.spawned_map_object_ids
                 .iter()
                 .map(|(id, _)| *id)
                 .collect();
@@ -1195,9 +1195,9 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
             assert_eq!(source_ids, peer_ids);
             let [east_id, north_id, deleted_id] = source_ids[RESERVED_SPANS..].try_into().unwrap();
             assert!(source.delete_owned_bridge_at(Vec3::new(50.0, 21.0, 50.0)));
-            assert!(source.bridge_behavior.span(deleted_id).is_none());
-            assert!(source.bridge_behavior.create_scaffolding(north_id));
-            assert!(source.bridge_behavior.create_scaffolding(source_ids[1]));
+            assert!(source.infrastructure.bridge_behavior.span(deleted_id).is_none());
+            assert!(source.infrastructure.bridge_behavior.create_scaffolding(north_id));
+            assert!(source.infrastructure.bridge_behavior.create_scaffolding(source_ids[1]));
             source.refresh_owned_bridge_pathfinder_states();
             let mut saves =
                 SaveFileManager::with_save_directory(temp.path().join("landmark_saves"));
@@ -1211,7 +1211,7 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
                         display_name: "Landmarks".into(),
                         description: "placed bridge source identity".into(),
                         map_name: path.to_string_lossy().into_owned(),
-                        pristine_map_name: source.map_definition_source.clone(),
+                        pristine_map_name: source.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         save_date: std::time::SystemTime::now(),
@@ -1228,7 +1228,7 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
             restored.set_next_object_id_for_restore(ObjectId(1000));
             assert!(restored.load_map(&decoded.save_info.map_name));
             let reconstructed: Vec<_> = restored
-                .spawned_map_object_ids
+                .map_load.spawned_map_object_ids
                 .iter()
                 .map(|(id, _)| *id)
                 .collect();
@@ -1273,14 +1273,14 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
                 assert_eq!(*id, expected_id);
                 assert_eq!(
                     *towers,
-                    restored.bridge_behavior.span(*id).unwrap().tower_ids
+                    restored.infrastructure.bridge_behavior.span(*id).unwrap().tower_ids
                 );
                 for tower in towers {
                     assert!(
                         tower_ids.insert(*tower),
                         "each overflow bridge has its own towers"
                     );
-                    assert_eq!(restored.bridge_behavior.span_id_for(*tower), Some(*id));
+                    assert_eq!(restored.infrastructure.bridge_behavior.span_id_for(*tower), Some(*id));
                     assert!(
                         restored
                             .host_object(*tower)
@@ -1289,14 +1289,14 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
                     );
                 }
             }
-            assert!(restored.bridge_behavior.span(deleted_id).is_none());
-            assert!(!peer.bridge_behavior.is_scaffold_present(north_id));
-            assert!(restored.bridge_behavior.is_scaffold_present(north_id));
-            assert!(restored.bridge_behavior.is_scaffold_present(source_ids[1]));
+            assert!(restored.infrastructure.bridge_behavior.span(deleted_id).is_none());
+            assert!(!peer.infrastructure.bridge_behavior.is_scaffold_present(north_id));
+            assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(north_id));
+            assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(source_ids[1]));
             let east = Vec3::new(70.0, 21.0, 50.0);
             let north = Vec3::new(50.0, 21.0, 70.0);
-            let east_span = restored.bridge_behavior.span(east_id).unwrap();
-            let north_span = restored.bridge_behavior.span(north_id).unwrap();
+            let east_span = restored.infrastructure.bridge_behavior.span(east_id).unwrap();
+            let north_span = restored.infrastructure.bridge_behavior.span(north_id).unwrap();
             assert!(east_span.point_on_deck(east));
             assert!(!east_span.point_on_deck(north));
             assert!(north_span.point_on_deck(north));
@@ -1351,7 +1351,7 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
                     &SaveGameInfo {
                         filename: "bridge_body".into(),
                         display_name: "BridgeBody".into(),
-                        pristine_map_name: source.map_definition_source.clone(),
+                        pristine_map_name: source.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         description: "synchronous callback continuation".into(),
@@ -1428,8 +1428,8 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
                     source.objects[&id].body_damage_state,
                     restored.objects[&id].body_damage_state
                 );
-                let a = source.bridge_behavior.span(id).unwrap();
-                let b = restored.bridge_behavior.span(id).unwrap();
+                let a = source.infrastructure.bridge_behavior.span(id).unwrap();
+                let b = restored.infrastructure.bridge_behavior.span(id).unwrap();
                 assert_eq!(
                     (a.last_body_state, a.death_frame, a.scaffold_motion_frames),
                     (b.last_body_state, b.death_frame, b.scaffold_motion_frames)

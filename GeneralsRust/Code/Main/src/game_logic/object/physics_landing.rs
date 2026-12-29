@@ -15,7 +15,7 @@ mod supplied_fixture_clock_tests {
             let mut template = ThingTemplate::new("SuppliedRestingBody");
             template.set_health(100.0).add_kind_of(KindOf::Vehicle);
             let mut object = Object::new(template, ObjectId(7), Team::USA);
-            object.kill_when_resting_on_ground = true;
+            object.collision.kill_when_resting_on_ground = true;
             object
         }
         let mut owner = body();

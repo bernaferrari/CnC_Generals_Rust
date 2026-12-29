@@ -314,7 +314,7 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
         owner
             .host_object(units[0])
             .unwrap()
-            .attack_priority_set
+            .orders.attack_priority_set
             .as_deref(),
         Some(SET)
     );
@@ -322,14 +322,14 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
         owner
             .host_object(units[1])
             .unwrap()
-            .attack_priority_set
+            .orders.attack_priority_set
             .is_none()
     );
     assert!(
         owner
             .host_object(non_ai)
             .unwrap()
-            .attack_priority_set
+            .orders.attack_priority_set
             .is_none()
     );
     owner.sync_attack_priority_from_script_engine();
@@ -345,7 +345,7 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
         owner
             .host_object(non_ai)
             .unwrap()
-            .attack_priority_set
+            .orders.attack_priority_set
             .is_none()
     );
     assert_eq!(prototype_priority(&peer, SOURCE), 7);
@@ -356,7 +356,7 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
         owner
             .host_object(units[0])
             .unwrap()
-            .attack_priority_set
+            .orders.attack_priority_set
             .is_none()
     );
     let fresh = owner.create_object_for_player(UNIT, 1, Vec3::Y).unwrap();
@@ -396,7 +396,7 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
     assert!(
         peer.host_object(non_ai)
             .unwrap()
-            .attack_priority_set
+            .orders.attack_priority_set
             .is_none()
     );
     assert_eq!(

@@ -129,7 +129,7 @@ impl Object {
         } else if self.is_kind_of(KindOf::Vehicle) && !self.status.airborne_target {
             // Parked civilian vehicles are light, crushable chassis. Armour
             // keeps its higher threshold even at low remaining health.
-            Some(if self.crushable_level == 1 && self.health.maximum <= 200. { 0.34 } else { 0.70 })
+            Some(if self.collision.crushable_level == 1 && self.health.maximum <= 200. { 0.34 } else { 0.70 })
         } else if self.is_kind_of(KindOf::DefensiveWall) && self.health.maximum <= 200. {
             // Some scenery (including barricades of junked cars) is a
             // destructible wall. Keep its blocking footprint until death.
@@ -141,7 +141,7 @@ impl Object {
 
     /// Hulls, wrecks and people. Buildings are left to fall down.
     pub(in crate::game_logic) fn vaporises(&self) -> bool {
-        self.contained_by.is_none() && !self.drawable_hidden && !self.status.airborne_target
+        self.contained_by.is_none() && !self.appearance.drawable_hidden && !self.status.airborne_target
             && !self.is_kind_of(KindOf::Structure) && !self.is_kind_of(KindOf::Aircraft)
             && (self.is_kind_of(KindOf::Vehicle) || self.is_kind_of(KindOf::Infantry)
                 || self.is_kind_of(KindOf::Hulk) || self.loose.is_some())
@@ -153,7 +153,7 @@ impl Object {
         let mut ash = crate::game_logic::host_topple::HostToppleData::default();
         ash.ash = generals_sim::environment::landscape::ash_after(1.);
         (ash.dir_x, ash.dir_y) = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X).into();
-        self.topple_data = Some(Box::new(ash));
+        self.collapse.topple_data = Some(Box::new(ash));
         self.set_physical_velocity(Vec3::ZERO);
         self.physics_motion.allow_to_fall = false;
         self.shock.allow_bounce = false;
@@ -161,7 +161,7 @@ impl Object {
     }
 
     pub(crate) fn retired_blast_shell(&self) -> bool {
-        self.drawable_hidden
+        self.appearance.drawable_hidden
             && self.status.no_collisions
             && self.health.current <= 0.
             && self.blast_response_threshold().is_some()
@@ -184,7 +184,7 @@ impl Object {
     /// Redirect the authored death fling after SlowDeath draws its impulse.
     /// The ordinary gravity, sweep and landing code takes over here.
     fn throw_death_shell(&mut self, lateral: glam::Vec3, pressure: f32) {
-        if self.slow_death.is_none() || self.drawable_hidden || pressure <= 0. {
+        if self.slow_death.is_none() || self.appearance.drawable_hidden || pressure <= 0. {
             return;
         }
         let speed = self.shock.resisted_force(lateral.with_y(1.) * pressure);

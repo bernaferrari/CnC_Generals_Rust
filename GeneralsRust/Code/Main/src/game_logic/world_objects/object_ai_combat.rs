@@ -25,7 +25,7 @@ impl GameLogic {
         use crate::game_logic::buildings::ProductionKind;
         use crate::game_logic::host_upgrades::HostUpgradePhase;
 
-        if !self.host_upgrades.has_queued() {
+        if !self.upgrade_effects.host_upgrades.has_queued() {
             return;
         }
 
@@ -54,7 +54,7 @@ impl GameLogic {
         let frame = self.frame;
         let mut completed: Vec<(Team, u32, String)> = Vec::new();
         let mut cancelled: Vec<(u32, String)> = Vec::new();
-        for entry in self.host_upgrades.entries_snapshot() {
+        for entry in self.upgrade_effects.host_upgrades.entries_snapshot() {
             if entry.phase != HostUpgradePhase::Queued {
                 continue;
             }
@@ -102,7 +102,7 @@ impl GameLogic {
                     player.queued_upgrades.remove(&queued);
                 }
             }
-            self.host_upgrades.record_cancel(&name, player_id);
+            self.upgrade_effects.host_upgrades.record_cancel(&name, player_id);
         }
 
         // Direct player.queue_upgrade without host record (unit-test path):
@@ -123,7 +123,7 @@ impl GameLogic {
                     continue;
                 }
                 // No host entry → residual complete this update (legacy test path).
-                let has_host = self.host_upgrades.entries_snapshot().iter().any(|e| {
+                let has_host = self.upgrade_effects.host_upgrades.entries_snapshot().iter().any(|e| {
                     e.player_id == player.id
                         && e.phase == HostUpgradePhase::Queued
                         && crate::game_logic::host_upgrades::normalize_upgrade_identity(&e.name)
@@ -169,12 +169,12 @@ impl GameLogic {
         upgrade_name: &str,
         source_object: Option<ObjectId>,
     ) {
-        self.host_upgrades
+        self.upgrade_effects.host_upgrades
             .record_queue(upgrade_name, team, player_id, self.frame, source_object);
     }
 
     pub fn record_host_upgrade_cancelled(&mut self, player_id: u32, upgrade_name: &str) {
-        self.host_upgrades.record_cancel(upgrade_name, player_id);
+        self.upgrade_effects.host_upgrades.record_cancel(upgrade_name, player_id);
     }
 
     /// Matches C++ ProductionUpdate upgrade-complete: player mask + object giveUpgrade.
@@ -189,8 +189,8 @@ impl GameLogic {
             return false;
         };
         obj.set_shroud_range(new_shroud_range);
-        self.active_shroud_upgrade_reg
-            .record_apply(obj.shroud_range);
+        self.behavior_modules.active_shroud_upgrade_reg
+            .record_apply(obj.vision.shroud_range);
         // C++ ActiveShroudUpgrade::upgradeImplementation: handlePartitionCellMaintenance
         // so Object::shroud cover applies without waiting for the next look tick.
         self.update_main_crate_vision();
@@ -225,8 +225,8 @@ impl GameLogic {
                     continue;
                 }
                 obj.set_shroud_range(peel.new_shroud_range);
-                self.active_shroud_upgrade_reg
-                    .record_apply(obj.shroud_range);
+                self.behavior_modules.active_shroud_upgrade_reg
+                    .record_apply(obj.vision.shroud_range);
                 n = n.saturating_add(1);
             }
         }
@@ -257,12 +257,12 @@ impl GameLogic {
         let mut n = 0u32;
         for id in ids {
             if let Some(obj) = self.objects.get_mut(&id) {
-                obj.passengers_allowed_to_fire = true;
+                obj.passengers.passengers_allowed_to_fire = true;
                 n = n.saturating_add(1);
             }
         }
         if n > 0 {
-            self.passengers_fire_upgrade_reg.record_apply(n);
+            self.behavior_modules.passengers_fire_upgrade_reg.record_apply(n);
         }
         n
     }
@@ -296,7 +296,7 @@ impl GameLogic {
                     &clear_refs,
                     &mut Default::default(),
                 ) {
-                    self.status_bits_upgrade_reg.record_apply(set_c, clear_c);
+                    self.behavior_modules.status_bits_upgrade_reg.record_apply(set_c, clear_c);
                     any = true;
                 }
             }
@@ -347,7 +347,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let source = self
-            .host_upgrades
+            .upgrade_effects.host_upgrades
             .last_source_object_for(player_id, upgrade_name);
         let affected = self.apply_host_upgrade_modules_from_source_with_interpreter_and_effects(
             team,
@@ -443,7 +443,7 @@ impl GameLogic {
     ) {
         use generals_sim::weapon::WeaponBonusConditionType;
         let players = &self.players;
-        let definitions = &self.projectile_definitions;
+        let definitions = &self.combat_rules.projectile_definitions;
         let apply = |projectile: &mut crate::game_logic::combat::Projectile| {
             projectile.projectile_upgrades_initialized = true;
             let Some(player) = projectile.source_owner_player_id.and_then(|id| players.get(&id)) else {
@@ -538,14 +538,14 @@ impl GameLogic {
         let kind = HostUpgradeKind::from_name(upgrade_name);
         // Ensure registry has a queue entry even if command path skipped record
         // (e.g. direct Player::queue_upgrade in unit tests).
-        self.host_upgrades.record_queue(
+        self.upgrade_effects.host_upgrades.record_queue(
             upgrade_name,
             team,
             player_id,
             self.frame.saturating_sub(1),
             source,
         );
-        self.host_upgrades
+        self.upgrade_effects.host_upgrades
             .record_complete(upgrade_name, player_id, self.frame, units_affected);
 
         log::info!(
@@ -662,7 +662,7 @@ mod live_upgrade_mux_tests {
             source.push_str(&format!("UnitSpecificSound = {sound}\n"));
         }
         source.push_str("End\n");
-        let center = &mut logic.upgrade_definitions;
+        let center = &mut logic.map_definitions.upgrade_definitions;
         {
             let mut ini = game_engine::common::ini::INI::new();
             ini.with_inline_source(&source, |ini| {
@@ -862,9 +862,9 @@ mod live_upgrade_mux_tests {
 
         let producer = logic.host_object(a).expect("producer");
         let other = logic.host_object(b).expect("other");
-        let rider_id = producer.overlord_portable_occupant.expect("producer bunker");
+        let rider_id = producer.passengers.overlord_portable_occupant.expect("producer bunker");
         assert_eq!(logic.host_object(rider_id).unwrap().transport_capacity(), 5);
-        assert!(other.overlord_portable_occupant.is_none(),
+        assert!(other.passengers.overlord_portable_occupant.is_none(),
             "sibling Overlord must not receive the object upgrade");
     }
 

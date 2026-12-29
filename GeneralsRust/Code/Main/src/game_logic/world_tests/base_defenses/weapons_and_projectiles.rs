@@ -393,7 +393,7 @@ fn comanche_rocket_pods_primary_does_not_area_attack() {
         c.tertiary_weapon =
             Some(crate::game_logic::host_comanche_rocket_pods::comanche_rocket_pod_weapon());
         c.apply_upgrade_tag(UPGRADE_COMANCHE_ROCKET_PODS);
-        c.active_weapon_slot = 0; // primary cannon
+        c.firing.active_weapon_slot = 0; // primary cannon
         if let Some(w) = c.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
@@ -531,7 +531,7 @@ fn scud_launcher_area_and_toxin() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        s.active_weapon_slot = 0;
+        s.firing.active_weapon_slot = 0;
         if let Some(w) = s.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
@@ -594,7 +594,7 @@ fn scud_launcher_area_and_toxin() {
         let (s, attack_events) = game_logic
             .host_object_and_attack_events_mut(scud_id)
             .unwrap();
-        s.active_weapon_slot = 1;
+        s.firing.active_weapon_slot = 1;
         s.attack_target(
             toxin_inf,
             0,
@@ -748,7 +748,7 @@ fn aurora_bomb_projectile_guided_drop_flight() {
     let aim = Vec3::new(120.0, 0.0, 0.0);
     let mid = logic.queue_aurora_bomb(HostAuroraBombKind::Standard, src, Team::USA, aim);
     assert!(mid > 0);
-    assert!(logic.aurora_bombs.projectile_spawns >= 1);
+    assert!(logic.bombs.aurora_bombs.projectile_spawns >= 1);
     let pid = logic
         .objects
         .registered()
@@ -1846,7 +1846,7 @@ fn firewall_segment_kill_is_sourced_by_segment_not_caster() {
     world.update_firewalls().expect("firewall tick");
 
     let segment = world.objects[&victim]
-        .last_damage_source
+        .damage.last_damage_source
         .expect("lethal firewall tick records its DamageInfo source");
     assert_ne!(segment, caster);
     {
@@ -1890,8 +1890,8 @@ fn inferno_fire_field_kill_is_sourced_by_field_not_caster() {
 
     world.update_inferno_fire_zones().expect("inferno fire tick");
 
-    assert_eq!(world.objects[&victim].last_damage_source, Some(field));
-    assert_ne!(world.objects[&victim].last_damage_source, Some(caster));
+    assert_eq!(world.objects[&victim].damage.last_damage_source, Some(field));
+    assert_ne!(world.objects[&victim].damage.last_damage_source, Some(caster));
     assert_fire_object_player_credit(&world, victim);
     assert_eq!(world.objects[&caster].experience.current, 0.0);
     assert_eq!(world.objects[&field].experience.current, 0.0);

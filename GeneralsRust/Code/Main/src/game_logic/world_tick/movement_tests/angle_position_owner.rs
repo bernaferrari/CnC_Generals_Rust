@@ -7,9 +7,9 @@ fn angle_zero_min_stationary_wheels_use_source_full_turn_without_wheel_speed_fac
     template.add_kind_of(KindOf::Vehicle);
     let mut object = Object::new(template, id, Team::USA);
     hand_locomotor(&mut object, LocomotorAppearance::WheelsFour);
-    object.min_speed = 0.0;
-    object.min_turn_speed = 20.0;
-    object.loco_appearance = LocomotorAppearance::WheelsFour;
+    object.locomotor.min_speed = 0.0;
+    object.locomotor.min_turn_speed = 20.0;
+    object.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
     object.movement.turn_rate = 0.9;
     object.movement.velocity = Vec3::ZERO;
     object.set_locomotor_goal_orientation(std::f32::consts::FRAC_PI_2);
@@ -35,27 +35,27 @@ fn angle_min_speed_uses_same_thrust_position_kernel_without_changing_canonical_g
         &["AllowAirborneMotiveForce = Yes"],
     );
     object.set_position(Vec3::new(20.0, 10.0, 20.0));
-    object.loco_appearance = LocomotorAppearance::Thrust;
-    object.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
-    object.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    object.locomotor.loco_appearance = LocomotorAppearance::Thrust;
+    object.locomotor.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
+    object.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     // An airborne jet keeps its air Locomotor (JetAIUpdate
     // friend_setAllowAirLoco(TRUE)); only a grounded jet swaps to TAXIING.
     object.jet_ai.allow_air_loco = true;
     object.movement.max_speed = 30.0;
     object.movement.acceleration = 900.0;
     object.movement.turn_rate = 1.0;
-    object.min_speed = 15.0;
-    object.braking = 0.0;
-    object.max_thrust_angle = std::f32::consts::PI;
+    object.locomotor.min_speed = 15.0;
+    object.locomotor.braking = 0.0;
+    object.locomotor.max_thrust_angle = std::f32::consts::PI;
     object.movement.velocity = Vec3::ZERO;
-    object.physics_rules.gravity = 0.0;
-    object.aerodynamic_friction = 0.0;
+    object.physics.physics_rules.gravity = 0.0;
+    object.physics.aerodynamic_friction = 0.0;
     object.physics_motion.extra_friction = 0.0;
     let stale = Vec3::new(-500.0, 2.0, -500.0);
     object.movement.target_position = Some(stale);
     object.movement.set_path_coords(vec![stale]);
     object.movement.path_cursor = object.movement.path.cursor_at_ordinal(0);
-    object.path_extra_distance = 91.0;
+    object.navigation.path_extra_distance = 91.0;
     object.set_locomotor_goal_orientation(0.0);
     let start = object.get_position();
     world.objects.insert(id, object);
@@ -68,17 +68,17 @@ fn angle_min_speed_uses_same_thrust_position_kernel_without_changing_canonical_g
     );
     assert_eq!(object.movement.velocity, Vec3::ZERO);
     assert!(
-        object.pending_velocity_change.x > 0.0,
+        object.physics.pending_velocity_change.x > 0.0,
         "delegated force follows ANGLE override, not stale canonical target"
     );
     assert_eq!(
-        object.locomotor_goal_type,
+        object.locomotor.locomotor_goal_type,
         crate::game_logic::LocoGoalType::Angle
     );
     assert_eq!(object.movement.target_position, Some(stale));
     assert_eq!(object.movement.path.coords(), [stale]);
     assert_eq!(object.movement.path.cursor_ordinal(&object.movement.path_cursor), 0);
-    assert_eq!(object.path_extra_distance, 91.0);
+    assert_eq!(object.navigation.path_extra_distance, 91.0);
     let _ = world.integrate_owned_physics_motion_with_effects(&mut Default::default());
     let object = world.objects.get(&id).unwrap();
     assert!(object.get_position().x > start.x);

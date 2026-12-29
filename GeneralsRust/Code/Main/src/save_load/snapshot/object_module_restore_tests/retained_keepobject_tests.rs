@@ -106,7 +106,7 @@ fn save_and_load(source: &GameLogic, target: &mut GameLogic) {
         .unwrap();
     assert!(manager.get_save_path("kept_rubble").is_file());
     // Catalog installation is the same restored-map prerequisite used by existing save tests.
-    if target.receiving_module_content.is_none() {
+    if target.object_content.receiving_module_content.is_none() {
         keep_content(target);
     }
     if target.get_player(0).is_none() {

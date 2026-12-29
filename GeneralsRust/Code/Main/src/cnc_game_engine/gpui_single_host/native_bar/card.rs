@@ -112,15 +112,15 @@ fn compose(detail: gpui::Div, art: Option<AnyElement>, words: gpui::Div, foot: V
 
 /// What a unit is up to, and whether that deserves attention.
 fn activity(object: &RenderableObject, own: bool) -> (&'static str, bool) {
-    if object.under_construction {
+    if object.construction.under_construction {
         ("Under construction", true)
-    } else if object.disabled_underpowered {
+    } else if object.disables.underpowered {
         ("Low power", true)
-    } else if object.is_dozer_task_pending {
+    } else if object.construction.is_dozer_task_pending {
         ("Building", true)
-    } else if object.attacking {
+    } else if object.weapon.attacking {
         ("Attacking", true)
-    } else if object.moving {
+    } else if object.motion.moving {
         ("Moving", true)
     } else if !own {
         ("", false)
@@ -140,7 +140,7 @@ pub(super) fn unit(
 ) -> gpui::Div {
     let Some(((doing, active), rank, hp, max)) = engine.presentation_ro(id).map(|object| {
         let own = engine.last_presentation_frame.as_ref().is_some_and(|f| f.is_owned_by_local(object));
-        let rank = match object.veterancy {
+        let rank = match object.experience.veterancy {
             PresentationVeterancy::Rookie => "",
             PresentationVeterancy::Veteran => "Veteran",
             PresentationVeterancy::Elite => "Elite",
@@ -230,10 +230,10 @@ pub(super) fn production(
     cx: &mut Context<GeneralsGpuiHostView>,
 ) -> gpui::Div {
     let Some((progress, hp, max, total, runs)) = engine.presentation_ro(id).map(|object| {
-        let runs = production_runs(&object.production_queue)
+        let runs = production_runs(&object.production.queue)
             .take(MAX_BUILD_QUEUE_BUTTONS)
             .map(|run| {
-                let item = &object.production_queue[run.start];
+                let item = &object.production.queue[run.start];
                 (
                     QueueSlot::read(engine.host_direct_visual_world_epoch, object, run.end - 1),
                     item.is_upgrade,
@@ -243,8 +243,8 @@ pub(super) fn production(
                 )
             })
             .collect::<Vec<_>>();
-        let progress = object.production_queue.first().map_or(0., |i| i.progress_ratio.clamp(0., 1.));
-        (progress, object.health_current.max(0.), object.health_max, object.production_queue.len(), runs)
+        let progress = object.production.queue.first().map_or(0., |i| i.progress_ratio.clamp(0., 1.));
+        (progress, object.health_current.max(0.), object.health_max, object.production.queue.len(), runs)
     }) else {
         return detail;
     };

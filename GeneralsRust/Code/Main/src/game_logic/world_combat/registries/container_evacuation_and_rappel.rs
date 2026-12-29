@@ -317,7 +317,7 @@ impl GameLogic {
                 let loan = crate::read_or_recover(owner);
                 let ground = PathfindingGround::for_terrain(
                     loan.geometry(),
-                    self.map_loaded,
+                    self.map_load.map_loaded,
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
@@ -458,15 +458,15 @@ impl GameLogic {
                         p.movement.path.clear();
                         p.movement.path.push(end);
                         p.movement.path_cursor = p.movement.path.cursor_start();
-                        p.is_attack_path = false;
-                        p.can_path_through_units = false;
-                        p.last_command_source =
+                        p.navigation.is_attack_path = false;
+                        p.collision.can_path_through_units = false;
+                        p.orders.last_command_source =
                             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                         p.refresh_follow_path_extra_distance();
-                        p.set_adjust_destinations(!p.ultra_accurate);
+                        p.set_adjust_destinations(!p.locomotor.ultra_accurate);
                         p.set_destination_with_operation(
                             end,
-                            &mut self.movement_events.writer(self.frame),
+                            &mut self.feedback.movement_events.writer(self.frame),
                             &mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ),
@@ -505,15 +505,15 @@ impl GameLogic {
                     p.movement.path.clear();
                     p.movement.path.push(end);
                     p.movement.path_cursor = p.movement.path.cursor_start();
-                    p.is_attack_path = false;
-                    p.can_path_through_units = false;
-                    p.last_command_source =
+                    p.navigation.is_attack_path = false;
+                    p.collision.can_path_through_units = false;
+                    p.orders.last_command_source =
                         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                     p.refresh_follow_path_extra_distance();
-                    p.set_adjust_destinations(!p.ultra_accurate);
+                    p.set_adjust_destinations(!p.locomotor.ultra_accurate);
                     p.set_destination_with_operation(
                         end,
-                        &mut self.movement_events.writer(self.frame),
+                        &mut self.feedback.movement_events.writer(self.frame),
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                         self.frame,
                         &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -559,7 +559,7 @@ impl GameLogic {
                     continue;
                 }
             } else if !is_garrison && !is_tunnel && !is_cave
-                && !self.objects.get(&container_id).is_some_and(|container| container.is_helix_transport)
+                && !self.objects.get(&container_id).is_some_and(|container| container.passengers.is_helix_transport)
             {
                 self.reset_rider_mood_check_on_exit(container_id, *pid);
                 self.play_container_removing_template_sounds(
@@ -616,14 +616,14 @@ impl GameLogic {
                     ))
                 })
             }) {
-                self.hacker_income.stop_hacking(hid);
+                self.income.hacker_income.stop_hacking(hid);
             }
         }
 
         if let Some(c) = self.objects.get_mut(&container_id) {
             if uses_exit_busy {
                 let delay = c.transport_exit_delay_frames();
-                c.frame_exit_not_busy = self.frame.saturating_add(delay);
+                c.passengers.frame_exit_not_busy = self.frame.saturating_add(delay);
             }
             c.unit_ai_runtime.update_transport_movement(|movement| {
                 movement.pending_evacuate = more_remain;
@@ -1138,8 +1138,8 @@ impl GameLogic {
             obj.movement.set_path_coords(vec![start, end]);
             obj.movement.path_cursor = obj.movement.path.cursor_at_ordinal(1);
             obj.movement.target_position = Some(end);
-            obj.is_attack_path = false;
-            obj.is_exact_path = false;
+            obj.navigation.is_attack_path = false;
+            obj.navigation.is_exact_path = false;
             obj.refresh_follow_path_extra_distance();
             obj.set_ai_state(
                 AIState::Moving,

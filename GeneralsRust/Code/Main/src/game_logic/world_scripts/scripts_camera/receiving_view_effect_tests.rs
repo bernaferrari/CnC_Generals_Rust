@@ -92,7 +92,7 @@ fn authored_enable_slave_then_home_noop_does_not_sample_or_move() {
         ),
         0,
     );
-    let interpreter = engine(Arc::clone(&peer.mission_scripts), list);
+    let interpreter = engine(Arc::clone(&peer.scripting.mission_scripts), list);
     let owner_target = owner.session_view.target;
     let owner_camera_position = owner.session_view.camera.camera_position;
     let mut backend = ReceivingView {
@@ -128,7 +128,7 @@ fn authored_enable_slave_then_home_noop_does_not_sample_or_move() {
     assert_eq!(owner.session_view.camera.camera_position, owner_camera_position);
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
     assert!(
-        peer.mission_scripts
+        peer.scripting.mission_scripts
             .drain_camera_slave_mode_enable_requests()
             .is_empty()
     );

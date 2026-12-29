@@ -141,7 +141,7 @@ fn snapshot_scan_matches_live_scan_across_mixed_rosters() {
         Some(2),
     );
     if let Some(o) = logic.host_object_mut(defector) {
-        o.defection_helper = Some(crate::game_logic::host_defection_helper::HostDefectionHelperData {
+        o.interactions.defection_helper = Some(crate::game_logic::host_defection_helper::HostDefectionHelperData {
             undetected_defector: true,
             ..Default::default()
         });

@@ -74,9 +74,9 @@ impl Stalls {
 pub(crate) fn describe(world: &GameLogic, o: &Object) -> String {
     let mut s = format!("at {}s: {} #{} {:?}/{:?} at {:.0},{:.0} path {} next {:?} to {:?} waits {} queued {} blocked {} {} {} still {} speed {:.1} moving {} retry {} loco {:?} yields {}",
         world.frame / 30, o.template_name, o.id.0, o.ai_state(), o.attack_substate(), o.get_position().x, o.get_position().z,
-        o.movement.path.len(), o.movement.current_path_position().map(|p| (p.x as i32, p.z as i32)), o.requested_destination.map(|p| (p.x as i32, p.z as i32)),
-        o.waiting_for_path, o.queue_for_path_frame, o.is_blocked, o.is_blocked_and_stuck, o.num_frames_blocked, o.standstill.1,
-        o.physical_velocity().length(), o.status.moving, o.retry_path, o.locomotor_goal_type, o.movement_yield.is_moving_away());
+        o.movement.path.len(), o.movement.current_path_position().map(|p| (p.x as i32, p.z as i32)), o.navigation.requested_destination.map(|p| (p.x as i32, p.z as i32)),
+        o.navigation.waiting_for_path, o.navigation.queue_for_path_frame, o.blocking.is_blocked, o.blocking.is_blocked_and_stuck, o.blocking.num_frames_blocked, o.blocking.standstill.1,
+        o.physical_velocity().length(), o.status.moving, o.blocking.retry_path, o.locomotor.locomotor_goal_type, o.movement_yield.is_moving_away());
     if let Some(v) = o.target.and_then(|id| world.host_object(id)) {
         let p = v.get_position();
         let slot = o.selected_weapon_slot().unwrap_or(0);
@@ -84,7 +84,7 @@ pub(crate) fn describe(world: &GameLogic, o: &Object) -> String {
             o.distance_to_pos(p), o.distance_to_object(v), o.weapon_slot(slot).map_or(0., |w| w.range), o.is_within_attack_range_for_slot(slot, v),
             world.attack_view_blocked(o.id, Some(v.id), p), o.status.is_aiming_weapon, o.status.is_firing_weapon,
             o.turret_ai.turret_substate, o.turret_ai.turret_angle_deg, o.turret_ai.turret_target_id.map(|id| id.0), o.turret_ai.turret_enabled, -o.relative_angle_2d_to(p).to_degrees(),
-            o.deploy_style.as_ref().map(|d| d.state), o.weapon_slot(slot).map(|w| w.next_fire_frame));
+            o.squad.deploy_style.as_ref().map(|d| d.state), o.weapon_slot(slot).map(|w| w.next_fire_frame));
     }
     let mut near: Vec<_> = world.host_objects().registered_values()
         .filter(|n| n.id != o.id && n.is_alive() && !n.is_contained())

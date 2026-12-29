@@ -610,7 +610,7 @@ impl CnCGameEngine {
                                 .filter(|o| {
                                     o.team == team
                                         && !o.destroyed
-                                        && o.under_construction
+                                        && o.construction.under_construction
                                         && (o.building_type
                                             == Some(
                                                 crate::presentation_frame::PresentationBuildingType::Barracks,
@@ -618,7 +618,7 @@ impl CnCGameEngine {
                                             || o.template_name
                                                 .to_ascii_lowercase()
                                                 .contains("barracks")
-                                            || o.can_produce
+                                            || o.production.can_produce
                                             || o.building_type.is_some()
                                             || crate::presentation_frame::PresentationFrame::object_has_kind(
                                                 o,
@@ -685,7 +685,7 @@ impl CnCGameEngine {
                                     if o.id != id || o.destroyed || o.team != team {
                                         return None;
                                     }
-                                    if o.under_construction {
+                                    if o.construction.under_construction {
                                         return None;
                                     }
                                     let is_barracks = o.building_type
@@ -699,7 +699,7 @@ impl CnCGameEngine {
                                             o,
                                             crate::game_logic::KindOf::FSBarracks,
                                         );
-                                    let is_producer = o.can_produce
+                                    let is_producer = o.production.can_produce
                                         || is_barracks
                                         || matches!(
                                             o.building_type,
@@ -734,7 +734,7 @@ impl CnCGameEngine {
                         if o.team != team || o.destroyed {
                             continue;
                         }
-                        if o.under_construction && !force_completed.contains(&o.id) {
+                        if o.construction.under_construction && !force_completed.contains(&o.id) {
                             continue;
                         }
                         let is_barracks = o.building_type
@@ -744,7 +744,7 @@ impl CnCGameEngine {
                                 o,
                                 crate::game_logic::KindOf::FSBarracks,
                             );
-                        let is_producer = o.can_produce
+                        let is_producer = o.production.can_produce
                                     || is_barracks
                                     || matches!(
                                         o.building_type,
@@ -1216,7 +1216,7 @@ impl CnCGameEngine {
                     .filter(|id| {
                         self.last_presentation_frame.as_ref().is_some_and(|frame| {
                             frame.objects.iter().any(|o| {
-                                o.id == *id && o.team == team && !o.destroyed && o.has_weapon
+                                o.id == *id && o.team == team && !o.destroyed && o.weapon.present
                             })
                         })
                     })

@@ -19,7 +19,7 @@ fn fix_invalid_position_3x3_shoves_off_water() {
     );
     let id = ObjectId(9711);
     let mut unit = ranger_at(9711, Vec3::new(50.0, 0.0, 50.0));
-    unit.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
+    unit.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 50.0));
     unit.movement.velocity = Vec3::ZERO;
     logic.objects.insert(id, unit);
@@ -30,9 +30,9 @@ fn fix_invalid_position_3x3_shoves_off_water() {
         "3x3 shove must applyMotiveForce"
     );
     assert!(
-        obj.pending_velocity_change.x != 0.0 || obj.pending_velocity_change.z != 0.0,
+        obj.physics.pending_velocity_change.x != 0.0 || obj.physics.pending_velocity_change.z != 0.0,
         "correction must be non-zero, accel={:?}",
-        obj.pending_velocity_change
+        obj.physics.pending_velocity_change
     );
     assert!(
         (obj.get_position().x - 50.0).abs() < 0.01,
@@ -59,7 +59,7 @@ fn allow_invalid_position_skips_3x3_shove() {
     );
     let id = ObjectId(9721);
     let mut unit = ranger_at(9721, Vec3::new(50.0, 0.0, 50.0));
-    unit.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
+    unit.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 50.0));
     unit.movement.velocity = Vec3::ZERO;
     unit.set_allow_invalid_position(true);
@@ -78,15 +78,15 @@ fn allow_invalid_position_skips_3x3_shove() {
 #[test]
 fn enter_state_sets_allow_invalid_position() {
     let mut unit = ranger_at(9722, Vec3::ZERO);
-    assert!(!unit.allow_invalid_position);
+    assert!(!unit.navigation.allow_invalid_position);
     unit.set_ai_state(AIState::Entering, 0, &mut ObjectAudio::record(&mut Vec::new()));
     assert!(
-        unit.allow_invalid_position,
+        unit.navigation.allow_invalid_position,
         "AIEnterState::onEnter setAllowInvalidPosition(true)"
     );
     unit.set_ai_state(AIState::Idle, 0, &mut ObjectAudio::record(&mut Vec::new()));
     assert!(
-        !unit.allow_invalid_position,
+        !unit.navigation.allow_invalid_position,
         "AIEnterState::onExit setAllowInvalidPosition(false)"
     );
 }
@@ -99,7 +99,7 @@ fn close_enough_dist_plants_before_default_one() {
     let start = Vec3::new(0.0, 0.0, 0.0);
     let goal = Vec3::new(20.0, 0.0, 0.0);
     let mut unit = ranger_at(9712, start);
-    unit.close_enough_dist = Some(25.0);
+    unit.navigation.close_enough_dist = Some(25.0);
     unit.movement.set_path_coords(vec![start, goal]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.movement.target_position = Some(goal);
@@ -126,7 +126,7 @@ fn close_enough_ground_sanity_refuses_far_last_node() {
     let start = Vec3::new(0.0, 0.0, 0.0);
     let last = Vec3::new(80.0, 0.0, 0.0);
     let mut unit = ranger_at(9713, start);
-    unit.close_enough_dist = Some(25.0);
+    unit.navigation.close_enough_dist = Some(25.0);
     unit.movement.set_path_coords(vec![start, last]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.movement.target_position = Some(last);
@@ -148,7 +148,7 @@ fn treat_as_airborne_uses_three_frame_gravity() {
     let mut logic = GameLogic::new();
     let id = ObjectId(9814);
     let mut unit = ranger_at(9814, Vec3::new(0.0, 2.0, 0.0));
-    unit.ground_height = 0.0;
+    unit.surface.ground_height = 0.0;
     unit.movement.max_speed = 40.0;
     unit.movement.acceleration = 10_000.0;
     unit.movement.velocity = Vec3::ZERO;
@@ -177,11 +177,11 @@ fn no_slow_down_does_not_latch_is_braking_after_path_raise() {
         &["AllowAirborneMotiveForce = Yes"],
     );
     jet.set_position(Vec3::ZERO);
-    jet.ground_height = 0.0;
-    jet.no_slow_down_as_approaching_dest = true;
-    jet.is_braking = true;
-    jet.braking_factor = 5.0;
-    jet.braking = 10.0;
+    jet.surface.ground_height = 0.0;
+    jet.locomotor.no_slow_down_as_approaching_dest = true;
+    jet.locomotor.is_braking = true;
+    jet.locomotor.braking_factor = 5.0;
+    jet.locomotor.braking = 10.0;
     jet.movement.max_speed = 30.0;
     jet.movement.acceleration = 10_000.0;
     jet.movement.velocity = Vec3::new(30.0, 0.0, 0.0);
@@ -192,13 +192,13 @@ fn no_slow_down_does_not_latch_is_braking_after_path_raise() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("jet");
     assert!(
-        !obj.is_braking,
+        !obj.locomotor.is_braking,
         "NoSlowDown must un-latch IS_BRAKING when far from dest (Locomotor.cpp:941-946)"
     );
     assert!(
-        (obj.braking_factor - 1.0).abs() < 1e-5,
+        (obj.locomotor.braking_factor - 1.0).abs() < 1e-5,
         "far-from-goal clear resets braking_factor, got {}",
-        obj.braking_factor
+        obj.locomotor.braking_factor
     );
 }
 
@@ -211,30 +211,30 @@ fn lift_ignores_goal_y_without_precise_z_pos() {
     let mut heli = Object::new(tmpl, ObjectId(9816), Team::USA);
     hand_lift_locomotor(&mut heli, LocomotorAppearance::Hover);
     heli.set_position(Vec3::new(0.0, 80.0, 0.0));
-    heli.ground_height = 40.0;
-    heli.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    heli.loco_appearance = LocomotorAppearance::Hover;
-    heli.loco_preferred_height = 10.0;
-    heli.loco_preferred_height_damping = 1.0;
-    heli.precise_z_pos = false;
-    heli.max_lift = 20.0;
-    heli.ultra_accurate = true;
-    heli.physics_mass = 1.0;
-    heli.pending_velocity_change = Vec3::ZERO;
+    heli.surface.ground_height = 40.0;
+    heli.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    heli.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    heli.locomotor.loco_preferred_height = 10.0;
+    heli.locomotor.loco_preferred_height_damping = 1.0;
+    heli.locomotor.precise_z_pos = false;
+    heli.locomotor.max_lift = 20.0;
+    heli.locomotor.ultra_accurate = true;
+    heli.physics.physics_mass = 1.0;
+    heli.physics.pending_velocity_change = Vec3::ZERO;
     let _ = heli.handle_behavior_z(40.0, Some(80.0), 0);
     assert!(
-        heli.pending_velocity_change.y < -1.0,
+        heli.physics.pending_velocity_change.y < -1.0,
         "without PRECISE_Z_POS lift must seek preferred+surface (50), not hold 80; accel.y={}",
-        heli.pending_velocity_change.y
+        heli.physics.pending_velocity_change.y
     );
 
-    heli.pending_velocity_change = Vec3::ZERO;
-    heli.precise_z_pos = true;
+    heli.physics.pending_velocity_change = Vec3::ZERO;
+    heli.locomotor.precise_z_pos = true;
     let _ = heli.handle_behavior_z(40.0, Some(80.0), 0);
     assert!(
-        heli.pending_velocity_change.y > -1.0,
+        heli.physics.pending_velocity_change.y > -1.0,
         "PRECISE_Z_POS may hold goal_y=80; accel.y={}",
-        heli.pending_velocity_change.y
+        heli.physics.pending_velocity_change.y
     );
 }
 
@@ -246,22 +246,22 @@ fn landing_lift_tracks_runway_goal_y() {
     let mut jet = Object::new(tmpl, ObjectId(9818), Team::USA);
     hand_lift_locomotor(&mut jet, LocomotorAppearance::Wings);
     jet.set_position(Vec3::new(0.0, 80.0, 0.0));
-    jet.ground_height = 0.0;
-    jet.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    jet.loco_appearance = LocomotorAppearance::Wings;
-    jet.loco_preferred_height = 50.0;
-    jet.loco_preferred_height_damping = 1.0;
-    jet.max_lift = 20.0;
-    jet.physics_mass = 1.0;
-    jet.pending_velocity_change = Vec3::ZERO;
+    jet.surface.ground_height = 0.0;
+    jet.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.locomotor.loco_preferred_height = 50.0;
+    jet.locomotor.loco_preferred_height_damping = 1.0;
+    jet.locomotor.max_lift = 20.0;
+    jet.physics.physics_mass = 1.0;
+    jet.physics.pending_velocity_change = Vec3::ZERO;
     jet.movement.target_position = Some(Vec3::new(0.0, 5.0, 0.0));
     jet.set_precise_z_and_ultra_accurate(true);
     GameLogic::apply_live_handle_behavior_z_for_test(&mut jet, 0.0, None);
     assert!(
-        jet.pending_velocity_change.y < -1.0 || jet.get_position().y < 79.0,
+        jet.physics.pending_velocity_change.y < -1.0 || jet.get_position().y < 79.0,
         "landing PRECISE_Z_POS must seek runway Y=5 not cruise 50; y={} accel.y={}",
         jet.get_position().y,
-        jet.pending_velocity_change.y
+        jet.physics.pending_velocity_change.y
     );
 }
 
@@ -273,8 +273,8 @@ fn treat_as_airborne_still_plants_near_goal() {
     let start = Vec3::new(0.0, 2.0, 0.0);
     let last = Vec3::new(0.2, 2.0, 0.0);
     let mut unit = ranger_at(9817, start);
-    unit.ground_height = 0.0;
-    unit.close_enough_dist = Some(1.0);
+    unit.surface.ground_height = 0.0;
+    unit.navigation.close_enough_dist = Some(1.0);
     unit.movement.set_path_coords(vec![start, last]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.movement.target_position = Some(last);
@@ -300,9 +300,9 @@ fn treat_as_airborne_still_applies_braking_cheat() {
     let mut logic = GameLogic::new();
     let id = ObjectId(9818);
     let mut unit = ranger_at(9818, Vec3::new(0.0, 2.0, 0.0));
-    unit.ground_height = 0.0;
-    unit.is_braking = true;
-    unit.braking = 10.0;
+    unit.surface.ground_height = 0.0;
+    unit.locomotor.is_braking = true;
+    unit.locomotor.braking = 10.0;
     unit.movement.velocity = Vec3::new(30.0, 0.0, 0.0);
     unit.movement.max_speed = 30.0;
     unit.movement.acceleration = 10_000.0;
@@ -325,13 +325,13 @@ fn surface_relative_is_lift_not_kinematic_snap() {
     let mut heli = Object::new(tmpl, ObjectId(9819), Team::USA);
     hand_lift_locomotor(&mut heli, LocomotorAppearance::Hover);
     heli.set_position(Vec3::new(0.0, 0.0, 0.0));
-    heli.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    heli.loco_appearance = LocomotorAppearance::Hover;
-    heli.loco_preferred_height = 10.0;
-    heli.loco_preferred_height_damping = 1.0;
-    heli.max_lift = 5.0;
-    heli.physics_mass = 1.0;
-    heli.pending_velocity_change = Vec3::ZERO;
+    heli.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    heli.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    heli.locomotor.loco_preferred_height = 10.0;
+    heli.locomotor.loco_preferred_height_damping = 1.0;
+    heli.locomotor.max_lift = 5.0;
+    heli.physics.physics_mass = 1.0;
+    heli.physics.pending_velocity_change = Vec3::ZERO;
     GameLogic::apply_live_handle_behavior_z_for_test(&mut heli, 20.0, None);
     // Lift is a motive force until PhysicsBehavior::update integrates it
     // (Locomotor.cpp:2288-2316 applyMotiveForce, then one Euler step).
@@ -360,13 +360,13 @@ fn absolute_height_is_lift_not_kinematic_snap() {
     let mut heli = Object::new(tmpl, ObjectId(9821), Team::USA);
     hand_lift_locomotor(&mut heli, LocomotorAppearance::Wings);
     heli.set_position(Vec3::new(0.0, 0.0, 0.0));
-    heli.loco_behavior_z = LocomotorBehaviorZ::AbsoluteHeight;
-    heli.loco_appearance = LocomotorAppearance::Wings;
-    heli.loco_preferred_height = 10.0;
-    heli.loco_preferred_height_damping = 1.0;
-    heli.max_lift = 5.0;
-    heli.physics_mass = 1.0;
-    heli.pending_velocity_change = Vec3::ZERO;
+    heli.locomotor.loco_behavior_z = LocomotorBehaviorZ::AbsoluteHeight;
+    heli.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    heli.locomotor.loco_preferred_height = 10.0;
+    heli.locomotor.loco_preferred_height_damping = 1.0;
+    heli.locomotor.max_lift = 5.0;
+    heli.physics.physics_mass = 1.0;
+    heli.physics.pending_velocity_change = Vec3::ZERO;
     GameLogic::apply_live_handle_behavior_z_for_test(&mut heli, 20.0, None);
     // Lift is a motive force until PhysicsBehavior::update integrates it
     // (Locomotor.cpp:2288-2316 applyMotiveForce, then one Euler step).
@@ -395,13 +395,13 @@ fn hover_at_preferred_height_does_not_climb() {
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut heli = Object::new(tmpl, ObjectId(9822), Team::USA);
     heli.set_position(Vec3::new(0.0, 30.0, 0.0));
-    heli.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    heli.loco_appearance = LocomotorAppearance::Hover;
-    heli.loco_preferred_height = 10.0;
-    heli.loco_preferred_height_damping = 1.0;
-    heli.max_lift = 5.0;
-    heli.physics_mass = 1.0;
-    heli.pending_velocity_change = Vec3::ZERO;
+    heli.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    heli.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    heli.locomotor.loco_preferred_height = 10.0;
+    heli.locomotor.loco_preferred_height_damping = 1.0;
+    heli.locomotor.max_lift = 5.0;
+    heli.physics.physics_mass = 1.0;
+    heli.physics.pending_velocity_change = Vec3::ZERO;
     heli.movement.velocity = Vec3::ZERO;
     GameLogic::apply_live_handle_behavior_z_for_test(&mut heli, 20.0, None);
     let y = heli.get_position().y;
@@ -433,9 +433,9 @@ fn hover_ultra_accurate_slides_without_yaw() {
     );
     heli.set_position(Vec3::new(0.0, 0.0, 0.0));
     heli.set_orientation(0.0);
-    heli.ground_height = 0.0;
-    heli.loco_appearance = LocomotorAppearance::Hover;
-    heli.ultra_accurate = true;
+    heli.surface.ground_height = 0.0;
+    heli.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    heli.locomotor.ultra_accurate = true;
     heli.movement.max_speed = 150.0;
     heli.movement.acceleration = 10_000.0;
     // Per-frame speed 5 * leftover 3 frames = 15 wu window. Goal at +10 Z
@@ -473,13 +473,13 @@ fn hover_ultra_accurate_slides_without_yaw() {
     );
     braking.set_position(Vec3::ZERO);
     braking.set_orientation(0.0);
-    braking.ground_height = 0.0;
-    braking.loco_appearance = LocomotorAppearance::Hover;
-    braking.ultra_accurate = true;
+    braking.surface.ground_height = 0.0;
+    braking.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    braking.locomotor.ultra_accurate = true;
     braking.movement.max_speed = 150.0;
     braking.movement.acceleration = 10_000.0;
-    braking.min_speed = 0.0;
-    braking.braking = 5.0;
+    braking.locomotor.min_speed = 0.0;
+    braking.locomotor.braking = 5.0;
     braking.movement.velocity = Vec3::new(40.0, 0.0, 0.0);
     // 150/30*3 = 15. Goal at 12 is inside that box and outside a zeroed brake window.
     braking.movement.target_position = Some(Vec3::new(0.0, 0.0, 12.0));
@@ -509,13 +509,13 @@ fn hover_ultra_accurate_slides_without_yaw() {
     );
     wheels.set_position(Vec3::new(0.0, 0.0, 0.0));
     wheels.set_orientation(0.0);
-    wheels.ground_height = 0.0;
-    wheels.loco_appearance = LocomotorAppearance::WheelsFour;
-    wheels.ultra_accurate = true;
+    wheels.surface.ground_height = 0.0;
+    wheels.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    wheels.locomotor.ultra_accurate = true;
     wheels.movement.max_speed = 150.0;
     wheels.movement.acceleration = 10_000.0;
     wheels.movement.turn_rate = 10.0;
-    wheels.min_turn_speed = 1.0;
+    wheels.locomotor.min_turn_speed = 1.0;
     wheels.movement.velocity = Vec3::new(20.0, 0.0, 0.0);
     wheels.movement.target_position = Some(Vec3::new(0.0, 0.0, 10.0));
     let mut logic2 = GameLogic::new();
@@ -547,13 +547,13 @@ fn thrust_march_orients_to_velocity_not_goal() {
     // Nose already along current velocity (−Z). Generic march would yaw
     // toward the +X goal; thrust keeps the nose on the velocity vector.
     heli.set_orientation(std::f32::consts::FRAC_PI_2);
-    heli.ground_height = 0.0;
-    heli.loco_appearance = LocomotorAppearance::Thrust;
-    heli.min_speed = 5.0;
+    heli.surface.ground_height = 0.0;
+    heli.locomotor.loco_appearance = LocomotorAppearance::Thrust;
+    heli.locomotor.min_speed = 5.0;
     heli.movement.max_speed = 50.0;
     heli.movement.acceleration = 100.0;
     heli.movement.turn_rate = 10.0;
-    heli.max_thrust_angle = std::f32::consts::FRAC_PI_2;
+    heli.locomotor.max_thrust_angle = std::f32::consts::FRAC_PI_2;
     heli.movement.velocity = Vec3::new(0.0, 0.0, -20.0);
     heli.movement.target_position = Some(Vec3::new(100.0, 10.0, 0.0));
     logic.objects.insert(id, heli);
@@ -583,15 +583,15 @@ fn wheeled_small_turn_does_not_recap_after_approach_brake() {
     };
     truck.set_position(Vec3::ZERO);
     truck.set_orientation(0.0);
-    truck.loco_appearance = LocomotorAppearance::WheelsFour;
-    truck.min_turn_speed = 0.0;
+    truck.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    truck.locomotor.min_turn_speed = 0.0;
     truck.movement.max_speed = 40.0;
     truck.movement.acceleration = 10_000.0;
     truck.movement.turn_rate = std::f32::consts::PI;
     truck.movement.velocity = Vec3::new(30.0, 0.0, 0.0);
-    truck.braking = 5.0;
-    truck.is_braking = true;
-    truck.donut_timer = u32::MAX;
+    truck.locomotor.braking = 5.0;
+    truck.locomotor.is_braking = true;
+    truck.locomotor.donut_timer = u32::MAX;
     // ~12° heading error: SMALL_TURN (9°) applies, 15° look-ahead does not.
     truck.movement.target_position = Some(Vec3::new(50.0, 0.0, -10.63));
     truck.set_status_moving(true);
@@ -601,7 +601,7 @@ fn wheeled_small_turn_does_not_recap_after_approach_brake() {
     let speed = obj.movement.velocity.length();
     let turn_floor = 10.0; // maxSpeed/4
     assert!(
-        obj.is_braking,
+        obj.locomotor.is_braking,
         "close-in wheeled approach must keep IS_BRAKING"
     );
     assert!(
@@ -622,16 +622,16 @@ fn wings_idle_maintain_z_uses_terrain_not_own_altitude() {
     };
     hand_lift_locomotor(&mut jet, LocomotorAppearance::Wings);
     jet.set_position(Vec3::new(0.0, 50.0, 0.0));
-    jet.ground_height = 0.0;
-    jet.loco_appearance = LocomotorAppearance::Wings;
-    jet.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    jet.loco_preferred_height = 20.0;
-    jet.loco_preferred_height_damping = 1.0;
-    jet.max_lift = 20.0;
-    jet.physics_mass = 1.0;
-    jet.min_speed = 10.0;
-    jet.circling_radius = 40.0;
-    jet.motive_force_expires = 4;
+    jet.surface.ground_height = 0.0;
+    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    jet.locomotor.loco_preferred_height = 20.0;
+    jet.locomotor.loco_preferred_height_damping = 1.0;
+    jet.locomotor.max_lift = 20.0;
+    jet.physics.physics_mass = 1.0;
+    jet.locomotor.min_speed = 10.0;
+    jet.locomotor.circling_radius = 40.0;
+    jet.physics.motive_force_expires = 4;
     jet.movement.max_speed = 40.0;
     // Idle: no target. C++ maintain then handleBehaviorZ(terrain).
     logic.objects.insert(id, jet);
@@ -657,14 +657,14 @@ fn wings_maintain_does_not_rearm_an_expired_motive_deadline() {
         template.add_kind_of(KindOf::Aircraft);
         let mut object = Object::new(template, ObjectId(98233), Team::USA);
         object.set_position(Vec3::new(0.0, 50.0, 0.0));
-        object.ground_height = 0.0;
-        object.loco_appearance = LocomotorAppearance::Wings;
-        object.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
-        object.physics_mass = 1.0;
-        object.min_speed = 10.0;
-        object.circling_radius = 40.0;
+        object.surface.ground_height = 0.0;
+        object.locomotor.loco_appearance = LocomotorAppearance::Wings;
+        object.locomotor.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
+        object.physics.physics_mass = 1.0;
+        object.locomotor.min_speed = 10.0;
+        object.locomotor.circling_radius = 40.0;
         object.movement.acceleration = 30.0;
-        object.motive_force_expires = 10;
+        object.physics.motive_force_expires = 10;
         object
     }
 
@@ -681,11 +681,11 @@ fn wings_maintain_does_not_rearm_an_expired_motive_deadline() {
     expired.loco_maintain_current_position(0.0, 1.0 / 30.0, 10);
     assert_eq!(expired.get_position(), position);
     assert_eq!(expired.movement.velocity, Vec3::ZERO);
-    assert_eq!(expired.pending_velocity_change, Vec3::ZERO);
-    assert_eq!(expired.motive_force_expires, 10);
+    assert_eq!(expired.physics.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(expired.physics.motive_force_expires, 10);
     assert!(!expired.is_motive(10));
     expired.apply_physics_force(Vec3::X, 10);
-    assert!(expired.pending_velocity_change.x > 0.0, "expired motive must not filter forward force");
+    assert!(expired.physics.pending_velocity_change.x > 0.0, "expired motive must not filter forward force");
 }
 
 /// FACE leftover handleBehaviorZ is leftover-terrain, not pose-Y.
@@ -700,18 +700,18 @@ fn face_angle_does_not_double_lift_off_own_altitude() {
         Object::new(tmpl, id, Team::USA)
     };
     heli.set_position(Vec3::new(0.0, 30.0, 0.0));
-    heli.ground_height = 20.0;
-    heli.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    heli.loco_appearance = LocomotorAppearance::Hover;
-    heli.loco_preferred_height = 10.0;
-    heli.loco_preferred_height_damping = 1.0;
-    heli.max_lift = 5.0;
-    heli.physics_mass = 1.0;
-    heli.pending_velocity_change = Vec3::ZERO;
+    heli.surface.ground_height = 20.0;
+    heli.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    heli.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    heli.locomotor.loco_preferred_height = 10.0;
+    heli.locomotor.loco_preferred_height_damping = 1.0;
+    heli.locomotor.max_lift = 5.0;
+    heli.physics.physics_mass = 1.0;
+    heli.physics.pending_velocity_change = Vec3::ZERO;
     heli.movement.velocity = Vec3::ZERO;
-    heli.min_speed = 0.0;
-    heli.locomotor_goal_type = LocoGoalType::Angle;
-    heli.locomotor_goal_angle = std::f32::consts::FRAC_PI_2;
+    heli.locomotor.min_speed = 0.0;
+    heli.locomotor.locomotor_goal_type = LocoGoalType::Angle;
+    heli.locomotor.locomotor_goal_angle = std::f32::consts::FRAC_PI_2;
     heli.set_face_loco_frame(0);
     logic.objects.insert(id, heli);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
@@ -734,11 +734,11 @@ fn close_enough_dist_3d_does_not_plant_while_high() {
         Object::new(tmpl, id, Team::USA)
     };
     dive.set_position(Vec3::new(0.0, 40.0, 0.0));
-    dive.ground_height = 0.0;
-    dive.close_enough_dist_3d = true;
-    dive.close_enough_dist = Some(2.0);
-    dive.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
-    dive.loco_appearance = LocomotorAppearance::Thrust;
+    dive.surface.ground_height = 0.0;
+    dive.navigation.close_enough_dist_3d = true;
+    dive.navigation.close_enough_dist = Some(2.0);
+    dive.locomotor.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
+    dive.locomotor.loco_appearance = LocomotorAppearance::Thrust;
     dive.movement.max_speed = 0.0;
     dive.movement.velocity = Vec3::ZERO;
     dive.movement.set_path_coords(vec![Vec3::new(0.0, 40.0, 0.0), Vec3::new(1.0, 0.0, 0.0)]);
@@ -776,9 +776,9 @@ fn stuck_unit_with_failing_patch_concedes_and_backs_off() {
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.movement.target_position = Some(Vec3::new(35.0, 0.0, 5.0));
     unit.set_locomotor_goal_position_on_path();
-    unit.is_blocked = true;
-    unit.is_blocked_and_stuck = true;
-    unit.num_frames_blocked = 90;
+    unit.blocking.is_blocked = true;
+    unit.blocking.is_blocked_and_stuck = true;
+    unit.blocking.num_frames_blocked = 90;
     logic.objects.insert(id, unit);
     // Seal the goal node's column: patchPath's reverse walk stops at the
     // first blocked suffix node and returns None before any A* splice.
@@ -795,23 +795,23 @@ fn stuck_unit_with_failing_patch_concedes_and_backs_off() {
         "concede must destroy the path instead of hammering A*"
     );
     assert_eq!(
-        obj.queue_for_path_frame, 30,
+        obj.navigation.queue_for_path_frame, 30,
         "concede queues for path 1s (LOGICFRAMES_PER_SECOND)"
     );
     assert!(obj.movement.target_position.is_none());
-    assert_eq!(obj.locomotor_goal_type, LocoGoalType::None);
-    assert!(!obj.is_blocked && !obj.is_blocked_and_stuck);
-    assert_eq!(obj.num_frames_blocked, 0);
+    assert_eq!(obj.locomotor.locomotor_goal_type, LocoGoalType::None);
+    assert!(!obj.blocking.is_blocked && !obj.blocking.is_blocked_and_stuck);
+    assert_eq!(obj.blocking.num_frames_blocked, 0);
     assert!(
-        !obj.final_position.is_pending(),
+        !obj.navigation.final_position.is_pending(),
         "concede setFinalPosition leaves the slide off"
     );
     assert!(
-        obj.final_position.target().x.is_finite() && obj.final_position.target().z.is_finite(),
+        obj.navigation.final_position.target().x.is_finite() && obj.navigation.final_position.target().z.is_finite(),
         "final position must be a snapped cell"
     );
     assert!(
-        !obj.can_path_through_units,
+        !obj.collision.can_path_through_units,
         "computePath concession does not enter the separate move-out-of-way state"
     );
 
@@ -830,8 +830,8 @@ fn stuck_unit_with_failing_patch_concedes_and_backs_off() {
         obj.set_locomotor_goal_position_on_path();
         // An installed path has completed its request. The concession's
         // outstanding wait must not survive this explicit reinstall.
-        obj.waiting_for_path = false;
-        obj.is_blocked_and_stuck = true;
+        obj.navigation.waiting_for_path = false;
+        obj.blocking.is_blocked_and_stuck = true;
     }
     for y in 0..logic.pathfinding_system.grid.height() {
         logic
@@ -842,7 +842,7 @@ fn stuck_unit_with_failing_patch_concedes_and_backs_off() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("unit");
     assert!(
-        obj.is_blocked_and_stuck,
+        obj.blocking.is_blocked_and_stuck,
         "queue deadline must gate the stuck repath (no A* before it)"
     );
     assert_eq!(obj.movement.path.len(), 3, "path must be untouched");
@@ -850,17 +850,17 @@ fn stuck_unit_with_failing_patch_concedes_and_backs_off() {
     // After the deadline expires, a successful patch installs and clears
     // stuck bookkeeping (AIUpdate.cpp:1753-1754), without a tunnel.
     logic.frame = 80;
-    logic.objects.get_mut(&id).unwrap().queue_for_path_frame = 0;
+    logic.objects.get_mut(&id).unwrap().navigation.queue_for_path_frame = 0;
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("unit");
     assert!(
-        !obj.is_blocked_and_stuck,
+        !obj.blocking.is_blocked_and_stuck,
         "successful patch must install and reset the stuck flag"
     );
     assert!(obj.movement.path.len() >= 2, "patched path must install");
-    assert_eq!(obj.path_timestamp, 80);
+    assert_eq!(obj.navigation.path_timestamp, 80);
     assert_eq!(
-        obj.ignore_collisions_until_frame, 0,
+        obj.collision.ignore_collisions_until_frame, 0,
         "computePath does not grant ignore-collision"
     );
 }
@@ -882,7 +882,7 @@ fn blocked_not_jammed_unit_concedes_without_tunnel() {
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.movement.target_position = Some(Vec3::new(35.0, 0.0, 5.0));
     unit.set_locomotor_goal_position_on_path();
-    unit.num_frames_blocked = 90;
+    unit.blocking.num_frames_blocked = 90;
     logic.objects.insert(id, unit);
     // Goal-node column seal: patchPath's reverse walk hits the blocked
     // suffix node and returns None before any A* splice.
@@ -895,10 +895,10 @@ fn blocked_not_jammed_unit_concedes_without_tunnel() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("unit");
     assert_reachable_side_of_wall(&logic, obj, start_cell.x + 9);
-    assert!(obj.retry_path, "C++ retries a closest-path prefix");
-    assert_eq!(obj.queue_for_path_frame, 0);
+    assert!(obj.blocking.retry_path, "C++ retries a closest-path prefix");
+    assert_eq!(obj.navigation.queue_for_path_frame, 0);
     assert!(
-        !obj.can_path_through_units,
+        !obj.collision.can_path_through_units,
         "tunnel arms only for blocked-and-stuck jams"
     );
 }

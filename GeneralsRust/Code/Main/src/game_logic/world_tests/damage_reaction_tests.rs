@@ -55,9 +55,9 @@ fn injured_world_with_reaction_threshold(threshold: f32) -> (GameLogic, ObjectId
     ));
     let (logic, id) = super::body_order_tests::admit_injured_body(logic);
     let source = logic.host_object(id).unwrap();
-    assert_eq!(source.temporary_weapon_runtime.damaged.len(), 1);
+    assert_eq!(source.powers.temporary_weapon_runtime.damaged.len(), 1);
     assert_eq!(
-        source.temporary_weapon_runtime.damaged[0]
+        source.powers.temporary_weapon_runtime.damaged[0]
             .weapons
             .iter()
             .flatten()
@@ -121,7 +121,7 @@ fn authored_same_frame_reaction_roles_fire_before_return_and_ai_does_not_replay(
     let peer_runtime = peer
         .host_object(peer_id)
         .unwrap()
-        .temporary_weapon_runtime
+        .powers.temporary_weapon_runtime
         .clone();
     apply_fixture_damage(&mut owner, id, 1.0);
     assert_eq!(owner.host_object(target).unwrap().health.current, 99.5);
@@ -134,7 +134,7 @@ fn authored_same_frame_reaction_roles_fire_before_return_and_ai_does_not_replay(
     let runtime = owner
         .host_object(id)
         .unwrap()
-        .temporary_weapon_runtime
+        .powers.temporary_weapon_runtime
         .clone();
     for role in [
         Role::ReactionDamaged,
@@ -151,7 +151,7 @@ fn authored_same_frame_reaction_roles_fire_before_return_and_ai_does_not_replay(
     }
     // The zero-delay weapons would fire again if ordinary AI replayed the
     // three still-pending health receipts using the final Pristine state.
-    assert!(!owner.health_events.snapshot_damage().is_empty());
+    assert!(!owner.feedback.health_events.snapshot_damage().is_empty());
     let rendered = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
     let health = |object| {
         rendered
@@ -169,13 +169,13 @@ fn authored_same_frame_reaction_roles_fire_before_return_and_ai_does_not_replay(
     assert_eq!(owner.get_frame(), frame + 1);
     assert_only_lingering_gas(&owner, target);
     assert_eq!(
-        owner.host_object(id).unwrap().temporary_weapon_runtime,
+        owner.host_object(id).unwrap().powers.temporary_weapon_runtime,
         runtime
     );
     assert_eq!(peer.host_object(peer_id).unwrap().health.current, 40.0);
     assert_eq!(peer.host_authoritative_health(peer_target), Some(100.0));
     assert_eq!(
-        peer.host_object(peer_id).unwrap().temporary_weapon_runtime,
+        peer.host_object(peer_id).unwrap().powers.temporary_weapon_runtime,
         peer_runtime
     );
 }
@@ -192,7 +192,7 @@ fn authored_reaction_uses_actual_overkill_damage_for_the_module_threshold() {
         owner
             .host_object(id)
             .unwrap()
-            .temporary_weapon_runtime
+            .powers.temporary_weapon_runtime
             .damaged[0]
             .weapons[Role::ReactionRubble.index()]
         .as_ref()
@@ -217,8 +217,8 @@ fn authored_reaction_runtime_restores_and_continues_without_foreign_or_ai_replay
         .restore_from_snapshot(&saved, &mut receiver)
         .unwrap();
     assert_eq!(
-        source.host_object(id).unwrap().temporary_weapon_runtime,
-        receiver.host_object(id).unwrap().temporary_weapon_runtime
+        source.host_object(id).unwrap().powers.temporary_weapon_runtime,
+        receiver.host_object(id).unwrap().powers.temporary_weapon_runtime
     );
     for world in [&mut source, &mut receiver] {
         finish_three_states(world, id);
@@ -232,8 +232,8 @@ fn authored_reaction_runtime_restores_and_continues_without_foreign_or_ai_replay
         receiver.host_object(target).unwrap().health.current
     );
     assert_eq!(
-        source.host_object(id).unwrap().temporary_weapon_runtime,
-        receiver.host_object(id).unwrap().temporary_weapon_runtime
+        source.host_object(id).unwrap().powers.temporary_weapon_runtime,
+        receiver.host_object(id).unwrap().powers.temporary_weapon_runtime
     );
     assert_eq!(peer.host_object(peer_id).unwrap().health.current, 40.0);
 }
@@ -250,7 +250,7 @@ fn fatal_reaction_fires_before_physical_retirement() {
         })
         .unwrap();
 
-    let hits = owner.health_events.snapshot_damage();
+    let hits = owner.feedback.health_events.snapshot_damage();
     let fatal_hits: Vec<_> = hits.iter().filter(|event| event.target == id).collect();
     assert_eq!(fatal_hits.len(), 1);
     assert!(fatal_hits[0].destroyed);
@@ -287,6 +287,6 @@ fn a_battleship_name_cannot_add_an_unauthored_damage_reaction() {
     world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     apply_fixture_damage(&mut world, ship, 10.0);
     assert_eq!(world.host_object(ship).unwrap().health.current, 490.0);
-    assert!(world.host_object(ship).unwrap().temporary_weapon_runtime.damaged.is_empty());
+    assert!(world.host_object(ship).unwrap().powers.temporary_weapon_runtime.damaged.is_empty());
     assert_eq!(world.host_object(nearby).unwrap().health.current, 500.0);
 }

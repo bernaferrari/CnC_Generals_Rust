@@ -16,10 +16,10 @@ fn path_state(logic: &GameLogic, id: ObjectId) -> Value {
         "path":object.movement.path.iter().map(|p|p.to_array()).collect::<Vec<_>>(),
         "path_index":object.movement.path.cursor_ordinal(&object.movement.path_cursor),
         "move_target":object.movement.target_position.map(|p|p.to_array()),
-        "requested_destination":object.requested_destination.map(|p|p.to_array()),
-        "path_goal":object.path_goal_position.map(|p|p.to_array()),
-        "is_attack_path":object.is_attack_path,"waiting_for_path":object.waiting_for_path,
-        "locomotor_goal":format!("{:?}",object.locomotor_goal_type),
+        "requested_destination":object.navigation.requested_destination.map(|p|p.to_array()),
+        "path_goal":object.navigation.path_goal_position.map(|p|p.to_array()),
+        "is_attack_path":object.navigation.is_attack_path,"waiting_for_path":object.navigation.waiting_for_path,
+        "locomotor_goal":format!("{:?}",object.locomotor.locomotor_goal_type),
         "ai":format!("{:?}",object.ai_state()),"attack_state":format!("{:?}",object.attack_substate())})
 }
 
@@ -102,7 +102,7 @@ End
         .unwrap();
     let source = logic.host_object(tank).unwrap();
     assert_eq!(
-        source.cur_locomotor_name.as_deref(),
+        source.locomotor.cur_locomotor_name.as_deref(),
         Some("TurretPathGround")
     );
     assert_eq!(source.owner_player_id, Some(0));
@@ -114,7 +114,7 @@ End
         logic.get_frame() as f32 / 30.0
     ));
     assert!(source.movement.path.is_empty() && source.movement.target_position.is_none());
-    assert!(source.requested_destination.is_none());
+    assert!(source.navigation.requested_destination.is_none());
     assert!(!logic.want_to_squish_target(tank, victim));
     assert_eq!(
         logic.out_of_weapon_range_object(tank, victim),
@@ -151,8 +151,8 @@ fn in_range_turning_turret_command_does_not_add_a_movement_path() {
     let source = logic.host_object(tank).unwrap();
     assert!(source.movement.path.is_empty());
     assert!(source.movement.target_position.is_none());
-    assert!(source.requested_destination.is_none());
-    assert!(!source.status.moving && !source.waiting_for_path);
+    assert!(source.navigation.requested_destination.is_none());
+    assert!(!source.status.moving && !source.navigation.waiting_for_path);
     for _ in 0..30 {
         logic.update();
         let source = logic.host_object(tank).unwrap();
@@ -176,10 +176,10 @@ fn out_of_range_turning_turret_command_still_requests_and_follows_a_path() {
     assert_eq!((tank, victim), (peer_tank, peer_victim));
     let source = logic.host_object(tank).unwrap();
     assert_eq!(
-        source.requested_destination,
+        source.navigation.requested_destination,
         Some(Vec3::new(0.0, 0.0, 300.0))
     );
-    assert!(!source.movement.path.is_empty() || source.waiting_for_path);
+    assert!(!source.movement.path.is_empty() || source.navigation.waiting_for_path);
     for _ in 0..90 {
         logic.update();
     }

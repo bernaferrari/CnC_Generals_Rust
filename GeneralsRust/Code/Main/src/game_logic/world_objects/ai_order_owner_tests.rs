@@ -182,8 +182,8 @@ fn windup_discharge_and_stop_change_only_the_receiving_actor() {
     let unit = a.host_object(source).unwrap();
     assert_eq!(unit.ai_state(), AIState::Attacking);
     assert_eq!(unit.target, Some(victim));
-    assert_eq!(unit.pre_attack_target, Some(victim));
-    assert_eq!(unit.pre_attack_ready_at, 11.0);
+    assert_eq!(unit.firing.pre_attack_target, Some(victim));
+    assert_eq!(unit.firing.pre_attack_ready_at, 11.0);
     assert_eq!(unit.weapon.as_ref().unwrap().ammo, Some(4));
     assert_eq!(unit.weapon_discharge_marker().sequence, 0);
 
@@ -215,7 +215,7 @@ fn windup_discharge_and_stop_change_only_the_receiving_actor() {
     let foreign = b.host_object(foreign_source).unwrap();
     assert_eq!(foreign.ai_state(), AIState::Idle);
     assert_eq!(foreign.target, None);
-    assert_eq!(foreign.pre_attack_target, None);
+    assert_eq!(foreign.firing.pre_attack_target, None);
     assert_eq!(foreign.weapon.as_ref().unwrap().ammo, Some(4));
     assert_eq!(foreign.weapon_discharge_marker().sequence, 0);
 }
@@ -242,7 +242,7 @@ fn moving_world() -> (GameLogic, ObjectId) {
     let source = logic
         .create_object("DecisionMoveSource", Team::USA, Vec3::ZERO)
         .unwrap();
-    logic.host_object_mut(source).unwrap().locomotor_surfaces =
+    logic.host_object_mut(source).unwrap().locomotor.locomotor_surfaces =
         crate::game_logic::object::LOCO_SURFACE_AIR;
     (logic, source)
 }
@@ -272,19 +272,19 @@ fn move_command_installs_a_path_in_its_receiving_world() {
     // cell-aligned in-map spot nearest the order; computeQuickPath then
     // builds the aircraft path to exactly that requested destination.
     let installed = unit
-        .requested_destination
+        .navigation.requested_destination
         .expect("requestPath stores m_requestedDestination");
     assert!(
         (installed - destination).truncate().length() < 25.0,
         "adjusted goal stays at the commanded spot: {installed:?} vs {destination:?}"
     );
-    assert_eq!(unit.path_goal_position, Some(installed));
+    assert_eq!(unit.navigation.path_goal_position, Some(installed));
     assert_eq!(unit.movement.path.last(), Some(&installed));
 
     let foreign = b.host_object(foreign_source).unwrap();
     assert_eq!(foreign.ai_state(), AIState::Idle);
     assert!(foreign.movement.path.is_empty());
-    assert_eq!(foreign.path_goal_position, None);
+    assert_eq!(foreign.navigation.path_goal_position, None);
 }
 #[test]
 fn exact_path_face_and_waypoint_change_only_the_receiving_actor() {

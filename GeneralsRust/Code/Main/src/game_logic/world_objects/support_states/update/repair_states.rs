@@ -121,7 +121,7 @@ impl GameLogic {
         if let Some(dozer) = self.objects.get_mut(&object_id) {
             dozer.movement.clear_path();
             dozer.movement.target_position = None;
-            dozer.waiting_for_path = false;
+            dozer.navigation.waiting_for_path = false;
             dozer.set_status_moving(false);
             dozer.set_locomotor_goal_none();
         }
@@ -210,7 +210,7 @@ impl GameLogic {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                obj.ignored_obstacle_id = None;
+                obj.blocking.ignored_obstacle_id = None;
                 obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -250,7 +250,7 @@ impl GameLogic {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                obj.ignored_obstacle_id = None;
+                obj.blocking.ignored_obstacle_id = None;
                 obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -273,7 +273,7 @@ impl GameLogic {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                obj.ignored_obstacle_id = None;
+                obj.blocking.ignored_obstacle_id = None;
                 obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -296,8 +296,8 @@ impl GameLogic {
                 // revalidation identical to command acceptance so landing
                 // cannot turn a ground repair-pad order into airfield service.
                 let is_above_terrain = obj.status.airborne_target
-                    || (obj.ground_height_from_terrain
-                        && obj.get_position().y > obj.ground_height + 0.01);
+                    || (obj.surface.ground_height_from_terrain
+                        && obj.get_position().y > obj.surface.ground_height + 0.01);
                 is_vehicle
                     && if is_aircraft {
                         support_target_is_airfield && is_above_terrain
@@ -311,7 +311,7 @@ impl GameLogic {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                obj.ignored_obstacle_id = None;
+                obj.blocking.ignored_obstacle_id = None;
                 obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -384,7 +384,7 @@ impl GameLogic {
             });
             if passthrough {
                 if let Some(docker) = self.objects.get_mut(&object_id) {
-                    docker.ignored_obstacle_id = Some(support_target_id);
+                    docker.blocking.ignored_obstacle_id = Some(support_target_id);
                 }
             }
             // AIDockMoveToExitState::onExit reports exit before the rally move
@@ -399,7 +399,7 @@ impl GameLogic {
                     obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                         &mut self.queued_audio_events,
                     ));
-                    obj.ignored_obstacle_id = None;
+                    obj.blocking.ignored_obstacle_id = None;
                 }
                 self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
             }

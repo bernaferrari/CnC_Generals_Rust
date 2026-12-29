@@ -33,7 +33,7 @@ pub(crate) struct SavedSkirmishAdmission {
 pub(crate) fn sync_fork_controllers(world: &mut GameLogic) {
     use gamelogic::player::{GameDifficulty, PlayerType};
 
-    let Some(branch) = world.initial_skirmish_admission.as_deref() else {
+    let Some(branch) = world.player_setup.initial_skirmish_admission.as_deref() else {
         return;
     };
     let slots: Vec<_> = branch
@@ -574,14 +574,14 @@ impl SavedSkirmishAdmission {
 
     /// Install the same player admission kernel without reroll/reset/recorder.
     pub(crate) fn admit(&self, world: &mut GameLogic) -> Result<(), String> {
-        let multiplayer = world.multiplayer_definitions.clone();
+        let multiplayer = world.player_setup.multiplayer_definitions.clone();
         self.validate_definitions_with_settings(
-            world.player_template_definitions.as_ref(),
+            world.player_setup.player_template_definitions.as_ref(),
             multiplayer.as_deref(),
         )?;
         let mut resolved = resolve_skirmish_slots_for_owner_with_settings(
             &self.config,
-            world.player_template_definitions.as_ref(),
+            world.player_setup.player_template_definitions.as_ref(),
             &mut game_engine::common::random_value::RandomState::default(),
             multiplayer.as_deref(),
         )?;
@@ -619,7 +619,7 @@ impl SavedSkirmishAdmission {
             multiplayer.as_deref(),
         )?;
         self.admit_local_selection(world);
-        world.initial_skirmish_admission = Some(Box::new(self.clone()));
+        world.player_setup.initial_skirmish_admission = Some(Box::new(self.clone()));
         Ok(())
     }
 }
@@ -685,7 +685,7 @@ mod tests {
                 config.source_game_info = Some((source, -1));
                 let mut world = GameLogic::new();
                 // The receiving world owns its authored Multiplayer.ini palette.
-                world.multiplayer_definitions = Some(std::sync::Arc::new(
+                world.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(
                     crate::skirmish_config::lobby_definition_tests::slot_palette(8),
                 ));
                 let mut peer = GameLogic::new();
@@ -757,8 +757,8 @@ mod tests {
                         .collect::<Vec<_>>(),
                     prototypes
                 );
-                assert!(world.initial_skirmish_admission.is_none());
-                assert!(peer.initial_skirmish_admission.is_none());
+                assert!(world.player_setup.initial_skirmish_admission.is_none());
+                assert!(peer.player_setup.initial_skirmish_admission.is_none());
             },
         );
     }

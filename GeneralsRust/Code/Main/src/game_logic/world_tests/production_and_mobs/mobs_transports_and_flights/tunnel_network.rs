@@ -9,7 +9,7 @@ fn tunnel_network_flags_and_capacity_installed() {
     assert!(tunnel.can_contain());
     assert_eq!(
         tunnel.garrison_capacity(),
-        game_logic.tunnel_network.capacity() as usize
+        game_logic.infrastructure.tunnel_network.capacity() as usize
     );
 }
 
@@ -78,11 +78,11 @@ fn tunnel_control_bar_inventory_is_shared_player_pool() {
         .host_object(tunnel_a)
         .expect("a")
         .tunnel_system_key();
-    game_logic.tunnel_network.on_tunnel_created(key, tunnel_a);
-    game_logic.tunnel_network.on_tunnel_created(key, tunnel_b);
+    game_logic.infrastructure.tunnel_network.on_tunnel_created(key, tunnel_a);
+    game_logic.infrastructure.tunnel_network.on_tunnel_created(key, tunnel_b);
     assert!(
         game_logic
-            .tunnel_network
+            .infrastructure.tunnel_network
             .record_enter(key, infantry_id, tunnel_a)
     );
     assert_eq!(
@@ -197,7 +197,7 @@ fn tunnel_network_shared_capacity_full_rejects_enter() {
     let tunnel_a = create_test_tunnel_network(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     let tunnel_b = create_test_tunnel_network(&mut game_logic, Vec3::new(50.0, 0.0, 0.0));
 
-    let cap = game_logic.tunnel_network.capacity() as usize;
+    let cap = game_logic.infrastructure.tunnel_network.capacity() as usize;
     let mut unit_ids = Vec::new();
     for i in 0..cap {
         // Fill half via A, half via B to prove shared pool.
@@ -319,16 +319,16 @@ fn a_rally_point_on_a_tunnel_leads_inside_even_before_it_is_finished() {
     assert!(game_logic.send_inside(rebel, factory, flag, door));
     assert!(game_logic.send_inside(stopped, factory, flag, door));
     game_logic.tick_shelters().unwrap();
-    assert_eq!(game_logic.fieldcraft.inbound.len(), 2, "both wait for the tunnel to open");
+    assert_eq!(game_logic.field_operations.fieldcraft.inbound.len(), 2, "both wait for the tunnel to open");
     assert_ne!(game_logic.host_object(rebel).unwrap().ai_state(), AIState::Entering);
 
     assert!(game_logic.unit_command_stop(stopped).unwrap());
-    assert_eq!(game_logic.fieldcraft.inbound.len(), 1, "Stop cancels only this unit's rally");
+    assert_eq!(game_logic.field_operations.fieldcraft.inbound.len(), 1, "Stop cancels only this unit's rally");
     game_logic.objects.get_mut(&tunnel).unwrap().status.under_construction = false;
     game_logic.tick_shelters().unwrap();
-    assert!(game_logic.fieldcraft.inbound.is_empty());
+    assert!(game_logic.field_operations.fieldcraft.inbound.is_empty());
     assert_eq!(game_logic.host_object(rebel).unwrap().ai_state(), AIState::Entering);
     let stopped = game_logic.host_object(stopped).unwrap();
     assert_eq!(stopped.ai_state(), AIState::Idle);
-    assert!(stopped.target.is_none() && stopped.requested_destination.is_none());
+    assert!(stopped.target.is_none() && stopped.navigation.requested_destination.is_none());
 }

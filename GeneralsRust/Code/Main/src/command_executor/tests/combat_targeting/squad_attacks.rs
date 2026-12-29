@@ -49,7 +49,7 @@ fn attack_team_reacquires_after_victim_dies() {
         assert!(exec.execute_attack_team(&[u], 0, 7) == CommandResult::Success);
     }
     assert_eq!(logic.host_object(u).unwrap().target, Some(near));
-    assert_eq!(logic.host_object(u).unwrap().max_shots_to_fire, 7);
+    assert_eq!(logic.host_object(u).unwrap().firing.max_shots_to_fire, 7);
     logic.host_object_mut(near).unwrap().health.current = 0.0;
     logic.tick_attack_team_persist(&[u]);
     assert_eq!(
@@ -172,7 +172,7 @@ fn attack_team_passive_ai_uses_last_attacker() {
         let o = logic.host_object_mut(u).unwrap();
         o.owner_player_id = Some(1);
         o.set_ai_attitude(HostAiAttitude::Passive);
-        o.last_damage_source = Some(far);
+        o.damage.last_damage_source = Some(far);
         crate::fixture_content::arm_slot_with_stats(
             o,
             0,
@@ -247,7 +247,7 @@ fn attack_team_persist_never_bleeds_into_same_faction_team() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.attack_priority_set = Some("AIGroup.AttackTeam.GLA_TargetSquad".into());
+        unit.orders.attack_priority_set = Some("AIGroup.AttackTeam.GLA_TargetSquad".into());
         unit.set_auto_acquire_when_idle(true);
     }
 
@@ -258,7 +258,7 @@ fn attack_team_persist_never_bleeds_into_same_faction_team() {
     assert_eq!(unit.target, Some(replacement));
     assert_ne!(unit.target, Some(outsider));
     assert_eq!(
-        unit.attack_priority_set.as_deref(),
+        unit.orders.attack_priority_set.as_deref(),
         Some("AIGroup.AttackTeam.GLA_TargetSquad")
     );
 }

@@ -107,7 +107,7 @@ fn received_object_without_create_die_does_not_take_a_name_fallback() {
         .create_object_for_player("DaisyCutterBomb", 7, glam::Vec3::ZERO)
         .unwrap();
     assert!(
-        game.host_object(id).unwrap().create_object_die.is_none(),
+        game.host_object(id).unwrap().demise.create_object_die.is_none(),
         "the receiving Object's explicit absence of CreateObjectDie must not discover the legacy name fallback"
     );
 }

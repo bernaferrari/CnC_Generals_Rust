@@ -246,7 +246,7 @@ fn assert_ranger_admission(game_logic: &GameLogic, ranger_id: ObjectId) {
         "the authored zero-delay deadline is the processed installation frame"
     );
     assert_eq!(ranger.health.current, 120.0);
-    assert_eq!(ranger.fire_intent_count, 0);
+    assert_eq!(ranger.firing.fire_intent_count, 0);
     assert_eq!(ranger.weapon_discharge_marker().sequence, 0);
 }
 
@@ -280,7 +280,7 @@ fn assert_fresh_smoke_discharge(
         .expect("shooter remains admitted");
     let marker = ranger.weapon_discharge_marker();
     assert!(
-        ranger.fire_intent_count > prior_shots,
+        ranger.firing.fire_intent_count > prior_shots,
         "command window must produce a fresh shot"
     );
     assert!(
@@ -294,7 +294,7 @@ fn assert_fresh_smoke_discharge(
         ranger.team,
         marker.logic_frame,
         game_logic.get_frame(),
-        ranger.fire_intent_count,
+        ranger.firing.fire_intent_count,
         game_logic.get_object(target).unwrap().health.current,
     );
 }
@@ -522,7 +522,7 @@ fn run_basic_faction_flow(human_team: Team) {
     assert_smoke_attack_legal(&game_logic, ranger_id, enemy_command_center);
     let first_processed_frame = game_logic.get_frame();
     let ranger_before = game_logic.get_object(ranger_id).unwrap();
-    let prior_shots = ranger_before.fire_intent_count;
+    let prior_shots = ranger_before.firing.fire_intent_count;
     let prior_sequence = ranger_before.weapon_discharge_marker().sequence;
     let enemy_health_before = game_logic
         .get_object(enemy_command_center)
@@ -790,7 +790,7 @@ fn mini_skirmish_playable_flow_smoke() {
         "radar scan must activate through the command"
     );
     assert_eq!(command_center_state.ai_state(), AIState::SpecialAbility);
-    assert!(!command_center_state.special_power_ready);
+    assert!(!command_center_state.powers.special_power_ready);
 
     let save_dir = TempDir::new().expect("smoke save temp dir should be created");
     let mut save_manager = SaveFileManager::with_save_directory(save_dir.path());
@@ -837,8 +837,8 @@ fn mini_skirmish_playable_flow_smoke() {
         .get_object(command_center)
         .expect("loaded command center should exist");
     assert_eq!(loaded_command_center.ai_state(), AIState::SpecialAbility);
-    assert!(!loaded_command_center.special_power_ready);
-    assert!(loaded_command_center.special_power_cooldown_remaining > 0.0);
+    assert!(!loaded_command_center.powers.special_power_ready);
+    assert!(loaded_command_center.powers.special_power_cooldown_remaining > 0.0);
     assert_eq!(
         loaded_game_logic
             .get_object(dozer)
@@ -863,7 +863,7 @@ fn mini_skirmish_playable_flow_smoke() {
     assert_smoke_attack_legal(&game_logic, ranger_id, enemy_command_center);
     let first_processed_frame = game_logic.get_frame();
     let ranger_before = game_logic.get_object(ranger_id).unwrap();
-    let prior_shots = ranger_before.fire_intent_count;
+    let prior_shots = ranger_before.firing.fire_intent_count;
     let prior_sequence = ranger_before.weapon_discharge_marker().sequence;
     let enemy_health_before = game_logic
         .get_object(enemy_command_center)

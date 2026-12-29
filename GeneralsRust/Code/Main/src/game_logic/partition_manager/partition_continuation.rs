@@ -182,8 +182,8 @@ impl GameLogic {
             .registered_values()
             .filter_map(|actor| {
                 actor
-                    .partition_last_affect
-                    .map(|stamp| (actor.id.0, stamp, actor.partition_last_affect_applied))
+                    .vision.partition_last_affect
+                    .map(|stamp| (actor.id.0, stamp, actor.vision.partition_last_affect_applied))
             })
             .collect();
         let result = PartitionContinuation {
@@ -247,8 +247,8 @@ impl GameLogic {
                 .objects
                 .get_mut(&ObjectId(id))
                 .expect("validated scalar actor");
-            actor.partition_last_affect_applied = applied;
-            actor.partition_last_affect = Some(stamp);
+            actor.vision.partition_last_affect_applied = applied;
+            actor.vision.partition_last_affect = Some(stamp);
         }
         for (id, update_cells, check_collisions) in state.dirty {
             let actor = self
@@ -320,14 +320,14 @@ mod tests {
                 runtime.dir_x = 0.;
                 runtime.dir_y = 1.;
                 runtime.done_frame = 0;
-                object.structure_topple_data = Some(Box::new(runtime));
+                object.collapse.structure_topple_data = Some(Box::new(runtime));
                 let before = object.native_pose_revision();
                 owner
                     .update_owned_structure_topple_with_effects(id, &mut Default::default())
                     .unwrap();
                 let object = owner.objects.get(&id).unwrap();
                 assert_eq!(
-                    object.structure_topple_data.as_ref().unwrap().state,
+                    object.collapse.structure_topple_data.as_ref().unwrap().state,
                     HostStructureToppleState::Done
                 );
                 assert_eq!(object.native_pose_revision(), before + 2);
@@ -622,7 +622,7 @@ mod tests {
                 }
                 // C++ PhysicsBehavior::applyForce accumulates acceleration for the
                 // next Euler step; velocity is unchanged until integration runs.
-                assert!(owner.objects[&victim].pending_velocity_change.length_squared() > 0.);
+                assert!(owner.objects[&victim].physics.pending_velocity_change.length_squared() > 0.);
                 // Shock arms rates. Only the next physics step changes the
                 // pose and publishes the resulting partition update.
                 owner.objects.get_mut(&victim).unwrap().integrate_physics_force_phase(0);
@@ -646,14 +646,14 @@ mod tests {
                     .unwrap();
                 let object = &owner.objects[&bus];
                 assert!(
-                    object.armor_set_second_life
-                        && object.battle_bus_body.as_ref().unwrap().is_second_life
+                    object.upgrades.armor_set_second_life
+                        && object.damage.battle_bus_body.as_ref().unwrap().is_second_life
                 );
                 assert_eq!(object.health.current, 650.);
                 // C++ BattleBusSlowDeathBehavior::beginSlowDeath tosses the hulk through
                 // PhysicsBehavior::applyShock, which accumulates acceleration for the
                 // next Euler step (Weapon.cpp ordering); velocity follows integration.
-                assert!(object.pending_velocity_change.y > 0.);
+                assert!(object.physics.pending_velocity_change.y > 0.);
                 // Shock arms rates. Only the next physics step changes the
                 // pose and publishes the resulting partition update.
                 owner.objects.get_mut(&bus).unwrap().integrate_physics_force_phase(0);
@@ -879,7 +879,7 @@ mod tests {
                 assert!(!owner.partition_manager.is_registered(chute.0));
                 assert!(!owner.partition_manager.is_registered(rider.0));
                 assert!(
-                    owner.objects[&chute].drawable_hidden && owner.objects[&rider].drawable_hidden
+                    owner.objects[&chute].appearance.drawable_hidden && owner.objects[&rider].appearance.drawable_hidden
                 );
                 assert!(old_chute.upgrade().is_none() && old_rider.upgrade().is_none());
                 // A repeated admission of an already-contained rider cannot
@@ -916,8 +916,8 @@ mod tests {
                     vec![chute.0, rider.0]
                 );
                 assert!(
-                    !owner.objects[&chute].drawable_hidden
-                        && !owner.objects[&rider].drawable_hidden
+                    !owner.objects[&chute].appearance.drawable_hidden
+                        && !owner.objects[&rider].appearance.drawable_hidden
                 );
                 assert!(Arc::ptr_eq(
                     &rider_birth,

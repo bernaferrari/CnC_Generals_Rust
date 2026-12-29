@@ -470,8 +470,8 @@ impl CnCGameEngine {
         // sold/disabled fail closed like alive_construct_builder_ids.
         self.presentation_ro(id).is_some_and(|o| {
             !o.destroyed
-                && !o.sold
-                && !o.disabled
+                && !o.construction.sold
+                && !o.disables.disabled
                 && o.health_current > 0.0
                 && object_is_construct_builder(o)
         })
@@ -481,7 +481,7 @@ impl CnCGameEngine {
     pub(super) fn ui_object_can_produce(&self, id: crate::game_logic::ObjectId) -> bool {
         // Presentation-only (no live GameLogic dual-read residual).
         self.presentation_ro(id).is_some_and(|o| {
-            o.can_produce && !o.destroyed && !o.under_construction && o.health_current > 0.0
+            o.production.can_produce && !o.destroyed && !o.construction.under_construction && o.health_current > 0.0
         })
     }
 
@@ -489,14 +489,14 @@ impl CnCGameEngine {
     pub(super) fn ui_object_under_construction(&self, id: crate::game_logic::ObjectId) -> bool {
         // Presentation-only (no live GameLogic dual-read residual).
         self.presentation_ro(id)
-            .is_some_and(|o| o.under_construction && !o.destroyed && o.health_current > 0.0)
+            .is_some_and(|o| o.construction.under_construction && !o.destroyed && o.health_current > 0.0)
     }
 
     #[inline]
     pub(super) fn ui_special_power_ready(&self, id: crate::game_logic::ObjectId) -> bool {
         // Presentation-only (no live GameLogic dual-read residual).
         self.presentation_ro(id).is_some_and(|o| {
-            o.special_power_ready && !o.destroyed && o.health_current > 0.0 && !o.under_construction
+            o.special_power.ready && !o.destroyed && o.health_current > 0.0 && !o.construction.under_construction
         })
     }
 
@@ -511,7 +511,7 @@ impl CnCGameEngine {
         if o.destroyed || o.health_current <= 0.0 {
             return None;
         }
-        o.special_power_ready_template_name
+        o.special_power.ready_template_name
             .as_deref()
             .and_then(crate::command_system::special_power_type_from_template_name)
     }

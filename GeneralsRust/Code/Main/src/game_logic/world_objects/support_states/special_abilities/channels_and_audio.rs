@@ -6,7 +6,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if ai_state != &AIState::SpecialAbility {
-            let ability_channel = self.hero_abilities.ability_channel(object_id).copied();
+            let ability_channel = self.unit_abilities.hero_abilities.ability_channel(object_id).copied();
             let laser_persist = ability_channel.is_some_and(|ch| {
                 ch.kind == crate::game_logic::host_hero_abilities::SpecialAbilityKind::LaserGuided
                     && ai_state == &AIState::Attacking
@@ -19,24 +19,24 @@ impl GameLogic {
                 // C++ triggerAbilityEffect aiAttackObject(..., CMD_FROM_AI)
                 // must not onExit the PersistentPrepTime channel.
             } else if ability_channel.is_some()
-                || self.pending_special_abilities.contains_key(&object_id)
+                || self.tactical_powers.pending_special_abilities.contains_key(&object_id)
                 || self
                     .objects
                     .get(&object_id)
-                    .is_some_and(|object| object.hacker_disable_channel.is_some())
+                    .is_some_and(|object| object.interactions.hacker_disable_channel.is_some())
             {
                 // C++ SpecialAbilityUpdate::update returns immediately
                 // when m_active is false. Aborting every ordinary object
                 // cleared PACKING owned by other modules and scanned the
                 // full world for special objects on every logic tick.
-                self.pending_special_abilities.remove(&object_id);
+                self.tactical_powers.pending_special_abilities.remove(&object_id);
                 // An explicit replacement order must cancel an in-flight HDB
                 // channel without overwriting that new order's target/state.
                 // The normal packed completion path below remains responsible
                 // for putting a completed channel back to Idle.
                 if let Some(object) = self.objects.get_mut(&object_id) {
-                    if object.hacker_disable_channel.is_some() {
-                        object.hacker_disable_channel = None;
+                    if object.interactions.hacker_disable_channel.is_some() {
+                        object.interactions.hacker_disable_channel = None;
                         object.set_status_using_ability(false);
                     }
                 }
@@ -50,7 +50,7 @@ impl GameLogic {
             let has_capture = self
                 .objects
                 .get(&object_id)
-                .is_some_and(|o| o.capture_channel.is_some());
+                .is_some_and(|o| o.interactions.capture_channel.is_some());
             if has_capture {
                 self.abort_capture_channel_on_new_order(object_id);
             }
@@ -67,8 +67,8 @@ impl GameLogic {
             object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            object.ignored_obstacle_id = None;
-            object.capture_channel = None;
+            object.blocking.ignored_obstacle_id = None;
+            object.interactions.capture_channel = None;
             object.set_status_using_ability(false);
             object.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
@@ -78,7 +78,7 @@ impl GameLogic {
         self.stop_lotus_prep_sound_loop(object_id);
         self.special_ability_set_pack_model(object_id, false, false, false);
         self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
-        self.hero_abilities.clear_capture_flash(object_id);
+        self.unit_abilities.hero_abilities.clear_capture_flash(object_id);
         Ok(())
     }
 
@@ -86,13 +86,13 @@ impl GameLogic {
     /// Do not stop a newly issued move — only drop the stale channel.
     pub(super) fn abort_capture_channel_on_new_order(&mut self, object_id: ObjectId) {
         if let Some(object) = self.objects.get_mut(&object_id) {
-            object.capture_channel = None;
+            object.interactions.capture_channel = None;
             object.set_status_using_ability(false);
             clear_raising_flag_model(object);
         }
         self.stop_lotus_prep_sound_loop(object_id);
         self.special_ability_set_pack_model(object_id, false, false, false);
-        self.hero_abilities.clear_capture_flash(object_id);
+        self.unit_abilities.hero_abilities.clear_capture_flash(object_id);
     }
 
     /// C++ `SpecialAbilityUpdate::triggerAbilityEffect` AwardXPForTriggering
@@ -699,7 +699,7 @@ impl GameLogic {
         use crate::game_logic::host_hero_abilities::{SpecialAbilityChannel, SpecialAbilityPhase};
         self.special_ability_set_pack_model(object_id, true, false, false);
         self.special_ability_queue_pack_unpack_sound(object_id, kind, false);
-        self.hero_abilities.set_ability_channel(
+        self.unit_abilities.hero_abilities.set_ability_channel(
             object_id,
             SpecialAbilityChannel::new(kind, target_id, SpecialAbilityPhase::Unpacking, unpack_ms),
         );
@@ -729,7 +729,7 @@ impl GameLogic {
     ) {
         self.stop_lotus_prep_sound_loop(object_id);
         self.kill_special_objects_with_effects(object_id, effects);
-        self.hero_abilities.take_ability_channel(object_id);
+        self.unit_abilities.hero_abilities.take_ability_channel(object_id);
         self.special_ability_set_pack_model(object_id, false, false, false);
         if let Some(object) = self.objects.get_mut(&object_id) {
             object.set_status_using_ability(false);

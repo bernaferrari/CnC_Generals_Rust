@@ -72,8 +72,8 @@ End
     )])
     .unwrap();
     owner.admit_receiving_module_content(content).unwrap();
-    owner.world_min = Vec3::ZERO;
-    owner.world_max = Vec3::splat(1000.0);
+    owner.bounds.world_min = Vec3::ZERO;
+    owner.bounds.world_max = Vec3::splat(1000.0);
     owner.add_player(Player::new(1, Team::USA, "ContainOwner", true));
     let container = owner
         .create_object_for_player("OwnedContainDeath", 1, Vec3::new(50.0, 0.0, 50.0))
@@ -85,7 +85,7 @@ End
         owner
             .host_object(rider)
             .unwrap()
-            .cur_locomotor_name
+            .locomotor.cur_locomotor_name
             .is_some()
     );
     if owner
@@ -93,10 +93,10 @@ End
         .unwrap()
         .is_cave_style_container()
     {
-        let index = owner.host_object(container).unwrap().cave_index;
+        let index = owner.host_object(container).unwrap().passengers.cave_index;
         assert!(
             owner
-                .cave_system
+                .infrastructure.cave_system
                 .record_enter(index, rider, container, Team::USA)
                 .0
         );
@@ -178,7 +178,7 @@ fn unfree_rider_kill_completes_receiving_callbacks_before_container_death_effect
     let (peer, peer_container, peer_rider) = parsed_world("TransportContain", module, 0);
     assert_eq!((container, rider), (peer_container, peer_rider));
     owner.frame = 42;
-    owner.host_object_mut(rider).unwrap().cur_locomotor_name = None;
+    owner.host_object_mut(rider).unwrap().locomotor.cur_locomotor_name = None;
     kill(&mut owner, container);
     let passenger = owner.host_object(rider).unwrap();
     assert_eq!(passenger.health.current, 0.0);
@@ -202,7 +202,7 @@ fn unfree_rider_kill_completes_receiving_callbacks_before_container_death_effect
 fn unfree_rider_indestructible_kill_does_not_force_death_dispatch() {
     let (mut owner, container, rider) = parsed_world("TransportContain", "", 0);
     let passenger = owner.host_object_mut(rider).unwrap();
-    passenger.cur_locomotor_name = None;
+    passenger.locomotor.cur_locomotor_name = None;
     passenger.indestructible = true;
     kill(&mut owner, container);
     let passenger = owner.host_object(rider).unwrap();
@@ -326,7 +326,7 @@ fn unfree_rider_destroy_flag_skips_body_death_and_its_instant_creation_effect() 
         .template_mut()
         .contain_module
         .destroy_riders_who_are_not_free_to_exit = true;
-    owner.host_object_mut(rider).unwrap().cur_locomotor_name = None;
+    owner.host_object_mut(rider).unwrap().locomotor.cur_locomotor_name = None;
     kill(&mut owner, container);
     assert!(owner.host_object(rider).unwrap().status.destroyed);
     assert!(!owner.host_object(rider).unwrap().status.on_die_started);
@@ -371,24 +371,24 @@ fn cave_death_remaps_shared_pool_before_last_entrance_direct_destruction() {
     let (mut owner, first, rider) = parsed_world("CaveContain", "", 100);
     let (peer, peer_first, peer_rider) = parsed_world("CaveContain", "", 100);
     assert_eq!((first, rider), (peer_first, peer_rider));
-    let index = owner.host_object(first).unwrap().cave_index;
-    assert_eq!(owner.cave_system.index_of(first), Some(index));
+    let index = owner.host_object(first).unwrap().passengers.cave_index;
+    assert_eq!(owner.infrastructure.cave_system.index_of(first), Some(index));
     let second = owner
         .create_object_for_player("OwnedContainDeath", 1, Vec3::new(100.0, 0.0, 50.0))
         .unwrap();
-    assert_eq!(owner.cave_system.index_of(second), Some(index));
-    assert_eq!(owner.cave_system.contained_for_index(index), vec![rider]);
+    assert_eq!(owner.infrastructure.cave_system.index_of(second), Some(index));
+    assert_eq!(owner.infrastructure.cave_system.contained_for_index(index), vec![rider]);
     kill(&mut owner, first);
     assert_eq!(owner.host_object(rider).unwrap().health.current, 100.0);
     assert_eq!(owner.host_object(rider).unwrap().contained_by, Some(second));
-    assert_eq!(owner.cave_system.contained_for_index(index), vec![rider]);
-    assert_eq!(peer.cave_system.index_of(first), Some(index));
+    assert_eq!(owner.infrastructure.cave_system.contained_for_index(index), vec![rider]);
+    assert_eq!(peer.infrastructure.cave_system.index_of(first), Some(index));
     assert_eq!(peer.host_object(rider).unwrap().contained_by, Some(first));
     kill(&mut owner, second);
     assert!(owner.host_object(rider).unwrap().status.destroyed);
     assert!(!owner.host_object(rider).unwrap().status.on_die_started);
     assert_eq!(owner.host_object(rider).unwrap().contained_by, None);
-    assert!(owner.cave_system.contained_for_index(index).is_empty());
+    assert!(owner.infrastructure.cave_system.contained_for_index(index).is_empty());
     assert!(
         !owner
             .host_objects()
@@ -402,7 +402,7 @@ fn cave_death_uses_registered_entrance_order_even_during_sale() {
     let (mut owner, first, rider) = parsed_world("CaveContain", "", 100);
     let (peer, peer_first, peer_rider) = parsed_world("CaveContain", "", 100);
     assert_eq!((first, rider), (peer_first, peer_rider));
-    let index = owner.host_object(first).unwrap().cave_index;
+    let index = owner.host_object(first).unwrap().passengers.cave_index;
     let second = owner
         .create_object_for_player("OwnedContainDeath", 1, Vec3::new(100.0, 0.0, 50.0))
         .unwrap();
@@ -410,12 +410,12 @@ fn cave_death_uses_registered_entrance_order_even_during_sale() {
         .create_object_for_player("OwnedContainDeath", 1, Vec3::new(150.0, 0.0, 50.0))
         .unwrap();
     owner.host_object_mut(second).unwrap().status.sold = true;
-    assert_eq!(owner.cave_system.cave_ids_for_index(index), vec![first, second, third]);
+    assert_eq!(owner.infrastructure.cave_system.cave_ids_for_index(index), vec![first, second, third]);
 
     kill(&mut owner, first);
     assert_eq!(owner.host_object(rider).unwrap().contained_by, Some(second));
     assert!(!owner.host_object(rider).unwrap().status.destroyed);
-    assert_eq!(owner.cave_system.contained_for_index(index), vec![rider]);
+    assert_eq!(owner.infrastructure.cave_system.contained_for_index(index), vec![rider]);
     assert_eq!(peer.host_object(rider).unwrap().contained_by, Some(first));
 }
 #[test]
@@ -426,17 +426,17 @@ fn selling_cave_orders_shared_riders_through_sold_entrance_without_immediate_rem
     let second = owner
         .create_object_for_player("OwnedContainDeath", 1, Vec3::new(100.0, 0.0, 50.0))
         .unwrap();
-    let index = owner.host_object(first).unwrap().cave_index;
+    let index = owner.host_object(first).unwrap().passengers.cave_index;
     let before = owner.host_object(rider).unwrap().get_position();
     owner.on_selling_container(second);
-    assert_eq!(owner.cave_system.contained_for_index(index), vec![rider]);
+    assert_eq!(owner.infrastructure.cave_system.contained_for_index(index), vec![rider]);
     let passenger = owner.host_object(rider).unwrap();
     assert_eq!(passenger.contained_by, Some(first));
     assert_eq!(passenger.get_position(), before);
     assert_eq!(passenger.ai_state(), crate::game_logic::AIState::Exiting);
     assert_eq!(passenger.target, Some(second));
     assert_eq!(
-        passenger.last_command_source,
+        passenger.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
     );
     assert_eq!(peer.host_object(rider).unwrap().contained_by, Some(first));
@@ -444,24 +444,24 @@ fn selling_cave_orders_shared_riders_through_sold_entrance_without_immediate_rem
 
     owner.update_owned_passenger_exit(rider).unwrap();
     assert_eq!(owner.host_object(rider).unwrap().contained_by, None);
-    assert!(owner.cave_system.contained_for_index(index).is_empty());
-    assert_eq!(owner.cave_system.cross_exits, 1);
-    assert_eq!(peer.cave_system.contained_for_index(index), vec![rider]);
+    assert!(owner.infrastructure.cave_system.contained_for_index(index).is_empty());
+    assert_eq!(owner.infrastructure.cave_system.cross_exits, 1);
+    assert_eq!(peer.infrastructure.cave_system.contained_for_index(index), vec![rider]);
 }
 
 #[test]
 fn selling_cave_leaves_passengers_without_ai_in_the_shared_tracker() {
     let (mut owner, cave, _) = parsed_world("CaveContain", "", 100);
-    let index = owner.host_object(cave).unwrap().cave_index;
+    let index = owner.host_object(cave).unwrap().passengers.cave_index;
     let passenger = owner
         .create_object_for_player("OwnedRiderDeathWitness", 1, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     assert!(!owner.host_object(passenger).unwrap().has_ai_update_interface());
-    assert!(owner.cave_system.record_enter(index, passenger, cave, Team::USA).0);
+    assert!(owner.infrastructure.cave_system.record_enter(index, passenger, cave, Team::USA).0);
     owner.set_fixture_object_contained_by(passenger, Some(cave));
     let position = owner.host_object(passenger).unwrap().get_position();
     owner.on_selling_container(cave);
-    assert!(owner.cave_system.is_in_network(index, passenger));
+    assert!(owner.infrastructure.cave_system.is_in_network(index, passenger));
     assert_eq!(owner.host_object(passenger).unwrap().contained_by, Some(cave));
     assert_eq!(owner.host_object(passenger).unwrap().get_position(), position);
 }
@@ -479,16 +479,16 @@ fn cave_exit_rejects_an_entrance_from_another_network() {
     let other = owner
         .create_object_for_player("OwnedContainDeath", 1, Vec3::new(100.0, 0.0, 50.0))
         .unwrap();
-    let index = owner.host_object(first).unwrap().cave_index;
+    let index = owner.host_object(first).unwrap().passengers.cave_index;
     assert!(!owner.try_set_cave_index(other, index + 1));
     // Both trackers must be empty when the connection changes.
     assert!(owner.exit_cave_unit(rider, first));
     assert_eq!(owner.host_object(rider).unwrap().contained_by, None);
     assert_eq!(owner.host_object(rider).unwrap().get_position(), owner.host_object(first).unwrap().get_position());
     assert!(owner.try_set_cave_index(other, index + 1));
-    assert!(owner.cave_system.record_enter(index, rider, first, Team::USA).0);
+    assert!(owner.infrastructure.cave_system.record_enter(index, rider, first, Team::USA).0);
     assert!(!owner.exit_cave_unit(rider, other));
-    assert_eq!(owner.cave_system.contained_for_index(index), vec![rider]);
+    assert_eq!(owner.infrastructure.cave_system.contained_for_index(index), vec![rider]);
 }
 
 #[test]
@@ -496,14 +496,14 @@ fn cave_evacuation_removes_the_receiving_shared_roster_once() {
     let (mut owner, cave, rider) = parsed_world("CaveContain", "", 100);
     let (peer, peer_cave, peer_rider) = parsed_world("CaveContain", "", 100);
     assert_eq!((cave, rider), (peer_cave, peer_rider));
-    let index = owner.host_object(cave).unwrap().cave_index;
+    let index = owner.host_object(cave).unwrap().passengers.cave_index;
     assert!(owner.evacuate_container_now(cave, false).unwrap());
     assert_eq!(owner.host_object(rider).unwrap().ai_state(), crate::game_logic::AIState::Exiting);
     owner.update_ai(&[rider], 1.0 / 30.0).unwrap();
-    assert!(owner.cave_system.contained_for_index(index).is_empty());
-    assert_eq!(owner.cave_system.exits, 1);
+    assert!(owner.infrastructure.cave_system.contained_for_index(index).is_empty());
+    assert_eq!(owner.infrastructure.cave_system.exits, 1);
     assert_eq!(owner.host_object(rider).unwrap().contained_by, None);
-    assert_eq!(peer.cave_system.contained_for_index(index), vec![rider]);
+    assert_eq!(peer.infrastructure.cave_system.contained_for_index(index), vec![rider]);
     assert_eq!(peer.host_object(rider).unwrap().contained_by, Some(cave));
 }
 
@@ -513,10 +513,10 @@ fn cave_exit_accepts_same_index_after_entrance_unregistered() {
     let second = owner
         .create_object_for_player("OwnedContainDeath", 1, Vec3::new(100.0, 0.0, 50.0))
         .unwrap();
-    let index = owner.host_object(first).unwrap().cave_index;
-    assert!(!owner.cave_system.on_cave_destroyed(second).cave_in);
-    assert_eq!(owner.cave_system.index_of(second), None);
+    let index = owner.host_object(first).unwrap().passengers.cave_index;
+    assert!(!owner.infrastructure.cave_system.on_cave_destroyed(second).cave_in);
+    assert_eq!(owner.infrastructure.cave_system.index_of(second), None);
     assert!(owner.exit_cave_unit(rider, second));
-    assert!(owner.cave_system.contained_for_index(index).is_empty());
+    assert!(owner.infrastructure.cave_system.contained_for_index(index).is_empty());
     assert_eq!(owner.host_object(rider).unwrap().contained_by, None);
 }

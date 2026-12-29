@@ -70,9 +70,9 @@ fn money_crate_identity_freezes_for_click_routing() {
         .create_object("HealCrate", Team::Neutral, glam::Vec3::new(15.0, 0.0, 0.0))
         .expect("heal");
     logic
-        .host_money_crates
+        .income.host_money_crates
         .register_salvage_crate(salvage_id, 40);
-    logic.host_money_crates.register_heal_crate(heal_id);
+    logic.income.host_money_crates.register_heal_crate(heal_id);
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let salvage_obj = frame
@@ -263,7 +263,7 @@ fn control_group_recall_drops_enclosed_unselectable_and_keeps_live_non_local_lik
         .iter()
         .find(|object| object.id == garrisoned)
         .expect("enclosed actor remains in the simulation roster");
-    assert_eq!(enclosed.contained_by, Some(ObjectId(50)));
+    assert_eq!(enclosed.occupants.contained_by, Some(ObjectId(50)));
     assert!(enclosed.drawable_hidden);
     assert!(!frame.renderable_object_ids().contains(&garrisoned));
     let select_team = frame.filter_live_squad_ids(&stored, true);
@@ -358,7 +358,7 @@ fn screen_box_select_uses_the_camera_pixel_region_not_a_world_xz_aabb() {
         .iter_mut()
         .find(|object| object.id == outside_screen)
         .expect("frozen off-rectangle unit")
-        .selection_radius = 10_000.0;
+        .bounds.selection_radius = 10_000.0;
     let view = Mat4::look_at_rh(Vec3::new(70.0, 90.0, 110.0), Vec3::ZERO, Vec3::Y);
     let projection = Mat4::perspective_rh(60.0_f32.to_radians(), 1.0, 1.0, 2_000.0);
 
@@ -831,7 +831,7 @@ fn screen_region_queries_keep_inclusive_frustum_edges_in_both_drag_directions() 
         .unwrap();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.objects.len(), 1);
-    assert_eq!(frame.objects[0].max_garrison, 4);
+    assert_eq!(frame.objects[0].occupants.max_garrison, 4);
 
     // Unit clip-space projection puts the inclusive frustum edges exactly at
     // pixel 0 and 1000; the drag extends beyond each side of the viewport.

@@ -196,7 +196,7 @@ impl GameLogic {
             return;
         };
         let side = live_side.or_else(|| ai.side_info_name().map(str::to_string));
-        let desired = self.ai_definitions.data()
+        let desired = self.map_definitions.ai_definitions.data()
             .side_info
             .iter()
             .filter(|info| side.as_deref().is_some_and(|side| info.side.eq_ignore_ascii_case(side)))

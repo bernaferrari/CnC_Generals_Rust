@@ -109,7 +109,7 @@ fn fallback_starting_builders_spawn_with_their_faction_roles_and_shroud() {
                 .expect("builder locomotor");
             assert!(
                 logic
-                    .locomotor_definitions
+                    .combat_rules.locomotor_definitions
                     .store()
                     .find_template(locomotor)
                     .is_some(),

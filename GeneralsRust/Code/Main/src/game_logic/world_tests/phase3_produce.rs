@@ -451,13 +451,13 @@ fn factory_door_phases_use_ini_door_times() {
         o.set_status_under_construction(false);
         o.construction.percent = 1.0;
         o.start_production_door_cycle(0);
-        assert_eq!(o.production_doors.phases[0], 1);
+        assert_eq!(o.production.production_doors.phases[0], 1);
         assert_eq!(
-            o.production_doors.phase_end_frames[0],
+            o.production.production_doors.phase_end_frames[0],
             structure_economy_ms_to_frames(3250)
         );
         assert_ne!(
-            o.production_doors.phase_end_frames[0], 15,
+            o.production.production_doors.phase_end_frames[0], 15,
             "must not use hardcoded 15f opening"
         );
     }
@@ -568,7 +568,7 @@ fn completed_ranger_leaves_barracks_without_a_door_cycle() {
                 item.construction_frames = 10_000;
             }
         }
-        o.production_doors.phases[0] = 0;
+        o.production.production_doors.phases[0] = 0;
     }
     let before_units = logic
         .host_objects()
@@ -586,7 +586,7 @@ fn completed_ranger_leaves_barracks_without_a_door_cycle() {
         before_units + 1,
         "the completed ranger should leave on the first production tick"
     );
-    assert_eq!(logic.host_object(bid).unwrap().production_doors.phases[0], 0);
+    assert_eq!(logic.host_object(bid).unwrap().production.production_doors.phases[0], 0);
 }
 
 #[test]
@@ -611,22 +611,22 @@ fn start_production_door_cycle_preserves_opening_deadline() {
         o.set_status_under_construction(false);
         o.construction.percent = 1.0;
         o.start_production_door_cycle(10);
-        assert_eq!(o.production_doors.phases[0], 1);
-        assert_eq!(o.production_doors.phase_end_frames[0], 10 + open);
+        assert_eq!(o.production.production_doors.phases[0], 1);
+        assert_eq!(o.production.production_doors.phase_end_frames[0], 10 + open);
         o.start_production_door_cycle(11);
-        assert_eq!(o.production_doors.phases[0], 1);
+        assert_eq!(o.production.production_doors.phases[0], 1);
         assert_eq!(
-            o.production_doors.phase_end_frames[0],
+            o.production.production_doors.phase_end_frames[0],
             10 + open,
             "already-OPENING must preserve DoorOpeningTime"
         );
         assert!(!o.tick_production_door(10 + open));
         assert_eq!(
-            o.production_doors.phases[0], 1,
+            o.production.production_doors.phases[0], 1,
             "C++ keeps OPENING at the exact deadline"
         );
         assert!(!o.tick_production_door(10 + open + 1));
-        assert_eq!(o.production_doors.phases[0], 2, "door must reach WAITING_OPEN");
+        assert_eq!(o.production.production_doors.phases[0], 2, "door must reach WAITING_OPEN");
     }
 }
 
@@ -676,7 +676,7 @@ fn door_animated_factory_releases_after_opening_time() {
     logic.update_production(1.0 / 30.0);
     let (phase0, end0) = {
         let o = logic.host_object(bid).expect("wf");
-        (o.production_doors.phases[0], o.production_doors.phase_end_frames[0])
+        (o.production.production_doors.phases[0], o.production.production_doors.phase_end_frames[0])
     };
     assert_eq!(phase0, 1, "closed door starts OPENING once");
     for _ in 0..3 {
@@ -692,8 +692,8 @@ fn door_animated_factory_releases_after_opening_time() {
             .count();
         let o = logic.host_object(bid).expect("wf");
         (
-            o.production_doors.phases[0],
-            o.production_doors.phase_end_frames[0],
+            o.production.production_doors.phases[0],
+            o.production.production_doors.phase_end_frames[0],
             units,
         )
     };
@@ -708,7 +708,7 @@ fn door_animated_factory_releases_after_opening_time() {
     }
     let phase2 = logic
         .host_object(bid)
-        .map(|o| o.production_doors.phases[0])
+        .map(|o| o.production.production_doors.phases[0])
         .unwrap_or(0);
     let units = logic
         .host_objects()
@@ -753,9 +753,9 @@ fn closing_factory_door_pops_waiting_open_for_next_unit() {
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
         o.construction.percent = 1.0;
-        o.production_doors.phases[0] = 4;
-        o.production_doors.active_index = 0;
-        o.production_doors.phase_end_frames[0] = door_end_frame;
+        o.production.production_doors.phases[0] = 4;
+        o.production.production_doors.active_index = 0;
+        o.production.production_doors.phase_end_frames[0] = door_end_frame;
     }
     assert!(logic.enqueue_production(bid, "AmericaTankCrusader".into()));
     if let Some(o) = logic.host_object_mut(bid) {
@@ -772,7 +772,7 @@ fn closing_factory_door_pops_waiting_open_for_next_unit() {
     logic.update_production(1.0 / 30.0);
     let phase = logic
         .host_object(bid)
-        .map(|o| o.production_doors.phases[0])
+        .map(|o| o.production.production_doors.phases[0])
         .unwrap_or(0);
     let waiting = logic.host_object(bid).is_some_and(|o| {
         host_model_condition_has(o.model_condition_bits, door_1_waiting_open_model_bit())

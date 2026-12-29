@@ -50,7 +50,7 @@ impl GameLogic {
         let kind = container.get_template().contain_module.kind;
         let tunnel = container.is_tunnel_network_style_container();
         let ids = if tunnel {
-            self.tunnel_network
+            self.infrastructure.tunnel_network
                 .contained_for_player(container.tunnel_system_key())
         } else {
             container.contained_units()

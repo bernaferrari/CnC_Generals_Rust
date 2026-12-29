@@ -116,7 +116,7 @@ fn lifetime_case() {
     let start = world.getFrame();
     let id = parsed_owner(&mut world, true);
     let owner = world.host_object(id).unwrap();
-    assert!(owner.lifetime_update.is_none(), "no competing legacy timer");
+    assert!(owner.demise.lifetime_update.is_none(), "no competing legacy timer");
     let crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
         die_frame: due,
         active,
@@ -204,7 +204,7 @@ fn infect(world: &mut GameLogic, id: ObjectId, amount: f32) {
         health_events,
     ));
     let owner = world.host_object(id).unwrap();
-    let poison = owner.poisoned_behavior.as_ref().unwrap();
+    let poison = owner.damage.poisoned_behavior.as_ref().unwrap();
     assert!(owner.is_poison_tinted());
     assert!(poison.is_active());
     assert!(!poison.needs_frame_sync);
@@ -224,7 +224,7 @@ fn poison_case() {
     assert_eq!(owner.health.current, 90.0);
     assert_eq!(
         owner
-            .poisoned_behavior
+            .damage.poisoned_behavior
             .as_ref()
             .unwrap()
             .poison_damage_frame,
@@ -248,9 +248,9 @@ fn poison_case() {
             90.0 - 10.0 * expected_ticks as f32,
             "one poison pulse every three logic frames"
         );
-        assert_eq!(owner.last_damage_source, None);
+        assert_eq!(owner.damage.last_damage_source, None);
         assert_eq!(owner.last_damage_info_type, Some(DamageType::Unresistable));
-        let poison = owner.poisoned_behavior.as_ref().unwrap();
+        let poison = owner.damage.poisoned_behavior.as_ref().unwrap();
         assert_eq!(poison.tick_count, expected_ticks);
         assert_eq!(poison.total_dot_damage, 10.0 * expected_ticks as f32);
         assert_eq!(
@@ -295,7 +295,7 @@ fn reinfection_replaces_amount_without_postponing_pulse() {
                 world
                     .host_object(id)
                     .unwrap()
-                    .poisoned_behavior
+                    .damage.poisoned_behavior
                     .as_ref()
                     .unwrap()
                     .poison_damage_frame,
@@ -305,7 +305,7 @@ fn reinfection_replaces_amount_without_postponing_pulse() {
                 let before = owned_update(&mut world);
                 let owner = world.host_object(id).unwrap();
                 assert_eq!(owner.health.current, if before < 7 { 75.0 } else { 70.0 });
-                let poison = owner.poisoned_behavior.as_ref().unwrap();
+                let poison = owner.damage.poisoned_behavior.as_ref().unwrap();
                 assert_eq!(poison.poison_overall_stop_frame, 95);
                 assert_eq!(poison.poison_damage_amount, 5.0);
                 assert_eq!(poison.poison_damage_frame, if before < 7 { 7 } else { 10 });
@@ -343,27 +343,27 @@ fn same_id_poison_uses_each_worlds_dose_and_clock() {
         assert_eq!(b.last_damage_timestamp, Some(8));
         assert_eq!(a.last_damage_info_type, Some(DamageType::Unresistable));
         assert_eq!(b.last_damage_info_type, Some(DamageType::Unresistable));
-        assert_eq!(a.poisoned_behavior.as_ref().unwrap().poison_damage_frame, 7);
+        assert_eq!(a.damage.poisoned_behavior.as_ref().unwrap().poison_damage_frame, 7);
         assert_eq!(
-            b.poisoned_behavior.as_ref().unwrap().poison_damage_frame,
+            b.damage.poisoned_behavior.as_ref().unwrap().poison_damage_frame,
             11
         );
         assert_eq!(
-            a.poisoned_behavior
+            a.damage.poisoned_behavior
                 .as_ref()
                 .unwrap()
                 .poison_overall_stop_frame,
             91
         );
         assert_eq!(
-            b.poisoned_behavior
+            b.damage.poisoned_behavior
                 .as_ref()
                 .unwrap()
                 .poison_overall_stop_frame,
             95
         );
-        assert_eq!(a.poisoned_behavior.as_ref().unwrap().tick_count, 1);
-        assert_eq!(b.poisoned_behavior.as_ref().unwrap().tick_count, 1);
+        assert_eq!(a.damage.poisoned_behavior.as_ref().unwrap().tick_count, 1);
+        assert_eq!(b.damage.poisoned_behavior.as_ref().unwrap().tick_count, 1);
         assert!(a.is_poison_tinted() && b.is_poison_tinted());
     });
 }
@@ -416,7 +416,7 @@ fn poison_behavior_uses_authored_interval_and_duration() {
             health_events,
         ));
         let owner = world.host_object(id).unwrap();
-        let poison = owner.poisoned_behavior.as_ref().unwrap();
+        let poison = owner.damage.poisoned_behavior.as_ref().unwrap();
         // C++ INI::parseDurationUnsignedInt rounds milliseconds up to logic
         // frames: 200ms=6f and 1000ms=30f, not the retail 100ms/3000ms copy.
         assert_eq!(poison.poison_damage_frame, frame + 6);
@@ -467,14 +467,14 @@ End
                 health_events,
             ));
             assert_eq!(world.host_object(id).unwrap().health.current, 90.0);
-            assert!(world.host_object(id).unwrap().poisoned_behavior.is_none());
+            assert!(world.host_object(id).unwrap().damage.poisoned_behavior.is_none());
             assert!(!world.host_object(id).unwrap().is_poison_tinted());
             for _ in 0..12 {
                 owned_update(&mut world);
             }
             let owner = world.host_object(id).unwrap();
             assert_eq!(owner.health.current, 90.0);
-            assert!(owner.poisoned_behavior.is_none());
+            assert!(owner.damage.poisoned_behavior.is_none());
             assert!(!owner.is_poison_tinted());
         },
     );
@@ -512,7 +512,7 @@ fn admitted_lifetime_consumes_one_wake_without_rebuilding_its_deadline() {
             assert!(
                 matches!(runtime.states[0],NativeLifecycleState::Lifetime{die_frame,active:false} if die_frame==due)
             );
-            assert!(owner.lifetime_update.is_none());
+            assert!(owner.demise.lifetime_update.is_none());
             // Returning the initial-kill request doesn't perform final destroy.
             assert!(!owner.status.on_die_started);
             assert_eq!(owner.health.current, 100.0);

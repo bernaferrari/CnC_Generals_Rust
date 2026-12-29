@@ -115,7 +115,7 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
     for passenger in near_passengers.iter().chain(&far_passengers) {
         assert_eq!(owner.host_object(*passenger).unwrap().target, Some(target));
         assert_eq!(
-            owner.host_object(*passenger).unwrap().last_command_source,
+            owner.host_object(*passenger).unwrap().orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
         assert_eq!(peer.host_object(*passenger).unwrap().target, None);
@@ -140,7 +140,7 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
         assert_eq!(object.target, Some(target));
         assert!(object.force_attack);
         assert_eq!(
-            object.last_command_source,
+            object.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
     }
@@ -223,7 +223,7 @@ fn team_stop_idles_admitted_spawn_child_with_script_source() {
     let object = owner.host_object(child).unwrap();
     assert_eq!(object.target, None);
     assert_eq!(
-        object.last_command_source,
+        object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
 }

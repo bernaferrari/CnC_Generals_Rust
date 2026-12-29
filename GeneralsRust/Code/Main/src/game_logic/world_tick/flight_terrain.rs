@@ -132,7 +132,7 @@ impl FlightTerrainView<'_> {
 
     pub(crate) fn highest_surface(&self, obj: &Object) -> f32 {
         let pos = obj.get_position();
-        let ground = self.raw_ground(pos, obj.ground_height);
+        let ground = self.raw_ground(pos, obj.surface.ground_height);
         if obj.pathfind_layer == 1 {
             return self.support_below(pos, ground, false).1;
         }
@@ -152,7 +152,7 @@ impl crate::game_logic::GameLogic {
     /// height, never from the sky (a deck overhead is not a landing).
     pub(crate) fn fall_support(&self, body: &Object, end: Vec3, start_y: f32) -> (u8, f32) {
         let probe = end.with_y(start_y.max(end.y) + 0.05);
-        let (layer, height) = self.layer_below(probe, body.ground_height, true);
+        let (layer, height) = self.layer_below(probe, body.surface.ground_height, true);
         (layer, self.contact_floor(body, end, height))
     }
 

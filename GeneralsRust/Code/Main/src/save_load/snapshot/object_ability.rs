@@ -60,18 +60,18 @@ impl ObjectAbilitySnapshot {
             }
             _ => None,
         };
-        let charge_plant_unpack = object.charge_plant_unpack_remaining_seconds.or_else(|| {
+        let charge_plant_unpack = object.interactions.charge_plant_unpack_remaining_seconds.or_else(|| {
             plant_channel
                 .filter(|channel| channel.phase == SpecialAbilityPhase::Unpacking)
                 .map(|channel| channel.remaining_seconds)
         });
-        (object.capture_channel.is_some()
-            || object.capture_flash_phase.to_bits() != 0
+        (object.interactions.capture_channel.is_some()
+            || object.interactions.capture_flash_phase.to_bits() != 0
             || charge_plant_unpack.is_some()
             || plant_channel.is_some()
             || pending_plant.is_some())
         .then_some(Self {
-            capture_flash_phase: object.capture_flash_phase,
+            capture_flash_phase: object.interactions.capture_flash_phase,
             charge_plant_unpack,
             plant_channel,
             pending_plant,
@@ -87,8 +87,8 @@ impl ObjectAbilitySnapshot {
             world.hero_abilities_mut().set_ability_channel(id, channel);
         }
         if let Some(object) = world.host_object_mut(id) {
-            object.capture_flash_phase = self.capture_flash_phase;
-            object.charge_plant_unpack_remaining_seconds = self.charge_plant_unpack.or_else(|| {
+            object.interactions.capture_flash_phase = self.capture_flash_phase;
+            object.interactions.charge_plant_unpack_remaining_seconds = self.charge_plant_unpack.or_else(|| {
                 self.plant_channel
                     .filter(|channel| channel.phase == SpecialAbilityPhase::Unpacking)
                     .map(|channel| channel.remaining_seconds)
@@ -164,7 +164,7 @@ pub(super) fn restore_hijacker(id: ObjectId, saved: HijackerState, world: &mut G
             partition,
         );
     }
-    object.hijacker = saved.into();
+    object.interactions.hijacker = saved.into();
 }
 
 fn corrupted(message: &str) -> SaveLoadError {
@@ -225,18 +225,18 @@ mod tests {
         source
             .host_object_mut(idle_ranger_id)
             .unwrap()
-            .capture_flash_phase = 0.75;
+            .interactions.capture_flash_phase = 0.75;
 
         let frame = source.frame;
         {
             let (ranger, audio) = source
                 .host_object_and_audio_events_mut(ranger_id)
                 .expect("ranger");
-            ranger.capture_channel = Some(CaptureChannelState {
+            ranger.interactions.capture_channel = Some(CaptureChannelState {
                 phase: CaptureChannelPhase::Preparing,
                 remaining_seconds: 1.25,
             });
-            ranger.capture_flash_phase = 1.75;
+            ranger.interactions.capture_flash_phase = 1.75;
             ranger.set_ai_state(
                 AIState::Capturing,
                 frame,
@@ -249,7 +249,7 @@ mod tests {
             let (burton, audio) = source
                 .host_object_and_audio_events_mut(burton_id)
                 .expect("burton");
-            burton.charge_plant_unpack_remaining_seconds = Some(2.2);
+            burton.interactions.charge_plant_unpack_remaining_seconds = Some(2.2);
             burton.set_ai_state(
                 AIState::SpecialAbility,
                 frame,
@@ -288,7 +288,7 @@ mod tests {
 
         let loaded_ranger = restored.host_object(ranger_id).expect("restored ranger");
         assert_eq!(
-            loaded_ranger.capture_channel,
+            loaded_ranger.interactions.capture_channel,
             Some(CaptureChannelState {
                 phase: CaptureChannelPhase::Preparing,
                 remaining_seconds: 1.25,
@@ -300,14 +300,14 @@ mod tests {
             "IS_USING_ABILITY must survive with the capture channel"
         );
         assert_eq!(loaded_ranger.ai_state(), AIState::Capturing);
-        assert_eq!(loaded_ranger.capture_flash_phase, 1.75);
+        assert_eq!(loaded_ranger.interactions.capture_flash_phase, 1.75);
         let idle_ranger = restored.host_object(idle_ranger_id).unwrap();
-        assert!(idle_ranger.capture_channel.is_none());
-        assert_eq!(idle_ranger.capture_flash_phase, 0.75);
+        assert!(idle_ranger.interactions.capture_channel.is_none());
+        assert_eq!(idle_ranger.interactions.capture_flash_phase, 0.75);
 
         let loaded_burton = restored.host_object(burton_id).expect("restored burton");
         assert_eq!(
-            loaded_burton.charge_plant_unpack_remaining_seconds,
+            loaded_burton.interactions.charge_plant_unpack_remaining_seconds,
             Some(2.2),
             "m_animFrames charge-plant unpack must survive load"
         );
@@ -376,8 +376,8 @@ mod tests {
         }
         {
             let rider = source.host_object_mut(hid).expect("hijacker");
-            rider.hijacker.was_airborne = true;
-            rider.hijacker.eject_pos = Some([8.0, 4.0, 6.0]);
+            rider.interactions.hijacker.was_airborne = true;
+            rider.interactions.hijacker.eject_pos = Some([8.0, 4.0, 6.0]);
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -393,13 +393,13 @@ mod tests {
             .expect("restore");
 
         let loaded = restored.host_object(hid).expect("restored hijacker");
-        assert_eq!(loaded.hijacker.vehicle_id, Some(vid));
-        assert!(loaded.hijacker.in_vehicle);
-        assert!(loaded.hijacker.update_active);
-        assert!(loaded.hijacker.was_airborne);
-        assert_eq!(loaded.hijacker.eject_pos, Some([8.0, 4.0, 6.0]));
+        assert_eq!(loaded.interactions.hijacker.vehicle_id, Some(vid));
+        assert!(loaded.interactions.hijacker.in_vehicle);
+        assert!(loaded.interactions.hijacker.update_active);
+        assert!(loaded.interactions.hijacker.was_airborne);
+        assert_eq!(loaded.interactions.hijacker.eject_pos, Some([8.0, 4.0, 6.0]));
         assert!(
-            loaded.status.masked && loaded.drawable_hidden,
+            loaded.status.masked && loaded.appearance.drawable_hidden,
             "hidden rider residual must be reapplied after load"
         );
         let tank = restored.host_object(vid).expect("restored tank");

@@ -23,7 +23,7 @@ impl GameLogic {
             .awake()
             .filter(|(_, o)| {
                 o.is_troop_crawler_style_container()
-                    && o.assault_transport
+                    && o.passengers.assault_transport
                         .as_ref()
                         .map(|a| a.active)
                         .unwrap_or(false)
@@ -59,7 +59,7 @@ impl GameLogic {
                 let Some(c) = self.objects.get(&crawler_id) else {
                     continue;
                 };
-                let Some(a) = c.assault_transport.as_ref() else {
+                let Some(a) = c.passengers.assault_transport.as_ref() else {
                     continue;
                 };
                 (
@@ -99,7 +99,7 @@ impl GameLogic {
                         // aiExit → OpenContain ExitStart/End walk, not a 6wu pop.
                         if healthy && !is_new {
                             self.assault_transport_ai_exit_with_effects(mid, crawler_id, effects);
-                            self.troop_crawler.record_healthy_redeploy();
+                            self.transports.troop_crawler.record_healthy_redeploy();
                         }
                         continue;
                     }
@@ -108,7 +108,7 @@ impl GameLogic {
                         // C++: wounded uncontained members aiEnter unless already AI_ENTER.
                         if !already_enter {
                             self.assault_transport_ai_enter(mid, crawler_id);
-                            self.troop_crawler.record_wounded_retrieve();
+                            self.transports.troop_crawler.record_wounded_retrieve();
                         }
                         continue;
                     }
@@ -141,18 +141,18 @@ impl GameLogic {
                             ai.flight_status
                                 == generals_sim::chinook::ChinookFlightStatus::Landed
                         });
-                        c.is_final_goal = !c.is_parachuting()
+                        c.navigation.is_final_goal = !c.is_parachuting()
                             && !landed_chinook
-                            && !(c.chinook_ai.is_some() && c.allow_invalid_position)
+                            && !(c.chinook_ai.is_some() && c.navigation.allow_invalid_position)
                             && c.adjust_destinations();
-                        c.num_frames_blocked = 0;
-                        c.is_blocked_and_stuck = false;
+                        c.blocking.num_frames_blocked = 0;
+                        c.blocking.is_blocked_and_stuck = false;
                         c.set_status_moving(true);
                     }
                     let _ = self.assign_unit_path(crawler_id, dest, &[]);
                     if let Some(c) = self.objects.get_mut(&crawler_id) {
                         c.set_auto_acquire_when_idle(true);
-                        c.requested_destination = Some(dest);
+                        c.navigation.requested_destination = Some(dest);
                         c.set_ai_state(
                             AIState::AttackMoving,
                             self.frame,
@@ -178,7 +178,7 @@ impl GameLogic {
         if !c.is_troop_crawler_style_container() {
             return;
         }
-        if let Some(a) = c.assault_transport.as_mut() {
+        if let Some(a) = c.passengers.assault_transport.as_mut() {
             a.on_player_attack();
         }
     }
@@ -191,13 +191,13 @@ impl GameLogic {
         if !c.is_troop_crawler_style_container() {
             return;
         }
-        match c.assault_transport.as_mut() {
+        match c.passengers.assault_transport.as_mut() {
             Some(a) => a.on_player_attack_move([dest.x, dest.y, dest.z]),
             None => {
                 let mut a =
                     crate::game_logic::host_troop_crawler::HostAssaultTransportState::default();
                 a.on_player_attack_move([dest.x, dest.y, dest.z]);
-                c.assault_transport = Some(Box::new(a));
+                c.passengers.assault_transport = Some(Box::new(a));
             }
         }
     }
@@ -207,7 +207,7 @@ impl GameLogic {
         let active = self
             .objects
             .get(&id)
-            .and_then(|c| c.assault_transport.as_ref())
+            .and_then(|c| c.passengers.assault_transport.as_ref())
             .map(|a| a.active)
             .unwrap_or(false);
         if !active {
@@ -223,7 +223,7 @@ impl GameLogic {
         }
         self.assault_transport_retrieve_members(id);
         if let Some(c) = self.objects.get_mut(&id) {
-            if let Some(a) = c.assault_transport.as_mut() {
+            if let Some(a) = c.passengers.assault_transport.as_mut() {
                 a.clear();
             }
         }
@@ -237,7 +237,7 @@ impl GameLogic {
             let Some(c) = self.objects.get(&crawler_id) else {
                 return;
             };
-            let Some(a) = c.assault_transport.as_ref() else {
+            let Some(a) = c.passengers.assault_transport.as_ref() else {
                 return;
             };
             if a.final_orders_given || !a.active {
@@ -252,7 +252,7 @@ impl GameLogic {
             )
         };
         if let Some(c) = self.objects.get_mut(&crawler_id) {
-            if let Some(a) = c.assault_transport.as_mut() {
+            if let Some(a) = c.passengers.assault_transport.as_mut() {
                 a.final_orders_given = true;
                 a.active = false;
             }
@@ -276,11 +276,11 @@ impl GameLogic {
                 if let Some(target_id) = target_id {
                     let engaged = self.apply_engagement_decision_aware(mid, target_id);
                     if let Some(unit) = self.objects.get_mut(&mid) {
-                        unit.last_command_source = HUNT_CMD_FROM_PLAYER;
+                        unit.orders.last_command_source = HUNT_CMD_FROM_PLAYER;
                         if !engaged {
                             unit.set_target_with_operation(
                                 Some(target_id),
-                                &mut self.attack_events,
+                                &mut self.events.attack_events,
                                 &mut crate::game_logic::ObjectAudio::queue(
                                     &mut self.queued_audio_events,
                                 ),
@@ -298,27 +298,27 @@ impl GameLogic {
                         ai.flight_status
                             == generals_sim::chinook::ChinookFlightStatus::Landed
                     });
-                    unit.is_final_goal = !unit.is_parachuting()
+                    unit.navigation.is_final_goal = !unit.is_parachuting()
                         && !landed_chinook
-                        && !(unit.chinook_ai.is_some() && unit.allow_invalid_position)
+                        && !(unit.chinook_ai.is_some() && unit.navigation.allow_invalid_position)
                         && unit.adjust_destinations();
-                    unit.num_frames_blocked = 0;
-                    unit.is_blocked_and_stuck = false;
+                    unit.blocking.num_frames_blocked = 0;
+                    unit.blocking.is_blocked_and_stuck = false;
                     unit.set_status_moving(true);
                 }
                 let _ = self.assign_unit_path(mid, dest, &[]);
                 if let Some(unit) = self.objects.get_mut(&mid) {
                     unit.set_auto_acquire_when_idle(true);
-                    unit.requested_destination = Some(dest);
+                    unit.navigation.requested_destination = Some(dest);
                     unit.set_ai_state(
                         AIState::AttackMoving,
                         self.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
-                    unit.last_command_source = HUNT_CMD_FROM_PLAYER;
+                    unit.orders.last_command_source = HUNT_CMD_FROM_PLAYER;
                 }
             } else if let Some(unit) = self.objects.get_mut(&mid) {
-                unit.last_command_source = HUNT_CMD_FROM_PLAYER;
+                unit.orders.last_command_source = HUNT_CMD_FROM_PLAYER;
             }
         }
     }
@@ -329,7 +329,7 @@ impl GameLogic {
             let Some(c) = self.objects.get(&crawler_id) else {
                 return;
             };
-            let Some(a) = c.assault_transport.as_ref() else {
+            let Some(a) = c.passengers.assault_transport.as_ref() else {
                 return;
             };
             a.member_ids.clone()
@@ -365,14 +365,14 @@ impl GameLogic {
         if let Some(c) = self.objects.get_mut(&crawler_id) {
             c.remove_occupant_with_partition_owner(
                 member_id,
-                &mut self.ownership_events,
+                &mut self.events.ownership_events,
                 &mut self.partition_manager,
             );
         }
         let _ =
             self.unit_command_exit_via_open_contain_with_effects(member_id, crawler_id, effects);
         if let Some(unit) = self.objects.get_mut(&member_id) {
-            unit.last_command_source = HUNT_CMD_FROM_AI;
+            unit.orders.last_command_source = HUNT_CMD_FROM_AI;
         }
     }
 
@@ -384,14 +384,14 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&member_id) {
             unit.set_order_target_with_operation(
                 Some(crawler_id),
-                &mut self.attack_events,
+                &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
-            unit.ignored_obstacle_id = Some(crawler_id);
-            unit.last_command_source = HUNT_CMD_FROM_AI;
+            unit.blocking.ignored_obstacle_id = Some(crawler_id);
+            unit.orders.last_command_source = HUNT_CMD_FROM_AI;
         }
         if let Some(pos) = crawler_pos {
             self.path_approach_with_state_ignoring(
@@ -406,7 +406,7 @@ impl GameLogic {
                 self.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
-            unit.ignored_obstacle_id = Some(crawler_id);
+            unit.blocking.ignored_obstacle_id = Some(crawler_id);
         }
     }
 
@@ -417,7 +417,7 @@ impl GameLogic {
             let Some(c) = self.objects.get(&crawler_id) else {
                 return;
             };
-            let Some(a) = c.assault_transport.as_ref() else {
+            let Some(a) = c.passengers.assault_transport.as_ref() else {
                 return;
             };
             a.member_ids.clone()
@@ -429,7 +429,7 @@ impl GameLogic {
                 drop.push(i);
                 continue;
             };
-            if !member.is_alive() || member.last_command_source != HUNT_CMD_FROM_AI {
+            if !member.is_alive() || member.orders.last_command_source != HUNT_CMD_FROM_AI {
                 drop.push(i);
             }
         }
@@ -437,7 +437,7 @@ impl GameLogic {
             return;
         }
         if let Some(c) = self.objects.get_mut(&crawler_id) {
-            if let Some(a) = c.assault_transport.as_mut() {
+            if let Some(a) = c.passengers.assault_transport.as_mut() {
                 for i in drop.into_iter().rev() {
                     a.remove_member_at(i);
                 }
@@ -461,13 +461,13 @@ impl GameLogic {
                 .map(|u| is_assault_member_wounded(u.health.current, u.health.maximum))
                 .unwrap_or(false);
             if let Some(c) = self.objects.get_mut(&crawler_id) {
-                if let Some(a) = c.assault_transport.as_mut() {
+                if let Some(a) = c.passengers.assault_transport.as_mut() {
                     let _ = a.try_add_member(occ.0, wounded);
                 }
             }
         }
         if let Some(c) = self.objects.get_mut(&crawler_id) {
-            if let Some(a) = c.assault_transport.as_mut() {
+            if let Some(a) = c.passengers.assault_transport.as_mut() {
                 a.new_occupants_are_new_members = true;
             }
         }
@@ -480,7 +480,7 @@ impl GameLogic {
         if !matches!(c.ai_state(), AIState::Attacking) && !c.status.attacking {
             return false;
         }
-        let Some(a) = c.assault_transport.as_ref() else {
+        let Some(a) = c.passengers.assault_transport.as_ref() else {
             return false;
         };
         if a.member_ids.is_empty() {

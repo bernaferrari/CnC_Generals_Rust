@@ -19,7 +19,7 @@ fn collect_world_spawn_point_bones(
     parent: &Object,
     assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
 ) -> Option<Vec<(Vec3, f32)>> {
-    if !parent.has_drawable {
+    if !parent.visuals.has_drawable {
         return None;
     }
     let Some(assets) = assets else {
@@ -460,7 +460,7 @@ impl GameLogic {
         }
         if self
             .host_object(spawned_id)
-            .is_some_and(|child| child.slaved_update.is_some())
+            .is_some_and(|child| child.squad.slaved_update.is_some())
             && !self.enslave_owned_drone(spawned_id, parent_id, (parent_birth, epoch))
         {
             self.destroy_spawn_birth_with_effects(spawned_id, child_birth, ui)?;

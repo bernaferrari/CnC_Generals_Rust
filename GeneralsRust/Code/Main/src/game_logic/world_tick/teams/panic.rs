@@ -64,10 +64,10 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.movement.clear_path();
             unit.movement.target_position = None;
-            unit.waiting_for_path = false;
-            unit.queue_for_path_frame = 0;
-            unit.ignored_obstacle_id = None;
-            unit.is_attack_path = false;
+            unit.navigation.waiting_for_path = false;
+            unit.navigation.queue_for_path_frame = 0;
+            unit.blocking.ignored_obstacle_id = None;
+            unit.navigation.is_attack_path = false;
             unit.set_status_moving(false);
             unit.set_locomotor_goal_none();
         }
@@ -131,7 +131,7 @@ impl GameLogic {
         let offset = self
             .objects
             .get(&id)
-            .map(|unit| sample_wander_group_offset(unit.wander_width_factor, |lo, hi| self.logic_random.next_int(lo, hi)))
+            .map(|unit| sample_wander_group_offset(unit.locomotor.wander_width_factor, |lo, hi| self.logic_random.next_int(lo, hi)))
             .unwrap_or(glam::Vec2::ZERO);
         let (goal, append_goal, goal_layer) = self.host_prepare_panic_goal(goal, offset);
         let actual_goal = goal;
@@ -149,8 +149,8 @@ impl GameLogic {
             panic.append_goal_position = append_goal;
             panic.goal_layer = goal_layer;
             unit.unit_ai_runtime.set_panic(Some(panic));
-            unit.is_panicking = true;
-            unit.path_extra_distance = extra_distance;
+            unit.orders.is_panicking = true;
+            unit.navigation.path_extra_distance = extra_distance;
             unit.set_adjust_destinations(!append_goal && !has_links);
             if append_goal {
                 unit.set_allow_invalid_position(true);
@@ -163,14 +163,14 @@ impl GameLogic {
             // state remains active; InternalMoveTo failure is converted by
             // AIPanicState::update into CONTINUE.
             if !path_installed {
-                unit.retry_path = true;
+                unit.blocking.retry_path = true;
             }
             // assign_unit_path installs the shared canonical Movement path;
             // its state transition preserves Panic as a native movement state.
-            unit.path_extra_distance = extra_distance;
+            unit.navigation.path_extra_distance = extra_distance;
             unit.set_adjust_destinations(!append_goal && !has_links);
-            unit.path_goal_position = Some(actual_goal);
-            unit.requested_destination = Some(actual_goal);
+            unit.navigation.path_goal_position = Some(actual_goal);
+            unit.navigation.requested_destination = Some(actual_goal);
             if append_goal {
                 unit.set_allow_invalid_position(true);
             }
@@ -250,7 +250,7 @@ impl GameLogic {
                     .then_some((
                         panic,
                         unit.is_kind_of(KindOf::CanBeRepulsed),
-                        unit.vision_range,
+                        unit.vision.vision_range,
                     ))
                 })
             else {
@@ -264,14 +264,14 @@ impl GameLogic {
             let blocked_repath = self
                 .objects
                 .get(&id)
-                .is_some_and(|unit| unit.is_blocked_and_stuck || unit.num_frames_blocked > 2 * 30);
+                .is_some_and(|unit| unit.blocking.is_blocked_and_stuck || unit.blocking.num_frames_blocked > 2 * 30);
             let mut blocked_repath_succeeded = None;
             if blocked_repath {
                 panic.blocked_repath_timestamp = self.frame;
                 let destination = self
                     .objects
                     .get(&id)
-                    .and_then(|unit| unit.requested_destination.or(unit.path_goal_position));
+                    .and_then(|unit| unit.navigation.requested_destination.or(unit.navigation.path_goal_position));
                 blocked_repath_succeeded = Some(
                     destination
                         .is_some_and(|destination| self.assign_unit_path(id, destination, &[])),
@@ -311,7 +311,7 @@ impl GameLogic {
                 let waiting = self
                     .objects
                     .get(&id)
-                    .is_some_and(|unit| unit.waiting_for_path);
+                    .is_some_and(|unit| unit.navigation.waiting_for_path);
                 if waiting {
                     continue;
                 }
@@ -326,7 +326,7 @@ impl GameLogic {
                     continue;
                 }
                 let appended = if let Some(unit) = self.objects.get_mut(&id) {
-                    if let Some(goal) = unit.path_goal_position.or(unit.requested_destination) {
+                    if let Some(goal) = unit.navigation.path_goal_position.or(unit.navigation.requested_destination) {
                         if unit
                             .movement
                             .path
@@ -421,12 +421,12 @@ impl GameLogic {
             if self
                 .objects
                 .get(&id)
-                .is_some_and(|unit| unit.wander_width_factor > 0.0)
+                .is_some_and(|unit| unit.locomotor.wander_width_factor > 0.0)
             {
                 let width = self
                     .objects
                     .get(&id)
-                    .map_or(0.0, |unit| unit.wander_width_factor);
+                    .map_or(0.0, |unit| unit.locomotor.wander_width_factor);
                 panic.group_offset = sample_wander_group_offset(width, |lo, hi| self.logic_random.next_int(lo, hi));
             }
             let (goal, append_goal, goal_layer) =
@@ -435,7 +435,7 @@ impl GameLogic {
             panic.append_goal_position = append_goal;
             panic.goal_layer = goal_layer;
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.path_extra_distance = extra;
+                unit.navigation.path_extra_distance = extra;
                 unit.set_adjust_destinations(!append_goal && !has_links);
                 unit.unit_ai_runtime.set_panic(Some(panic));
                 if append_goal {
@@ -450,11 +450,11 @@ impl GameLogic {
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 unit.unit_ai_runtime.set_panic(Some(panic));
-                unit.path_extra_distance = extra;
+                unit.navigation.path_extra_distance = extra;
                 unit.set_adjust_destinations(!append_goal && !has_links);
-                unit.path_goal_position = Some(actual_goal);
-                unit.requested_destination = Some(actual_goal);
-                unit.is_panicking = true;
+                unit.navigation.path_goal_position = Some(actual_goal);
+                unit.navigation.requested_destination = Some(actual_goal);
+                unit.orders.is_panicking = true;
             }
         }
         Ok(())

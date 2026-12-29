@@ -46,8 +46,8 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.special_power_cooldown_remaining = 0.0;
-        caster.special_power_cooldown = 10.0;
+        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.powers.special_power_cooldown = 10.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::LeafletDrop, 0.0);
     }
 
@@ -392,7 +392,7 @@ fn radar_scan_spawns_radar_van_ping_object() {
         .create_object("GLAVehicleRadarVan", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     assert!(logic.activate_radar_scan(0, Team::GLA, Vec3::new(100.0, 0.0, 100.0), Some(van_id),));
-    assert!(logic.radar_scans.pings_spawned >= 1);
+    assert!(logic.recon.radar_scans.pings_spawned >= 1);
     let ping = logic
         .host_objects()
         .registered_values()
@@ -494,7 +494,7 @@ fn spy_satellite_spawns_ping_object() {
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     assert!(logic.activate_spy_satellite(0, Team::USA, Vec3::new(100.0, 0.0, 100.0), Some(cc_id),));
-    assert!(logic.spy_satellites.pings_spawned >= 1);
+    assert!(logic.recon.spy_satellites.pings_spawned >= 1);
     let ping = logic
         .host_objects()
         .registered_values()
@@ -596,7 +596,7 @@ fn radar_scan_and_spy_sat_looker_mask_uses_player_relationship() {
 
     assert!(logic.activate_radar_scan(0, Team::USA, Vec3::new(100.0, 0.0, 100.0), None));
     let radar_mask = logic
-        .radar_scans
+        .recon.radar_scans
         .active_scans()
         .last()
         .expect("radar scan")
@@ -619,7 +619,7 @@ fn radar_scan_and_spy_sat_looker_mask_uses_player_relationship() {
 
     assert!(logic.activate_spy_satellite(0, Team::USA, Vec3::new(200.0, 0.0, 200.0), None));
     let sat_mask = logic
-        .spy_satellites
+        .recon.spy_satellites
         .active_scans()
         .last()
         .expect("spy sat")

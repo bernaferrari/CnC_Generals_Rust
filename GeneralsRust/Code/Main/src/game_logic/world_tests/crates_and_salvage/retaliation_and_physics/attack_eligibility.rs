@@ -105,7 +105,7 @@ fn jarmen_rifle_mode_has_no_vehicle_attack_cursor() {
                     .damage_type("KILL_PILOT"),
             ],
         );
-        o.active_weapon_slot = 0;
+        o.firing.active_weapon_slot = 0;
         o
     });
     let mut tank_t = ThingTemplate::new("GLATankScorpion");
@@ -131,9 +131,9 @@ fn jarmen_rifle_mode_has_no_vehicle_attack_cursor() {
         "rifle-mode Jarmen must not get a tank cursor via KILLPILOT"
     );
 
-    logic.objects.get_mut(&jid).unwrap().weapon_lock_type =
+    logic.objects.get_mut(&jid).unwrap().firing.weapon_lock_type =
         crate::game_logic::WeaponLockType::LockedPermanently;
-    logic.objects.get_mut(&jid).unwrap().weapon_lock_slot = 1;
+    logic.objects.get_mut(&jid).unwrap().firing.weapon_lock_slot = 1;
     let r_snipe = logic.get_able_to_use_weapon_against_target(
         jid,
         Some(tid),

@@ -91,7 +91,7 @@ impl CargoDelivery {
 
 impl crate::game_logic::Object {
     pub(crate) fn cargo_payload(&self) -> Option<CargoPayload> {
-        self.cargo_delivery
+        self.flights.cargo_delivery
             .as_ref()
             .map(|delivery| delivery.payload)
     }
