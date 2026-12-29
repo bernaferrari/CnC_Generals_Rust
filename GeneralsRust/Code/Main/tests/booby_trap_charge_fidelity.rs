@@ -1097,7 +1097,7 @@ fn sticky_charge_retains_exact_team_and_experience_sink_after_save() {
     assert!(peer.host_object(peer_victim).unwrap().is_alive());
 
     peer.destroy_object(peer_planter).unwrap();
-    peer.process_destroy_list();
+    peer.try_process_destroy_list().unwrap();
     assert!(peer.host_object(peer_planter).is_none());
     peer.detonate_booby_trap_at(peer_target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
     assert!(!peer.host_object(peer_victim).unwrap().is_alive());

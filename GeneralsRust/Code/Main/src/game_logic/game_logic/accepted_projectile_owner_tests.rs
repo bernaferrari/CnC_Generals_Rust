@@ -457,7 +457,7 @@ fn accepted_queue_fifo_repeated_shots_keep_frozen_source_after_retirement() {
         "accepted effects cannot replay at flight"
     );
     world.destroy_object(source).unwrap();
-    world.process_destroy_list_if_needed();
+    world.process_destroy_list();
     assert!(
         !world.objects.contains_key(&source),
         "retire through actual world destruction"

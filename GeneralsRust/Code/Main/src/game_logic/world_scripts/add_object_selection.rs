@@ -65,21 +65,15 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Add object to the game world
-    pub fn add_object(&mut self, object: Object) -> ObjectId {
-        self.add_object_with_effects(object, &mut Default::default())
+    /// Test fixtures must supply a valid object and a free ID.
+    #[cfg(test)]
+    #[track_caller]
+    pub(crate) fn add_object(&mut self, object: Object) -> ObjectId {
+        self.try_add_object(object)
+            .expect("fixture object admission failed")
     }
 
-    pub(crate) fn add_object_with_effects(
-        &mut self,
-        object: Object,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> ObjectId {
-        self.try_add_object_with_effects(object, effects)
-            .expect("Object admission requires an unoccupied, fully retired ID")
-    }
-
-    /// Checked public ingress for external tools that may supply an occupied ID.
+    /// Admit an external object after validating its template and ID.
     pub fn try_add_object(&mut self, object: Object) -> generals_sim::GameLogicResult<ObjectId> {
         self.try_add_object_with_effects(object, &mut Default::default())
     }
@@ -233,6 +227,8 @@ impl GameLogic {
         // Validate before touching old reservations, identities or callback state.
         self.validate_receiving_object_turrets(object)?;
         self.validate_host_object_admission(object.id)?;
+        // Reserve the generation before retiring any previous visibility state.
+        object.display.visual_object_generation = self.allocate_visual_object_generation()?;
         // C++ allocates fresh PartitionData for every admitted Object. The
         // retired lifetime's ghost keeps its own captured cells and snapshots,
         // but the new Object must not inherit its ID-keyed visibility history.
@@ -253,7 +249,6 @@ impl GameLogic {
         // Object-local C++ behavior state starts with the new admitted
         // lifetime. Retire the host mirror even when a replacement reuses ID.
         self.economy.income.warehouse_healing.remove(object.id);
-        object.display.visual_object_generation = self.allocate_visual_object_generation();
         object.display.visual_draw_identity_token = std::sync::Arc::new(());
         // Roster birth generations are local to their admitting world. A clone
         // cannot carry them into a new lifetime, even when IDs and generations
@@ -284,12 +279,12 @@ impl GameLogic {
 
     /// Runtime visual identity belongs to an admission, including replacing a
     /// cloned object. Temporary extraction/reinsertion preserves its identity.
-    pub(crate) fn allocate_visual_object_generation(&mut self) -> u64 {
+    fn allocate_visual_object_generation(&mut self) -> generals_sim::GameLogicResult<u64> {
         let generation = self.view.next_visual_object_generation.max(1);
-        self.view.next_visual_object_generation = generation
-            .checked_add(1)
-            .expect("visual object generation exhausted");
-        generation
+        self.view.next_visual_object_generation = generation.checked_add(1).ok_or_else(|| {
+            generals_sim::GameLogicError::Configuration("visual object generation exhausted".into())
+        })?;
+        Ok(generation)
     }
 
     pub(crate) fn host_visual_world_epoch(&self) -> u64 {
@@ -1209,11 +1204,13 @@ impl GameLogic {
             MissionScriptActionHandler::new(self.scenario.scripting.mission_scripts.clone())
                 .in_world(&self.services.world_services),
         );
-        let interpreter = self
-            .scenario.scripting.session_scripts
-            .as_mut()
-            .expect("receiving interpreter retained during detached decode")
-            .interpreter_mut();
+        let Some(scripts) = self.scenario.scripting.session_scripts.as_mut() else {
+            log::error!(
+                "Cannot admit map scripts for '{map_name}' without a receiving interpreter"
+            );
+            return false;
+        };
+        let interpreter = scripts.interpreter_mut();
         if let Err(error) = interpreter.admit_map_scripts(
             &lists,
             difficulty,
@@ -1250,3 +1247,30 @@ mod successful_script_owner_tests;
 
 #[cfg(test)]
 mod admission_lifetime_tests;
+
+#[test]
+fn generation_exhaustion_rejects_new_birth_before_installation() {
+    let mut world = GameLogic::new();
+    world.view.next_visual_object_generation = u64::MAX - 1;
+    let new_object = |id| {
+        Object::new(
+            ThingTemplate::new("GenerationProbe"),
+            ObjectId(id),
+            Team::USA,
+        )
+    };
+    world.try_admit_host_object(new_object(98)).unwrap();
+    let result = world.try_admit_host_object(new_object(99));
+    assert!(
+        matches!(result, Err(generals_sim::GameLogicError::Configuration(message))
+        if message.contains("generation exhausted"))
+    );
+    assert!(!world.objects.contains_key(&ObjectId(99)));
+    assert_eq!(world.view.next_visual_object_generation, u64::MAX);
+    assert_eq!(
+        world.objects[&ObjectId(98)]
+            .display
+            .visual_object_generation,
+        u64::MAX - 1
+    );
+}

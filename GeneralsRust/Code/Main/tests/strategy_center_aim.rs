@@ -609,7 +609,7 @@ fn generic_aim_control(mode: GenericAimControl) {
             }
             GenericAimControl::NoTurret => unreachable!(),
         }
-        logic.add_object(object)
+        logic.try_add_object(object).unwrap()
     } else {
         logic.create_object_for_player(name, 0, Vec3::ZERO).unwrap()
     };

@@ -16,44 +16,19 @@ impl GameLogic {
         !self.objects_to_destroy.is_empty() || self.objects.failed_retirement_reason().is_some()
     }
 
-    #[inline]
-    pub fn process_destroy_list_if_needed(&mut self) {
-        self.process_destroy_list_if_needed_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(crate) fn process_destroy_list_if_needed_with_effects(
-        &mut self,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        self.process_destroy_list_if_needed_with_effects_checked(presentation_effects)
-            .expect("native physical Drawable retirement must complete")
-    }
-
-    pub(crate) fn process_destroy_list_if_needed_with_effects_checked(
-        &mut self,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        if self.has_pending_destroy_work() {
-            self.process_destroy_list_with_effects_checked(presentation_effects)?;
+    /// Drain pending retirements without a presentation sink. Live ticks pass
+    /// their effects directly so callbacks stay on the driving instance.
+    pub fn try_process_destroy_list(&mut self) -> generals_sim::GameLogicResult<()> {
+        if !self.has_pending_destroy_work() {
+            return Ok(());
         }
-
-        Ok(())
+        self.process_destroy_list_with_effects_checked(&mut Default::default())
     }
 
-    pub fn process_destroy_list(&mut self) {
-        self.process_destroy_list_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(crate) fn process_destroy_list_with_effects(
-        &mut self,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        self.process_destroy_list_with_effects_checked(presentation_effects)
-            .expect("native physical Drawable retirement must complete")
+    #[cfg(test)]
+    #[track_caller]
+    pub(crate) fn process_destroy_list(&mut self) {
+        self.try_process_destroy_list().unwrap();
     }
 
     pub(crate) fn process_destroy_list_with_effects_checked(
@@ -1035,12 +1010,12 @@ End
                 ..Default::default()
 },
         );
-        logic.process_destroy_list_with_effects(
+        logic.process_destroy_list_with_effects_checked(
             &mut crate::game_logic::ScriptPresentationEffects {
                 audio: Some(&mut output),
                 ..Default::default()
-},
-        );
+            },
+        ).unwrap();
         let r = logic.host_object(rider).expect("survivor stays in world");
         assert!(
             r.is_alive(),

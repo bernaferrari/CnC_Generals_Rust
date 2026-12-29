@@ -347,7 +347,7 @@ fn team_hunt_membership_named_leave_retirement_and_reset_are_session_owned() {
         owner.ai_group_id_of(second).is_some(),
         "queued removal retains membership until destructor"
     );
-    owner.process_destroy_list();
+    owner.try_process_destroy_list().unwrap();
     assert_eq!(owner.ai_group_id_of(second), None);
     assert_eq!(
         peer.ai_group_members_of(first).as_deref(),
@@ -356,7 +356,7 @@ fn team_hunt_membership_named_leave_retirement_and_reset_are_session_owned() {
     // Finish the previous lifetime before admitting a replacement with the
     // same ID; its group membership must not follow the new birth.
     peer.destroy_object(first).unwrap();
-    peer.process_destroy_list();
+    peer.try_process_destroy_list().unwrap();
     let replacement = generals_main::game_logic::Object::new(
         generals_main::game_logic::ThingTemplate::new("Replacement"),
         first,

@@ -1018,7 +1018,7 @@ End
         logic.has_pending_destroy_work(),
         "retail DestroyDie must queue the reactor without a fabricated topple"
     );
-    logic.process_destroy_list_if_needed();
+    logic.process_destroy_list();
     assert!(
         logic.host_object(plant_id).is_none(),
         "ordinary deletion must consume the reactor"

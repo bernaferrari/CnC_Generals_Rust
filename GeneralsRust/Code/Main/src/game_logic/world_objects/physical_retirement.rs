@@ -54,6 +54,18 @@ impl GameLogic {
             .map(|reason| generals_sim::GameLogicError::Configuration(reason.to_owned()))
     }
 
+    fn retirement_interpreter(
+        &self,
+    ) -> generals_sim::GameLogicResult<&generals_sim::scripting::interpreter::ScriptInterpreter>
+    {
+        self.script_interpreter().ok_or_else(|| {
+            generals_sim::GameLogicError::Configuration(
+                "physical retirement requires the receiving interpreter after its script loan"
+                    .into(),
+            )
+        })
+    }
+
     pub(in super::super) fn take_object_for_physical_retirement(
         &mut self,
         id: ObjectId,
@@ -62,12 +74,7 @@ impl GameLogic {
         if let Some(error) = self.object_retirement_error() {
             return Err(error);
         }
-        if self.script_interpreter().is_none() {
-            return Err(generals_sim::GameLogicError::Configuration(
-                "physical retirement requires the receiving interpreter after its script loan"
-                    .into(),
-            ));
-        }
+        self.retirement_interpreter()?;
         // Old pending-deletion records can still contain an active bonus.
         self.remove_plant_power_bonuses_on_delete(id);
         // RadarUpgrade::onDelete belongs to the still-installed phase. This
@@ -184,9 +191,14 @@ impl GameLogic {
             self.scenario.scripting.named_script_cache
                 .remove(id, &object.display.visual_draw_identity_token);
         }
-        self.script_interpreter()
-            .expect("retirement interpreter preflight")
-            .clear_destroyed_object(id.0);
+        match self.retirement_interpreter() {
+            Ok(interpreter) => interpreter.clear_destroyed_object(id.0),
+            Err(error) => {
+                self.objects
+                    .retain_failed_retirement(object, error.to_string());
+                return Err(error);
+            }
+        }
         Ok(Some(object))
     }
 

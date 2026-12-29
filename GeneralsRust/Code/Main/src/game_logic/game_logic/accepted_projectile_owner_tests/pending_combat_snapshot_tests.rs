@@ -63,7 +63,7 @@ fn encoded_pending_missile_keeps_accepted_launch_pose_after_shooter_is_destroyed
     crate::game_logic::combat::queue_projectile(&mut source_world.weapons.combat_system, shot);
     source_world.set_fixture_object_position(source, Vec3::new(35.0, 0.0, 20.0));
     source_world.destroy_object(source).unwrap();
-    source_world.process_destroy_list_if_needed();
+    source_world.process_destroy_list();
 
     let mut original = SnapshotBuilder::new().create_world_snapshot(&source_world).unwrap();
     let expected_pending = generals_save::codec::encode(&original.pending_combat).unwrap();
@@ -152,7 +152,7 @@ fn pending_combat_snapshot_accepted_fifo_replaces_in_place_queue_and_keeps_retir
     );
     assert!(source_world.weapons.combat_system.take_fire_ocl().is_empty());
     source_world.destroy_object(source).unwrap();
-    source_world.process_destroy_list_if_needed();
+    source_world.process_destroy_list();
     assert!(!source_world.objects.contains_key(&source));
     // C++ getProducer resolves through the current roster. The original
     // producer was present at fire time and is absent at the save boundary.
@@ -225,7 +225,7 @@ fn pending_combat_snapshot_finite_deadline_survives_fresh_and_in_place_same_id_l
     assert_eq!(second.objects[&other_target].active_body_ledger.health.current, 100.0);
     assert_eq!(first.weapons.combat_system.projectile_count(), 0);
     first.destroy_object(source).unwrap();
-    first.process_destroy_list_if_needed();
+    first.process_destroy_list();
     assert!(!first.objects.contains_key(&source));
     let first_save = encoded_snapshot(&first);
     let second_save = encoded_snapshot(&second);

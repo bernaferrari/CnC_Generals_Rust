@@ -113,7 +113,7 @@ fn particle_pulse_uses_firing_cannon_rules_after_queued_and_active_restore() {
     assert_eq!(receiving.host_object(victim).unwrap().active_body_ledger.health.current, 965.);
 
     receiving.destroy_object(cannon).unwrap();
-    receiving.process_destroy_list_if_needed();
+    receiving.try_process_destroy_list().unwrap();
     assert!(receiving.host_object(cannon).is_none());
     let active = builder.create_world_snapshot(&receiving).unwrap();
     let (mut resumed, _) = arena(" DamageType = PARTICLE_BEAM\n DeathType = LASERED\n");

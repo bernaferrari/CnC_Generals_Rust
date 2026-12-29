@@ -74,7 +74,7 @@ fn same_player_id_replay_squads_add_empty_selection_and_restore_are_session_owne
     peer.destroy_object(peer_ids[1]).unwrap();
     assert!(peer.process_player_select_team(0, 4));
     assert_eq!(peer.player_hotkey_squad_ids(0, 4), [peer_ids[1]]);
-    peer.process_destroy_list();
+    peer.try_process_destroy_list().unwrap();
     assert!(peer.process_player_select_team(0, 4));
     assert!(peer.player_hotkey_squad_ids(0, 4).is_empty());
     assert_eq!(owner.player_hotkey_squad_ids(0, 3), owner_ids);

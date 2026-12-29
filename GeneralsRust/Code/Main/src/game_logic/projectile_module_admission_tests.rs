@@ -132,7 +132,7 @@ Object CallbackTarget\nKindOf = VEHICLE\nBody = ActiveBody Body\nMaxHealth = 100
     context.launch_transform = Some(glam::Mat4::from_translation(glam::Vec3::Y * 30.0));
     crate::game_logic::combat::queue_projectile(&mut world.weapons.combat_system, shot.clone());
     world.destroy_object(target).unwrap();
-    world.process_destroy_list_if_needed_with_effects_checked(&mut Default::default()).unwrap();
+    world.try_process_destroy_list().unwrap();
     assert!(world.host_object(target).is_none(), "queued target is physically removed");
     let before_count = world.host_objects().registered_len();
     // Observe the accepted FX at the queued materialization boundary, before
