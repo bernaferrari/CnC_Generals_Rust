@@ -430,3 +430,62 @@ fn named_guard_center_height_uses_driving_world_after_other_owner_reset_and_drop
     admit(&mut a, 24.0);
     center(&a, 24.0);
 }
+
+#[test]
+fn tn_guard_replaces_hidden_nemesis_in_same_scan() {
+    use crate::game_logic::{KindOf, ThingTemplate};
+    use glam::Vec3;
+
+    let mut world = guard_test_world();
+    // Unassigned lobby teams are neutral even across different factions.
+    world.get_player_mut(0).unwrap().alliance_team = 0;
+    world.get_player_mut(2).unwrap().alliance_team = 1;
+    let tunnel = create_test_tunnel_network(&mut world, Vec3::ZERO);
+    world.host_object_mut(tunnel).unwrap().owner_player_id = Some(2);
+    let key = world.host_object(tunnel).unwrap().tunnel_system_key();
+    world
+        .economy
+        .infrastructure
+        .tunnel_network
+        .on_tunnel_created(key, tunnel);
+    let mut enemy = ThingTemplate::new("GuardEnemy");
+    enemy
+        .set_health(100.0)
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Attackable);
+    world
+        .definitions
+        .templates
+        .insert("GuardEnemy".into(), enemy);
+    let first = world
+        .create_object_for_player("GuardEnemy", 0, Vec3::X * 10.0)
+        .unwrap();
+    let next = world
+        .create_object_for_player("GuardEnemy", 0, Vec3::X * 20.0)
+        .unwrap();
+
+    // TunnelTracker.cpp:87-129 keeps the first valid target, then checks
+    // its visibility before considering the next entrance report.
+    for (goal, hidden, expected) in [
+        (first, false, first),
+        (next, false, first),
+        (next, true, next),
+    ] {
+        world
+            .host_object_mut(first)
+            .unwrap()
+            .set_status_stealthed(hidden);
+        world.host_object_mut(tunnel).unwrap().targeting.target = Some(goal);
+        world.update_support_states(&[tunnel], 1.0 / 30.0).unwrap();
+        assert_eq!(
+            world
+                .economy
+                .infrastructure
+                .tunnel_network
+                .get_cur_nemesis_id(key, world.timing.frame),
+            Some(expected),
+            "goal={goal:?} first enemy hidden={hidden}",
+        );
+        world.timing.frame += 1;
+    }
+}

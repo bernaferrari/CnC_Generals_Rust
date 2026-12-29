@@ -384,6 +384,23 @@ End
                 assert!(world.objects[rider].is_held_disabled());
             }
             let next = world.create_object("MultiRiderOld", Team::GLA, Vec3::ZERO).unwrap();
+            // The last passenger can invalidate the whole replacement. No
+            // earlier occupant may be ejected before the roster is checked.
+            let last = *riders.last().unwrap();
+            world.objects.get_mut(&last).unwrap().transit.contained_by = None;
+            assert!(!world.rider_change_enter_at_arrival_with_effects(
+                next, bike, &mut Default::default(),
+            ).unwrap());
+            assert_eq!(world.objects[&bike].transit.occupants, riders);
+            assert_eq!(
+                world.objects[&bike].rider_change.model_condition_mask,
+                saved_model_mask
+            );
+            assert_eq!(world.objects[&next].transit.contained_by, None);
+            assert!(riders.iter().all(|id| world.objects[id].is_held_disabled()));
+            assert_eq!(world.objects[&old].transit.contained_by, Some(bike));
+            world.objects.get_mut(&last).unwrap().transit.contained_by = Some(bike);
+
             assert!(world.rider_change_enter_at_arrival_with_effects(
                 next, bike, &mut Default::default(),
             ).unwrap());

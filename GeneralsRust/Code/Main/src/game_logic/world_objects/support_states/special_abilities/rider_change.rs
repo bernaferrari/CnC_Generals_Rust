@@ -1,232 +1,261 @@
-#[derive(Clone)]
-struct RiderChangeEnterPlan {
-    rider: crate::game_logic::RiderChangeRiderMetadata,
-    /// Resolved before the first eject mutation.  A missing/changed host
-    /// locomotor cannot therefore strand both riders after an old rider was
-    /// removed from the bike.
-    active_locomotor_name: String,
-    /// The resolved active set member for the container's current surface
-    /// (C++ `chooseGoodLocomotorFromCurrentSet`, AIUpdate.cpp:828-853).  Do
-    /// not reduce this to the old three-field `Movement` bridge: C++
-    /// chooseLocomotorSet also changes braking, damage movement, surface
-    /// capability, and physics options.
-    active_locomotor: crate::game_logic::locomotor_bootstrap::LocomotorDefinition,
-    previous_riders: Vec<ObjectId>,
-    /// C++ `wasSelected` is an in-game/local selection fact.  Keep the
-    /// owning local player so the object bit and the player's selection list
-    /// move together after a successful board.
-    incoming_selection_player: Option<u32>,
-    incoming_was_selected: bool,
-    incoming_veterancy: VeterancyLevel,
+// RiderChangeContain.cpp:140–322. Save data contains IDs only. While callbacks
+// run, both ends of the relationship must still be the admitted roster entries.
+use crate::game_logic::locomotor_bootstrap::{self, LocomotorDefinition};
+use crate::game_logic::{ObjectAudio, RiderChangeRiderMetadata, ScriptPresentationEffects};
+use generals_sim::object::ActorHandle;
+
+struct CycleSeat {
+    bike: ActorHandle,
+    rider: ActorHandle,
 }
 
-/// Clear exactly the RiderChange state currently represented by the active
-/// host.  C++ additionally clears `DOOR_1_CLOSING` while removing a rider;
-/// keep that flag out of the next rider's model state even if an interrupted
-/// generic transport animation left it behind.
-fn clear_rider_change_runtime_state(
-    container: &mut Object,
-    authored_rider: Option<&crate::game_logic::RiderChangeRiderMetadata>,
-    frame: u32,
-) {
-    let authored_model_mask = authored_rider
-        .map(|rider| rider.model_condition_mask)
-        .unwrap_or(0);
-    let authored_status_mask = authored_rider
-        .map(|rider| rider.object_status_mask)
-        .unwrap_or(0);
-    let door_closing_mask =
-        crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
+impl CycleSeat {
+    fn new(world: &GameLogic, bike: ObjectId, rider: ObjectId) -> Option<Self> {
+        Some(Self {
+            bike: world.objects.handle(bike)?,
+            rider: world.objects.handle(rider)?,
+        })
+    }
+
+    fn is_current(&self, world: &GameLogic) -> bool {
+        world.objects.resolve(&self.bike).is_some() && world.objects.resolve(&self.rider).is_some()
+    }
+}
+
+/// The reversible part of a RiderN row. Multiple initial passengers can
+/// contribute distinct masks, even though only one locomotor is active.
+struct RiderConditions {
+    slot: u8,
+    model: u128,
+    status: u64,
+    weapon_set: String,
+}
+
+impl RiderConditions {
+    fn from_row(row: &RiderChangeRiderMetadata) -> Self {
+        Self {
+            slot: row.slot,
+            model: row.model_condition_mask,
+            status: row.object_status_mask,
+            weapon_set: row.weapon_set.clone(),
+        }
+    }
+
+    fn clear(self, bike: &mut Object, frame: u32) {
+        let door = crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
             "DOOR_1_CLOSING",
         )
         .filter(|bit| *bit < 128)
-        .map(|bit| 1u128 << bit)
-        .unwrap_or(0);
-
-    let model_mask = authored_rider.map_or(container.rider_change.model_condition_mask, |_| authored_model_mask);
-    let rider_status_mask = authored_rider.map_or(container.rider_change.object_status_mask, |_| authored_status_mask);
-    container.model_condition_bits &= !(model_mask | door_closing_mask);
-    container.rider_change.clear_masks(model_mask, rider_status_mask);
-    let receiving = container.thing().template.has_receiving_weapon_sets();
-    if let Some(rider) = authored_rider {
-        container.mutate_rider_weapon_condition_at_frame(&rider.weapon_set, false, frame);
-    } else {
-        container.set_rider_weapon_condition_at_frame(None, frame);
-    }
-    container.clear_object_status_mask_bits(rider_status_mask);
-    if authored_rider.is_none_or(|rider| container.rider_change.active_slot == Some(rider.slot)) {
-        container.rider_change.clear_active_binding();
-        container.transit.passengers.combat_cycle_rider = 0;
-    }
-    if !receiving {
-        let _ = container.replace_weapon_set_slot(0, None);
-        let _ = container.replace_weapon_set_slot(1, None);
+        .map_or(0, |bit| 1u128 << bit);
+        bike.model_condition_bits &= !(self.model | door);
+        bike.rider_change.clear_masks(self.model, self.status);
+        bike.mutate_rider_weapon_condition_at_frame(&self.weapon_set, false, frame);
+        bike.clear_object_status_mask_bits(self.status);
+        if bike.rider_change.active_slot == Some(self.slot) {
+            bike.rider_change.clear_active_binding();
+            bike.transit.passengers.combat_cycle_rider = 0;
+        }
+        if !bike.thing().template.has_receiving_weapon_sets() {
+            bike.replace_weapon_set_slot(0, None);
+            bike.replace_weapon_set_slot(1, None);
+        }
     }
 }
 
-/// Apply every Locomotor.ini field for which the live host Object has an
-/// authoritative representation.  This is deliberately one helper so an
-/// atomic RiderChange replacement cannot accidentally update its nominal
-/// speed while leaving the old rider's braking, damage, or surface state.
-fn apply_rider_change_locomotor_binding(
-    container: &mut Object,
-    binding: &crate::game_logic::locomotor_bootstrap::LocomotorDefinition,
-) {
-    crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(container, binding);
+struct RiderHandoff {
+    slot: u8,
+    veterancy: VeterancyLevel,
+    selection_player: Option<u32>,
+}
+
+struct RiderInstallation {
+    conditions: RiderConditions,
+    command_set: String,
+    locomotor_set: String,
+    locomotor_name: String,
+    locomotor: LocomotorDefinition,
+    veterancy: VeterancyLevel,
+    selection_player: Option<u32>,
+}
+
+impl RiderInstallation {
+    fn install(self, bike: &mut Object, frame: u32) -> RiderHandoff {
+        let row = self.conditions;
+        bike.model_condition_bits |= row.model;
+        bike.mutate_rider_weapon_condition_at_frame(&row.weapon_set, true, frame);
+        bike.apply_object_status_mask_bits(row.status);
+        bike.rider_change.install_rider(
+            row.slot,
+            row.model,
+            row.status,
+            self.locomotor_set,
+            self.locomotor_name,
+        );
+        bike.set_command_set_override(Some(self.command_set));
+        if bike.status.stealthed {
+            bike.set_status_detected(true);
+        }
+        locomotor_bootstrap::apply_host_locomotor_binding(bike, &self.locomotor);
+        RiderHandoff {
+            slot: row.slot,
+            veterancy: self.veterancy,
+            selection_player: self.selection_player,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RiderEntry {
+    InitialPayload,
+    Arrival,
+}
+
+struct CycleBoarding {
+    seat: CycleSeat,
+    previous: smallvec::SmallVec<[ActorHandle; 1]>,
+    /// A duplicate arrival repairs positioning without replaying onContaining.
+    installation: Option<RiderInstallation>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RiderExit {
+    Replacement,
+    Evacuation,
+    Kill,
+}
+
+struct RiderDeparture {
+    exit: RiderExit,
+    conditions: Option<RiderConditions>,
+    inherited_level: Option<VeterancyLevel>,
+}
+
+impl crate::game_logic::game_logic::host::CombatRules {
+    fn set_cycle_level(&self, object: &mut Object, level: VeterancyLevel, frame: u32) {
+        object.set_rider_change_veterancy_level_with_health_bonus_table(
+            level,
+            &self.veterancy_health_bonus,
+            self.locomotor_definitions.receiving(),
+            frame,
+        );
+    }
 }
 
 impl GameLogic {
-    /// Validate every mutable participant in the RiderChange replacement
-    /// before taking the first item out of the old containment list.  The
-    /// simulation is single-threaded, so once this returns `Some` the
-    /// following transaction has no fallible lookup or capacity operation.
-    fn rider_change_enter_plan(
+    /// Resolve the entire set before ejecting anybody. A map reload can
+    /// invalidate a saved surface binding, even if its first name survives.
+    fn cycle_locomotor(
         &self,
-        rider_id: ObjectId,
-        container_id: ObjectId,
-        initial_payload: bool,
-    ) -> Option<RiderChangeEnterPlan> {
-        if !initial_payload && !self.can_unit_enter_normal_target(rider_id, container_id) {
+        bike: &Object,
+        row: &RiderChangeRiderMetadata,
+    ) -> Option<(String, LocomotorDefinition)> {
+        if !row.locomotor_set.eq_ignore_ascii_case("SET_NORMAL")
+            && !row.locomotor_set.eq_ignore_ascii_case("SET_SLUGGISH")
+        {
             return None;
         }
-        let rider = self.objects.get(&rider_id)?;
-        let container = self.objects.get(&container_id)?;
-        if initial_payload
-            && (!container.thing().template.transport.contain_module
-                    .kind_masks_admit(rider.kind_of_cpp_mask())
-                || !container.allows_normal_enter_for_relationship(
-                    self.normal_enter_relationship(rider, container),
+        let store = self.rules.combat_rules.locomotor_definitions.receiving();
+        let set = locomotor_bootstrap::resolve_complete_host_locomotor_set(
+            &row.active_locomotor_names,
+            store,
+        )?;
+        if !set
+            .representative_name
+            .eq_ignore_ascii_case(row.active_locomotor_name.as_ref()?)
+            || set.locomotor_surfaces != row.active_locomotor_surfaces
+            || !set
+                .locomotor_names
+                .iter()
+                .zip(&row.active_locomotor_names)
+                .all(|(resolved, parsed)| resolved.eq_ignore_ascii_case(parsed))
+        {
+            return None;
+        }
+        // AIUpdate.cpp:828–853 chooses a member for the bike's current surface.
+        let grid = &self.pathfinding_system.grid;
+        let cell = grid.cell_type(grid.world_to_grid(bike.get_position()));
+        locomotor_bootstrap::choose_host_locomotor_set_member_for_surfaces(
+            &set.locomotor_names,
+            locomotor_bootstrap::valid_locomotor_surfaces_for_cell_type(cell),
+            store,
+        )
+    }
+
+    fn plan_cycle_boarding(
+        &self,
+        rider_id: ObjectId,
+        bike_id: ObjectId,
+        entry: RiderEntry,
+    ) -> Option<CycleBoarding> {
+        if entry == RiderEntry::Arrival && !self.can_unit_enter_normal_target(rider_id, bike_id) {
+            return None;
+        }
+        let seat = CycleSeat::new(self, bike_id, rider_id)?;
+        let rider = self.objects.resolve(&seat.rider)?;
+        let bike = self.objects.resolve(&seat.bike)?;
+        // Buildings keep an independent passenger list. RiderChange owns only
+        // the mobile roster and cannot safely board a structure.
+        if !bike.supports_authored_rider_change_normal_enter() || bike.work.building_data.is_some()
+        {
+            return None;
+        }
+        if entry == RiderEntry::InitialPayload
+            && (!bike
+                .thing()
+                .template
+                .transport
+                .contain_module
+                .kind_masks_admit(rider.kind_of_cpp_mask())
+                || !bike.allows_normal_enter_for_relationship(
+                    self.normal_enter_relationship(rider, bike),
                 ))
         {
             return None;
         }
-        if !container.supports_authored_rider_change_normal_enter() {
-            // A parsed roster is the sole admission/effect capability.  Do
-            // not use a Combat Bike basename or legacy transport flag here:
-            // those are old bootstrap state, not RiderChange authority.
-            return None;
-        }
-        // RiderChangeContain is a one-rider mobile module.  The transaction
-        // below writes the mobile occupant list directly after preflight; a
-        // malformed structure carrying the same Behavior would otherwise
-        // have a different authoritative list (`BuildingData`) and could
-        // lose the rider.  Reject it before the first mutation.
-        if container.work.building_data.is_some() {
-            return None;
-        }
-        let rider_metadata = self.equivalent_rider_change_row(container, rider)?.clone();
-        // Parse-time metadata can outlive a LocomotorStore reload or an old
-        // snapshot.  Re-resolve the complete exact authored SET_NORMAL /
-        // SET_SLUGGISH row before any eject mutation; no generic
-        // template/default locomotor (nor a single arbitrarily chosen
-        // surface member) is a valid substitute for this RiderN set.
-        let active_locomotor_name = rider_metadata.active_locomotor_name.clone()?;
-        let set_ok = rider_metadata
-            .locomotor_set
-            .eq_ignore_ascii_case("SET_NORMAL")
-            || rider_metadata
-                .locomotor_set
-                .eq_ignore_ascii_case("SET_SLUGGISH");
-        if !set_ok
-            || rider_metadata.active_locomotor_names.is_empty()
-            || rider_metadata.active_locomotor_surfaces == 0
-        {
-            return None;
-        }
-
-        let complete = crate::game_logic::locomotor_bootstrap::resolve_complete_host_locomotor_set(
-            &rider_metadata.active_locomotor_names,
-            self.rules.combat_rules.locomotor_definitions.receiving(),
-        )?;
-        let names_match_metadata = complete.locomotor_names.len()
-            == rider_metadata.active_locomotor_names.len()
-            && complete
-                .locomotor_names
-                .iter()
-                .zip(rider_metadata.active_locomotor_names.iter())
-                .all(|(resolved, parsed)| resolved.eq_ignore_ascii_case(parsed));
-        if !names_match_metadata
-            || !complete
-                .representative_name
-                .eq_ignore_ascii_case(&active_locomotor_name)
-            || complete.locomotor_surfaces != rider_metadata.active_locomotor_surfaces
-        {
-            // Do not let stale parsed metadata turn a changed/ambiguous
-            // Locomotor store into a partial replacement transaction.
-            return None;
-        }
-        // C++ `RiderChangeContain::onContaining` calls
-        // ai->chooseLocomotorSet(SET_*) (RiderChangeContain.cpp:215) and the
-        // AI then binds the member for the current position surface
-        // (`chooseGoodLocomotorFromCurrentSet`, AIUpdate.cpp:828-853).
-        let container_cell = self
-            .pathfinding_system
-            .grid
-            .world_to_grid(container.get_position());
-        let acceptable =
-            crate::game_logic::locomotor_bootstrap::valid_locomotor_surfaces_for_cell_type(
-                self.pathfinding_system.grid.cell_type(container_cell),
-            );
-        let (active_locomotor_name, active_locomotor) =
-            crate::game_logic::locomotor_bootstrap::choose_host_locomotor_set_member_for_surfaces(
-                &complete.locomotor_names,
-                acceptable,
-                self.rules.combat_rules.locomotor_definitions.receiving(),
-            )?;
-        let occupants = container.contained_unit_ids();
-        let incoming_selection_player = rider
-            .owner_player_id
-            .filter(|player_id| rider.status.selected && self.is_local_player(*player_id));
-        if !initial_payload && occupants.contains(&rider_id) {
-            // A stale duplicate Enter is harmless only when the relationship
-            // is already internally consistent; the caller repairs the rider
-            // state below without adding it a second time.
-            return (rider.transit.contained_by == Some(container_id)).then_some(RiderChangeEnterPlan {
-                rider: rider_metadata,
-                active_locomotor_name,
-                active_locomotor,
-                previous_riders: vec![rider_id],
-                incoming_selection_player,
-                incoming_was_selected: incoming_selection_player.is_some(),
-                incoming_veterancy: rider.veterancy.experience.level,
+        let row = self.equivalent_rider_change_row(bike, rider)?;
+        let (locomotor_name, locomotor) = self.cycle_locomotor(bike, row)?;
+        let occupants = bike.contained_unit_ids();
+        let mut previous = smallvec::SmallVec::new();
+        if entry == RiderEntry::Arrival && occupants.contains(&rider_id) {
+            return (rider.transit.contained_by == Some(bike_id)).then_some(CycleBoarding {
+                seat,
+                previous,
+                installation: None,
             });
         }
         if rider.transit.contained_by.is_some() {
-            // `execute_enter` removes an old container before pathing.  If a
-            // stale link survives that stage, do not let this transaction make
-            // a unit belong to two containers.
             return None;
         }
-        let previous_riders = if initial_payload || !container.transit.passengers.initial_transport_payload_created {
-            &[][..]
-        } else {
-            occupants
-        };
-        for &previous_rider_id in previous_riders {
-            let previous = self.objects.get(&previous_rider_id)?;
-            if previous_rider_id == rider_id
-                || !previous.is_alive()
-                || previous.transit.contained_by != Some(container_id)
-                || self.equivalent_rider_change_row(container, previous).is_none()
-            {
-                return None;
+        // createPayload accumulates its authored riders. Only a later
+        // arrival evacuates them, in the order they entered.
+        if entry == RiderEntry::Arrival && bike.transit.passengers.initial_transport_payload_created
+        {
+            for &id in occupants {
+                let actor = self.objects.handle(id)?;
+                let old = self.objects.resolve(&actor)?;
+                if !old.is_alive() || old.transit.contained_by != Some(bike_id) {
+                    return None;
+                }
+                self.equivalent_rider_change_row(bike, old)?;
+                previous.push(actor);
             }
         }
-        if incoming_selection_player.is_some() && !container.status.selected && !container.is_selectable()
-        {
-            // Selection transfer is a modeled C++ side effect.  Do not drop a
-            // selected rider into an unselectable custom container and pretend
-            // the transfer succeeded.
+        let selection_player = self.selected_cycle_owner(rider);
+        if selection_player.is_some() && !bike.status.selected && !bike.is_selectable() {
             return None;
         }
-        Some(RiderChangeEnterPlan {
-            rider: rider_metadata,
-            active_locomotor_name,
-            active_locomotor,
-            previous_riders: previous_riders.to_vec(),
-            incoming_selection_player,
-            incoming_was_selected: incoming_selection_player.is_some(),
-            incoming_veterancy: rider.veterancy.experience.level,
+        Some(CycleBoarding {
+            seat,
+            previous,
+            installation: Some(RiderInstallation {
+                conditions: RiderConditions::from_row(row),
+                command_set: row.command_set.clone(),
+                locomotor_set: row.locomotor_set.clone(),
+                locomotor_name,
+                locomotor,
+                veterancy: rider.veterancy.experience.level,
+                selection_player,
+            }),
         })
     }
 
@@ -234,363 +263,309 @@ impl GameLogic {
         &mut self,
         rider_id: ObjectId,
         container_id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        self.rider_change_enter_with_effects(rider_id, container_id, false, effects)
+        self.rider_change_enter_with_effects(rider_id, container_id, RiderEntry::Arrival, effects)
     }
 
     pub(in crate::game_logic) fn rider_change_initial_payload_with_effects(
         &mut self,
         rider_id: ObjectId,
         container_id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        self.rider_change_enter_with_effects(rider_id, container_id, true, effects)
+        self.rider_change_enter_with_effects(
+            rider_id,
+            container_id,
+            RiderEntry::InitialPayload,
+            effects,
+        )
     }
 
     fn rider_change_enter_with_effects(
         &mut self,
         rider_id: ObjectId,
-        container_id: ObjectId,
-        initial_payload: bool,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        bike_id: ObjectId,
+        entry: RiderEntry,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let tree_move_frame = self.timing.frame;
-        let veterancy_health_bonus = self.rules.combat_rules.veterancy_health_bonus;
-        let Some(plan) = self.rider_change_enter_plan(rider_id, container_id, initial_payload) else {
+        let Some(CycleBoarding {
+            seat,
+            previous,
+            installation,
+        }) = self.plan_cycle_boarding(rider_id, bike_id, entry)
+        else {
             return Ok(false);
         };
-
-        let Some(rider) = self.objects.get(&rider_id) else {
-            return Ok(false);
-        };
-        let rider_birth = std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token);
-        let Some(container) = self.objects.get(&container_id) else {
-            return Ok(false);
-        };
-        let container_birth = std::sync::Arc::downgrade(&container.display.visual_draw_identity_token);
-        let previous_births: Vec<_> = plan.previous_riders.iter().filter_map(|id| {
-            self.objects.get(id).map(|object| (*id,
-                std::sync::Arc::downgrade(&object.display.visual_draw_identity_token)))
-        }).collect();
-        let same_rider = |world: &Self| {
-            world.objects.get(&rider_id).is_some_and(|object| {
-                rider_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.display.visual_draw_identity_token,
-                ))
-            })
-        };
-        let same_container = |world: &Self| {
-            world.objects.get(&container_id).is_some_and(|object| {
-                container_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.display.visual_draw_identity_token,
-                ))
-            })
-        };
-        let same_previous = |world: &Self, id| {
-            previous_births.iter().find(|(previous_id, _)| *previous_id == id).is_some_and(|(_, birth)| {
-                world.objects.get(&id).is_some_and(|object| {
-                    birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                })
-            })
-        };
-
-        // Idempotent duplicate: retain the valid existing relation but repair
-        // the arrival state without disturbing veterancy or rider effects.
-        if plan.previous_riders.as_slice() == [rider_id] {
-            if let Some(rider) = self.objects.get_mut(&rider_id) {
-                rider.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                rider.targeting.target = Some(container_id);
-                let containment_actor_id = rider.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    Some(container_id),
-                    true,
-                );
-                // C++ redeploy observes this receiving container at the call.
-                let Some(container) = self.objects.get(&container_id) else {
-                    return Ok(false);
-                };
-                let position = container.get_position();
-                if !self.set_owned_object_position_with_effects(
-                    rider_id,
-                    position,
-                    tree_move_frame,
-                    effects,
-                ) || !same_rider(self)
-                    || !same_container(self)
-                {
-                    return Ok(false);
-                }
-                let Some(rider) = self.objects.get_mut(&rider_id) else {
-                    return Ok(false);
-                };
-                rider.set_ai_state(
-                    AIState::Docked,
-                    self.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-                rider.set_status_moving(false);
-                rider.set_status_attacking(false);
-            }
-            self.admit_object_drawable_deselection(rider_id);
-            return Ok(true);
-        }
-
-        // C++ OpenContain::addToContain checkAndDetonateBoobyTrap(rider).
-        if self.should_cancel_containment_after_booby_trap_with_effects(
-            container_id,
-            rider_id,
-            effects,
-        )? {
-            return Ok(false);
-        }
-
-        if !same_rider(self)
-            || !same_container(self)
-            || plan.previous_riders.iter().any(|id| !same_previous(self, *id))
-        {
-            return Ok(false);
-        }
-
-        // Phase 1: eject the old rider.  All IDs/list membership were checked
-        // above, so the remove cannot fail after any state has changed.
-        for &previous_rider_id in &plan.previous_riders {
-            let (previous_metadata, bike_veterancy, previous_has_controller) = {
-                let Some(container) = self.objects.get(&container_id) else {
-                    return Ok(false);
-                };
-                let Some(previous) = self.objects.get(&previous_rider_id) else {
-                    return Ok(false);
-                };
-                let Some(previous_metadata) =
-                    self.equivalent_rider_change_row(container, previous)
-                else {
-                    return Ok(false);
-                };
-                (
-                    previous_metadata.clone(),
-                    container.veterancy.experience.level,
-                    previous.owner_player_id.is_some(),
-                )
-            };
-            let Some(container) = self.objects.get_mut(&container_id) else {
-                return Ok(false);
-            };
-            let removed = container.remove_occupant_with_partition_owner(
-                previous_rider_id,
-                &mut self.events.ownership_events,
-                &mut self.partition_manager,
-            );
-            debug_assert!(removed, "RiderChange preflight must make eject infallible");
-            if !removed {
-                return Ok(false);
-            }
-            if let Some(previous) = self.objects.get_mut(&previous_rider_id) {
-                previous.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                // C++ delegates the exact exit-door/path placement to
-                // TransportContain::aiEvacuateInstantly.  That authored
-                // exit-path matrix is not represented by this bounded host;
-                // keep the ejected rider at the container origin instead of
-                // fabricating a pseudo-random offset.
-                let containment_actor_id = previous.id;
-                let Some(container) = self.objects.get(&container_id) else {
-                    return Ok(false);
-                };
-                let position = container.get_position();
-                self.change_owned_containment_world_membership(containment_actor_id, true);
-                if !self.set_owned_object_position_with_effects(
-                    previous_rider_id,
-                    position,
-                    tree_move_frame,
-                    effects,
-                ) || !same_previous(self, previous_rider_id)
-                    || !same_container(self)
-                    || !same_rider(self)
-                {
-                    return Ok(false);
-                }
-                // TransportContain::onRemoving runs while onRemovedFrom has
-                // yet to clear the original bike reference.
-                self.set_owned_passenger_held(previous_rider_id, false, effects);
-                if !same_previous(self, previous_rider_id) || !same_container(self) || !same_rider(self) {
-                    return Ok(false);
-                }
-                self.release_enclosed_object(containment_actor_id);
-                let Some(previous) = self.objects.get_mut(&containment_actor_id) else {
-                    return Ok(false);
-                };
-                previous.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                let previous_id = previous.id;
-                let _ = previous;
-                self.set_ai_state_decision_aware_with_effects(previous_id, AIState::Idle, effects)?;
-                if !same_previous(self, previous_id) || !same_container(self) || !same_rider(self) {
-                    return Ok(false);
-                }
-                let Some(previous) = self.objects.get_mut(&previous_id) else {
-                    return Ok(false);
-                };
-                previous.set_status_moving(false);
-                previous.set_status_attacking(false);
-                previous.deselect();
-                if previous_has_controller {
-                    previous.set_rider_change_veterancy_level_with_health_bonus_table(
-                        bike_veterancy,
-                        &veterancy_health_bonus,
-                        self.rules.combat_rules.locomotor_definitions.receiving(),
-                        self.timing.frame,
-                    );
-                }
-            }
-            self.admit_object_drawable_deselection(previous_rider_id);
-            if let Some(container) = self.objects.get_mut(&container_id) {
-                clear_rider_change_runtime_state(container, Some(&previous_metadata), self.timing.frame);
-                if previous_has_controller {
-                    container.set_rider_change_veterancy_level_with_health_bonus_table(
-                        VeterancyLevel::Rookie,
-                        &veterancy_health_bonus,
-                        self.rules.combat_rules.locomotor_definitions.receiving(),
-                        self.timing.frame,
-                    );
-                }
-            }
-        }
-
-        // OpenContain adds the rider to its list before redeployment and
-        // RiderChangeContain::onContaining applies the RiderN state.
-        {
-            let Some(container) = self.objects.get_mut(&container_id) else {
-                return Ok(false);
-            };
-            container.transit.occupants.push(rider_id);
-        }
-        {
-            let Some(rider) = self.objects.get_mut(&rider_id) else {
-                return Ok(false);
-            };
-            rider.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                &mut self.queued_audio_events,
-            ));
-            rider.set_status_attacking(false);
-            rider.targeting.target_location = None;
-            rider.set_status_force_attack(false);
-            rider.targeting.target = Some(container_id);
-            let containment_actor_id = rider.id;
-            self.change_owned_containment_world_membership_with_track_effects(
-                containment_actor_id,
-                false,
-                effects,
-            );
-            let Some(container) = self.objects.get(&container_id) else {
-                return Ok(false);
-            };
-            let position = container.get_position();
-            if !self.set_owned_object_position_with_effects(
-                rider_id,
-                position,
-                tree_move_frame,
-                effects,
-            ) || !same_rider(self)
-                || !same_container(self)
+        if installation.is_some() {
+            if self.should_cancel_containment_after_booby_trap_with_effects(
+                bike_id, rider_id, effects,
+            )? || !seat.is_current(self)
+                || previous
+                    .iter()
+                    .any(|actor| self.objects.resolve(actor).is_none())
             {
                 return Ok(false);
             }
-            let Some(container) = self.objects.get_mut(&container_id) else {
-                return Ok(false);
-            };
-            container.model_condition_bits |= plan.rider.model_condition_mask;
-            container.mutate_rider_weapon_condition_at_frame(&plan.rider.weapon_set, true, self.timing.frame);
-            container.apply_object_status_mask_bits(plan.rider.object_status_mask);
-            container.rider_change.install_rider(
-                plan.rider.slot,
-                plan.rider.model_condition_mask,
-                plan.rider.object_status_mask,
-                plan.rider.locomotor_set.clone(),
-                plan.active_locomotor_name.clone(),
-            );
-            container.set_command_set_override(Some(plan.rider.command_set.clone()));
-            if container.status.stealthed {
-                container.set_status_detected(true);
-            }
-            apply_rider_change_locomotor_binding(container, &plan.active_locomotor);
-            let Some(rider) = self.objects.get_mut(&rider_id) else {
-                return Ok(false);
-            };
-            rider.set_ai_state(
-                AIState::Docked,
-                self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-            rider.set_status_moving(false);
-            rider.set_rider_change_veterancy_level_with_health_bonus_table(
-                VeterancyLevel::Rookie,
-                &veterancy_health_bonus,
-                self.rules.combat_rules.locomotor_definitions.receiving(),
-                self.timing.frame,
-            );
-            rider.deselect();
-        }
-
-        // The authored weapon-set condition was applied above.  The slot
-        // ordinal is only a presentation mirror, never a synthetic weapon.
-        if let Some(container) = self.objects.get_mut(&container_id) {
-            container.transit.passengers.combat_cycle_rider = plan.rider.slot;
-            container.set_rider_change_veterancy_level_with_health_bonus_table(
-                plan.incoming_veterancy,
-                &veterancy_health_bonus,
-                self.rules.combat_rules.locomotor_definitions.receiving(),
-                self.timing.frame,
-            );
-            if plan.incoming_was_selected && !container.status.selected {
-                container.select();
-            }
-        }
-        // RiderChange applies its roster, locomotor, and experience before
-        // the TransportContain callback. OpenContain installs the link after.
-        self.set_owned_passenger_held(rider_id, true, effects);
-        if !same_rider(self) || !same_container(self) {
-            return Ok(false);
-        }
-        let Some(rider) = self.objects.get_mut(&rider_id) else {
-            return Ok(false);
-        };
-        rider.finish_containment_reference_with_partition_owner(
-            Some(container_id), true, &mut self.partition_manager,
-        );
-        self.admit_object_drawable_deselection(rider_id);
-        if let Some(player_id) = plan.incoming_selection_player {
-            if self.is_local_selection_player(player_id) {
-                self.admit_local_drawable_selected(container_id);
-            }
-            // C++ sends MSG_CREATE_SELECTED_GROUP(false, bike) before
-            // TransportContain automatically deselects the rider.  Mirror
-            // both the per-object bits above and the authoritative local
-            // selection roster, preserving every unrelated selected unit.
-            if let Some(player) = self.roster.players.get_mut(&player_id) {
-                player.selected_objects.retain(|id| *id != rider_id);
-                if !player.selected_objects.contains(&container_id) {
-                    player.selected_objects.push(container_id);
+            for rider in previous {
+                let outgoing = CycleSeat {
+                    bike: seat.bike.clone(),
+                    rider,
+                };
+                if !self.eject_cycle_rider(&outgoing, &seat.rider, effects)? {
+                    return Ok(false);
                 }
             }
         }
+        Ok(self.board_cycle_rider(&seat, installation, effects))
+    }
+
+    fn board_cycle_rider(
+        &mut self,
+        seat: &CycleSeat,
+        installation: Option<RiderInstallation>,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let bike_id = seat.bike.id();
+        let rider_id = seat.rider.id();
+        if installation.is_some() {
+            let Some(bike) = self.objects.resolve_mut(&seat.bike) else {
+                return false;
+            };
+            bike.transit.occupants.push(rider_id);
+        }
+        let Some(rider) = self.objects.resolve_mut(&seat.rider) else {
+            return false;
+        };
+        rider.stop_moving(&mut ObjectAudio::queue(&mut self.queued_audio_events));
+        rider.targeting.target = Some(bike_id);
+        if installation.is_some() {
+            rider.set_status_attacking(false);
+            rider.targeting.target_location = None;
+            rider.set_status_force_attack(false);
+            self.change_owned_containment_world_membership_with_track_effects(
+                rider_id, false, effects,
+            );
+        } else {
+            Self::set_owned_containment_in_parts(
+                &mut self.objects,
+                &mut self.partition_manager,
+                &mut self.roster.ai_groups,
+                &mut self.pathfinding_system,
+                rider_id,
+                Some(bike_id),
+                true,
+            );
+        }
+        if !self.place_cycle_rider(seat, effects) {
+            return false;
+        }
+        let handoff = if let Some(installation) = installation {
+            let Some(bike) = self.objects.resolve_mut(&seat.bike) else {
+                return false;
+            };
+            Some(installation.install(bike, self.timing.frame))
+        } else {
+            None
+        };
+        let Some(rider) = self.objects.resolve_mut(&seat.rider) else {
+            return false;
+        };
+        rider.set_ai_state(
+            AIState::Docked,
+            self.timing.frame,
+            &mut ObjectAudio::queue(&mut self.queued_audio_events),
+        );
+        rider.set_status_moving(false);
+        let Some(handoff) = handoff else {
+            rider.set_status_attacking(false);
+            self.admit_object_drawable_deselection(rider_id);
+            return true;
+        };
+        self.rules
+            .combat_rules
+            .set_cycle_level(rider, VeterancyLevel::Rookie, self.timing.frame);
+        rider.deselect();
+        self.finish_cycle_boarding(seat, handoff, effects)
+    }
+
+    fn finish_cycle_boarding(
+        &mut self,
+        seat: &CycleSeat,
+        handoff: RiderHandoff,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let bike_id = seat.bike.id();
+        let rider_id = seat.rider.id();
+        let Some(bike) = self.objects.resolve_mut(&seat.bike) else {
+            return false;
+        };
+        bike.transit.passengers.combat_cycle_rider = handoff.slot;
+        self.rules
+            .combat_rules
+            .set_cycle_level(bike, handoff.veterancy, self.timing.frame);
+        if handoff.selection_player.is_some() && !bike.status.selected {
+            bike.select();
+        }
+        // TransportContain disables the rider before OpenContain links it.
+        self.set_owned_passenger_held(rider_id, true, effects);
+        if self.objects.resolve(&seat.bike).is_none() {
+            return false;
+        }
+        let Some(rider) = self.objects.resolve_mut(&seat.rider) else {
+            return false;
+        };
+        rider.finish_containment_reference_with_partition_owner(
+            Some(bike_id),
+            true,
+            &mut self.partition_manager,
+        );
+        self.admit_object_drawable_deselection(rider_id);
+        if let Some(player) = handoff.selection_player {
+            self.transfer_cycle_selection(player, rider_id, bike_id);
+        }
+        true
+    }
+
+    fn place_cycle_rider(
+        &mut self,
+        seat: &CycleSeat,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let Some(bike) = self.objects.resolve(&seat.bike) else {
+            return false;
+        };
+        let position = bike.get_position();
+        self.objects.resolve(&seat.rider).is_some()
+            && self.set_owned_object_position_with_effects(
+                seat.rider.id(),
+                position,
+                self.timing.frame,
+                effects,
+            )
+            && seat.is_current(self)
+    }
+
+    fn selected_cycle_owner(&self, object: &Object) -> Option<u32> {
+        object
+            .owner_player_id
+            .filter(|&id| object.status.selected && self.is_local_player(id))
+    }
+
+    fn transfer_cycle_selection(&mut self, player_id: u32, from: ObjectId, to: ObjectId) {
+        if self.is_local_selection_player(player_id) {
+            self.admit_local_drawable_selected(to);
+        }
+        if let Some(player) = self.roster.players.get_mut(&player_id) {
+            player.selected_objects.retain(|id| *id != from);
+            if !player.selected_objects.contains(&to) {
+                player.selected_objects.push(to);
+            }
+        }
+    }
+
+    /// Snapshot onRemoving inputs immediately before unlinking each rider.
+    /// The bike's level can change between ejections of an initial payload.
+    fn detach_cycle_rider(&mut self, seat: &CycleSeat, exit: RiderExit) -> Option<RiderDeparture> {
+        let bike = self.objects.resolve(&seat.bike)?;
+        let rider = self.objects.resolve(&seat.rider)?;
+        if rider.transit.contained_by != Some(bike.id)
+            || !bike.contained_unit_ids().contains(&rider.id)
+        {
+            return None;
+        }
+        let conditions = self
+            .equivalent_rider_change_row(bike, rider)
+            .map(RiderConditions::from_row);
+        if exit == RiderExit::Replacement && conditions.is_none() {
+            return None;
+        }
+        let inherited_level = (rider.owner_player_id.is_some() && conditions.is_some())
+            .then_some(bike.veterancy.experience.level);
+        self.objects
+            .resolve_mut(&seat.bike)?
+            .remove_occupant_with_partition_owner(
+                seat.rider.id(),
+                &mut self.events.ownership_events,
+                &mut self.partition_manager,
+            )
+            .then_some(RiderDeparture {
+                exit,
+                conditions,
+                inherited_level,
+            })
+    }
+
+    fn finish_cycle_departure(&mut self, seat: &CycleSeat, departure: RiderDeparture) {
+        let rules = &self.rules.combat_rules;
+        if let Some(level) = departure.inherited_level
+            && let Some(rider) = self.objects.resolve_mut(&seat.rider)
+        {
+            rules.set_cycle_level(rider, level, self.timing.frame);
+        }
+        if departure.exit == RiderExit::Replacement {
+            self.admit_object_drawable_deselection(seat.rider.id());
+        }
+        if let Some(conditions) = departure.conditions
+            && let Some(bike) = self.objects.resolve_mut(&seat.bike)
+        {
+            conditions.clear(bike, self.timing.frame);
+            if departure.inherited_level.is_some() {
+                self.rules.combat_rules.set_cycle_level(
+                    bike,
+                    VeterancyLevel::Rookie,
+                    self.timing.frame,
+                );
+            }
+        }
+    }
+
+    /// RiderChangeContain's m_containing suppresses both scuttling and
+    /// transfer of the bike's selection while evacuating its old riders.
+    fn eject_cycle_rider(
+        &mut self,
+        seat: &CycleSeat,
+        incoming: &ActorHandle,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        let Some(departure) = self.detach_cycle_rider(seat, RiderExit::Replacement) else {
+            return Ok(false);
+        };
+        let id = seat.rider.id();
+        let Some(rider) = self.objects.resolve_mut(&seat.rider) else {
+            return Ok(false);
+        };
+        rider.stop_moving(&mut ObjectAudio::queue(&mut self.queued_audio_events));
+        self.change_owned_containment_world_membership(id, true);
+        if !self.place_cycle_rider(seat, effects) || self.objects.resolve(incoming).is_none() {
+            return Ok(false);
+        }
+
+        // The original bike link is still visible to the HELD callback.
+        self.set_owned_passenger_held(id, false, effects);
+        if !seat.is_current(self) || self.objects.resolve(incoming).is_none() {
+            return Ok(false);
+        }
+        self.release_enclosed_object(id);
+        let Some(rider) = self.objects.resolve_mut(&seat.rider) else {
+            return Ok(false);
+        };
+        rider.clear_target(&mut ObjectAudio::queue(&mut self.queued_audio_events));
+        self.set_ai_state_decision_aware_with_effects(id, AIState::Idle, effects)?;
+        if self.objects.resolve(incoming).is_none() || self.objects.resolve(&seat.bike).is_none() {
+            return Ok(false);
+        }
+        let Some(rider) = self.objects.resolve_mut(&seat.rider) else {
+            return Ok(false);
+        };
+        rider.set_status_moving(false);
+        rider.set_status_attacking(false);
+        rider.deselect();
+        self.finish_cycle_departure(seat, departure);
         Ok(true)
     }
 
     #[cfg(test)]
-    /// C++ `RiderChangeContain::onRemoving` outside of rider replacement.
-    /// Explicit exit and teardown of an installed rider share this callback.
     pub(in super::super::super) fn rider_change_remove_occupant(
         &mut self,
         container_id: ObjectId,
@@ -602,191 +577,139 @@ impl GameLogic {
             &mut Default::default(),
         )
     }
+
     pub(in super::super::super) fn rider_change_remove_occupant_with_effects(
         &mut self,
         container_id: ObjectId,
         rider_id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> bool {
-        self.remove_owned_cycle_rider(container_id, rider_id, false, effects)
+        self.remove_owned_cycle_rider(container_id, rider_id, RiderExit::Evacuation, effects)
     }
 
     pub(in crate::game_logic) fn unlink_owned_cycle_rider_for_kill(
         &mut self,
         container_id: ObjectId,
         rider_id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> bool {
-        self.remove_owned_cycle_rider(container_id, rider_id, true, effects)
+        self.remove_owned_cycle_rider(container_id, rider_id, RiderExit::Kill, effects)
     }
 
     fn remove_owned_cycle_rider(
         &mut self,
-        container_id: ObjectId,
+        bike_id: ObjectId,
         rider_id: ObjectId,
-        killing_passenger: bool,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        exit: RiderExit,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> bool {
-        let veterancy_health_bonus = self.rules.combat_rules.veterancy_health_bonus;
-        let Some((
-            container_birth,
-            rider_birth,
-            rider_metadata,
-            bike_veterancy,
-            rider_has_controller,
-            payload_created,
-            was_moving,
-            transfer_selection,
-        )) = self.objects.get(&container_id).and_then(|container| {
-            if container.get_template().transport.contain_module.kind != ContainModuleKind::RiderChange
-                || container.status.effectively_dead
-                || !container.contained_unit_ids().contains(&rider_id)
-            {
-                return None;
-            }
-            let rider = self.objects.get(&rider_id)?;
-            if rider.transit.contained_by != Some(container_id) {
-                return None;
-            }
-            let rider_metadata = self.equivalent_rider_change_row(container, rider).cloned();
-            let transfer_selection = container.status.selected
-                && container
-                    .owner_player_id
-                    .is_some_and(|player_id| self.is_local_player(player_id));
-            Some((
-                std::sync::Arc::downgrade(&container.display.visual_draw_identity_token),
-                std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token),
-                rider_metadata,
-                container.veterancy.experience.level,
-                rider.owner_player_id.is_some(),
-                container.transit.passengers.initial_transport_payload_created,
-                container.status.moving,
-                transfer_selection,
-            ))
-        })
-        else {
+        let Some(seat) = CycleSeat::new(self, bike_id, rider_id) else {
+            return false;
+        };
+        let Some(bike) = self.objects.resolve(&seat.bike) else {
+            return false;
+        };
+        if bike.get_template().transport.contain_module.kind != ContainModuleKind::RiderChange
+            || bike.status.effectively_dead
+        {
+            return false;
+        }
+        let payload_created = bike.transit.passengers.initial_transport_payload_created;
+        let was_moving = bike.status.moving;
+        let player = self.selected_cycle_owner(bike);
+        let Some(departure) = self.detach_cycle_rider(&seat, exit) else {
             return false;
         };
 
-        let Some(container) = self.objects.get_mut(&container_id) else {
+        if exit == RiderExit::Evacuation {
+            if !self.prepare_open_contain_removal(bike_id, rider_id, effects)
+                || !seat.is_current(self)
+            {
+                return false;
+            }
+            self.play_container_exit_sound(bike_id, effects);
+        }
+        if payload_created && !self.release_cycle_passenger(&seat, effects) {
+            return false;
+        }
+        let Some(rider) = self.objects.resolve_mut(&seat.rider) else {
             return false;
         };
-        let removed = container.remove_occupant_with_partition_owner(
-            rider_id,
-            &mut self.events.ownership_events,
+        rider.finish_containment_reference_with_partition_owner(
+            None,
+            exit == RiderExit::Evacuation,
             &mut self.partition_manager,
         );
-        debug_assert!(removed, "RiderChange preflight must make exit infallible");
-        if !removed {
+        // Ordinary exits leave continuation orders to AIExitState.
+        self.finish_cycle_departure(&seat, departure);
+        let Some(bike) = self.objects.resolve_mut(&seat.bike) else {
             return false;
+        };
+        bike.rider_change.mark_scuttled(self.timing.frame);
+        bike.set_status_unselectable(true);
+        bike.model_condition_bits |= bike
+            .thing()
+            .template
+            .transport
+            .contain_module
+            .rider_change_scuttle_status_mask;
+        if !was_moving {
+            bike.apply_status_bits_upgrade_masks(&["IMMOBILE"], &[]);
         }
-
-        if !killing_passenger {
-            if !self.prepare_open_contain_removal(container_id, rider_id, effects) {
-                return false;
-            }
-            self.play_container_exit_sound(container_id, effects);
-        }
-        if payload_created {
-            self.play_container_on_removing_template_sounds(container_id, rider_id, effects);
-            self.set_owned_passenger_held(rider_id, false, effects);
-            if !self.object_birth_matches(rider_id, &rider_birth)
-                || !self.object_birth_matches(container_id, &container_birth)
-            {
-                return false;
-            }
-            let container = &self.objects[&container_id];
-            let airborne = container.is_above_terrain_for_exit();
-            let velocity = container.transport_keep_container_velocity_on_exit()
-                .then_some(container.movement.velocity);
-            let aggressive = container.transport_go_aggressive_on_exit();
-            let delay = container.transport_exit_delay_frames();
-            let Some(rider) = self.objects.get_mut(&rider_id) else {
-                return false;
-            };
-            if airborne {
-                rider.motion.physics_motion.allow_to_fall = true;
-            }
-            if let Some(velocity) = velocity {
-                rider.apply_motive_force(velocity * rider.physics_get_mass(), self.timing.frame);
-            }
-            if aggressive && rider.has_ai_update_interface() {
-                rider.set_ai_attitude(crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive);
-            }
-            self.reset_rider_mood_check_on_exit(container_id, rider_id);
-            let Some(container) = self.objects.get_mut(&container_id) else {
-                return false;
-            };
-            container.transit.passengers.frame_exit_not_busy = self.timing.frame.wrapping_add(delay);
-            if container.contained_unit_ids().is_empty() {
-                container.model_condition_bits &=
-                    !(1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit());
-            }
-            self.refresh_battle_bus_armed_riders_weapon_set(container_id);
-            self.transfer_kell_snipe_reload_from_bike(container_id, rider_id);
-        }
-        if let Some(rider) = self.objects.get_mut(&rider_id) {
-            rider.finish_containment_reference_with_partition_owner(
-                None, !killing_passenger, &mut self.partition_manager,
-            );
-            // CPP RiderChangeContain::onRemoving does not issue an AI order.
-            // AIExitState and the exit interface own the rider's continuation.
-            if rider_has_controller && rider_metadata.is_some() {
-                rider.set_rider_change_veterancy_level_with_health_bonus_table(
-                    bike_veterancy,
-                    &veterancy_health_bonus,
-                    self.rules.combat_rules.locomotor_definitions.receiving(),
-                    self.timing.frame,
-                );
-            }
-        }
-        if let Some(container) = self.objects.get_mut(&container_id) {
-            if let Some(row) = rider_metadata.as_ref() {
-                clear_rider_change_runtime_state(container, Some(row), self.timing.frame);
-                if rider_has_controller {
-                    container.set_rider_change_veterancy_level_with_health_bonus_table(
-                        VeterancyLevel::Rookie,
-                        &veterancy_health_bonus,
-                        self.rules.combat_rules.locomotor_definitions.receiving(),
-                        self.timing.frame,
-                    );
-                }
-            }
-            container.rider_change.mark_scuttled(self.timing.frame);
-            container.set_status_unselectable(true);
-            container.model_condition_bits |= container
-                .thing()
-                .template
-                .transport.contain_module
-                .rider_change_scuttle_status_mask;
-            if !was_moving {
-                let _ = container.apply_status_bits_upgrade_masks(&["IMMOBILE"], &[]);
-            }
-            if transfer_selection {
-                container.deselect();
-            }
-        }
-        if transfer_selection {
-            if let Some(rider) = self.objects.get_mut(&rider_id) {
+        if let Some(player) = player {
+            bike.deselect();
+            if let Some(rider) = self.objects.resolve_mut(&seat.rider) {
                 rider.select();
             }
-            if let Some(player_id) = self
-                .objects
-                .get(&container_id)
-                .and_then(|container| container.owner_player_id)
-            {
-                self.admit_local_drawable_deselected(container_id);
-                if self.is_local_selection_player(player_id) {
-                    self.admit_local_drawable_selected(rider_id);
-                }
-                if let Some(player) = self.roster.players.get_mut(&player_id) {
-                    player.selected_objects.retain(|id| *id != container_id);
-                    if !player.selected_objects.contains(&rider_id) {
-                        player.selected_objects.push(rider_id);
-                    }
-                }
-            }
+            self.admit_local_drawable_deselected(bike_id);
+            self.transfer_cycle_selection(player, bike_id, rider_id);
         }
+        true
+    }
+
+    fn release_cycle_passenger(
+        &mut self,
+        seat: &CycleSeat,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let bike_id = seat.bike.id();
+        let rider_id = seat.rider.id();
+        self.play_container_on_removing_template_sounds(bike_id, rider_id, effects);
+        self.set_owned_passenger_held(rider_id, false, effects);
+        let Some(bike) = self.objects.resolve(&seat.bike) else {
+            return false;
+        };
+        let airborne = bike.is_above_terrain_for_exit();
+        let velocity = bike
+            .transport_keep_container_velocity_on_exit()
+            .then_some(bike.movement.velocity);
+        let aggressive = bike.transport_go_aggressive_on_exit();
+        let delay = bike.transport_exit_delay_frames();
+        let Some(rider) = self.objects.resolve_mut(&seat.rider) else {
+            return false;
+        };
+        if airborne {
+            rider.motion.physics_motion.allow_to_fall = true;
+        }
+        if let Some(velocity) = velocity {
+            rider.apply_motive_force(velocity * rider.physics_get_mass(), self.timing.frame);
+        }
+        if aggressive && rider.has_ai_update_interface() {
+            rider.set_ai_attitude(
+                crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive,
+            );
+        }
+        self.reset_rider_mood_check_on_exit(bike_id, rider_id);
+        let Some(bike) = self.objects.resolve_mut(&seat.bike) else {
+            return false;
+        };
+        bike.transit.passengers.frame_exit_not_busy = self.timing.frame.wrapping_add(delay);
+        if bike.contained_unit_ids().is_empty() {
+            bike.model_condition_bits &=
+                !(1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit());
+        }
+        self.refresh_battle_bus_armed_riders_weapon_set(bike_id);
+        self.transfer_kell_snipe_reload_from_bike(bike_id, rider_id);
         true
     }
 }

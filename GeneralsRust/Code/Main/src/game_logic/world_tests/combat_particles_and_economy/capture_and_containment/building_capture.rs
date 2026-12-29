@@ -324,10 +324,14 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
     assert!(captor.targeting.target.is_none());
 }
 
-#[test]
-fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
+fn issue_zero_unpack_capture(
+    preparation_ms: Option<u32>,
+) -> (
+    GameLogic,
+    crate::game_logic::ObjectId,
+    crate::game_logic::ObjectId,
+) {
     use crate::command_system::{CommandType, GameCommand, SpecialPowerType};
-    use crate::game_logic::CaptureChannelPhase;
 
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", false));
@@ -335,24 +339,32 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
     ensure_test_player_for_team(&mut logic, Team::GLA);
     ensure_test_infantry_template(&mut logic);
     ensure_test_structure_template(&mut logic);
-    logic
-        .definitions.templates
+    let ability = &mut logic
+        .definitions
+        .templates
         .get_mut("TestInfantry")
         .unwrap()
-        .capture.unpack_time_ms = Some(0);
+        .capture;
+    ability.unpack_time_ms = Some(0);
+    ability.preparation_time_ms = preparation_ms;
     // Already in range: the target authors its footprint (C++ ThingTemplate
     // default geometry is a radius-1 sphere).  Edge distance 12 - 1 - 10 = 1
     // is within StartAbilityRange 5 and the LOS iterate range
     // 5 - PATHFIND_CELL_SIZE_F/4 = 2.5 (SpecialAbilityUpdate.cpp).
-    logic.definitions.templates.get_mut("TestBuilding").unwrap().geometry.geometry_info =
-        crate::game_logic::HostGeometryInfo {
-            geom_type: crate::game_logic::HostGeometryType::Cylinder,
-            is_small: false,
-            height: 20.0,
-            major_radius: 10.0,
-            minor_radius: 10.0,
-            authored: true,
-        };
+    logic
+        .definitions
+        .templates
+        .get_mut("TestBuilding")
+        .unwrap()
+        .geometry
+        .geometry_info = crate::game_logic::HostGeometryInfo {
+        geom_type: crate::game_logic::HostGeometryType::Cylinder,
+        is_small: false,
+        height: 20.0,
+        major_radius: 10.0,
+        minor_radius: 10.0,
+        authored: true,
+    };
     let captor_id = logic
         .create_object_for_player("TestInfantry", 0, Vec3::new(12.0, 0.0, 0.0))
         .unwrap();
@@ -376,6 +388,39 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
         logic.host_object(captor_id).unwrap().ai_state(),
         AIState::Capturing
     );
+    (logic, captor_id, target_id)
+}
+
+#[test]
+fn capture_distinguishes_missing_preparation_from_an_authored_instant_trigger() {
+    use crate::game_logic::CaptureChannelPhase;
+    let (mut instant, captor, building) = issue_zero_unpack_capture(Some(0));
+    let (mut incomplete, other_captor, other_building) = issue_zero_unpack_capture(None);
+    assert_eq!((captor, building), (other_captor, other_building));
+
+    instant.update_ai(&[captor], 1.0 / 30.0).unwrap();
+    incomplete.update_ai(&[captor], 1.0 / 30.0).unwrap();
+
+    assert_eq!(instant.host_object(building).unwrap().team, Team::USA);
+    let channel = instant
+        .host_object(captor)
+        .unwrap()
+        .abilities
+        .interactions
+        .capture_channel;
+    assert_eq!(channel.unwrap().phase, CaptureChannelPhase::Packing);
+    assert_eq!(incomplete.host_object(building).unwrap().team, Team::GLA);
+    let rejected = incomplete.host_object(captor).unwrap();
+    assert_eq!(rejected.ai_state(), AIState::Idle);
+    assert!(rejected.abilities.interactions.capture_channel.is_none());
+    assert!(!rejected.status.using_ability);
+}
+
+#[test]
+fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
+    use crate::game_logic::CaptureChannelPhase;
+
+    let (mut logic, captor_id, target_id) = issue_zero_unpack_capture(Some(20_000));
     logic.update_with_dt(1.0 / 30.0);
     let captor = logic.host_object(captor_id).unwrap();
     assert_eq!(

@@ -1,398 +1,322 @@
 use super::*;
+use crate::command_system::SpecialPowerType;
+use crate::game_logic::{
+    ActorHandle, CaptureChannelPhase as Phase, CaptureChannelState, CapturePowerKind,
+    ScriptPresentationEffects, thing::vary_pack_unpack_duration_ms,
+};
+use generals_sim::GameLogicResult;
+
+/// A capture can detonate a trap both when preparation starts and when it
+/// finishes. Neither the trap nor a defection callback may retarget this use
+/// of the ability to a newly admitted object with the same ID.
+struct Capture {
+    source: ActorHandle,
+    target: ActorHandle,
+    power: CapturePowerKind,
+}
+
+enum CaptureTransition {
+    StartPreparation(u32),
+    Trigger,
+}
+
+impl Capture {
+    fn apply(
+        self,
+        world: &mut GameLogic,
+        order: SupportOrder,
+        transition: CaptureTransition,
+        pack_ms: u32,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
+        if let CaptureTransition::StartPreparation(duration) = transition {
+            self.check_trap(world, effects)?;
+            if world.objects.resolve(&self.source).is_none() {
+                return Ok(());
+            }
+            if !self.still_legal(world)
+                || !world.start_capture_preparation_with_effects(
+                    self.source.id(),
+                    self.target.id(),
+                    self.power,
+                    duration,
+                    effects,
+                )?
+            {
+                return world.end_capture_channel(self.source.id());
+            }
+            // An explicitly instant preparation triggers in the same update.
+            if duration != 0 {
+                return Ok(());
+            }
+        }
+        let defected = self.trigger(world, effects)?;
+        self.start_packing(world, pack_ms)?;
+        if defected {
+            self.record_defection(world, order);
+        }
+        Ok(())
+    }
+
+    fn check_trap(
+        &self,
+        world: &mut GameLogic,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
+        if let Some(target) = world.objects.resolve(&self.target)
+            && target.status.booby_trapped
+            && world.objects.resolve(&self.source).is_some()
+        {
+            world.detonate_booby_trap_at_with_effects(
+                self.target.id(),
+                target.get_position(),
+                Some(self.source.id()),
+                true,
+                false,
+                effects,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn still_legal(&self, world: &GameLogic) -> bool {
+        world.objects.resolve(&self.source).is_some()
+            && world.objects.resolve(&self.target).is_some()
+            && world.can_unit_capture_building(self.source.id(), self.target.id(), false)
+    }
+
+    fn trigger(
+        &self,
+        world: &mut GameLogic,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        self.check_trap(world, effects)?;
+        if world.objects.resolve(&self.source).is_none() {
+            return Ok(false);
+        }
+        // SpecialAbilityUpdate.cpp:1248-1269 awards XP and plays the
+        // trigger sound even when the only outcome is an evacuation.
+        let source = self.source.id();
+        let target = self.target.id();
+        world.award_ability_trigger_experience(
+            source,
+            GameLogic::award_xp_for_capture_trigger(self.power),
+        );
+        world.queue_capture_trigger_sound(source, self.power);
+
+        if !self.still_legal(world) {
+            return Ok(false);
+        }
+        if world.objects.resolve(&self.target).is_some_and(|building| {
+            building
+                .thing()
+                .template
+                .transport
+                .garrison_contain_max
+                .is_some()
+        }) {
+            world.evacuate_garrison_for_capture_with_effects(target, effects)?;
+            return Ok(false);
+        }
+
+        // Warn the former local controller before changing teams. Defection
+        // owns refunds, parking propagation, and the capture callbacks.
+        world.try_eva_building_stolen(target);
+        let Some(team) = world
+            .objects
+            .resolve(&self.source)
+            .and_then(|unit| unit.identity.team_instance_id)
+        else {
+            return Ok(false);
+        };
+        world.defect_host_object_with_effects(target, team, 1, effects)
+    }
+
+    fn start_packing(&self, world: &mut GameLogic, duration_ms: u32) -> GameLogicResult<()> {
+        let Some(unit) = world.objects.resolve_mut(&self.source) else {
+            return Ok(());
+        };
+        if unit.is_alive() {
+            let mut audio = crate::game_logic::ObjectAudio::queue(&mut world.queued_audio_events);
+            unit.stop_moving(&mut audio);
+            unit.set_status_using_ability(false);
+            clear_raising_flag_model(unit);
+            let duration = vary_pack_unpack_duration_ms(
+                duration_ms,
+                unit.thing().template.capture.pack_unpack_variation_factor,
+                &world.timing.logic_random,
+            );
+            unit.abilities.interactions.capture_channel =
+                Some(CaptureChannelState::new(Phase::Packing, duration));
+            unit.set_ai_state(AIState::Capturing, world.timing.frame, &mut audio);
+            world.begin_capture_packing_pose(self.source.id(), self.power, true);
+        }
+        if duration_ms == 0 {
+            world.end_capture_channel(self.source.id())?;
+        }
+        Ok(())
+    }
+
+    fn record_defection(&self, world: &mut GameLogic, order: SupportOrder) {
+        let player = match order.owner_player_id {
+            Some(id) => world.get_player_mut(id),
+            None => world.get_player_mut_by_team(order.team),
+        };
+        if let Some(player) = player {
+            player.record_building_capture();
+        }
+        if self.power == CapturePowerKind::BlackLotus {
+            world
+                .special_ops
+                .unit_abilities
+                .hero_abilities
+                .record_building_capture();
+            if let Some(unit) = world.objects.resolve_mut(&self.source) {
+                unit.start_power_recharge(&SpecialPowerType::BlackLotusCaptureBuilding);
+            }
+        }
+        let message = localization::localize("hud.capture.complete", "Building captured");
+        world.queue_radar_message_for_team(order.team, message);
+    }
+}
 
 impl GameLogic {
     pub(super) fn tick_capturing_support_state(
         &mut self,
         order: SupportOrder,
         dt: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let SupportOrder { object_id, team, owner_player_id, target_id, can_move, .. } = order;
-        let Some(capture_target_id) = target_id else {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
+        let id = order.object_id;
+        let (Some(target), Some(unit)) = (order.target_id, self.objects.get(&id)) else {
+            return self.end_capture_channel(id);
         };
-
-        let (
-            capture_power,
-            capture_start_range,
-            capture_unpack_time_ms,
-            capture_preparation_time_ms,
-            capture_do_fx,
-            capture_pack_time_ms,
-            capture_channel,
-            capturer_moving,
-        ) = self
-            .objects
-            .get(&object_id)
-            .map(|obj| {
-                (
-                    obj.thing().template.capture.power,
-                    obj.thing().template.capture.start_ability_range,
-                    obj.thing().template.capture.unpack_time_ms,
-                    obj.thing().template.capture.preparation_time_ms,
-                    obj.thing().template.capture.do_fx,
-                    obj.thing().template.capture.pack_time_ms,
-                    obj.abilities.interactions.capture_channel,
-                    obj.host_ai_is_moving(),
-                )
-            })
-            .unwrap_or((
-                crate::game_logic::CapturePowerKind::None,
-                None,
-                None,
-                None,
-                false,
-                None,
-                None,
-                false,
-            ));
-        let Some(power_type) = capture_power.special_power_type() else {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
+        let ability = &unit.thing().template.capture;
+        let power = ability.power;
+        let Some(power_type) = power.special_power_type() else {
+            return self.end_capture_channel(id);
         };
+        let channel = unit.abilities.interactions.capture_channel;
 
-        // Once C++ `startPacking` has run, the target may already
-        // have defected or vanished.  Packing is deliberately
-        // independent of capture legality and completes before
-        // this source becomes idle again.
-        if let Some(channel) = capture_channel {
-            if channel.phase == crate::game_logic::CaptureChannelPhase::Packing {
-                let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
-                if remaining > CAPTURE_CHANNEL_COMPLETE_EPSILON {
-                    if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
-                            phase: crate::game_logic::CaptureChannelPhase::Packing,
-                            remaining_seconds: remaining,
-                        });
-                    }
-                } else {
-                    self.end_capture_channel(object_id)?;
+        // Packing runs after defection, independently of the target's
+        // continued existence, controller, and eligibility.
+        let waiting = channel.and_then(|step| step.after_elapsed(dt));
+        if channel.is_some_and(|step| step.phase == Phase::Packing) {
+            if let Some(packing) = waiting {
+                self.continue_capture(id, target, packing, &power_type, effects);
+                return Ok(());
+            }
+            return self.end_capture_channel(id);
+        }
+
+        // Missing authored durations cannot grant an instant capture.
+        let (Some(range), Some(unpack), Some(prepare), Some(pack)) = (
+            ability.start_ability_range,
+            ability.unpack_time_ms,
+            ability.preparation_time_ms,
+            ability.pack_time_ms,
+        ) else {
+            return self.end_capture_channel(id);
+        };
+        if (channel.is_some() && unit.host_ai_is_moving())
+            || !self.can_unit_capture_building(id, target, false)
+        {
+            return self.end_capture_channel(id);
+        }
+
+        if channel.is_none() {
+            if order.can_move && !self.special_ability_within_start_range(id, target, range) {
+                if let Some(building) = self.objects.get(&target) {
+                    self.path_approach_with_state_ignoring(
+                        id,
+                        building.get_position(),
+                        AIState::Capturing,
+                        Some(target),
+                    );
                 }
                 return Ok(());
             }
-        }
-        // C++ SpecialAbilityUpdate.cpp:209-220: isMoving && isPowerCurrentlyInUse
-        // && !m_facingInitiated → onExit. Live capture has no facing phase, so any
-        // movement during unpack/prep (flag raise) aborts. Approach (no channel)
-        // stays legal.
-        if capturer_moving
-            && matches!(
-                capture_channel.map(|c| c.phase),
-                Some(
-                    crate::game_logic::CaptureChannelPhase::Unpacking
-                        | crate::game_logic::CaptureChannelPhase::Preparing,
-                )
-            )
-        {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
-        }
-
-        let Some((target_position, target_team)) = self
-            .objects
-            .get(&capture_target_id)
-            .map(|target| (target.get_position(), target.team))
-        else {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
-        };
-
-        // All timing fields come from the same exact
-        // SpecialAbilityUpdate module.  A partial/unsupported
-        // parse must not invent a zero-duration capture ability.
-        let Some(authored_range) = capture_start_range else {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
-        };
-        let Some(unpack_time_ms) = capture_unpack_time_ms else {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
-        };
-        let Some(preparation_time_ms) = capture_preparation_time_ms else {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
-        };
-        let Some(pack_time_ms) = capture_pack_time_ms else {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
-        };
-
-        // C++ checks the target at issue/start-preparation and
-        // continues to abort if an ally/dead/immune/garrisoned
-        // target is no longer legal.  Do not re-demand readiness:
-        // the timer begins only below in start_capture_preparation.
-        if !self.can_unit_capture_building(object_id, capture_target_id, false) {
-            self.end_capture_channel(object_id)?;
-            return Ok(());
-        }
-
-        // C++ `isWithinStartAbilityRange`: 2D bounding-sphere vs
-        // authored StartAbilityRange, then ApproachRequiresLOS.
-        if capture_channel.is_none()
-            && can_move
-            && !self.special_ability_within_start_range(object_id, capture_target_id, authored_range)
-        {
-            if self.assign_unit_path_ignoring(
-                object_id,
-                target_position,
-                &[],
-                Some(capture_target_id),
-            ) {
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    {
-                        obj.set_ai_state(
-                            AIState::Capturing,
-                            self.timing.frame,
-                            &mut crate::game_logic::ObjectAudio::queue(
-                                &mut self.queued_audio_events,
-                            ),
-                        );
-                        if !obj.movement.path.is_empty() {
-                            obj.set_status_moving(true);
-                        }
-                    }
-                }
-            }
-            return Ok(());
-        }
-
-        // C++ initializes `STATE_UNPACKED` immediately when
-        // UnpackTime is zero; otherwise the first logical tick
-        // after entering range consumes the unpack timer.
-        let mut preparation_complete = false;
-        match capture_channel {
-            None => {
-                if unpack_time_ms > 0 {
-                    let factor = self
-                        .objects
-                        .get(&object_id)
-                        .map(|object| object.thing().template.capture.pack_unpack_variation_factor)
-                        .unwrap_or(0.0);
-                    let unpack_time_ms = crate::game_logic::thing::vary_pack_unpack_duration_ms(
-                        unpack_time_ms,
-                        factor,
-                        &self.timing.logic_random,
-                    );
-                    if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
-                            crate::game_logic::CaptureChannelPhase::Unpacking,
-                            unpack_time_ms,
-                        ));
-                    }
-                    self.begin_capture_unpacking_pose(object_id, capture_power);
-
-                    return Ok(());
-                }
-                if !self.start_capture_preparation_with_effects(
-                    object_id,
-                    capture_target_id,
-                    capture_power,
-                    preparation_time_ms,
-                    effects,
-                )? {
-                    self.end_capture_channel(object_id)?;
-                    return Ok(());
-                }
-                preparation_complete = preparation_time_ms == 0;
-            }
-            Some(channel) if channel.phase == crate::game_logic::CaptureChannelPhase::Unpacking => {
-                let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
-                if remaining > CAPTURE_CHANNEL_COMPLETE_EPSILON {
-                    if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
-                            phase: crate::game_logic::CaptureChannelPhase::Unpacking,
-                            remaining_seconds: remaining,
-                        });
-                    }
-                    return Ok(());
-                }
-                if !self.start_capture_preparation_with_effects(
-                    object_id,
-                    capture_target_id,
-                    capture_power,
-                    preparation_time_ms,
-                    effects,
-                )? {
-                    self.end_capture_channel(object_id)?;
-                    return Ok(());
-                }
-                preparation_complete = preparation_time_ms == 0;
-            }
-            Some(channel) if channel.phase == crate::game_logic::CaptureChannelPhase::Preparing => {
-                let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
-                if remaining > CAPTURE_CHANNEL_COMPLETE_EPSILON {
-                    // C++ `continuePreparation` restarts infantry
-                    // capture ReloadTime every preparation frame.
-                    // Black Lotus instead resets its zero timer at
-                    // the successful trigger below.
-                    if capture_power != crate::game_logic::CapturePowerKind::BlackLotus {
-                        if let Some(object) = self.objects.get_mut(&object_id) {
-                            object.start_power_recharge(&power_type);
-                        }
-                    }
-                    if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
-                            phase: crate::game_logic::CaptureChannelPhase::Preparing,
-                            remaining_seconds: remaining,
-                        });
-                    }
-                    if capture_do_fx {
-                        self.apply_capture_preparation_flash(
-                            object_id,
-                            capture_target_id,
-                            (remaining
-                                * game_engine::common::game_common::LOGICFRAMES_PER_SECONDS_REAL)
-                                .round() as u32,
-                            crate::game_logic::CaptureChannelState::preparation_frames(
-                                preparation_time_ms,
-                            ),
-                            effects,
-                        );
-                    }
-                    return Ok(());
-                }
-                preparation_complete = true;
-            }
-            Some(_) => unreachable!("Packing is handled before capture legality"),
-        }
-
-        if !preparation_complete {
-            return Ok(());
-        }
-
-        // C++ checks an enemy trap again at trigger; one planted
-        // during the visible preparation bar can still interrupt
-        // the actual defection.
-        let target_is_trapped = self
-            .objects
-            .get(&capture_target_id)
-            .is_some_and(|target| target.status.booby_trapped);
-        if target_is_trapped {
-            self.detonate_booby_trap_at_with_effects(
-                capture_target_id,
-                target_position,
-                Some(object_id),
-                true,
-                false,
-                effects,
-            )?;
-        }
-
-        // C++ `triggerAbilityEffect` awards XP before the capture
-        // switch (`SpecialAbilityUpdate.cpp:1248-1253`), including
-        // garrison-evac triggers that do not defect the building.
-        self.award_ability_trigger_experience(
-            object_id,
-            Self::award_xp_for_capture_trigger(capture_power),
-        );
-        // C++ `triggerAbilityEffect` always plays INI TriggerSound
-        // (`SpecialAbilityUpdate.cpp:1267-1269`) before the switch.
-        self.queue_capture_trigger_sound(object_id, capture_power);
-
-        let did_capture = if self.can_unit_capture_building(object_id, capture_target_id, false) {
-            let target_is_garrisonable = self
-                .objects
-                .get(&capture_target_id)
-                .is_some_and(|target| target.thing().template.transport.garrison_contain_max.is_some());
-            if target_is_garrisonable {
-                // C++ `removeAllContained(TRUE); break;`: clearing
-                // a garrison is a successful ability trigger but
-                // never defects that structure on the same use.
-                self.evacuate_garrison_for_capture_with_effects(capture_target_id, effects)?;
-                false
-            } else {
-                // C++ SpecialAbilityUpdate.cpp:1436-1442:
-                // isLocallyControlled (owner player, not faction
-                // Team) then defect. Leftover try_eva_building_stolen
-                // already matches; call it before the flip so a
-                // 2v2 same-faction ally victim stays silent.
-                self.try_eva_building_stolen(capture_target_id);
-                // SpecialAbilityUpdate.cpp:1442 defects to the
-                // capturer's exact Team with one detection frame.
-                // The receiving operation owns refund, timer,
-                // capture callbacks and parking propagation.
-                let destination = self
-                    .objects
-                    .get(&object_id)
-                    .and_then(|capturer| capturer.identity.team_instance_id);
-                if let Some(team) = destination {
-                    self.defect_host_object_with_effects(capture_target_id, team, 1, effects)?
-                } else {
-                    false
-                }
-            }
-        } else {
-            false
-        };
-
-        // `endPreparation` clears this status before C++ starts
-        // PackTime. The source remains in the capture machine so
-        // a completed capture is not reported as immediately idle.
-        if let Some(object) = self.objects.get_mut(&object_id) {
-            if object.is_alive() {
-                object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                object.set_status_using_ability(false);
-                // C++ startPacking: clear UNPACKING|RAISING_FLAG, set PACKING.
-                clear_raising_flag_model(object);
-                object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
-                    crate::game_logic::CaptureChannelPhase::Packing,
-                    crate::game_logic::thing::vary_pack_unpack_duration_ms(
-                        pack_time_ms,
-                        object.thing().template.capture.pack_unpack_variation_factor,
-                        &self.timing.logic_random,
-                    ),
-                ));
-
-                object.set_ai_state(
-                    AIState::Capturing,
-                    self.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            if unpack > 0 {
+                let duration = vary_pack_unpack_duration_ms(
+                    unpack,
+                    ability.pack_unpack_variation_factor,
+                    &self.timing.logic_random,
                 );
-            }
-        }
-        if self.objects.get(&object_id).is_some_and(|object| {
-            object.is_alive()
-                && object.abilities.interactions.capture_channel.map(|channel| channel.phase)
-                    == Some(crate::game_logic::CaptureChannelPhase::Packing)
-        }) {
-            self.begin_capture_packing_pose(object_id, capture_power, true);
-        }
-
-        if pack_time_ms == 0 {
-            self.end_capture_channel(object_id)?;
-        }
-
-        if did_capture {
-            // C++ Object::onCapture (kick/idle/AI-sell/deselect).
-            // The receiving defect operation already ran onCapture.
-            // C++ getAcademyStats()->recordBuildingCapture().
-            let player = match owner_player_id {
-                Some(player_id) => self.get_player_mut(player_id),
-                None => self.get_player_mut_by_team(team),
-            };
-            if let Some(p) = player {
-                p.record_building_capture();
-            }
-            if capture_power == crate::game_logic::CapturePowerKind::BlackLotus {
-                self.special_ops.unit_abilities.hero_abilities.record_building_capture();
-            }
-
-            if capture_power == crate::game_logic::CapturePowerKind::BlackLotus {
-                if let Some(object) = self.objects.get_mut(&object_id) {
-                    // C++ triggerAbilityEffect restarts only the
-                    // Black Lotus capture timer here; infantry
-                    // capture repeatedly reset it during prep.
-                    object.start_power_recharge(&power_type);
+                if let Some(unit) = self.objects.get_mut(&id) {
+                    unit.abilities.interactions.capture_channel =
+                        Some(CaptureChannelState::new(Phase::Unpacking, duration));
                 }
+                self.begin_capture_unpacking_pose(id, power);
+                return Ok(());
             }
-            // C++ EVA_BuildingStolen already fired pre-flip via leftover
-            // is_object_locally_controlled. Do not re-gate on faction Team.
-            let msg = localization::localize("hud.capture.complete", "Building captured");
-            self.queue_radar_message_for_team(team, msg);
         }
-        Ok(())
+
+        if let Some(step) = waiting {
+            self.continue_capture(id, target, step, &power_type, effects);
+            return Ok(());
+        }
+
+        // Only phase transitions cross callbacks. Waiting ticks require
+        // neither a retained handle nor a copy of the template.
+        let (Some(source), Some(target)) = (self.objects.handle(id), self.objects.handle(target))
+        else {
+            return self.end_capture_channel(id);
+        };
+        let capture = Capture {
+            source,
+            target,
+            power,
+        };
+        let transition = if channel.is_some_and(|step| step.phase == Phase::Preparing) {
+            CaptureTransition::Trigger
+        } else {
+            CaptureTransition::StartPreparation(prepare)
+        };
+        capture.apply(self, order, transition, pack, effects)
+    }
+
+    fn continue_capture(
+        &mut self,
+        id: ObjectId,
+        target: ObjectId,
+        step: CaptureChannelState,
+        power_type: &SpecialPowerType,
+        effects: &ScriptPresentationEffects<'_>,
+    ) {
+        let Some(unit) = self.objects.get_mut(&id) else {
+            return;
+        };
+        unit.abilities.interactions.capture_channel = Some(step);
+        if step.phase != Phase::Preparing {
+            return;
+        }
+        // Infantry restart their reload every preparation frame. Lotus
+        // recharges only after a successful defection.
+        if unit.thing().template.capture.power != CapturePowerKind::BlackLotus {
+            unit.start_power_recharge(power_type);
+        }
+        let ability = &unit.thing().template.capture;
+        if ability.do_fx
+            && let Some(duration) = ability.preparation_time_ms
+        {
+            let frames = step.remaining_seconds
+                * game_engine::common::game_common::LOGICFRAMES_PER_SECONDS_REAL;
+            self.apply_capture_preparation_flash(
+                id,
+                target,
+                frames.round() as u32,
+                CaptureChannelState::preparation_frames(duration),
+                effects,
+            );
+        }
+    }
+}
+
+impl CaptureChannelState {
+    /// A tick consumes at most one active phase. Excess time cannot shorten
+    /// the next phase or consume a newly started preparation timer.
+    fn after_elapsed(mut self, dt: f32) -> Option<Self> {
+        self.remaining_seconds = (self.remaining_seconds - dt.max(0.0)).max(0.0);
+        (self.remaining_seconds > CAPTURE_CHANNEL_COMPLETE_EPSILON).then_some(self)
     }
 }

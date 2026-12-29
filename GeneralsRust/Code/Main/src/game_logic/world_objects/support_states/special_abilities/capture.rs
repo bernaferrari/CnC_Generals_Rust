@@ -30,12 +30,14 @@ impl GameLogic {
             return;
         };
         let saturation = self
-            .services.world_services
+            .services
+            .world_services
             .common()
             .system
             .runtime_global_data
             .read()
-            .controls.selection_flash_saturation_factor;
+            .controls
+            .selection_flash_saturation_factor;
         let color = crate::game_logic::host_hero_abilities::saturate_selection_flash_rgb(
             self.indicator_color_rgb(source),
             saturation,
@@ -49,33 +51,31 @@ impl GameLogic {
         entering_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if self.objects.get(&container_id).is_some_and(|container| {
-            container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
-        }) {
-            self.kick_other_controller_occupants_for_enter_with_effects(container_id, entering_id, effects)?;
+        let Some(container) = self.objects.get(&container_id) else {
             return Ok(());
+        };
+        if container.thing().template.transport.contain_module.kind
+            == crate::game_logic::ContainModuleKind::RailedTransport
+        {
+            return self.kick_other_controller_occupants_for_enter_with_effects(
+                container_id,
+                entering_id,
+                effects,
+            );
         }
         let Some(enterer) = self.objects.get(&entering_id) else {
             return Ok(());
         };
-        let enterer_owner = enterer.owner_player_id;
-        let enterer_team = enterer.team;
-        let Some((position, occupants)) = self
-            .objects
-            .get(&container_id)
-            .map(|container| (container.get_position(), container.contained_unit_ids()))
-        else {
-            return Ok(());
-        };
-
+        let position = container.get_position();
+        let occupants = container.contained_unit_ids();
         let mut kicked = Vec::new();
         for &occupant_id in occupants {
             let Some(occupant) = self.objects.get(&occupant_id) else {
                 continue;
             };
-            let different_player = match (occupant.owner_player_id, enterer_owner) {
+            let different_player = match (occupant.owner_player_id, enterer.owner_player_id) {
                 (Some(a), Some(b)) => a != b,
-                _ => occupant.team != enterer_team,
+                _ => occupant.team != enterer.team,
             };
             if !different_player {
                 continue;
@@ -89,12 +89,7 @@ impl GameLogic {
 
         for (occupant_id, stealth_garrison) in kicked {
             self.remove_owned_occupant_with_bonus_callback(container_id, occupant_id, effects);
-            self.unit_command_exit_drop_with_effects(occupant_id, position, effects)?;
-            if stealth_garrison {
-                if let Some(occupant) = self.objects.get_mut(&occupant_id) {
-                    occupant.set_status_detected(true);
-                }
-            }
+            self.drop_garrison_occupant(occupant_id, position, stealth_garrison, effects)?;
         }
         self.recalc_garrison_apparent_controller_with_effects(container_id, effects)?;
         Ok(())
@@ -119,12 +114,23 @@ impl GameLogic {
                 .objects
                 .get(&occupant_id)
                 .is_some_and(|occupant| occupant.status.stealthed);
-            self.unit_command_exit_drop_with_effects(occupant_id, position, effects)?;
-            if expose_stealth {
-                if let Some(occupant) = self.objects.get_mut(&occupant_id) {
-                    occupant.set_status_detected(true);
-                }
-            }
+            self.drop_garrison_occupant(occupant_id, position, expose_stealth, effects)?;
+        }
+        Ok(())
+    }
+
+    // Entry checks StealthGarrison before removal. Capture checks active
+    // stealth after the removal callback. Both reveal only after the drop.
+    fn drop_garrison_occupant(
+        &mut self,
+        occupant_id: ObjectId,
+        position: glam::Vec3,
+        expose_stealth: bool,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        self.unit_command_exit_drop_with_effects(occupant_id, position, effects)?;
+        if expose_stealth && let Some(occupant) = self.objects.get_mut(&occupant_id) {
+            occupant.set_status_detected(true);
         }
         Ok(())
     }
@@ -144,37 +150,9 @@ impl GameLogic {
         let Some(power_type) = power.special_power_type() else {
             return Ok(false);
         };
-        // Preserve the original capture source lookup before the trap can
-        // detonate; a stale/reentrantly removed capturer must not trigger it.
-        if !self.objects.contains_key(&object_id) {
-            return Ok(false);
-        }
-        // C++ checks/detonates a hostile trap when preparation begins, before
-        // it marks the SpecialPower as triggered or begins its progress bar.
-        let trap_position = self
-            .objects
-            .get(&target_id)
-            .map(|target| target.get_position());
-        if let Some(trap_position) = trap_position {
-            let target_is_trapped = self
-                .objects
-                .get(&target_id)
-                .is_some_and(|target| target.status.booby_trapped);
-            if target_is_trapped {
-                self.detonate_booby_trap_at_with_effects(
-                    target_id,
-                    trap_position,
-                    Some(object_id),
-                    true,
-                    false,
-                    effects,
-                )?;
-            }
-        }
-
-        if !self.can_unit_capture_building(object_id, target_id, false)
-            || !self.consume_special_power_charge_for(object_id, &power_type)
-        {
+        // The capture channel has checked the trap and revalidated both
+        // actors. Spend the power only after that decision.
+        if !self.consume_special_power_charge_for(object_id, &power_type) {
             return Ok(false);
         }
 
@@ -201,10 +179,11 @@ impl GameLogic {
             self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
-        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
-            crate::game_logic::CaptureChannelPhase::Preparing,
-            preparation_time_ms,
-        ));
+        object.abilities.interactions.capture_channel =
+            Some(crate::game_logic::CaptureChannelState::new(
+                crate::game_logic::CaptureChannelPhase::Preparing,
+                preparation_time_ms,
+            ));
         object.set_status_using_ability(true);
         let infantry_flag = matches!(
             power,
@@ -220,13 +199,12 @@ impl GameLogic {
             object.model_condition_bits &= !(1u128 << unpacking_model_bit());
             object.model_condition_bits |= 1u128 << raising_flag_model_bit();
         }
-        let _ = object;
         if lotus {
             self.special_ability_set_pack_model(object_id, false, false, true);
             let prep_frames =
                 crate::game_logic::host_hero_abilities::hero_ms_to_frames(preparation_time_ms)
                     .max(1);
-            let _ = self.spawn_binary_data_stream_with_effects(
+            self.spawn_binary_data_stream_with_effects(
                 object_id,
                 target_id,
                 prep_frames,
