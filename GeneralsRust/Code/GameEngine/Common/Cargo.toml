@@ -120,3 +120,6 @@ rodio = { workspace = true, optional = true }
 # Native Windows URL launching is compiled by target, independently of features.
 [target.'cfg(windows)'.dependencies]
 winapi = {workspace = true, features = ["winuser", "winerror", "winreg", "processthreadsapi", "handleapi", "errhandlingapi", "minwinbase", "winbase", "winnt"]}
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { workspace = true, features = ["std", "NSEvent"] }

@@ -26,6 +26,11 @@ pub(super) fn query_window_is_iconic(window: &HostWindow, fallback: bool) -> boo
 /// `PhysicalSize(width, height)` (`win_main.rs:167`), which are independent of
 /// desktop DPI scaling.
 pub(super) fn logical_window_extent_for_mode(window: &HostWindow, headless: bool) -> (u32, u32) {
+    #[cfg(gpui_menu_native)]
+    if let Some(host) = window.as_gpui() {
+        let metrics = host.metrics();
+        return logical_surface_extent_for_mode(metrics.size, metrics.scale, headless);
+    }
     logical_surface_extent_for_mode(window.inner_size(), window.scale_factor(), headless)
 }
 
@@ -150,53 +155,35 @@ pub(super) fn make_host_window_key_and_accept_mouse(window: &HostWindow) {
 
 #[cfg(target_os = "macos")]
 fn macos_make_key_and_accept_mouse(window: &HostWindow) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use objc2::{MainThreadMarker, runtime::NSObjectProtocol, sel};
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+    use raw_window_handle::HasWindowHandle;
+
+    let Some(main) = MainThreadMarker::new() else {
+        log::warn!("macos key-window: requires the AppKit main thread");
+        return;
+    };
     let Ok(handle) = window.window_handle() else {
         log::warn!("macos key-window: no window handle");
         return;
     };
-    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+    let Some(view) = super::host_window::appkit_view(handle, main) else {
         return;
     };
-    let ns_view = appkit.ns_view.as_ptr();
-    // SAFETY: ns_view comes from a valid AppKit RawWindowHandle just
-    // matched above; still owned by the live winit Window.
-    unsafe {
-        macos_nsapp_key_window(ns_view);
-    }
-}
-
-#[cfg(target_os = "macos")]
-// SAFETY: ns_view must be a live NSView pointer from a valid window
-// handle (enforced by callers) and called on the macOS AppKit main thread;
-// msg_send! targets and argument/return types follow AppKit ABI.
-unsafe fn macos_nsapp_key_window(ns_view: *mut std::ffi::c_void) {
-    use objc::runtime::{Object, Sel, YES};
-    use objc::{class, msg_send, sel, sel_impl};
-
-    if ns_view.is_null() {
-        return;
-    }
-    let view: *mut Object = ns_view.cast();
-    let ns_window: *mut Object = msg_send![view, window];
-    if ns_window.is_null() {
+    let Some(window) = view.window() else {
         log::warn!("macos key-window: NSView has no NSWindow");
         return;
-    }
-    let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-    // 0 = NSApplicationActivationPolicyRegular
-    let _: isize = msg_send![app, setActivationPolicy: 0isize];
-    let no: objc::runtime::BOOL = objc::runtime::NO;
-    let _: () = msg_send![ns_window, setIgnoresMouseEvents: no];
-    let _: () = msg_send![ns_window, setAcceptsMouseMovedEvents: YES];
-    let _: () = msg_send![ns_window, orderFrontRegardless];
-    let nil: *mut Object = std::ptr::null_mut();
-    let _: () = msg_send![ns_window, makeKeyAndOrderFront: nil];
-    let _: () = msg_send![app, activateIgnoringOtherApps: YES];
-    let activate: Sel = sel!(activate);
-    let responds: objc::runtime::BOOL = msg_send![app, respondsToSelector: activate];
-    if responds == YES {
-        let _: () = msg_send![app, activate];
+    };
+    let app = NSApplication::sharedApplication(main);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    window.setIgnoresMouseEvents(false);
+    window.setAcceptsMouseMovedEvents(true);
+    window.orderFrontRegardless();
+    window.makeKeyAndOrderFront(None);
+    #[allow(deprecated)] // Keep the existing foreground request on older macOS releases.
+    app.activateIgnoringOtherApps(true);
+    if app.respondsToSelector(sel!(activate)) {
+        app.activate();
     }
     log::info!("macos key-window: orderFrontRegardless + makeKeyAndOrderFront + activate");
 }

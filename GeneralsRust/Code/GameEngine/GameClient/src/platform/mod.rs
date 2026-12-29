@@ -20,6 +20,9 @@ use thiserror::Error;
 use wgpu::{Queue, SurfaceConfiguration};
 use winit::{dpi::LogicalSize, event_loop::EventLoop, window::Window};
 
+#[cfg(target_os = "macos")]
+pub mod appkit;
+
 /// Platform level errors.
 #[derive(Debug, Error)]
 pub enum PlatformError {

@@ -614,7 +614,7 @@ note = "SkirmishSetup persists on WindowManagerOwner; no test TLS; ownerless acc
 [[module]]
 path = "Code/GameEngine/GameClient/src/w3d_web_browser.rs"
 cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DWebBrowser.cpp"
-note = "Presented pages owned on W3DWebBrowser; process PAGES LazyLock removed."
+note = "Each decorated name owns one record and native window. Replacement and removal release AppKit resources on the main thread."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/message_stream/command_router.rs"

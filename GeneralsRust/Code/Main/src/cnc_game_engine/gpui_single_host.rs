@@ -42,7 +42,7 @@ use gpui_kit::{
 };
 use log::{error, info, warn};
 #[cfg(target_os = "macos")]
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::HasWindowHandle;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -139,20 +139,7 @@ impl GeneralsGpuiHostView {
                 let handle = window
                     .window_handle()
                     .map_err(|err| format!("GPUI window handle unavailable: {err}"))?;
-                let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
-                    return Err("GPUI Metal compositor requires an AppKit view".to_owned());
-                };
-                // SAFETY: `gpui::App::open_window` invokes this constructor on
-                // the macOS AppKit main thread with a live `window` whose
-                // `AppKitWindowHandle::ns_view` is non-null and stays alive for the call.
-                unsafe {
-                    GpuiNativeHostWindow::attach_below_gpui_view(
-                        appkit.ns_view.as_ptr(),
-                        phys_w,
-                        phys_h,
-                        scale,
-                    )
-                }?
+                GpuiNativeHostWindow::attach_below_gpui_view(handle, phys_w, phys_h, scale)?
             }
             #[cfg(not(target_os = "macos"))]
             return Err("Metal compositor unavailable on this platform".into());

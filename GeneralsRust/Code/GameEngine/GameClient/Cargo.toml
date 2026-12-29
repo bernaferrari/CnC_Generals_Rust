@@ -101,18 +101,18 @@ rayon = {workspace = true}
 crossbeam = {workspace = true}
 dashmap = {workspace = true}
 
-# Platform-specific dependencies
-# Windows `windows` crate (Foundation / Direct3D / DXGI / WASAPI / input) is unused.
-# Production GameClient talks to the OS through wgpu, winit and Rodio.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
-# macOS Platform - Cocoa, Metal, Core Audio support
 [target.'cfg(target_os = "macos")'.dependencies]
-# Core Foundation and Cocoa
-cocoa = { workspace = true, optional = true }
+dispatch2 = { workspace = true, features = ["std", "objc2"] }
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true, features = ["std", "NSGeometry", "NSString", "NSURL", "NSURLRequest"] }
+objc2-app-kit = { workspace = true, features = ["std", "NSGraphics", "NSResponder", "NSView", "NSWindow"] }
+objc2-web-kit = { workspace = true, features = ["std", "objc2-app-kit", "WKNavigation", "WKWebView"] }
 
-objc = { workspace = true, optional = true }
-
-# Audio handled cross-platform by cpal/rodio
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-foundation = { workspace = true, features = ["NSDate", "NSRunLoop"] }
 
 [dev-dependencies]
 generals_save = { path = "../Save" }
@@ -133,7 +133,8 @@ test-ambient-services = []
 # Platform-specific feature flags
 platform-native = ["cocoa"]
 
-cocoa = ["dep:cocoa", "dep:objc"]
+# Use the host's double-click interval for native list boxes.
+cocoa = []
 
 [lib]
 name = "game_client_rust"

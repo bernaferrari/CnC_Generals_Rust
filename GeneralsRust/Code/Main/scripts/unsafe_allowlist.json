@@ -8,6 +8,10 @@
       "constructs": 1,
       "undocumented": 0
     },
+    "Code/GameEngine/Common/src/common/system/mouse.rs": {
+      "constructs": 1,
+      "undocumented": 0
+    },
     "Code/GameEngine/Common/src/common/system/registry.rs": {
       "constructs": 1,
       "undocumented": 0
@@ -24,16 +28,12 @@
       "constructs": 2,
       "undocumented": 0
     },
-    "Code/GameEngine/GameClient/src/gui/gadgets/mod.rs": {
-      "constructs": 3,
-      "undocumented": 0
-    },
     "Code/GameEngine/GameClient/src/terrain/terrain_visual/visual_struct.rs": {
       "constructs": 1,
       "undocumented": 0
     },
-    "Code/GameEngine/GameClient/src/w3d_web_browser.rs": {
-      "constructs": 5,
+    "Code/GameEngine/GameClient/src/w3d_web_browser/native.rs": {
+      "constructs": 2,
       "undocumented": 0
     },
     "Code/GameEngine/GameNetwork/examples/game_server_with_upnp.rs": {
@@ -76,24 +76,12 @@
       "constructs": 1,
       "undocumented": 0
     },
-    "Code/Main/src/cnc_game_engine/gpui_single_host.rs": {
-      "constructs": 1,
-      "undocumented": 0
-    },
     "Code/Main/src/cnc_game_engine/host_window.rs": {
-      "constructs": 9,
+      "constructs": 3,
       "undocumented": 0
     },
     "Code/Main/src/cnc_game_engine/multi_instance/mod.rs": {
       "constructs": 1,
-      "undocumented": 0
-    },
-    "Code/Main/src/cnc_game_engine/selection_hud.rs": {
-      "constructs": 4,
-      "undocumented": 0
-    },
-    "Code/Main/src/cnc_game_engine/types.rs": {
-      "constructs": 2,
       "undocumented": 0
     },
     "Code/Main/src/platform/windows.rs": {

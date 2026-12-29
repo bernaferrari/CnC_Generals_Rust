@@ -14,7 +14,9 @@ pub(super) fn icon(dark: bool) -> Option<winit::window::Icon> {
 
 #[cfg(target_os = "macos")]
 pub(super) fn dock(dark: bool) {
-    use objc::{class, msg_send, runtime::Object, sel, sel_impl};
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
     // AppKit owns the layered Icon Composer artwork and its appearance.
     // An explicit NSImage would flatten it and defeat system tinting.
     if std::env::current_exe().ok().is_some_and(|exe| {
@@ -29,19 +31,14 @@ pub(super) fn dock(dark: bool) {
     } else {
         include_bytes!("../../assets/icons/generals.icns")
     };
-    // SAFETY: called only on the AppKit event thread after NSApplication
-    // startup. NSData copies a static byte slice, and AppKit retains the
-    // application icon before we release our initialized NSImage.
-    unsafe {
-        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-        let data: *mut Object =
-            msg_send![class!(NSData), dataWithBytes:bytes.as_ptr() length:bytes.len()];
-        let image: *mut Object = msg_send![class!(NSImage), alloc];
-        let image: *mut Object = msg_send![image, initWithData:data];
-        if !image.is_null() {
-            let _: () = msg_send![app, setApplicationIconImage:image];
-            let _: () = msg_send![image, release];
-        }
+    let Some(main) = MainThreadMarker::new() else {
+        log::warn!("Dock icon requires the AppKit main thread");
+        return;
+    };
+    let app = NSApplication::sharedApplication(main);
+    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(bytes)) {
+        // SAFETY: AppKit requires a non-nil NSImage, retained through the call.
+        unsafe { app.setApplicationIconImage(Some(&image)) };
     }
 }
 
