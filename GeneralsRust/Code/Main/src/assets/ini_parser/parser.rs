@@ -136,6 +136,36 @@ impl IniParser {
         create_overrides: bool,
         line_number_base: usize,
     ) -> Result<usize> {
+        self.parse_lines(lines, filename, create_overrides, line_number_base, None)
+    }
+
+    /// Reuse the Common body captured while finding this declaration's extent.
+    pub(crate) fn parse_captured_object(
+        lines: &[&str],
+        filename: &str,
+        start: usize,
+        name: &str,
+        properties: HashMap<String, String>,
+        create_overrides: bool,
+    ) -> std::result::Result<ObjectDefinition, String> {
+        let mut parser = Self::new();
+        parser
+            .parse_lines(lines, filename, create_overrides, start, Some(properties))
+            .map_err(|error| error.to_string())?;
+        parser
+            .definitions
+            .remove(name)
+            .ok_or_else(|| format!("Missing parsed receiving Object '{name}'"))
+    }
+
+    fn parse_lines(
+        &mut self,
+        lines: &[&str],
+        filename: &str,
+        create_overrides: bool,
+        line_number_base: usize,
+        mut first_body: Option<HashMap<String, String>>,
+    ) -> Result<usize> {
         debug!("Parsing INI file: {}", filename);
 
         let mut current_object: Option<ObjectDefinition> = None;
@@ -161,22 +191,22 @@ impl IniParser {
             }
 
             // Object definition header: Object/ChildObject/ObjectReskin
-            if Self::is_object_header(trimmed) {
+            if let Some((class_name, parent_name)) = Self::parse_object_header(trimmed) {
                 // Save previous object if any
                 if let Some(obj) = current_object.take() {
                     self.definitions.insert(obj.name.clone(), obj);
                     object_count += 1;
                 }
 
-                let (class_name, parent_name) = Self::parse_object_header(trimmed)
-                    .unwrap_or_else(|| ("UnnamedObject".to_string(), None));
                 let mut object = ObjectDefinition::new(class_name);
                 object.parent_name = parent_name;
-                let (properties, _) =
+                let properties = first_body.take().unwrap_or_else(|| {
                     game_engine::common::thing::thing_template::ObjectIniFields::capture_body(
                         lines,
                         index + 1,
-                    );
+                    )
+                    .0
+                });
                 object.capture_client_modules(&properties, create_overrides);
                 object.capture_object_source(
                     properties,

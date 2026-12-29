@@ -5,6 +5,9 @@ use super::ini_parser::CompiledParticleDraw;
 use super::{IniParser, ObjectDefinition, WW3DAssetManager};
 use game_engine::common::fast_hash::FxHashMap;
 use game_engine::common::thing::thing_template::ObjectIniFields;
+#[cfg(not(target_arch = "wasm32"))]
+use rayon::prelude::*;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -23,149 +26,130 @@ impl EffectiveObjectDefinition {
     }
 }
 
-#[derive(Clone)]
-struct BootObjectDeclaration {
-    source_index: usize,
+/// A single declaration and its already captured Common properties. The parser
+/// also needs the original lines for client-only fields and source locations.
+struct Declaration<'a> {
+    name: &'a str,
+    parent: Option<&'a str>,
+    lines: &'a [&'a str],
     start: usize,
-    end: usize,
-    is_object: bool,
-    name: String,
-    parent: Option<String>,
+    properties: HashMap<String, String>,
 }
 
-struct BootSourceScan<'a> {
-    lines: Vec<&'a str>,
-    declarations: Vec<BootObjectDeclaration>,
-    scan_error: Option<String>,
+impl Declaration<'_> {
+    fn parse(self, path: &str, create_overrides: bool) -> Result<ObjectDefinition, String> {
+        IniParser::parse_captured_object(
+            self.lines,
+            path,
+            self.start,
+            self.name,
+            self.properties,
+            create_overrides,
+        )
+    }
 }
 
-/// Scan one source with the same extent grammar as the serial projection
-/// loader. Declaration parsing is deliberately not performed here: the scan
-/// only establishes the exact ordered work items and the first structural
-/// error position.
-fn scan_boot_source(source_index: usize, text: &str) -> BootSourceScan<'_> {
-    let lines = text.lines().collect::<Vec<_>>();
-    let mut declarations = Vec::new();
-    let mut scan_error = None;
+fn visit_declarations(
+    text: &str,
+    mut visit: impl FnMut(Declaration<'_>) -> Result<(), String>,
+) -> Result<(), String> {
+    let lines: Vec<_> = text.lines().collect();
     let mut index = 0;
     while index < lines.len() {
-        let header = lines[index].split(';').next().unwrap_or("").trim();
-        let tokens = header.split_whitespace().collect::<Vec<_>>();
-        let Some(kind) = tokens.first() else {
-            index += 1;
-            continue;
-        };
-        if !["Object", "ObjectReskin", "ChildObject"]
-            .iter()
-            .any(|word| kind.eq_ignore_ascii_case(word))
-            || tokens.get(1) == Some(&"=")
+        let start = index;
+        index += 1;
+        let mut tokens = lines[start]
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .split_whitespace();
+        let Some(kind) = tokens.next() else { continue };
+        let inherited = !kind.eq_ignore_ascii_case("Object");
+        if inherited
+            && !kind.eq_ignore_ascii_case("ObjectReskin")
+            && !kind.eq_ignore_ascii_case("ChildObject")
         {
-            index += 1;
             continue;
         }
-        let Some(name) = tokens.get(1) else {
-            scan_error = Some("Missing receiving Object name".to_owned());
-            break;
-        };
-        let parent = tokens.get(2).map(|parent| (*parent).to_owned());
-        let (_, next) = ObjectIniFields::capture_body(&lines, index + 1);
-        if next <= index || next > lines.len() {
-            scan_error = Some("Invalid receiving Object extent".to_owned());
-            break;
+        let name = tokens.next().ok_or("Missing receiving Object name")?;
+        if name == "=" {
+            continue;
         }
-        declarations.push(BootObjectDeclaration {
-            source_index,
-            start: index,
-            end: next,
-            is_object: kind.eq_ignore_ascii_case("Object"),
-            name: (*name).to_owned(),
+        let parent = if inherited {
+            Some(
+                tokens
+                    .next()
+                    .ok_or("Receiving inherited Object has no parent")?,
+            )
+        } else {
+            None
+        };
+        let (properties, next) = ObjectIniFields::capture_body(&lines, index);
+        let body = lines
+            .get(start..next)
+            .filter(|body| !body.is_empty())
+            .ok_or("Invalid receiving Object extent")?;
+        visit(Declaration {
+            name,
             parent,
-        });
+            lines: body,
+            start,
+            properties,
+        })?;
         index = next;
     }
-    BootSourceScan {
-        lines,
-        declarations,
-        scan_error,
-    }
+    Ok(())
 }
 
-fn map_boot_items<'source, T: Sync, R: Send>(
-    items: &'source [T],
-    parse: impl Fn(usize, &'source T) -> R + Sync,
-) -> Vec<R> {
-    #[cfg(target_arch = "wasm32")]
-    return items
-        .iter()
-        .enumerate()
-        .map(|(index, item)| parse(index, item))
-        .collect();
+#[derive(Clone, Default)]
+struct Definitions {
+    rows: FxHashMap<String, EffectiveObjectDefinition>,
+    order: Vec<String>,
+}
 
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if items.is_empty() {
-            return Vec::new();
+impl Definitions {
+    fn insert(&mut self, key: String, definition: ObjectDefinition) {
+        if !self.rows.contains_key(&key) {
+            self.order.push(key.clone());
         }
-        let worker_count = std::thread::available_parallelism()
-            .map(|count| count.get())
-            .unwrap_or(4)
-            .min(items.len());
-        let chunk_size = items.len().div_ceil(worker_count);
-        std::thread::scope(|scope| {
-            let handles = items
-                .chunks(chunk_size)
-                .enumerate()
-                .map(|(chunk_index, chunk)| {
-                    let parse = &parse;
-                    scope.spawn(move || {
-                        chunk
-                            .iter()
-                            .enumerate()
-                            .map(|(index, item)| parse(chunk_index * chunk_size + index, item))
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect::<Vec<_>>();
-            let mut results = Vec::with_capacity(items.len());
-            for handle in handles {
-                results.extend(
-                    handle
-                        .join()
-                        .unwrap_or_else(|payload| std::panic::resume_unwind(payload)),
-                );
-            }
-            results
-        })
+        self.rows
+            .insert(key, EffectiveObjectDefinition::new(definition));
     }
 }
 
+/// The boot catalog is immutable. A map owns only the definitions it changes.
+/// Replacements keep their original positions and map-only names append in order.
 #[derive(Clone)]
 pub(crate) struct ReceivingObjectDefinitions {
-    base: FxHashMap<String, EffectiveObjectDefinition>,
-    current: FxHashMap<String, EffectiveObjectDefinition>,
-    base_order: Vec<String>,
-    current_order: Vec<String>,
+    base: Arc<Definitions>,
+    overrides: Definitions,
 }
+
 impl ReceivingObjectDefinitions {
     pub(crate) fn new(snapshot: impl IntoIterator<Item = (String, ObjectDefinition)>) -> Self {
-        let mut base = FxHashMap::default();
-        let mut base_order = Vec::new();
+        let mut base = Definitions::default();
         for (name, row) in snapshot {
-            let key = name.to_owned();
-            if !base.contains_key(&key) {
-                base_order.push(key.clone());
-            }
-            base.insert(key, EffectiveObjectDefinition::new(row));
+            base.insert(name, row);
         }
+        Self::from_base(Arc::new(base))
+    }
+
+    fn from_base(base: Arc<Definitions>) -> Self {
         Self {
-            current: base.clone(),
-            current_order: base_order.clone(),
             base,
-            base_order,
+            overrides: Definitions::default(),
         }
     }
+
+    fn effective(&self, name: &str) -> Option<&EffectiveObjectDefinition> {
+        self.overrides
+            .rows
+            .get(name)
+            .or_else(|| self.base.rows.get(name))
+    }
+
     pub(crate) fn get(&self, name: &str) -> Option<&Arc<ObjectDefinition>> {
-        self.current.get(name).map(|row| &row.definition)
+        self.effective(name).map(|row| &row.definition)
     }
 
     pub(crate) fn particle_sys_bones<'a>(
@@ -175,7 +159,7 @@ impl ReceivingObjectDefinitions {
         condition_bits: u128,
         skip_module: impl FnMut(&str, bool) -> bool,
     ) -> std::borrow::Cow<'a, [(String, String)]> {
-        let Some(row) = self.current.get(name) else {
+        let Some(row) = self.effective(name) else {
             return Default::default();
         };
         let Some(draws) = &row.particle_draws else {
@@ -188,191 +172,88 @@ impl ReceivingObjectDefinitions {
             skip_module,
         )
     }
+
     pub(crate) fn rows(&self) -> impl Iterator<Item = &Arc<ObjectDefinition>> {
-        self.current_order.iter().filter_map(|key| self.get(key))
+        let additions = self
+            .overrides
+            .order
+            .iter()
+            .filter(|key| !self.base.rows.contains_key(*key));
+        self.base
+            .order
+            .iter()
+            .chain(additions)
+            .filter_map(|key| self.get(key))
     }
+
     pub(crate) fn reset_map_overrides(&mut self) {
-        self.current = self.base.clone();
-        self.current_order = self.base_order.clone();
+        self.overrides = Definitions::default();
     }
 
-    /// Ordered boot declarations share the actual incoming sources with the
-    /// strict typed producer; no global resolved snapshot is recaptured.
-    ///
-    /// The declarations themselves are independent parse units: inheritance is
-    /// applied only after parsing, from the ordered admission state. Scan and
-    /// parse therefore run in ordered parallel chunks, while admission and all
-    /// error decisions remain a serial replay of the original source order.
+    /// Parse independent files concurrently, then resolve inheritance and report
+    /// errors in source order. A later scan error cannot mask an earlier bad parent.
     pub(crate) fn from_boot_sources(sources: &[(String, String)]) -> Result<Self, String> {
-        let scans = map_boot_items(sources, |index, (_, text)| scan_boot_source(index, text));
-        let mut declarations = Vec::new();
-        let mut scan_error = None;
-        for scan in &scans {
-            declarations.extend(scan.declarations.iter().cloned());
-            if let Some(error) = &scan.scan_error {
-                scan_error = Some(error.clone());
-                break;
+        #[cfg(not(target_arch = "wasm32"))]
+        let files = sources.par_iter();
+        #[cfg(target_arch = "wasm32")]
+        let files = sources.iter();
+        let parsed = files
+            .map(|(path, text)| {
+                let mut rows = Vec::new();
+                let result = visit_declarations(text, |decl| {
+                    rows.push(decl.parse(path, false)?);
+                    Ok(())
+                });
+                (rows, result)
+            })
+            .collect::<Vec<_>>();
+        let mut catalog = Self::from_base(Arc::default());
+        for (rows, result) in parsed {
+            for row in rows {
+                catalog.admit(row)?;
             }
+            result?;
         }
-
-        let parsed = map_boot_items(&declarations, |_, declaration| {
-            let scan = &scans[declaration.source_index];
-            Self::parse_current_declaration(
-                &scan.lines[declaration.start..declaration.end],
-                &declaration.name,
-                &sources[declaration.source_index].0,
-                false,
-            )
-        });
-        debug_assert_eq!(parsed.len(), declarations.len());
-        let mut owner = Self::new(std::iter::empty());
-        for (declaration, child) in declarations.iter().zip(parsed) {
-            owner.admit_boot_declaration(declaration, child?)?;
-        }
-        if let Some(error) = scan_error {
-            return Err(error);
-        }
-        owner.base = owner.current.clone();
-        owner.base_order = owner.current_order.clone();
-        Ok(owner)
+        Ok(Self::from_base(Arc::new(catalog.overrides)))
     }
 
-    fn admit_boot_declaration(
-        &mut self,
-        declaration: &BootObjectDeclaration,
-        child: ObjectDefinition,
-    ) -> Result<(), String> {
-        let key = declaration.name.clone();
-        let definition = if declaration.is_object {
-            if let Some(previous) = self.get(&declaration.name) {
-                WW3DAssetManager::merge_definition_inheritance((**previous).clone(), child)
-            } else if let Some(default) = self.get("DefaultThingTemplate") {
-                WW3DAssetManager::merge_default_thing_template((**default).clone(), child)
-            } else {
-                child
-            }
-        } else {
-            let parent = declaration
-                .parent
-                .as_deref()
-                .ok_or("Receiving inherited Object has no parent")?;
+    fn admit(&mut self, child: ObjectDefinition) -> Result<(), String> {
+        let row = if let Some(parent) = child.parent_name.as_deref() {
             let parent = self
                 .get(parent)
                 .ok_or_else(|| format!("Missing receiving parent '{parent}'"))?;
             WW3DAssetManager::merge_definition_inheritance((**parent).clone(), child)
+        } else if let Some(previous) = self.get(&child.name) {
+            WW3DAssetManager::merge_definition_inheritance((**previous).clone(), child)
+        } else if let Some(default) = self.get("DefaultThingTemplate") {
+            WW3DAssetManager::merge_default_thing_template((**default).clone(), child)
+        } else {
+            child
         };
-        if !self.current.contains_key(&key) {
-            self.current_order.push(key.clone());
-        }
-        self.current
-            .insert(key, EffectiveObjectDefinition::new(definition));
+        self.overrides.insert(row.name.clone(), row);
         Ok(())
     }
 
-    /// The caller validates these same sources through the strict typed producer
-    /// first. This second projection creates no typed data or runtime keys.
+    /// Each map starts at the boot catalog, even if a previous map is active.
     pub(crate) fn map_override_draft(&self, sources: &[String]) -> Result<Self, String> {
-        let mut draft = self.clone();
-        draft.reset_map_overrides();
+        let mut draft = Self::from_base(Arc::clone(&self.base));
         for (index, source) in sources.iter().enumerate() {
-            draft.apply_source(&format!("<receiving companion {index}>"), source, true)?;
+            let path = format!("<receiving companion {index}>");
+            visit_declarations(source, |decl| {
+                if let Some(parent) = decl.parent {
+                    if draft.get(parent).is_none() {
+                        return Err(format!("Missing receiving parent '{parent}'"));
+                    }
+                } else if let Some(previous) = draft.get(decl.name) {
+                    let mut row = (**previous).clone();
+                    row.apply_create_override_properties(&decl.properties);
+                    draft.overrides.insert(decl.name.to_owned(), row);
+                    return Ok(());
+                }
+                draft.admit(decl.parse(&path, true)?)
+            })?;
         }
         Ok(draft)
-    }
-    fn apply_source(
-        &mut self,
-        path: &str,
-        source: &str,
-        create_overrides: bool,
-    ) -> Result<(), String> {
-        let lines = source.lines().collect::<Vec<_>>();
-        let mut index = 0;
-        while index < lines.len() {
-            let header = lines[index].split(';').next().unwrap_or("").trim();
-            let tokens = header.split_whitespace().collect::<Vec<_>>();
-            let Some(kind) = tokens.first() else {
-                index += 1;
-                continue;
-            };
-            if !["Object", "ObjectReskin", "ChildObject"]
-                .iter()
-                .any(|word| kind.eq_ignore_ascii_case(word))
-                || tokens.get(1) == Some(&"=")
-            {
-                index += 1;
-                continue;
-            }
-            let name = tokens.get(1).ok_or("Missing receiving Object name")?;
-            let parent = tokens.get(2).copied();
-            let (properties, next) = ObjectIniFields::capture_body(&lines, index + 1);
-            if next <= index || next > lines.len() {
-                return Err("Invalid receiving Object extent".into());
-            }
-            let key = (*name).to_owned();
-            let definition = if kind.eq_ignore_ascii_case("Object") {
-                if let Some(previous) = self.get(name) {
-                    if create_overrides {
-                        let mut next = (**previous).clone();
-                        next.apply_create_override_properties(&properties);
-                        next
-                    } else {
-                        let child = Self::parse_current_declaration(
-                            &lines[index..next],
-                            name,
-                            path,
-                            false,
-                        )?;
-                        WW3DAssetManager::merge_definition_inheritance((**previous).clone(), child)
-                    }
-                } else {
-                    let child = Self::parse_current_declaration(
-                        &lines[index..next],
-                        name,
-                        path,
-                        create_overrides,
-                    )?;
-                    if let Some(default) = self.get("DefaultThingTemplate") {
-                        WW3DAssetManager::merge_default_thing_template((**default).clone(), child)
-                    } else {
-                        child
-                    }
-                }
-            } else {
-                let parent = parent.ok_or("Receiving inherited Object has no parent")?;
-                let parent = self
-                    .get(parent)
-                    .ok_or_else(|| format!("Missing receiving parent '{parent}'"))?;
-                let child = Self::parse_current_declaration(
-                    &lines[index..next],
-                    name,
-                    path,
-                    create_overrides,
-                )?;
-                WW3DAssetManager::merge_definition_inheritance((**parent).clone(), child)
-            };
-            if !self.current.contains_key(&key) {
-                self.current_order.push(key.clone());
-            }
-            self.current
-                .insert(key, EffectiveObjectDefinition::new(definition));
-            index = next;
-        }
-        Ok(())
-    }
-    fn parse_current_declaration(
-        lines: &[&str],
-        name: &str,
-        path: &str,
-        create_overrides: bool,
-    ) -> Result<ObjectDefinition, String> {
-        let mut parser = IniParser::new();
-        parser
-            .parse_ini_content_with_overrides(&lines.join("\n"), path, create_overrides)
-            .map_err(|error| error.to_string())?;
-        parser
-            .get_definition(name)
-            .cloned()
-            .ok_or_else(|| format!("Missing parsed receiving Object '{name}'"))
     }
 }
 
@@ -392,6 +273,53 @@ mod tests {
         )
     }
     #[test]
+    fn receiving_objects_keep_original_file_offsets_and_properties() {
+        let source = "; header\r\nObject A\r\nEnd\r\n\r\nObject B ; second\r\n Scale = 2\r\nEnd";
+        let owner =
+            ReceivingObjectDefinitions::from_boot_sources(&[("units.ini".into(), source.into())])
+                .unwrap();
+        let mut serial = IniParser::new();
+        serial.parse_ini_content(source, "units.ini").unwrap();
+        let row = owner.get("B").unwrap();
+        let captured = &row.source_declarations.as_ref().unwrap()[0];
+        assert_eq!((&*captured.filename, captured.line), ("units.ini", 5));
+        assert_eq!(
+            row.source_declarations,
+            serial.get_definition("B").unwrap().source_declarations
+        );
+    }
+
+    #[test]
+    fn map_drafts_share_boot_rows_and_append_only_new_names() {
+        let base = base();
+        let first = base
+            .map_override_draft(&[
+                "Object Parent\nScale = 7\nEnd\nObject A\nEnd\nObject A\nScale = 3\nEnd".into(),
+                "ObjectReskin B Parent\nEnd".into(),
+            ])
+            .unwrap();
+        assert!(Arc::ptr_eq(&first.base, &base.base));
+        assert_eq!(
+            first
+                .rows()
+                .map(|row| row.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Parent", "A", "B"]
+        );
+        assert_eq!(first.get("B").unwrap().scale, 7.0);
+        let second = first
+            .map_override_draft(&["ChildObject C Parent\nEnd".into()])
+            .unwrap();
+        assert!(Arc::ptr_eq(
+            second.get("Parent").unwrap(),
+            base.get("Parent").unwrap()
+        ));
+        assert_eq!(second.overrides.rows.len(), 1);
+        assert_eq!(second.get("C").unwrap().scale, 2.0);
+        assert!(second.get("A").is_none());
+    }
+
+    #[test]
     fn parallel_boot_projection_preserves_cross_file_order_inheritance_and_peer() {
         let owner = ReceivingObjectDefinitions::from_boot_sources(&[
             (
@@ -410,7 +338,10 @@ mod tests {
         assert_eq!(owner.get("Child").unwrap().scale, 3.0);
         assert_eq!(owner.get("Peer").unwrap().scale, 1.5);
         assert_eq!(
-            owner.current_order,
+            owner
+                .rows()
+                .map(|row| row.name.as_str())
+                .collect::<Vec<_>>(),
             vec![
                 "DefaultThingTemplate".to_owned(),
                 "Parent".to_owned(),
@@ -443,7 +374,7 @@ mod tests {
     fn parallel_boot_projection_preserves_missing_parent_and_scan_errors() {
         let missing_parent = match ReceivingObjectDefinitions::from_boot_sources(&[(
             "objects.ini".into(),
-            "ChildObject Child Missing\nEnd".into(),
+            "ChildObject Child Missing\nEnd\nObject\nEnd".into(),
         )]) {
             Err(error) => error,
             Ok(_) => panic!("missing receiving parent must be rejected"),
