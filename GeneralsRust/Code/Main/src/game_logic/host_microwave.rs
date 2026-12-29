@@ -127,10 +127,7 @@ pub fn is_legal_microwave_emitter_target(
     same_team: bool,
     target_is_neutral: bool,
 ) -> bool {
-    if !is_alive || is_airborne || is_structure || same_team || target_is_neutral {
-        return false;
-    }
-    true
+    is_alive && !is_airborne && !is_structure && !same_team && !target_is_neutral
 }
 
 /// 2D distance check residual (C++ FROM_CENTER_2D).

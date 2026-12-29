@@ -121,6 +121,21 @@ impl Affiliation<'_> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EnterCheck {
+    Arrival,
+    PlayerOrder,
+    ScriptOrder,
+}
+
+fn entry_target_is_active(target: &Object) -> bool {
+    target.is_alive()
+        && !target.status.under_construction
+        && !target.status.sold
+        && !target.is_subdued_disabled()
+        && !target.status.effectively_dead
+}
+
 impl GameLogic {
     /// RiderChangeContain compares the authored roster template with the
     /// rider's actual template, including reskins and build variations.
@@ -802,13 +817,22 @@ impl GameLogic {
         (stealth, occupants.len().saturating_sub(stealth))
     }
 
+    fn open_container_filters_allow(&self, rider: &Object, carrier: &Object) -> bool {
+        let module = &carrier.thing().template.transport.contain_module;
+        module.kind_masks_admit(rider.kind_of_cpp_mask())
+            && carrier.allows_normal_enter_for_relationship(
+                self.normal_enter_relationship(rider, carrier),
+            )
+    }
+
     /// TransportContain::isValidContainerFor checks the first passenger
     /// of a parachute, although the wrapper itself is added to the roster.
     /// The caller owns the capacity policy for the requested door.
     pub(in crate::game_logic) fn transport_entry_slots(
-        &self, rider: &Object, carrier: &Object,
+        &self,
+        rider: &Object,
+        carrier: &Object,
     ) -> Option<usize> {
-        let module = &carrier.thing().template.transport.contain_module;
         let checked = if rider.thing().template.transport.contain_module.kind
             == crate::game_logic::ContainModuleKind::Parachute
             && let Some(&child) = rider.contained_unit_ids().first()
@@ -817,14 +841,14 @@ impl GameLogic {
         } else {
             rider
         };
-        if !module.kind_masks_admit(checked.kind_of_cpp_mask())
-            || !carrier.allows_normal_enter_for_relationship(self.normal_enter_relationship(checked, carrier))
+        if !self.open_container_filters_allow(checked, carrier)
             || (carrier.normal_enter_requires_exact_controller()
                 && !self.normal_enter_controller_matches(checked, carrier))
         {
             return None;
         }
-        self.effective_transport_slot_count(checked.id).filter(|&slots| slots > 0)
+        self.effective_transport_slot_count(checked.id)
+            .filter(|&slots| slots > 0)
     }
 
     /// C++ Object::getTransportSlotCount resolves special zero-slot
@@ -879,24 +903,28 @@ impl GameLogic {
         unit_id: ObjectId,
         target_id: ObjectId,
     ) -> Option<usize> {
-        let raw_target = target_id;
-        let target_id = self.redirected_containment_owner(target_id);
-        if raw_target == target_id
-            && self
-                .host_object(raw_target)
-                .is_some_and(|object| object.is_overlord_style_container())
-        {
-            return None;
-        }
-        if unit_id == target_id {
-            return None;
-        }
         let unit = self.host_object(unit_id)?;
-        let target = self.host_object(target_id)?;
-        if !target.can_contain() || !target.supports_normal_enter() {
+        let target = self.normal_entry_target(unit_id, self.host_object(target_id)?)?;
+        if !target.supports_normal_enter() {
             return None;
         }
+        self.remaining_entry_capacity(unit, target)
+    }
 
+    /// OverlordContain accepts passengers through its child interface only.
+    fn normal_entry_target<'a>(
+        &'a self,
+        unit_id: ObjectId,
+        outer: &'a Object,
+    ) -> Option<&'a Object> {
+        let target = self.redirected_containment_object(outer);
+        if target.id == unit_id || (outer.id == target.id && outer.is_overlord_style_container()) {
+            return None;
+        }
+        target.can_contain().then_some(target)
+    }
+
+    fn remaining_entry_capacity(&self, unit: &Object, target: &Object) -> Option<usize> {
         if target.is_cave_style_container() {
             return Some(usize::from(
                 self.economy.infrastructure.cave_system.has_capacity(target.transit.passengers.cave_index),
@@ -911,7 +939,7 @@ impl GameLogic {
             ));
         }
 
-        if target.contained_unit_ids().contains(&unit_id) {
+        if target.contained_unit_ids().contains(&unit.id) {
             // Retain the historical idempotent Enter behavior.  The caller
             // will not try to add the rider a second time.
             return Some(usize::MAX);
@@ -1080,7 +1108,7 @@ impl GameLogic {
     /// handled by the specialized executor path before this generic container
     /// check.  Dock uses a different command path entirely.
     pub fn can_unit_enter_normal_target(&self, unit_id: ObjectId, target_id: ObjectId) -> bool {
-        self.can_unit_enter_target_with_capacity(unit_id, target_id, true, false)
+        self.can_unit_enter_target(unit_id, target_id, EnterCheck::Arrival)
     }
 
     /// C++ `privateEnter`/`privateGetHealed` issue-time gate:
@@ -1091,7 +1119,7 @@ impl GameLogic {
         unit_id: ObjectId,
         target_id: ObjectId,
     ) -> bool {
-        self.can_unit_enter_target_with_capacity(unit_id, target_id, false, false)
+        self.can_unit_enter_target(unit_id, target_id, EnterCheck::PlayerOrder)
     }
 
     /// SCRIPT privateEnter asks DONT_CHECK_CAPACITY and bypasses display shroud.
@@ -1100,215 +1128,147 @@ impl GameLogic {
         unit_id: ObjectId,
         target_id: ObjectId,
     ) -> bool {
-        self.can_unit_enter_target_with_capacity(unit_id, target_id, false, true)
+        self.can_unit_enter_target(unit_id, target_id, EnterCheck::ScriptOrder)
     }
 
-    pub(super) fn can_unit_enter_target_with_capacity(
+    fn can_unit_enter_target(
         &self,
         unit_id: ObjectId,
         target_id: ObjectId,
-        check_capacity: bool,
-        from_script: bool,
+        check: EnterCheck,
     ) -> bool {
         if unit_id == target_id {
             return false;
         }
-        let Some(unit) = self.host_object(unit_id) else {
+        let (Some(unit), Some(outer)) = (self.host_object(unit_id), self.host_object(target_id))
+        else {
             return false;
         };
-        let Some(target) = self.host_object(target_id) else {
-            return false;
-        };
-
-        // C++ ActionManager.cpp:519-521 — leftover can_enter_object.
-        if !from_script && self.is_object_shrouded_for_action(unit, target) {
-            return false;
-        }
-
-        // Admission still observes the requested outer object. Redirection
-        // changes the contain interface, not the ActionManager target gates.
-        if !target.is_alive()
-            || target.status.under_construction
-            || target.status.sold
-            || target.is_subdued_disabled()
-            || target.status.effectively_dead
+        // ActionManager checks visibility on the requested object. Only the
+        // containment interface redirects to the attached bunker.
+        if (check != EnterCheck::ScriptOrder && self.is_object_shrouded_for_action(unit, outer))
+            || !entry_target_is_active(outer)
         {
             return false;
         }
-        let raw_target = target_id;
-        let target_id = self.redirected_containment_owner(target_id);
-        if raw_target == target_id
-            && self
-                .host_object(raw_target)
-                .is_some_and(|object| object.is_overlord_style_container())
-        {
-            return false;
-        }
-        if unit_id == target_id {
-            return false;
-        }
-        let Some(target) = self.host_object(target_id) else {
+        let Some(target) = self.normal_entry_target(unit_id, outer) else {
             return false;
         };
-
-        // C++ GarrisonContain::isValidContainerFor — health <= 0 or
-        // BODY_REALLYDAMAGED unless KINDOF_GARRISONABLE_UNTIL_DESTROYED.
-        if target.is_garrison_contain() && !target.garrison_container_accepts_entry() {
-            return false;
-        }
-
-        if !unit.is_alive()
-            || !target.is_alive()
-            || unit.status.under_construction
-            || target.status.under_construction
-            || unit.status.sold
-            || target.status.sold
-            || target.is_subdued_disabled()
-            || unit.is_kind_of(KindOf::IgnoredInGui)
+        if (target.id != target_id && !entry_target_is_active(target))
             || target.is_kind_of(KindOf::IgnoredInGui)
+            || (target.is_garrison_contain() && !target.garrison_container_accepts_entry())
+            || !self.eligible_entrant(unit, target, check)
+        {
+            return false;
+        }
+
+        let shared = target.is_cave_style_container() || target.is_tunnel_network_style_container();
+        if shared {
+            // CaveContain and TunnelContain use a shared tracker, bypassing
+            // OpenContain's relationship and KindOf filters.
+            if unit.is_kind_of(KindOf::Aircraft) {
+                return false;
+            }
+        } else if !self.open_container_admits(unit, target) {
+            return false;
+        }
+
+        let replacement = !shared && target.supports_authored_rider_change_normal_enter();
+        if replacement && self.equivalent_rider_change_row(target, unit).is_none() {
+            return false;
+        }
+
+        // ActionManager.cpp:656–675. Foreign stealth-only garrisons evict
+        // their occupants on arrival, so a full roster still permits entry.
+        if !self.normal_enter_controller_matches(unit, target) {
+            if target.normal_enter_requires_exact_controller() || target.is_faction_structure() {
+                return false;
+            }
+            let (stealth, visible) = if shared && !target.is_cave_style_container() {
+                (0, usize::from(self.occupant_count_at(target)))
+            } else {
+                self.stealth_garrison_occupant_counts(target)
+            };
+            if visible > 0 {
+                return false;
+            }
+            if stealth > 0 {
+                return true;
+            }
+        }
+        // The RiderN match authorizes a replacement, even in a full bike.
+        if check != EnterCheck::Arrival || (replacement && !target.is_overlord_style_container()) {
+            return true;
+        }
+        let needed = if target.normal_enter_uses_transport_slots() {
+            unit.transport_slot_count()
+        } else {
+            1
+        };
+        let capacity = if target.is_overlord_style_container() {
+            // A nested Overlord still has its own redirected interface.
+            self.normal_enter_available_capacity_for(unit_id, target.id)
+        } else {
+            self.remaining_entry_capacity(unit, target)
+        };
+        capacity.is_some_and(|available| available >= needed)
+    }
+
+    fn eligible_entrant(&self, unit: &Object, target: &Object, check: EnterCheck) -> bool {
+        if !unit.is_alive()
+            || unit.status.under_construction
+            || unit.status.sold
+            || unit.is_kind_of(KindOf::IgnoredInGui)
             || unit.is_kind_of(KindOf::Structure)
             || unit.is_kind_of(KindOf::Immobile)
-            || ((check_capacity || target.normal_enter_uses_transport_slots())
-                && unit.transport_slot_count() == 0)
             || unit.is_kind_of(KindOf::MobNexus)
-            || target.status.effectively_dead
-            || !target.can_contain()
-            || !target.supports_normal_enter()
+            || ((check == EnterCheck::Arrival || target.normal_enter_uses_transport_slots())
+                && unit.transport_slot_count() == 0)
         {
             return false;
         }
-
-        // C++ ActionManager.cpp:636-644 — HealContain is not a transport;
-        // a unit at max health cannot enter barracks/hospital.
+        // HealContain only treats injured units.
+        let health = &unit.active_body_ledger.health;
         if target
             .thing()
             .template
-            .transport.contain_module
+            .transport
+            .contain_module
             .kind
             .is_heal_contain()
-            && unit.active_body_ledger.health.current >= unit.active_body_ledger.health.maximum
+            && health.current >= health.maximum
         {
             return false;
         }
+        unit.can_move()
+            || self
+                .economy
+                .infrastructure
+                .tunnel_network
+                .player_holding_unit(unit.id)
+                .is_some()
+    }
 
-        let unit_in_tunnel = self.economy.infrastructure.tunnel_network.player_holding_unit(unit_id).is_some();
-        if !unit.can_move() && !unit_in_tunnel {
-            return false;
-        }
-
-        let is_cave = target.is_cave_style_container();
-        let is_tunnel = target.is_tunnel_network_style_container();
-        let relationship = self.normal_enter_relationship(unit, target);
-        if !is_cave && !is_tunnel && !target.allows_normal_enter_for_relationship(relationship) {
-            return false;
-        }
-        let same_controller = self.normal_enter_controller_matches(unit, target);
-        if target.normal_enter_requires_exact_controller() && !same_controller {
-            return false;
-        }
-        let mut skip_capacity_for_stealth_garrison = false;
-
-        if is_cave {
-            if unit.is_kind_of(KindOf::Aircraft)
-                || (!same_controller
-                    && (self.economy.infrastructure.cave_system.contain_count(target.transit.passengers.cave_index) > 0
-                        || target.is_faction_structure()))
-            {
-                return false;
+    fn open_container_admits(&self, unit: &Object, target: &Object) -> bool {
+        use crate::game_logic::ContainAdmission;
+        let allowed = match target.normal_enter_admission() {
+            ContainAdmission::AnyMobile => true,
+            ContainAdmission::InfantryOnly => {
+                unit.is_kind_of(KindOf::Infantry) || self.host_object_is_hero(unit)
             }
-        } else if is_tunnel {
-            if unit.is_kind_of(KindOf::Aircraft)
-                || (!same_controller
-                    && (self
-                        .economy.infrastructure.tunnel_network
-                        .contain_count(target.tunnel_system_key())
-                        > 0
-                        || target.is_faction_structure()))
-            {
-                return false;
-            }
-        } else {
-            match target.normal_enter_admission() {
-                crate::game_logic::ContainAdmission::AnyMobile => {}
-                crate::game_logic::ContainAdmission::InfantryOnly => {
-                    if !unit.is_kind_of(KindOf::Infantry) && !self.host_object_is_hero(unit) {
-                        return false;
-                    }
-                }
-
-                crate::game_logic::ContainAdmission::InfantryOrVehicle => {
-                    if unit.is_kind_of(KindOf::Aircraft) {
-                        return false;
-                    }
-                }
-                crate::game_logic::ContainAdmission::MoneyHackerOnly => {
-                    if !unit.is_kind_of(KindOf::MoneyHacker) {
-                        return false;
-                    }
-                }
-                crate::game_logic::ContainAdmission::Unsupported => return false,
-            }
-
-            // Leftover OpenContain::is_valid_container_for KindOf algebra.
-            // Forbid HUGE_VEHICLE rejects Overlord/Helix without fail-closing
-            // infantry / ordinary vehicle Enter.
-            if !target
-                .thing()
-                .template
-                .transport.contain_module
-                .kind_masks_admit(unit.kind_of_cpp_mask())
-            {
-                return false;
-            }
-            if target.is_combat_chinook_style_container()
-                && !crate::game_logic::host_combat_chinook::combat_chinook_allows_rider(
+            ContainAdmission::InfantryOrVehicle => !unit.is_kind_of(KindOf::Aircraft),
+            ContainAdmission::MoneyHackerOnly => unit.is_kind_of(KindOf::MoneyHacker),
+            ContainAdmission::Unsupported => false,
+        };
+        allowed
+            && self.open_container_filters_allow(unit, target)
+            && (!target.is_combat_chinook_style_container()
+                || crate::game_logic::host_combat_chinook::combat_chinook_allows_rider(
                     unit.is_kind_of(KindOf::Infantry),
                     unit.is_kind_of(KindOf::Vehicle),
                     unit.is_kind_of(KindOf::Aircraft),
                     unit.is_kind_of(KindOf::HugeVehicle),
-                )
-            {
-                return false;
-            }
-
-            // C++ ActionManager.cpp:656-675: a different player may Enter a
-            // non-faction container when every occupant is KINDOF_STEALTH_GARRISON.
-            // Mixed / regular occupants and faction structures still reject.
-            // Stealth-only also skips CHECK_CAPACITY (kick-out happens on arrive).
-            skip_capacity_for_stealth_garrison = false;
-
-            if !same_controller {
-                let (stealth, non_stealth) = self.stealth_garrison_occupant_counts(target);
-                if non_stealth > 0 || target.is_faction_structure() {
-                    return false;
-                }
-                if stealth > 0 && non_stealth == 0 {
-                    skip_capacity_for_stealth_garrison = true;
-                }
-            }
-
-            // C++ resolves each RiderN template and compares equivalence.
-            if target.supports_authored_rider_change_normal_enter()
-                && self.equivalent_rider_change_row(target, unit).is_none()
-            {
-                return false;
-            }
-        }
-        if !check_capacity || skip_capacity_for_stealth_garrison {
-            return true;
-        }
-
-        let Some(available) = self.normal_enter_available_capacity_for(unit_id, target_id) else {
-            return false;
-        };
-        if available == usize::MAX {
-            return true;
-        }
-        if target.normal_enter_uses_transport_slots() {
-            available >= unit.transport_slot_count()
-        } else {
-            available > 0
-        }
+                ))
     }
 
     /// Whether both objects have exact player provenance. Only this condition

@@ -18,6 +18,17 @@ pub(in super::super) struct MoodScanCandidate {
     undetected_defector: bool,
 }
 
+impl MoodScanCandidate {
+    // A zero bit means only the live relationship check can decide.
+    fn owner_bit(&self) -> u64 {
+        if self.owner_player_id < 64 && !self.undetected_defector {
+            1 << self.owner_player_id
+        } else {
+            0
+        }
+    }
+}
+
 // Keep the exact tie-breaking order. A squad usually occupies a run of
 // adjacent registrations, so one ownership and distance test rejects it
 // without visiting its members. Exceptional rows stay on the exact path.
@@ -47,12 +58,9 @@ impl ScanGroup {
             group.min = group.min.min(p);
             group.max = group.max.max(p);
             group.radius = group.radius.max(row.bounding_radius);
-            group.owners |= if row.owner_player_id < 64 && !row.undetected_defector {
-                1 << row.owner_player_id
-            } else {
-                group.unrestricted = true;
-                0
-            };
+            let owner = row.owner_bit();
+            group.unrestricted |= owner == 0;
+            group.owners |= owner;
         }
         group
     }
@@ -79,9 +87,7 @@ struct ScanCell {
 
 impl ScanCell {
     fn add(&mut self, index: usize, row: &MoodScanCandidate) {
-        let key = if row.owner_player_id < 64 && !row.undetected_defector {
-            1u64 << row.owner_player_id
-        } else { 0 };
+        let key = row.owner_bit();
         let group = self.groups.iter().position(|g| g.0 == key).unwrap_or_else(|| {
             self.groups.push((key, Vec::new()));
             self.groups.len() - 1
@@ -225,12 +231,111 @@ impl MoodScanSnapshot {
             }
         }
         MoodScanSnapshot {
-            cells, max_radius,
+            cells,
+            max_radius,
             groups: candidates.chunks(SCAN_GROUP).map(ScanGroup::new).collect(),
             candidates,
             has_team_overrides: logic.team_factory.has_relationship_overrides(),
             registry_len: logic.objects.registered_len(),
         }
+    }
+
+    // Overrides and defectors require full Object::getRelationship.
+    fn enemy_owner_mask(&self, logic: &GameLogic, me: &Object) -> Option<u64> {
+        use game_engine::common::game_common::Relationship;
+        if self.has_team_overrides || me.is_undetected_defector() {
+            return None;
+        }
+        let pid = me.owner_player_id?;
+        let players = &logic.roster.players;
+        if pid >= 64 || !players.get(&pid)?.team_relations.is_empty() {
+            return None;
+        }
+        let mut mask = 0;
+        for &target in players.keys() {
+            if target < 64
+                && GameLogic::player_relationship_from_map(players, pid, target)
+                    == Relationship::Enemies
+            {
+                mask |= 1u64 << target;
+            }
+        }
+        Some(mask)
+    }
+
+    fn nearby(
+        &self,
+        origin: glam::Vec2,
+        range: f32,
+        radius: f32,
+        enemies: Option<u64>,
+    ) -> impl Iterator<Item = &MoodScanCandidate> {
+        let local = self.local_indices(origin, range + radius, enemies);
+        let groups = if local.is_some() {
+            &self.groups[..0]
+        } else {
+            &self.groups[..]
+        };
+        groups
+            .iter()
+            .zip(self.candidates.chunks(SCAN_GROUP))
+            .filter(move |(group, _)| group.overlaps(enemies, origin, range, radius))
+            .flat_map(|(_, rows)| rows)
+            .chain(local.into_iter().flatten().map(move |i| &self.candidates[i]))
+            .filter(move |row| {
+                let owner = row.owner_bit();
+                owner == 0 || enemies.is_none_or(|mask| mask & owner != 0)
+            })
+    }
+}
+
+enum EnemyRanking<'a> {
+    Nearest(Option<&'a Volley>),
+    Priority(&'a AttackPriorityInfo, f32),
+}
+
+struct RankedEnemy {
+    id: ObjectId,
+    priority: (i32, i32),
+    distance: f32,
+}
+
+impl RankedEnemy {
+    // AI.cpp:661-698 prefers effective priority, then authored priority,
+    // then distance. Equal distances keep the first registration.
+    fn outranks(&self, old: &Self) -> bool {
+        self.priority > old.priority
+            || (self.priority == old.priority && self.distance < old.distance)
+    }
+}
+
+impl EnemyRanking<'_> {
+    fn score(
+        &self,
+        logic: &GameLogic,
+        me: &Object,
+        obj: &Object,
+        distance: f32,
+    ) -> Option<RankedEnemy> {
+        let (priority, distance) = match *self {
+            Self::Nearest(volley) => (
+                (0, 0),
+                volley.map_or(distance, |v| v.rank(me, obj, distance)),
+            ),
+            Self::Priority(info, step) => {
+                let actual = logic.attack_priority_for_target(info, obj);
+                if actual == 0 {
+                    return None;
+                }
+                let effective = (actual - (distance / step) as i32).max(1);
+                ((effective, actual), distance)
+            }
+        };
+        Some(RankedEnemy {
+            id: obj.id,
+            priority,
+            distance,
+        })
     }
 }
 
@@ -253,52 +358,31 @@ impl GameLogic {
         snapshot: Option<&MoodScanSnapshot>,
     ) -> Option<ObjectId> {
         use find_enemy_flags::*;
-        let Some(me) = self.objects.get(&unit_id) else {
-            return None;
-        };
-        if !me.is_alive() {
+        let me = self.objects.get(&unit_id)?;
+        if !me.is_alive() || (qualifiers & CAN_ATTACK != 0 && !me.can_attack()) {
             return None;
         }
-        if (qualifiers & CAN_ATTACK) != 0 && !me.can_attack() {
-            return None;
-        }
-        let attack_buildings = (qualifiers & ATTACK_BUILDINGS) != 0;
-        let within_ar = (qualifiers & WITHIN_ATTACK_RANGE) != 0;
-        let need_los = (qualifiers & CAN_SEE) != 0;
-        let unfogged = (qualifiers & UNFOGGED) != 0;
-        let ignore_insig = (qualifiers & IGNORE_INSIGNIFICANT_BUILDINGS) != 0;
-        // AI.cpp PartitionFilterLiveMapEnemies compares the stored OFF_MAP
-        // status, including boundary callbacks and sub-threshold movement.
-        let me_off = me.status.off_map;
-        // C++ AIAttackSquadState::chooseVictim: script flag forces DIFFICULTY_NORMAL
-        // (closest), so Easy/Hard AI pick the same target.
-        let force_normal = self.receiving_choose_victim_uses_normal();
-        let prio = if force_normal {
-            None
+
+        // Forced normal difficulty overrides both authored priorities and volley allocation.
+        let ranking = if self.receiving_choose_victim_uses_normal() {
+            EnemyRanking::Nearest(None)
+        } else if let Some(info) = self.attack_priority_info_for(unit_id) {
+            EnemyRanking::Priority(info, self.effective_attack_priority_distance_modifier())
         } else {
-            self.attack_priority_info_for(unit_id)
+            EnemyRanking::Nearest(volley)
         };
 
-        // Authored priorities and forced closest-target scripts always win.
-        let volley = volley.filter(|_| !force_normal && prio.is_none());
-        let mut best_dist: Option<(ObjectId, f32)> = None;
-        let mut best_prio: Option<(ObjectId, i32, i32, f32)> = None;
-        // Lock the shroud manager at most ONCE per enemy scan instead of on every candidate.
-        let shroud_guard = if unfogged {
-            me.owner_player_id.and_then(|pid| {
-                self.services.world_services
-                    .shroud()
-                    .lock()
-                    .ok()
-                    .map(|mgr| (pid, mgr))
-            })
-        } else {
-            None
-        };
-
-        // Flat scan roster: reuse the tick-shared snapshot while the registry
-        // length is unchanged (no mid-tick spawn/removal); otherwise rebuild
-        // so standalone callers always scan the exact live roster.
+        // Acquire shroud before snapshot validation, then terrain. Both guards
+        // span the complete scan, never individual candidates.
+        let unfogged = qualifiers & UNFOGGED != 0;
+        let shroud = me.owner_player_id.filter(|_| unfogged).and_then(|pid| {
+            self.services
+                .world_services
+                .shroud()
+                .lock()
+                .ok()
+                .map(|mgr| (pid, mgr))
+        });
         let fallback;
         let snapshot = match snapshot {
             Some(snap) if snap.registry_len == self.objects.registered_len() => snap,
@@ -307,46 +391,12 @@ impl GameLogic {
                 &fallback
             }
         };
-        let me_pos = me.get_position();
-        let me_radius = (*me.geometry_info()).bounding_circle_radius();
-        // Zero-lock enemy pre-reject: exact only when no team-factory or
-        // player team overrides exist anywhere, so `object_relationship`
-        // reduces to `player_relationship_from_map` for owned objects
-        // (defector cases bypass the mask and fall through to the full check).
-        let enemy_owner_mask: Option<u64> = if !snapshot.has_team_overrides
-            && !me.is_undetected_defector()
-        {
-            match me.owner_player_id {
-                Some(pid) if pid < 64 => {
-                    let clean = self
-                        .roster.players
-                        .get(&pid)
-                        .is_some_and(|player| player.team_relations.is_empty());
-                    if clean {
-                        use game_engine::common::game_common::Relationship;
-                        let mut mask = 0u64;
-                        for (&target_pid, _) in &self.roster.players {
-                            if target_pid < 64
-                                && Self::player_relationship_from_map(&self.roster.players, pid, target_pid)
-                                    == Relationship::Enemies
-                            {
-                                mask |= 1u64 << target_pid;
-                            }
-                        }
-                        Some(mask)
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
-        // Hoist the terrain read guard once per scan instead of re-acquiring
-        // it (plus re-looking-up attacker/victim) for every LOS candidate.
-        let los_ground_loan = need_los.then(|| crate::read_or_recover(self.services.world_services.terrain()));
-        let los_ground_source = los_ground_loan.as_ref().map(|loan| {
+        let position = me.get_position();
+        let radius = me.geometry_info().bounding_circle_radius();
+        let enemies = snapshot.enemy_owner_mask(self, me);
+        let terrain = (qualifiers & CAN_SEE != 0)
+            .then(|| crate::read_or_recover(self.services.world_services.terrain()));
+        let ground = terrain.as_ref().map(|loan| {
             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 loan.geometry(),
                 self.scenario.map_load.map_loaded,
@@ -354,162 +404,105 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
             )
         });
-        let origin = glam::Vec2::new(me_pos.x, me_pos.z);
-        let local = snapshot.local_indices(origin, range + me_radius, enemy_owner_mask);
-        let groups = if local.is_some() { &snapshot.groups[..0] } else { &snapshot.groups[..] };
-        let nearby = groups.iter()
-            .zip(snapshot.candidates.chunks(SCAN_GROUP))
-            .filter(|(group, _)| group.overlaps(enemy_owner_mask, origin, range, me_radius))
-            .flat_map(|(_, rows)| rows)
-            .chain(local.into_iter().flatten().map(|i| &snapshot.candidates[i]));
-        for cand in nearby {
-            let oid = cand.id;
-            if oid == unit_id {
+        let origin = glam::Vec2::new(position.x, position.z);
+        let mut best: Option<RankedEnemy> = None;
+        for row in snapshot.nearby(origin, range, radius, enemies) {
+            if row.id == unit_id || row.off_map != me.status.off_map {
                 continue;
             }
-            if cand.off_map != me_off {
-                continue;
-            }
-            if let Some(mask) = enemy_owner_mask
-                && !cand.undetected_defector
-                && cand.owner_player_id < 64
-                && (mask & (1u64 << cand.owner_player_id)) == 0
-            {
-                continue;
-            }
-            // Conservative squared-distance pre-reject on the flat row:
-            // `distance_to_object` is the 2D center distance minus both
-            // bounding radii (clamped at zero), so a center distance beyond
-            // limit + radii guarantees the exact distance exceeds the limit.
-            // The 1e-3 pad keeps borderline FP candidates on the exact path.
-            let limit = if prio.is_none() {
-                best_dist.map_or(range, |(_, best)| best.min(range))
-            } else {
-                range
+            // Volley penalties can only increase distance. Script priorities
+            // can promote farther targets, so only nearest scans tighten range.
+            let cutoff = match ranking {
+                EnemyRanking::Nearest(_) => best.as_ref().map(|b| b.distance),
+                EnemyRanking::Priority(..) => None,
             };
-            let bound = limit + me_radius + cand.bounding_radius + 1e-3;
-            let dx = cand.x - me_pos.x;
-            let dz = cand.z - me_pos.z;
+            let limit = cutoff.map_or(range, |d| d.min(range));
+            let bound = limit + radius + row.bounding_radius + 1e-3;
+            let dx = row.x - origin.x;
+            let dz = row.z - origin.y;
             if dx * dx + dz * dz > bound * bound {
                 continue;
             }
-            let Some(obj) = self.objects.get(&oid) else {
+            let Some(obj) = self.objects.get(&row.id) else {
                 continue;
             };
-            // C++ AI.cpp:492 PartitionFilterLiveMapEnemies: status bit only.
-            if obj.status.effectively_dead || me_off != obj.status.off_map {
+            if obj.status.effectively_dead || me.status.off_map != obj.status.off_map {
                 continue;
             }
-            // Cheap 2D bounding distance reject BEFORE acquiring TeamFactory RwLock
-            // inside object_relationship — eliminates the dominant cost in large battles.
-            let dist = me.distance_to_object(obj);
-            // Nearest-only scans keep the first tie. Once a legal target is
-            // known, farther candidates need no ownership, fog or weapon checks.
-            // Script priorities can still promote a farther target.
-            if dist > range || best_dist.is_some_and(|(_, best)| dist >= best) {
+            // Check exact distance before acquiring the relationship lock.
+            let distance = me.distance_to_object(obj);
+            if distance > range || cutoff.is_some_and(|best| distance >= best) {
                 continue;
             }
-            if !self.candidate_is_enemy(me, obj) {
+            if !self.enemy_scan_allows(me, obj, qualifiers) {
                 continue;
             }
-            let is_bldg = obj.is_kind_of(crate::game_logic::KindOf::Structure)
-                || obj.identity.object_type == crate::game_logic::ObjectType::Building;
-            if !attack_buildings && !self.host_reject_buildings_allows(unit_id, obj) {
-                continue;
-            }
-            // C++ PartitionFilterInsignificantBuildings: drop non-FS structures
-            // that are not MP_COUNT_FOR_VICTORY (civilian huts).
-            if ignore_insig
-                && is_bldg
-                && obj.is_non_faction_structure()
-                && !obj.is_kind_of(crate::game_logic::KindOf::MpCountForVictory)
+            if let Some(ground) = &ground
+                && self.pathfinding_system.is_attack_view_blocked_for(
+                    position,
+                    obj.get_position(),
+                    Some(me),
+                    Some(obj),
+                    ground,
+                )
             {
                 continue;
             }
-            let opos = obj.get_position();
-            if within_ar
-                && !me.is_within_attack_range_with_solo_set(obj, &self.rules.combat_rules.solo_weapon_bonus_set)
+            if unfogged
+                && !matches!(
+                    shroud
+                        .as_ref()
+                        .and_then(|(pid, mgr)| mgr.get_host_object_shroud_status(*pid, row.id.0)),
+                    Some(generals_sim::object::ObjectShroudStatus::Clear)
+                )
             {
                 continue;
             }
-            if need_los {
-                let blocked = match &los_ground_source {
-                    Some(ground_source) => self.pathfinding_system.is_attack_view_blocked_for(
-                        me_pos,
-                        opos,
-                        Some(me),
-                        Some(obj),
-                        ground_source,
+            if qualifiers & CAN_ATTACK != 0
+                && !matches!(
+                    self.get_able_to_attack_specific_object(
+                        unit_id,
+                        row.id,
+                        AbleToAttackType::NewTarget,
+                        false
                     ),
-                    None => self.attack_view_blocked(unit_id, Some(oid), opos),
-                };
-                if blocked {
-                    continue;
-                }
-            }
-            if unfogged {
-                // C++ PartitionFilterFreeOfFog: human idle AI only acquires
-                // OBJECTSHROUD_CLEAR targets (AIUpdate.cpp:4608-4619).
-                let clear = shroud_guard
-                    .as_ref()
-                    .and_then(|(pid, mgr)| mgr.get_host_object_shroud_status(*pid, oid.0))
-                    .is_some_and(|status| {
-                        matches!(status, generals_sim::object::ObjectShroudStatus::Clear)
-                    });
-                if !clear {
-                    continue;
-                }
-            }
-            if (qualifiers & CAN_ATTACK) != 0 {
-                let r = self.get_able_to_attack_specific_object(
-                    unit_id,
-                    oid,
-                    AbleToAttackType::NewTarget,
-                    false,
-                );
-                if !matches!(
-                    r,
                     CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
-                ) {
-                    continue;
-                }
+                )
+            {
+                continue;
             }
             if self.partition_target_is_hidden(me, obj) {
                 continue;
             }
-
-            if let Some(info) = prio {
-                let cur = self.attack_priority_for_target(info, obj);
-                if cur == 0 {
-                    continue; // C++ skip zero priority
-                }
-                let step = self.effective_attack_priority_distance_modifier();
-                let modifier = (dist / step) as i32;
-                let mod_pri = (cur - modifier).max(1);
-                // AI.cpp:661–698 visits near to far. Preserve that tie
-                // break without sorting all legal enemies by distance.
-                if best_prio.is_none_or(|(_, effective, actual, distance)| {
-                    (mod_pri, cur) > (effective, actual)
-                        || ((mod_pri, cur) == (effective, actual) && dist < distance)
-                }) {
-                    best_prio = Some((oid, mod_pri, cur, dist));
-                }
-            } else {
-                // The rank can only increase, so the cheap distance rejection
-                // above remains valid and the real weapon range never changes.
-                let dist = volley.map_or(dist, |v| v.rank(me, obj, dist));
-                match best_dist {
-                    Some((_, bd)) if dist < bd => best_dist = Some((oid, dist)),
-                    None => best_dist = Some((oid, dist)),
-                    _ => {}
-                }
+            if let Some(rank) = ranking.score(self, me, obj, distance)
+                && best.as_ref().is_none_or(|old| rank.outranks(old))
+            {
+                best = Some(rank);
             }
         }
-        if prio.is_some() {
-            best_prio.map(|(id, _, _, _)| id)
-        } else {
-            best_dist.map(|(id, _)| id)
+        best.map(|target| target.id)
+    }
+
+    fn enemy_scan_allows(&self, me: &Object, obj: &Object, qualifiers: u32) -> bool {
+        use find_enemy_flags::*;
+        if !self.candidate_is_enemy(me, obj) {
+            return false;
         }
+        if qualifiers & ATTACK_BUILDINGS == 0 && !self.host_reject_buildings_allows(me.id, obj) {
+            return false;
+        }
+        // is_non_faction_structure already requires KINDOF_STRUCTURE.
+        if qualifiers & IGNORE_INSIGNIFICANT_BUILDINGS != 0
+            && obj.is_non_faction_structure()
+            && !obj.is_kind_of(crate::game_logic::KindOf::MpCountForVictory)
+        {
+            return false;
+        }
+        qualifiers & WITHIN_ATTACK_RANGE == 0
+            || me.is_within_attack_range_with_solo_set(
+                obj,
+                &self.rules.combat_rules.solo_weapon_bonus_set,
+            )
     }
 
     pub(in crate::game_logic) fn candidate_is_enemy(&self, me: &Object, obj: &Object) -> bool {

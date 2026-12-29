@@ -43,6 +43,36 @@ enum Reservation {
     Accepted(Option<CaveCapture>),
 }
 
+fn outside_boarding_range(rider: &Object, carrier: &Object) -> bool {
+    let reach = rider.display.selection_radius + carrier.display.selection_radius + 4.;
+    rider.get_position().distance(carrier.get_position()) > reach
+}
+
+/// Preserve AIInternalMoveToState's pending request unless the pilot changes
+/// vehicles. A moving goal only invalidates a path after the tolerance window.
+fn pilot_needs_path(pilot: &Object, vehicle: &Object, frame: u32) -> bool {
+    let blocking = &pilot.motion.blocking;
+    let nav = &pilot.motion.navigation;
+    if blocking.ignored_obstacle_id != Some(vehicle.id) {
+        return true;
+    }
+    if nav.waiting_for_path {
+        return false;
+    }
+    const MIN_REPATH_FRAMES: u32 = 10;
+    pilot.movement.path.is_empty()
+        || blocking.is_blocked_and_stuck
+        || blocking.num_frames_blocked > 2 * LOGIC_HZ
+        || (frame.saturating_sub(nav.path_timestamp) > MIN_REPATH_FRAMES
+            && nav.requested_destination.is_none_or(|previous| {
+                !crate::game_logic::is_same_position_residual(
+                    pilot.get_position(),
+                    previous,
+                    vehicle.get_position(),
+                )
+            }))
+}
+
 impl SeatPool {
     fn of(carrier: &Object) -> Self {
         if carrier.is_tunnel_network_style_container() {
@@ -464,30 +494,9 @@ impl GameLogic {
         {
             return self.approach_rail_dock(object_id, container_id, can_move, effects);
         }
-        let Some(entry) = self.prepare_boarding(object_id, container_id, normal_enter, effects)?
-        else {
+        let Some(entry) = self.prepare_boarding(object_id, container_id, state, effects)? else {
             return Ok(());
         };
-        let Some(rider) = self.objects.get(&object_id) else {
-            return Ok(());
-        };
-        let Some(carrier) = self.objects.get(&entry.carrier) else {
-            return Ok(());
-        };
-        let reach = rider.display.selection_radius + carrier.display.selection_radius + 4.;
-        if rider.get_position().distance(entry.position) > reach {
-            if normal_enter {
-                self.path_approach_with_state_ignoring(
-                    object_id,
-                    entry.position,
-                    state,
-                    Some(entry.carrier),
-                );
-            } else {
-                self.path_approach_with_state(object_id, entry.position, state);
-            }
-            return Ok(());
-        }
         self.board_at_arrival(entry, normal_enter, effects)
     }
 
@@ -520,42 +529,13 @@ impl GameLogic {
         let Some(pilot) = self.objects.get(&object_id) else {
             return Ok(false);
         };
-        let pilot_pos = pilot.get_position();
         let vehicle_pos = vehicle.get_position();
-        let enter_range = pilot.display.selection_radius + vehicle.display.selection_radius + 4.;
-        if pilot.can_move() && pilot_pos.distance(vehicle_pos) > enter_range {
-            // AIEnterState inherits AIInternalMoveToState's pending
-            // request and only recomputes a usable path when blocked
-            // or when the goal moved beyond the source tolerance.
-            let should_repath =
-                self.objects.lookup(&object_id).is_some_and(|pilot| {
-                    if pilot.motion.blocking.ignored_obstacle_id != Some(container_id) {
-                        return true;
-                    }
-                    if pilot.motion.navigation.waiting_for_path {
-                        return false;
-                    }
-                    const MIN_REPATH_FRAMES: u32 = 10;
-                    let goal_moved =
-                        self.timing
-                            .frame
-                            .saturating_sub(pilot.motion.navigation.path_timestamp)
-                            > MIN_REPATH_FRAMES
-                            && pilot.motion.navigation.requested_destination.is_none_or(
-                                |previous| {
-                                    !crate::game_logic::is_same_position_residual(
-                                        pilot_pos,
-                                        previous,
-                                        vehicle_pos,
-                                    )
-                                },
-                            );
-                    pilot.movement.path.is_empty()
-                        || pilot.motion.blocking.is_blocked_and_stuck
-                        || pilot.motion.blocking.num_frames_blocked > 2 * LOGIC_HZ
-                        || goal_moved
-                });
-            if should_repath {
+        if pilot.can_move() && outside_boarding_range(pilot, vehicle) {
+            if self
+                .objects
+                .lookup(&object_id)
+                .is_some_and(|pilot| pilot_needs_path(pilot, vehicle, self.timing.frame))
+            {
                 self.path_approach_with_state_ignoring(
                     object_id,
                     vehicle_pos,
@@ -625,8 +605,7 @@ impl GameLogic {
             return Ok(());
         };
         let vehicle_pos = vehicle.get_position();
-        let reach = rider.display.selection_radius + vehicle.display.selection_radius + 4.;
-        if rider.can_move() && rider.get_position().distance(vehicle_pos) > reach {
+        if rider.can_move() && outside_boarding_range(rider, vehicle) {
             if let Some(rider) = self.objects.get_mut(&object_id) {
                 rider.motion.blocking.ignored_obstacle_id = Some(container_id);
             }
@@ -686,53 +665,26 @@ impl GameLogic {
         Ok(())
     }
 
-    fn prepare_boarding(
+    fn admit_normal_entry(
         &mut self,
         object_id: ObjectId,
+        requested_container_id: ObjectId,
         container_id: ObjectId,
-        normal_enter: bool,
         effects: &mut ScriptPresentationEffects<'_>,
-    ) -> GameLogicResult<Option<Boarding>> {
-        let requested_container_id = container_id;
-        let container_id = if normal_enter {
-            self.redirected_containment_owner(container_id)
-        } else {
-            container_id
-        };
-        // A held passenger exits through the shared tracker; it
-        // cannot be re-admitted at another entrance. C++
-        // OpenContain::addToContain rejects already-contained
-        // objects, while cross-entrance exit uses AI_EXIT.
-        let shared_target = self.objects.get(&container_id).is_some_and(|container| {
-            container.is_tunnel_network_style_container() || container.is_cave_style_container()
-        });
-        if shared_target
-            && (self
-                .objects
-                .get(&object_id)
-                .is_some_and(|rider| rider.transit.contained_by.is_some())
-                || self
-                    .economy
-                    .infrastructure
-                    .tunnel_network
-                    .player_holding_unit(object_id)
-                    .is_some()
-                || self
-                    .economy
-                    .infrastructure
-                    .cave_system
-                    .index_holding_unit(object_id)
-                    .is_some())
-        {
-            return Ok(None);
-        }
+    ) -> GameLogicResult<bool> {
         // C++ OpenContain::onCollide ejects foreign riders first,
         // then isValidContainerFor + addToContain.
-        if normal_enter {
-            self.eject_foreign_occupants_on_enter_with_effects(container_id, object_id, effects)?;
+        let Some(pair) = BoardingPair::new(self, object_id, container_id) else {
+            self.stop_entry(object_id);
+            return Ok(false);
+        };
+        self.eject_foreign_occupants_on_enter_with_effects(container_id, object_id, effects)?;
+        if self.objects.resolve(&pair.rider).is_none() {
+            return Ok(false);
         }
-
-        if normal_enter && !self.can_unit_enter_normal_target(object_id, requested_container_id) {
+        if self.objects.resolve(&pair.carrier).is_none()
+            || !self.can_unit_enter_normal_target(object_id, requested_container_id)
+        {
             self.stop_entry(object_id);
             if let Some(rider) = self.objects.get_mut(&object_id) {
                 rider.set_ai_state(
@@ -741,6 +693,50 @@ impl GameLogic {
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn prepare_boarding(
+        &mut self,
+        object_id: ObjectId,
+        container_id: ObjectId,
+        state: AIState,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<Option<Boarding>> {
+        let normal_enter = state == AIState::Entering;
+        let requested_container_id = container_id;
+        let container_id = if normal_enter {
+            self.redirected_containment_owner(container_id)
+        } else {
+            container_id
+        };
+        // A passenger in a shared tracker exits through AI_EXIT. Enter
+        // cannot admit that same rider through a second entrance.
+        let infrastructure = &self.economy.infrastructure;
+        if self
+            .objects
+            .get(&container_id)
+            .is_some_and(|o| SeatPool::of(o).shared())
+            && (self
+                .objects
+                .get(&object_id)
+                .is_some_and(|o| o.transit.contained_by.is_some())
+                || infrastructure
+                    .tunnel_network
+                    .player_holding_unit(object_id)
+                    .is_some()
+                || infrastructure
+                    .cave_system
+                    .index_holding_unit(object_id)
+                    .is_some())
+        {
+            return Ok(None);
+        }
+        if normal_enter
+            && !self.admit_normal_entry(object_id, requested_container_id, container_id, effects)?
+        {
             return Ok(None);
         }
         let Some(carrier) = self.objects.get(&container_id) else {
@@ -757,6 +753,15 @@ impl GameLogic {
             || (!normal_enter && !self.dock_allows(rider, carrier))
         {
             self.stop_entry(object_id);
+            return Ok(None);
+        }
+        if outside_boarding_range(rider, carrier) {
+            self.path_approach_with_state_ignoring(
+                object_id,
+                carrier.get_position(),
+                state,
+                normal_enter.then_some(container_id),
+            );
             return Ok(None);
         }
         let pool = SeatPool::of(carrier);
