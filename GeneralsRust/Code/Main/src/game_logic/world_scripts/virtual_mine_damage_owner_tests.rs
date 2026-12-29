@@ -509,3 +509,63 @@ fn land_mine_splash_uses_land_mine_type_not_unresistable() {
         "virtual-charge Body drain stays Unresistable (MinefieldBehavior.cpp:284)"
     );
 }
+
+#[test]
+fn virtual_mine_exempts_its_producer_but_final_blast_hits_it() {
+    let (mut world, mine) = mine_world();
+    let producer = ObjectId(77102);
+    let mut template = ThingTemplate::new("MineProducer");
+    template.set_health(500.0).add_kind_of(KindOf::Vehicle);
+    let mut actor = Object::new(template, producer, Team::USA);
+    actor.set_position(Vec3::X);
+    world.objects.insert(producer, actor);
+    let pad = world.objects.get_mut(&mine).unwrap();
+    let data = pad.effects.mine_data.as_mut().unwrap();
+    data.producer_id = Some(producer);
+    data.num_virtual_mines = 5;
+    data.virtual_mines_remaining = 5;
+    data.detonation_damage = 40.0;
+    data.detonation_radius = 25.0;
+
+    assert!(
+        world
+            .trip_virtual_land_mine_with_effects(mine, Vec3::ZERO, &mut Default::default())
+            .unwrap()
+    );
+    assert_eq!(
+        world.objects[&producer].active_body_ledger.health.current,
+        500.
+    );
+    assert!(world.manual_detonate_mine(mine).unwrap());
+    assert_eq!(
+        world.objects[&producer].active_body_ledger.health.current,
+        460.
+    );
+}
+
+#[test]
+fn pending_mine_actions_cannot_spend_a_reused_object_id() {
+    let (mut world, id) = mine_world();
+    let actor = world.objects.handle(id).unwrap();
+    let actions = MineActions {
+        trips: vec![(actor.clone(), Vec3::ZERO)],
+        detonations: vec![(actor, HostMineDetonateReason::Manual)],
+        ..Default::default()
+    };
+    let pad = world.objects.remove(&id).unwrap();
+    let remaining = pad
+        .effects
+        .mine_data
+        .as_ref()
+        .unwrap()
+        .virtual_mines_remaining;
+    world.objects.insert(id, pad);
+    world
+        .apply_mine_actions(actions, &mut Default::default())
+        .unwrap();
+    let data = world.objects[&id].effects.mine_data.as_ref().unwrap();
+    assert!(!data.detonated);
+    assert_eq!(data.virtual_mines_remaining, remaining);
+    assert_eq!(world.observations.support.mine_proximity_detonations, 0);
+    assert_eq!(world.weapons.warheads.mine_manual_detonations, 0);
+}

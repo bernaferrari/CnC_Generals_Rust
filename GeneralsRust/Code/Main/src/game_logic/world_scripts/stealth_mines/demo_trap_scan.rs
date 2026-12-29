@@ -3,7 +3,7 @@
 use crate::game_logic::host_mines::{
     AuthoredDemoTrap, HostMineDetonateReason, demo_trap_detonates_when_killed,
 };
-use crate::game_logic::{GameLogic, KindOf, ObjectId, ScriptPresentationEffects};
+use crate::game_logic::{ActorHandle, GameLogic, KindOf, ObjectId, ScriptPresentationEffects};
 use game_engine::common::game_common::Relationship;
 use glam::Vec3;
 
@@ -16,25 +16,14 @@ impl GameLogic {
     /// C++ DemoTrapUpdate::update for admitted traps.
     pub(super) fn update_authored_demo_traps(
         &mut self,
+        traps: Vec<ActorHandle>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let epoch = self.view.visual_world_epoch;
-        let traps: Vec<(ObjectId, u64)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                let data = obj.effects.mine_data.as_ref()?;
-                data.authored_demo_trap.as_ref()?;
-                Some((*id, obj.display.visual_object_generation))
-            })
-            .collect();
-        for (id, birth) in traps {
-            if !self.spawn_identity_matches(id, birth, epoch) {
-                continue;
-            }
-            let Some(step) = self.authored_demo_trap_step(id) else {
+        for trap in traps {
+            let Some(step) = self.authored_demo_trap_step(&trap) else {
                 continue;
             };
+            let id = trap.id();
             let reason = match step {
                 AuthoredTrapAction::Detonate(reason) => reason,
                 AuthoredTrapAction::Scan(scan, pos, range) => {
@@ -53,8 +42,8 @@ impl GameLogic {
     /// SOLD / UC -> effectively dead DetonateWhenKilled -> selected detonate
     /// slot -> countdown decrement -> selected manual slot -> scan. Returns
     /// the synchronous action to run once the object borrow is released.
-    fn authored_demo_trap_step(&mut self, id: ObjectId) -> Option<AuthoredTrapAction> {
-        let trap = self.objects.get_mut(&id)?;
+    fn authored_demo_trap_step(&mut self, trap: &ActorHandle) -> Option<AuthoredTrapAction> {
+        let trap = self.objects.resolve_mut(trap)?;
         // The module scheduler skips disabled modules; update() itself gates
         // on SOLD / UNDER_CONSTRUCTION.
         if trap.has_disabled_type() || trap.status.sold || trap.status.under_construction {

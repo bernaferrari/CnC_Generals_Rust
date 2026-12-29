@@ -1,17 +1,17 @@
 //! Host scripts `impl GameLogic` — `stealth_mines`.
 //! Child of `world_scripts` (itself a child of `game_logic.rs`).
 //! stealth and detection / mines / demo traps
-#![allow(unused_imports, non_snake_case)]
 use super::super::*;
+use crate::game_logic::ActorHandle;
 
+mod demo_trap_scan;
+mod mine_detonation;
+mod mine_placement;
 mod stealth_detection;
 mod stealth_update;
 #[cfg(test)]
 #[path = "stealth_mines/stealth_update_tests.rs"]
 mod stealth_update_tests;
-mod mine_placement;
-mod mine_detonation;
-mod demo_trap_scan;
 
 mod cluster_placement;
 mod construction_clearance;
@@ -23,7 +23,10 @@ mod reveal_response;
 
 impl GameLogic {
     /// Manually detonate a demo trap / charge.
-    pub fn manual_detonate_mine(&mut self, mine_id: ObjectId) -> generals_sim::GameLogicResult<bool> {
+    pub fn manual_detonate_mine(
+        &mut self,
+        mine_id: ObjectId,
+    ) -> generals_sim::GameLogicResult<bool> {
         self.manual_detonate_mine_with_effects(mine_id, &mut Default::default())
     }
 
@@ -46,7 +49,7 @@ impl GameLogic {
     /// height; anything else is followed at the charge's authored OffsetZ.
     pub(super) fn sticky_attachment_position(&self, charge: &Object, target: &Object) -> Vec3 {
         use crate::game_logic::host_mines::{
-            sticky_immobile_follow_pos, sticky_vehicle_follow_pos, STICKY_OFFSET_Z,
+            STICKY_OFFSET_Z, sticky_immobile_follow_pos, sticky_vehicle_follow_pos,
         };
         if target.is_kind_of(KindOf::Immobile) {
             let charge_pos = charge.get_position();
@@ -61,119 +64,88 @@ impl GameLogic {
         }
     }
 
-    #[cfg(test)]
-    /// C++ StickyBombUpdate::update.
-    ///
-    /// Timed/remote demo charges with `attached_to` follow the target position
-    /// (vehicle: ride on roof offset Z; immobile: keep plant XY, refresh ground Y).
-    /// If the target dies, the charge is destroyed (C++ destroyObject(self)).
-    /// Every LOGICFRAMES_PER_SECOND plays per-unit UnitBombPing.
-    pub(crate) fn update_sticky_bomb_attachments(&mut self) {
-        self.update_sticky_bomb_attachments_with_effects(&mut Default::default())
-    }
-
-    pub(crate) fn update_sticky_bomb_attachments_with_effects(
+    /// StickyBombUpdate moves all attachments before pings and removals.
+    pub(in crate::game_logic) fn update_sticky_bomb_attachments_with_effects(
         &mut self,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        let tree_move_frame = self.timing.frame;
-        use crate::game_logic::host_mines::{
-            HostMineKind, UNIT_BOMB_PING_AUDIO, UNIT_BOMB_PING_FRAMES,
-        };
-
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use mines::{UNIT_BOMB_PING_AUDIO, UNIT_BOMB_PING_FRAMES};
         let frame = self.timing.frame;
-        let sticky_ids: Vec<(ObjectId, Option<ObjectId>)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                let md = obj.effects.mine_data.as_ref()?;
-                if !md.is_active() || !obj.is_alive() {
-                    return None;
-                }
-                if !matches!(
-                    md.kind,
-                    HostMineKind::TimedDemoCharge | HostMineKind::RemoteDemoCharge
-                ) {
-                    return None;
-                }
-                Some((*id, md.attached_to))
-            })
-            .collect();
+        let mut retire = Vec::new();
+        let mut moves = Vec::new();
+        let mut pings = Vec::new();
 
-        let mut destroy_charges: Vec<ObjectId> = Vec::new();
-        let mut moves: Vec<(ObjectId, glam::Vec3)> = Vec::new();
-        let mut pings: Vec<(ObjectId, glam::Vec3)> = Vec::new();
-
-        for (charge_id, target_id) in sticky_ids {
-            if let Some(target_id) = target_id {
-                let Some(target) = self.objects.get(&target_id) else {
-                    destroy_charges.push(charge_id);
+        for (&id, charge) in self.objects.registered() {
+            let Some(data) = charge.effects.mine_data.as_ref() else {
+                continue;
+            };
+            if !matches!(
+                data.kind,
+                HostMineKind::TimedDemoCharge | HostMineKind::RemoteDemoCharge
+            ) || !data.is_active()
+                || !charge.is_alive()
+            {
+                continue;
+            }
+            if let Some(target) = data.attached_to {
+                let Some(target) = self
+                    .objects
+                    .get(&target)
+                    .filter(|obj| obj.is_alive() && !obj.status.effectively_dead)
+                else {
+                    retire.extend(self.objects.handle(id));
                     continue;
                 };
-                if !target.is_alive() || target.status.effectively_dead {
-                    destroy_charges.push(charge_id);
-                    continue;
-                }
-                if let Some(charge) = self.objects.get(&charge_id) {
-                    moves.push((charge_id, self.sticky_attachment_position(charge, target)));
-                }
+                moves.push((id, self.sticky_attachment_position(charge, target)));
             }
+            if data.next_ping_frame.is_some_and(|at| frame >= at) {
+                pings.push(id);
+            }
+        }
 
-            if let Some(md) = self
-                .objects
-                .get(&charge_id)
-                .and_then(|o| o.effects.mine_data.as_ref())
+        for (id, pos) in moves {
+            self.set_owned_object_position_with_effects(id, pos, frame, effects);
+            #[cfg(test)]
             {
-                if md.next_ping_frame.is_some_and(|at| frame >= at) {
-                    let pos = self
-                        .objects
-                        .get(&charge_id)
-                        .map(|o| o.get_position())
-                        .unwrap_or(Vec3::ZERO);
-                    pings.push((charge_id, pos));
-                }
+                let ticks = &mut self.observations.combat.sticky_bomb_follow_ticks;
+                *ticks = ticks.saturating_add(1);
             }
         }
-
-        for (charge_id, pos) in moves {
-            self.set_owned_object_position_with_effects(charge_id, pos, tree_move_frame, effects);
-            #[cfg(test)] { self.observations.combat.sticky_bomb_follow_ticks = self.observations.combat.sticky_bomb_follow_ticks.saturating_add(1); }
+        for id in pings {
+            let Some(data) = self.mine_data_mut(id) else {
+                continue;
+            };
+            data.next_ping_frame = Some(frame.saturating_add(UNIT_BOMB_PING_FRAMES));
+            self.queue_resolved_per_unit_sound(id, UNIT_BOMB_PING_AUDIO, true, false, None, 140);
         }
-        for (charge_id, _pos) in pings {
-            if let Some(obj) = self.objects.get_mut(&charge_id) {
-                if let Some(md) = obj.effects.mine_data.as_mut() {
-                    let next = md.next_ping_frame.unwrap_or(frame);
-                    md.next_ping_frame = Some(
-                        next.saturating_add(UNIT_BOMB_PING_FRAMES)
-                            .max(frame.saturating_add(UNIT_BOMB_PING_FRAMES)),
-                    );
-                }
+        for charge in retire {
+            if self.objects.resolve(&charge).is_none() {
+                continue;
             }
-            // C++ StickyBombUpdate::update: getPerUnitSound("UnitBombPing") + setObjectID.
-            self.queue_resolved_per_unit_sound(
-                charge_id,
-                UNIT_BOMB_PING_AUDIO,
-                true,
-                false,
-                None,
-                140,
-            );
+            #[cfg(test)]
+            {
+                let deaths = &mut self.observations.combat.sticky_bomb_target_deaths;
+                *deaths = deaths.saturating_add(1);
+            }
+            self.destroy_object_with_effects(charge.id(), effects)?;
         }
-        for charge_id in destroy_charges {
-            #[cfg(test)] { self.observations.combat.sticky_bomb_target_deaths = self.observations.combat.sticky_bomb_target_deaths.saturating_add(1); }
-            let _ = self.destroy_object_with_effects(charge_id, effects);
-        }
+        Ok(())
     }
 
     fn capture_booby_plant_xy(&mut self) {
         let snaps: Vec<(ObjectId, ObjectId)> = self
-            .weapons.bombs.booby_trap
+            .weapons
+            .bombs
+            .booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?)))
             .collect();
         for (sid, cid) in snaps {
             if let Some(pos) = self.objects.get(&cid).map(|o| o.get_position()) {
-                self.weapons.bombs.booby_trap.capture_plant_xy_if_unset(sid, pos.x, pos.z);
+                self.weapons
+                    .bombs
+                    .booby_trap
+                    .capture_plant_xy_if_unset(sid, pos.x, pos.z);
             }
         }
     }
@@ -186,7 +158,9 @@ impl GameLogic {
         use crate::game_logic::host_mines::{UNIT_BOMB_PING_AUDIO, UNIT_BOMB_PING_FRAMES};
         let frame = self.timing.frame;
         let jobs: Vec<(ObjectId, ObjectId)> = self
-            .weapons.bombs.booby_trap
+            .weapons
+            .bombs
+            .booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?)))
             .collect();
@@ -199,12 +173,19 @@ impl GameLogic {
                         .unwrap_or(0.0)
                 })
                 .unwrap_or(0.0);
-            if let Some(pos) = self.weapons.bombs.booby_trap.immobile_follow_pos(sid, ground_y) {
+            if let Some(pos) = self
+                .weapons
+                .bombs
+                .booby_trap
+                .immobile_follow_pos(sid, ground_y)
+            {
                 self.set_owned_object_position_with_effects(cid, pos, tree_move_frame, effects);
             }
         }
         let ping_ids: Vec<(ObjectId, ObjectId, u32)> = self
-            .weapons.bombs.booby_trap
+            .weapons
+            .bombs
+            .booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?, p.next_ping_frame?)))
             .collect();
@@ -225,47 +206,37 @@ impl GameLogic {
         }
     }
 
-    #[cfg(test)]
-    /// C++ RemoteC4Charge SpecialObjectsPersistWhenOwnerDies = No.
-    /// TimedC4Charge persists (BURTON_TIMED_PERSIST_WHEN_OWNER_DIES = true).
-    pub fn cleanup_remote_charges_when_owner_dies(&mut self) {
-        self.cleanup_remote_charges_when_owner_dies_with_effects(&mut Default::default())
-    }
-
-    pub(crate) fn cleanup_remote_charges_when_owner_dies_with_effects(
+    /// RemoteC4Charge expires with its planter. Timed charges persist.
+    pub(in crate::game_logic) fn cleanup_remote_charges_when_owner_dies_with_effects(
         &mut self,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        let due: Vec<ObjectId> = self
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let due: Vec<_> = self
             .objects
             .registered()
-            .filter_map(|(id, obj)| {
-                let pid = obj.remote_charge_planter()?;
-                let owner_dead = self
-                    .objects
-                    .get(&pid)
-                    .map(|p| !p.is_alive() || p.status.destroyed || p.status.effectively_dead)
-                    .unwrap_or(true);
-                if owner_dead {
-                    Some(*id)
-                } else {
-                    None
+            .filter_map(|(&id, obj)| {
+                let planter = obj.remote_charge_planter()?;
+                if self.objects.get(&planter).is_some_and(|owner| {
+                    owner.is_alive() && !owner.status.destroyed && !owner.status.effectively_dead
+                }) {
+                    return None;
                 }
+                self.objects.handle(id)
             })
             .collect();
-        for id in due {
-            if let Some(o) = self.objects.get_mut(&id) {
-                {
-                    o.internal_change_health(-o.active_body_ledger.health.current);
-                }
-                o.status.destroyed = true;
-                o.status.effectively_dead = true;
-                if let Some(md) = o.effects.mine_data.as_mut() {
-                    md.detonated = true;
-                }
+        for charge in due {
+            let Some(obj) = self.objects.resolve_mut(&charge) else {
+                continue;
+            };
+            obj.internal_change_health(-obj.active_body_ledger.health.current);
+            obj.status.destroyed = true;
+            obj.status.effectively_dead = true;
+            if let Some(data) = obj.effects.mine_data.as_mut() {
+                data.detonated = true;
             }
-            let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
+            self.mark_object_for_destruction_with_effects(charge.id(), None, effects)?;
         }
+        Ok(())
     }
 
     /// C++ MinefieldBehavior::update producer-death drain + AutoHeal + onDamage virtual sync.
@@ -275,7 +246,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_mines::{HostMineKind, MINE_CREATOR_DEATH_CHECK_FRAMES};
         let frame = self.timing.frame;
-        let ids: Vec<ObjectId> = self
+        let pads: Vec<_> = self
             .objects
             .registered()
             .filter_map(|(id, obj)| {
@@ -286,34 +257,44 @@ impl GameLogic {
                 {
                     return None;
                 }
-                Some(*id)
+                self.objects.handle(*id)
             })
             .collect();
-        for id in ids {
-            let producer = self.objects.get(&id).and_then(|obj| {
-                obj.effects.mine_data
-                    .as_ref()
-                    .and_then(|data| data.producer_id)
+        for pad in pads {
+            let id = pad.id();
+            let Some(obj) = self.objects.resolve(&pad) else {
+                continue;
+            };
+            let Some(data) = obj.effects.mine_data.as_ref() else {
+                continue;
+            };
+            let check_creator = data.regenerates
+                && data.stops_regen_after_creator_dies
+                && frame >= data.next_death_check_frame;
+            let producer_dead = check_creator
+                && data
+                    .producer_id
                     .or(obj.work.producer_id)
-            });
-            let producer_dead = producer.is_some_and(|producer| {
-                self.objects
-                    .get(&producer)
-                    .is_none_or(|object| object.status.effectively_dead)
-            });
-            let (amount, healing, self_drain, needs_sync) = {
-                let Some(obj) = self.objects.get_mut(&id) else {
+                    .is_some_and(|producer| {
+                        self.objects
+                            .get(&producer)
+                            .is_none_or(|object| object.status.effectively_dead)
+                    });
+            let (amount, draining, needs_sync) = {
+                let Some(obj) = self.objects.resolve_mut(&pad) else {
                     continue;
                 };
                 let health = obj.active_body_ledger.health.current;
-                let max_health = obj.active_body_ledger.health.maximum.max(obj.active_body_ledger.max_health).max(1.0);
+                let max_health = obj
+                    .active_body_ledger
+                    .health
+                    .maximum
+                    .max(obj.active_body_ledger.max_health)
+                    .max(1.0);
                 let Some(data) = obj.effects.mine_data.as_mut() else {
                     continue;
                 };
-                if data.regenerates
-                    && data.stops_regen_after_creator_dies
-                    && frame >= data.next_death_check_frame
-                {
+                if check_creator {
                     data.next_death_check_frame =
                         frame.saturating_add(MINE_CREATOR_DEATH_CHECK_FRAMES);
                     if producer_dead {
@@ -324,22 +305,18 @@ impl GameLogic {
                         }
                     }
                 }
-                let (amount, healing, self_drain) = if data.draining {
-                    (data.drain_health_amount(max_health), false, true)
+                let amount = if data.draining {
+                    data.drain_health_amount(max_health)
                 } else {
-                    (
-                        data.tick_regen_auto_heal(frame, health, max_health) - health,
-                        true,
-                        false,
-                    )
+                    data.tick_regen_auto_heal(frame, health, max_health) - health
                 };
                 let needs_sync = data
                     .last_synced_health
                     .is_none_or(|last| (last - health).abs() >= 1e-4);
-                (amount, healing, self_drain, needs_sync)
+                (amount, data.draining, needs_sync)
             };
             if amount > 0.0 {
-                if healing {
+                if !draining {
                     // CPP AutoHealBehavior284: direct healing, self benefactor.
                     self.apply_owned_healing_with_effects(id, amount, Some(id), effects)?;
                 } else {
@@ -356,11 +333,11 @@ impl GameLogic {
             }
             // Finish this pad's real onHealing/onDamage callback before the
             // next actor. No batch of synthetic HP or delayed virtual blasts.
-            if amount > 0.0 || needs_sync {
+            if (amount > 0.0 || needs_sync) && self.objects.resolve(&pad).is_some() {
                 self.synchronize_mine_body_owned_with_effects(
                     id,
-                    amount > 0.0 && healing,
-                    amount > 0.0 && self_drain,
+                    amount > 0.0 && !draining,
+                    amount > 0.0 && draining,
                     effects,
                 )?;
             }
@@ -376,675 +353,498 @@ impl GameLogic {
 
     pub(crate) fn update_mines_and_demo_traps_with_effects(
         &mut self,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_mines::{
-            can_clear_mine_kind, demo_trap_skips_dozer_disarm_while_attacking, is_mine_clearer,
-            land_mine_geometry_contacts, mine_clear_allowed_for_order, minefield_skips_worker,
-            victim_mine_collide_radius, HostMineDetonateReason, HostMineKind,
-            DOZER_MINE_CLEAR_RANGE, DOZER_MINE_CLEAR_SCAN_RANGE,
-        };
-
-        let frame = self.timing.frame;
         self.update_land_mine_scoot_with_effects(effects);
-
         self.update_land_mine_regen_and_virtual_with_effects(effects)?;
+        self.update_sticky_bomb_attachments_with_effects(effects)?;
+        self.capture_booby_plant_xy();
+        self.update_booby_trap_special_attachments_with_effects(effects);
+        self.restore_booby_plant_xy_and_ping_with_effects(effects);
+        self.cleanup_remote_charges_when_owner_dies_with_effects(effects)?;
 
-        // C++ StickyBombUpdate::update — stick to target / die with target.
-        {
-            self.update_sticky_bomb_attachments_with_effects(effects);
-        }
-        {
-            self.capture_booby_plant_xy();
-            self.update_booby_trap_special_attachments_with_effects(effects);
-            self.restore_booby_plant_xy_and_ping_with_effects(effects);
-        }
-        // C++ SpecialObjectsPersistWhenOwnerDies = No for RemoteC4Charge.
-        self.cleanup_remote_charges_when_owner_dies_with_effects(effects);
-        let mut due: Vec<(ObjectId, HostMineDetonateReason)> = Vec::new();
-        let mut clear_due: Vec<(ObjectId, ObjectId)> = Vec::new(); // (mine_id, clearer_id)
-        let mut approach: Vec<(ObjectId, Vec3)> = Vec::new(); // clearer moves toward mine
-                                                              // Clearers inside clear range winding up PreAttackDelay (not yet clear_due).
-                                                              // C++ isClearingMines() && getGoalObject() != NULL keeps them immune while engaged.
-        let mut windup: Vec<(ObjectId, ObjectId)> = Vec::new();
-        // C++ DemoTrapUpdate.cpp:124-130 isEffectivelyDead + DetonateWhenKilled.
-        // Admitted traps handle this in their own update.
-        for (id, obj) in self.objects.registered() {
-            let Some(data) = obj.effects.mine_data.as_ref() else {
-                continue;
-            };
-            if data.authored_demo_trap.is_some() {
-                continue;
-            }
-            if crate::game_logic::host_mines::should_detonate_when_killed(
-                data.kind,
-                crate::game_logic::host_mines::demo_trap_detonates_when_killed(obj),
-                !obj.is_alive(),
-                data.detonated,
-                obj.status.under_construction || obj.status.sold,
-            ) {
-                due.push((*id, HostMineDetonateReason::Killed));
-            }
-        }
-
-        // Collect active mine positions + params first (avoid borrow issues).
-        let mines: Vec<(
-            ObjectId,
-            Team,
-            Vec3,
-            f32,
-            bool,
-            Option<u32>,
-            bool,
-            HostMineKind,
-        )> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                let data = obj.effects.mine_data.as_ref()?;
-                if !data.is_active() || !obj.is_alive() {
-                    return None;
-                }
-                // C++ DemoTrapUpdate::update returns on OBJECT_STATUS_SOLD.
-                if obj.status.sold {
-                    return None;
-                }
-                Some((
-                    *id,
-                    obj.team,
-                    obj.get_position(),
-                    data.trigger_range,
-                    data.proximity_enabled,
-                    data.detonate_at_frame,
-                    obj.status.under_construction,
-                    data.kind,
-                ))
-            })
-            .collect();
-
-        // C++ mine collision and trap proximity queries start from an active
-        // mine. Skip collecting actors when neither query can consume them.
-        let can_clear_any = mines.iter().any(|(_, _, _, _, _, _, building, kind)| {
-            !*building && can_clear_mine_kind(*kind)
-        });
-        let can_trigger_any = mines.iter().any(|(_, _, _, _, proximity, _, building, _)| {
-            *proximity && !*building
-        });
-
-        // Mine clearers: only after player/AI issued MINE_CLEARING_DETAIL.
-        let clearers: Vec<(ObjectId, Team, Vec3, bool)> = can_clear_any
-            .then(|| self.objects.registered())
-            .into_iter()
-            .flatten()
-            .filter_map(|(id, obj)| {
-                if !obj.is_alive() || obj.effects.mine_data.is_some() {
-                    return None;
-                }
-                if !mine_clear_allowed_for_order(obj.test_weapon_condition(8))
-                    || !is_mine_clearer(obj.is_kind_of(KindOf::Worker), &obj.identity.template_name)
-                {
-                    return None;
-                }
-                let busy = matches!(
-                    obj.ai_state(),
-                    AIState::Constructing
-                        | AIState::Repairing
-                        | AIState::Gathering
-                        | AIState::ReturningResources
-                        | AIState::Entering
-                        | AIState::Docking
-                        | AIState::Capturing
-                        | AIState::SpecialAbility
-                );
-                Some((*id, obj.team, obj.get_position(), busy))
-            })
-            .collect();
-
-        // Potential victims: dozers skip only DISARM + IS_ATTACKING (C++ :181-191).
-        let victims: Vec<(ObjectId, Team, Vec3, f32)> = can_trigger_any
-            .then(|| self.objects.registered())
-            .into_iter()
-            .flatten()
-            .filter_map(|(id, obj)| {
-                if !obj.is_alive() || obj.effects.mine_data.is_some() {
-                    return None;
-                }
-                let is_dozer = is_mine_clearer(obj.is_kind_of(KindOf::Worker), &obj.identity.template_name);
-                let weapon_disarm = obj
-                    .weapon_name_for_slot(0)
-                    .map(crate::game_logic::weapon_bootstrap::host_weapon_is_disarm_damage)
-                    .unwrap_or(false)
-                    || obj.test_weapon_condition(8);
-                let attacking =
-                    obj.status.attacking || matches!(obj.ai_state(), AIState::Attacking);
-                if demo_trap_skips_dozer_disarm_while_attacking(is_dozer, weapon_disarm, attacking)
-                {
-                    return None;
-                }
-                let combatant = obj.is_kind_of(KindOf::Infantry)
-                    || obj.is_kind_of(KindOf::Vehicle)
-                    || obj.is_kind_of(KindOf::Structure)
-                    || obj.is_kind_of(KindOf::Attackable);
-                if !combatant {
-                    return None;
-                }
-                let ground_y = self.terrain_height_at(obj.get_position()).unwrap_or(0.0);
-                if crate::game_logic::host_mines::is_above_terrain(obj.get_position().y, ground_y) {
-                    return None;
-                }
-                let geom = &(*obj.geometry_info());
-                let victim_r = victim_mine_collide_radius(
-                    geom.authored,
-                    geom.bounding_circle_radius(),
-                    obj.display.selection_radius,
-                );
-                Some((*id, obj.team, obj.get_position(), victim_r))
-            })
-            .collect();
-
-        // Dozer/Worker clear + approach before proximity (so clear wins).
-        // C++: only enemy/neutral mines (not ally/own) — uses team inequality.
-        let clear_range_sqr = DOZER_MINE_CLEAR_RANGE * DOZER_MINE_CLEAR_RANGE;
-        let scan_range_sqr = DOZER_MINE_CLEAR_SCAN_RANGE * DOZER_MINE_CLEAR_SCAN_RANGE;
-        for (cid, cteam, cpos, busy) in &clearers {
-            if *busy {
-                continue;
-            }
-            // Acquire nearest clearable enemy/neutral mine in scan range (XZ).
-            let mine_cands = mines
-                .iter()
-                .filter(|(_, mine_team, _, _, _, _, under_construction, kind)| {
-                    !*under_construction && can_clear_mine_kind(*kind) && *mine_team != *cteam
-                })
-                .map(|(mine_id, mine_team, mine_pos, _, _, _, _, _)| {
-                    generals_sim::target_acquisition::AcquisitionCandidate {
-                        id: *mine_id,
-                        team: *mine_team,
-                        position: *mine_pos,
-                        is_alive: true,
-                        is_neutral: *mine_team == Team::Neutral,
-                        under_construction: false,
-                        combat_kind: true,
-                        effectively_stealthed: false,
-                        is_air: false,
-                        eject_invulnerable: false,
-                    }
-                });
-            let best = generals_sim::target_acquisition::pick_nearest_target_xz(
-                Some(*cid),
-                (cpos.x, cpos.z),
-                mine_cands,
-                DOZER_MINE_CLEAR_SCAN_RANGE,
-                |_| true,
-            )
-            .map(|(mine_id, dist, _)| {
-                let mine_pos = mines
-                    .iter()
-                    .find(|(id, _, _, _, _, _, _, _)| *id == mine_id)
-                    .map(|(_, _, p, _, _, _, _, _)| *p)
-                    .unwrap_or(*cpos);
-                (mine_id, dist * dist, mine_pos)
-            });
-            // Keep scan_range_sqr referenced for parity with prior sqr gate.
-            let _ = scan_range_sqr;
-            if let Some((mine_id, dist_sqr, mine_pos)) = best {
-                if dist_sqr <= clear_range_sqr {
-                    let delay = self
-                        .objects
-                        .get(cid)
-                        .map(|o| {
-                            crate::game_logic::host_mines::mine_clear_pre_attack_frames(
-                                o.is_kind_of(KindOf::Worker),
-                                &o.identity.template_name,
-                            )
-                        })
-                        .unwrap_or(
-                            crate::game_logic::host_mines::DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES,
-                        );
-                    let ready = self
-                        .objects
-                        .get_mut(&mine_id)
-                        .and_then(|o| o.effects.mine_data.as_mut())
-                        .is_some_and(|md| md.begin_or_ready_clear_pre_attack(*cid, frame, delay));
-                    if !clear_due.iter().any(|(m, _)| *m == mine_id) {
-                        if ready {
-                            clear_due.push((mine_id, *cid));
-                        } else {
-                            windup.push((mine_id, *cid));
-                        }
-                    }
-                } else {
-                    if let Some(obj) = self.objects.get_mut(&mine_id) {
-                        if let Some(md) = obj.effects.mine_data.as_mut() {
-                            if md.clear_pre_attack_clearer == Some(*cid) {
-                                md.reset_clear_pre_attack();
-                            }
-                        }
-                    }
-                    // Approach: move idle clearer toward nearest mine.
-                    approach.push((*cid, mine_pos));
-                }
-            }
-        }
-
-        // C++ MinefieldBehavior::update expire immunities (collideTime + 2).
-        for (mine_id, _, _, _, _, _, _, kind) in &mines {
-            if *kind != HostMineKind::LandMine {
-                continue;
-            }
-            if let Some(obj) = self.objects.get_mut(mine_id) {
-                if let Some(md) = obj.effects.mine_data.as_mut() {
-                    md.expire_immunes(frame);
-                }
-            }
-        }
-
-        // Clearers with a goal mine are immune to neighboring pads (MAX_IMMUNITY).
-        let mut clearing_ids: Vec<ObjectId> = Vec::new();
-        for (mine_id, cid) in &clear_due {
-            clearing_ids.push(*cid);
-            if let Some(obj) = self.objects.get_mut(mine_id) {
-                if let Some(md) = obj.effects.mine_data.as_mut() {
-                    if matches!(md.kind, HostMineKind::LandMine) {
-                        md.grant_immunity(*cid, frame);
-                    }
-                }
-            }
-        }
-        for (mine_id, cid) in &windup {
-            clearing_ids.push(*cid);
-            if let Some(obj) = self.objects.get_mut(mine_id) {
-                if let Some(md) = obj.effects.mine_data.as_mut() {
-                    if matches!(md.kind, HostMineKind::LandMine) {
-                        md.grant_immunity(*cid, frame);
-                    }
-                }
-            }
-        }
-        for (cid, mine_pos) in &approach {
-            clearing_ids.push(*cid);
-            // Grant immunity on every land mine the clearer is currently overlapping.
-            for (mine_id, _, mpos, trigger, .., kind) in &mines {
-                if *kind != HostMineKind::LandMine {
-                    continue;
-                }
-                let dx = mine_pos.x - mpos.x;
-                let dz = mine_pos.z - mpos.z;
-                let r = trigger.max(DOZER_MINE_CLEAR_SCAN_RANGE);
-                if dx * dx + dz * dz <= r * r {
-                    if let Some(obj) = self.objects.get_mut(mine_id) {
-                        if let Some(md) = obj.effects.mine_data.as_mut() {
-                            md.grant_immunity(*cid, frame);
-                        }
-                    }
-                }
-            }
-        }
-
-        let mut land_trips: Vec<(ObjectId, ObjectId, Vec3)> = Vec::new();
-        for (
-            mine_id,
-            _mine_team,
-            mine_pos,
-            trigger_range,
-            proximity,
-            detonate_at,
-            under_construction,
-            kind,
-        ) in &mines
-        {
-            if *under_construction {
-                continue;
-            }
-            // Admitted traps use the partition scan instead.
-            if *kind == HostMineKind::DemoTrap
-                && self
-                    .objects
-                    .get(mine_id)
-                    .and_then(|obj| obj.effects.mine_data.as_ref())
-                    .is_some_and(|data| data.authored_demo_trap.is_some())
-            {
-                continue;
-            }
-            // C++ MinefieldBehavior::onCollide :360-362 — inert until scoot ends.
-            if self
-                .objects
-                .get(mine_id)
-                .and_then(|o| o.effects.mine_data.as_ref())
-                .is_some_and(|md| md.is_scooting())
-            {
-                continue;
-            }
-
-            // Already scheduled for safe clear this frame — do not also detonate.
-            if clear_due.iter().any(|(m, _)| *m == *mine_id) {
-                continue;
-            }
-            if let Some(at) = detonate_at {
-                if frame >= *at {
-                    due.push((*mine_id, HostMineDetonateReason::Timed));
-                    continue;
-                }
-            }
-            let warning_ready = self
-                .objects
-                .get(mine_id)
-                .and_then(|o| o.effects.mine_data.as_ref())
-                .is_some_and(|md| md.demo_trap_warning_ready(frame));
-            if warning_ready {
-                due.push((*mine_id, HostMineDetonateReason::Proximity));
-                continue;
-            }
-            if self
-                .objects
-                .get(mine_id)
-                .and_then(|o| o.effects.mine_data.as_ref())
-                .is_some_and(|md| md.demo_trap_warning_armed())
-            {
-                continue;
-            }
-            if !proximity || *trigger_range <= 0.0 {
-                continue;
-            }
-            let range_sqr = trigger_range * trigger_range;
-            let workers_detonate = self
-                .objects
-                .get(mine_id)
-                .and_then(|o| o.effects.mine_data.as_ref())
-                .map(|m| m.workers_detonate)
-                .unwrap_or(false);
-            for (vid, _vteam, vpos, vgeom) in &victims {
-                if *vid == *mine_id {
-                    continue;
-                }
-                if self.mine_proximity_skips_friendly(*mine_id, *vid) {
-                    continue;
-                }
-                // Land mines: C++ MinefieldBehavior::onCollide (geometry overlap).
-                // Demo traps: C++ DemoTrapUpdate FROM_CENTER_2D trigger range.
-                let in_contact = if *kind == HostMineKind::LandMine {
-                    land_mine_geometry_contacts(*mine_pos, *trigger_range, *vpos, *vgeom)
-                } else {
-                    let dx = vpos.x - mine_pos.x;
-                    let dz = vpos.z - mine_pos.z;
-                    dx * dx + dz * dz <= range_sqr
-                };
-                if !in_contact {
-                    continue;
-                }
-                if *kind == HostMineKind::LandMine {
-                    let Some(victim) = self.objects.get(vid) else {
-                        continue;
-                    };
-                    if minefield_skips_worker(
-                        workers_detonate,
-                        victim.is_kind_of(KindOf::Infantry),
-                        victim.is_kind_of(KindOf::Dozer),
-                    ) {
-                        continue;
-                    }
-                    if clearing_ids.contains(vid) {
-                        if let Some(obj) = self.objects.get_mut(mine_id) {
-                            if let Some(md) = obj.effects.mine_data.as_mut() {
-                                md.grant_immunity(*vid, frame);
-                            }
-                        }
-                        continue;
-                    }
-                    let immune = self
-                        .objects
-                        .get_mut(mine_id)
-                        .and_then(|o| o.effects.mine_data.as_mut())
-                        .is_some_and(|md| md.refresh_immune(*vid, frame));
-                    if immune {
-                        continue;
-                    }
-                    let allow = self
-                        .objects
-                        .get_mut(mine_id)
-                        .and_then(|o| o.effects.mine_data.as_mut())
-                        .is_some_and(|md| md.allow_repeat_detonate(*vid, *vpos));
-                    if !allow {
-                        continue;
-                    }
-                    land_trips.push((*mine_id, *vid, *vpos));
-                    break;
-                }
-                due.push((*mine_id, HostMineDetonateReason::Proximity));
-                break;
-            }
-        }
-
-        // Safe clears first (mine gone, no splash).
-        for (mine_id, clearer_id) in clear_due {
-            self.clear_mine_internal_with_effects(mine_id, clearer_id, effects)?;
-        }
-
-        // C++ DemoTrapUpdate::update: admitted traps run their own ScanRate
-        // countdown and call detonate() synchronously — no warning fuse.
-        self.update_authored_demo_traps(effects)?;
-
-        // Idle clearer approach: set move toward nearest enemy mine.
-        for (clearer_id, mine_pos) in approach {
-            if let Some(obj) = self.objects.get_mut(&clearer_id) {
-                // Don't clobber an explicit non-idle order already in flight.
-                if matches!(
-                    obj.ai_state(),
-                    AIState::Idle | AIState::Moving | AIState::Attacking
-                ) || obj.targeting.target.is_none()
-                {
-                    obj.set_ai_state(
-                        AIState::Moving,
-                        frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                    obj.movement.target_position = Some(mine_pos);
-                    self.feedback.movement_events.record(
-                        frame,
-                        clearer_id,
-                        Some([mine_pos.x, mine_pos.y, mine_pos.z]),
-                    );
-                    obj.set_status_moving(true);
-                }
-            }
-        }
-
-        for (mine_id, _victim, vpos) in land_trips {
-            self.trip_virtual_land_mine_with_effects(mine_id, vpos, effects)?;
-        }
-
-        for (mine_id, reason) in due {
-            self.detonate_mine_internal_with_effects(mine_id, reason, None, effects)?;
-        }
-        Ok(())
+        let mut actions = MineActions::default();
+        let sites = self.collect_mine_sites(&mut actions);
+        let actors = self.collect_mine_actors(&sites);
+        let clearing = self.resolve_mine_clearance(&sites, actors.orders, &mut actions);
+        self.scan_mine_contacts(&sites, &actors.victims, &clearing, &mut actions);
+        self.apply_mine_actions(actions, effects)
     }
-
-    /// C++ MinefieldBehavior::detonateOnce — one virtual mine, pad may persist.
-    fn trip_virtual_land_mine_with_effects(
-        &mut self,
-        mine_id: ObjectId,
-        victim_pos: Vec3,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        use crate::game_logic::host_enum_table_residual::rubble_model_bit;
-        use crate::game_logic::host_mines::{
-            clip_point_to_mine_footprint, LAND_MINE_GEOMETRY_RADIUS, MINE_MIN_HEALTH,
-        };
-
-        let Some(mine) = self.objects.get(&mine_id) else {
-            return Ok(false);
-        };
-        // C++ detonateOnce from onDamage while the pad may already be at 0 HP.
-        let allow_zero_hp = mine
-            .effects.mine_data
-            .as_ref()
-            .is_some_and(|md| md.defers_lethal_body_destroy());
-        if !mine.is_alive() && !allow_zero_hp {
-            return Ok(false);
-        }
-        let Some(data) = mine.effects.mine_data.as_ref() else {
-            return Ok(false);
-        };
-        if !data.is_active()
-            || !matches!(
-                data.kind,
-                crate::game_logic::host_mines::HostMineKind::LandMine
-            )
-        {
-            return Ok(false);
-        }
-        let mine_pos = mine.get_position();
-        let generation = mine.display.visual_object_generation;
-        let epoch = self.view.visual_world_epoch;
-        let blast_pos =
-            clip_point_to_mine_footprint(mine_pos, victim_pos, LAND_MINE_GEOMETRY_RADIUS);
-        // CPP detonateOnce fires the weapon synchronously before decrementing
-        // virtual mines. Neighbor onDamage callbacks therefore observe the
-        // still-current source charge and may complete nested detonations.
-        let (damage, radius, kind, mine_team, producer) = (
-            data.detonation_damage,
-            data.detonation_radius,
-            data.kind,
-            mine.team,
-            data.producer_id,
-        );
-        #[cfg(test)] {
-        self.observations.support.mine_proximity_detonations =
-            self.observations.support.mine_proximity_detonations.saturating_add(1);
-        }
-        self.apply_mine_splash_with_effects(
-            mine_id, blast_pos, damage, radius, kind, mine_team, producer, effects,
-        )?;
-        if !self.spawn_identity_matches(mine_id, generation, epoch) {
-            // The authored blast (e.g. its FireOCL) may have replaced the pad;
-            // the charge of a different canonical object is not ours to spend.
-            return Ok(true);
-        }
-        let destroy_pad = {
-            let Some(obj) = self.objects.get_mut(&mine_id) else {
-                return Ok(false);
-            };
-            let Some(md) = obj.effects.mine_data.as_mut() else {
-                return Ok(false);
-            };
-            md.consume_virtual_mine()
-        };
-        if destroy_pad {
-            // This blast already ran. CPP requests deletion, not another
-            // weapon fire or a synthetic lethal Body/onDie operation.
-            self.destroy_object_with_effects(mine_id, effects)?;
-        }
-
-        // CPP MinefieldBehavior.cpp:271-292: persistent pads drain through Body.
-        let amount = self
-            .objects
-            .get(&mine_id)
-            .and_then(|obj| {
-                obj.effects.mine_data.as_ref().map(|md| {
-                    let desired =
-                        (md.virtual_health_fraction() * obj.active_body_ledger.health.maximum).max(MINE_MIN_HEALTH);
-                    obj.active_body_ledger.health.current - desired
-                })
-            })
-            .unwrap_or(0.0);
-        if !destroy_pad {
-            self.apply_guarded_mine_body_drain_with_effects(mine_id, amount, effects)?;
-        }
-        // Re-resolve the canonical pad after callbacks. The guard suppresses
-        // only Minefield's recursive virtual-count reaction, not other modules.
-        if let Some(obj) = self.objects.get_mut(&mine_id) {
-            let hp = obj.active_body_ledger.health.current;
-            let Some(md) = obj.effects.mine_data.as_mut() else {
-                return Ok(true);
-            };
-            md.last_synced_health = Some(hp);
-            let empty = md.virtual_mines_remaining == 0;
-            let bit = 1u128 << rubble_model_bit();
-            if empty {
-                obj.model_condition_bits |= bit;
-                obj.set_status_masked(true);
-            } else {
-                obj.model_condition_bits &= !bit;
-                obj.set_status_masked(false);
-            }
-        }
-        self.admit_object_drawable_deselection(mine_id);
-        Ok(true)
-    }
-
-    fn apply_guarded_mine_body_drain_with_effects(
-        &mut self,
-        mine_id: ObjectId,
-        amount: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        if amount <= 0.0 {
-            return Ok(());
-        }
-        let previous_ignore = {
-            let Some(data) = self
-                .objects
-                .get_mut(&mine_id)
-                .and_then(|obj| obj.effects.mine_data.as_mut())
-            else {
-                return Ok(());
-            };
-            let previous = data.ignore_damage;
-            data.ignore_damage = true;
-            previous
-        };
-        let result = self.apply_settled_damage_owned_with_effects(
-            mine_id,
-            amount,
-            Some(mine_id),
-            crate::game_logic::combat::DamageType::Unresistable,
-            crate::game_logic::host_usa_pilot::HostDeathType::None,
-            None,
-            effects,
-        );
-        if let Some(obj) = self.objects.get_mut(&mine_id) {
-            let hp = obj.active_body_ledger.health.current;
-            if let Some(data) = obj.effects.mine_data.as_mut() {
-                data.ignore_damage = previous_ignore;
-                data.last_synced_health = Some(hp);
-            }
-        }
-        result?;
-        Ok(())
-    }
-
 }
 
-/// C++ `createAndFireTempWeapon` hits other `KINDOF_MINE` pads (Weapon.cpp:1283).
-/// Their `MinefieldBehavior::onDamage` then `detonateOnce` until health bands match.
-fn land_mine_pad_takes_splash(victim: &Object) -> bool {
-    victim.effects.mine_data.as_ref().is_some_and(|md| {
-        !md.detonated
-            && matches!(
-                md.kind,
-                crate::game_logic::host_mines::HostMineKind::LandMine
+use crate::game_logic::host_mines as mines;
+use crate::game_logic::host_types::{host_distance_2d_xz, host_in_radius_2d};
+use crate::game_logic::weapon_bootstrap::host_weapon_is_disarm_damage;
+
+#[derive(Clone, Copy)]
+enum MineTrigger {
+    Inert,
+    Detonate(HostMineDetonateReason),
+    Scan,
+}
+
+impl MineTrigger {
+    fn for_frame(data: &HostMineData, building: bool, frame: u32) -> Self {
+        // Admitted traps have their own ScanRate countdown and partition query.
+        if building
+            || data.is_scooting()
+            || (data.kind == HostMineKind::DemoTrap && data.authored_demo_trap.is_some())
+        {
+            Self::Inert
+        } else if data.detonate_at_frame.is_some_and(|at| frame >= at) {
+            Self::Detonate(HostMineDetonateReason::Timed)
+        } else if data.demo_trap_warning_ready(frame) {
+            Self::Detonate(HostMineDetonateReason::Proximity)
+        } else if data.demo_trap_warning_armed()
+            || !data.proximity_enabled
+            || data.trigger_range <= 0.0
+        {
+            Self::Inert
+        } else {
+            Self::Scan
+        }
+    }
+}
+
+struct MineSite {
+    id: ObjectId,
+    team: Team,
+    position: Vec3,
+    radius: f32,
+    land: bool,
+    clearable: bool,
+    trigger: MineTrigger,
+}
+
+impl MineSite {
+    fn in_range(&self, point: Vec3, radius: f32) -> bool {
+        host_in_radius_2d(
+            (self.position.x, self.position.z),
+            (point.x, point.z),
+            radius,
+        )
+    }
+
+    fn touches(&self, victim: &MineVictim) -> bool {
+        if self.land {
+            mines::land_mine_geometry_contacts(
+                self.position,
+                self.radius,
+                victim.position,
+                victim.radius,
             )
-            && md.has_virtual_charge()
+        } else {
+            self.in_range(victim.position, self.radius)
+        }
+    }
+}
+
+struct MineVictim {
+    id: ObjectId,
+    position: Vec3,
+    radius: f32,
+    infantry: bool,
+    dozer: bool,
+}
+
+struct MineClearOrder {
+    mine: ObjectId,
+    clearer: ObjectId,
+    step: MineClearStep,
+}
+
+enum MineClearStep {
+    Approach(Vec3),
+    Disarm { delay: u32 },
+}
+
+#[derive(Default)]
+struct MineActors {
+    orders: Vec<MineClearOrder>,
+    victims: Vec<MineVictim>,
+}
+
+#[derive(Default)]
+struct MineActions {
+    authored_traps: Vec<ActorHandle>,
+    clears: Vec<(ActorHandle, ActorHandle)>,
+    approaches: Vec<(ActorHandle, Vec3)>,
+    trips: Vec<(ActorHandle, Vec3)>,
+    detonations: Vec<(ActorHandle, HostMineDetonateReason)>,
+}
+
+impl MineActions {
+    fn clearing(&self, mine: ObjectId) -> bool {
+        self.clears.iter().any(|(actor, _)| actor.id() == mine)
+    }
+}
+
+fn mine_clear_order(
+    sites: &[MineSite],
+    clearer: ObjectId,
+    obj: &Object,
+    worker: bool,
+) -> Option<MineClearOrder> {
+    if matches!(
+        obj.ai_state(),
+        AIState::Constructing
+            | AIState::Repairing
+            | AIState::Gathering
+            | AIState::ReturningResources
+            | AIState::Entering
+            | AIState::Docking
+            | AIState::Capturing
+            | AIState::SpecialAbility
+    ) {
+        return None;
+    }
+    let pos = obj.get_position();
+    // Match the XZ selector's rounded distance and first registered tie break.
+    let mut best: Option<(&MineSite, f32)> = None;
+    for site in sites
+        .iter()
+        .filter(|site| site.clearable && site.team != obj.team)
+    {
+        let distance = host_distance_2d_xz(pos.x, pos.z, site.position.x, site.position.z);
+        if distance > DOZER_MINE_CLEAR_SCAN_RANGE {
+            continue;
+        }
+        if best.is_none_or(|(_, d)| distance < d) {
+            best = Some((site, distance));
+        }
+    }
+    let (site, distance) = best?;
+    let step = if distance * distance <= DOZER_MINE_CLEAR_RANGE * DOZER_MINE_CLEAR_RANGE {
+        MineClearStep::Disarm {
+            delay: mines::mine_clear_pre_attack_frames(worker, &obj.identity.template_name),
+        }
+    } else {
+        MineClearStep::Approach(site.position)
+    };
+    Some(MineClearOrder {
+        mine: site.id,
+        clearer,
+        step,
     })
 }
 
-/// C++ `DAMAGE_RANGE_CALC_TYPE = FROM_BOUNDINGSPHERE_3D` (Weapon.cpp:70).
-/// Barracks-ring pads sit ~30 wu apart with GeometryMajorRadius 30 — center
-/// distance misses the r5 StructureMineWeapon, surface gap does not.
-fn mine_splash_distance(victim: &Object, blast_pos: Vec3) -> f32 {
-    if land_mine_pad_takes_splash(victim) {
-        let sphere = crate::game_logic::combat::victim_splash_sphere_radius(victim)
-            .max(crate::game_logic::host_mines::LAND_MINE_GEOMETRY_RADIUS);
-        crate::game_logic::combat::splash_from_bounding_sphere_3d(
-            blast_pos,
-            victim.get_position(),
-            sphere,
-        )
-    } else {
-        let vpos = victim.get_position();
-        let dx = vpos.x - blast_pos.x;
-        let dz = vpos.z - blast_pos.z;
-        (dx * dx + dz * dz).sqrt()
+impl GameLogic {
+    fn collect_mine_sites(&self, actions: &mut MineActions) -> Vec<MineSite> {
+        let mut sites = Vec::new();
+        for (&id, obj) in self.objects.registered() {
+            let Some(data) = &obj.effects.mine_data else {
+                continue;
+            };
+            if data.authored_demo_trap.is_some() {
+                actions.authored_traps.extend(self.objects.handle(id));
+            }
+            let building = obj.status.under_construction;
+            if !obj.is_alive() {
+                // Killed traps precede every timed or proximity detonation.
+                if data.authored_demo_trap.is_none()
+                    && mines::should_detonate_when_killed(
+                        data.kind,
+                        mines::demo_trap_detonates_when_killed(obj),
+                        true,
+                        data.detonated,
+                        building || obj.status.sold,
+                    )
+                    && let Some(actor) = self.objects.handle(id)
+                {
+                    actions
+                        .detonations
+                        .push((actor, HostMineDetonateReason::Killed));
+                }
+                continue;
+            }
+            if !data.is_active() || obj.status.sold {
+                continue;
+            }
+            sites.push(MineSite {
+                id,
+                team: obj.team,
+                position: obj.get_position(),
+                radius: data.trigger_range,
+                land: data.kind == HostMineKind::LandMine,
+                clearable: !building && can_clear_mine_kind(data.kind),
+                trigger: MineTrigger::for_frame(data, building, self.timing.frame),
+            });
+        }
+        sites
+    }
+
+    fn collect_mine_actors(&self, sites: &[MineSite]) -> MineActors {
+        let mut actors = MineActors::default();
+        let clear = sites.iter().any(|site| site.clearable);
+        let scan = sites
+            .iter()
+            .any(|site| matches!(site.trigger, MineTrigger::Scan));
+        if !clear && !scan {
+            return actors;
+        }
+
+        for (&id, obj) in self.objects.registered() {
+            if obj.effects.mine_data.is_some() || !obj.is_alive() {
+                continue;
+            }
+            let detail = obj.test_weapon_condition(8); // MINE_CLEARING_DETAIL
+            let ordered = clear && mines::mine_clear_allowed_for_order(detail);
+            let attacking =
+                scan && (obj.status.attacking || matches!(obj.ai_state(), AIState::Attacking));
+            if !scan && !ordered {
+                continue;
+            }
+            let worker = obj.is_kind_of(KindOf::Worker);
+            let clearer =
+                (ordered || attacking) && is_mine_clearer(worker, &obj.identity.template_name);
+            if ordered
+                && clearer
+                && let Some(order) = mine_clear_order(sites, id, obj, worker)
+            {
+                actors.orders.push(order);
+            }
+            if !scan {
+                continue;
+            }
+            let infantry = obj.is_kind_of(KindOf::Infantry);
+            if !(infantry
+                || obj.is_kind_of(KindOf::Vehicle)
+                || obj.is_kind_of(KindOf::Structure)
+                || obj.is_kind_of(KindOf::Attackable))
+            {
+                continue;
+            }
+            let disarming = detail
+                || (clearer
+                    && attacking
+                    && obj
+                        .weapon_name_for_slot(0)
+                        .is_some_and(host_weapon_is_disarm_damage));
+            if mines::demo_trap_skips_dozer_disarm_while_attacking(clearer, disarming, attacking) {
+                continue;
+            }
+            let position = obj.get_position();
+            if mines::is_above_terrain(position.y, self.terrain_height_at(position).unwrap_or(0.0))
+            {
+                continue;
+            }
+            let geom = obj.geometry_info();
+            actors.victims.push(MineVictim {
+                id,
+                position,
+                infantry,
+                dozer: obj.is_kind_of(KindOf::Dozer),
+                radius: mines::victim_mine_collide_radius(
+                    geom.authored,
+                    geom.bounding_circle_radius(),
+                    obj.display.selection_radius,
+                ),
+            });
+        }
+        actors
+    }
+
+    fn mine_data_mut(&mut self, id: ObjectId) -> Option<&mut HostMineData> {
+        self.objects.get_mut(&id)?.effects.mine_data.as_deref_mut()
+    }
+
+    fn resolve_mine_clearance(
+        &mut self,
+        sites: &[MineSite],
+        orders: Vec<MineClearOrder>,
+        actions: &mut MineActions,
+    ) -> Vec<ObjectId> {
+        let frame = self.timing.frame;
+        let mut windup = Vec::new();
+        for MineClearOrder {
+            mine,
+            clearer,
+            step,
+        } in orders
+        {
+            let Some((pad, unit)) = self.objects.handle(mine).zip(self.objects.handle(clearer))
+            else {
+                continue;
+            };
+            let Some(data) = self.mine_data_mut(mine) else {
+                continue;
+            };
+            match step {
+                MineClearStep::Approach(goal) => {
+                    if data.clear_pre_attack_clearer == Some(clearer) {
+                        data.reset_clear_pre_attack();
+                    }
+                    actions.approaches.push((unit, goal));
+                }
+                MineClearStep::Disarm { delay } => {
+                    let ready = data.begin_or_ready_clear_pre_attack(clearer, frame, delay);
+                    if actions.clearing(mine) {
+                        continue;
+                    }
+                    if ready {
+                        actions.clears.push((pad, unit));
+                    } else {
+                        windup.push((pad, unit));
+                    }
+                }
+            }
+        }
+        // Expire before granting. The immunity list is bounded, so ready
+        // clearers take priority over windups, followed by approaches.
+        for site in sites.iter().filter(|site| site.land) {
+            if let Some(data) = self.mine_data_mut(site.id) {
+                data.expire_immunes(frame);
+            }
+        }
+        let mut clearing =
+            Vec::with_capacity(actions.clears.len() + windup.len() + actions.approaches.len());
+        for (mine, unit) in actions.clears.iter().chain(&windup) {
+            let clearer = unit.id();
+            clearing.push(clearer);
+            if let Some(data) = self.mine_data_mut(mine.id())
+                && data.kind == HostMineKind::LandMine
+            {
+                data.grant_immunity(clearer, frame);
+            }
+        }
+        for (unit, goal) in &actions.approaches {
+            let clearer = unit.id();
+            clearing.push(clearer);
+            for site in sites.iter().filter(|site| site.land) {
+                if site.in_range(*goal, site.radius.max(DOZER_MINE_CLEAR_SCAN_RANGE))
+                    && let Some(data) = self.mine_data_mut(site.id)
+                {
+                    data.grant_immunity(clearer, frame);
+                }
+            }
+        }
+        clearing
+    }
+
+    fn scan_mine_contacts(
+        &mut self,
+        sites: &[MineSite],
+        victims: &[MineVictim],
+        clearing: &[ObjectId],
+        actions: &mut MineActions,
+    ) {
+        let frame = self.timing.frame;
+        for site in sites {
+            if actions.clearing(site.id) {
+                continue;
+            }
+            match site.trigger {
+                MineTrigger::Inert => continue,
+                MineTrigger::Detonate(reason) => {
+                    if let Some(pad) = self.objects.handle(site.id) {
+                        actions.detonations.push((pad, reason));
+                    }
+                    continue;
+                }
+                MineTrigger::Scan => {}
+            }
+            // Reject distant pairs before resolving owners and player relationships.
+            for victim in victims {
+                if !site.touches(victim) || self.mine_proximity_skips_friendly(site.id, victim.id) {
+                    continue;
+                }
+                if !site.land {
+                    if let Some(pad) = self.objects.handle(site.id) {
+                        actions
+                            .detonations
+                            .push((pad, HostMineDetonateReason::Proximity));
+                    }
+                    break;
+                }
+                let Some(data) = self.mine_data_mut(site.id) else {
+                    continue;
+                };
+                if mines::minefield_skips_worker(
+                    data.workers_detonate,
+                    victim.infantry,
+                    victim.dozer,
+                ) {
+                    continue;
+                }
+                if clearing.contains(&victim.id) {
+                    data.grant_immunity(victim.id, frame);
+                    continue;
+                }
+                if !data.refresh_immune(victim.id, frame)
+                    && data.allow_repeat_detonate(victim.id, victim.position)
+                {
+                    if let Some(pad) = self.objects.handle(site.id) {
+                        actions.trips.push((pad, victim.position));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    fn apply_mine_actions(
+        &mut self,
+        actions: MineActions,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        // Safe clears win. They may change the roster before authored traps run.
+        let frame = self.timing.frame;
+        let refresh_traps = !actions.clears.is_empty();
+        for (mine, clearer) in actions.clears {
+            if self.objects.resolve(&mine).is_some() && self.objects.resolve(&clearer).is_some() {
+                self.clear_mine_internal_with_effects(mine.id(), clearer.id(), effects)?;
+            }
+        }
+        let traps = if refresh_traps {
+            self.objects
+                .registered()
+                .filter_map(|(&id, obj)| {
+                    obj.effects
+                        .mine_data
+                        .as_ref()?
+                        .authored_demo_trap
+                        .as_ref()?;
+                    self.objects.handle(id)
+                })
+                .collect()
+        } else {
+            actions.authored_traps
+        };
+        self.update_authored_demo_traps(traps, effects)?;
+        for (clearer, goal) in actions.approaches {
+            let Some(obj) = self.objects.resolve_mut(&clearer) else {
+                continue;
+            };
+            if obj.targeting.target.is_some()
+                && !matches!(
+                    obj.ai_state(),
+                    AIState::Idle | AIState::Moving | AIState::Attacking
+                )
+            {
+                continue;
+            }
+            obj.set_ai_state(
+                AIState::Moving,
+                frame,
+                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            );
+            obj.movement.target_position = Some(goal);
+            self.feedback
+                .movement_events
+                .record(frame, clearer.id(), Some(goal.to_array()));
+            obj.set_status_moving(true);
+        }
+        for (mine, position) in actions.trips {
+            if self.objects.resolve(&mine).is_some() {
+                self.trip_virtual_land_mine_with_effects(mine.id(), position, effects)?;
+            }
+        }
+        for (mine, reason) in actions.detonations {
+            if self.objects.resolve(&mine).is_some() {
+                self.detonate_mine_internal_with_effects(mine.id(), reason, None, effects)?;
+            }
+        }
+        Ok(())
     }
 }
 

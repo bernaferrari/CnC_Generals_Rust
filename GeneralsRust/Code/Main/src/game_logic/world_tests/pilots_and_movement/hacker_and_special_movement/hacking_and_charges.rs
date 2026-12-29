@@ -581,7 +581,9 @@ fn sticky_bomb_plays_authored_created_and_ping_sounds() {
         .and_then(|md| md.next_ping_frame)
         .unwrap_or(UNIT_BOMB_PING_FRAMES);
     logic.timing.frame = ping_at;
-    logic.update_sticky_bomb_attachments();
+    logic
+        .update_sticky_bomb_attachments_with_effects(&mut Default::default())
+        .unwrap();
     assert!(
         logic
             .queued_audio_events
@@ -637,7 +639,9 @@ fn sticky_bomb_missing_unit_sound_stays_silent() {
     );
     logic.queued_audio_events.clear();
     logic.timing.frame = 30;
-    logic.update_sticky_bomb_attachments();
+    logic
+        .update_sticky_bomb_attachments_with_effects(&mut Default::default())
+        .unwrap();
     assert!(
         logic
             .queued_audio_events

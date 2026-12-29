@@ -453,7 +453,9 @@ fn sticky_bomb_follows_moving_vehicle() {
             fixture_partition_t,
         );
     }
-    logic.update_sticky_bomb_attachments();
+    logic
+        .update_sticky_bomb_attachments_with_effects(&mut Default::default())
+        .unwrap();
     let cpos = logic.objects.get(&charge).unwrap().get_position();
     assert!(
         (cpos.x - 50.0).abs() < 0.1 && (cpos.z - 20.0).abs() < 0.1,
@@ -625,7 +627,9 @@ fn burton_charges_use_retail_c4_special_objects() {
         o.status.destroyed = true;
         o.status.effectively_dead = true;
     }
-    logic.cleanup_remote_charges_when_owner_dies();
+    logic
+        .cleanup_remote_charges_when_owner_dies_with_effects(&mut Default::default())
+        .unwrap();
     assert!(
         logic
             .host_object(remote)
@@ -733,7 +737,9 @@ fn sticky_bomb_destroyed_when_target_dies() {
         t.status.effectively_dead = true;
         t.active_body_ledger.health.current = 0.0;
     }
-    logic.update_sticky_bomb_attachments();
+    logic
+        .update_sticky_bomb_attachments_with_effects(&mut Default::default())
+        .unwrap();
     let charge_alive = logic
         .objects
         .get(&charge)

@@ -1,75 +1,167 @@
 //! Mine clearing, detonation and splash.
 
 use super::*;
+use crate::game_logic::{
+    ActorHandle, ScriptPresentationEffects,
+    combat::DamageType,
+    host_hero_abilities::horizontal_distance,
+    host_mines::{self, HostMineData, HostMineDetonateReason, HostMineKind, MINE_MIN_HEALTH},
+    host_usa_pilot::HostDeathType,
+};
+use generals_sim::GameLogicResult;
 
-impl GameLogic {
-    /// C++ MinefieldBehavior::detonateOnce (MinefieldBehavior.cpp:251-292):
-    /// the authored module owns the detonation whenever its receiving
-    /// definition declares a MinefieldBehavior — `DetonationWeapon` fires as
-    /// a temporary shot regardless of projectile kind before the charge is
-    /// spent, and a missing/`None` weapon still spends the charge with no
-    /// blast or residual effects. Returns true when the authored track ran.
-    fn try_fire_authored_mine_weapon(
-        &mut self,
-        mine: ObjectId,
-        position: Vec3,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        let Some(module) = self.objects.get(&mine)
-            .and_then(|object| object.thing().template.modules.receiving_object_definition.as_deref())
-            .and_then(|definition| definition.behavior_modules.iter()
-                .find(|module| module.class_name.eq_ignore_ascii_case("MinefieldBehavior")))
-        else {
-            return Ok(false);
-        };
+/// An authored module owns the blast even when its weapon is explicitly None.
+struct Detonator {
+    weapon: Option<String>,
+}
+
+impl Detonator {
+    fn find(mine: &Object, class: &str) -> Option<Self> {
+        let definition = mine
+            .get_template()
+            .modules
+            .receiving_object_definition
+            .as_deref()?;
+        let module = definition
+            .behavior_modules
+            .iter()
+            .find(|module| module.class_name.eq_ignore_ascii_case(class))?;
         let weapon = module
             .attribute("DetonationWeapon")
             .and_then(|value| value.split_whitespace().next())
-            .filter(|value| !value.eq_ignore_ascii_case("None"))
+            .filter(|name| !name.eq_ignore_ascii_case("None"))
             .map(str::to_owned);
-        if let Some(weapon) = weapon {
-            self.fire_owned_temporary_weapon_at(mine, &weapon, position, effects)?;
-        }
-        Ok(true)
+        Some(Self { weapon })
     }
 
-    /// C++ DemoTrapUpdate::detonate (DemoTrapUpdate.cpp:240-251): the authored
-    /// module fires its optional `DetonationWeapon` at the trap's own position,
-    /// then `Object::kill` runs the authored death path the same frame — the
-    /// SlowDeath delay, not this module, owns any warning visuals.
-    fn detonate_authored_demo_trap(
-        &mut self,
-        id: ObjectId,
-        weapon: Option<&str>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let Some((position, generation)) = self
-            .objects
-            .get(&id)
-            .map(|object| (object.get_position(), object.display.visual_object_generation))
-        else {
-            return Ok(());
-        };
-        let epoch = self.view.visual_world_epoch;
-        if let Some(weapon) = weapon {
-            self.fire_owned_temporary_weapon_at(id, weapon, position, effects)?;
-        }
-        if self.spawn_identity_matches(id, generation, epoch) {
-            self.apply_owned_kill_with_effects(
-                id,
-                crate::game_logic::combat::DamageType::Unresistable,
-                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                effects,
-            )?;
+    fn fire(
+        self,
+        world: &mut GameLogic,
+        mine: ObjectId,
+        position: Vec3,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
+        if let Some(weapon) = self.weapon {
+            world.fire_owned_temporary_weapon_at(mine, &weapon, position, effects)?;
         }
         Ok(())
     }
+}
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BlastMode {
+    VirtualCharge,
+    Final,
+}
+
+enum Detonation {
+    Remote,
+    Demo(Detonator),
+    Blast(MineBlast),
+}
+
+/// Values fixed at ignition. Damage callbacks may consume the source pad.
+struct MineBlast {
+    source: ActorHandle,
+    trigger: BlastMode,
+    position: Vec3,
+    team: Team,
+    producer: Option<ObjectId>,
+    kind: HostMineKind,
+    profile: host_mines::DemoTrapProfile,
+    damage: f32,
+    radius: f32,
+    neutron: bool,
+    detonator: Option<Detonator>,
+}
+
+impl MineBlast {
+    fn new(
+        source: ActorHandle,
+        mine: &Object,
+        data: &HostMineData,
+        trigger: BlastMode,
+        position: Vec3,
+    ) -> Self {
+        Self {
+            source,
+            trigger,
+            position,
+            team: mine.team,
+            producer: data.producer_id,
+            kind: data.kind,
+            profile: data.demo_trap_profile,
+            damage: data.detonation_damage,
+            radius: data.detonation_radius,
+            neutron: data.neutron_blast,
+            detonator: Detonator::find(mine, "MinefieldBehavior"),
+        }
+    }
+
+    // Roster bounds include the authored sphere. Pads without geometry
+    // still reach a weapon through their minimum minefield footprint.
+    fn search_radius(&self) -> f32 {
+        let reach = if self.kind == HostMineKind::DemoTrap {
+            self.profile
+                .primary_radius()
+                .max(self.profile.secondary_radius())
+        } else {
+            self.radius
+        };
+        reach + host_mines::LAND_MINE_GEOMETRY_RADIUS
+    }
+
+    fn hit(&self, victim: &Object) -> Option<(f32, bool)> {
+        if !victim.is_alive()
+            || victim.id == self.source.id()
+            || (self.trigger == BlastMode::VirtualCharge && Some(victim.id) == self.producer)
+            || (self.kind == HostMineKind::LandMine && victim.team == self.team)
+        {
+            return None;
+        }
+        let (distance, chain) = match &victim.effects.mine_data {
+            Some(pad)
+                if pad.kind == HostMineKind::LandMine
+                    && !pad.detonated
+                    && pad.has_virtual_charge() =>
+            {
+                // Weapon.cpp:70,1283 measures neighboring pads from the 3D sphere.
+                let radius = crate::game_logic::combat::victim_splash_sphere_radius(victim)
+                    .max(host_mines::LAND_MINE_GEOMETRY_RADIUS);
+                (
+                    crate::game_logic::combat::splash_from_bounding_sphere_3d(
+                        self.position,
+                        victim.get_position(),
+                        radius,
+                    ),
+                    true,
+                )
+            }
+            Some(_) => return None,
+            None => (
+                horizontal_distance(victim.get_position(), self.position),
+                false,
+            ),
+        };
+        let damage = if self.kind == HostMineKind::DemoTrap {
+            host_mines::demo_trap_damage_at(self.profile, distance)
+        } else {
+            host_mines::damage_at_distance(self.damage, self.radius, distance)
+        };
+        (damage > 0.).then_some((damage, chain))
+    }
+}
+
+impl GameLogic {
     #[cfg(test)]
     /// Safely disarm/clear a residual mine without detonation or area damage.
     /// C++ Weapon DAMAGE_DISARM → LandMineInterface::disarm / destroyObject residual.
     /// Demo traps (KINDOF_DEMOTRAP) are disarmed the same way — no explosion.
-    pub fn clear_mine_internal(&mut self, mine_id: ObjectId, clearer_id: ObjectId) -> generals_sim::GameLogicResult<bool> {
+    pub fn clear_mine_internal(
+        &mut self,
+        mine_id: ObjectId,
+        clearer_id: ObjectId,
+    ) -> GameLogicResult<bool> {
         self.clear_mine_internal_with_effects(mine_id, clearer_id, &mut Default::default())
     }
 
@@ -77,8 +169,8 @@ impl GameLogic {
         &mut self,
         mine_id: ObjectId,
         clearer_id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
         use crate::game_logic::host_mines::{MINE_CLEARED_AUDIO, can_clear_mine_kind};
 
         let Some(mine) = self.objects.get(&mine_id) else {
@@ -93,46 +185,42 @@ impl GameLogic {
         if data.detonated || !can_clear_mine_kind(data.kind) {
             return Ok(false);
         }
-        let clearer_team = self.objects.get(&clearer_id).map(|o| o.team);
-        if clearer_team == Some(mine.team) {
+        let clearer = self.objects.handle(clearer_id);
+        if clearer
+            .as_ref()
+            .and_then(|actor| self.objects.resolve(actor))
+            .is_some_and(|actor| actor.team == mine.team)
+        {
             return Ok(false);
         }
         let mine_pos = mine.get_position();
-        let keep_regen_pad = data.regenerates
-            && matches!(
-                data.kind,
-                crate::game_logic::host_mines::HostMineKind::LandMine
-            );
-
+        let keep_regen_pad = data.regenerates && data.kind == HostMineKind::LandMine;
         if keep_regen_pad {
-            use crate::game_logic::host_enum_table_residual::rubble_model_bit;
-            use crate::game_logic::host_mines::MINE_MIN_HEALTH;
-            let amount = self
+            let amount = mine.active_body_ledger.health.current - MINE_MIN_HEALTH;
+            let Some(pad) = self.objects.handle(mine_id) else {
+                return Ok(false);
+            };
+            self.apply_guarded_mine_body_drain_with_effects(&pad, amount, effects)?;
+            // Disarm resets the count after the guarded damage callback.
+            if let Some(data) = self
                 .objects
-                .get(&mine_id)
-                .map(|obj| obj.active_body_ledger.health.current - MINE_MIN_HEALTH)
-                .unwrap_or(0.0);
-            self.apply_guarded_mine_body_drain_with_effects(mine_id, amount, effects)?;
-            if let Some(obj) = self.objects.get_mut(&mine_id) {
-                let synced_health = obj.active_body_ledger.health.current;
-                if let Some(md) = obj.effects.mine_data.as_mut() {
-                    // CPP disarm's count reset follows the guarded damage callback.
-                    let _ = md.disarm_regenerating_pad();
-                    md.last_synced_health = Some(synced_health);
-                }
-                obj.model_condition_bits |= 1u128 << rubble_model_bit();
-                obj.set_status_masked(true);
+                .resolve_mut(&pad)
+                .and_then(|obj| obj.effects.mine_data.as_mut())
+            {
+                data.disarm_regenerating_pad();
             }
-        } else if let Some(obj) = self.objects.get_mut(&mine_id) {
-            if let Some(md) = obj.effects.mine_data.as_mut() {
-                md.detonated = true;
-                md.proximity_enabled = false;
-                md.detonate_at_frame = None;
-            }
+            self.publish_mine_pad(&pad);
+        } else if let Some(data) = self.mine_data_mut(mine_id) {
+            data.detonated = true;
+            data.proximity_enabled = false;
+            data.detonate_at_frame = None;
+            self.admit_object_drawable_deselection(mine_id);
         }
-
-        self.admit_object_drawable_deselection(mine_id);
-        #[cfg(test)] { self.observations.support.mine_clears = self.observations.support.mine_clears.saturating_add(1); }
+        #[cfg(test)]
+        {
+            self.observations.support.mine_clears =
+                self.observations.support.mine_clears.saturating_add(1);
+        }
 
         self.queue_audio_event(
             AudioEventRequest::new(MINE_CLEARED_AUDIO)
@@ -145,7 +233,10 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(mine_id, None, effects)?;
         }
 
-        if let Some(clearer) = self.objects.get_mut(&clearer_id) {
+        if let Some(clearer) = clearer
+            .as_ref()
+            .and_then(|actor| self.objects.resolve_mut(actor))
+        {
             if clearer.targeting.target == Some(mine_id) {
                 clearer.targeting.target = None;
             }
@@ -155,7 +246,6 @@ impl GameLogic {
                     self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
-                {}
                 clearer.movement.target_position = None;
                 clearer.set_status_moving(false);
                 clearer.set_status_attacking(false);
@@ -168,559 +258,373 @@ impl GameLogic {
     pub(in super::super::super) fn detonate_mine_internal_with_effects(
         &mut self,
         mine_id: ObjectId,
-        reason: crate::game_logic::host_mines::HostMineDetonateReason,
-        // C++ MinefieldBehavior::detonateOnce(position): onCollide fires the
-        // detonation weapon at the clipped victim point (MinefieldBehavior.cpp:257,
-        // :422-424); DemoTrapUpdate::detonate / onDamage pass the object position.
+        reason: HostMineDetonateReason,
         blast_at: Option<Vec3>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        use crate::game_logic::host_mines::{HostMineDetonateReason, damage_at_distance};
-
-        let Some(mine) = self.objects.get(&mine_id) else {
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        let Some(source) = self.objects.handle(mine_id) else {
             return Ok(false);
         };
-        if mine.status.sold {
+        let Some(mine) = self.objects.resolve(&source) else {
             return Ok(false);
-        }
-        if !mine.is_alive() && !matches!(reason, HostMineDetonateReason::Killed) {
-            // Last detonateOnce of a 0-HP non-regen pad still fires + destroyObject.
-            let last_virtual = mine.effects.mine_data.as_ref().is_some_and(|md| {
-                matches!(
-                    md.kind,
-                    crate::game_logic::host_mines::HostMineKind::LandMine
-                ) && !md.detonated
-            });
-            if !last_virtual {
-                return Ok(false);
-            }
-        }
+        };
         let Some(data) = mine.effects.mine_data.as_ref() else {
             return Ok(false);
         };
-        if data.detonated {
-            return Ok(false);
-        }
-        if mine.status.under_construction {
-            return Ok(false);
-        }
-
-        if matches!(data.kind, crate::game_logic::host_mines::HostMineKind::RemoteDemoCharge) {
-            // StickyBombUpdate::detonate calls Object::kill. The authored
-            // SlowDeathBehavior, not a hard-coded mine splash, owns the
-            // explosion and its delay, weapon, FX and damage callbacks.
-            if let Some(mine) = self.objects.get_mut(&mine_id) {
-                if let Some(data) = mine.effects.mine_data.as_mut() {
-                    data.detonated = true;
-                }
-            }
-            let killed = self.apply_owned_kill_with_effects(
-                mine_id,
-                crate::game_logic::combat::DamageType::Unresistable,
-                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                effects,
-            )?.is_some();
-            if killed {
-                match reason {
-                    HostMineDetonateReason::Proximity => {
-                        #[cfg(test)] {
-                            self.observations.support.mine_proximity_detonations = self.observations.support.mine_proximity_detonations.saturating_add(1);
-                        }
-                    }
-                    HostMineDetonateReason::Timed => {
-                        #[cfg(test)]
-                        {
-                            self.observations.support.mine_timed_detonations = self.observations.support.mine_timed_detonations.saturating_add(1);
-                        }
-                    }
-                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.weapons.warheads.mine_manual_detonations = self.weapons.warheads.mine_manual_detonations.saturating_add(1),
-                }
-            }
-            return Ok(killed);
-        }
-
-        // An admitted DemoTrapUpdate module binds its own DetonationWeapon;
-        // `Some(None)` means authored with no direct blast.
-        let authored_demo_weapon = matches!(
-            data.kind,
-            crate::game_logic::host_mines::HostMineKind::DemoTrap
-        )
-        .then(|| mine.thing().template.modules.receiving_object_definition.as_ref())
-        .flatten()
-        .and_then(|definition| {
-            definition
-                .behavior_modules
-                .iter()
-                .find(|module| module.class_name.eq_ignore_ascii_case("DemoTrapUpdate"))
-        })
-        .map(|module| {
-            module
-                .attribute("DetonationWeapon")
-                .and_then(|value| value.split_whitespace().next())
-                .filter(|value| !value.eq_ignore_ascii_case("None"))
-                .map(str::to_owned)
-        });
-
-        let kind = data.kind;
-        let damage = data.detonation_damage;
-        let radius = data.detonation_radius;
-        let demo_profile = data.demo_trap_profile;
-        let is_demo_trap = matches!(kind, crate::game_logic::host_mines::HostMineKind::DemoTrap);
-        let neutron_blast = data.neutron_blast;
-        let mine_team = mine.team;
-        let mine_pos = mine.get_position();
-        let producer = data.producer_id;
-        let frame = self.timing.frame;
-        let blast_pos = blast_at.unwrap_or(mine_pos);
-
-        // C++ DemoTrapUpdate.cpp:136-141, 240-251: selecting the detonation
-        // weapon slot (command button) calls detonate() which fires the
-        // detonation weapon and kills the trap the SAME frame — no SlowDeath
-        // warning arm. Only passive paths (proximity scan / death) ride the
-        // SlowDeath DestructionDelay.
-        if is_demo_trap
-            && authored_demo_weapon.is_none()
-            && reason != crate::game_logic::host_mines::HostMineDetonateReason::Manual
-            && !data.demo_trap_warning_ready(frame)
+        // The final charge may still fire on a zero-health pad.
+        if mine.status.sold
+            || mine.status.under_construction
+            || data.detonated
+            || (!mine.is_alive()
+                && reason != HostMineDetonateReason::Killed
+                && data.kind != HostMineKind::LandMine)
         {
-            if let Some(obj) = self.objects.get_mut(&mine_id) {
-                if let Some(md) = obj.effects.mine_data.as_mut() {
-                    let _ = md.arm_demo_trap_warning(frame);
-                }
-            }
-            self.queue_audio_event(
-                AudioEventRequest::new(crate::game_logic::host_mines::DEMO_TRAP_WARNING_AUDIO)
-                    .with_object(mine_id)
-                    .with_position(mine_pos)
-                    .with_priority(180),
-            );
-            let _ = self.weapons.combat_particles.spawn(
-                CombatParticleKind::WeaponImpact,
-                mine_pos,
-                frame,
-                Some(mine_id),
-                None,
-            );
-            return Ok(true);
+            return Ok(false);
         }
 
-        // Mark detonated before applying damage.
-        if let Some(obj) = self.objects.get_mut(&mine_id) {
-            if let Some(md) = obj.effects.mine_data.as_mut() {
-                md.detonated = true;
+        let position = mine.get_position();
+        let demo = (data.kind == HostMineKind::DemoTrap)
+            .then(|| Detonator::find(mine, "DemoTrapUpdate"))
+            .flatten();
+        let plan = match (data.kind, demo) {
+            (HostMineKind::RemoteDemoCharge, _) => Detonation::Remote,
+            (_, Some(module)) => Detonation::Demo(module),
+            (HostMineKind::DemoTrap, None)
+                if reason != HostMineDetonateReason::Manual
+                    && !data.demo_trap_warning_ready(self.timing.frame) =>
+            {
+                let frame = self.timing.frame;
+                if let Some(data) = self.mine_data_mut(mine_id) {
+                    data.arm_demo_trap_warning(frame);
+                }
+                self.mine_impact(mine_id, position, host_mines::DEMO_TRAP_WARNING_AUDIO, 180);
+                return Ok(true);
+            }
+            _ => Detonation::Blast(MineBlast::new(
+                source.clone(),
+                mine,
+                data,
+                BlastMode::Final,
+                blast_at.unwrap_or(position),
+            )),
+        };
+        // Latch before any callbacks can detonate the same object again.
+        let Some(data) = self.mine_data_mut(mine_id) else {
+            return Ok(false);
+        };
+        data.detonated = true;
+        match plan {
+            Detonation::Remote => {
+                // StickyBombUpdate delegates the explosion and delay to SlowDeath.
+                if !self.kill_detonated_charge(mine_id, effects)? {
+                    return Ok(false);
+                }
+                self.count_mine_detonation(reason);
+            }
+            Detonation::Demo(module) => {
+                // DemoTrapUpdate.cpp:240-251 fires at the trap and kills it in the same frame.
+                self.count_mine_detonation(reason);
+                module.fire(self, mine_id, position, effects)?;
+                if self.objects.resolve(&source).is_some() {
+                    self.kill_detonated_charge(mine_id, effects)?;
+                }
+            }
+            Detonation::Blast(blast) => {
+                self.count_mine_detonation(reason);
+                self.resolve_mine_blast(blast, effects)?;
             }
         }
-
-        match reason {
-            HostMineDetonateReason::Proximity => {
-                #[cfg(test)] {
-                self.observations.support.mine_proximity_detonations =
-                    self.observations.support.mine_proximity_detonations.saturating_add(1);
-                }
-            }
-            HostMineDetonateReason::Timed => {
-                #[cfg(test)] {
-                self.observations.support.mine_timed_detonations =
-                    self.observations.support.mine_timed_detonations.saturating_add(1);
-                }
-            }
-            HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => {
-                self.weapons.warheads.mine_manual_detonations =
-                    self.weapons.warheads.mine_manual_detonations.saturating_add(1);
-            }
-        }
-
-        // Authored path: DemoTrapUpdate::detonate fires its own weapon then
-        // kills the trap; the synthetic splash/poison profile is not consulted.
-        if let Some(weapon) = authored_demo_weapon {
-            self.detonate_authored_demo_trap(mine_id, weapon.as_deref(), effects)?;
-            return Ok(true);
-        }
-
-        // Area damage: residual hits enemies + neutrals; demo trap / sticky charges
-        // also hit allies (DemoTrap/TNT RadiusDamageAffects SELF ALLIES ENEMIES NEUTRALS).
-        let hit_allies = matches!(
-            kind,
-            crate::game_logic::host_mines::HostMineKind::DemoTrap
-                | crate::game_logic::host_mines::HostMineKind::TimedDemoCharge
-                | crate::game_logic::host_mines::HostMineKind::RemoteDemoCharge
-        );
-
-        let mut destroy_ids: Vec<(ObjectId, Team, std::sync::Weak<()>)> = Vec::new();
-        let mut chain_ids: Vec<ObjectId> = Vec::new();
-        let authored = self.try_fire_authored_mine_weapon(mine_id, blast_pos, effects)?;
-        if !authored && neutron_blast {
-            destroy_ids = self.apply_neutron_mine_blast(mine_id, blast_pos, mine_team);
-        } else if !authored {
-            let victim_ids: Vec<ObjectId> = self.objects.registered_keys().copied().collect();
-            for vid in victim_ids {
-                if vid == mine_id {
-                    continue;
-                }
-                let Some(victim) = self.objects.get(&vid) else {
-                    continue;
-                };
-                if !victim.is_alive() {
-                    continue;
-                }
-                let chain_pad = land_mine_pad_takes_splash(victim);
-                if victim.effects.mine_data.is_some() && !chain_pad {
-                    continue;
-                }
-                if victim.team == mine_team && !hit_allies {
-                    continue;
-                }
-                let dist = mine_splash_distance(victim, blast_pos);
-                let dmg = if is_demo_trap {
-                    crate::game_logic::host_mines::demo_trap_damage_at(demo_profile, dist)
-                } else {
-                    damage_at_distance(damage, radius, dist)
-                };
-                if dmg <= 0.0 {
-                    continue;
-                }
-                if let Some(victim) = self.objects.get_mut(&vid) {
-                    // C++ DemoTrap/LandMine weapons are EXPLOSION, not UNRESISTABLE.
-                    if {
-                        let owned_victim_id = victim.id;
-                        let owned_damage_type = if matches!(
-                            kind,
-                            crate::game_logic::host_mines::HostMineKind::LandMine
-                        ) {
-                            crate::game_logic::combat::DamageType::LandMine
-                        } else {
-                            crate::game_logic::combat::DamageType::Explosive
-                        };
-                        self.apply_settled_damage_owned_with_effects(
-                            owned_victim_id,
-                            dmg,
-                            Some(mine_id),
-                            owned_damage_type,
-                            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
-                                owned_damage_type,
-                            ),
-                            None,
-                            effects,
-                        )?
-                    } && !chain_pad
-                    {
-                        if let Some(victim) = self.objects.get(&vid) {
-                            destroy_ids.push((
-                                vid,
-                                mine_team,
-                                std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
-                            ));
-                        }
-                    } else if chain_pad {
-                        chain_ids.push(vid);
-                    }
-                }
-            }
-            for id in chain_ids {
-                self.chain_detonate_land_mine_from_splash_with_effects(id, effects)?;
-            }
-        }
-
-        // Chem DemoTrap: spawn MediumPoisonField at detonation.
-        if is_demo_trap && demo_profile.spawns_poison() {
-            let _ = self.weapons.contamination.toxin_tractor.spawn_medium_field(
-                mine_id,
-                mine_team,
-                blast_pos,
-                self.timing.frame,
-                demo_profile.poison_anthrax_tier(),
-            );
-        }
-
-        if !authored {
-            // Audio + particle.
-            self.queue_audio_event(
-                AudioEventRequest::new(kind.detonate_audio())
-                    .with_object(mine_id)
-                    .with_position(blast_pos)
-                    .with_priority(190),
-            );
-            let _ = self.weapons.combat_particles.spawn(
-                CombatParticleKind::WeaponImpact,
-                blast_pos,
-                self.timing.frame,
-                Some(mine_id),
-                None,
-            );
-        }
-
-        // Destroy the mine/trap itself.
-        self.mark_object_for_destruction_with_effects(
-            mine_id,
-            producer.map(|_| mine_team),
-            effects,
-        )?;
-        for (vid, killer, victim_birth) in destroy_ids {
-            if !self.objects.get(&vid).is_some_and(|victim| {
-                victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.display.visual_draw_identity_token,
-                ))
-            }) {
-                continue;
-            }
-            // C++ scoreTheKill on the charge; addExperiencePoints sinks to planter.
-            self.award_score_the_kill_experience_with_effects_and_interpreter(
-                mine_id, vid, None, effects,
-            )?;
-            if self.objects.get(&vid).is_some_and(|victim| {
-                victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.display.visual_draw_identity_token,
-                ))
-            }) {
-                self.mark_object_for_destruction_with_effects(vid, Some(killer), effects)?;
-            }
-        }
-
         Ok(true)
     }
 
-    pub(super) fn apply_mine_splash_with_effects(
+    fn kill_detonated_charge(
         &mut self,
-        mine_id: ObjectId,
-        blast_pos: Vec3,
-        damage: f32,
-        radius: f32,
-        kind: crate::game_logic::host_mines::HostMineKind,
-        mine_team: Team,
-        producer: Option<ObjectId>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_mines::damage_at_distance;
-        if self.try_fire_authored_mine_weapon(mine_id, blast_pos, effects)? {
-            return Ok(());
-        }
-        let neutron_blast = self
-            .objects
-            .get(&mine_id)
-            .and_then(|o| o.effects.mine_data.as_ref())
-            .is_some_and(|md| md.neutron_blast);
-        if neutron_blast {
-            let destroy_ids = self.apply_neutron_mine_blast(mine_id, blast_pos, mine_team);
-            let _ = self.dispatch_fx_list_at_host_position_with_effects("Neutron_WeaponFX_Mine", blast_pos, effects);
-            self.queue_audio_event(
-                AudioEventRequest::new(kind.detonate_audio())
-                    .with_object(mine_id)
-                    .with_position(blast_pos)
-                    .with_priority(190),
-            );
-            let _ = self.weapons.combat_particles.spawn(
-                CombatParticleKind::WeaponImpact,
-                blast_pos,
-                self.timing.frame,
-                Some(mine_id),
-                None,
-            );
-            for (vid, killer, victim_birth) in destroy_ids {
-                if !self.objects.get(&vid).is_some_and(|victim| {
-                    victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &victim.display.visual_draw_identity_token,
-                    ))
-                }) {
-                    continue;
-                }
-                self.award_score_the_kill_experience_with_effects_and_interpreter(
-                    mine_id, vid, None, effects,
-                )?;
-                if self.objects.get(&vid).is_some_and(|victim| {
-                    victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &victim.display.visual_draw_identity_token,
-                    ))
-                }) {
-                    self.mark_object_for_destruction_with_effects(vid, Some(killer), effects)?;
-                }
+        id: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        Ok(self
+            .apply_owned_kill_with_effects(
+                id,
+                DamageType::Unresistable,
+                HostDeathType::Normal,
+                effects,
+            )?
+            .is_some())
+    }
+
+    fn count_mine_detonation(&mut self, reason: HostMineDetonateReason) {
+        let count = match reason {
+            #[cfg(test)]
+            HostMineDetonateReason::Proximity => {
+                &mut self.observations.support.mine_proximity_detonations
             }
-            return Ok(());
-        }
-        let hit_allies = matches!(
-            kind,
-            crate::game_logic::host_mines::HostMineKind::DemoTrap
-                | crate::game_logic::host_mines::HostMineKind::TimedDemoCharge
-                | crate::game_logic::host_mines::HostMineKind::RemoteDemoCharge
-        );
-        let mut destroy_ids: Vec<(ObjectId, Team, std::sync::Weak<()>)> = Vec::new();
-        let victim_ids: Vec<ObjectId> = self.objects.registered_keys().copied().collect();
-        for vid in victim_ids {
-            if vid == mine_id
-                || (matches!(kind, crate::game_logic::host_mines::HostMineKind::LandMine)
-                    && Some(vid) == producer)
-            {
-                continue;
+            #[cfg(test)]
+            HostMineDetonateReason::Timed => &mut self.observations.support.mine_timed_detonations,
+            #[cfg(not(test))]
+            HostMineDetonateReason::Proximity | HostMineDetonateReason::Timed => return,
+            HostMineDetonateReason::Killed | HostMineDetonateReason::Manual => {
+                &mut self.weapons.warheads.mine_manual_detonations
             }
-            let Some(victim) = self.objects.get(&vid) else {
-                continue;
-            };
-            if !victim.is_alive() {
-                continue;
-            }
-            let chain_pad = land_mine_pad_takes_splash(victim);
-            if victim.effects.mine_data.is_some() && !chain_pad {
-                continue;
-            }
-            if victim.team == mine_team && !hit_allies {
-                continue;
-            }
-            let dist = mine_splash_distance(victim, blast_pos);
-            let dmg = damage_at_distance(damage, radius, dist);
-            if dmg <= 0.0 {
-                continue;
-            }
-            if let Some(victim) = self.objects.get_mut(&vid) {
-                if {
-                    let owned_victim_id = victim.id;
-                    let owned_damage_type =
-                        if matches!(kind, crate::game_logic::host_mines::HostMineKind::LandMine) {
-                            crate::game_logic::combat::DamageType::LandMine
-                        } else {
-                            crate::game_logic::combat::DamageType::Explosive
-                        };
-                    self.apply_settled_damage_owned_with_effects(
-                        owned_victim_id,
-                        dmg,
-                        Some(mine_id),
-                        owned_damage_type,
-                        crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
-                            owned_damage_type,
-                        ),
-                        None,
-                        effects,
-                    )?
-                } && !chain_pad
-                {
-                    if let Some(victim) = self.objects.get(&vid) {
-                        destroy_ids.push((
-                            vid,
-                            mine_team,
-                            std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
-                        ));
-                    }
-                } else if chain_pad {
-                    // Original weapon iteration completes this victim's
-                    // onDamage before advancing to the next radius victim.
-                    self.chain_detonate_land_mine_from_splash_with_effects(vid, effects)?;
-                }
-            }
-        }
+        };
+        *count = count.saturating_add(1);
+    }
+
+    fn mine_impact(&mut self, id: ObjectId, position: Vec3, sound: &'static str, priority: u8) {
         self.queue_audio_event(
-            AudioEventRequest::new(kind.detonate_audio())
-                .with_object(mine_id)
-                .with_position(blast_pos)
-                .with_priority(190),
+            AudioEventRequest::new(sound)
+                .with_object(id)
+                .with_position(position)
+                .with_priority(priority),
         );
-        let _ = self.weapons.combat_particles.spawn(
+        self.weapons.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
-            blast_pos,
+            position,
             self.timing.frame,
-            Some(mine_id),
+            Some(id),
             None,
         );
-        for (vid, killer, victim_birth) in destroy_ids {
-            if !self.objects.get(&vid).is_some_and(|victim| {
-                victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.display.visual_draw_identity_token,
-                ))
-            }) {
+    }
+
+    /// MinefieldBehavior.cpp:251-292 fires synchronously before spending a
+    /// charge, so a neighboring onDamage can re-enter the original pad.
+    pub(super) fn trip_virtual_land_mine_with_effects(
+        &mut self,
+        mine_id: ObjectId,
+        victim_pos: Vec3,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        let Some(source) = self.objects.handle(mine_id) else {
+            return Ok(false);
+        };
+        let Some(mine) = self.objects.resolve(&source) else {
+            return Ok(false);
+        };
+        let Some(data) = mine.effects.mine_data.as_ref() else {
+            return Ok(false);
+        };
+        if data.kind != HostMineKind::LandMine
+            || !data.is_active()
+            || (!mine.is_alive() && !data.defers_lethal_body_destroy())
+        {
+            return Ok(false);
+        }
+        let position = host_mines::clip_point_to_mine_footprint(
+            mine.get_position(),
+            victim_pos,
+            host_mines::LAND_MINE_GEOMETRY_RADIUS,
+        );
+        let blast = MineBlast::new(
+            source.clone(),
+            mine,
+            data,
+            BlastMode::VirtualCharge,
+            position,
+        );
+        self.count_mine_detonation(HostMineDetonateReason::Proximity);
+        self.resolve_mine_blast(blast, effects)?;
+
+        let Some(pad) = self.objects.resolve_mut(&source) else {
+            return Ok(true);
+        };
+        let Some(data) = pad.effects.mine_data.as_mut() else {
+            return Ok(false);
+        };
+        if data.consume_virtual_mine() {
+            // Direct retirement must not inflict a second lethal body hit.
+            self.destroy_object_with_effects(mine_id, effects)?;
+        } else {
+            let health = &pad.active_body_ledger.health;
+            let desired = (data.virtual_health_fraction() * health.maximum).max(MINE_MIN_HEALTH);
+            let drain = health.current - desired;
+            self.apply_guarded_mine_body_drain_with_effects(&source, drain, effects)?;
+        }
+        self.publish_mine_pad(&source);
+        Ok(true)
+    }
+
+    fn resolve_mine_blast(
+        &mut self,
+        mut blast: MineBlast,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
+        let id = blast.source.id();
+        let authored = blast.detonator.is_some();
+        let killed = if let Some(module) = blast.detonator.take() {
+            module.fire(self, id, blast.position, effects)?;
+            Vec::new()
+        } else if blast.neutron {
+            let killed = self.apply_neutron_mine_blast(&blast);
+            if blast.trigger == BlastMode::VirtualCharge {
+                self.dispatch_fx_list_at_host_position_with_effects(
+                    "Neutron_WeaponFX_Mine",
+                    blast.position,
+                    effects,
+                );
+            }
+            killed
+        } else {
+            self.damage_mine_victims(&blast, effects)?
+        };
+        if blast.kind == HostMineKind::DemoTrap && blast.profile.spawns_poison() {
+            self.weapons.contamination.toxin_tractor.spawn_medium_field(
+                id,
+                blast.team,
+                blast.position,
+                self.timing.frame,
+                blast.profile.poison_anthrax_tier(),
+            );
+        }
+        if !authored {
+            self.mine_impact(id, blast.position, blast.kind.detonate_audio(), 190);
+        }
+        if blast.trigger == BlastMode::Final && self.objects.resolve(&blast.source).is_some() {
+            self.mark_object_for_destruction_with_effects(
+                id,
+                blast.producer.map(|_| blast.team),
+                effects,
+            )?;
+        }
+        for actor in killed {
+            if self.objects.resolve(&actor).is_none() {
                 continue;
             }
-            self.award_score_the_kill_experience_with_effects_and_interpreter(
-                mine_id, vid, None, effects,
-            )?;
-            if self.objects.get(&vid).is_some_and(|victim| {
-                victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.display.visual_draw_identity_token,
-                ))
-            }) {
-                self.mark_object_for_destruction_with_effects(vid, Some(killer), effects)?;
+            if self.objects.resolve(&blast.source).is_some() {
+                self.award_score_the_kill_experience_with_effects_and_interpreter(
+                    id,
+                    actor.id(),
+                    None,
+                    effects,
+                )?;
+            }
+            if self.objects.resolve(&actor).is_some() {
+                self.mark_object_for_destruction_with_effects(
+                    actor.id(),
+                    Some(blast.team),
+                    effects,
+                )?;
             }
         }
         Ok(())
     }
 
-    pub(super) fn chain_detonate_land_mine_from_splash_with_effects(
+    fn damage_mine_victims(
         &mut self,
-        mine_id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.synchronize_mine_body_owned_with_effects(mine_id, false, false, effects)
+        blast: &MineBlast,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<Vec<ActorHandle>> {
+        let mut killed = Vec::new();
+        let mut deferred = Vec::new();
+        let damage_type = if blast.kind == HostMineKind::LandMine {
+            DamageType::LandMine
+        } else {
+            DamageType::Explosive
+        };
+        let death = HostDeathType::from_host_damage_type(damage_type);
+        let victims: Vec<_> = self
+            .objects
+            .splash_candidates(blast.position, blast.search_radius(), None)
+            .into_iter()
+            .filter_map(|id| self.objects.handle(id))
+            .collect();
+        for actor in victims {
+            let Some((amount, chain)) = self
+                .objects
+                .resolve(&actor)
+                .and_then(|victim| blast.hit(victim))
+            else {
+                continue;
+            };
+            let source = self.objects.resolve(&blast.source).map(|obj| obj.id);
+            let lethal = self.apply_settled_damage_owned_with_effects(
+                actor.id(),
+                amount,
+                source,
+                damage_type,
+                death,
+                None,
+                effects,
+            )?;
+            if chain {
+                // Virtual charges complete each neighboring onDamage inline.
+                // A final explosion settles all direct hits before chaining.
+                if blast.trigger == BlastMode::Final {
+                    deferred.push(actor);
+                } else if self.objects.resolve(&actor).is_some() {
+                    self.synchronize_mine_body_owned_with_effects(
+                        actor.id(),
+                        false,
+                        false,
+                        effects,
+                    )?;
+                }
+            } else if lethal {
+                killed.push(actor);
+            }
+        }
+        for pad in deferred {
+            if self.objects.resolve(&pad).is_some() {
+                self.synchronize_mine_body_owned_with_effects(pad.id(), false, false, effects)?;
+            }
+        }
+        Ok(killed)
     }
 
-    pub(super) fn apply_neutron_mine_blast(
-        &mut self,
-        mine_id: ObjectId,
-        blast_pos: Vec3,
-        mine_team: Team,
-    ) -> Vec<(ObjectId, Team, std::sync::Weak<()>)> {
-        use crate::game_logic::host_mines::{NeutronMineVictimEffect, neutron_mine_victim_effect};
-        let mut destroy_ids: Vec<(ObjectId, Team, std::sync::Weak<()>)> = Vec::new();
-        let mut contained_kill: Vec<ObjectId> = Vec::new();
-        let victim_ids: Vec<ObjectId> = self.objects.registered_keys().copied().collect();
-        for vid in victim_ids {
-            if vid == mine_id {
-                continue;
-            }
-            let Some(victim) = self.objects.get(&vid) else {
+    fn apply_neutron_mine_blast(&mut self, blast: &MineBlast) -> Vec<ActorHandle> {
+        use host_mines::{
+            NEUTRON_MINE_BLAST_RADIUS, NeutronMineVictimEffect, neutron_mine_victim_effect,
+        };
+        let mut killed = Vec::new();
+        let mut passengers = Vec::new();
+        for id in self
+            .objects
+            .splash_candidates(blast.position, NEUTRON_MINE_BLAST_RADIUS, None)
+        {
+            let Some(victim) = self.objects.get(&id) else {
                 continue;
             };
             if !victim.is_alive() || victim.effects.mine_data.is_some() {
                 continue;
             }
-            let vpos = victim.get_position();
-            let dist = {
-                let dx = vpos.x - blast_pos.x;
-                let dz = vpos.z - blast_pos.z;
-                (dx * dx + dz * dz).sqrt()
-            };
+            let pos = victim.get_position();
+            let distance = horizontal_distance(pos, blast.position);
+            if distance > NEUTRON_MINE_BLAST_RADIUS {
+                continue;
+            }
             let airborne = victim.status.airborne_target
-                || crate::game_logic::host_mines::is_above_terrain(
-                    vpos.y,
-                    self.terrain_height_at(vpos).unwrap_or(0.0),
-                );
+                || host_mines::is_above_terrain(pos.y, self.terrain_height_at(pos).unwrap_or(0.0));
             let effect = neutron_mine_victim_effect(
-                dist,
-                victim.team == mine_team,
+                distance,
+                victim.team == blast.team,
                 airborne,
                 victim.is_kind_of(KindOf::Infantry),
                 victim.is_kind_of(KindOf::Vehicle),
                 victim.is_kind_of(KindOf::Drone),
-                victim.identity.template_name.to_ascii_lowercase().contains("bike"),
+                crate::game_logic::host_types::host_contains_ascii_ci(
+                    &victim.identity.template_name,
+                    "bike",
+                ),
             );
-            match effect {
-                NeutronMineVictimEffect::None => {}
-                NeutronMineVictimEffect::KillInfantry
-                | NeutronMineVictimEffect::KillCliffJumper => {
-                    contained_kill.extend_from_slice(victim.contained_unit_ids());
-                    destroy_ids.push((
-                        vid,
-                        mine_team,
-                        std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
-                    ));
+            if matches!(effect, NeutronMineVictimEffect::None) {
+                continue;
+            }
+            passengers.extend_from_slice(victim.contained_unit_ids());
+            if matches!(effect, NeutronMineVictimEffect::UnmanVehicle) {
+                if let Some(victim) = self.objects.get_mut(&id) {
+                    victim.set_status_disabled_unmanned(true);
+                    victim.team = Team::Neutral;
                 }
-                NeutronMineVictimEffect::UnmanVehicle => {
-                    contained_kill.extend_from_slice(victim.contained_unit_ids());
-                    if let Some(victim) = self.objects.get_mut(&vid) {
-                        victim.set_status_disabled_unmanned(true);
-                        victim.team = Team::Neutral;
-                    }
-                    self.admit_host_radar_disabled_edges(vid);
-                }
+                self.admit_host_radar_disabled_edges(id);
+            } else {
+                killed.extend(self.objects.handle(id));
             }
         }
-        for cid in contained_kill {
-            if let Some(c) = self.objects.get_mut(&cid) {
-                if c.is_alive() {
-                    destroy_ids.push((
-                        cid,
-                        mine_team,
-                        std::sync::Arc::downgrade(&c.display.visual_draw_identity_token),
-                    ));
-                }
-            }
-        }
-        destroy_ids
+        killed.extend(
+            passengers
+                .into_iter()
+                .filter(|id| self.objects.get(id).is_some_and(Object::is_alive))
+                .filter_map(|id| self.objects.handle(id)),
+        );
+        killed
     }
 
     /// C++ `Object::getRelationship`. DemoTrap: ENEMIES only.
@@ -759,7 +663,8 @@ impl GameLogic {
             }
         };
         let is_land = mine
-            .effects.mine_data
+            .effects
+            .mine_data
             .as_ref()
             .is_some_and(|md| matches!(md.kind, HostMineKind::LandMine));
         if is_land {

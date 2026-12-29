@@ -231,7 +231,9 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
     // StickyBombUpdate.cpp:145-175: each attachment update then re-follows a
     // moved victim at the same authored OffsetZ.
     world.set_fixture_object_position(victim, Vec3::new(1.0, 0.0, 2.0));
-    world.update_sticky_bomb_attachments();
+    world
+        .update_sticky_bomb_attachments_with_effects(&mut Default::default())
+        .unwrap();
     assert_eq!(
         world.host_object(charge).unwrap().get_position(),
         Vec3::new(1.0, 3.0, 2.0)
