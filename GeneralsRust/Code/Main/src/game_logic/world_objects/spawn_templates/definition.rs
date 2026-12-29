@@ -373,7 +373,7 @@ impl GameLogic {
         .ok()
     }
 
-    // Construct the host projection only inside its admitted content boundary.
+    #[cfg(test)]
     pub(crate) fn build_template_from_object_definition(
         template_name: &str,
         definition: &ObjectDefinition,
@@ -386,7 +386,7 @@ impl GameLogic {
             None,
             None,
         )
-        .expect("Compatibility production admission is infallible")
+        .unwrap_or_else(|error| panic!("Invalid fixture {template_name}: {error}"))
     }
 
     pub(crate) fn build_template_from_object_definition_with_receiving(

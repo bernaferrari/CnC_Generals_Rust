@@ -126,6 +126,7 @@ pub(crate) struct ReceivingObjectDefinitions {
 }
 
 impl ReceivingObjectDefinitions {
+    #[cfg(test)]
     pub(crate) fn new(snapshot: impl IntoIterator<Item = (String, ObjectDefinition)>) -> Self {
         let mut base = Definitions::default();
         for (name, row) in snapshot {
