@@ -71,6 +71,7 @@ pub(crate) fn evaluate_and_execute_scripts_for_test(logic: &mut game_logic::Game
     logic.evaluate_and_execute_scripts(dt);
 }
 
+mod host_contamination;
 mod host_types;
 pub(crate) mod host_upgrade_rules;
 mod script_execution;

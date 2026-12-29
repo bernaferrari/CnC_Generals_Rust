@@ -180,3 +180,55 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
         "isSignificantlyAboveTerrain remains the airborne exclusion"
     );
 }
+
+#[test]
+fn enhanced_radiation_deposits_fallout_without_direct_damage_and_waits_between_ticks() {
+    use glam::Vec3Swizzles;
+    let mut logic = radiation_fixture("GroundVictim", 2.0);
+    logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let at = Vec3::new(320.0, 0.0, 320.0);
+    let source = logic
+        .create_object("GroundVictim", Team::China, Vec3::ZERO)
+        .unwrap();
+    let victim = logic.create_object("GroundVictim", Team::USA, at).unwrap();
+    logic
+        .weapons
+        .bombs
+        .nuclear_tanks
+        .spawn_radiation_zone(source, Team::China, at, 0);
+
+    logic.update_nuclear_tanks_radiation_zones().unwrap();
+    let fallout = logic
+        .battle
+        .environment
+        .landscape
+        .ground
+        .sample(at.xz())
+        .fallout;
+    assert!(fallout > 0.0);
+    assert_eq!(
+        logic.objects[&victim].active_body_ledger.health.current,
+        100.0
+    );
+    assert_eq!(
+        logic
+            .weapons
+            .bombs
+            .nuclear_tanks
+            .radiation_damage_applications,
+        0
+    );
+
+    logic.timing.frame = 1;
+    logic.update_nuclear_tanks_radiation_zones().unwrap();
+    assert_eq!(
+        logic
+            .battle
+            .environment
+            .landscape
+            .ground
+            .sample(at.xz())
+            .fallout,
+        fallout
+    );
+}

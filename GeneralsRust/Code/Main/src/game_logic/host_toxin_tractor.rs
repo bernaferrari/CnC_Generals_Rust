@@ -543,13 +543,8 @@ impl HostToxinTractorPoisonZone {
     }
 }
 
-/// Damage application plan for a single victim this tick.
-#[derive(Debug, Clone, Copy)]
-pub struct HostToxinTractorPoisonHit {
-    pub target_id: ObjectId,
-    pub damage: f32,
-    pub zone_id: u32,
-}
+pub use crate::game_logic::host_contamination::FieldHit as HostToxinTractorPoisonHit;
+use crate::game_logic::host_contamination::{FieldTargets, ObjectGeometry};
 
 /// Result of resolving one poison zone's damage tick.
 #[derive(Debug, Clone)]
@@ -687,96 +682,49 @@ impl HostToxinTractorRegistry {
         false
     }
 
-    /// Weapon.cpp FROM_BOUNDINGSPHERE_3D victim admission for one due tick.
-    /// Tuple: id, position, team, alive, victim center height, victim bounding-sphere radius,
-    /// and isSignificantlyAboveTerrain.
     pub fn plan_due_ticks_with_geometry(
         &self,
-        current_frame: u32,
-        object_positions: &[(ObjectId, Vec3, super::Team, bool, f32, f32, bool)],
+        frame: u32,
+        objects: &[ObjectGeometry],
     ) -> Vec<HostToxinTractorPoisonTickPlan> {
-        let mut plans = Vec::new();
-        for zone in &self.active {
-            if !zone.is_due_tick(current_frame) {
-                continue;
-            }
-            let mut hits = Vec::new();
-            for &(id, pos, _team, alive, center_height, sphere_radius, above_terrain) in
-                object_positions
-            {
-                if !alive
-                    || above_terrain
-                    || id == zone.source_object
-                    || zone.object_id == Some(id)
-                {
-                    continue;
-                }
-                let victim_center = pos + Vec3::Y * center_height;
-                let admitted = generals_sim::object::sphere_edge_distance_squared(
-                    zone.position.distance_squared(victim_center),
-                    sphere_radius,
-                ) < zone.radius * zone.radius;
-                if admitted {
-                    hits.push(HostToxinTractorPoisonHit {
-                        target_id: id,
-                        damage: zone.damage_per_tick,
-                        zone_id: zone.id,
-                    });
-                }
-            }
-            plans.push(HostToxinTractorPoisonTickPlan {
-                zone_id: zone.id,
-                source_object: zone.object_id.unwrap_or(zone.source_object),
-                source_team: zone.source_team,
-                hits,
-                death_type: crate::game_logic::host_poisoned_behavior::death_type_for_anthrax_tier(
-                    zone.anthrax_tier,
-                ),
-            });
-        }
-        plans.sort_by_key(|p| p.zone_id);
-        plans
+        self.plan_field_ticks(frame, || FieldTargets::geometry(objects))
     }
 
     pub fn plan_due_ticks(
         &self,
-        current_frame: u32,
-        object_positions: &[(ObjectId, Vec3, super::Team, bool, bool)],
+        frame: u32,
+        objects: &[(ObjectId, Vec3, super::Team, bool, bool)],
     ) -> Vec<HostToxinTractorPoisonTickPlan> {
-        self.plan_due_ticks_with_objects(current_frame, || object_positions)
+        self.plan_field_ticks(frame, || {
+            FieldTargets::Planar(objects.iter()
+                .filter_map(|&(id, pos, _, alive, airborne)| (alive && !airborne).then_some((id, pos)))
+                .collect())
+        })
     }
 
-    pub(crate) fn plan_due_ticks_with_objects<P: AsRef<[(ObjectId, Vec3, super::Team, bool, bool)]>>(
+    pub(in crate::game_logic) fn plan_field_ticks(
         &self,
         current_frame: u32,
-        object_positions: impl FnOnce() -> P,
+        targets: impl FnOnce() -> FieldTargets,
     ) -> Vec<HostToxinTractorPoisonTickPlan> {
-        let object_positions = std::cell::LazyCell::new(object_positions);
-        // object_positions: (id, pos, team, alive, airborne)
+        let targets = std::cell::LazyCell::new(targets);
         let mut plans = Vec::new();
-        for zone in &self.active {
-            if !zone.is_due_tick(current_frame) {
-                continue;
-            }
-            let mut hits = Vec::new();
-            for &(id, pos, _team, alive, airborne) in object_positions.as_ref() {
-                if !alive || id == zone.source_object || airborne {
-                    continue;
-                }
-                let dx = zone.position.x - pos.x;
-                let dz = zone.position.z - pos.z;
-                let dist = (dx * dx + dz * dz).sqrt();
-                if dist <= zone.radius {
-                    hits.push(HostToxinTractorPoisonHit {
-                        target_id: id,
-                        damage: zone.damage_per_tick,
-                        zone_id: zone.id,
-                    });
-                }
-            }
+        for zone in self
+            .active
+            .iter()
+            .filter(|zone| zone.is_due_tick(current_frame))
+        {
+            let (source_object, hits) = targets.select(
+                zone.position, zone.radius, zone.source_object, zone.object_id,
+                |target_id| HostToxinTractorPoisonHit {
+                    target_id,
+                    damage: zone.damage_per_tick,
+                    zone_id: zone.id,
+                },
+            );
             plans.push(HostToxinTractorPoisonTickPlan {
                 zone_id: zone.id,
-                source_object: zone.source_object,
+                source_object,
                 source_team: zone.source_team,
                 hits,
                 death_type: crate::game_logic::host_poisoned_behavior::death_type_for_anthrax_tier(

@@ -22,6 +22,11 @@
 //! - ScatterRadiusVsInfantry **30** residual miss cone closed (deterministic aim offset)
 
 use super::ObjectId;
+pub use crate::game_logic::host_contamination::{
+    FieldHit as HostMediumRadiationDamageHit, RadiationTickPlan as HostMediumRadiationTickPlan,
+    RadiationZone as HostMediumRadiationZone,
+};
+use crate::game_logic::host_contamination::{FieldTargets, ObjectGeometry, RadiationProfile, radiation_hit_plans};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +101,15 @@ pub const NUKE_CANNON_DETONATION_OCL: &str = "OCL_RadiationFieldMedium";
 pub const MEDIUM_RADIATION_FIELD_OBJECT: &str = "RadiationFieldMedium";
 /// Retail RadiationFieldMedium Body MaxHealth.
 pub const MEDIUM_RADIATION_FIELD_MAX_HEALTH: f32 = 100.0;
+
+pub(in crate::game_logic) const MEDIUM_RADIATION: RadiationProfile = RadiationProfile {
+    template: MEDIUM_RADIATION_FIELD_OBJECT,
+    max_health: MEDIUM_RADIATION_FIELD_MAX_HEALTH,
+    radius: MEDIUM_RADIATION_RADIUS,
+    damage: MEDIUM_RADIATION_DAMAGE_PER_TICK,
+    duration: MEDIUM_RADIATION_DURATION_FRAMES,
+};
+
 /// Retail ClipSize (0 == infinite).
 #[cfg(test)]
 pub const NUKE_CANNON_CLIP_SIZE: u32 = 0;
@@ -199,54 +213,6 @@ pub fn nuke_cannon_splash_radius() -> f32 {
     NUKE_CANNON_SECONDARY_RADIUS
 }
 
-/// One active residual MediumRadiationField from Nuke Cannon primary impact.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HostMediumRadiationZone {
-    pub id: u32,
-    pub source_object: ObjectId,
-    pub source_team: super::Team,
-    pub position: Vec3,
-    pub radius: f32,
-    pub damage_per_tick: f32,
-    pub activate_frame: u32,
-    pub expires_frame: u32,
-    pub next_tick_frame: u32,
-    /// Live OCL field object bound before this zone's first tick.
-    #[serde(default)]
-    pub object_id: Option<ObjectId>,
-    pub total_damage_applied: f32,
-    pub damage_applications: u32,
-    pub objects_destroyed: u32,
-}
-
-impl HostMediumRadiationZone {
-    pub fn is_expired(&self, current_frame: u32) -> bool {
-        current_frame >= self.expires_frame
-    }
-
-    pub fn is_due_tick(&self, current_frame: u32) -> bool {
-        !self.is_expired(current_frame) && current_frame >= self.next_tick_frame
-    }
-}
-
-/// Damage application plan for a single victim this tick.
-#[derive(Debug, Clone, Copy)]
-pub struct HostMediumRadiationDamageHit {
-    pub target_id: ObjectId,
-    pub damage: f32,
-    pub zone_id: u32,
-}
-
-/// Result of resolving one radiation zone's damage tick.
-#[derive(Debug, Clone)]
-pub struct HostMediumRadiationTickPlan {
-    pub zone_id: u32,
-    pub source_object: ObjectId,
-    pub source_team: super::Team,
-    pub hits: Vec<HostMediumRadiationDamageHit>,
-}
-
-/// Host residual registry for Nuke Cannon primary area + medium radiation.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostNukeCannonRegistry {
     next_id: u32,
@@ -301,119 +267,23 @@ impl HostNukeCannonRegistry {
         activate_frame: u32,
     ) -> u32 {
         let id = self.alloc_id();
-        let zone = HostMediumRadiationZone {
-            id,
-            source_object,
-            source_team,
-            position: impact_pos,
-            radius: MEDIUM_RADIATION_RADIUS,
-            damage_per_tick: MEDIUM_RADIATION_DAMAGE_PER_TICK,
-            activate_frame,
-            expires_frame: activate_frame.saturating_add(MEDIUM_RADIATION_DURATION_FRAMES),
-            next_tick_frame: activate_frame,
-            object_id: None,
-            total_damage_applied: 0.0,
-            damage_applications: 0,
-            objects_destroyed: 0,
-        };
+        let zone = MEDIUM_RADIATION.spawn(id, source_object, source_team, impact_pos, activate_frame);
         self.active.push(zone);
         self.radiation_zones_spawned = self.radiation_zones_spawned.saturating_add(1);
         id
     }
 
     pub fn bind_radiation_object(&mut self, zone_id: u32, object_id: ObjectId) -> bool {
-        if let Some(zone) = self.active.iter_mut().find(|z| z.id == zone_id) {
-            if zone.object_id.is_none() {
-                zone.object_id = Some(object_id);
-                return true;
-            }
-        }
-        false
+        HostMediumRadiationZone::bind(&mut self.active, zone_id, object_id)
     }
 
-    /// Weapon.cpp FROM_BOUNDINGSPHERE_3D victim admission for one due tick.
-    /// Tuple: id, position, team, alive, victim center height, victim bounding-sphere radius,
-    /// and isSignificantlyAboveTerrain.
     pub fn plan_due_ticks_with_geometry(
         &self,
-        current_frame: u32,
-        object_positions: &[(ObjectId, Vec3, super::Team, bool, f32, f32, bool)],
+        frame: u32,
+        objects: &[ObjectGeometry],
     ) -> Vec<HostMediumRadiationTickPlan> {
-        let mut plans = Vec::new();
-        for zone in &self.active {
-            if !zone.is_due_tick(current_frame) {
-                continue;
-            }
-            let mut hits = Vec::new();
-            for &(id, pos, _team, alive, center_height, sphere_radius, above_terrain) in
-                object_positions
-            {
-                if !alive
-                    || above_terrain
-                    || id == zone.source_object
-                    || zone.object_id == Some(id)
-                {
-                    continue;
-                }
-                let victim_center = pos + Vec3::Y * center_height;
-                let admitted = generals_sim::object::sphere_edge_distance_squared(
-                    zone.position.distance_squared(victim_center),
-                    sphere_radius,
-                ) < zone.radius * zone.radius;
-                if admitted {
-                    hits.push(HostMediumRadiationDamageHit {
-                        target_id: id,
-                        damage: zone.damage_per_tick,
-                        zone_id: zone.id,
-                    });
-                }
-            }
-            plans.push(HostMediumRadiationTickPlan {
-                zone_id: zone.id,
-                source_object: zone.object_id.unwrap_or(zone.source_object),
-                source_team: zone.source_team,
-                hits,
-            });
-        }
-        plans.sort_by_key(|p| p.zone_id);
-        plans
-    }
-
-    #[cfg(test)]
-    pub fn plan_due_ticks(
-        &self,
-        current_frame: u32,
-        object_positions: &[(ObjectId, Vec3, super::Team, bool)],
-    ) -> Vec<HostMediumRadiationTickPlan> {
-        let mut plans = Vec::new();
-        for zone in &self.active {
-            if !zone.is_due_tick(current_frame) {
-                continue;
-            }
-            let mut hits = Vec::new();
-            for &(id, pos, _team, alive) in object_positions {
-                if !alive || id == zone.source_object {
-                    continue;
-                }
-                let dx = zone.position.x - pos.x;
-                let dz = zone.position.z - pos.z;
-                let dist = (dx * dx + dz * dz).sqrt();
-                if dist <= zone.radius {
-                    hits.push(HostMediumRadiationDamageHit {
-                        target_id: id,
-                        damage: zone.damage_per_tick,
-                        zone_id: zone.id,
-                    });
-                }
-            }
-            plans.push(HostMediumRadiationTickPlan {
-                zone_id: zone.id,
-                source_object: zone.source_object,
-                source_team: zone.source_team,
-                hits,
-            });
-        }
-        plans.sort_by_key(|p| p.zone_id);
+        let mut plans = radiation_hit_plans(&self.active, frame, || FieldTargets::geometry(objects));
+        plans.sort_by_key(|plan| plan.zone_id);
         plans
     }
 
@@ -442,11 +312,7 @@ impl HostNukeCannonRegistry {
     }
 
     pub fn prune_expired(&mut self, current_frame: u32) {
-        let before = self.active.len();
-        self.active.retain(|z| !z.is_expired(current_frame));
-        self.radiation_expirations = self
-            .radiation_expirations
-            .saturating_add((before.saturating_sub(self.active.len())) as u32);
+        HostMediumRadiationZone::prune(&mut self.active, current_frame, &mut self.radiation_expirations);
     }
 }
 
@@ -534,18 +400,21 @@ mod tests {
         assert_eq!(reg.radiation_zones_spawned, 1);
         assert_eq!(reg.active_count(), 1);
 
-        let positions = vec![
-            (ObjectId(1), Vec3::ZERO, Team::China, true),
-            (ObjectId(2), Vec3::new(10.0, 0.0, 0.0), Team::USA, true),
-            (ObjectId(3), Vec3::new(200.0, 0.0, 0.0), Team::USA, true),
-        ];
-        let plans = reg.plan_due_ticks(0, &positions);
+        use crate::game_logic::host_contamination::plan_radiation_ticks;
+        let objects = [(1, 0.0), (2, 10.0), (3, 200.0)].map(|(id, x)| {
+            (ObjectId(id), Vec3::X * x, Team::China, true, 0.0, 0.0, false)
+        });
+        let plans = reg.plan_due_ticks_with_geometry(0, &objects);
         assert_eq!(plans.len(), 1);
         assert_eq!(plans[0].hits.len(), 1);
         assert_eq!(plans[0].hits[0].target_id, ObjectId(2));
-        assert!((plans[0].hits[0].damage - MEDIUM_RADIATION_DAMAGE_PER_TICK).abs() < 0.01);
+        assert_eq!(plans[0].hits[0].damage, MEDIUM_RADIATION_DAMAGE_PER_TICK);
 
         reg.record_tick_complete(0, 15.0, 1, 0, 0);
+        let idle = plan_radiation_ticks(reg.active_zones(), 1, || {
+            panic!("idle tick scanned the world")
+        });
+        assert!(idle.is_empty());
         reg.prune_expired(MEDIUM_RADIATION_DURATION_FRAMES);
         assert_eq!(reg.active_count(), 0);
     }

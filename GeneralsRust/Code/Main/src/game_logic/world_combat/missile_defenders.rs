@@ -753,25 +753,9 @@ impl GameLogic {
                 }
             }
         }
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool, f32, f32, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| {
-                (
-                    *id,
-                    obj.get_position(),
-                    obj.team,
-                    obj.is_alive(),
-                    obj.geometry_info().center_height(),
-                    obj.geometry_info().bounding_sphere_radius(),
-                    obj.is_significantly_above_terrain(),
-                )
-            })
-            .collect();
-        let plans = self
-            .weapons.contamination.toxin_tractor
-            .plan_due_ticks_with_geometry(self.timing.frame, &object_positions);
         let frame = self.timing.frame;
+        let plans = self.weapons.contamination.toxin_tractor
+            .plan_field_ticks(frame, || self.contamination_targets());
 
         for plan in plans {
             let (total_damage, applications, destroyed) =
