@@ -1,0 +1,109 @@
+@import "tailwindcss" source(none);
+@source "./";
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+  src: url("@fontsource/barlow-condensed/files/barlow-condensed-latin-700-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+
+@theme {
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-display: "Barlow Condensed", Impact, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-background: #0c0e11;
+  --color-foreground: #f6f7f8;
+  --color-primary: #ff733c;
+  --color-primary-foreground: #160f0c;
+  --color-muted: #191c21;
+  --color-muted-foreground: #a2a9b6;
+  --color-accent: #252930;
+  --color-accent-foreground: #ffffff;
+  --color-border: #292e35;
+  --color-ring: #fafafa;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    scroll-padding-top: 78px;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  * {
+    @apply border-border;
+  }
+  ::selection {
+    background: #ff733c55;
+    color: white;
+  }
+  button:not(:disabled),
+  a {
+    cursor: pointer;
+  }
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid #fafafa;
+    outline-offset: 3px;
+  }
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+}
+@utility wrap-site {
+  width: min(88%, 1256px);
+  margin-inline: auto;
+  @media (width < 48rem) {
+    width: calc(100% - 40px);
+  }
+}
+@utility label {
+  @apply text-muted-foreground font-mono text-xs tracking-[0.11em] uppercase;
+}
+@utility section-title {
+  @apply text-[clamp(1.8rem,2.55vw,2.35rem)] leading-tight font-semibold tracking-[-0.047em];
+}
+@utility hero-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 69%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 51%;
+  mask-image: linear-gradient(90deg, transparent, #000 39%);
+  @media (width < 58rem) {
+    width: 67%;
+    mask-image: linear-gradient(90deg, transparent, #000 50%);
+  }
+  @media (width < 48rem) {
+    width: 100%;
+    height: min(73vw, 390px);
+    inset: auto 0 0;
+    object-position: center;
+    mask-image: linear-gradient(0deg, #000 70%, transparent);
+  }
+}

@@ -1,14 +1,17 @@
 """Build a static release site from the public benchmark runs and source archive."""
 import argparse
 from io import BytesIO
+from itertools import groupby
 import json
 from pathlib import Path, PurePosixPath
-from string import Template
+from math import degrees
+import shutil
+import subprocess
 import tempfile
 import zipfile
 
 import bench
-from report import ICON, write_html
+from report import write_html
 
 ARCHIVE = "TrafficChallenge-0.4.zip"
 STANDARD = ("open gate through intersection warehouse chicane bypass merge evacuation "
@@ -37,6 +40,17 @@ def check_public(data, name):
     return {e["name"][:-5]: e for e in entries}
 
 
+def web_source(path):
+    # The web build uses JSON manifests, but arbitrary JSON might be a seed pack.
+    if path.is_absolute() or ".." in path.parts or not (bench.ROOT / path).is_file():
+        return False
+    if str(path) in {"web/package.json", "web/package-lock.json", "web/tsconfig.json",
+                     "web/components.json", "web/.prettierrc", "web/build.mjs", "web/NOTICE.txt",
+                     "web/public/mark.svg", "web/public/intersection.webp"}:
+        return True
+    return path.parts[:2] == ("web", "src") and path.suffix in {".ts", ".tsx", ".css"}
+
+
 def check_archive(path):
     """Reject work trees and packs accidentally bundled with the source."""
     roots = {"src", "tests", "scripts", "isolation"}
@@ -51,10 +65,10 @@ def check_archive(path):
         seen = set()
         for member in names:
             p = member.relative_to(root)
+            regular = (str(p) in files or (p.parts[0] in roots and (bench.ROOT / p).is_file()
+                       and p.suffix.lower() not in {".json", ".wasm", ".zip", ".pyc"}))
             if (member.is_absolute() or ".." in member.parts or "\\" in str(p)
-                    or (str(p) not in files and (p.parts[0] not in roots
-                        or not (bench.ROOT / p).is_file()))
-                    or p.suffix.lower() in {".json", ".wasm", ".zip", ".pyc"} or p in seen):
+                    or not (regular or web_source(p)) or p in seen):
                 raise ValueError(f"unexpected file in release archive: {member}")
             seen.add(p)
         if not {"README.md", "PROTOCOL.md", "src/solver.rs"}.issubset(map(str, seen)):
@@ -86,41 +100,68 @@ def player(data):
     return page.replace("/*DATA*/", raw)
 
 
-def routes(data):
-    """Draw actual sampled paths and oriented car hulls at sixteen simulated seconds."""
-    grid = data["scene"]["grid"]
+def preview(name, recording):
+    """Sample the recorded map and trajectories for a small, static thumbnail."""
+    scene = recording["scene"]
+    grid = scene["grid"]
     cell, width = grid["cell"], grid["width"]
-    end = data["hz"] * 16
-    frames = [f["poses"] for f in data["frames"] if f["tick"] <= end]
-    walls = "".join(f"M{i%width*cell:g} {i//width*cell:g}h{cell:g}v{cell:g}h-{cell:g}Z"
-                    for i, b in enumerate(grid["blocked"]) if b)
-    parts = [f'<path d="{walls}" fill="#597570"/>']
-    for i, agent in enumerate(data["scene"]["agents"]):
-        k = 3*i
-        color = ("#b7fa90", "#7ad6ff")[agent["group"]]
-        trail = " ".join(f"{f[k]/10:g},{f[k+1]/10:g}" for f in frames[::3])
-        x, y, heading = frames[-1][k:k+3]
-        length, radius = data["actors"][i][:2]
-        parts.append(f'<polyline points="{trail} {x/10:g},{y/10:g}" fill="none" '
-                     f'stroke="{color}" stroke-opacity=".65" stroke-width="2.4"/>'
-                     f'<rect x="{-length:g}" y="{-radius:g}" width="{length*2:g}" height="{radius*2:g}" '
-                     f'rx="3" fill="{color}" transform="translate({x/10:g} {y/10:g}) '
-                     f'rotate({heading*0.05729578:.1f})"/>')
-    return "".join(parts)
+    frames = recording["frames"]
+    end = len(frames) * 2 // 3
+    trail = frames[:end:max(1, end // 18)] + [frames[end]]
+
+    def cells(mask, value):
+        # Draw contiguous tiles as one rectangle per run, keeping rows separate.
+        paths = []
+        for start in range(0, len(mask), width):
+            x, y = 0, start // width * cell
+            for tile, run in groupby(mask[start:start+width]):
+                span = sum(1 for _ in run) * cell
+                if tile == value:
+                    paths.append(f"M{x:g} {y:g}h{span:g}v{cell:g}h-{span:g}Z")
+                x += span
+        return "".join(paths)
+
+    tracks = []
+    for i, actor in enumerate(scene["agents"]):
+        k = i * 3
+        points = " ".join(f"{round(f['poses'][k]/10)},{round(f['poses'][k+1]/10)}"
+                          for f in trail)
+        x, y, angle = trail[-1]["poses"][k:k+3]
+        length, radius = recording["actors"][i][:2]
+        tracks.append(dict(group=actor["group"], points=points, x=x/10, y=y/10,
+                           angle=round(degrees(angle / 1000)), width=max(13, 3*length),
+                           height=max(13, 3*radius)))
+    zone = scene["rules"]["capture"]
+    return dict(name=name, count=len(tracks), seconds=scene["ticks"] / recording["hz"],
+                width=width*cell, height=grid["height"]*cell, tracks=tracks,
+                walls=cells(grid["blocked"], True), danger=cells(grid["ground"], "Exposed"),
+                pickup=[*zone["center"], zone["radius"]] if zone else None)
 
 
-def landing(reference, scaling, samples, archive):
-    rows = []
-    for name, entry in sorted(reference.items(), key=lambda pair: pair[1]["summary"]["rank"] or 99):
-        s = entry["summary"]
-        rows.append(f'<tr><th>{name.title()}</th><td>{s["score"]:.2f}</td>'
-                    f'<td>{s["settled"] / s["ordered"]:.1%}</td>'
-                    f'<td>{s["worst_p95_ms"]:.2f} ms</td><td>{"Pass" if s["within_budget"] else "Over"}</td></tr>')
-    return Template(Path(__file__).with_name("landing.html").read_text(encoding="utf-8")).substitute(
-        icon=ICON, routes=routes(samples["hybrid"]), rows="".join(rows), archive=ARCHIVE,
-        sha256=bench.digest(archive), courses=len(STANDARD), cases=len(reference["starter"]["cases"]),
-        scale=f'{scaling["hybrid"]["scaling"][-1]["p95_ms"]:.1f}',
-        **{name: d["report"]["outcome"]["settled"] for name, d in samples.items()})
+def summarize(entries):
+    fields = ("score", "settled", "ordered", "worst_p95_ms", "worst_peak_ms",
+              "within_budget", "rank", "starved_cases")
+    ranked = sorted(entries.items(), key=lambda pair: (pair[1]["summary"]["rank"] or 99,
+                                                       -pair[1]["summary"]["score"]))
+    rows = [dict(planner=name, scaling=e["scaling"], **{k: e["summary"][k] for k in fields})
+            for name, e in ranked]
+    return dict(courses=len(ranked[0][1]["courses"]), cases=len(ranked[0][1]["cases"]), rows=rows)
+
+
+def website(site, entries, samples, blob):
+    web = bench.ROOT / "web"
+    if not (web / "node_modules").is_dir():
+        raise ValueError("install website dependencies with npm ci --prefix web")
+    subprocess.run(["npm", "run", "build"], cwd=web, check=True)
+    data = dict(archive=ARCHIVE, digest=bench.digest(blob), version=bench.VERSION.removeprefix("traffic-"),
+                suites={name: summarize(rows) for name, rows in entries.items()},
+                replays=[preview(name, d) for name, d in samples.items() if name != "intersection"])
+    page = subprocess.run(["node", "dist/render.cjs"], cwd=web, check=True,
+                          input=json.dumps(data, allow_nan=False), text=True, stdout=subprocess.PIPE)
+    shutil.copytree(web / "dist/site", site, dirs_exist_ok=True)
+    for name in ("README.md", "PROTOCOL.md"):
+        shutil.copyfile(bench.ROOT / name, site / name)
+    (site / "index.html").write_text(page.stdout, encoding="utf-8")
 
 
 def publish(runs, destination, archive):
@@ -155,13 +196,13 @@ def publish(runs, destination, archive):
             (site / filename).write_text(player(samples[name]), encoding="utf-8")
         if samples["starter"]["scene"] != samples["hybrid"]["scene"]:
             raise ValueError("replays must share the same initial scene")
-        for name, report, seed in (("screen", "orders", 0), ("scatter", "orders", 0),
+        for name, report, seed in (("intersection", "reference", 137),
+                                   ("screen", "orders", 0), ("scatter", "orders", 0),
                                    ("airdrop", "reference", 137), ("crossfire", "reference", 137)):
             filename = f"{name}.replay.html"
-            data = replay(runs / filename, entries[report]["starter"], (name, seed, 0))
-            (site / filename).write_text(player(data), encoding="utf-8")
-        page = landing(entries["reference"], entries["scaling"], samples, blob)
-        (site / "index.html").write_text(page, encoding="utf-8")
+            samples[name] = replay(runs / filename, entries[report]["starter"], (name, seed, 0))
+            (site / filename).write_text(player(samples[name]), encoding="utf-8")
+        website(site, entries, samples, blob)
         (site / ARCHIVE).write_bytes(blob)
         site.rename(destination)
 
@@ -174,6 +215,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         publish(args.runs, args.destination, args.zip)
-    except (OSError, ValueError, TypeError, KeyError, StopIteration, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, TypeError, KeyError, StopIteration, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         parser.error(str(error) or "incomplete public release inputs")
     print(args.destination / "index.html")

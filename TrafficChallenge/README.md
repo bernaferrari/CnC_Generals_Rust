@@ -178,11 +178,14 @@ python3 scripts/bench.py report runs/reference.json --out runs/standings.html
 
 Use the same judge and solver binaries for all public reports. After running the reference, scaling, tactical orders and parking commands above, package a public example site from a clean release checkout. A new output directory keeps different releases separate.
 
+Building the site requires Node.js 24 and npm. The publisher type-checks the React and TypeScript code, compiles Tailwind CSS, and renders the page with public results. The shadcn/ui components live in `web/src/components/ui`. Running the benchmark and opening a published site or replay require no Node.js installation.
+
 ```sh
+npm ci --prefix web
 for scene in screen scatter; do
   cargo run --release --locked --features judge -- "$scene" --wasm runs/starter.wasm --replay "runs/$scene.replay.html"
 done
-for scene in airdrop crossfire; do
+for scene in intersection airdrop crossfire; do
   cargo run --release --locked --features judge -- "$scene" --seed 137 --wasm runs/starter.wasm --replay "runs/$scene.replay.html"
 done
 git archive --prefix=TrafficChallenge/ -o ../TrafficChallenge-0.4.zip HEAD
