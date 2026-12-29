@@ -147,7 +147,7 @@ impl Default for TrafficExperiment {
         Self {
             lane_strength: 0.125,
             congestion_price: 2.0,
-            rank_by_destination: true,
+            rank_by_destination: false,
         }
     }
 }
