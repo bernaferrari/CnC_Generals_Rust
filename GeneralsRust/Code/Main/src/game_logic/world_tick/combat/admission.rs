@@ -121,6 +121,7 @@ impl GameLogic {
                     | AIState::SpecialAbility
                     | AIState::Repairing
                     | AIState::Entering
+                    | AIState::Exiting
                     | AIState::Docking
                     | AIState::Constructing
                     | AIState::Gathering

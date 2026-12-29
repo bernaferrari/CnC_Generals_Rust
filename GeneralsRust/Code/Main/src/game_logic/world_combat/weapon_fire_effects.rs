@@ -185,11 +185,7 @@ impl GameLogic {
             .unwrap_or(shot.min_attack_range)
             .max(slot_weapon.map_or(0.0, |w| w.min_range));
 
-        let range_multiplier = source
-            .weapon_bonus_fields_for_slot_with_solo_set(slot, &self.rules.combat_rules.solo_weapon_bonus_set)
-            .1;
-        let attack_range =
-            generals_sim::weapon::attack_range_with_multiplier(raw_attack_range, range_multiplier);
+        let attack_range = self.receiving_attack_range_for_slot(source, slot, raw_attack_range);
         let min_attack_range = generals_sim::weapon::minimum_attack_range(raw_min_range);
         let leech_range = stream_rule.is_some_and(|rule| rule.leech_range_weapon)
             || source.leech_range_active_for_slot(slot);

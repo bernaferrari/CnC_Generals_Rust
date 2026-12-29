@@ -3,6 +3,17 @@ use crate::game_logic::object::{PassiveShot, ShotCommit, ShotContext, ShotVictim
 use super::super::*;
 
 impl GameLogic {
+    /// Acquisition and the final range check must include the same carrier bonus.
+    pub(super) fn receiving_attack_range_for_slot(
+        &self,
+        shooter: &Object,
+        slot: u8,
+        base_range: f32,
+    ) -> f32 {
+        let bonus = self.receiving_weapon_bonus_fields_for_slot(shooter, slot).1;
+        generals_sim::weapon::attack_range_with_multiplier(base_range, bonus)
+    }
+
     /// Range depends on the rider and its bonuses, not on the candidate.
     /// Evaluate each equipped slot once per scan. A garrison or portable
     /// emplacement uses its own bonuses, ordinary riders can inherit the hull's.
@@ -15,8 +26,7 @@ impl GameLogic {
             let slot = slot as u8;
             let weapon = shooter.armament.slot(slot)?;
             Some(if inherit_transport_bonuses {
-                let bonus = self.receiving_weapon_bonus_fields_for_slot(shooter, slot).1;
-                generals_sim::weapon::attack_range_with_multiplier(weapon.range, bonus)
+                self.receiving_attack_range_for_slot(shooter, slot, weapon.range)
             } else {
                 shooter.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.rules.combat_rules.solo_weapon_bonus_set)
             })
