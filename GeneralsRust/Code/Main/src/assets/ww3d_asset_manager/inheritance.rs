@@ -201,19 +201,19 @@ impl WW3DAssetManager {
         // tag appends in source order.  Merging only raw field names would
         // cross-contaminate unrelated modules such as DockUpdate and Contain.
         for child_module in std::mem::take(&mut child.behavior_modules) {
-            if let Some(child_tag) = child_module.module_tag.as_deref() {
-                if let Some(index) = parent.behavior_modules.iter().position(|parent_module| {
-                    parent_module
+            if let Some(child_tag) = child_module.module_tag.as_deref()
+                && let Some(previous) = parent.behavior_modules.iter_mut().find(|module| {
+                    module
                         .module_tag
                         .as_deref()
-                        .is_some_and(|parent_tag| parent_tag.eq_ignore_ascii_case(child_tag))
-                }) {
-                    parent
-                        .copied_default_behavior_modules
-                        .retain(|copied| !copied.module_tag.eq_ignore_ascii_case(child_tag));
-                    parent.behavior_modules[index] = child_module;
-                    continue;
-                }
+                        .is_some_and(|tag| tag.eq_ignore_ascii_case(child_tag))
+                })
+            {
+                parent
+                    .copied_default_behavior_modules
+                    .retain(|copied| !copied.module_tag.eq_ignore_ascii_case(child_tag));
+                *previous = child_module;
+                continue;
             }
             parent.behavior_modules.push(child_module);
         }

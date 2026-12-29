@@ -650,6 +650,23 @@ impl CombatSystem {
 }
 
 impl ShotAim<'_> {
+    /// Direct and delayed impacts select the same position and potential victim.
+    fn damage(
+        &self,
+        shot: PendingProjectile,
+        frame: u32,
+        at_source: bool,
+        hits_victim: bool,
+    ) -> LiveProjectilelessDelayedDamage {
+        let position = if at_source {
+            shot.self_damage_position.unwrap_or(shot.shooter_pos)
+        } else {
+            self.victim_pos
+        };
+        let victim = self.goal.filter(|_| !at_source && hits_victim);
+        LiveProjectilelessDelayedDamage::new(frame, shot, position, victim)
+    }
+
     fn delivery(
         &self,
         p: &PendingProjectile,
@@ -784,34 +801,54 @@ impl ShotScene<'_> {
             WeaponDeliveryDecision::ImmediateDamage {
                 damage_at_source,
                 damage_id_is_victim,
-            }
-            | WeaponDeliveryDecision::DelayedDamage {
+            } => Some(MaterializedWeaponShot::ImmediateDamage(aim.damage(
+                p,
+                frame,
                 damage_at_source,
                 damage_id_is_victim,
+            ))),
+            WeaponDeliveryDecision::DelayedDamage {
+                damage_at_source,
+                damage_id_is_victim,
+                damage_frame,
                 ..
             } => {
-                let damage_pos = if damage_at_source {
-                    p.self_damage_position.unwrap_or(p.shooter_pos)
-                } else {
-                    aim.victim_pos
-                };
-                let damage_id = aim
-                    .goal
-                    .filter(|_| !damage_at_source && damage_id_is_victim);
-                if let WeaponDeliveryDecision::DelayedDamage { damage_frame, .. } = delivery {
-                    combat.shots.defer(LiveProjectilelessDelayedDamage::new(
-                        damage_frame,
-                        p,
-                        damage_pos,
-                        damage_id,
-                    ));
-                    return None;
-                }
-                Some(MaterializedWeaponShot::ImmediateDamage(
-                    LiveProjectilelessDelayedDamage::new(frame, p, damage_pos, damage_id),
-                ))
+                combat.shots.defer(aim.damage(
+                    p,
+                    damage_frame,
+                    damage_at_source,
+                    damage_id_is_victim,
+                ));
+                None
             }
         }
+    }
+
+    /// A flying projectile retains its launcher and FX even after the source dies.
+    fn apply_flight_payload(
+        &self,
+        proj: &mut Projectile,
+        p: PendingProjectile,
+        source_context: ProjectileLaunchContext,
+        shooter: Option<&Object>,
+    ) {
+        apply_pending_payload(proj, &p);
+        proj.collision_geometry = self.definitions.geometry(&p.projectile_object_name);
+        proj.projectile_object_name = p.projectile_object_name;
+        proj.detonation_fx_name = p.detonation_fx_name;
+        proj.detonation_ocl_name = p.detonation_ocl_name;
+        proj.exhaust_name = p.exhaust_name;
+        proj.source_team = source_context.source_team;
+        proj.launcher_bonus_mask = source_context.launcher_bonus_mask;
+        proj.source_projectile_team_id = source_context.projectile_team_id;
+        proj.source_owner_player_id = source_context.source_owner_player_id;
+        proj.source_team_instance_name = shooter
+            .map(|o| o.identity.team_instance_name.clone())
+            .unwrap_or_default();
+        proj.source_veterancy = source_context.source_veterancy;
+        proj.stream_binding = p.stream_binding;
+        proj.die_on_detonate = p.die_on_detonate;
+        proj.projectile_collides = p.projectile_collides;
     }
 
     fn flight(
@@ -858,23 +895,7 @@ impl ShotScene<'_> {
             speed,
             homing,
         );
-        apply_pending_payload(&mut proj, &p);
-        proj.collision_geometry = self.definitions.geometry(&p.projectile_object_name);
-        proj.projectile_object_name = p.projectile_object_name;
-        proj.detonation_fx_name = p.detonation_fx_name;
-        proj.detonation_ocl_name = p.detonation_ocl_name;
-        proj.exhaust_name = p.exhaust_name;
-        proj.source_team = source_context.source_team;
-        proj.launcher_bonus_mask = source_context.launcher_bonus_mask;
-        proj.source_projectile_team_id = source_context.projectile_team_id;
-        proj.source_owner_player_id = source_context.source_owner_player_id;
-        proj.source_team_instance_name = shooter
-            .map(|o| o.identity.team_instance_name.clone())
-            .unwrap_or_default();
-        proj.source_veterancy = source_context.source_veterancy;
-        proj.stream_binding = p.stream_binding;
-        proj.die_on_detonate = p.die_on_detonate;
-        proj.projectile_collides = p.projectile_collides;
+        self.apply_flight_payload(&mut proj, p, source_context, shooter);
         proj.set_projectile_lifecycle(Some(projectile_lifecycle));
         proj.flight = Some(profile.flight.clone());
         proj.is_small_missile = profile.is_small_missile;
