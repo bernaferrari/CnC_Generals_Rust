@@ -450,7 +450,11 @@ fn actual_ai_startup_build_callbacks_keep_map_cc_and_unrelated_drawables_until_c
                 },
             );
             assert!(!probe.births.iter().any(|name| name == "AmericaVehicleChinook"));
-            assert_eq!(world.behavior.ai_manager.ai_players[&1].next_team_queue_time, 999.);
+            // Instant structure completion wakes the team queue independently.
+            // Arm it again to observe the collector's own production callback.
+            let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
+            assert_eq!(ai.next_team_queue_time, 0., "startup structure completion");
+            ai.next_team_queue_time = 999.;
             // SpawnBehavior.cpp:186-247 admits the collector on its first update.
             world.timing.frame += 1;
             world
