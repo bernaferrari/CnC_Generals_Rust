@@ -233,6 +233,106 @@ fn omitted_vision_range_defaults_to_zero_not_150() {
 }
 
 #[test]
+fn veterancy_tables_keep_rank_offsets_and_per_level_skill_fallbacks() {
+    use crate::game_logic::VeterancyLevel::{Elite, Heroic, Rookie, Veteran};
+
+    // The full INI table starts at Rookie. A compact threshold list starts
+    // at Veteran, and a short reward list repeats the Rookie value.
+    for (required, rewards, expected) in [
+        ("0 35 90 180", "10 20 30 40", [10., 20., 30., 40.]),
+        ("35 90 180", "10 20", [10., 20., 10., 10.]),
+    ] {
+        let mut def = ObjectDefinition::new("VeterancyProbe".into());
+        def.attributes
+            .insert("ExperienceRequired".into(), required.into());
+        def.attributes
+            .insert("ExperienceValue".into(), rewards.into());
+        def.attributes
+            .insert("SkillPointValue".into(), "0 USE_EXP_VALUE -999 77".into());
+        let template = GameLogic::build_template_from_object_definition_with_receiving(
+            &def.name, &def, None, None, None,
+        )
+        .unwrap();
+
+        let levels = [Rookie, Veteran, Elite, Heroic];
+        assert_eq!(template.veterancy.veterancy_xp_thresholds, [35., 90., 180.]);
+        assert_eq!(
+            levels.map(|level| template.experience_value_for_level(level)),
+            expected
+        );
+        assert_eq!(
+            levels.map(|level| template.skill_point_value_for_level(level)),
+            [0, 20, expected[2] as i32, 77]
+        );
+    }
+}
+
+#[test]
+fn explicit_zero_shroud_ranges_override_vision_fallback() {
+    let mut world = GameLogic::new();
+    admit_fixture_source(
+        &mut world,
+        "VisionRanges.ini",
+        r#"
+Object InheritVision
+  KindOf = VEHICLE
+  VisionRange = 125
+End
+Object DisabledShroud
+  KindOf = VEHICLE
+  VisionRange = 125
+  ShroudClearingRange = 0
+  ShroudRevealToAllRange = 0
+End
+Object IndependentShroud
+  KindOf = VEHICLE
+  VisionRange = 0
+  ShroudClearingRange = 75
+End
+"#,
+        &["InheritVision", "DisabledShroud", "IndependentShroud"],
+    );
+    let templates = &world.definitions.templates;
+    let inherited = &templates["InheritVision"];
+    assert_eq!(inherited.resolved_shroud_clearing_range(), 125.);
+    assert_eq!(inherited.vision.shroud_reveal_to_all_range, -1.);
+    let disabled = &templates["DisabledShroud"];
+    assert_eq!(disabled.vision.sight_range, 125.);
+    assert_eq!(disabled.resolved_shroud_clearing_range(), 0.);
+    assert_eq!(disabled.vision.shroud_reveal_to_all_range, 0.);
+    let independent = &templates["IndependentShroud"];
+    assert_eq!(independent.vision.sight_range, 0.);
+    assert_eq!(independent.resolved_shroud_clearing_range(), 75.);
+}
+
+#[test]
+fn fallible_template_builders_validate_unsigned_refund_values() {
+    for value in ["65535", "65536", "-1", "12.5", "invalid"] {
+        let mut def = ObjectDefinition::new("RefundProbe".into());
+        def.attributes.insert("RefundValue".into(), value.into());
+        let def = std::sync::Arc::new(def);
+        for result in [
+            GameLogic::build_template_from_object_definition_with_receiving(
+                &def.name, &def, None, None, None,
+            ),
+            GameLogic::build_template_from_object_definition_arc_with_receiving(
+                &def.name, &def, None, None, None,
+            ),
+        ] {
+            if value == "65535" {
+                assert_eq!(result.unwrap().construction.refund_value, u16::MAX);
+            } else {
+                let error = result.expect_err("invalid RefundValue must reject the template");
+                assert!(
+                    error.contains("RefundProbe") && error.contains("RefundValue"),
+                    "{value}: {error}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn omitted_threat_value_defaults_to_zero_not_build_cost() {
     let mut costly = ObjectDefinition::new("AmericaWarFactory".to_string());
     costly

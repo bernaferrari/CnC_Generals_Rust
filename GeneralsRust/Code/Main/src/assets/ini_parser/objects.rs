@@ -376,6 +376,13 @@ impl ObjectDefinition {
         }
     }
 
+    /// Borrow the first matching field without normalizing the stored value.
+    pub fn attribute(&self, key: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find_map(|(name, value)| name.eq_ignore_ascii_case(key).then_some(value.as_str()))
+    }
+
     /// Get the primary texture for this object
     pub fn get_primary_texture(&self) -> Option<&str> {
         self.textures
@@ -1352,6 +1359,22 @@ impl ObjectDefinition {
     fn condition_tokens_mask(tokens: &[String]) -> Option<u128> {
         super::types::model_condition_tokens_mask(tokens)
     }
+}
+
+#[test]
+fn object_attribute_borrows_the_first_case_insensitive_match() {
+    let mut definition = ObjectDefinition::new("Test".into());
+    definition
+        .attributes
+        .insert("KindOf".into(), " Infantry ".into());
+    definition
+        .attributes
+        .insert("KINDOF".into(), "Vehicle".into());
+    let first = definition.attributes.values().next().unwrap().as_str();
+    for key in ["KindOf", "KINDOF", "kindof"] {
+        assert!(std::ptr::eq(definition.attribute(key).unwrap(), first));
+    }
+    assert_eq!(definition.attribute("Missing"), None);
 }
 
 #[cfg(test)]

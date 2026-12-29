@@ -569,8 +569,7 @@ pub(super) fn apply_authored_dock_and_contain_modules(
 
     template.transport.contain_module = ContainModuleMetadata::default();
     template.transport.transport_slot_count =
-        GameLogic::object_definition_attr(definition, "transportslotcount")
-            .as_deref()
+        definition.attribute("transportslotcount")
             .and_then(parse_strict_usize);
     let mut parsed_contain: Option<ContainModuleMetadata> = None;
     for module in &definition.behavior_modules {

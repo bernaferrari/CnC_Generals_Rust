@@ -362,11 +362,15 @@ impl GameLogic {
         // Audio-only map objects (SoundAmbient, no model) are valid host
         // templates so create_object can start the looping 3D event.
 
-        Some(Self::build_template_from_object_definition(
+        Self::build_template_from_object_definition_with_receiving(
             template_name,
             &definition,
             texture_hint.as_deref(),
-        ))
+            None,
+            None,
+        )
+        .map_err(|error| log::warn!("Cannot admit object {template_name}: {error}"))
+        .ok()
     }
 
     // Construct the host projection only inside its admitted content boundary.
@@ -442,156 +446,15 @@ impl GameLogic {
                 crate::game_logic::native_die_definition::bind(&definition.behavior_modules)
                     .into_boxed_slice(),
             );
-            template.audio.voice_defect = definition
-                .attributes
-                .iter()
-                .find_map(|(key, value)| {
-                    key.eq_ignore_ascii_case("VoiceDefect")
-                        .then_some(value.as_str())
-                })
-                .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("None"))
-                .map(str::to_owned);
-            template.audio.voice_fear = definition
-                .attributes
-                .iter()
-                .find_map(|(key, value)| {
-                    key.eq_ignore_ascii_case("VoiceFear")
-                        .then_some(value.as_str())
-                })
-                .and_then(|value| value.split_whitespace().next())
-                .filter(|name| !name.eq_ignore_ascii_case("NoSound"))
-                .map(str::to_owned);
-            template.audio.sound_promoted = [
-                "SoundPromotedVeteran",
-                "SoundPromotedElite",
-                "SoundPromotedHero",
-            ]
-            .map(|slot| {
-                definition
-                    .attributes
-                    .iter()
-                    .find_map(|(key, value)| key.eq_ignore_ascii_case(slot).then_some(value.as_str()))
-                    .and_then(|value| value.split_whitespace().next())
-                    .filter(|name| !name.eq_ignore_ascii_case("NoSound") && !name.is_empty())
-                    .map(str::to_owned)
-            });
-            match crate::game_logic::native_lifecycle_definition::parse_native_lifecycle_definitions(
-                &definition.behavior_modules,
-            ) {
-                Ok(definitions) => {
-                    template.modules.native_lifecycle_definitions = Some(definitions.into_boxed_slice())
-                }
-                Err(error) => template.modules.native_lifecycle_error = Some(error),
-            }
-            Self::apply_authored_template_metadata_with_arc(
-                &mut template,
-                definition,
-                definition_arc,
-            );
-            // This constructor consumes a complete definition, including an
-            // intentional absence of Draw data; no template-name mesh is implied.
-            if !template.has_authored_draw_modules() {
-                if let Some(arc) = definition_arc {
-                    template.set_authored_draw_models_from_arc(arc);
-                } else {
-                    template.set_authored_draw_models(
-                        definition.model_name.as_deref(),
-                        &definition.draw_modules,
-                    );
-                }
-            }
-            template.vision.radar_upgrade_rules = Some(
-                definition
-                    .behavior_modules
-                    .iter()
-                    .filter(|module| module.class_name.eq_ignore_ascii_case("RadarUpgrade"))
-                    .map(crate::game_logic::host_radar::RadarUpgradeRules::from_definition)
-                    .collect(),
-            );
-            template.vision.radar_extend_frames = definition
-                .behavior_modules
-                .iter()
-                .find(|module| module.class_name.eq_ignore_ascii_case("RadarUpdate"))
-                .map(|module| {
-                    module
-                        .attribute("RadarExtendTime")
-                        .and_then(|value| value.parse::<f32>().ok())
-                        .filter(|time| time.is_finite() && *time >= 0.0)
-                        .map(|milliseconds| (milliseconds * 30.0 / 1000.0) as u32)
-                        .unwrap_or(0)
-                });
-            template.destruction.authored_instant_death = Some(
-                definition
-                    .behavior_modules
-                    .iter()
-                    .filter(|module| {
-                        module
-                            .class_name
-                            .eq_ignore_ascii_case("InstantDeathBehavior")
-                    })
-                    .map(|module| {
-                        let attributes: Vec<_> = module
-                            .attributes
-                            .iter()
-                            .map(|(key, value)| (key.as_str(), value.as_str()))
-                            .collect();
-                        crate::game_logic::host_instant_death::instant_death_ini_from_behavior_attrs(
-                            &attributes,
-                        )
-                    })
-                    .collect(),
-            );
-            template.destruction.authored_slow_death = Some(
-                definition
-                    .behavior_modules
-                    .iter()
-                    .filter(|module| module.class_name.eq_ignore_ascii_case("SlowDeathBehavior"))
-                    .map(|module| {
-                        let attributes: Vec<_> = module
-                            .attributes
-                            .iter()
-                            .map(|(key, value)| (key.as_str(), value.as_str()))
-                            .collect();
-                        crate::game_logic::host_slow_death::slow_death_ini_from_behavior_attrs(
-                            &attributes,
-                        )
-                    })
-                    .collect(),
-            );
-            let lower = template_name.to_ascii_lowercase();
-            let kind_of = Self::object_definition_attr(definition, "kindof")
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-
-            if !definition.display_name.is_empty() {
-                template.display_name = definition.display_name.clone();
-            }
-
-            if let Some(hit_points) = definition.hit_points {
-                if hit_points > 0.0 {
-                    template.set_health(hit_points);
-                }
-            }
-
-            Self::apply_authored_body_definition(&mut template, definition);
-
-            if let Some(model_name) = definition.model_name.as_deref() {
-                let model_name = model_name.trim();
-                if !model_name.is_empty() && !model_name.eq_ignore_ascii_case("none") {
-                    // Retain the exact authored basename.  The WGPU collection
-                    // path resolves it against archives and skips a genuine miss;
-                    // it must not draw a guessed damage/snow/faction variant.
-                    template.set_model(model_name);
-                }
-            }
-
-            // C++ Drawable initializes instance scale from
-            // ThingTemplate::getAssetScale().  Preserve the authored Object INI
-            // value on the host template so snapshots and rendering never need a
-            // template-name scale fallback.
-            template.set_asset_scale(definition.scale);
+            apply_voice_events(&mut template, definition);
+            bind_native_modules(&mut template, definition, definition_arc);
+            apply_body_and_model(&mut template, definition);
             if let Some(content) = receiving {
-                Self::apply_receiving_stealth_update_metadata(&mut template, template_name, content)?;
+                Self::apply_receiving_stealth_update_metadata(
+                    &mut template,
+                    template_name,
+                    content,
+                )?;
             } else {
                 Self::apply_authored_stealth_update_metadata(&mut template, definition);
             }
@@ -603,431 +466,33 @@ impl GameLogic {
                 rider_change_normal_locomotors.as_deref(),
                 locomotors,
             );
-            Self::apply_authored_parking_place_metadata(&mut template, definition);
-            Self::apply_authored_flight_deck_metadata(&mut template, definition);
-            Self::apply_authored_deploy_style_metadata(&mut template, definition);
-            Self::apply_authored_slaved_update_metadata(&mut template, definition);
-            Self::apply_authored_auto_acquire_metadata(&mut template, definition);
-            Self::apply_authored_structure_death_metadata(&mut template, definition);
-            Self::apply_authored_wave_guide_audio_metadata(&mut template, definition);
-            Self::apply_authored_ai_interface_metadata(&mut template, definition);
-
-            Self::apply_authored_supply_truck_metadata(&mut template, definition);
-            Self::apply_authored_stealth_upgrade_metadata(&mut template, definition);
-            Self::apply_authored_horde_and_visual_upgrade_metadata(&mut template, definition);
-            Self::apply_authored_production_exit_metadata(&mut template, definition);
-            Self::apply_authored_pilot_veterancy_metadata(&mut template, definition);
-            Self::apply_authored_pilot_find_vehicle(&mut template, definition);
-            Self::apply_authored_eject_pilot_die_metadata(&mut template, definition);
-            Self::apply_authored_rebuild_hole_expose_die_metadata(&mut template, definition);
-            Self::apply_authored_hack_internet_metadata(&mut template, definition);
-            Self::apply_authored_special_power_module_metadata(&mut template, definition, receiving);
-            Self::apply_authored_hacker_disable_building_metadata(&mut template, definition, receiving);
-            Self::apply_authored_charge_plant_metadata(&mut template, definition);
-            Self::apply_authored_special_ability_trigger_sound(&mut template, definition);
-
-            Self::apply_authored_overcharge_metadata(&mut template, definition);
-            Self::apply_authored_power_plant_update_metadata(&mut template, definition);
-            Self::apply_authored_temporary_weapon_behavior_metadata(&mut template, definition);
-            Self::apply_authored_physics_behavior_metadata(&mut template, definition);
-            Self::apply_authored_geometry(&mut template, definition);
-            let primary_texture = texture_hint.or_else(|| definition.get_primary_texture());
-            if let Some(texture_name) = primary_texture {
-                let texture_name = texture_name.trim();
-                if !texture_name.is_empty() && !texture_name.eq_ignore_ascii_case("none") {
-                    template.draw.texture_name = Some(texture_name.to_string());
-                }
-            }
-
-            // Retail SupplyDock/SupplyPile carry SUPPLY_SOURCE (not "resource")
-            // KindOf bits.  These are exact token comparisons: `HARVESTER`
-            // denotes a collector unit and a template basename containing
-            // "Supply" must never turn either object into a supply source.
-            let has_kind = |token: &str| {
-                kind_of
-                    .split(|character: char| {
-                        character.is_ascii_whitespace() || matches!(character, ',' | '|')
-                    })
-                    .any(|candidate| candidate.eq_ignore_ascii_case(token))
-            };
-            let is_supply_source = has_kind("supply_source");
-            // Resource/Harvestable are existing host bridge kinds.  They remain
-            // valid only when explicitly authored as a token; the retail
-            // SUPPLY_SOURCE capability feeds both so the frozen Gather path does
-            // not need a second template-name rule.
-            let is_resource = is_supply_source || has_kind("resource") || has_kind("harvestable");
-            // An authored Object INI is authoritative for object classification.
-            // `should_spawn_fallback_template` is only a policy for unresolved map
-            // objects; applying its broad name filter here turned movable retail
-            // objects such as ChinaVehicleSupplyTruck into static structures just
-            // because their names contain "supply".
-            Self::apply_authored_semantic_kind_bits(&mut template, &kind_of);
-            let is_structure = template.is_kind_of(KindOf::Structure);
-
-            // Capture is not a generic structure/infantry feature.  Preserve the
-            // exact KindOf and Behavior-module inputs that C++ ActionManager uses
-            // so physical RMB classification and authority never need a template
-            // name fallback.
-            Self::apply_authored_capture_metadata(&mut template, &kind_of, definition);
-
-            if is_resource {
-                template
-                    .add_kind_of(KindOf::Resource)
-                    .add_kind_of(KindOf::Harvestable);
-            }
-            // The dock module, not a spelling convention, identifies a drop-off
-            // building.  This also lets preferred-dock selection recognize retail
-            // faction variants whose template name is not a host bootstrap name.
-            if template.docking.dock_kind == crate::game_logic::DockKind::SupplyCenter {
-                template.add_kind_of(KindOf::SupplyCenter);
-            }
-            if kind_of.contains("selectable") || is_structure {
-                template.add_kind_of(KindOf::Selectable);
-            }
-            if kind_of.contains("powered") {
-                template.add_kind_of(KindOf::Powered);
-            }
-            if kind_of.contains("ignored_in_gui") || kind_of.contains("ignoredingui") {
-                template.add_kind_of(KindOf::IgnoredInGui);
-            }
-            Self::add_faction_structure_kind_bits(&mut template, &kind_of);
-
-            if lower.contains("commandcenter") {
-                template
-                    .add_kind_of(KindOf::Structure)
-                    .add_kind_of(KindOf::CommandCenter);
-            }
-            // Faction drop-off buildings only — not map SupplyDock/SupplyPile sources.
-            if is_structure
-                && !is_resource
-                && (lower.contains("supplycenter")
-                    || lower.contains("supplystash")
-                    || lower.contains("supplydropzone")
-                    || lower == "supplycenter")
+            bind_behavior_metadata(&mut template, definition, receiving);
+            if let Some(texture) = texture_hint
+                .or_else(|| definition.get_primary_texture())
+                .and_then(asset_name)
             {
-                template.add_kind_of(KindOf::SupplyCenter);
+                template.draw.texture_name = Some(texture.to_owned());
             }
 
-            // Synthetic definitions may use the old bootstrap estimate, but an
-            // actual Body's zero/small maximum must survive all later binding.
-            if template.body.body_kind.is_none() && template.body.max_health <= 1.0 {
-                template.set_health(if is_structure { 1200.0 } else { 250.0 });
-            }
-
-            // C++ ThingTemplate ctor zeros m_experienceValues[LEVEL_COUNT].
-            // Parse ExperienceValue only when authored — do not invent 50/100.
-            if let Some(xp) = Self::object_definition_attr(definition, "experiencevalue") {
-                let vals: Vec<f32> = xp
-                    .split_whitespace()
-                    .filter_map(|s| s.parse::<f32>().ok())
-                    .collect();
-                if !vals.is_empty() {
-                    template.veterancy.experience_value = vals[0];
-                    let mut table = [vals[0]; 4];
-                    for (i, v) in vals.iter().take(4).enumerate() {
-                        table[i] = *v;
-                    }
-                    template.veterancy.experience_values = table;
-                }
-            }
-
-            if let Some(sp) = Self::object_definition_attr(definition, "skillpointvalue") {
-                use crate::game_logic::host_rank_ui::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL;
-                let mut table = [USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL; 4];
-                for (i, tok) in sp.split_whitespace().take(4).enumerate() {
-                    if tok.eq_ignore_ascii_case("USE_EXP_VALUE") || tok == "-999" {
-                        table[i] = USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL;
-                    } else if let Ok(v) = tok.parse::<i32>() {
-                        table[i] = v;
-                    }
-                }
-                template.veterancy.skill_point_values = table;
-            }
-
-            if let Some(req) = Self::object_definition_attr(definition, "experiencerequired") {
-                let vals: Vec<f32> = req
-                    .split_whitespace()
-                    .filter_map(|s| s.parse::<f32>().ok())
-                    .collect();
-                // C++ list is [Regular, Veteran, Elite, Heroic]; host thresholds
-                // are [Veteran, Elite, Heroic].
-                if vals.len() >= 4 {
-                    template.veterancy.veterancy_xp_thresholds = [vals[1], vals[2], vals[3]];
-                } else if vals.len() == 3 {
-                    template.veterancy.veterancy_xp_thresholds = [vals[0], vals[1], vals[2]];
-                }
-            }
-
-            if let Some(trainable) = Self::object_definition_attr(definition, "istrainable") {
-                template.veterancy.is_trainable = matches!(
-                    trainable.trim().to_ascii_lowercase().as_str(),
-                    "yes" | "true" | "1"
-                );
-            }
-
-            if let Some(enter_guard) = Self::object_definition_attr(definition, "enterguard") {
-                template.ai.enter_guard = matches!(
-                    enter_guard.trim().to_ascii_lowercase().as_str(),
-                    "yes" | "true" | "1"
-                );
-            }
-            if let Some(hijack_guard) = Self::object_definition_attr(definition, "hijackguard") {
-                template.ai.hijack_guard = matches!(
-                    hijack_guard.trim().to_ascii_lowercase().as_str(),
-                    "yes" | "true" | "1"
-                );
-            }
-
-            // C++ ThingTemplate.cpp:151-155 UpgradeCameo1..5 → m_upgradeCameoUpgradeNames.
-            for (i, key) in [
-                "upgradecameo1",
-                "upgradecameo2",
-                "upgradecameo3",
-                "upgradecameo4",
-                "upgradecameo5",
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if let Some(name) = Self::object_definition_attr(definition, key) {
-                    let trimmed = name.trim();
-                    if !trimmed.is_empty() {
-                        std::sync::Arc::make_mut(&mut template.construction.upgrade_cameo_names)[i] = trimmed.to_string();
-                    }
-                }
-            }
-
+            let kind_of = definition
+                .attribute("KindOf")
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            apply_object_kinds(&mut template, definition, template_name, &kind_of);
+            apply_rank_tables(&mut template, definition);
+            apply_guard_and_cameo_fields(&mut template, definition);
             Self::apply_authored_veterancy_gain_create(&mut template, definition);
             Self::apply_authored_create_modules(&mut template, definition);
-
-            // C++ parity: parse Armor from INI (default 0).
-            if let Some(armor_val) = Self::object_definition_attr(definition, "armor")
-                .and_then(|s| s.trim().parse::<f32>().ok())
-            {
-                template.body.armor = armor_val;
-            }
-
-            template.body.armor_sets = definition
-                .armor_sets
-                .iter()
-                .map(|set| {
-                    let mut conditions = 0u8;
-                    for token in &set.conditions {
-                        if let Some(bit) =
-                            generals_sim::armor::armor_set_condition_bit(token)
-                        {
-                            conditions |= bit;
-                        }
-                    }
-                    crate::game_logic::HostArmorSet {
-                        conditions,
-                        armor: set.armor.clone(),
-                        damage_fx: set.damage_fx.clone(),
-                    }
-                })
-                .collect();
-            if let Some(cap) = definition.subdual_damage_cap.filter(|cap| cap.is_finite()) {
-                template.body.subdual_damage_cap = cap.max(0.0);
-            }
-            if let Some(rate) = definition.subdual_heal_rate_frames {
-                template.body.subdual_heal_rate_frames = rate;
-            }
-            if let Some(amount) = definition
-                .subdual_heal_amount
-                .filter(|amount| amount.is_finite())
-            {
-                template.body.subdual_heal_amount = amount.max(0.0);
-            }
-
-            // C++ ThingTemplate.cpp:100 INI::parseReal VisionRange. 0 is authored.
-            if let Some(sight) = Self::object_definition_attr(definition, "visionrange")
-                .and_then(|s| s.trim().parse::<f32>().ok())
-                .filter(|v| v.is_finite())
-            {
-                template.vision.sight_range = sight;
-            }
-
-            // C++ Object.cpp doShroudReveal uses getShroudClearingRange, not VisionRange.
-            if let Some(scr) = Self::object_definition_attr(definition, "shroudclearingrange")
-                .and_then(|s| s.trim().parse::<f32>().ok())
-                .filter(|v| v.is_finite())
-            {
-                template.vision.shroud_clearing_range = scr;
-            }
-
-            if let Some(r) = Self::object_definition_attr(definition, "shroudrevealtoallrange")
-                .and_then(|s| s.trim().parse::<f32>().ok())
-                .filter(|v| v.is_finite())
-            {
-                template.vision.shroud_reveal_to_all_range = r;
-            }
-
-            if let Some(raw) = Self::object_definition_attr(definition, "radarpriority") {
-                template.vision.radar_priority = match raw.trim().to_ascii_uppercase().as_str() {
-                    "NOT_ON_RADAR" => 1,
-                    "STRUCTURE" => 2,
-                    "UNIT" => 3,
-                    "LOCAL_UNIT_ONLY" => 4,
-                    _ => 0,
-                };
-            }
-
-            // C++ ThingTemplate.cpp:226-227 INI::parseUnsignedByte CrusherLevel/CrushableLevel.
-            // 0 is authored (cannot crush / most crushable); do not treat as missing.
-            if let Some(level) = Self::object_definition_attr(definition, "crusherlevel")
-                .and_then(|s| s.trim().parse::<u8>().ok())
-            {
-                template.physics.crusher_level = level;
-            }
-            if let Some(level) = Self::object_definition_attr(definition, "crushablelevel")
-                .and_then(|s| s.trim().parse::<u8>().ok())
-            {
-                template.physics.crushable_level = level;
-            }
-
-            // C++ parity: parse BuildCost from INI.
-            if let Some(cost) = Self::object_definition_attr(definition, "buildcost")
-                .and_then(|s| s.trim().parse::<u32>().ok())
-                .filter(|&v| v > 0)
-            {
-                template.construction.build_cost.supplies = cost;
-            }
-
-            // C++ ThingTemplate.cpp:223 INI::parseUnsignedShort ThreatValue.
-            // 0 is authored (Object::addThreat stamps getThreatValue as-is).
-            if let Some(threat) = Self::object_definition_attr(definition, "threatvalue")
-                .and_then(|s| s.trim().parse::<u16>().ok())
-            {
-                template.construction.threat_value = threat;
-            }
-
-            // C++ ThingTemplate parses `RefundValue` as an unsigned short.  Zero
-            // is not missing data: it explicitly retains the normal
-            // BuildCost × SellPercentage refund calculation.
-            if let Some(refund_value) = Self::object_definition_attr(definition, "refundvalue") {
-                template.construction.refund_value = refund_value.trim().parse::<u16>().unwrap_or_else(|_| {
-                    panic!(
-                        "Object INI RefundValue for '{}' must be an unsigned short (0..=65535), got {:?}",
-                        template_name, refund_value
-                    )
-                });
-            }
-
-            // C++ Object INI BuildTime is expressed in logic seconds.  Preserve
-            // the authored value instead of letting catalogue-seeded units use
-            // ThingTemplate's one-second constructor default.
-            if let Some(build_time) = Self::object_definition_attr(definition, "buildtime")
-                .and_then(|s| s.trim().parse::<f32>().ok())
-                .filter(|value| value.is_finite() && *value > 0.0)
-            {
-                template.construction.build_time = build_time;
-            }
-
-            // C++ `Weapon = ...` lives inside an outer WeaponSet block.  Resolve
-            // only its no-flag row for normal combat; a conditional row must not
-            // overwrite PRIMARY just because it appeared later in the INI.
-            let has_base_weapon_set = definition
-                .weapon_sets
-                .iter()
-                .any(|set| set.is_unconditional());
-            if let Some(wname) = definition.base_weapon_name(0) {
-                template.set_primary_weapon_name(wname);
-            } else if has_base_weapon_set {
-                template.set_primary_weapon_none();
-            }
-
-            // Secondary and tertiary names come from the same selected no-flag
-            // WeaponSet.  No raw-attribute scan is allowed here because it loses
-            // both the slot and the condition owning a repeated `Weapon` field.
-            if let Some(wname) = definition.base_weapon_name(1) {
-                template.set_secondary_weapon_name(wname);
-            }
-            if let Some(wname) = definition.base_weapon_name(2) {
-                template.set_tertiary_weapon_name(wname);
-            }
-
-            // Bounded C++ `USES_MINE_CLEARING_WEAPONSET` support: retain only an
-            // exact single-condition MINE_CLEARING_DETAIL primary.  It remains a
-            // separate object weapon instance until the parsed button arms it.
-            if let Some(wname) = definition.mine_clearing_primary_weapon_name() {
-                template.set_mine_clearing_primary_weapon_name(wname);
-            }
-
-            if let Some(row) = definition
-                .weapon_sets
-                .iter()
-                .find(|row| row.is_exact_mine_clearing_detail())
-            {
-                template.weapons.mine_weapon_set_names = Some([
-                    row.primary_weapon.clone(),
-                    row.secondary_weapon.clone(),
-                    row.tertiary_weapon.clone(),
-                ]);
-                template.weapons.mine_weapon_set_shared = row.attributes.iter().any(|(key, value)| {
-                    (key.eq_ignore_ascii_case("WeaponLockSharedAcrossSets")
-                        || key.eq_ignore_ascii_case("ShareWeaponLock"))
-                        && matches!(
-                            value.trim().to_ascii_lowercase().as_str(),
-                            "yes" | "true" | "1"
-                        )
-                });
-            }
-            Self::apply_authored_weapon_set_create_policy(&mut template, definition);
-
-            // C++ AIUpdateInterface constructs its first set with SET_NORMAL.
-            // The raw attribute map only retains the final row and cannot select it.
-            use crate::game_logic::host_upgrade_module::{
-                AuthoredLocomotorSet, HostLocomotorSetKind, locomotor_set_kind_from_token,
-            };
-            let sets: Vec<_> = definition
-                .locomotor_sets
-                .iter()
-                .filter_map(|row| {
-                    let kind = locomotor_set_kind_from_token(&row.set_name)?;
-                    Some(AuthoredLocomotorSet {
-                        kind,
-                        members: row
-                            .locomotor_names
-                            .iter()
-                            .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("None"))
-                            .cloned()
-                            .collect(),
-                    })
-                })
-                .collect();
-            let normal = sets
-                .iter()
-                .find(|row| row.kind == HostLocomotorSetKind::Normal);
-            let names = if definition_has_rider_change_contain(definition) {
-                rider_change_normal_locomotors.as_deref().unwrap_or(&[])
-            } else {
-                normal.map(|row| row.members.as_slice()).unwrap_or(&[])
-            };
-            template.locomotion.locomotor_name = names.first().cloned();
-            template.locomotion.locomotor_set_names = names.to_vec();
-            template.locomotion.authored_locomotor_sets = Some(sets);
-
-            // Combat unit KindOf from object type / kindof string so store weapons can attach.
-            let otype = definition.object_type.to_ascii_lowercase();
-            if otype.contains("infantry") || kind_of.contains("infantry") {
-                template
-                    .add_kind_of(KindOf::Infantry)
-                    .add_kind_of(KindOf::Attackable)
-                    .add_kind_of(KindOf::Selectable);
-            }
-            if otype.contains("vehicle") || kind_of.contains("vehicle") {
-                template
-                    .add_kind_of(KindOf::Vehicle)
-                    .add_kind_of(KindOf::Attackable)
-                    .add_kind_of(KindOf::Selectable);
-            }
-            if otype.contains("aircraft") || kind_of.contains("aircraft") {
-                template
-                    .add_kind_of(KindOf::Aircraft)
-                    .add_kind_of(KindOf::Attackable)
-                    .add_kind_of(KindOf::Selectable);
-            }
-
+            apply_damage_fields(&mut template, definition);
+            apply_vision_fields(&mut template, definition);
+            apply_construction_fields(&mut template, definition, template_name)?;
+            apply_weapon_sets(&mut template, definition);
+            apply_locomotor_sets(
+                &mut template,
+                definition,
+                rider_change_normal_locomotors.as_deref(),
+            );
+            apply_combat_kinds(&mut template, definition, &kind_of);
             crate::game_logic::host_move_ambient_audio::apply_authored_audio_events(
                 &mut template,
                 definition,
@@ -1043,6 +508,490 @@ impl GameLogic {
             // free-fns resolve without each caller wrapping.
             let services = gamelogic::system::engine_stores::new_world_services();
             gamelogic::system::engine_stores::with_world_services(&services, build)
+        }
+    }
+}
+
+fn asset_name(raw: &str) -> Option<&str> {
+    let name = raw.trim();
+    (!name.is_empty() && !name.eq_ignore_ascii_case("none")).then_some(name)
+}
+
+fn apply_voice_events(template: &mut ThingTemplate, definition: &ObjectDefinition) {
+    let sound = |key: &str| {
+        definition
+            .attribute(key)
+            .and_then(|value| value.split_whitespace().next())
+            .filter(|name| !name.eq_ignore_ascii_case("NoSound"))
+            .map(str::to_owned)
+    };
+    template.audio.voice_defect = definition
+        .attribute("VoiceDefect")
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("None"))
+        .map(str::to_owned);
+    template.audio.voice_fear = sound("VoiceFear");
+    template.audio.sound_promoted = [
+        "SoundPromotedVeteran",
+        "SoundPromotedElite",
+        "SoundPromotedHero",
+    ]
+    .map(sound);
+}
+
+fn death_rules<T>(
+    definition: &ObjectDefinition,
+    class: &str,
+    decode: fn(&[(&str, &str)]) -> T,
+) -> Vec<T> {
+    definition
+        .behavior_modules
+        .iter()
+        .filter(|module| module.class_name.eq_ignore_ascii_case(class))
+        .map(|module| {
+            let fields: Vec<_> = module
+                .attributes
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect();
+            decode(&fields)
+        })
+        .collect()
+}
+
+fn bind_native_modules(
+    template: &mut ThingTemplate,
+    definition: &ObjectDefinition,
+    definition_arc: Option<&std::sync::Arc<ObjectDefinition>>,
+) {
+    match crate::game_logic::native_lifecycle_definition::parse_native_lifecycle_definitions(
+        &definition.behavior_modules,
+    ) {
+        Ok(definitions) => {
+            template.modules.native_lifecycle_definitions = Some(definitions.into_boxed_slice())
+        }
+        Err(error) => template.modules.native_lifecycle_error = Some(error),
+    }
+    GameLogic::apply_authored_template_metadata_with_arc(template, definition, definition_arc);
+    // This constructor consumes a complete definition, including an
+    // intentional absence of Draw data; no template-name mesh is implied.
+    if !template.has_authored_draw_modules() {
+        if let Some(arc) = definition_arc {
+            template.set_authored_draw_models_from_arc(arc);
+        } else {
+            template.set_authored_draw_models(
+                definition.model_name.as_deref(),
+                &definition.draw_modules,
+            );
+        }
+    }
+    template.vision.radar_upgrade_rules = Some(
+        definition
+            .behavior_modules
+            .iter()
+            .filter(|module| module.class_name.eq_ignore_ascii_case("RadarUpgrade"))
+            .map(crate::game_logic::host_radar::RadarUpgradeRules::from_definition)
+            .collect(),
+    );
+    template.vision.radar_extend_frames = definition
+        .behavior_modules
+        .iter()
+        .find(|module| module.class_name.eq_ignore_ascii_case("RadarUpdate"))
+        .map(|module| {
+            module
+                .attribute("RadarExtendTime")
+                .and_then(|value| value.parse::<f32>().ok())
+                .filter(|time| time.is_finite() && *time >= 0.0)
+                .map(|milliseconds| (milliseconds * 30.0 / 1000.0) as u32)
+                .unwrap_or(0)
+        });
+    template.destruction.authored_instant_death = Some(death_rules(
+        definition,
+        "InstantDeathBehavior",
+        crate::game_logic::host_instant_death::instant_death_ini_from_behavior_attrs,
+    ));
+    template.destruction.authored_slow_death = Some(death_rules(
+        definition,
+        "SlowDeathBehavior",
+        crate::game_logic::host_slow_death::slow_death_ini_from_behavior_attrs,
+    ));
+}
+
+fn apply_body_and_model(template: &mut ThingTemplate, definition: &ObjectDefinition) {
+    if !definition.display_name.is_empty() {
+        template.display_name.clone_from(&definition.display_name);
+    }
+    if let Some(health) = definition.hit_points.filter(|value| *value > 0.0) {
+        template.set_health(health);
+    }
+    GameLogic::apply_authored_body_definition(template, definition);
+    if let Some(model) = definition.model_name.as_deref().and_then(asset_name) {
+        template.set_model(model);
+    }
+    template.set_asset_scale(definition.scale);
+}
+
+fn bind_behavior_metadata(
+    template: &mut ThingTemplate,
+    definition: &ObjectDefinition,
+    receiving: Option<
+        &game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
+    >,
+) {
+    GameLogic::apply_authored_parking_place_metadata(template, definition);
+    GameLogic::apply_authored_flight_deck_metadata(template, definition);
+    GameLogic::apply_authored_deploy_style_metadata(template, definition);
+    GameLogic::apply_authored_slaved_update_metadata(template, definition);
+    GameLogic::apply_authored_auto_acquire_metadata(template, definition);
+    GameLogic::apply_authored_structure_death_metadata(template, definition);
+    GameLogic::apply_authored_wave_guide_audio_metadata(template, definition);
+    GameLogic::apply_authored_ai_interface_metadata(template, definition);
+
+    GameLogic::apply_authored_supply_truck_metadata(template, definition);
+    GameLogic::apply_authored_stealth_upgrade_metadata(template, definition);
+    GameLogic::apply_authored_horde_and_visual_upgrade_metadata(template, definition);
+    GameLogic::apply_authored_production_exit_metadata(template, definition);
+    GameLogic::apply_authored_pilot_veterancy_metadata(template, definition);
+    GameLogic::apply_authored_pilot_find_vehicle(template, definition);
+    GameLogic::apply_authored_eject_pilot_die_metadata(template, definition);
+    GameLogic::apply_authored_rebuild_hole_expose_die_metadata(template, definition);
+    GameLogic::apply_authored_hack_internet_metadata(template, definition);
+    GameLogic::apply_authored_special_power_module_metadata(template, definition, receiving);
+    GameLogic::apply_authored_hacker_disable_building_metadata(template, definition, receiving);
+    GameLogic::apply_authored_charge_plant_metadata(template, definition);
+    GameLogic::apply_authored_special_ability_trigger_sound(template, definition);
+
+    GameLogic::apply_authored_overcharge_metadata(template, definition);
+    GameLogic::apply_authored_power_plant_update_metadata(template, definition);
+    GameLogic::apply_authored_temporary_weapon_behavior_metadata(template, definition);
+    GameLogic::apply_authored_physics_behavior_metadata(template, definition);
+    GameLogic::apply_authored_geometry(template, definition);
+}
+
+fn apply_object_kinds(
+    template: &mut ThingTemplate,
+    definition: &ObjectDefinition,
+    template_name: &str,
+    kind_of: &str,
+) {
+    let lower = template_name.to_ascii_lowercase();
+    // Only exact tokens make an object harvestable. A SupplyTruck remains a collector.
+    let is_resource = kind_of
+        .split(|ch: char| ch.is_ascii_whitespace() || matches!(ch, ',' | '|'))
+        .any(|token| matches!(token, "supply_source" | "resource" | "harvestable"));
+    GameLogic::apply_authored_semantic_kind_bits(template, kind_of);
+    let is_structure = template.is_kind_of(KindOf::Structure);
+
+    // Capture is not a generic structure/infantry feature.  Preserve the
+    // exact KindOf and Behavior-module inputs that C++ ActionManager uses
+    // so physical RMB classification and authority never need a template
+    // name fallback.
+    GameLogic::apply_authored_capture_metadata(template, kind_of, definition);
+
+    if is_resource {
+        template
+            .add_kind_of(KindOf::Resource)
+            .add_kind_of(KindOf::Harvestable);
+    }
+    // The dock module, not a spelling convention, identifies a drop-off
+    // building.  This also lets preferred-dock selection recognize retail
+    // faction variants whose template name is not a host bootstrap name.
+    if template.docking.dock_kind == crate::game_logic::DockKind::SupplyCenter {
+        template.add_kind_of(KindOf::SupplyCenter);
+    }
+    if kind_of.contains("selectable") || is_structure {
+        template.add_kind_of(KindOf::Selectable);
+    }
+    if kind_of.contains("powered") {
+        template.add_kind_of(KindOf::Powered);
+    }
+    if kind_of.contains("ignored_in_gui") || kind_of.contains("ignoredingui") {
+        template.add_kind_of(KindOf::IgnoredInGui);
+    }
+    GameLogic::add_faction_structure_kind_bits(template, kind_of);
+
+    if lower.contains("commandcenter") {
+        template
+            .add_kind_of(KindOf::Structure)
+            .add_kind_of(KindOf::CommandCenter);
+    }
+    // Faction drop-off buildings only — not map SupplyDock/SupplyPile sources.
+    if is_structure
+        && !is_resource
+        && (lower.contains("supplycenter")
+            || lower.contains("supplystash")
+            || lower.contains("supplydropzone"))
+    {
+        template.add_kind_of(KindOf::SupplyCenter);
+    }
+
+    // Synthetic definitions may use the old bootstrap estimate, but an
+    // actual Body's zero/small maximum must survive all later binding.
+    if template.body.body_kind.is_none() && template.body.max_health <= 1.0 {
+        template.set_health(if is_structure { 1200.0 } else { 250.0 });
+    }
+}
+
+fn numeric<T: std::str::FromStr>(definition: &ObjectDefinition, key: &str) -> Option<T> {
+    definition.attribute(key)?.trim().parse().ok()
+}
+
+fn enabled(value: &str) -> bool {
+    let value = value.trim();
+    value == "1" || value.eq_ignore_ascii_case("yes") || value.eq_ignore_ascii_case("true")
+}
+
+fn apply_rank_tables(template: &mut ThingTemplate, definition: &ObjectDefinition) {
+    use crate::game_logic::host_rank_ui::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL as USE_EXP;
+    let ranks = |key: &str| {
+        definition
+            .attribute(key)
+            .unwrap_or_default()
+            .split_whitespace()
+            .filter_map(|s| s.parse::<f32>().ok())
+    };
+    let mut values = ranks("ExperienceValue");
+    if let Some(first) = values.next() {
+        template.veterancy.experience_value = first;
+        template.veterancy.experience_values = [
+            first,
+            values.next().unwrap_or(first),
+            values.next().unwrap_or(first),
+            values.next().unwrap_or(first),
+        ];
+    }
+    if let Some(raw) = definition.attribute("SkillPointValue") {
+        let mut tokens = raw.split_whitespace();
+        template.veterancy.skill_point_values = std::array::from_fn(|_| {
+            tokens
+                .next()
+                .and_then(|token| token.parse().ok())
+                .unwrap_or(USE_EXP)
+        });
+    }
+    // An optional regular rank precedes the three promotion thresholds.
+    let mut req = ranks("ExperienceRequired");
+    if let (Some(a), Some(b), Some(c)) = (req.next(), req.next(), req.next()) {
+        template.veterancy.veterancy_xp_thresholds = req.next().map_or([a, b, c], |d| [b, c, d]);
+    }
+    if let Some(raw) = definition.attribute("IsTrainable") {
+        template.veterancy.is_trainable = enabled(raw);
+    }
+}
+
+fn apply_guard_and_cameo_fields(template: &mut ThingTemplate, definition: &ObjectDefinition) {
+    if let Some(raw) = definition.attribute("EnterGuard") {
+        template.ai.enter_guard = enabled(raw);
+    }
+    if let Some(raw) = definition.attribute("HijackGuard") {
+        template.ai.hijack_guard = enabled(raw);
+    }
+    let keys = [
+        "UpgradeCameo1",
+        "UpgradeCameo2",
+        "UpgradeCameo3",
+        "UpgradeCameo4",
+        "UpgradeCameo5",
+    ];
+    for (i, key) in keys.into_iter().enumerate() {
+        if let Some(name) = definition
+            .attribute(key)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            std::sync::Arc::make_mut(&mut template.construction.upgrade_cameo_names)[i] =
+                name.to_owned();
+        }
+    }
+}
+
+fn apply_damage_fields(template: &mut ThingTemplate, definition: &ObjectDefinition) {
+    if let Some(armor) = numeric(definition, "Armor") {
+        template.body.armor = armor;
+    }
+    template.body.armor_sets = definition
+        .armor_sets
+        .iter()
+        .map(|set| {
+            let mut conditions = 0u8;
+            for token in &set.conditions {
+                if let Some(bit) = generals_sim::armor::armor_set_condition_bit(token) {
+                    conditions |= bit;
+                }
+            }
+            crate::game_logic::HostArmorSet {
+                conditions,
+                armor: set.armor.clone(),
+                damage_fx: set.damage_fx.clone(),
+            }
+        })
+        .collect();
+    if let Some(cap) = definition.subdual_damage_cap.filter(|cap| cap.is_finite()) {
+        template.body.subdual_damage_cap = cap.max(0.0);
+    }
+    if let Some(rate) = definition.subdual_heal_rate_frames {
+        template.body.subdual_heal_rate_frames = rate;
+    }
+    if let Some(amount) = definition
+        .subdual_heal_amount
+        .filter(|amount| amount.is_finite())
+    {
+        template.body.subdual_heal_amount = amount.max(0.0);
+    }
+}
+
+fn apply_vision_fields(template: &mut ThingTemplate, definition: &ObjectDefinition) {
+    // Zero and omitted ranges differ. A reveal range never substitutes for vision.
+    let range = |key| numeric::<f32>(definition, key).filter(|v| v.is_finite());
+    let vision = &mut template.vision;
+    if let Some(value) = range("VisionRange") {
+        vision.sight_range = value;
+    }
+    if let Some(value) = range("ShroudClearingRange") {
+        vision.shroud_clearing_range = value;
+    }
+    if let Some(value) = range("ShroudRevealToAllRange") {
+        vision.shroud_reveal_to_all_range = value;
+    }
+    if let Some(priority) = definition.attribute("RadarPriority") {
+        vision.radar_priority = ["NOT_ON_RADAR", "STRUCTURE", "UNIT", "LOCAL_UNIT_ONLY"]
+            .iter()
+            .position(|key| priority.trim().eq_ignore_ascii_case(key))
+            .map_or(0, |i| (i + 1) as u8);
+    }
+    if let Some(level) = numeric(definition, "CrusherLevel") {
+        template.physics.crusher_level = level;
+    }
+    if let Some(level) = numeric(definition, "CrushableLevel") {
+        template.physics.crushable_level = level;
+    }
+}
+
+fn apply_construction_fields(
+    template: &mut ThingTemplate,
+    definition: &ObjectDefinition,
+    name: &str,
+) -> Result<(), String> {
+    let costs = &mut template.construction;
+    if let Some(cost) = numeric::<u32>(definition, "BuildCost").filter(|value| *value > 0) {
+        costs.build_cost.supplies = cost;
+    }
+    if let Some(threat) = numeric(definition, "ThreatValue") {
+        costs.threat_value = threat;
+    }
+    // Zero selects the standard BuildCost × SellPercentage calculation.
+    if let Some(raw) = definition.attribute("RefundValue") {
+        costs.refund_value = raw.trim().parse::<u16>().map_err(|_|format!(
+            "Object INI RefundValue for '{name}' must be an unsigned short (0..=65535), got {raw:?}"))?;
+    }
+    if let Some(time) =
+        numeric::<f32>(definition, "BuildTime").filter(|v| v.is_finite() && *v > 0.0)
+    {
+        costs.build_time = time;
+    }
+    Ok(())
+}
+
+fn apply_weapon_sets(template: &mut ThingTemplate, definition: &ObjectDefinition) {
+    // C++ `Weapon = ...` lives inside an outer WeaponSet block.  Resolve
+    // only its no-flag row for normal combat; a conditional row must not
+    // overwrite PRIMARY just because it appeared later in the INI.
+    let has_base_weapon_set = definition
+        .weapon_sets
+        .iter()
+        .any(|set| set.is_unconditional());
+    if let Some(wname) = definition.base_weapon_name(0) {
+        template.set_primary_weapon_name(wname);
+    } else if has_base_weapon_set {
+        template.set_primary_weapon_none();
+    }
+
+    // Secondary and tertiary names come from the same selected no-flag
+    // WeaponSet.  No raw-attribute scan is allowed here because it loses
+    // both the slot and the condition owning a repeated `Weapon` field.
+    if let Some(wname) = definition.base_weapon_name(1) {
+        template.set_secondary_weapon_name(wname);
+    }
+    if let Some(wname) = definition.base_weapon_name(2) {
+        template.set_tertiary_weapon_name(wname);
+    }
+
+    // Bounded C++ `USES_MINE_CLEARING_WEAPONSET` support: retain only an
+    // exact single-condition MINE_CLEARING_DETAIL primary.  It remains a
+    // separate object weapon instance until the parsed button arms it.
+    if let Some(wname) = definition.mine_clearing_primary_weapon_name() {
+        template.set_mine_clearing_primary_weapon_name(wname);
+    }
+
+    if let Some(row) = definition
+        .weapon_sets
+        .iter()
+        .find(|row| row.is_exact_mine_clearing_detail())
+    {
+        template.weapons.mine_weapon_set_names = Some([
+            row.primary_weapon.clone(),
+            row.secondary_weapon.clone(),
+            row.tertiary_weapon.clone(),
+        ]);
+        template.weapons.mine_weapon_set_shared = row.attributes.iter().any(|(key, value)| {
+            (key.eq_ignore_ascii_case("WeaponLockSharedAcrossSets")
+                || key.eq_ignore_ascii_case("ShareWeaponLock"))
+                && enabled(value)
+        });
+    }
+    GameLogic::apply_authored_weapon_set_create_policy(template, definition);
+}
+
+fn apply_locomotor_sets(
+    template: &mut ThingTemplate,
+    definition: &ObjectDefinition,
+    rider_change_normal_locomotors: Option<&[String]>,
+) {
+    // C++ AIUpdateInterface constructs its first set with SET_NORMAL.
+    // The raw attribute map only retains the final row and cannot select it.
+    use crate::game_logic::host_upgrade_module::{
+        AuthoredLocomotorSet, HostLocomotorSetKind, locomotor_set_kind_from_token,
+    };
+    let sets: Vec<_> = definition
+        .locomotor_sets
+        .iter()
+        .filter_map(|row| {
+            let kind = locomotor_set_kind_from_token(&row.set_name)?;
+            Some(AuthoredLocomotorSet {
+                kind,
+                members: row
+                    .locomotor_names
+                    .iter()
+                    .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("None"))
+                    .cloned()
+                    .collect(),
+            })
+        })
+        .collect();
+    let normal = sets
+        .iter()
+        .find(|row| row.kind == HostLocomotorSetKind::Normal);
+    let names = if definition_has_rider_change_contain(definition) {
+        rider_change_normal_locomotors.unwrap_or(&[])
+    } else {
+        normal.map(|row| row.members.as_slice()).unwrap_or(&[])
+    };
+    template.locomotion.locomotor_name = names.first().cloned();
+    template.locomotion.locomotor_set_names = names.to_vec();
+    template.locomotion.authored_locomotor_sets = Some(sets);
+}
+
+fn apply_combat_kinds(template: &mut ThingTemplate, definition: &ObjectDefinition, kind_of: &str) {
+    let object_type = definition.object_type.to_ascii_lowercase();
+    for (name, kind) in [
+        ("infantry", KindOf::Infantry),
+        ("vehicle", KindOf::Vehicle),
+        ("aircraft", KindOf::Aircraft),
+    ] {
+        if object_type.contains(name) || kind_of.contains(name) {
+            template
+                .add_kind_of(kind)
+                .add_kind_of(KindOf::Attackable)
+                .add_kind_of(KindOf::Selectable);
         }
     }
 }

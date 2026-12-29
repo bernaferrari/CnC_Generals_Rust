@@ -509,58 +509,45 @@ impl GameLogic {
     ) {
         use parsing::{parse_real_f_suffix, parse_stripped_bool};
 
+        let real = |key| definition.attribute(key).and_then(parse_real_f_suffix);
         let mut geom = template.geometry.geometry_info;
-        if let Some(raw) = Self::object_definition_attr(definition, "geometry") {
-            if let Some(ty) = crate::game_logic::HostGeometryType::from_ini(&raw) {
-                geom.geom_type = ty;
-                geom.authored = true;
-            }
-        }
-        if let Some(v) = Self::object_definition_attr(definition, "geometrymajorradius")
-            .as_deref()
-            .and_then(parse_real_f_suffix)
+        if let Some(ty) = definition
+            .attribute("geometry")
+            .and_then(crate::game_logic::HostGeometryType::from_ini)
         {
+            geom.geom_type = ty;
+            geom.authored = true;
+        }
+        if let Some(v) = real("geometrymajorradius") {
             geom.major_radius = v;
             geom.authored = true;
         }
-        if let Some(v) = Self::object_definition_attr(definition, "geometryminorradius")
-            .as_deref()
-            .and_then(parse_real_f_suffix)
-        {
+        if let Some(v) = real("geometryminorradius") {
             geom.minor_radius = v;
             geom.authored = true;
         }
-        if let Some(v) = Self::object_definition_attr(definition, "geometryheight")
-            .as_deref()
-            .and_then(parse_real_f_suffix)
-        {
+        if let Some(v) = real("geometryheight") {
             geom.height = v;
             geom.authored = true;
         }
-        if let Some(v) = Self::object_definition_attr(definition, "geometryissmall")
-            .as_deref()
+        if let Some(v) = definition
+            .attribute("geometryissmall")
             .and_then(parse_stripped_bool)
         {
             geom.is_small = v;
             geom.authored = true;
         }
         template.geometry.geometry_info = geom;
-        if let Some(v) = Self::object_definition_attr(definition, "structurerubbleheight")
-            .as_deref()
+        if let Some(v) = definition
+            .attribute("structurerubbleheight")
             .and_then(parsing::parse_trimmed::<u8>)
         {
             template.destruction.structure_rubble_height = v;
         }
-        if let Some(v) = Self::object_definition_attr(definition, "fencewidth")
-            .as_deref()
-            .and_then(parse_real_f_suffix)
-        {
+        if let Some(v) = real("fencewidth") {
             template.geometry.fence_width = v;
         }
-        if let Some(v) = Self::object_definition_attr(definition, "fencexoffset")
-            .as_deref()
-            .and_then(parse_real_f_suffix)
-        {
+        if let Some(v) = real("fencexoffset") {
             template.geometry.fence_x_offset = v;
         }
     }

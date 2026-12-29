@@ -59,17 +59,18 @@ pub(super) fn apply_authored_special_power_module_metadata(
 
     if receiving.is_none() {
         template.power_plant.energy_production =
-            GameLogic::object_definition_attr(definition, "energyproduction")
-                .and_then(|value| parse_decimal_integer_prefix(&value));
+            definition.attribute("energyproduction")
+                .and_then(parse_decimal_integer_prefix);
     }
     template.construction.max_simultaneous_link_key =
-        GameLogic::object_definition_attr(definition, "maxsimultaneouslinkkey")
-            .map(|value| strip_comment(&value).to_string())
-            .filter(|value| !value.is_empty());
+        definition.attribute("maxsimultaneouslinkkey")
+            .map(strip_comment)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
     // C++ ThingTemplate::parseMaxSimultaneous: numeric UnsignedShort or
     // DeterminedBySuperweaponRestriction (stores 0 + the restriction bool).
-    if let Some(value) = GameLogic::object_definition_attr(definition, "maxsimultaneousoftype") {
-        let token = strip_comment(&value);
+    if let Some(value) = definition.attribute("maxsimultaneousoftype") {
+        let token = strip_comment(value);
         if token.eq_ignore_ascii_case("DeterminedBySuperweaponRestriction") {
             template.construction.max_simultaneous_determined_by_superweapon_restriction = true;
             template.construction.max_simultaneous_of_type = 0;

@@ -226,8 +226,8 @@ pub(super) fn apply_authored_overcharge_metadata(
 
     // `EnergyBonus` belongs to ThingTemplate rather than the Behavior; a
     // malformed present field rejects the whole live behavior.
-    template.power_plant.energy_bonus = match GameLogic::object_definition_attr(definition, "energybonus") {
-        Some(value) => match parse_cxx_int(&value) {
+    template.power_plant.energy_bonus = match definition.attribute("energybonus") {
+        Some(value) => match parse_cxx_int(value) {
             Some(value) => Some(value),
             None => {
                 template.power_plant.overcharge_behavior = None;

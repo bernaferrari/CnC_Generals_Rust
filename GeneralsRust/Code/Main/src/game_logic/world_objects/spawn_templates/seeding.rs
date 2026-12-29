@@ -482,9 +482,9 @@ impl GameLogic {
             }
             // Compatibility-only curated templates retain their host behavior.
             if let Some(template) = self.definitions.templates.get_mut(name) {
-                if let Some(kind_of) = Self::object_definition_attr(&definition, "kindof") {
-                    Self::apply_authored_semantic_kind_bits(template, &kind_of);
-                    Self::apply_authored_capture_metadata(template, &kind_of, &definition);
+                if let Some(kind_of) = definition.attribute("kindof") {
+                    Self::apply_authored_semantic_kind_bits(template, kind_of);
+                    Self::apply_authored_capture_metadata(template, kind_of, &definition);
                 }
                 let rider_change_normal_locomotors =
                     unambiguous_locomotors_for_set(&definition, "SET_NORMAL");
@@ -505,7 +505,7 @@ impl GameLogic {
                 apply_locomotor_set_names_from_definition(
                     template,
                     rider_change_normal_locomotors.as_deref(),
-                    Self::object_definition_attr(&definition, "locomotor").as_deref(),
+                    definition.attribute("locomotor"),
                 );
 
                 Self::apply_authored_parking_place_metadata(template, &definition);
@@ -730,7 +730,9 @@ impl GameLogic {
         definition_arc: Option<&std::sync::Arc<crate::assets::ObjectDefinition>>,
     ) {
         let shadow_number = |key| {
-            Self::object_definition_attr(definition, key).and_then(|value| value.parse::<f32>().ok())
+            definition
+                .attribute(key)
+                .and_then(|value| value.parse::<f32>().ok())
         };
         if let Some(size) = shadow_number("ShadowSizeX") {
             template.draw.shadow_size_x = size;
@@ -744,11 +746,11 @@ impl GameLogic {
         if let Some(offset) = shadow_number("ShadowOffsetY") {
             template.draw.shadow_offset_y = offset;
         }
-        if let Some(shadow) = Self::object_definition_attr(definition, "Shadow") {
+        if let Some(shadow) = definition.attribute("Shadow") {
             template.draw.shadow_type =
-                crate::game_logic::host_enum_table_residual::parse_shadow_type_bits(&shadow);
+                crate::game_logic::host_enum_table_residual::parse_shadow_type_bits(shadow);
         }
-        if let Some(texture) = Self::object_definition_attr(definition, "ShadowTexture") {
+        if let Some(texture) = definition.attribute("ShadowTexture") {
             let texture = texture.trim();
             template.draw.shadow_texture = (!texture.is_empty() && !texture.eq_ignore_ascii_case("none"))
                 .then(|| texture.to_owned());
@@ -927,50 +929,45 @@ impl GameLogic {
             }
         }
 
-        let kind_of = Self::object_definition_attr(definition, "kindof").unwrap_or_default();
+        let kind_of = definition.attribute("kindof").unwrap_or_default();
         if !kind_of.is_empty() {
-            Self::apply_authored_semantic_kind_bits(template, &kind_of);
-            Self::apply_authored_capture_metadata(template, &kind_of, definition);
-            Self::add_faction_structure_kind_bits(template, &kind_of);
-            let lower = kind_of.to_ascii_lowercase();
-            if lower.contains("selectable") {
+            Self::apply_authored_semantic_kind_bits(template, kind_of);
+            Self::apply_authored_capture_metadata(template, kind_of, definition);
+            Self::add_faction_structure_kind_bits(template, kind_of);
+            if crate::game_logic::host_types::host_contains_ascii_ci(kind_of, "selectable") {
                 template.add_kind_of(KindOf::Selectable);
             }
         }
 
-        if let Some(sight) = Self::object_definition_attr(definition, "visionrange")
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-        {
+        let finite_real = |key| {
+            definition
+                .attribute(key)
+                .and_then(|s| s.trim().parse::<f32>().ok())
+                .filter(|value| value.is_finite())
+        };
+        if let Some(sight) = finite_real("visionrange") {
             template.vision.sight_range = sight;
         }
-        if let Some(scr) = Self::object_definition_attr(definition, "shroudclearingrange")
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-        {
+        if let Some(scr) = finite_real("shroudclearingrange") {
             template.vision.shroud_clearing_range = scr;
         }
-        if let Some(r) = Self::object_definition_attr(definition, "shroudrevealtoallrange")
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-        {
+        if let Some(r) = finite_real("shroudrevealtoallrange") {
             template.vision.shroud_reveal_to_all_range = r;
         }
-        if let Some(cost) = Self::object_definition_attr(definition, "buildcost")
+        if let Some(cost) = definition
+            .attribute("buildcost")
             .and_then(|s| s.trim().parse::<u32>().ok())
         {
             template.construction.build_cost.supplies = cost;
         }
-        if let Some(build_time) = Self::object_definition_attr(definition, "buildtime")
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .filter(|value| value.is_finite())
-        {
+        if let Some(build_time) = finite_real("buildtime") {
             template.construction.build_time = build_time;
         }
-        if let Some(refund_value) = Self::object_definition_attr(definition, "refundvalue") {
-            if let Ok(value) = refund_value.trim().parse::<u16>() {
-                template.construction.refund_value = value;
-            }
+        if let Some(refund) = definition
+            .attribute("refundvalue")
+            .and_then(|s| s.trim().parse::<u16>().ok())
+        {
+            template.construction.refund_value = refund;
         }
         if let Some(wname) = definition.base_weapon_name(0) {
             template.set_primary_weapon_name(wname);
@@ -1051,16 +1048,6 @@ impl GameLogic {
                 template.add_kind_of(kind);
             }
         }
-    }
-
-    pub(in super::super::super) fn object_definition_attr(
-        definition: &ObjectDefinition,
-        key: &str,
-    ) -> Option<String> {
-        definition
-            .attributes
-            .iter()
-            .find_map(|(attr, value)| attr.eq_ignore_ascii_case(key).then(|| value.clone()))
     }
 
     pub(in super::super::super) fn is_model_asset_available(asset_manager: Option<&std::sync::Mutex<crate::assets::AssetManager>>, model_name: &str) -> bool {
