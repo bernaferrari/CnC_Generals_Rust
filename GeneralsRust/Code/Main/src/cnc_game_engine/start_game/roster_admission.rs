@@ -329,7 +329,7 @@ impl CnCGameEngine {
         skirmish: Option<&SkirmishMatchConfig>,
     ) -> Result<crate::live_multiplayer::LiveMultiplayerConfig, String> {
         use crate::live_multiplayer::{DEFAULT_LAN_GAME_PORT, LiveMultiplayerSession};
-        let shared = self.game_client.lan_setup();
+        let shared = self.control.game_client.lan_setup();
         let setup = lock_or_recover(&shared);
         let info = setup.game_info();
         let (snapshot, local) = skirmish
@@ -350,7 +350,7 @@ impl CnCGameEngine {
         warn!("Leaving the LAN game: {reason}");
         self.return_to_main_menu_after_match()?;
         #[cfg(gpui_menu_native)]
-        if self.gpui_menu.is_some() {
+        if self.application.gpui_menu.is_some() {
             self.report_lan_error(reason);
         }
         Ok(())

@@ -64,7 +64,7 @@ fn pair_setup(local: Ipv4Addr, peers: [Ipv4Addr; 2], path: &str, crc: u32) -> La
 
 impl CnCGameEngine {
     pub(super) fn handle_direct(&mut self, action: &LanAction) -> Result<(), String> {
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return Ok(());
         };
         let Some(screen) = host.lan.screen.as_mut() else {
@@ -102,13 +102,13 @@ impl CnCGameEngine {
             let setup = pair_setup(local, peers, &map.path, map.crc);
             match self.launch_lan(setup) {
                 Ok(()) => {
-                    if let Some(host) = self.gpui_menu.as_mut() {
+                    if let Some(host) = self.application.gpui_menu.as_mut() {
                         host.lan = Default::default();
                     }
                 }
                 Err(error) => {
                     if let Some(screen) =
-                        self.gpui_menu.as_mut().and_then(|h| h.lan.screen.as_mut())
+                        self.application.gpui_menu.as_mut().and_then(|h| h.lan.screen.as_mut())
                     {
                         screen.status = error;
                     }

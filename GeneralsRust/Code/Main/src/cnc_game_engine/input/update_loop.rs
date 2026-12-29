@@ -680,7 +680,7 @@ impl CnCGameEngine {
     fn record_mismatch(&self, slot: u8) -> String {
         let mut reason = "The players' games no longer match, so the match was stopped.".to_owned();
         let path = std::path::Path::new("crashes")
-            .join(format!("mismatch-player{slot}-frame{}.txt", self.game_logic.frame));
+            .join(format!("mismatch-player{slot}-frame{}.txt", self.game_logic.timing.frame));
         let written = std::fs::create_dir_all("crashes")
             .and_then(|()| std::fs::write(&path, self.game_logic.mismatch_report()));
         match written {

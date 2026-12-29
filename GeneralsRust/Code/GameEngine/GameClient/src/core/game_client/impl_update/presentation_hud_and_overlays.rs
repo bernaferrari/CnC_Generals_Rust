@@ -170,7 +170,7 @@ impl GameClient {
             for item in incoming {
                 let sender_name = format!("P{}", item.sender_id);
                 let line = self
-                    .menu_manager
+                    .shell.menu_manager
                     .ingame_ui_mut()
                     .chat_mut()
                     .receive_network_message_filtered(

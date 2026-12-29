@@ -73,7 +73,7 @@ impl CnCGameEngine {
                     let name = meta.display_name.as_str().trim().to_owned();
                     Some(backend::Map {
                         name: if name.is_empty() {
-                            super::gallery_map_label(&self.game_client, &path)
+                            super::gallery_map_label(&self.control.game_client, &path)
                         } else {
                             name
                         },
@@ -210,7 +210,7 @@ impl CnCGameEngine {
 
     #[cfg(feature = "network")]
     pub(in crate::cnc_game_engine) fn report_lan_error(&mut self, error: String) {
-        if let Some(menu) = self.gpui_menu.as_mut() {
+        if let Some(menu) = self.application.gpui_menu.as_mut() {
             // Returning from a match can reload the shell. Present the
             // reason once the new shell has finished resetting navigation.
             menu.pending_lan_error = Some(error);
@@ -220,18 +220,18 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn tick_lan(&mut self) -> Result<(), String> {
         #[cfg(feature = "network")]
         {
-            if self.shell_menu_active
+            if self.shell.shell_menu_active
                 && let Some(error) = self
-                    .gpui_menu
+                    .application.gpui_menu
                     .as_mut()
                     .and_then(|menu| menu.pending_lan_error.take())
             {
                 self.open_lan()?;
-                if let Some(screen) = self.gpui_menu.as_mut().and_then(|m| m.lan.screen.as_mut()) {
+                if let Some(screen) = self.application.gpui_menu.as_mut().and_then(|m| m.lan.screen.as_mut()) {
                     screen.status = error;
                 }
             }
-            if self.gpui_menu.as_ref().is_some_and(|menu| {
+            if self.application.gpui_menu.as_ref().is_some_and(|menu| {
                 menu.lan.next_preview < menu.lan.maps.len()
                     && menu
                         .lan
@@ -241,7 +241,7 @@ impl CnCGameEngine {
             }) {
                 self.refresh_lan_preview();
             }
-            let Some(menu) = self.gpui_menu.as_mut() else {
+            let Some(menu) = self.application.gpui_menu.as_mut() else {
                 return Ok(());
             };
             let lobby = &mut menu.lan;
@@ -263,7 +263,7 @@ impl CnCGameEngine {
                     .and_then(|setup| self.launch_lan(setup)),
                 Err(error) => Err(error),
             };
-            if let Some(menu) = self.gpui_menu.as_mut() {
+            if let Some(menu) = self.application.gpui_menu.as_mut() {
                 if let Err(error) = result {
                     menu.lan.return_to_setup(error);
                 } else {
@@ -276,7 +276,7 @@ impl CnCGameEngine {
 
     #[cfg(feature = "network")]
     pub(super) fn refresh_lan_preview(&mut self) {
-        let Some(menu) = self.gpui_menu.as_mut() else {
+        let Some(menu) = self.application.gpui_menu.as_mut() else {
             return;
         };
         menu.ensure_art_cache();
@@ -309,8 +309,8 @@ impl CnCGameEngine {
                 .or_insert_with(|| {
                     super::export_map_thumbnail(
                         &map.path,
-                        &self.game_logic.world_services,
-                        &self.application_assets,
+                        &self.game_logic.services.world_services,
+                        &self.application.application_assets,
                         dest,
                     )
                 })
@@ -328,9 +328,9 @@ impl CnCGameEngine {
         let config = crate::skirmish_config::config_from_client_lan_setup_with_definitions(
             &setup,
             Some(&map),
-            self.game_logic.player_setup.player_template_definitions.as_ref(),
+            self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
             self.game_logic
-                .player_setup.multiplayer_definitions
+                .definitions.player_setup.multiplayer_definitions
                 .as_deref()
                 .ok_or("Multiplayer settings unavailable")?,
         )
@@ -342,7 +342,7 @@ impl CnCGameEngine {
             map,
             Some(config),
         );
-        if let Some(menu) = self.gpui_menu.as_mut() {
+        if let Some(menu) = self.application.gpui_menu.as_mut() {
             menu.deployment = menu.lan.screen.as_ref().and_then(|screen| {
                 let map = screen.maps.get(screen.map?)?.clone();
                 let names = (0..8)
@@ -355,7 +355,7 @@ impl CnCGameEngine {
                 Some((map, names))
             });
         }
-        let shared = self.game_client.lan_setup();
+        let shared = self.control.game_client.lan_setup();
         let previous = std::mem::replace(&mut *lock_or_recover(&shared), setup);
         if let Err(error) = self.host_start_game_from_ui(request) {
             *lock_or_recover(&shared) = previous;
