@@ -23,6 +23,8 @@ fn world(range_percent: u32, slot: &str) -> (GameLogic, ObjectId, ObjectId) {
             format!(
                 "Object RangeBonusAttacker
  KindOf = VEHICLE CAN_ATTACK
+ Behavior = AIUpdateInterface AI
+ End
  Body = ActiveBody Body
   MaxHealth = 100
   InitialHealth = 100
@@ -44,7 +46,13 @@ End
             ),
         )])
         .unwrap();
+    logic
+        .templates
+        .get_mut("RangeBonusTarget")
+        .unwrap()
+        .add_kind_of(generals_main::game_logic::KindOf::Attackable);
     let mut weapon = generals_sim::weapon::WeaponDefinition::new("RangeBonusGun".into());
+    weapon.projectile_name = "NONE".into();
     weapon.primary_damage = 10.0;
     weapon.attack_range = 100.0;
     weapon.clip_size = 4;
@@ -63,7 +71,8 @@ End
     logic
         .host_object_mut(attacker)
         .expect("attacker object")
-        .bonuses.solo =
+        .bonuses
+        .solo =
         generals_main::game_logic::host_enum_table_residual::WEAPON_BONUS_SOLO_HUMAN_EASY_ORDINAL
             as u8;
     (logic, attacker, target)
@@ -120,6 +129,26 @@ fn ai_decision_uses_receiving_solo_bonus_for_same_ids() {
     );
 }
 
+// Exercise the shared attack routine. Both units can accept the same order,
+// but only the boosted weapon can reach a target 120 units away.
+fn assert_only_boosted_fires(
+    mut boosted: GameLogic,
+    mut reduced: GameLogic,
+    attacker: ObjectId,
+    target: ObjectId,
+) {
+    for game in [&mut boosted, &mut reduced] {
+        assert!(game.unit_command_attack(attacker, target).unwrap());
+        assert_eq!(game.host_object(target).unwrap().health.current, 100.0);
+    }
+    for _ in 0..10 {
+        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        reduced.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    }
+    assert!(boosted.host_object(target).unwrap().health.current < 100.0);
+    assert_eq!(reduced.host_object(target).unwrap().health.current, 100.0);
+}
+
 #[test]
 fn explicit_secondary_target_selection_uses_receiving_bonus() {
     let (mut boosted, boosted_attacker, boosted_target) = world(200, "SECONDARY");
@@ -136,16 +165,22 @@ fn explicit_secondary_target_selection_uses_receiving_bonus() {
             Some(generals_sim::weapon::WeaponSlotType::Secondary as u8),
         );
     }
-    assert!(boosted.attack_can_fire_at(boosted_attacker, boosted_target, 10.0, false));
-    assert!(!reduced.attack_can_fire_at(reduced_attacker, reduced_target, 10.0, false));
+    assert_eq!(
+        (boosted_attacker, boosted_target),
+        (reduced_attacker, reduced_target)
+    );
+    assert_only_boosted_fires(boosted, reduced, boosted_attacker, boosted_target);
 }
 
 #[test]
 fn attack_fire_gate_uses_receiving_bonus() {
     let (boosted, boosted_attacker, boosted_target) = world(200, "PRIMARY");
     let (reduced, reduced_attacker, reduced_target) = world(50, "PRIMARY");
-    assert!(boosted.attack_can_fire_at(boosted_attacker, boosted_target, 10.0, false));
-    assert!(!reduced.attack_can_fire_at(reduced_attacker, reduced_target, 10.0, false));
+    assert_eq!(
+        (boosted_attacker, boosted_target),
+        (reduced_attacker, reduced_target)
+    );
+    assert_only_boosted_fires(boosted, reduced, boosted_attacker, boosted_target);
 }
 
 fn authored_pitch_world(
@@ -154,8 +189,8 @@ fn authored_pitch_world(
     secondary_pitch: Option<f32>,
     legacy_pitch: f32,
 ) -> (GameLogic, ObjectId, ObjectId) {
-    use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
     use generals_sim::weapon::WeaponAntiMask;
+    use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
 
     fn rule(name: &str, damage: f32, max_pitch: f32) -> WeaponTemplate {
         let mut rule = WeaponTemplate::new(name.into());
