@@ -105,6 +105,29 @@ fn path_follow_foreign_fixed_footprint_still_blocks() {
 }
 
 #[test]
+fn departing_vehicles_are_exempt_only_for_the_current_enhanced_order() {
+    let mut grid = grid();
+    let objects = actors();
+    let from = GridPos::new(2, 2);
+    let to = GridPos::new(5, 2);
+    stamp(&mut grid, GridPos::new(3, 2), 8, false);
+    let group = [ObjectId(7), ObjectId(8), ObjectId(8)];
+    for (enhanced, units, clear) in [
+        (false, &group[..], false),
+        (true, &group[..], true),
+        (true, &group[..1], false),
+        (true, &group[..], true),
+        (true, &[], false),
+    ] {
+        grid.courtesy = enhanced;
+        grid.set_departing(units);
+        grid.bind_query_occupants(objects.read(), Some(ObjectId(7)));
+        assert_eq!(grid.position_occupant_facts(8, 7).is_none(), clear);
+        assert_eq!(passable(&grid, Some(7), from, to), clear);
+    }
+}
+
+#[test]
 fn path_follow_receiver_is_independent_of_interleaved_search_identity() {
     let mut grid = grid();
     let first = GridPos::new(2, 2);

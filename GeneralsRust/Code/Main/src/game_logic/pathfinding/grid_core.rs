@@ -215,7 +215,7 @@ impl PathfindingGrid {
             query_ignore_unit_id: 0,
             courtesy: false,
             parked: Default::default(),
-            departing: Vec::new(),
+            departing: Default::default(),
             query_check_for_aircraft: false,
             query_from: None,
             query_orig_dest: None,

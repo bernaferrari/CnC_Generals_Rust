@@ -259,10 +259,11 @@ impl<'a> CommandExecutor<'a> {
         from_player: bool,
     ) -> generals_sim::GameLogicResult<CommandResult> {
         // Everybody in the group leaves at once: none of them is in the way.
-        self.game_logic.pathfinding_system.grid.courtesy = self.game_logic.rules.motion_rules.enhanced();
-        self.game_logic.pathfinding_system.grid.departing = units.iter().map(|id| id.0).collect();
+        let grid = &mut self.game_logic.pathfinding_system.grid;
+        grid.courtesy = self.game_logic.rules.motion_rules.enhanced();
+        grid.set_departing(units);
         let result = self.send_group_to_position(units, destination, from_player);
-        self.game_logic.pathfinding_system.grid.departing.clear();
+        self.game_logic.pathfinding_system.grid.set_departing(&[]);
         result
     }
 

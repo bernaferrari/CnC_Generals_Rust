@@ -1467,6 +1467,15 @@ impl PathfindingGrid {
         self.occupant_slots.get(&position).and_then(|slots| slots.observed)
     }
 
+    /// Replace the transient membership for a single group order. An empty
+    /// slice ends the order without discarding storage for the next group.
+    pub(crate) fn set_departing(&mut self, units: &[ObjectId]) {
+        self.departing.clear();
+        if self.courtesy {
+            self.departing.extend(units.iter().copied());
+        }
+    }
+
     /// Resolve one stored occupant as `mover` observes it in the receiving
     /// world (C++ `findObjectByID`, `obj->getRelationship(unit)` and
     /// `canCrushOrSquish`, AIPathfind.cpp:4943-4953, 5009-5063). `None` when the
@@ -1476,7 +1485,7 @@ impl PathfindingGrid {
         mover: Option<&Object>,
         id: u32,
         player_ally_masks: &[u16; 16],
-        courtesy: Option<&[u32]>,
+        courtesy: Option<&game_engine::common::fast_hash::FxHashSet<ObjectId>>,
     ) -> Option<OccupantFacts> {
         let unit = objects.lookup(&ObjectId(id))?;
         if courtesy.is_some_and(|departing| mover.is_some_and(|mover| {
@@ -1484,7 +1493,7 @@ impl PathfindingGrid {
                 && !unit.is_kind_of(KindOf::Immobile) && !unit.is_kind_of(KindOf::Structure)
                 && (unit.is_kind_of(KindOf::Infantry) || unit.status.moving
                     || !matches!(unit.ai_state(), crate::game_logic::AIState::Idle | crate::game_logic::AIState::Attacking)
-                    || departing.contains(&id))
+                    || departing.contains(&ObjectId(id)))
         })) {
             return None;
         }
@@ -1522,7 +1531,7 @@ impl PathfindingGrid {
         // Rebinding changes only what the current seeker observes.
         for (&id, slots) in &mut self.occupant_slots {
             slots.observed = Self::resolve_occupant(
-                objects, mover, id, &self.player_ally_masks, self.courtesy.then_some(&self.departing[..]),
+                objects, mover, id, &self.player_ally_masks, self.courtesy.then_some(&self.departing),
             );
         }
     }

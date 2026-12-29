@@ -321,7 +321,7 @@ impl LineReceiver<'_> {
             Some(self.mover),
             position,
             &grid.player_ally_masks,
-            grid.courtesy.then_some(&grid.departing[..]),
+            grid.courtesy.then_some(&grid.departing),
         )
         .is_some_and(|occupant| {
             !(self.mover.is_kind_of(KindOf::Infantry) && occupant.infantry)
@@ -440,7 +440,8 @@ pub struct PathfindingGrid {
     /// Friends who can move are no obstacle: they are on their way, or step
     /// aside. Only parked hulls count, unless they are leaving this instant.
     pub(crate) courtesy: bool,
-    pub(crate) departing: Vec<u32>,
+    /// Membership only. The command's slice still determines movement order.
+    departing: game_engine::common::fast_hash::FxHashSet<ObjectId>,
     /// Ground taken up by parked hulls. Better to drive around them.
     /// `true` on the hull itself, `false` close by.
     pub(super) parked: game_engine::common::fast_hash::FxHashMap<GridPos, bool>,
