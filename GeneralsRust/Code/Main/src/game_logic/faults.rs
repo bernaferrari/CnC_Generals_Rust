@@ -7,11 +7,20 @@ use super::GameLogic;
 use generals_sim::GameLogicResult;
 use std::collections::BTreeMap;
 
-#[derive(Default)]
+#[cfg_attr(not(test), derive(Default))]
 pub(crate) struct Faults {
     pub(crate) strict: bool,
     /// How often each part has failed in this match.
     seen: BTreeMap<String, u32>,
+}
+
+// Unit tests must surface the first error at its origin. A production match
+// records the error and keeps running the other subsystems.
+#[cfg(test)]
+impl Default for Faults {
+    fn default() -> Self {
+        Self { strict: true, seen: BTreeMap::new() }
+    }
 }
 
 impl Faults {
