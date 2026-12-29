@@ -1,7 +1,0 @@
-/target/
-/runs/
-*.replay.html
-__pycache__/
-
-/web/node_modules/
-/web/dist/
