@@ -19,18 +19,6 @@ impl Weapon {
         source: ObjectId,
         extra_bonus_flags: WeaponBonusConditionFlags,
     ) -> WeaponBonus {
-        if let Some(source) = self.caller_source(source) {
-            // Object fire already borrowed the exact source and combined the
-            // passenger mask. C++ reads that same Object directly here; the
-            // caller-supplied extra flags still compose in sim.
-            let flags = compose_weapon_bonus_condition_flags(WeaponBonusCompositionFacts {
-                source_condition_flags: source.bonus_flags,
-                extra_bonus_flags,
-                container: None,
-            });
-            return self.bonus_from_flags(flags);
-        }
-
         let mut source_condition_flags = WeaponBonusConditionFlags::new();
         let mut container_facts = None;
         if let Some((source_flags, container_id)) = OBJECT_REGISTRY.with_object(source, |guard| {
@@ -80,4 +68,3 @@ impl Weapon {
         compute_weapon_bonus_from_composed_flags(flags, global, self.template.extra_bonus.as_ref())
     }
 }
-

@@ -6,7 +6,6 @@
 
 mod ai_locomotor_queries;
 mod attack_fire;
-mod module_indices;
 mod object_native_ai_update;
 
 mod exit_interfaces;
@@ -495,6 +494,10 @@ impl ModuleEntry {
 
     fn mask(&self) -> ModuleInterfaceType {
         self.interface_mask
+    }
+
+    fn supports(&self, interface: ModuleInterfaceType) -> bool {
+        self.interface_mask.0 & interface.0 != 0
     }
 
     fn data(&self) -> &ModuleDataHandle {
@@ -1059,7 +1062,6 @@ struct PartitionSightings {
 struct InstalledModules {
     behaviors: Vec<BehaviorInterfaceHandle>,
     entries: Vec<Arc<ModuleEntry>>,
-    indices: module_indices::ModuleIndices,
     updates: Vec<InstalledUpdateRegistration>,
     body: Option<Arc<Mutex<dyn BodyModuleInterface>>>,
     contain: Option<Arc<Mutex<dyn ContainModuleInterface>>>,

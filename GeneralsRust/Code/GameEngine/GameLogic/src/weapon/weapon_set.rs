@@ -3,13 +3,13 @@
 //! This module provides weapon set management functionality matching the C++ implementation,
 //! including weapon selection, locking, bonus coordination, and multi-weapon targeting logic.
 
-use super::{DamageType, Weapon, WeaponBonusConditionFlags, WeaponSlotType, WeaponStatus, WeaponTemplate};
-use crate::common::{CommandSourceType, ModelConditionFlags, ObjectID, WEAPONSLOT_COUNT};
+use super::{DamageType, Weapon, WeaponSlotType, WeaponStatus, WeaponTemplate};
 use crate::GameLogicResult;
+use crate::common::{CommandSourceType, ObjectID, WEAPONSLOT_COUNT};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::kind_of::KindOfMask;
 use game_engine::thing::thing_template::WeaponTemplateSet as EngineWeaponTemplateSet;
-use std::collections::HashMap;
+use std::cmp::Reverse;
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -25,7 +25,9 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-pub use generals_sim::weapon::{WeaponChoiceCriteria, WeaponLockType, WeaponSetFlags, WeaponSetType};
+pub use generals_sim::weapon::{
+    WeaponChoiceCriteria, WeaponLockType, WeaponSetFlags, WeaponSetType,
+};
 
 #[derive(Debug, Error)]
 pub enum WeaponSetConversionError {
@@ -165,18 +167,6 @@ pub struct WeaponSet {
     current_weapon: WeaponSlotType,
     /// Current weapon lock status
     current_weapon_locked_status: WeaponLockType,
-    /// Mask of filled weapon slots
-    filled_weapon_slot_mask: u8,
-    /// Combined anti-mask of all weapons
-    total_anti_mask: u32,
-    /// Combined damage type mask of all weapons
-    total_damage_type_mask: crate::damage::DamageTypeFlags,
-    /// Whether any weapon has pitch limitations
-    has_pitch_limit: bool,
-    /// Whether any weapon does damage
-    has_damage_weapon: bool,
-    /// Thing-template name written before wsFlags (C++ WeaponSet::xfer ttName).
-    thing_template_name: String,
 }
 
 impl WeaponSet {
@@ -187,12 +177,6 @@ impl WeaponSet {
             weapons: [None, None, None],
             current_weapon: WeaponSlotType::Primary,
             current_weapon_locked_status: WeaponLockType::NotLocked,
-            filled_weapon_slot_mask: 0,
-            total_anti_mask: 0,
-            total_damage_type_mask: crate::damage::DamageTypeFlags::empty(),
-            has_pitch_limit: false,
-            has_damage_weapon: false,
-            thing_template_name: String::new(),
         }
     }
 
@@ -205,48 +189,23 @@ impl WeaponSet {
         !self.weapon_template_sets.is_empty()
     }
 
-    /// Find the best weapon template set for given conditions
-    fn find_best_weapon_template_set(
-        &self,
-        conditions: &WeaponSetFlags,
-    ) -> Option<Arc<WeaponTemplateSet>> {
-        Self::find_best_weapon_template_set_in(&self.weapon_template_sets, conditions)
-    }
-
-    fn find_best_weapon_template_set_in(
-        sets: &[Arc<WeaponTemplateSet>],
-        conditions: &WeaponSetFlags,
-    ) -> Option<Arc<WeaponTemplateSet>> {
-        // C++ SparseMatchFinder::findBestInfoSlow: maximize bits the set
-        // requires that the object has, then minimize yes-bits the object lacks.
-        // A set that requires a missing bit can still win on a larger overlap.
-        let object_bits = conditions.bits();
-        let mut best_set: Option<Arc<WeaponTemplateSet>> = None;
-        let mut best_yes_match = 0i32;
-        let mut best_extraneous = 999i32;
-
-        for template_set in sets {
-            let yes_bits = template_set.conditions.bits();
-            let yes_match = (object_bits & yes_bits).count_ones() as i32;
-            let extraneous = (yes_bits & !object_bits).count_ones() as i32;
-            if yes_match > best_yes_match
-                || (yes_match >= best_yes_match && extraneous < best_extraneous)
-            {
-                best_yes_match = yes_match;
-                best_extraneous = extraneous;
-                best_set = Some(Arc::clone(template_set));
-            }
-        }
-
-        best_set
-    }
-
-    /// Find the best weapon template set for the given conditions (public wrapper).
+    /// C++ SparseMatchFinder::findBestInfoSlow: maximize matched bits, then
+    /// minimize missing bits. On a tie the first authored set wins.
     pub fn find_weapon_template_set(
         &self,
         conditions: &WeaponSetFlags,
     ) -> Option<Arc<WeaponTemplateSet>> {
-        self.find_best_weapon_template_set(conditions)
+        let available = conditions.bits();
+        self.weapon_template_sets
+            .iter()
+            .min_by_key(|set| {
+                let required = set.conditions.bits();
+                (
+                    Reverse((required & available).count_ones()),
+                    (required & !available).count_ones(),
+                )
+            })
+            .cloned()
     }
 
     /// Choose best weapon for target using the shared borrowed/registry selector.
@@ -267,7 +226,7 @@ impl WeaponSet {
         );
         let selection = self
             .select_weapon_inner(source_obj, target_obj, criteria, command_source, None, None)
-            .expect("registry selector has no fallible supplied world observations");
+            .map_err(crate::GameLogicError::ModuleError)?;
         Ok(self.apply_weapon_selection(selection))
     }
 
@@ -375,9 +334,14 @@ impl WeaponSet {
         self.get_weapon_in_slot_mut(self.current_weapon)
     }
 
+    /// Filled slots in primary, secondary, tertiary order.
+    pub(crate) fn equipped(&self) -> impl Iterator<Item = &Weapon> {
+        self.weapons.iter().flatten()
+    }
+
     /// Check if weapon set has any weapons
     pub fn has_any_weapon(&self) -> bool {
-        self.filled_weapon_slot_mask != 0
+        self.weapons.iter().any(Option::is_some)
     }
 
     /// Legacy alias used by object code during the C++ parity port.
@@ -387,63 +351,96 @@ impl WeaponSet {
 
     /// Check if weapon set has any damage-dealing weapons
     pub fn has_any_damage_weapon(&self) -> bool {
-        self.has_damage_weapon
+        self.equipped().any(Weapon::is_damage_weapon)
     }
 
     /// Check if weapon set can deal specific damage type
-    pub fn has_weapon_to_deal_damage_type(&self, damage_type: crate::damage::DamageType) -> bool {
-        self.total_damage_type_mask.test(damage_type)
+    pub fn has_weapon_to_deal_damage_type(&self, damage_type: DamageType) -> bool {
+        self.equipped()
+            .any(|weapon| weapon.get_damage_type() == damage_type)
     }
 
     /// True when every filled slot is OUT_OF_AMMO. Empty slots do not count.
     /// An all-empty set is true, matching WeaponSet.cpp:968-980.
     pub fn is_out_of_ammo(&self) -> bool {
-        self.is_out_of_ammo_with_status(|weapon| weapon.peek_status_at(crate::helpers::TheGameLogic::get_frame()))
-    }
-
-    fn is_out_of_ammo_with_status(&self, status: impl Fn(&Weapon) -> WeaponStatus) -> bool {
-        for weapon_opt in &self.weapons {
-            if let Some(weapon) = weapon_opt {
-                if status(weapon) != WeaponStatus::OutOfAmmo {
-                    return false;
-                }
-            }
-        }
-        true
+        self.equipped().all(|weapon| {
+            weapon.peek_status_at(crate::helpers::TheGameLogic::get_frame())
+                == WeaponStatus::OutOfAmmo
+        })
     }
 
     /// C++ WeaponSet.cpp:1011-1029: unsigned percent 0..100, truncated, stop at 100.
     pub fn get_most_percent_ready_to_fire_any_weapon(&self) -> u32 {
-        let mut most_ready = 0u32;
-
-        for weapon_opt in &self.weapons {
-            if let Some(weapon) = weapon_opt {
-                let percentage = (weapon.get_percent_ready_to_fire() * 100.0) as u32;
-                if percentage > most_ready {
-                    most_ready = percentage;
-                }
-                if most_ready >= 100 {
-                    return most_ready;
-                }
+        let mut most_ready = 0;
+        for weapon in self.equipped() {
+            most_ready = most_ready.max((weapon.get_percent_ready_to_fire() * 100.0) as u32);
+            if most_ready >= 100 {
+                break;
             }
         }
-
         most_ready
     }
 
     /// Clear leech range mode for all weapons
     pub fn clear_leech_range_mode_for_all_weapons(&mut self) {
-        for weapon_opt in &mut self.weapons {
-            if let Some(weapon) = weapon_opt {
-                weapon.set_leech_range_active(false);
-            }
+        for weapon in self.weapons.iter_mut().flatten() {
+            weapon.set_leech_range_active(false);
         }
     }
-
 }
 
 impl Default for WeaponSet {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::object::Object;
+
+    #[test]
+    fn object_weapon_queries_follow_sparse_slots_and_lock_changes() {
+        let mut object = Object::new_test(42, 100.0);
+        let slot = WeaponSlotType::Secondary;
+        let mut template = WeaponTemplate::new("Sidearm".into());
+        template.damage_type = DamageType::SmallArms;
+        template.primary_damage = 10.0;
+        assert!(!object.has_any_weapon());
+        assert!(!object.is_out_of_ammo());
+        object.weapon_set.weapons[slot as usize] = Some(Weapon::new(Arc::new(template), slot));
+        assert!(object.has_any_weapon());
+        assert!(object.has_any_damage_weapon());
+        assert!(object.has_weapon_to_deal_damage_type(DamageType::SmallArms));
+        assert!(!object.has_weapon_to_deal_damage_type(DamageType::Flame));
+        assert!(object.set_weapon_lock(slot, WeaponLockType::LockedTemporarily));
+        assert_eq!(object.get_current_weapon().unwrap().0.get_name(), "Sidearm");
+        object.release_weapon_lock(WeaponLockType::LockedTemporarily);
+        assert!(!object.weapon_set.is_current_weapon_locked());
+        object.weapon_set.weapons[slot as usize] = None;
+        assert!(!object.has_any_weapon());
+        assert!(!object.has_any_damage_weapon());
+        assert!(object.get_current_weapon().is_none());
+    }
+
+    #[test]
+    fn template_selection_prefers_overlap_then_fewer_missing_flags_then_authored_order() {
+        let mut weapons = WeaponSet::new();
+        let mut available = WeaponSetFlags::new();
+        available.set(WeaponSetType::Veteran);
+        let mut partial = WeaponTemplateSet::new();
+        partial.conditions = available;
+        partial.conditions.set(WeaponSetType::Hero);
+        weapons.add_weapon_template_set(WeaponTemplateSet::new());
+        weapons.add_weapon_template_set(partial);
+        let selected = weapons.find_weapon_template_set(&available).unwrap();
+        assert!(Arc::ptr_eq(&selected, &weapons.weapon_template_sets[1]));
+        let mut exact = WeaponTemplateSet::new();
+        exact.conditions = available;
+        weapons.add_weapon_template_set(exact.clone());
+        weapons.add_weapon_template_set(exact);
+        let selected = weapons.find_weapon_template_set(&available).unwrap();
+        assert!(Arc::ptr_eq(&selected, &weapons.weapon_template_sets[2]));
     }
 }

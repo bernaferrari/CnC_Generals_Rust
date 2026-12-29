@@ -1,4 +1,4 @@
-//! Stubbed weapon/armor state methods for [`Object`].
+//! Object-facing weapon and armor queries. Equipped slots and locks belong to [`WeaponSet`].
 
 use super::*;
 
@@ -19,28 +19,30 @@ impl Object {
         Ok(())
     }
 
-    pub fn get_weapon_in_weapon_slot(&self, _slot: WeaponSlotType) -> Option<&Weapon> {
-        None
+    pub fn get_weapon_in_weapon_slot(&self, slot: WeaponSlotType) -> Option<&Weapon> {
+        self.get_weapon_in_slot(slot)
     }
 
     pub fn get_current_weapon(&self) -> Option<(&Weapon, WeaponSlotType)> {
-        None
+        self.weapon_set.get_current_weapon()
     }
 
     pub fn has_any_weapon(&self) -> bool {
-        false
+        self.weapon_set.has_any_weapon()
     }
 
     pub fn has_any_damage_weapon(&self) -> bool {
-        false
+        self.weapon_set.has_any_damage_weapon()
     }
 
     pub fn is_out_of_ammo(&self) -> bool {
-        false
+        // An unarmed object has no ammo state. The set itself treats an
+        // empty list as all slots exhausted.
+        self.has_any_weapon() && self.weapon_set.is_out_of_ammo()
     }
 
-    pub fn has_weapon_to_deal_damage_type(&self, _damage_type: crate::weapon::DamageType) -> bool {
-        false
+    pub fn has_weapon_to_deal_damage_type(&self, damage_type: crate::weapon::DamageType) -> bool {
+        self.weapon_set.has_weapon_to_deal_damage_type(damage_type)
     }
 
     pub fn is_reload_time_shared(&self) -> bool {
@@ -69,29 +71,33 @@ impl Object {
         Ok(())
     }
 
-    pub fn release_weapon_lock(&mut self, _lock_type: WeaponLockType) {}
-
-    pub fn get_weapon_in_slot(&self, _slot: WeaponSlotType) -> Option<&Weapon> {
-        None
+    pub fn release_weapon_lock(&mut self, lock_type: WeaponLockType) {
+        self.weapon_set.release_weapon_lock(lock_type);
     }
 
-    pub fn get_weapon_in_slot_mut(&mut self, _slot: WeaponSlotType) -> Option<&mut Weapon> {
-        None
+    pub fn get_weapon_in_slot(&self, slot: WeaponSlotType) -> Option<&Weapon> {
+        self.weapon_set.get_weapon_in_slot(slot)
+    }
+
+    pub fn get_weapon_in_slot_mut(&mut self, slot: WeaponSlotType) -> Option<&mut Weapon> {
+        self.weapon_set.get_weapon_in_slot_mut(slot)
     }
 
     pub fn set_weapon_lock(
         &mut self,
-        _weapon_slot: WeaponSlotType,
-        _lock_type: WeaponLockType,
+        weapon_slot: WeaponSlotType,
+        lock_type: WeaponLockType,
     ) -> bool {
-        false
+        self.weapon_set.set_weapon_lock(weapon_slot, lock_type)
     }
 
     pub fn adjust_model_condition_for_weapon_status(&mut self) {}
 
     pub fn get_most_percent_ready_to_fire_any_weapon(&self) -> u32 {
-        0
+        self.weapon_set.get_most_percent_ready_to_fire_any_weapon()
     }
 
-    pub fn clear_leech_range_mode_for_all_weapons(&mut self) {}
+    pub fn clear_leech_range_mode_for_all_weapons(&mut self) {
+        self.weapon_set.clear_leech_range_mode_for_all_weapons();
+    }
 }

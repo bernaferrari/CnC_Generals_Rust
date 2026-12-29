@@ -36,15 +36,8 @@ impl Object {
         crc.write_u32(self.weapon_bonus_condition.bits());
         crc.write_f32(scalar);
 
-        for slot in 0..WEAPONSLOT_COUNT {
-            let slot_ty = match slot {
-                0 => crate::weapon::WeaponSlotType::Primary,
-                1 => crate::weapon::WeaponSlotType::Secondary,
-                _ => crate::weapon::WeaponSlotType::Tertiary,
-            };
-            if let Some(weapon) = self.get_weapon_in_weapon_slot(slot_ty) {
-                write_weapon_crc(crc, weapon);
-            }
+        for weapon in self.weapon_set.equipped() {
+            write_weapon_crc(crc, weapon);
         }
     }
 }

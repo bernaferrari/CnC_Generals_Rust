@@ -102,3 +102,20 @@ fn xfer_and_fresh_bodies_are_independent_and_helpers_are_not_duplicated() {
     restored.install_ctor_helpers(Some(false));
     assert_eq!(helpers, order(&restored));
 }
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn object_storage_stays_within_budget() {
+    // Keep transient weapon observations and per-interface scratch lists
+    // out of every instance, including inert objects with no behaviors.
+    assert!(
+        size_of::<WeaponSet>() <= 96,
+        "WeaponSet is {} bytes",
+        size_of::<WeaponSet>()
+    );
+    assert!(
+        size_of::<Object>() <= 1056,
+        "Object is {} bytes",
+        size_of::<Object>()
+    );
+}

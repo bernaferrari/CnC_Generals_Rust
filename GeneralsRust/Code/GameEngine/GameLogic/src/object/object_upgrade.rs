@@ -209,7 +209,7 @@ impl Object {
     /// onDisabledEdge route without reacquiring its already borrowed UnitAI.
     pub(crate) fn validate_owned_leaf_held(&self) -> Result<(), String> {
         if self.get_template().get_energy_production() > 0
-            || !self.installed.indices.upgrade.is_empty()
+            || self.installed.upgrades().next().is_some()
         {
             return Err("owned leaf HELD does not admit power/radar upgrade callbacks".into());
         }
@@ -233,17 +233,20 @@ impl Object {
             );
         }
         self.validate_owned_leaf_held()?;
-        let has_foreign_collision = self.installed.indices.collide.iter().any(|&index| {
-            !self.installed.entries[index]
-                .try_with_module(|module| {
-                    module
-                        .as_any()
-                        .is::<crate::contain_module_overrides::ActiveBehaviorModule<
-                            crate::object::behavior::physics_update::PhysicsBehaviorUpdate,
-                        >>()
-                })
-                .unwrap_or(false)
-        });
+        let has_foreign_collision = self
+            .installed
+            .with_interface(ModuleInterfaceType::COLLIDE)
+            .any(|entry| {
+                !entry
+                    .try_with_module(|module| {
+                        module
+                            .as_any()
+                            .is::<crate::contain_module_overrides::ActiveBehaviorModule<
+                                crate::object::behavior::physics_update::PhysicsBehaviorUpdate,
+                            >>()
+                    })
+                    .unwrap_or(false)
+            });
         if has_foreign_collision {
             return Err("native containment does not admit foreign collide callbacks".into());
         }

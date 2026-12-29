@@ -1,10 +1,12 @@
 //! C++ `Weapon::isWithinAttackRange` (Weapon.cpp:2135-2207).
 
-use crate::common::GeometryInfo;
-use crate::common::{Coord3D, KindOf};
+use crate::common::{Coord3D, GeometryInfo, KindOf};
 use crate::helpers::ThePartitionManager;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::terrain::BridgeAttackInfo;
+use generals_sim::weapon::{
+    boundary_distance_2d, bridge_abutment_distance_2d, within_attack_range_exact,
+};
 
 use super::helpers::{ObjectId, dual_world_registry_unavailable};
 use super::masks_enums::{WeaponBonus, WeaponBonusConditionFlags};
@@ -17,7 +19,7 @@ impl Weapon {
         target_obj: Option<ObjectId>,
         target_pos: Option<&Coord3D>,
     ) -> bool {
-        let Some((source_pos, source_geom)) = self.range_source(source_obj) else {
+        let Some((source_pos, source_geom)) = Self::range_source(source_obj) else {
             return false;
         };
         let source_radius = source_geom.get_bounding_circle_radius();
@@ -41,17 +43,18 @@ impl Weapon {
         target_obj: Option<ObjectId>,
         target_pos: Option<&Coord3D>,
     ) -> bool {
+        let max_range = self.template.get_attack_range(bonus);
+        let min_range = self.template.get_minimum_attack_range();
+        let source = (source_pos.x, source_pos.y);
+        let in_range = |distance| within_attack_range_exact(distance, min_range, max_range, false);
+
         if let Some(pos) = target_pos {
-            let max_range = self.template.get_attack_range(bonus);
-            let min_range = self.template.get_minimum_attack_range();
-            let attack_range_sqr = max_range * max_range;
-            let min_range_sqr = min_range * min_range;
-            let dist_sqr = boundary_dist_sqr(&source_pos, source_radius, pos, 0.0);
-            // C++ Weapon.cpp:2140-2141 (RATIONALIZE_ATTACK_RANGE): no -0.5 fudge.
-            if dist_sqr < min_range_sqr {
-                return false;
-            }
-            return dist_sqr <= attack_range_sqr;
+            return in_range(boundary_distance_2d(
+                source,
+                source_radius,
+                (pos.x, pos.y),
+                0.0,
+            ));
         }
 
         let Some(target_id) = target_obj else {
@@ -59,126 +62,53 @@ impl Weapon {
         };
 
         let Some((target_pos, target_radius, is_bridge, is_structure)) =
-            self.range_target(target_id)
+            Self::range_target(target_id)
         else {
             return false;
         };
 
-        self.is_within_attack_range_from_target_data(
-            &source_pos,
-            source_radius,
-            &source_geom,
-            &bonus,
-            target_id,
-            target_pos,
-            target_radius,
-            is_bridge,
-            is_structure,
-            self.caller_held_source
-                .as_ref()
-                .map(|source| (source.id, source.position))
-                .as_slice(),
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn is_within_attack_range_from_target_data(
-        &self,
-        source_pos: &Coord3D,
-        source_radius: f32,
-        source_geom: &GeometryInfo,
-        bonus: &WeaponBonus,
-        target_id: ObjectId,
-        target_pos: Coord3D,
-        target_radius: f32,
-        is_bridge: bool,
-        is_structure: bool,
-        borrowed_positions: &[(ObjectId, Coord3D)],
-    ) -> bool {
-        self.is_within_attack_range_from_observations(
-            source_pos,
-            source_radius,
-            source_geom,
-            bonus,
-            target_pos,
-            target_radius,
-            is_bridge,
-            is_structure,
-            &mut || {
-                let mut info = BridgeAttackInfo::new();
-                if let Ok(terrain) = crate::terrain::get_terrain_logic().try_read() {
-                    terrain.get_bridge_attack_points(target_id, &mut info);
-                }
-                info
-            },
-            &mut || {
-                ThePartitionManager::get().is_some_and(|partition| {
-                    partition
-                        .iterate_potential_collisions_with_borrowed_positions(
-                            source_pos,
-                            source_geom,
-                            0.0,
-                            borrowed_positions,
-                        )
-                        .contains(&target_id)
-                })
-            },
-        )
-    }
-
-    /// One shared range predicate. Borrowed native owners provide the same
-    /// bridge points, contact query, and already-resolved passenger bonuses.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn is_within_attack_range_from_observations(
-        &self,
-        source_pos: &Coord3D,
-        source_radius: f32,
-        source_geom: &GeometryInfo,
-        bonus: &WeaponBonus,
-        target_pos: Coord3D,
-        target_radius: f32,
-        is_bridge: bool,
-        is_structure: bool,
-        bridge_points: &mut dyn FnMut() -> BridgeAttackInfo,
-        contact: &mut dyn FnMut() -> bool,
-    ) -> bool {
-        let max_range = self.template.get_attack_range(bonus);
-        let min_range = self.template.get_minimum_attack_range();
-        let attack_range_sqr = max_range * max_range;
-        let min_range_sqr = min_range * min_range;
-
-        let dist_sqr = if is_bridge {
-            let info = bridge_points();
-            let d1 = boundary_dist_sqr(source_pos, source_radius, &info.attack_point1, 0.0);
-            if d1 <= attack_range_sqr {
-                d1
-            } else {
-                boundary_dist_sqr(source_pos, source_radius, &info.attack_point2, 0.0)
+        let distance = if is_bridge {
+            let mut info = BridgeAttackInfo::new();
+            if let Ok(terrain) = crate::terrain::get_terrain_logic().try_read() {
+                terrain.get_bridge_attack_points(target_id, &mut info);
             }
+            bridge_abutment_distance_2d(
+                source,
+                source_radius,
+                (info.attack_point1.x, info.attack_point1.y),
+                (info.attack_point2.x, info.attack_point2.y),
+                max_range,
+            )
         } else {
-            boundary_dist_sqr(source_pos, source_radius, &target_pos, target_radius)
+            boundary_distance_2d(
+                source,
+                source_radius,
+                (target_pos.x, target_pos.y),
+                target_radius,
+            )
         };
 
-        // C++ Weapon.cpp:2175-2176 (RATIONALIZE_ATTACK_RANGE): contact distance,
-        // no -0.5 fudge.
-        if dist_sqr < min_range_sqr {
-            return false;
-        }
-        if dist_sqr > attack_range_sqr {
+        if !in_range(distance) {
             return false;
         }
 
         if self.is_contact_weapon() && is_structure {
-            return contact();
+            return ThePartitionManager::get().is_some_and(|partition| {
+                partition
+                    .iterate_potential_collisions_with_borrowed_positions(
+                        source_pos,
+                        source_geom,
+                        0.0,
+                        &[],
+                    )
+                    .contains(&target_id)
+            });
         }
 
         true
     }
 
-    fn range_source(&self, id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {
-        if let Some(source) = self.caller_source(id) {
-            return Some((source.position, source.geometry));
-        }
+    fn range_source(id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {
         if dual_world_registry_unavailable() {
             return None;
         }
@@ -187,17 +117,7 @@ impl Weapon {
         })
     }
 
-    fn range_target(&self, id: ObjectId) -> Option<(Coord3D, f32, bool, bool)> {
-        // Self-targets are legal queries in C++; the same borrowed Object must
-        // not be reacquired as a target while the caller holds its write guard.
-        if let Some(source) = self.caller_source(id) {
-            return Some((
-                source.position,
-                source.geometry.get_bounding_circle_radius(),
-                source.is_bridge,
-                source.is_structure,
-            ));
-        }
+    fn range_target(id: ObjectId) -> Option<(Coord3D, f32, bool, bool)> {
         OBJECT_REGISTRY.with_object(id, |target| {
             (
                 *target.get_position(),
@@ -209,6 +129,33 @@ impl Weapon {
     }
 }
 
-fn boundary_dist_sqr(a: &Coord3D, a_r: f32, b: &Coord3D, b_r: f32) -> f32 {
-    generals_sim::weapon::boundary_distance_squared_2d((a.x, a.y), a_r, (b.x, b.y), b_r)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::weapon::{WeaponSlotType, WeaponTemplate};
+    use std::sync::Arc;
+
+    #[test]
+    fn position_range_uses_current_source_radius_and_inclusive_ground_bounds() {
+        let mut template = WeaponTemplate::new("Mortar".into());
+        template.minimum_attack_range = 10.0;
+        template.attack_range = 100.0;
+        let weapon = Weapon::new(Arc::new(template), WeaponSlotType::Primary);
+        let in_range = |radius, x| {
+            weapon.is_within_attack_range_from_source(
+                &Coord3D::ZERO,
+                radius,
+                &GeometryInfo::default(),
+                &WeaponBonus::new(),
+                None,
+                Some(&Coord3D::new(x, 0.0, 50.0)),
+            )
+        };
+        // A 2.5 radius exactly offsets the quarter-cell range adjustment.
+        assert!(!in_range(2.5, 9.99));
+        assert!(in_range(2.5, 10.0));
+        assert!(in_range(2.5, 100.0));
+        assert!(!in_range(2.5, 100.01));
+        assert!(!in_range(0.0, 100.0));
+    }
 }

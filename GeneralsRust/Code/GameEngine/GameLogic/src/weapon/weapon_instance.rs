@@ -1,64 +1,28 @@
 //! Minimal no-op stub for `Weapon` matching externally referenced signatures.
 
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use super::helpers::ObjectId;
-use super::masks_enums::{WeaponBonus, WeaponBonusConditionFlags, WeaponError, WeaponSlotType, WeaponStatus};
+use super::masks_enums::{WeaponBonus, WeaponError, WeaponSlotType, WeaponStatus};
 use super::template::WeaponTemplate;
 use crate::GameLogicResult;
 use crate::common::Coord3D;
 use crate::damage::DamageType;
 
-/// Transient source values borrowed during a synchronous weapon call.
-#[derive(Debug)]
-pub(crate) struct WeaponSource {
-    pub(crate) id: ObjectId,
-    pub(crate) position: Coord3D,
-    pub(crate) geometry: crate::common::GeometryInfo,
-    pub(crate) is_bridge: bool,
-    pub(crate) is_structure: bool,
-    pub(crate) bonus_flags: WeaponBonusConditionFlags,
-}
-
-/// Minimal `Weapon` stub preserving fields and signatures required outside `weapon/`.
+/// This compatibility handle identifies a weapon and its slot. Source and
+/// target observations belong to the individual range or bonus query.
 #[derive(Debug)]
 pub struct Weapon {
     pub(crate) template: Arc<WeaponTemplate>,
-    pub(crate) weapon_slot: WeaponSlotType,
-    pub(crate) ammo_in_clip: u32,
-    pub(crate) last_fire_frame: u32,
-    pub(crate) shared_fire_sync: Option<(u32, WeaponStatus)>,
-    pub(crate) shares_reload_time: bool,
-    pub(crate) caller_held_source: Option<WeaponSource>,
-    #[cfg(test)]
-    pub(crate) when_last_reload_started: u32,
+    weapon_slot: WeaponSlotType,
 }
 
 impl Weapon {
     pub fn new(template: Arc<WeaponTemplate>, weapon_slot: WeaponSlotType) -> Self {
-        Self::new_at(template, weapon_slot, 0)
-    }
-
-    pub(crate) fn new_at(
-        template: Arc<WeaponTemplate>,
-        weapon_slot: WeaponSlotType,
-        _frame: u32,
-    ) -> Self {
         Self {
             template,
             weapon_slot,
-            ammo_in_clip: 0,
-            last_fire_frame: 0,
-            shared_fire_sync: None,
-            shares_reload_time: false,
-            caller_held_source: None,
-            #[cfg(test)]
-            when_last_reload_started: 0,
         }
-    }
-
-    pub(crate) fn caller_source(&self, id: ObjectId) -> Option<&WeaponSource> {
-        self.caller_held_source.as_ref().filter(|s| s.id == id)
     }
 
     pub fn is_within_target_pitch(&self, _source_obj: ObjectId, _target_obj: ObjectId) -> bool {
@@ -211,5 +175,4 @@ impl Weapon {
     ) -> bool {
         false
     }
-
 }

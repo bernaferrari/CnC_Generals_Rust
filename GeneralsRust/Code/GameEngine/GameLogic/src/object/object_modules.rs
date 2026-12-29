@@ -209,7 +209,25 @@ impl InstalledStealth {
     }
 }
 
+// Containers own their update through the containment interface and must
+// never receive a second scheduler proxy, even when they also advertise UPDATE.
+fn needs_update_registration(mask: ModuleInterfaceType) -> bool {
+    mask.0 & (ModuleInterfaceType::UPDATE | ModuleInterfaceType::CONTAIN).0
+        == ModuleInterfaceType::UPDATE.0
+}
+
 impl InstalledModules {
+    /// Event-time queries use immutable metadata, preserving authored order
+    /// without storing a second set of module lists on every object.
+    pub(super) fn with_interface(
+        &self,
+        interface: ModuleInterfaceType,
+    ) -> impl Iterator<Item = &Arc<ModuleEntry>> {
+        self.entries
+            .iter()
+            .filter(move |entry| entry.supports(interface))
+    }
+
     /// Preserve the C++ construction phases. The last matching interface wins
     /// within each phase, including malformed duplicate container definitions.
     fn install(
@@ -220,13 +238,11 @@ impl InstalledModules {
         unpublished: bool,
     ) -> Result<(), String> {
         self.entries.extend(entries);
-        self.indices
-            .rebuild(self.entries.iter().map(|entry| entry.mask()));
-        for &index in &self.indices.contain {
-            let entry = self
-                .entries
-                .get(index)
-                .ok_or("invalid contain module index")?;
+        for entry in self
+            .entries
+            .iter()
+            .filter(|entry| entry.supports(ModuleInterfaceType::CONTAIN))
+        {
             if let Some(handle) = entry.with_module(|module| {
                 crate::contain_module_overrides::contain_handle_for_module(module)
             }) {
@@ -274,10 +290,10 @@ impl InstalledModules {
 
     fn register_updates(&mut self, object_id: ObjectID, publish: bool) {
         self.updates.clear();
-        for &module_index in &self.indices.update {
-            let Some(entry) = self.entries.get(module_index) else {
+        for (module_index, entry) in self.entries.iter().enumerate() {
+            if !needs_update_registration(entry.mask()) {
                 continue;
-            };
+            }
             let proxy: UpdateModulePtr = Arc::new(RwLock::new(ModuleUpdateProxy::new(
                 Arc::clone(entry),
                 object_id,
@@ -336,16 +352,12 @@ impl InstalledModules {
     }
 
     pub(super) fn upgrades(&self) -> impl Iterator<Item = &Arc<ModuleEntry>> {
-        self.indices
-            .upgrade
-            .iter()
-            .filter_map(|&index| self.entries.get(index))
+        self.with_interface(ModuleInterfaceType::UPGRADE)
     }
 
     pub(super) fn release_after_callbacks(&mut self) {
         self.ai = None;
         self.physics = None;
-        self.indices = Default::default();
         self.behaviors.clear();
         self.entries.clear();
         self.body = None;
@@ -521,7 +533,7 @@ impl Object {
             .iter()
             .find(|entry| {
                 entry.name().as_str() == "RadarUpdate"
-                    && (entry.mask().0 & ModuleInterfaceType::UPDATE.0) != 0
+                    && entry.supports(ModuleInterfaceType::UPDATE)
             })
             .cloned()
         else {
@@ -547,9 +559,7 @@ impl Object {
             .entries
             .iter()
             .enumerate()
-            .find(|(_, entry)| {
-                entry.name() == &name && (entry.mask().0 & ModuleInterfaceType::UPDATE.0) != 0
-            })
+            .find(|(_, entry)| entry.name() == &name && entry.supports(ModuleInterfaceType::UPDATE))
     }
 
     /// Find an update module by name.
@@ -756,9 +766,7 @@ impl Object {
         interface: ModuleInterfaceType,
     ) -> Vec<BehaviorModuleHandle> {
         self.installed
-            .entries
-            .iter()
-            .filter(|entry| (entry.mask().0 & interface.0) != 0)
+            .with_interface(interface)
             .map(|entry| BehaviorModuleHandle::new(Arc::clone(entry)))
             .collect()
     }
@@ -1147,4 +1155,26 @@ fn template_can_possibly_have_any_weapon(template: &dyn ThingTemplate) -> bool {
         .weapon_template_sets()
         .iter()
         .any(|set| set.has_any_weapons())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ModuleInterfaceType as Interface, needs_update_registration};
+
+    #[test]
+    fn only_non_container_updates_get_scheduler_proxies() {
+        let masks = [
+            Interface::BODY | Interface::DIE,
+            Interface::UPDATE | Interface::COLLIDE,
+            Interface::CONTAIN | Interface::UPDATE,
+            Interface::UPGRADE | Interface::UPDATE | Interface::DIE,
+            Interface::CONTAIN,
+        ];
+        let scheduled: Vec<_> = masks
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, mask)| needs_update_registration(mask).then_some(index))
+            .collect();
+        assert_eq!(scheduled, [1, 3]);
+    }
 }
