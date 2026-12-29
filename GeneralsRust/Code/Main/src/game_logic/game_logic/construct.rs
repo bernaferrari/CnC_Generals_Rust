@@ -459,11 +459,7 @@ impl GameLogic {
         self.objects
             .retire_owned_scalar_stamps(&mut self.partition_manager);
         crate::lock_or_recover(self.services.world_services.shroud()).reset_for_new_game();
-        self.services.world_services
-            .terrain()
-            .write()
-            .expect("owned terrain reset")
-            .begin_host_bridge_frame();
+        crate::write_or_recover(self.services.world_services.terrain()).begin_host_bridge_frame();
         crate::lock_factory(&self.team_factory).reset();
         #[cfg(feature = "game_client")]
         {

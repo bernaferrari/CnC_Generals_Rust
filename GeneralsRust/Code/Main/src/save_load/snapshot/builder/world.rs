@@ -475,7 +475,7 @@ impl SnapshotBuilder {
             prepared.carpet_delivery,
         )?;
         Self::restore_production_and_weapons(snapshot, game_logic);
-        records::ai_team_persist::apply_prepared(prepared.ai_team, game_logic);
+        records::ai_team_persist::apply_prepared(prepared.ai_team, game_logic)?;
         Self::restore_object_abilities(snapshot, game_logic)?;
         Self::restore_behavior_updates(snapshot, game_logic)?;
         self.restore_runtime_and_projectiles(snapshot, game_logic, prepared.continuations)?;
@@ -483,7 +483,7 @@ impl SnapshotBuilder {
         Self::finish_actor_admission(snapshot, game_logic)?;
         profile.mark("snapshot_objects");
         Self::restore_camera_and_spatial_links(game_logic, prepared.camera, prepared.partition)?;
-        Self::restore_path_claims(snapshot, game_logic, pathfinder_ready);
+        Self::restore_path_claims(snapshot, game_logic, pathfinder_ready)?;
         Self::finish_world_postload(snapshot, game_logic)?;
         profile.mark("snapshot_postload");
 
@@ -1039,9 +1039,10 @@ impl SnapshotBuilder {
             let actor = game_logic
                 .objects
                 .get(id)
-                .expect("A10 preflight validated every live transport object record");
-            assert!(restored_a10_registry
-                .restore_transport_lifetime(*id, &actor.display.visual_draw_identity_token,));
+                .ok_or_else(|| SaveLoadError::Corrupted(format!("missing A10 transport {}", id.0)))?;
+            if !restored_a10_registry.restore_transport_lifetime(*id, &actor.display.visual_draw_identity_token) {
+                return Err(SaveLoadError::Corrupted(format!("unbound A10 transport {}", id.0)));
+            }
         }
         game_logic.special_ops.deliveries.a10_strike = restored_a10_registry;
         game_logic
@@ -1283,7 +1284,9 @@ impl SnapshotBuilder {
             .weapons.combat_system
             .restore_live_projectile_arena(projectile_continuation.arena);
         // Runtime birth tokens belong to this receiving world, not the saved world.
-        game_logic.rebind_projectile_actor_births();
+        game_logic
+            .rebind_projectile_actor_births()
+            .map_err(SaveLoadError::Corrupted)?;
 
         game_logic.restore_owned_bridge_bindings(&map_bridge_bindings);
         Ok(())
@@ -1376,7 +1379,7 @@ impl SnapshotBuilder {
         Ok(())
     }
 
-    fn restore_path_claims(snapshot: &WorldSnapshot, game_logic: &mut GameLogic, pathfinder_ready: bool) {
+    fn restore_path_claims(snapshot: &WorldSnapshot, game_logic: &mut GameLogic, pathfinder_ready: bool) -> SaveLoadResult<()> {
         // C++ Pathfinder cells are transient; AI loadPostProcess registers
         // goals again after the receiving actors and their state exist.
         game_logic.pathfinding_system.map_ready = pathfinder_ready;
@@ -1396,7 +1399,7 @@ impl SnapshotBuilder {
             let object = game_logic
                 .objects
                 .get_mut(&goal.object_id)
-                .expect("restored AI remains registered");
+                .ok_or_else(|| SaveLoadError::Corrupted(format!("missing AI path claimant {}", goal.object_id.0)))?;
             // Preserve the saved standing claim in both modes. Only Enhanced
             // reinstates saved goals over the AI post-load calculations.
             let ground = cell_claims.is_some() && object.motion.pathfind_layer == 1 && object.motion.navigation.pathfind_goal_layer == 1;
@@ -1425,6 +1428,7 @@ impl SnapshotBuilder {
                 grid.update_path_position_cell(&footprint, (-1, -1), object.get_position());
             }
         }
+        Ok(())
     }
 
     fn finish_world_postload(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> SaveLoadResult<()> {

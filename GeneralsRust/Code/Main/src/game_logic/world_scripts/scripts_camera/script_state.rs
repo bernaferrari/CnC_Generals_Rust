@@ -579,11 +579,7 @@ impl GameLogic {
         // Legacy snapshot geometry is projected from the same receiving
         // polygon owner; first name wins, like PolygonTriggerList lookup.
         {
-            let terrain = self
-                .services.world_services
-                .terrain()
-                .read()
-                .expect("owned terrain script query");
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             for trigger in terrain.get_trigger_areas().get_triggers() {
                 let bounds = trigger.get_bounds();
                 snap.areas

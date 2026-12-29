@@ -74,7 +74,7 @@ fn commit_lifecycle_candidates(
         let existing = game_logic
             .objects
             .get_mut(&id)
-            .expect("validated continuation slot");
+            .ok_or_else(|| SaveLoadError::Corrupted(format!("lifecycle continuation missing object {}", id.0)))?;
         candidate
             .take_restored_runtime_attachments_from(existing)
             .map_err(|error| SaveLoadError::Corrupted(error.to_owned()))?;
@@ -104,8 +104,8 @@ fn validate_overlord_containment_candidates(
         .flat_map(|owner| owner.transit.occupants.iter().copied())
         .collect();
     let mut helix_portables = std::collections::HashSet::new();
-    for id in game_logic.host_objects().registered_keys().copied() {
-        let owner = object(id).expect("existing candidate owner");
+    for (&id, registered) in game_logic.host_objects().registered() {
+        let owner = candidates.get(&id).copied().unwrap_or(registered);
         if owner.transit.passengers.is_helix_transport {
             if let Some(child_id) = owner.transit.passengers.overlord_portable_occupant {
                 let valid = child_id != id && helix_portables.insert(child_id)

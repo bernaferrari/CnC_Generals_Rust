@@ -31,28 +31,7 @@ pub(super) fn capture_record(
     world: &GameLogic,
     pending: &generals_sim::combat::PendingCombatSnapshot,
 ) -> SaveLoadResult<CombatContinuationSnapshot> {
-    world
-        .validate_projectile_actor_births()
-        .map_err(corrupted)?;
-    let arena = world.weapons.combat_system.live_projectile_arena_snapshot();
-    for shot in arena
-        .projectiles
-        .iter()
-        .filter(|shot| shot.owns_receiving_actor())
-    {
-        let object = world
-            .host_object(shot.id)
-            .ok_or_else(|| corrupted("projectile flight references missing world Object"))?;
-        if shot.projectile_object_name.is_empty()
-            || !object
-                .identity.template_name
-                .eq_ignore_ascii_case(&shot.projectile_object_name)
-        {
-            return Err(corrupted(
-                "projectile template differs from its factory Object",
-            ));
-        }
-    }
+    let arena = world.checked_projectile_snapshot().map_err(corrupted)?;
     let effects = world.weapons.combat_system.projectile_effect_snapshot(pending);
     let record = CombatContinuationSnapshot {
         flights: arena.into(),

@@ -569,17 +569,16 @@ pub(super) fn prepare<'a>(
         .pending_order
         .iter()
         .map(|id| {
-            let path = orders[id]
-                .pending_path
-                .as_ref()
-                .expect("validated pending path");
+            let path = orders.get(id)
+                .and_then(|order| order.pending_path.as_ref())
+                .ok_or_else(|| SaveLoadError::Corrupted(format!("missing pending path for {id}")))?;
             let mut request = restore_pending_path(ObjectId(*id), path);
             if let Some(goals) = appends.get(id) {
                 request.follow_path_appends = goals.iter().copied().map(Vec3::from_array).collect();
             }
-            request
+            Ok(request)
         })
-        .collect();
+        .collect::<SaveLoadResult<_>>()?;
     Ok(Some(PreparedAiTeam { record, pending }))
 }
 
@@ -595,7 +594,7 @@ fn clear_navigation_links(object: &mut Object) {
     object.motion.navigation.pending_quick_path_goal = false;
 }
 
-pub(super) fn apply_prepared(prepared: Option<PreparedAiTeam<'_>>, world: &mut GameLogic) {
+pub(super) fn apply_prepared(prepared: Option<PreparedAiTeam<'_>>, world: &mut GameLogic) -> SaveLoadResult<()> {
     let Some(PreparedAiTeam { record, pending }) = prepared else {
         // The complete Object snapshot owns the canonical path, cursor and target.
         let idle = ObjectAiOrderPersist {
@@ -611,49 +610,49 @@ pub(super) fn apply_prepared(prepared: Option<PreparedAiTeam<'_>>, world: &mut G
             object.motion.navigation.path_timestamp = 0;
             object.motion.locomotor.wander_width_factor = 0.0;
         }
-        return;
+        return Ok(());
     };
     for object in world.objects.registered_values_mut() {
         clear_navigation_links(object);
     }
     for row in &record.position_cells {
-        receiver(world, row.receiver)
+        receiver(world, row.receiver)?
             .motion
             .navigation
             .pathfind_cur_cell = row.cell;
     }
     for row in &record.goal_cells {
-        receiver(world, row.receiver)
+        receiver(world, row.receiver)?
             .motion
             .navigation
             .pathfind_goal_cell = row.cell;
     }
     for row in &record.goal_layers {
-        let nav = &mut receiver(world, row.receiver).motion.navigation;
+        let nav = &mut receiver(world, row.receiver)?.motion.navigation;
         nav.pathfind_goal_layer = row.layer;
         nav.pathfind_goal_on_ground = row.on_ground;
     }
     for &id in &record.pending_quick_goals {
-        receiver(world, id)
+        receiver(world, id)?
             .motion
             .navigation
             .pending_quick_path_goal = true;
     }
     for order in &record.orders {
-        apply_order(receiver(world, order.object_id), order);
+        apply_order(receiver(world, order.object_id)?, order);
     }
     for &id in &record.final_goals {
-        receiver(world, id).motion.navigation.is_final_goal = true;
+        receiver(world, id)?.motion.navigation.is_final_goal = true;
     }
     world.restore_pending_host_paths(pending);
     for row in &record.waypoints {
-        let object = receiver(world, row.receiver);
+        let object = receiver(world, row.receiver)?;
         object.motion.navigation.pending_waypoint_id = row.pending;
         object.motion.navigation.completed_waypoint_id = row.completed;
         object.unit_ai_runtime.set_linked_waypoint(row.linked);
     }
     for row in &record.movement_runtime {
-        let object = receiver(world, row.receiver);
+        let object = receiver(world, row.receiver)?;
         object.set_movement_goal_object(row.goal_object.map(ObjectId));
         object.motion.navigation.path_goal_position = row.path_goal_position.map(Vec3::from_array);
         object.motion.navigation.path_timestamp = row.path_timestamp;
@@ -663,13 +662,14 @@ pub(super) fn apply_prepared(prepared: Option<PreparedAiTeam<'_>>, world: &mut G
             object.motion.locomotor.wander_width_factor = width;
         }
     }
+    Ok(())
 }
 
-fn receiver(world: &mut GameLogic, id: u32) -> &mut Object {
+fn receiver(world: &mut GameLogic, id: u32) -> SaveLoadResult<&mut Object> {
     world
         .objects
         .get_mut(&ObjectId(id))
-        .expect("validated AI receiver")
+        .ok_or_else(|| SaveLoadError::Corrupted(format!("missing AI receiver {id}")))
 }
 
 fn apply_order(object: &mut Object, order: &ObjectAiOrderPersist) {
@@ -776,8 +776,7 @@ fn restore_test_team_record(
             terrain.waypoints(),
         )?
     };
-    apply_prepared(prepared, game_logic);
-    Ok(())
+    apply_prepared(prepared, game_logic)
 }
 
 #[cfg(test)]
@@ -1228,7 +1227,7 @@ mod tests {
             (0, 0.75, 999_999.0),
             (0, 1.0, 999_998.5),
         ] {
-            apply_prepared(None, &mut source);
+            apply_prepared(None, &mut source).unwrap();
             let actor = source.host_object_mut(id).unwrap();
             actor.motion.navigation.queue_for_path_frame = retry;
             actor.motion.locomotor.group_speed_factor = group_speed;

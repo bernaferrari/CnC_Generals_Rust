@@ -94,7 +94,7 @@ impl GameLogic {
                 self.partition_manager.unregister_object(id.0);
                 self.objects
                     .get_mut(id)
-                    .expect("registered boundary object")
+                    .ok_or_else(|| format!("boundary object {} disappeared before detachment", id.0))?
                     .forget_retired_partition_scalar_receipt();
             }
             shroud_owner
@@ -111,31 +111,22 @@ impl GameLogic {
                 .map_err(|_| "receiving shroud owner is poisoned")?
                 .restore_boundary_permanently_revealed_cells(&saved)?;
             self.partition_manager.fog_scene_mut().set_lock_ghost_objects(true);
-            let mut notification_result = Ok(());
-            for id in &ids {
-                let object = self
-                    .objects
-                    .get_mut(id)
-                    .expect("registered boundary object");
+            // Always restore fog and ghost links after a notification error.
+            let notification_result = ids.into_iter().try_for_each(|id| {
+                let missing = || format!("boundary object {} disappeared during notification", id.0);
+                let actor = self.objects.handle(id).ok_or_else(missing)?;
+                let object = self.objects.resolve_mut(&actor).ok_or_else(missing)?;
                 self.partition_manager.attach_receiving_object(object);
-                self.host_radar_add_object_with_effects(*id, effects);
-                if let Err(error) = self.readmit_boundary_pathfinder_object(*id) {
-                    notification_result = Err(error);
-                    break;
-                }
-                if let Err(error) = self.relook_boundary_object(*id) {
-                    notification_result = Err(error);
-                    break;
-                }
-                let object = self
-                    .objects
-                    .get_mut(id)
-                    .expect("registered boundary object");
+                self.host_radar_add_object_with_effects(id, effects);
+                self.readmit_boundary_pathfinder_object(id)?;
+                self.relook_boundary_object(id)?;
+                let object = self.objects.resolve_mut(&actor).ok_or_else(missing)?;
                 object.handle_partition_cell_maintenance_with_partition_owner(
                     &mut self.partition_manager,
                 );
                 self.partition_manager.refresh_object_map_status(object);
-            }
+                Ok::<_, String>(())
+            });
             if notification_result.is_ok() {
                 self.update_main_crate_vision();
             }

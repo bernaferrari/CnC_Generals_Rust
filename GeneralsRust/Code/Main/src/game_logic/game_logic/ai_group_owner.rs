@@ -38,39 +38,33 @@ impl AiGroupOwner {
         // AIGroup::add appends before Object::enterGroup leaves its previous
         // group. In particular, re-adding to the same group moves the member
         // to the end without destroying the group when it was its only member.
-        self.groups
-            .get_mut(&group)
-            .expect("new AI group")
-            .push(object);
-        if let Some(previous) = self.membership.remove(&object) {
-            let previous = previous.group;
-            let previous_members = self.groups.get_mut(&previous).expect("live AI group");
-            let index = previous_members
-                .iter()
-                .position(|&member| member == object)
-                .expect("AI group membership is reciprocal");
-            previous_members.remove(index);
-            if previous_members.is_empty() {
-                self.groups.remove(&previous);
+        let Some(members) = self.groups.get_mut(&group) else {
+            return;
+        };
+        members.push(object);
+        if let Some(previous) = self.membership.insert(object, Membership { group, birth }) {
+            self.unlink(previous.group, object);
+        }
+    }
+
+    fn unlink(&mut self, group: u32, object: ObjectId) {
+        // Remove only the first occurrence. A same-group reentry has already
+        // appended the new membership at the back.
+        if let Some(members) = self.groups.get_mut(&group)
+            && let Some(index) = members.iter().position(|&id| id == object)
+        {
+            members.remove(index);
+            if members.is_empty() {
+                self.groups.remove(&group);
             }
         }
-        self.membership.insert(object, Membership { group, birth });
     }
 
     fn remove(&mut self, object: ObjectId) -> bool {
-        let Some(membership) = self.membership.remove(&object) else {
+        let Some(previous) = self.membership.remove(&object) else {
             return false;
         };
-        let group = membership.group;
-        let members = self.groups.get_mut(&group).expect("live AI group");
-        let index = members
-            .iter()
-            .position(|&member| member == object)
-            .expect("AI group membership is reciprocal");
-        members.remove(index);
-        if members.is_empty() {
-            self.groups.remove(&group);
-        }
+        self.unlink(previous.group, object);
         true
     }
 
@@ -195,6 +189,23 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_group_cannot_steal_a_reused_object_id() {
+        let mut groups = AiGroupOwner::default();
+        let retired = groups.create();
+        let current = groups.create();
+        let old_birth = Arc::new(());
+        let new_birth = Arc::new(());
+        let id = ObjectId(7);
+        groups.add(retired, id, Arc::downgrade(&old_birth));
+        groups.add(current, id, Arc::downgrade(&new_birth));
+        groups.add(retired, id, Arc::downgrade(&old_birth));
+        assert!(!groups.remove_if_birth(id, &Arc::downgrade(&old_birth)));
+        assert_eq!(groups.members(retired), None);
+        assert_eq!(groups.members(current), Some([id].as_slice()));
+        assert!(groups.remove_if_birth(id, &Arc::downgrade(&new_birth)));
+    }
 
     #[test]
     fn group_id_wrap_preserves_live_groups() {

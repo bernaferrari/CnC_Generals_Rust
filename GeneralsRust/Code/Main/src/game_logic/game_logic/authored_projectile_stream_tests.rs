@@ -1060,7 +1060,7 @@ fn authored_neutron_shell_reaches_the_same_impact_after_load() {
     let (mut restored, _, _, _) = authored_neutron_shell_world(true);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
     assert_eq!(restored.objects[&shell].get_position(), saved_pos);
-    restored.validate_projectile_actor_births().unwrap();
+    restored.checked_projectile_snapshot().unwrap();
 
     for tick in 1..=300 {
         let _ = world.update_with_dt(1.0 / 30.0);
@@ -1087,4 +1087,14 @@ fn authored_neutron_shell_reaches_the_same_impact_after_load() {
     assert!(world.objects[&nearby].is_unmanned());
     assert_eq!(world.objects[&early_witness].active_body_ledger.health.current, 100.0);
     assert!(!world.objects[&early_witness].is_unmanned());
+}
+
+#[test]
+fn missing_projectile_actor_rejects_capture_and_rebind_without_panicking() {
+    let (mut world, source, target, _) = authored_neutron_shell_world(true);
+    let shell = launch_authored_neutron_shell(&mut world, source, target);
+    assert!(world.checked_projectile_snapshot().is_ok());
+    assert!(world.objects.remove(&shell).is_some());
+    assert!(world.checked_projectile_snapshot().is_err());
+    assert!(world.rebind_projectile_actor_births().is_err());
 }

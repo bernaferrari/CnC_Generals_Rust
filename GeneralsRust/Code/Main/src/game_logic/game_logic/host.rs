@@ -463,37 +463,63 @@ impl GameLogic {
     }
 }
 
+impl HostObjectStore {
+    fn projectile_birth(
+        &self,
+        id: ObjectId,
+        template: &str,
+        epoch: u64,
+    ) -> Result<(u64, u64), String> {
+        let actor = self
+            .get(&id)
+            .ok_or_else(|| format!("projectile {id:?} references missing world Object"))?;
+        if template.is_empty() || !actor.identity.template_name.eq_ignore_ascii_case(template) {
+            return Err(format!(
+                "projectile {id:?} template differs from its factory Object"
+            ));
+        }
+        Ok((actor.display.visual_object_generation, epoch))
+    }
+}
+
 impl GameLogic {
     /// Rebind runtime-only projectile identities after restoring the object arena.
-    pub(crate) fn rebind_projectile_actor_births(&mut self) {
+    pub(crate) fn rebind_projectile_actor_births(&mut self) -> Result<(), String> {
         let epoch = self.view.visual_world_epoch;
-        let objects = &self.objects;
-        for projectile in self.weapons.combat_system.projectiles_mut() {
-            if projectile.owns_receiving_actor() {
-                let object = objects
-                    .get(&projectile.id)
-                    .expect("validated projectile snapshot requires its world Object");
-                projectile.projectile_actor_birth = Some((object.display.visual_object_generation, epoch));
+        for shot in self.weapons.combat_system.projectiles_mut() {
+            if shot.owns_receiving_actor() {
+                shot.projectile_actor_birth = Some(self.objects.projectile_birth(
+                    shot.id,
+                    &shot.projectile_object_name,
+                    epoch,
+                )?);
             }
         }
+        Ok(())
     }
 
-    pub(crate) fn validate_projectile_actor_births(&self) -> Result<(), String> {
-        for projectile in self.weapons.combat_system.projectiles_snapshot() {
-            if projectile.owns_receiving_actor() {
-                let birth = self
-                    .objects
-                    .get(&projectile.id)
-                    .map(|object| (object.display.visual_object_generation, self.view.visual_world_epoch));
-                if birth.is_none() || birth != projectile.projectile_actor_birth {
+    /// Check the same ordered shots that will be serialized. A live actor
+    /// with the right template but a newer birth cannot inherit the flight.
+    pub(crate) fn checked_projectile_snapshot(
+        &self,
+    ) -> Result<crate::game_logic::combat::LiveProjectileArenaSnapshot, String> {
+        let arena = self.weapons.combat_system.live_projectile_arena_snapshot();
+        for shot in &arena.projectiles {
+            if shot.owns_receiving_actor() {
+                let birth = self.objects.projectile_birth(
+                    shot.id,
+                    &shot.projectile_object_name,
+                    self.view.visual_world_epoch,
+                )?;
+                if Some(birth) != shot.projectile_actor_birth {
                     return Err(format!(
                         "projectile {:?} does not own its world Object birth",
-                        projectile.id
+                        shot.id
                     ));
                 }
             }
         }
-        Ok(())
+        Ok(arena)
     }
 }
 

@@ -40,8 +40,7 @@ impl GameLogic {
 
     fn install_linked_aircraft_leg(&mut self, id: ObjectId, waypoint: u32) -> bool {
         let (destination, lookahead, terminal) = {
-            let terrain_owner = self.services.world_services.terrain();
-            let terrain = terrain_owner.read().expect("receiving waypoint graph");
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             let graph = terrain.waypoints();
             let Some(node) = graph.by_id(waypoint) else {
                 return false;
@@ -55,7 +54,9 @@ impl GameLogic {
         if !self.try_install_flying_quick_path(id, destination) {
             return false;
         }
-        let unit = self.objects.get_mut(&id).expect("admitted aircraft waypoint receiver");
+        let Some(unit) = self.objects.get_mut(&id) else {
+            return false;
+        };
         unit.unit_ai_runtime.set_linked_waypoint(Some(waypoint));
         unit.set_adjust_destinations(terminal);
         unit.motion.navigation.is_final_goal = terminal;
@@ -79,8 +80,7 @@ impl GameLogic {
             return Ok(());
         };
         let (next, terminal) = {
-            let terrain_owner = self.services.world_services.terrain();
-            let terrain = terrain_owner.read().expect("receiving waypoint graph");
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             match terrain.waypoints().by_id(current) {
                 Some(node) => {
                     // ALLOW_BACKTRACK uses the logic stream even on a single-link leg.
@@ -179,10 +179,15 @@ impl GameLogic {
         } else {
             vec![goal]
         };
+        let Some(actor) = self.objects.handle(id) else {
+            return Ok(false);
+        };
         if !self.clear_base_ai_machine_owned(id, &mut Default::default())? {
             return Ok(false);
         }
-        let unit = self.objects.get_mut(&id).expect("cleared FollowPath receiver");
+        let Some(unit) = self.objects.resolve_mut(&actor) else {
+            return Ok(false);
+        };
         unit.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
         unit.set_movement_goal_object(None);
         unit.motion.blocking.ignored_obstacle_id = None;
@@ -218,7 +223,9 @@ impl GameLogic {
             }
         }
 
-        let unit = self.objects.get_mut(&id).expect("admitted FollowPath receiver");
+        let Some(unit) = self.objects.get_mut(&id) else {
+            return Ok(());
+        };
         unit.set_adjust_destinations(adjust_for_request);
         unit.unit_ai_runtime.enter_normal_move_body(goal);
         unit.unit_ai_runtime.set_machine_goal_position(goal);
