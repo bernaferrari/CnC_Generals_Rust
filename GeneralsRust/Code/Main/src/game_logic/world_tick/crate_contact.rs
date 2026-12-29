@@ -43,6 +43,7 @@ impl GameLogic {
             );
         if player.is_reserved_neutral()
             || picker.status.effectively_dead
+            || (self.motion_rules.enhanced() && !self.can_collect_ground_prize(picker))
             || kinds & KindOfMask::PARACHUTE.bits() != 0
         {
             return Ok(false);
@@ -50,7 +51,13 @@ impl GameLogic {
         let has_ai = picker.has_ai_update_interface();
         let is_structure = kinds & KindOfMask::STRUCTURE.bits() != 0;
         let crate_owner = self.player_owner_for_host_object(crate_object);
-        let position = crate_object.get_position();
+        let in_flight = if self.motion_rules.enhanced() {
+            self.crate_is_in_flight(crate_object)
+        } else {
+            // CrateCollide.cpp:151 and Thing.h:99 have no landing tolerance.
+            let position = crate_object.get_position();
+            position.y > self.raw_terrain_ground_height_at(position)
+        };
         let some_valid = collides.iter().find(|data| {
             let base = data.base();
             let building_attempt = base.is_building_pickup && is_structure;
@@ -58,7 +65,7 @@ impl GameLogic {
                 && (has_ai || building_attempt)
                 && kinds & base.required_kind_of == base.required_kind_of
                 && kinds & base.forbidden_kind_of == 0
-                && (building_attempt || position.y <= self.raw_terrain_ground_height_at(position))
+                && (building_attempt || !in_flight)
                 && (!base.is_forbid_owner_player || crate_owner != Some(player_id))
                 && (!base.is_human_only_pickup || player.is_human)
                 && (base.pickup_science == SCIENCE_INVALID
@@ -143,30 +150,38 @@ impl GameLogic {
         building_pickup: bool,
     ) {
         let completed = &self.players[&player_id].completed_upgrades;
-        // C++ MoneyCrateCollide.cpp:60-63 declares `static const UpgradeTemplate
-        // *upgradeTemplate = TheUpgradeCenter->findUpgrade(info.type.c_str())`
-        // inside the loop, so every iteration re-tests the first UpgradeBoost
-        // row's upgrade template; if the player does not own the first row's
-        // upgrade, subsequent rows never match.
-        let (boost, supply_lines_boost) = data
-            .upgrade_boosts
-            .first()
-            .and_then(|row| {
-                let upgrade = self.upgrade_template(&row.upgrade_type)?;
+        let enhanced = self.motion_rules.enhanced();
+        let definitions = &self.upgrade_definitions;
+        let boost = if enhanced {
+            // Enhanced allows a later completed row to win.
+            data.upgrade_boosts.iter().find_map(|row| {
+                let upgrade = definitions.find_upgrade(&row.upgrade_type)?;
                 let name = upgrade.get_name().as_str();
-                completed.contains(name).then(|| {
-                    let supply_lines_boost = if name == UPGRADE_AMERICA_SUPPLY_LINES {
-                        row.amount.max(0) as u32
-                    } else {
-                        0
-                    };
-                    (row.amount, supply_lines_boost)
-                })
+                completed
+                    .contains(name)
+                    .then_some((row.amount, name == UPGRADE_AMERICA_SUPPLY_LINES))
             })
-            .unwrap_or_default();
-        // C++ adds a signed boost to UnsignedInt; a zero amount still consumes
-        // the crate, runs its pickup sound, and executes the base callbacks.
-        let amount = data.money_provided.wrapping_add_signed(boost);
+        } else {
+            // MoneyCrateCollide.cpp:54-70 rechecks the same cached template
+            // on every iteration, so only the first amount can ever win.
+            data.upgrade_boosts.first().and_then(|row| {
+                let name = self.host_money_crates.classic_upgrade(|| {
+                    let upgrade = definitions.find_upgrade(&row.upgrade_type)?;
+                    Some(upgrade.get_name().as_str().to_owned())
+                })?;
+                completed
+                    .contains(name)
+                    .then_some((row.amount, name == UPGRADE_AMERICA_SUPPLY_LINES))
+            })
+        };
+        let (boost, supply_lines) = boost.unwrap_or_default();
+        let supply_lines_boost = if supply_lines { boost.max(0) as u32 } else { 0 };
+        let amount = if enhanced {
+            data.money_provided.saturating_add_signed(boost)
+        } else {
+            // MoneyCrateCollide.cpp:32-37 adds an Int to UnsignedInt.
+            data.money_provided.wrapping_add_signed(boost)
+        };
         if let Some((player, economy)) = self.player_and_economy_events_mut(player_id) {
             player.credit_supplies(amount, economy);
             player.add_money_earned(amount);

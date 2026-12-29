@@ -5,6 +5,39 @@ use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 
 impl GameLogic {
+    /// Cargo, parachutists and empty hulls cannot collect or contest prizes.
+    /// A newly deployed unit may not have its terrain height stamped yet.
+    pub(in crate::game_logic) fn can_collect_ground_prize(&self, picker: &Object) -> bool {
+        if !picker.is_alive()
+            || picker.status.no_collisions
+            || picker.is_unmanned()
+            || picker.is_contained()
+            || picker.is_physics_held()
+            || picker.is_parachuting()
+            || picker.is_rappelling()
+            || picker.is_freefall_disabled()
+        {
+            return false;
+        }
+        if !picker.is_significantly_above_terrain() {
+            return true;
+        }
+        let at = picker.get_position();
+        self.terrain_height_at(at)
+            .is_some_and(|ground| !picker.height_treats_as_airborne(at.y - ground))
+    }
+
+    /// Use the same terrain or bridge deck for descent and both pickup paths.
+    pub(in crate::game_logic) fn crate_is_in_flight(&self, object: &Object) -> bool {
+        let at = object.get_position();
+        object.is_parachuting()
+            || object.is_physics_held()
+            || host_deliver_payload::crate_is_above_terrain(
+                at.y,
+                self.terrain_height_at(at).unwrap_or(object.ground_height),
+            )
+    }
+
     pub(crate) fn presentation_crate_flags(&self, object: &Object) -> (bool, bool) {
         let legacy = self.host_money_crates.get(object.id);
         let is_salvage = object
@@ -37,9 +70,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         use crate::game_logic::host_deliver_payload::SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE;
-        use crate::game_logic::host_supply_drop_zone::{
-            SUPPLY_DROP_ZONE_DROP_CASH, drop_cash_amount,
-        };
+        use crate::game_logic::host_money_crate::HostMoneyCrateRegistry;
         use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
         self.host_deliver_payloads.clear_frame_events();
@@ -195,45 +226,38 @@ impl GameLogic {
                 );
             }
 
-            // BuildingPickup residual bulk cash when final item lands
-            // (zone path; crates remain for unit MoneyCrateCollide residual
-            // only if not marked paid — mark paid after bulk to avoid double).
+            // A pickup can happen between releases. Settle only crates that
+            // still exist and have not paid anyone, including the final one.
             if plan.is_final_item
                 && plan.kind.credits_building_pickup_cash()
                 && !authored_money_crate
+                && let Some(owner) =
+                    self.player_owner_for_event(plan.source_owner_player_id, plan.source_team)
+                && let Some(mission) = self.host_deliver_payloads.get(plan.mission_id)
             {
-                let owner_player_id =
-                    self.player_owner_for_event(plan.source_owner_player_id, plan.source_team);
-                let has_supply_lines = owner_player_id
-                    .and_then(|player_id| self.players.get(&player_id))
-                    .is_some_and(|player| {
-                        player.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES)
+                let has_supply_lines = self.players.get(&owner)
+                    .is_some_and(|p| p.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));
+                let (amount, boost) = mission.spawned_payload_ids.iter()
+                    .filter(|id| self.objects.get(id).is_some_and(|o| !o.status.destroyed))
+                    .filter_map(|id| self.host_money_crates.get(*id))
+                    .map(|entry| HostMoneyCrateRegistry::cash_for_pickup(entry, has_supply_lines))
+                    .fold((0u32, 0u32), |(cash, bonus), (value, extra)| {
+                        (cash.saturating_add(value), bonus.saturating_add(extra))
                     });
-                let amount = drop_cash_amount(has_supply_lines);
-                let boost = amount.saturating_sub(SUPPLY_DROP_ZONE_DROP_CASH);
+                self.host_money_crates
+                    .mark_building_pickup_residual_paid(&mission.spawned_payload_ids);
                 self.supply_drop_zones.record_payload_cash(amount, boost);
-                if let Some(player_id) = owner_player_id {
-                    if let Some((player, economy_events)) =
-                        self.player_and_economy_events_mut(player_id)
-                    {
-                        player.credit_supplies(amount, economy_events);
-                    }
+                if let Some((player, economy_events)) = self.player_and_economy_events_mut(owner) {
+                    player.credit_supplies(amount, economy_events);
+                    player.add_money_earned(amount);
                 }
-                if boost > 0 {
-                    #[cfg(test)] {
+                #[cfg(test)]
+                {
                     self.observations.supply_lines_bonus_cash_total =
                         self.observations.supply_lines_bonus_cash_total.saturating_add(boost);
-                    }
                 }
                 self.host_deliver_payloads
                     .record_cash_credited(plan.mission_id, amount);
-
-                // Prevent unit MoneyCrateCollide double-credit after zone bulk cash.
-                if let Some(mission) = self.host_deliver_payloads.get(plan.mission_id) {
-                    let ids: Vec<ObjectId> = mission.spawned_payload_ids.clone();
-                    self.host_money_crates
-                        .mark_building_pickup_residual_paid(&ids);
-                }
 
                 log::info!(
                     "Host DeliverPayload {} mission {} complete at {:?} (items={}, cash={})",
@@ -283,7 +307,6 @@ impl GameLogic {
         picker_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        use crate::game_logic::host_deliver_payload::crate_is_above_terrain;
         use crate::game_logic::host_money_crate::{HostMoneyCrateRegistry, MONEY_CRATE_PICKUP_AUDIO};
         use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
@@ -341,16 +364,13 @@ impl GameLogic {
             let Some(picker_obj) = self.objects.get(&picker_id) else {
                 return false;
             };
-            if !picker_obj.is_alive()
-                || picker_obj.status.destroyed
-                || picker_obj.status.no_collisions
-            {
+            if !self.can_collect_ground_prize(picker_obj) {
                 return false;
             }
 
             let crate_pos = crate_obj.get_position();
             let picker_pos = picker_obj.get_position();
-            let above = crate_obj.is_parachuting() || crate_is_above_terrain(crate_pos.y, 0.0);
+            let above = self.crate_is_in_flight(crate_obj);
             let template = crate_obj.template_name.as_str();
             let crate_owner = crate_obj.owner_player_id;
             let human = entry.human_only
@@ -741,36 +761,35 @@ impl GameLogic {
                 continue;
             }
 
-            // C++ CrateCollide::onCollide is driven by partition contacts in
-            // contact order (not nearest-target distance). Walk COI neighbors
-            // first; only fall back to unpartitioned registered objects when a
-            // synthetic test bypassed partition registration.
-            let mut candidates: Vec<ObjectId> = self
-                .partition_manager
-                .neighbor_ids_in_coi_order(crate_id.0)
-                .into_iter()
-                .map(ObjectId)
-                .collect();
-            if candidates.is_empty() {
-                candidates = self
-                    .objects
-                    .registered()
-                    .filter(|(id, obj)| **id != crate_id && obj.is_alive())
-                    .map(|(id, _)| *id)
-                    .collect();
-            } else {
-                let seen: std::collections::HashSet<u32> =
-                    candidates.iter().map(|id| id.0).collect();
-                for (id, obj) in self.objects.registered() {
-                    if *id != crate_id
-                        && obj.is_alive()
-                        && !seen.contains(&id.0)
-                        && !self.partition_manager.is_registered(id.0)
-                    {
-                        candidates.push(*id);
-                    }
-                }
+            if self.air_drops.guards(crate_id)
+                || self
+                    .host_money_crates
+                    .get(crate_id)
+                    .is_some_and(|entry| entry.building_pickup_residual_paid)
+            {
+                continue;
             }
+
+            // An empty cell is a valid result. Scanning the entire roster per
+            // abandoned crate made untouched salvage the most expensive case.
+            let partition = &self.partition_manager;
+            let candidates = if partition.object_cell_bounds(crate_id.0).is_none()
+                || partition.is_pending_cell_update(crate_id.0)
+                || partition.registered_count() != self.objects.registered_len()
+            {
+                // New or moving crate. Include uncommitted footprints.
+                self.impact_candidates(
+                    crate_obj.get_position(),
+                    crate_obj.geometry_info().bounding_circle_radius() + 0.02,
+                )
+            } else {
+                // Settled crate. Preserve partition contact order.
+                partition
+                    .neighbor_ids_in_coi_order(crate_id.0)
+                    .into_iter()
+                    .map(ObjectId)
+                    .collect()
+            };
 
             for picker_id in candidates {
                 if self.try_crate_contact_with_effects(crate_id, picker_id, effects) {
@@ -816,53 +835,35 @@ impl GameLogic {
                 ),
                 _ => return,
             };
-        let ground = 0.0_f32;
-        let mut just_opened = false;
-        let mut open = chute_open;
-        if !open && should_open_crate_parachute(start_h, pos.y) {
-            open = true;
-            just_opened = true;
-        }
-        let (new_y, landed) = tick_crate_parachute_height(pos.y, ground, open);
-        // ParachuteDirectly residual: open chute steers XZ to DeliverPayload target.
-        let mut nx = pos.x;
-        let mut nz = pos.z;
+        let just_opened = !chute_open && should_open_crate_parachute(start_h, pos.y);
+        let open = chute_open || just_opened;
+        let mut next = pos;
         let mut did_override_step = false;
-        if open && !landed {
-            if let Some(target) = landing_override {
-                use crate::game_logic::host_usa_pilot::{
-                    PARACHUTE_LANDING_OVERRIDE_SPEED, step_parachute_landing_override,
-                };
-                let (sx, sz, moved) = step_parachute_landing_override(
-                    pos.x,
-                    pos.z,
-                    target.x,
-                    target.z,
-                    PARACHUTE_LANDING_OVERRIDE_SPEED,
-                );
-                if moved {
-                    nx = sx;
-                    nz = sz;
-                    did_override_step = true;
-                }
-            }
+        if open && let Some(target) = landing_override {
+            use crate::game_logic::host_usa_pilot::{
+                PARACHUTE_LANDING_OVERRIDE_SPEED, step_parachute_landing_override,
+            };
+            (next.x, next.z, did_override_step) = step_parachute_landing_override(
+                pos.x,
+                pos.z,
+                target.x,
+                target.z,
+                PARACHUTE_LANDING_OVERRIDE_SPEED,
+            );
         }
-        if let Some(obj) = self.objects.get_mut(&crate_id) {
-            if just_opened {
-                obj.open_eject_parachute();
-            }
-            let mut p = obj.get_position();
-            p.x = nx;
-            p.z = nz;
-            p.y = new_y;
-            let _ = obj;
-            if self.set_owned_object_position_with_effects(crate_id, p, self.frame, effects) {
-                if landed {
-                    if let Some(obj) = self.objects.get_mut(&crate_id) {
-                        obj.clear_eject_parachuting();
-                    }
-                }
-            }
+        // Sample at the proposed landing point, including the last steering
+        // step. On a slope the previous position may be below the new floor.
+        let ground = self.terrain_height_at(next).unwrap_or(0.);
+        let (new_y, landed) = tick_crate_parachute_height(pos.y, ground, open);
+        next.y = new_y;
+        if just_opened && let Some(obj) = self.objects.get_mut(&crate_id) {
+            obj.open_eject_parachute();
+        }
+        if !self.set_owned_object_position_with_effects(crate_id, next, self.frame, effects) {
+            return;
+        }
+        if landed && let Some(obj) = self.objects.get_mut(&crate_id) {
+            obj.clear_eject_parachuting();
         }
         if did_override_step {
             self.usa_pilot.record_landing_override_step();
@@ -872,14 +873,14 @@ impl GameLogic {
             self.host_deliver_payloads.record_crate_parachute_open();
             self.queue_audio_event(
                 AudioEventRequest::new(CRATE_PARACHUTE_OPEN_AUDIO)
-                    .with_position(Vec3::new(pos.x, new_y, pos.z))
+                    .with_position(next)
                     .with_priority(145),
             );
         }
         // AmericaCrateParachute bone attach residual presentation (open chute).
         if open && !landed {
             let _attach = self.host_deliver_payloads.build_crate_parachute_attach(
-                (pos.x, new_y, pos.z),
+                (next.x, next.y, next.z),
                 pitch,
                 roll,
                 true,
@@ -889,7 +890,7 @@ impl GameLogic {
             self.host_deliver_payloads.record_crate_parachute_land();
             self.queue_audio_event(
                 AudioEventRequest::new(CRATE_PARACHUTE_LAND_AUDIO)
-                    .with_position(Vec3::new(pos.x, ground, pos.z))
+                    .with_position(next)
                     .with_priority(140),
             );
         }

@@ -180,6 +180,9 @@ pub struct CrateCollisionGates {
 /// Host registry of residual money crates + honesty counters.
 #[derive(Debug, Clone, Default)]
 pub struct HostMoneyCrateRegistry {
+    // MoneyCrateCollide.cpp caches even a failed first lookup. Like the C++
+    // pointer this is local to the receiving runtime, outside the Xfer data.
+    classic_upgrade: Option<Option<String>>,
     crates: HashMap<ObjectId, HostMoneyCrateEntry>,
     /// Successful residual pickups (unit or building).
     pub pickups: u32,
@@ -212,6 +215,12 @@ impl HostMoneyCrateRegistry {
 
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// Resolve the first nonempty boost list once per match. Neither the
+    /// player's completion state nor the current crate's amount is cached.
+    pub fn classic_upgrade(&mut self, resolve: impl FnOnce() -> Option<String>) -> Option<&str> {
+        self.classic_upgrade.get_or_insert_with(resolve).as_deref()
     }
 
     pub fn crate_count(&self) -> usize {
@@ -710,6 +719,7 @@ impl HostMoneyCrateRegistry {
     pub fn from_pickup_history(snapshot: &MoneyCratePickupHistorySnapshot) -> Self {
         Self {
             crates: HashMap::new(),
+            classic_upgrade: None,
             pickups: snapshot.pickups,
             cash_total: snapshot.cash_total,
             unit_pickups: snapshot.unit_pickups,

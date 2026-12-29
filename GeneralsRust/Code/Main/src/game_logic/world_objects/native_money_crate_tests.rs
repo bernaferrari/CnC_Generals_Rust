@@ -46,6 +46,7 @@ End
     let mut source = PICKER.to_owned();
     for (object, base, boosts) in [
         ("NoBoostCrate", 5, vec![]),
+        ("PenaltyCrate", 10, vec![(ALTERNATE, -11)]),
         (
             "MissingBoostCrate",
             10,
@@ -118,7 +119,13 @@ fn pickup(world: &mut GameLogic, picker: ObjectId, name: &str, amount: u32) {
         .unwrap()
         .expect("admitted authored money crate");
     let funds = world.get_player(1).unwrap().resources.supplies;
-    let earned = world.get_player(1).unwrap().statistics.money_earned();
+    // ScoreKeeper stores signed totals. The HUD accessor clamps negatives.
+    let earned = world
+        .get_player(1)
+        .unwrap()
+        .statistics
+        .score_keeper()
+        .get_total_money_earned();
     let random = world.logic_random.seed_words();
     world
         .update_owned_partition_with_effects(&mut effects)
@@ -156,8 +163,13 @@ fn pickup(world: &mut GameLogic, picker: ObjectId, name: &str, amount: u32) {
         "{name}: MoneyCrateCollide deposits on real contact",
     );
     assert_eq!(
-        world.get_player(1).unwrap().statistics.money_earned(),
-        earned + amount
+        world
+            .get_player(1)
+            .unwrap()
+            .statistics
+            .score_keeper()
+            .get_total_money_earned(),
+        earned.wrapping_add(amount as i32)
     );
     assert_eq!(world.logic_random.seed_words(), random);
     assert!(world.queued_audio_events.iter().any(|event| {
@@ -193,10 +205,57 @@ fn restore(source: &GameLogic, target: &mut GameLogic) {
     builder.restore_from_snapshot(&decoded, target).unwrap();
 }
 
+fn classic_fixture() -> (GameLogic, ObjectId) {
+    let mut world = fixture();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    let picker = world
+        .create_object_for_player("MoneyPicker", 1, AWAY)
+        .unwrap();
+    (world, picker)
+}
+
+#[test]
+fn classic_crates_cache_the_first_lookup_per_world_and_recheck_ownership() {
+    let (mut a, picker) = classic_fixture();
+    let (mut b, peer) = classic_fixture();
+    assert_eq!(picker, peer);
+    for world in [&mut a, &mut b] {
+        world.restore_completed_player_upgrade(1, UPGRADE_AMERICA_SUPPLY_LINES);
+    }
+    pickup(&mut a, picker, "NoBoostCrate", 5);
+    // A's first nonempty list binds Alternate, B's binds SupplyLines.
+    pickup(&mut a, picker, "AlternateBoostCrate", 60);
+    pickup(&mut b, peer, "StockRowsCrate", 125);
+    pickup(&mut a, picker, "StockRowsCrate", 100);
+    pickup(&mut b, peer, "AlternateBoostCrate", 102);
+    a.restore_completed_player_upgrade(1, ALTERNATE);
+    pickup(&mut a, picker, "StockRowsCrate", 125);
+
+    let (mut missing, other) = classic_fixture();
+    missing.restore_completed_player_upgrade(1, ALTERNATE);
+    pickup(&mut missing, other, "MissingBoostCrate", 10);
+    pickup(&mut missing, other, "AlternateBoostCrate", 60);
+}
+
+#[test]
+fn classic_crate_unsigned_reward_wraps_and_requires_ground_contact() {
+    let (mut world, picker) = classic_fixture();
+    world.restore_completed_player_upgrade(1, ALTERNATE);
+    pickup(&mut world, picker, "PenaltyCrate", u32::MAX);
+    let above = CRATE_POINT + Vec3::Y * 0.25;
+    let id = world
+        .create_object("NoBoostCrate", Team::Neutral, above)
+        .unwrap();
+    world.dispatch_host_collide_modules(id, picker).unwrap();
+    assert!(!world.host_object(id).unwrap().status.destroyed);
+}
+
 #[test]
 fn authored_money_crate_uses_first_completed_row_from_the_receiving_world() {
     let mut world = fixture();
     let mut peer = fixture();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    peer.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let picker = world
         .create_object_for_player("MoneyPicker", 1, AWAY)
         .unwrap();
@@ -207,9 +266,8 @@ fn authored_money_crate_uses_first_completed_row_from_the_receiving_world() {
 
     pickup(&mut world, picker, "NoBoostCrate", 5);
     world.restore_completed_player_upgrade(1, UPGRADE_AMERICA_SUPPLY_LINES);
-    // C++ MoneyCrateCollide.cpp:60-63 re-tests the first UpgradeBoost row via a
-    // function-static UpgradeTemplate; owning only the second row pays base + 0.
-    pickup(&mut world, picker, "AlternateBoostCrate", 60);
+    // An unfinished first upgrade cannot suppress the completed second row.
+    pickup(&mut world, picker, "AlternateBoostCrate", 159);
     peer.restore_completed_player_upgrade(1, ALTERNATE);
     pickup(&mut peer, peer_picker, "StockRowsCrate", 100);
     pickup(&mut peer, peer_picker, "AlternateBoostCrate", 102);
@@ -217,12 +275,11 @@ fn authored_money_crate_uses_first_completed_row_from_the_receiving_world() {
     world.restore_completed_player_upgrade(1, ALTERNATE);
     let mut receiving = fixture();
     restore(&world, &mut receiving);
-    // With both completed the first authored row takes precedence. An
-    // unknown first row leaves the static UpgradeTemplate NULL so later rows
-    // never match either.
+    // The first completed row wins. An unknown upgrade is skipped even
+    // when a save lists it as completed.
     pickup(&mut receiving, picker, "AlternateBoostCrate", 102);
     receiving.restore_completed_player_upgrade(1, "Upgrade_MissingCrate");
-    pickup(&mut receiving, picker, "MissingBoostCrate", 10);
+    pickup(&mut receiving, picker, "MissingBoostCrate", 13);
     pickup(&mut receiving, picker, "StockRowsCrate", 125);
     pickup(&mut peer, peer_picker, "StockRowsCrate", 100);
 }
@@ -628,4 +685,124 @@ fn scheduled_supply_plane_flies_out_after_the_last_crate() {
     assert!(world.host_deliver_payloads.cargo_flight(mission.id).is_none());
     assert!(world.objects.get(&plane).is_none_or(|plane| !plane.is_alive()));
     assert_eq!(world.host_deliver_payloads.get(mission.id).unwrap().items_dropped, 6);
+}
+
+#[test]
+fn parachute_and_both_pickup_paths_agree_on_elevated_ground() {
+    let mut world = fixture();
+    world
+        .world_services
+        .terrain()
+        .write()
+        .unwrap()
+        .height_map_mut()
+        .admit(32, 32, 0, vec![32; 32 * 32])
+        .unwrap();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let site = CRATE_POINT.with_y(20.);
+    assert_eq!(world.terrain_height_at(site), Some(site.y));
+    let picker = world
+        .create_object_for_player("MoneyPicker", 1, site)
+        .unwrap();
+    let cargo = world
+        .create_object("NoBoostCrate", Team::Neutral, site + Vec3::Y * 40.)
+        .unwrap();
+    world.host_money_crates.register_supply_drop_crate(cargo);
+    world
+        .host_object_mut(cargo)
+        .unwrap()
+        .apply_crate_parachuting();
+    let before = world.get_player(1).unwrap().resources.supplies;
+    for _ in 0..20 {
+        world.tick_crate_parachute(cargo);
+        assert!(world.host_object(cargo).unwrap().get_position().y >= site.y);
+    }
+    let object = world.host_object(cargo).unwrap();
+    assert_eq!(object.get_position(), site);
+    assert!(!object.is_parachuting());
+    assert_eq!(world.host_deliver_payloads().crate_parachute_lands, 1);
+    world
+        .host_object_mut(picker)
+        .unwrap()
+        .apply_eject_parachuting();
+    world.dispatch_host_collide_modules(cargo, picker).unwrap();
+    assert_eq!(world.get_player(1).unwrap().resources.supplies, before);
+    world
+        .host_object_mut(picker)
+        .unwrap()
+        .clear_eject_parachuting();
+    world.dispatch_host_collide_modules(cargo, picker).unwrap();
+    assert_eq!(world.get_player(1).unwrap().resources.supplies, before + 5);
+
+    // A fallback crate without an authored module must use the same floor.
+    let fallback = world
+        .create_object("MoneyPicker", Team::Neutral, site)
+        .unwrap();
+    world.host_money_crates.register(fallback, 17, false, 0);
+    world
+        .dispatch_host_collide_modules(fallback, picker)
+        .unwrap();
+    assert_eq!(world.get_player(1).unwrap().resources.supplies, before + 22);
+}
+
+#[test]
+fn early_pickup_and_final_delivery_do_not_pay_twice() {
+    use crate::game_logic::host_deliver_payload::{
+        HostDeliverPayloadKind, SUPPLY_DROP_PAYLOAD_COUNT,
+    };
+    use crate::game_logic::host_money_crate::SUPPLY_DROP_CRATE_MONEY_PROVIDED;
+
+    let mut world = fixture();
+    let before = world.get_player(1).unwrap().resources.supplies;
+    let kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
+    let mission = world.host_deliver_payloads.queue_for_owner(
+        kind,
+        ObjectId(1234),
+        Team::USA,
+        Some(1),
+        CRATE_POINT,
+        0,
+        "MoneyPicker",
+    );
+    world.frame = kind.item_drop_frame(0, 0);
+    world.update_deliver_payloads();
+    let first = world
+        .host_deliver_payloads
+        .get(mission)
+        .unwrap()
+        .spawned_payload_ids[0];
+    for _ in 0..30 {
+        world.tick_crate_parachute(first);
+    }
+    let point = world.host_object(first).unwrap().get_position();
+    let picker = world
+        .create_object_for_player("MoneyPicker", 1, point)
+        .unwrap();
+    world.dispatch_host_collide_modules(first, picker).unwrap();
+    assert_eq!(
+        world.get_player(1).unwrap().resources.supplies,
+        before + SUPPLY_DROP_CRATE_MONEY_PROVIDED
+    );
+
+    for item in 1..SUPPLY_DROP_PAYLOAD_COUNT {
+        world.frame = kind.item_drop_frame(0, item);
+        world.update_deliver_payloads();
+    }
+    let total = SUPPLY_DROP_PAYLOAD_COUNT * SUPPLY_DROP_CRATE_MONEY_PROVIDED;
+    assert_eq!(
+        world.get_player(1).unwrap().resources.supplies,
+        before + total
+    );
+    assert_eq!(
+        world.get_player(1).unwrap().statistics.money_earned(),
+        total
+    );
+    assert_eq!(
+        world
+            .host_deliver_payloads
+            .get(mission)
+            .unwrap()
+            .cash_credited,
+        total - SUPPLY_DROP_CRATE_MONEY_PROVIDED
+    );
 }
