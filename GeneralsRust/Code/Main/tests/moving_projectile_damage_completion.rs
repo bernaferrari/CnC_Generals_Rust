@@ -2,12 +2,13 @@
 //! Real AttackObject admission, Weapon/DamageFX parsers, due frames, XP and FX.
 use game_engine::common::system::DataChunkOutput;
 use generals_main::assets::ini_template_loader::with_weapons_from_ini_text;
-use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
+#[path = "common/weapon_volley.rs"]
+mod weapon_volley;
 use generals_main::game_logic::host_base_defense::HostHiveDamageClass;
 use generals_main::game_logic::weapon_bootstrap::HostProjectileFlight;
 use generals_main::game_logic::{GameLogic, ObjectId, Player, Team, VeterancyLevel};
 use glam::Vec3;
-use std::time::{Duration, UNIX_EPOCH};
+use weapon_volley::WIND_UP_MS;
 
 const TIGHT_SPLASH_RADIUS: f32 = 5.0;
 
@@ -330,7 +331,7 @@ Weapon {rule}
  DelayBetweenShots = 2000
  ClipSize = 8
  ClipReloadTime = 1000
- PreAttackDelay = 0
+ PreAttackDelay = {WIND_UP_MS}
  AntiGround = Yes
  {extra}
 End
@@ -607,70 +608,14 @@ fn set_team_override_for_members(
 }
 
 impl Fixture {
-    fn queue_attack(&mut self, command_id: u32) {
-        self.world.queue_command(GameCommand {
-            command_type: CommandType::AttackObject {
-                target_id: self.victim,
-            },
-            player_id: 0,
-            command_id,
-            timestamp: UNIX_EPOCH + Duration::from_secs(u64::from(command_id)),
-            selected_units: self.shooters.clone(),
-            modifier_keys: ModifierKeys::default(),
-        });
-    }
-
     fn accept(&mut self) {
         // A restore receiver starts without an outstanding player command.
-        self.queue_attack(1);
-        self.world.update(); // frame99 aims
-        for source in &self.shooters {
-            assert_eq!(
-                self.world.host_objects()[source]
-                    .armament.weapon
-                    .as_ref()
-                    .unwrap()
-                    .ammo,
-                Some(8)
-            );
-            assert_eq!(
-                self.world.host_objects()[source]
-                    .weapon_discharge_marker()
-                    .sequence,
-                0
-            );
-        }
-        self.world.update(); // frame100 accepts exactly one shot per source
-        assert_eq!(self.world.get_current_frame(), 101);
-        for source in &self.shooters {
-            let o = &self.world.host_objects()[source];
-            assert_eq!(o.armament.weapon.as_ref().unwrap().ammo, Some(7));
-            assert!(o.weapon_discharge_marker().sequence > 0);
-            assert_eq!(o.weapon_discharge_marker().logic_frame, 100);
-        }
-        // Discharge sequence is world-owned, so simultaneous sources receive
-        // distinct sequence numbers, while each consumes exactly one round.
-        let mut sequences: Vec<_> = self
-            .shooters
-            .iter()
-            .map(|id| {
-                self.world.host_objects()[id]
-                    .weapon_discharge_marker()
-                    .sequence
-            })
-            .collect();
-        sequences.sort_unstable();
-        assert_eq!(
-            sequences,
-            (1..=self.shooters.len() as u64).collect::<Vec<_>>()
-        );
+        weapon_volley::queue_attack(&mut self.world, &self.shooters, self.victim);
+        weapon_volley::assert_first_volley(&mut self.world, &self.shooters);
     }
+
     fn xp(&self) -> f32 {
-        self.shooters
-            .iter()
-            .filter_map(|id| self.world.host_object(*id))
-            .map(|o| o.veterancy.experience.current)
-            .sum()
+        weapon_volley::total_xp(&self.world, &self.shooters)
     }
 
     // Headless updates queue sounds on the world before a native mixer can

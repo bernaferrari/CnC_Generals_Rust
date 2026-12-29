@@ -1,29 +1,11 @@
 //! Ordinary production-library regression for queued projectileless Direct hits.
 //! Real AttackObject admission, Weapon/DamageFX parsers, due frames, XP and FX.
-#[path = "common/queued_damage_fx.rs"]
-mod queued_damage_fx;
-use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
-use generals_main::game_logic::{
-    GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate, VeterancyLevel,
-};
+#[path = "common/queued_shot.rs"]
+mod queued_shot;
+use generals_main::game_logic::{KindOf, ThingTemplate, VeterancyLevel};
 use glam::Vec3;
-use queued_damage_fx::Observation;
-use std::sync::mpsc::Receiver;
-use std::time::{Duration, UNIX_EPOCH};
+use queued_shot::{FINITE_SHOT_DUE_FRAME, Fixture, WIND_UP_MS};
 
-// The shot is accepted at frame 100, ten units from its target at one unit per
-// logic frame. Weapon.cpp uses REAL_TO_INT_CEIL, whose f32 almost-one addition
-// rounds the exact quotient of 10 to 11 in the original engine's FP mode.
-const FINITE_SHOT_DUE_FRAME: u64 = 111;
-
-struct Fixture {
-    world: GameLogic,
-    shooters: Vec<ObjectId>,
-    victim: ObjectId,
-    sink: Option<ObjectId>,
-    rows: String,
-    fx: Receiver<Observation>,
-}
 fn fixture(
     label: &str,
     health: f32,
@@ -34,12 +16,14 @@ fn fixture(
 ) -> Fixture {
     let rule = format!("LibraryQueuedDirect{label}Weapon");
     let rows = format!("LibraryQueuedDirect{label}Rows");
+    // The target is 10 units away. Use a close-range strike so enhanced
+    // rifle spread cannot change the exact damage and promotion thresholds.
     let weapon_source = format!(
         r#"
 Weapon {rule}
  PrimaryDamage = 100
  PrimaryDamageRadius = 0
- AttackRange = 200
+ AttackRange = 12
  DamageType = SMALL_ARMS
  RadiusDamageAffects = ENEMIES NEUTRALS
  ProjectileObject = NONE
@@ -47,53 +31,12 @@ Weapon {rule}
  DelayBetweenShots = 1000
  ClipSize = 8
  ClipReloadTime = 1000
- PreAttackDelay = 0
+ PreAttackDelay = {WIND_UP_MS}
  AntiGround = Yes
 End
 "#
     );
-    let damage_fx_source = format!(
-        r#"
-DamageFX {rows}
- VeterancyMajorFX = REGULAR SMALL_ARMS FX_{rows}_Regular
- VeterancyMajorFX = VETERAN SMALL_ARMS FX_{rows}_Veteran
- VeterancyMajorFX = ELITE SMALL_ARMS FX_{rows}_Elite
- VeterancyAmountForMajorFX = REGULAR SMALL_ARMS 0
- VeterancyAmountForMajorFX = VETERAN SMALL_ARMS 0
- VeterancyAmountForMajorFX = ELITE SMALL_ARMS 0
- VeterancyThrottleTime = REGULAR SMALL_ARMS 100
- VeterancyThrottleTime = VETERAN SMALL_ARMS 500
- VeterancyThrottleTime = ELITE SMALL_ARMS 900
-End
-FXList FX_{rows}_Regular
- Sound
-  Name = Sound_{rows}_Regular
- End
-End
-FXList FX_{rows}_Veteran
- Sound
-  Name = Sound_{rows}_Veteran
- End
-End
-FXList FX_{rows}_Elite
- Sound
-  Name = Sound_{rows}_Elite
- End
-End
-"#
-    );
-    let mut world = GameLogic::new();
-    let weapon = queued_damage_fx::parse_weapon_source(&weapon_source);
-    assert_eq!(weapon.1.clip_size, 8);
-    world.admit_receiving_weapon_snapshot(vec![weapon]).unwrap();
-    world.admit_damage_fx_source(&damage_fx_source).unwrap();
-    let fx = queued_damage_fx::admit_observed_source(&mut world, &damage_fx_source, &rows);
-    for (id, team) in [(0, Team::USA), (1, Team::China)] {
-        let mut player = Player::new(id, team, label, id == 0);
-        player.alliance_team = id as i32;
-        player.is_alive = true;
-        world.add_player(player);
-    }
+    let (mut world, fx) = queued_shot::setup(label, &rows, &weapon_source, 0.0);
     let make = |name: &str, hp: f32, xp: f32| {
         let mut t = ThingTemplate::new(name);
         t.set_health(hp)
@@ -173,117 +116,18 @@ End
         world.player_relationship(0, 1),
         game_engine::common::game_common::Relationship::Enemies
     );
-    world.set_current_frame(99);
-    world.queue_command(GameCommand {
-        command_type: CommandType::AttackObject { target_id: victim },
-        player_id: 0,
-        command_id: 1,
-        timestamp: UNIX_EPOCH + Duration::from_secs(1),
-        selected_units: shooters.clone(),
-        modifier_keys: ModifierKeys::default(),
-    });
     Fixture {
         world,
         shooters,
         victim,
+        intended: victim,
         sink,
         rows,
         fx,
     }
+    .queue()
 }
-impl Fixture {
-    fn accept(&mut self) {
-        self.world.update(); // frame99 aims
-        for source in &self.shooters {
-            assert_eq!(
-                self.world.host_objects()[source]
-                    .armament.weapon
-                    .as_ref()
-                    .unwrap()
-                    .ammo,
-                Some(8)
-            );
-            assert_eq!(
-                self.world.host_objects()[source]
-                    .weapon_discharge_marker()
-                    .sequence,
-                0
-            );
-        }
-        self.world.update(); // frame100 accepts exactly one shot per source
-        assert_eq!(self.world.get_current_frame(), 101);
-        for source in &self.shooters {
-            let o = &self.world.host_objects()[source];
-            assert_eq!(o.armament.weapon.as_ref().unwrap().ammo, Some(7));
-            assert!(o.weapon_discharge_marker().sequence > 0);
-            assert_eq!(o.weapon_discharge_marker().logic_frame, 100);
-        }
-        // Discharge sequence is world-owned, so simultaneous sources receive
-        // distinct sequence numbers, while each consumes exactly one round.
-        let mut sequences: Vec<_> = self
-            .shooters
-            .iter()
-            .map(|id| {
-                self.world.host_objects()[id]
-                    .weapon_discharge_marker()
-                    .sequence
-            })
-            .collect();
-        sequences.sort_unstable();
-        assert_eq!(
-            sequences,
-            (1..=self.shooters.len() as u64).collect::<Vec<_>>()
-        );
-    }
-    fn xp(&self) -> f32 {
-        self.shooters
-            .iter()
-            .filter_map(|id| self.world.host_objects().lookup(id))
-            .map(|o| o.veterancy.experience.current)
-            .sum()
-    }
-    fn take_fx(&self) -> Vec<Observation> {
-        self.fx.try_iter().collect()
-    }
-    fn expect_fx(&self, level: &str, source: Option<ObjectId>) {
-        let observed = self.take_fx();
-        assert_eq!(
-            observed
-                .iter()
-                .map(|event| (event.list.clone(), event.victim, event.source))
-                .collect::<Vec<_>>(),
-            vec![(
-                format!("FX_{}_{level}", self.rows),
-                Some(self.victim.0),
-                source.map(|id| id.0)
-            )]
-        );
-        // The actual native list ran before this report. These are the Sound
-        // names from its compiled nuggets, not a Common dispatch log or a
-        // claim that an audio device played the sound.
-        assert_eq!(
-            observed
-                .into_iter()
-                .flat_map(|event| event.sounds)
-                .collect::<Vec<_>>(),
-            vec![format!("Sound_{}_{level}", self.rows)]
-        );
-    }
-    fn no_repeat(&mut self) {
-        let xp = self.xp();
-        let sink_xp = self
-            .sink
-            .map(|id| self.world.host_objects()[&id].veterancy.experience.current);
-        self.world.update();
-        assert_eq!(self.xp(), xp);
-        assert_eq!(
-            self.sink
-                .map(|id| self.world.host_objects()[&id].veterancy.experience.current),
-            sink_xp
-        );
-        assert!(self.take_fx().is_empty());
-    }
-}
+
 fn instant(label: &str, health: f32, sink: bool) {
     let mut f = fixture(label, health, sink, 30000000, 1, 10.0);
     f.accept();

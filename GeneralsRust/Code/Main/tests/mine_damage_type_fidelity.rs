@@ -8,7 +8,7 @@ fn world() -> GameLogic {
         .admit_object_ini_sources([(
             "MineDamageOwner.ini".into(),
             "Object StructureArmorMineWitness\n KindOf = STRUCTURE\n Body = ActiveBody BodyTag\n MaxHealth = 10000\n InitialHealth = 10000\n End\n ArmorSet\n Conditions = None\n Armor = StructureArmor\n End\nEnd\n\
-             Object TestLandMine\n KindOf = MINE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n\
+             Object TestLandMine\n KindOf = MINE\n Behavior = MinefieldBehavior MineTag\n End\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n\
              Object TestDemoTrap\n KindOf = STRUCTURE SELECTABLE DEMOTRAP\n BuildCost = 400\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n".into(),
         )])
         .unwrap();

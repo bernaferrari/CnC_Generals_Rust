@@ -1,4 +1,4 @@
-use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
+use generals_main::game_logic::{GameLogic, ObjectId, Player, Team};
 use glam::Vec3;
 
 const TARGET: &str = "BoobyStatusOwnerTarget";
@@ -12,7 +12,6 @@ fn world() -> (GameLogic, ObjectId) {
         ),
     )])
     .expect("receiving Object INI admitted");
-    game.start_new_game(GameMode::SinglePlayer).unwrap();
     game.add_player(
         Player::new(3, Team::GLA, "TrapOwner", false).with_script_identity("TrapOwner"),
     );
