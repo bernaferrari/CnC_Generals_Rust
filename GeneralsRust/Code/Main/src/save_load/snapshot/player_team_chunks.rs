@@ -619,10 +619,13 @@ pub(super) fn apply_members(
     // A caller applying only this record has no Object admission phase.
     restore_rosters(world, teams)?;
     for (id, team) in bindings {
-        let object = world.host_object_mut(id).ok_or_else(|| {
-            SaveLoadError::Corrupted(format!("missing team member {}", id.0))
-        })?;
-        object.identity.team_instance_name.clone_from(&team.team_name);
+        let object = world
+            .host_object_mut(id)
+            .ok_or_else(|| SaveLoadError::Corrupted(format!("missing team member {}", id.0)))?;
+        object
+            .identity
+            .team_instance_name
+            .clone_from(&team.team_name);
         object.identity.team_instance_id = Some(team.team_id);
     }
     Ok(false)

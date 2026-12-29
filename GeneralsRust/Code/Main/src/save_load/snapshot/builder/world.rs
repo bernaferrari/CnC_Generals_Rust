@@ -1379,7 +1379,11 @@ impl SnapshotBuilder {
         Ok(())
     }
 
-    fn restore_path_claims(snapshot: &WorldSnapshot, game_logic: &mut GameLogic, pathfinder_ready: bool) -> SaveLoadResult<()> {
+    fn restore_path_claims(
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+        pathfinder_ready: bool,
+    ) -> SaveLoadResult<()> {
         // C++ Pathfinder cells are transient; AI loadPostProcess registers
         // goals again after the receiving actors and their state exist.
         game_logic.pathfinding_system.map_ready = pathfinder_ready;

@@ -1,8 +1,8 @@
 //! Core synchronous `ActiveBody::attemptDamage` pipeline orchestrator:
 //! hive forwarding, body begin, slaver/kill-pilot/reaction/bridge/state
 //! callbacks, kill XP, `onDie`, `DamageFX`, and finish.
-use super::*;
 use super::hive_damage::HiveDamageRoute;
+use super::*;
 
 use crate::game_logic::{
     ScriptPresentationEffects,
@@ -72,12 +72,22 @@ impl GameLogic {
             HiveDamageRoute::Absorb => return Ok(Some(OwnedDamageResult::default())),
             HiveDamageRoute::Forward { child, hp_before } => {
                 let result = self.resolve_body_damage(
-                    child, hit, &context, killer_team_override, after_damage_fx, effects,
+                    child,
+                    hit,
+                    &context,
+                    killer_team_override,
+                    after_damage_fx,
+                    effects,
                 )?;
                 // A callback can retire the child. Never fall through to the parent hull.
                 return Ok(Some(match result {
                     Some(result) => self.finish_hive_damage(
-                        child, hp_before, result, hit.damage_type, &context, effects,
+                        child,
+                        hp_before,
+                        result,
+                        hit.damage_type,
+                        &context,
+                        effects,
                     ),
                     None => OwnedDamageResult::default(),
                 }));

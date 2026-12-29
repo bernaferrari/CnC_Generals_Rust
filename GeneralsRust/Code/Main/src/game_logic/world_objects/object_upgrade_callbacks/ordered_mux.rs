@@ -739,17 +739,22 @@ impl GameLogic {
         };
         let definitions = &self.definitions.map_definitions.upgrade_definitions;
         let shares_mask = |name: &str| {
-            removed_mask != 0 && definitions.find_upgrade(name)
-                .is_some_and(|template| template.get_mask().bits() & removed_mask != 0)
+            removed_mask != 0
+                && definitions
+                    .find_upgrade(name)
+                    .is_some_and(|template| template.get_mask().bits() & removed_mask != 0)
         };
         let upgrades = &mut object.armament.upgrades;
         let before = upgrades.applied_upgrades.len() + upgrades.completed_object_upgrades.len();
         // Execution tags are exact keys. Completed upgrade names also accept INI casing.
-        upgrades.applied_upgrades.retain(|name| name != upgrade && !shares_mask(name));
-        upgrades.completed_object_upgrades.retain(|name| {
-            !name.eq_ignore_ascii_case(upgrade) && !shares_mask(name)
-        });
-        let removed = before != upgrades.applied_upgrades.len() + upgrades.completed_object_upgrades.len();
+        upgrades
+            .applied_upgrades
+            .retain(|name| name != upgrade && !shares_mask(name));
+        upgrades
+            .completed_object_upgrades
+            .retain(|name| !name.eq_ignore_ascii_case(upgrade) && !shares_mask(name));
+        let removed =
+            before != upgrades.applied_upgrades.len() + upgrades.completed_object_upgrades.len();
         for module in reset {
             module.set_executed(object, false);
         }
@@ -868,12 +873,16 @@ mod tests {
         let status = ModuleDataHandle::new(StatusBitsUpgradeModuleData::default());
         assert!(counts.bind(0, "StatusBitsUpgrade", "", &weapon).is_none());
         assert!(counts.bind(1, "WeaponBonusUpgrade", "", &weapon).is_none());
-        assert!(matches!(counts.bind(2, "statusbitsupgrade", "", &status),
-            Some(AuthoredOrderedUpgrade::StatusBits(0, _))));
+        assert!(matches!(
+            counts.bind(2, "statusbitsupgrade", "", &status),
+            Some(AuthoredOrderedUpgrade::StatusBits(0, _))
+        ));
         assert!(matches!(counts.bind(3, "WEAPONSETUPGRADE", "", &weapon),
             Some(AuthoredOrderedUpgrade::Named(key, NamedUpgrade::WeaponSet(_)))
                 if key == "WeaponSetUpgrade#3"));
-        assert!(matches!(counts.bind(4, "StatusBitsUpgrade", "", &status),
-            Some(AuthoredOrderedUpgrade::StatusBits(1, _))));
+        assert!(matches!(
+            counts.bind(4, "StatusBitsUpgrade", "", &status),
+            Some(AuthoredOrderedUpgrade::StatusBits(1, _))
+        ));
     }
 }

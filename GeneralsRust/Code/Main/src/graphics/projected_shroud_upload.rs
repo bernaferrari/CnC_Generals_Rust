@@ -192,7 +192,10 @@ impl ProjectedShroudGpuUploader {
         Some(state)
     }
 
-    fn create_texture(device: &wgpu::Device, state: ProjectedShroudTextureState) -> ProjectedShroudGpuTexture {
+    fn create_texture(
+        device: &wgpu::Device,
+        state: ProjectedShroudTextureState,
+    ) -> ProjectedShroudGpuTexture {
         let extent = state.extent;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Projected W3D shroud R8"),

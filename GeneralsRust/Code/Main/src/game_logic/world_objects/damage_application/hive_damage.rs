@@ -25,7 +25,8 @@ impl GameLogic {
         let authored_hive_body = parent
             .thing()
             .template
-            .modules.receiving_object_definition
+            .modules
+            .receiving_object_definition
             .as_ref()
             .map(|definition| {
                 definition
@@ -56,8 +57,7 @@ impl GameLogic {
         {
             return Parent;
         }
-        let Some((propagate, swallow)) = hive_damage_policy(parent, damage_type)
-        else {
+        let Some((propagate, swallow)) = hive_damage_policy(parent, damage_type) else {
             // Keep invalid admission from becoming an ordinary hull hit.
             return Absorb;
         };
@@ -76,10 +76,13 @@ impl GameLogic {
             let distance = offset.x * offset.x + offset.z * offset.z;
             // Strict comparison keeps the first member at equal 2D distance.
             if closest.as_ref().is_none_or(|(best, _)| distance < *best) {
-                closest = Some((distance, Forward {
-                    child: child.id,
-                    hp_before: child.active_body_ledger.health.current,
-                }));
+                closest = Some((
+                    distance,
+                    Forward {
+                        child: child.id,
+                        hp_before: child.active_body_ledger.health.current,
+                    },
+                ));
             }
         };
         if spawn_roster {
@@ -112,32 +115,35 @@ impl GameLogic {
         let child = self.objects.get(&child_id);
         let child_alive = child.is_some_and(|child| child.active_body_ledger.health.is_alive());
         let child_on_die_started = child.is_some_and(|child| child.status.death.started);
-            self.weapons.combat_system.note_kill_for_on_die(
-                child_id,
-                child_before,
-                child_result.destroyed,
-                child_alive,
-                child_on_die_started,
+        self.weapons.combat_system.note_kill_for_on_die(
+            child_id,
+            child_before,
+            child_result.destroyed,
+            child_alive,
+            child_on_die_started,
+        );
+        if let Some(force) = context.shock_wave_force()
+            && let Some(child) = self.objects.get_mut(&child_id)
+        {
+            let _ = child.apply_shock_wave_impulse_with_operation(
+                force,
+                self.timing.frame,
+                &mut effects.reborrow_for_world(
+                    &mut self.partition_manager,
+                    &self.host_trigger_world,
+                    &self.team_factory,
+                ),
             );
-            if let Some(force) = context.shock_wave_force()
-                && let Some(child) = self.objects.get_mut(&child_id)
-            {
-                let _ = child.apply_shock_wave_impulse_with_operation(
-                    force,
-                    self.timing.frame,
-                    &mut effects.reborrow_for_world(
-                        &mut self.partition_manager,
-                        &self.host_trigger_world,
-                        &self.team_factory,
-                    ),
-                );
-            }
-            self.weapons.combat_system.queue_under_attack_if_dealt(
-                child_id,
-                damage_type,
-                child_result.actual_damage_dealt,
-            );
-        OwnedDamageResult { destroyed: false, ..child_result }
+        }
+        self.weapons.combat_system.queue_under_attack_if_dealt(
+            child_id,
+            damage_type,
+            child_result.actual_damage_dealt,
+        );
+        OwnedDamageResult {
+            destroyed: false,
+            ..child_result
+        }
     }
 }
 
@@ -150,13 +156,15 @@ fn hive_damage_policy(
     if parent
         .thing()
         .template
-        .modules.receiving_object_definition
+        .modules
+        .receiving_object_definition
         .is_some()
     {
         let data = parent
             .thing()
             .template
-            .draw.receiving_client_template
+            .draw
+            .receiving_client_template
             .as_ref()
             .and_then(|receiving| {
                 receiving.behavior_modules().iter().find(|entry| {

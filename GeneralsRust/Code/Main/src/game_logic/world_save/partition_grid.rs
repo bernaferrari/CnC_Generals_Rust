@@ -94,7 +94,9 @@ impl GameLogic {
                 self.partition_manager.unregister_object(id.0);
                 self.objects
                     .get_mut(id)
-                    .ok_or_else(|| format!("boundary object {} disappeared before detachment", id.0))?
+                    .ok_or_else(|| {
+                        format!("boundary object {} disappeared before detachment", id.0)
+                    })?
                     .forget_retired_partition_scalar_receipt();
             }
             shroud_owner
@@ -113,7 +115,8 @@ impl GameLogic {
             self.partition_manager.fog_scene_mut().set_lock_ghost_objects(true);
             // Always restore fog and ghost links after a notification error.
             let notification_result = ids.into_iter().try_for_each(|id| {
-                let missing = || format!("boundary object {} disappeared during notification", id.0);
+                let missing =
+                    || format!("boundary object {} disappeared during notification", id.0);
                 let actor = self.objects.handle(id).ok_or_else(missing)?;
                 let object = self.objects.resolve_mut(&actor).ok_or_else(missing)?;
                 self.partition_manager.attach_receiving_object(object);

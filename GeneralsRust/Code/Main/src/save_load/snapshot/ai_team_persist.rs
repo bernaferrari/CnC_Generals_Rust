@@ -569,9 +569,12 @@ pub(super) fn prepare<'a>(
         .pending_order
         .iter()
         .map(|id| {
-            let path = orders.get(id)
+            let path = orders
+                .get(id)
                 .and_then(|order| order.pending_path.as_ref())
-                .ok_or_else(|| SaveLoadError::Corrupted(format!("missing pending path for {id}")))?;
+                .ok_or_else(|| {
+                    SaveLoadError::Corrupted(format!("missing pending path for {id}"))
+                })?;
             let mut request = restore_pending_path(ObjectId(*id), path);
             if let Some(goals) = appends.get(id) {
                 request.follow_path_appends = goals.iter().copied().map(Vec3::from_array).collect();
@@ -594,7 +597,10 @@ fn clear_navigation_links(object: &mut Object) {
     object.motion.navigation.pending_quick_path_goal = false;
 }
 
-pub(super) fn apply_prepared(prepared: Option<PreparedAiTeam<'_>>, world: &mut GameLogic) -> SaveLoadResult<()> {
+pub(super) fn apply_prepared(
+    prepared: Option<PreparedAiTeam<'_>>,
+    world: &mut GameLogic,
+) -> SaveLoadResult<()> {
     let Some(PreparedAiTeam { record, pending }) = prepared else {
         // The complete Object snapshot owns the canonical path, cursor and target.
         let idle = ObjectAiOrderPersist {
