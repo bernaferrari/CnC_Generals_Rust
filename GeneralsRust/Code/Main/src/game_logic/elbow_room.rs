@@ -122,8 +122,20 @@ impl ElbowRoom {
         self.berths.get(&id).is_some_and(|b| b.at.distance(to) < 2.)
     }
 
-    /// Only a live, unmodified ground order may use coordinated movement.
+    pub(super) fn post_count(&self) -> usize {
+        self.berths.len()
+    }
+
+    pub(super) fn post_ids(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.berths.keys().copied()
+    }
+
     pub(super) fn marching(&self, o: &Object) -> bool {
+        self.berths.get(&o.id).is_some_and(|b| b.mass) && self.on_formation_move(o)
+    }
+
+    /// Only a live, unmodified ground order may use coordinated movement.
+    pub(super) fn on_formation_move(&self, o: &Object) -> bool {
         o.ai_state() == AIState::Moving
             && !o.movement_yield.is_moving_away()
             && !o.moving_backwards
@@ -139,7 +151,7 @@ impl ElbowRoom {
             && o.requested_destination.is_some_and(|goal| {
                 self.berths
                     .get(&o.id)
-                    .is_some_and(|b| b.mass && b.at.distance_squared(goal.xz()) < 4.)
+                    .is_some_and(|b| b.at.distance_squared(goal.xz()) < 4.)
             })
     }
 
@@ -231,7 +243,12 @@ impl GameLogic {
             .iter()
             .filter_map(|id| {
                 let o = self.objects.get(id)?;
-                let to = *o.movement.path.last()?;
+                let to = if self.fieldcraft.experiment.rank_by_destination {
+                    o.requested_destination
+                        .or_else(|| o.movement.path.last().copied())?
+                } else {
+                    *o.movement.path.last()?
+                };
                 // Whoever is already rolling just goes on.
                 (o.physical_velocity().xz().length() < 1.)
                     .then(|| (o.get_position().xz().distance(to.xz()), *id))

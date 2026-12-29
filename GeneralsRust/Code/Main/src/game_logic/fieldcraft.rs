@@ -133,8 +133,19 @@ impl PositionIndex {
     }
 }
 
+/// Optional tuning for a traffic lab world. Ordinary matches, recordings
+/// and restored worlds always start with the normal routing policy.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct TrafficExperiment {
+    pub(crate) lane_strength: f32,
+    pub(crate) congestion_price: f32,
+    pub(crate) rank_by_destination: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Fieldcraft {
+    #[serde(skip)]
+    pub(crate) experiment: TrafficExperiment,
     men: BTreeMap<ObjectId, Man>,
     pub(crate) room: super::elbow_room::ElbowRoom,
     /// New units on their way into a shelter.

@@ -2,6 +2,7 @@
 //! once per visited cell, independent of transient occupancy. On a retry, price
 //! parked hulls separately and check that the vehicle can enter its first leg.
 //! Special surfaces and difficult searches fall back to the layered solver.
+pub(in crate::game_logic) mod capacity;
 use super::{GridPos, KindOf, Object, PathfindingGrid, SURFACE_GROUND};
 use glam::Vec3;
 use std::cmp::Reverse;
@@ -80,6 +81,17 @@ impl RankRoutes {
         actor: &Object,
         to: Vec3,
         retry: bool,
+    ) -> Option<Vec<Vec3>> {
+        self.search(grid, actor, to, retry, None)
+    }
+
+    fn search(
+        &mut self,
+        grid: &PathfindingGrid,
+        actor: &Object,
+        to: Vec3,
+        retry: bool,
+        load: Option<(&capacity::Traffic, f32)>,
     ) -> Option<Vec<Vec3>> {
         if self.clearance.is_empty() {
             let n = (grid.width as usize).checked_mul(grid.height as usize)?;
@@ -190,7 +202,10 @@ impl RankRoutes {
                 } else {
                     0
                 };
-                let g = cost + toll + if diagonal { 14 } else { 10 };
+                let queue = load.map_or(0, |(traffic, price)| {
+                    (price * traffic.cost(q, x, y)) as u32
+                });
+                let g = cost + toll + queue + if diagonal { 14 } else { 10 };
                 let j = index(q);
                 if self.seen[j] == self.generation && self.cost[j] <= g {
                     continue;
@@ -228,7 +243,7 @@ mod tests {
     use crate::game_logic::{HostGeometryType, LocomotorAppearance, ObjectId, Team, ThingTemplate};
     use generals_sim::pathfinding::PathfindCellType;
 
-    fn mover(kind: KindOf, at: Vec3) -> Object {
+    pub(super) fn mover(kind: KindOf, at: Vec3) -> Object {
         let mut template = ThingTemplate::new("RankMover");
         template.add_kind_of(kind).set_health(100.);
         if kind == KindOf::Vehicle {

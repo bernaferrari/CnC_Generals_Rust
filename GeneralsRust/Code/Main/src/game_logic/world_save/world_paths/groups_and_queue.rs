@@ -548,7 +548,9 @@ impl GameLogic {
         if self.motion_rules.enhanced() && self.pathfinding_system.pending_path_count() > 0 {
             self.survey_parked_hulls();
         }
-        let mut ranks = crate::game_logic::pathfinding::rank_routes::RankRoutes::default();
+        use crate::game_logic::pathfinding::rank_routes::{RankRoutes, capacity::Capacity};
+        let mut ranks = RankRoutes::default();
+        let mut capacity = Capacity::default();
         while self.pathfinding_system.pathfind_budget_remaining() && ranks.searches < 128 && ranks.expanded < 16_384 {
             let Some(mut queued) = self.pathfinding_system.pop_pending_path() else {
                 break;
@@ -574,12 +576,10 @@ impl GameLogic {
                 && actor.can_move() && !actor.is_blocked_and_stuck && actor.ignored_obstacle_id.is_none()
                 && actor.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
                 && (actor.locomotor_surfaces == 0 || actor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_GROUND != 0)
-                && self.fieldcraft.room.marching(actor)
+                && self.fieldcraft.room.on_formation_move(actor)
                 && let Some(goal) = actor.requested_destination
                 && self.path_layer_for_point(goal) == actor.pathfind_layer
-                && let Some(points) = ranks.route(
-                    &self.pathfinding_system.grid, actor, goal, self.fieldcraft.room.stalled(unit, self.frame),
-                )
+                && let Some(points) = capacity.route(&mut ranks, self, actor, goal)
             {
                 let start = actor.get_position();
                 let path = self.route_for_points(points);

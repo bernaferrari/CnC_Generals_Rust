@@ -151,6 +151,20 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
     Ok(measure(&definitions, scene, picture)?.report)
 }
 
+fn road_weight(name: &str) -> Result<f32, String> {
+    // A search expands at most 4096 nodes, each with pressure <= 6.
+    // A u16-sized price leaves ample room in the u32 path cost for
+    // the heuristic, diagonal steps and parked hulls.
+    match std::env::var(name) {
+        Err(std::env::VarError::NotPresent) => Ok(0.),
+        value => value
+            .ok()
+            .and_then(|raw| raw.parse().ok())
+            .filter(|value| (0.0..=f32::from(u16::MAX)).contains(value))
+            .ok_or_else(|| format!("{name} must be a finite number from 0 to 65535")),
+    }
+}
+
 fn field(definitions: &RetailWorldDefinitions) -> Result<GameLogic, String> {
     let mut world = definitions.boot_skirmish_world()?;
     world.with_own_services_mut(|world| -> Result<(), String> {
@@ -159,6 +173,11 @@ fn field(definitions: &RetailWorldDefinitions) -> Result<GameLogic, String> {
             return Err(format!("{MAP} did not load"));
         }
         world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.fieldcraft.experiment = crate::game_logic::fieldcraft::TrafficExperiment {
+            lane_strength: road_weight("ROAD_LAB")?,
+            congestion_price: road_weight("ROAD_PRICE")?,
+            rank_by_destination: std::env::var_os("RIPPLE_LAB").is_some(),
+        };
         Ok(())
     })?;
     Ok(world)
