@@ -250,3 +250,6 @@ window.onkeydown=e=>{
 window.onresize=draw;
 installCamera(panes[0]);
 syncLayout();
+
+// Embedded previews are opened by an explicit play action on the release site.
+if (new URLSearchParams(location.search).get("play") === "1") play(true);

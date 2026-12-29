@@ -23,9 +23,11 @@ class Publication(unittest.TestCase):
     def test_archive_rejects_work_files_and_seed_packs(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "source.zip"
-            for extra in ("", "runs/private.txt", "scripts/pack.json", "../pack", "src/x.wasm"):
+            for extra in ("", "runs/private.txt", "scripts/pack.json", "../pack", "src/x.wasm",
+                          "web/private.json", "web/dist/site/app.js", "web/node_modules/test.ts"):
                 with zipfile.ZipFile(archive, "w") as z:
-                    for name in ("Cargo.toml", "src/solver.rs", "README.md", "PROTOCOL.md", extra):
+                    for name in ("Cargo.toml", "src/solver.rs", "README.md", "PROTOCOL.md",
+                                 "web/package-lock.json", "web/src/App.tsx", extra):
                         if name:
                             z.writestr("TrafficChallenge/" + name, "")
                 if extra:
@@ -33,6 +35,20 @@ class Publication(unittest.TestCase):
                         publish.check_archive(archive)
                 else:
                     publish.check_archive(archive)
+
+    def test_thumbnail_keeps_map_rows_and_sampled_pose_aligned(self):
+        grid = dict(width=3, height=2, cell=10, blocked=[False, True, True, True, False, False],
+                    ground=["Exposed"] + ["Road"] * 5)
+        scene = dict(grid=grid, agents=[dict(group=2)], rules=dict(capture=None), ticks=60)
+        recording = dict(scene=scene, hz=30, actors=[[6, 3]],
+                         frames=[dict(poses=[10*x, 50, 1571]) for x in range(6)])
+        thumbnail = publish.preview("hybrid", recording)
+        self.assertEqual(thumbnail["walls"], "M10 0h20v10h-20ZM0 10h10v10h-10Z")
+        self.assertEqual(thumbnail["danger"], "M0 0h10v10h-10Z")
+        self.assertEqual(thumbnail["seconds"], 2)
+        track, = thumbnail["tracks"]
+        self.assertEqual(track["points"], "0,5 1,5 2,5 3,5 4,5")
+        self.assertEqual((track["x"], track["y"], track["angle"]), (4, 5, 90))
 
     def test_replays_must_match_reference_and_use_the_local_viewer(self):
         case = dict(benchmark=bench.VERSION, scene="parking", seed=137, order=0,
@@ -68,10 +84,9 @@ class PracticeCheckout(unittest.TestCase):
             files = subprocess.check_output(
                 ["git", "-C", str(practice), "ls-tree", "-r", "--name-only", "HEAD"],
                 text=True).splitlines()
-            for private in ("PILOT.md", "scripts/publish.py", "scripts/test_publish.py",
-                            "scripts/landing.html"):
+            for private in ("PILOT.md", "scripts/publish.py", "scripts/test_publish.py"):
                 self.assertNotIn(private, files)
-            self.assertFalse(any(name.startswith(("src/hybrid/", "runs/")) for name in files))
+            self.assertFalse(any(name.startswith(("src/hybrid/", "runs/", "web/")) for name in files))
             for name in ("baselines", "hybrid"):
                 self.assertTrue((practice / f"src/{name}.rs").read_text().startswith("compile_error!"))
             for name in ("field", "tactics"):

@@ -20,7 +20,7 @@ def copy_source(src, dst):
     elif src.is_dir():
         dst.mkdir()
         for entry in sorted(src.iterdir()):
-            if entry.name not in (".git", "target", "__pycache__", ".DS_Store"):
+            if entry.name not in (".git", "target", "dist", "node_modules", "__pycache__", ".DS_Store"):
                 copy_source(entry, dst / entry.name)
     else:
         raise ValueError(f"missing or unsupported source {src}")
@@ -65,7 +65,7 @@ pub(super) fn build_field(_: &str, _: &mut generated::Layout) -> Option<Scene> {
     None
 }
 """)
-    for path in ["scripts/publish.py", "scripts/test_publish.py", "scripts/landing.html"]:
+    for path in ["scripts/publish.py", "scripts/test_publish.py"]:
         (snapshot / path).unlink()
     replace("README.md", """# Traffic Challenge practice checkout
 
@@ -96,7 +96,7 @@ def split(paths, *, blind=False):
             raise ValueError(f"choose a new path, {path} already exists")
         if any(other.resolve() in path.resolve().parents for other in paths):
             raise ValueError("checkout paths must not contain one another")
-        if any((ROOT / name) in path.resolve().parents for name in PROJECT + EXTRAS):
+        if any((ROOT / name) in path.resolve().parents for name in PROJECT + EXTRAS + ("web",)):
             raise ValueError("choose a folder outside the copied sources")
     with tempfile.TemporaryDirectory() as tmp:
         snapshot = Path(tmp)
@@ -107,8 +107,10 @@ def split(paths, *, blind=False):
             copy_source(ROOT / name, snapshot / name)
         if blind:
             make_blind(snapshot)
-        elif (ROOT / "PILOT.md").is_file():
-            copy_source(ROOT / "PILOT.md", snapshot / "PILOT.md")
+        else:
+            for extra in ("PILOT.md", "web"):
+                if (ROOT / extra).exists():
+                    copy_source(ROOT / extra, snapshot / extra)
         for path in paths:
             shutil.copytree(snapshot, path)
             baseline(path)

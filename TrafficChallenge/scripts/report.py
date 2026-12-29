@@ -5,10 +5,9 @@ from pathlib import Path
 import plots
 from leaderboard import MIN_LAYOUTS, RESAMPLES
 
-ICON = """<svg viewBox="0 0 32 32" aria-hidden="true">
-<path d="M2 4H30M2 28H30" stroke="#a2ea97" stroke-width="3"/>
-<path d="M2 11H22Q26 11 30 16M2 21H10Q14 21 19 16Q24 11 30 11"
- stroke="white" stroke-width="2.5" fill="none"/></svg>"""
+ICON = """<svg viewBox="0 0 48 36" fill="#ff733c" aria-hidden="true">
+<path d="M1 33 14 3h9L10 33zm13 0L27 3h9L23 33zm13 0L40 3h7L34 33z"/>
+</svg>"""
 
 
 def page(title, tag, subtitle, sections, footer):
