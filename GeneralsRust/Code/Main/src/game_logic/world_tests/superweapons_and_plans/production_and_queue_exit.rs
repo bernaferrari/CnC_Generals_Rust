@@ -316,7 +316,7 @@ fn build_barracks_with_authored_dozer(logic: &mut GameLogic, at: Vec3) -> Object
     {
         let site = logic.host_object_mut(id).expect("scaffold");
         site.set_status_under_construction(true);
-        site.construction_percent = 0.0;
+        site.construction.percent = 0.0;
     }
     let dozer_id = logic
         .create_object_for_player("TestDozer", 0, at + Vec3::new(5.0, 0.0, 0.0))
@@ -342,7 +342,7 @@ fn host_construction_completes_without_coupled_shadow() {
     assert!(
         !obj.status.under_construction,
         "host-only construction must finish (percent={})",
-        obj.construction_percent
+        obj.construction.percent
     );
     assert!(
         game_logic.enqueue_production(id, "TestInfantry".to_string()),
@@ -368,7 +368,7 @@ fn host_construction_completes_when_sole_tick_unmapped() {
         assert!(
             !obj.status.under_construction,
             "unmapped sole-tick construction must finish (percent={})",
-            obj.construction_percent
+            obj.construction.percent
         );
         assert!(
             game_logic.enqueue_production(id, "TestInfantry".to_string()),
@@ -586,7 +586,7 @@ fn scud_storm_door_open_queues_idle_loop() {
     game_logic.frame = 0;
     if let Some(o) = game_logic.host_object_mut(id) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     game_logic
         .update_ai(&[id], 1.0 / 30.0)

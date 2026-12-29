@@ -63,7 +63,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     for id in [p0_plant, p1_drain] {
         let object = logic.host_object_mut(id).expect("power object");
         object.set_status_under_construction(false);
-        object.construction_percent = 1.0;
+        object.construction.percent = 1.0;
     }
     // The host recognises power-plant-like fixture names and may seed a
     // production value.  Pin both sides of the deliberately asymmetric grid
@@ -95,7 +95,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     for id in [p0_building, p1_building] {
         let object = logic.host_object_mut(id).expect("construction object");
         object.set_status_under_construction(true);
-        object.construction_percent = 0.0;
+        object.construction.percent = 0.0;
     }
     let p0_dozer = logic
         .create_object_for_player("OwnerScopedDozer", 0, Vec3::new(5.0, 0.0, 0.0))
@@ -124,7 +124,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     for id in [p0_ready_supply, p1_ready_supply] {
         let object = logic.host_object_mut(id).expect("ready supply center");
         object.set_status_under_construction(false);
-        object.construction_percent = 1.0;
+        object.construction.percent = 1.0;
     }
 
     let p0_supply = logic
@@ -163,17 +163,17 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     for _ in 0..300 {
         if [p0_building, p1_building]
             .iter()
-            .all(|id| logic.host_object(*id).unwrap().construction_percent > 0.0)
+            .all(|id| logic.host_object(*id).unwrap().construction.percent > 0.0)
         {
             break;
         }
         advance_logic_frames(&mut logic, 1);
     }
     let before = [p0_building, p1_building]
-        .map(|id| logic.host_object(id).unwrap().construction_percent);
+        .map(|id| logic.host_object(id).unwrap().construction.percent);
     advance_logic_frames(&mut logic, 20);
-    let p0_gain = logic.host_object(p0_building).unwrap().construction_percent - before[0];
-    let p1_gain = logic.host_object(p1_building).unwrap().construction_percent - before[1];
+    let p0_gain = logic.host_object(p0_building).unwrap().construction.percent - before[0];
+    let p1_gain = logic.host_object(p1_building).unwrap().construction.percent - before[1];
     assert!(
         p0_gain > 0.0,
         "p0 must build, gain={p0_gain}: {}",
@@ -342,7 +342,7 @@ fn authored_power_plant_upgrade_adds_energy_bonus_once_by_module_not_name() {
     for id in [authored, named] {
         let plant = logic.host_object_mut(id).unwrap();
         plant.power_provided = 5;
-        plant.construction_percent = 1.0;
+        plant.construction.percent = 1.0;
         plant.set_status_under_construction(false);
     }
     assert!(logic.apply_authored_power_plant_upgrades(authored, |n| n == "Upgrade_TestRods"));
@@ -848,7 +848,7 @@ End
         .expect("zero-bonus behavior object");
     for id in [plant_id, name_only_id, zero_bonus_id] {
         let object = logic.host_object_mut(id).expect("created plant");
-        object.construction_percent = 1.0;
+        object.construction.percent = 1.0;
         object.set_status_under_construction(false);
         object.power_provided = 10;
     }
@@ -968,7 +968,7 @@ End
         (actual_damage - raw_requested_drain).abs() < 0.001,
         "the retail StructureArmor Penalty default and zero scalar armor preserve the requested drain (requested {raw_requested_drain}, actual {actual_damage})"
     );
-    assert_eq!(logic.observations.overcharge_exhaustions, 0);
+    assert_eq!(logic.observations.construction.overcharge_exhaustions, 0);
 
     {
         let mut executor = CommandExecutor::new(&mut logic, 0);
@@ -1015,7 +1015,7 @@ End
         dead_plant.power_provided, 10,
         "onDelete withdraws the boost while base Team power is still installed"
     );
-    assert_eq!(logic.observations.overcharge_exhaustions, 0);
+    assert_eq!(logic.observations.construction.overcharge_exhaustions, 0);
     assert!(
         logic.has_pending_destroy_work(),
         "retail DestroyDie must queue the reactor without a fabricated topple"

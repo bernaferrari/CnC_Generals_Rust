@@ -310,7 +310,7 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
         object.production_doors.phases = [1, 0, 0, 0];
         object.production_doors.phase_end_frames = [140, 0, 0, 0];
         object.production_doors.hold_opens[0] = true;
-        object.construction_complete_clear_frame = 90;
+        object.construction.complete_clear_frame = 90;
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -341,7 +341,7 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
     assert_eq!(object.production_doors.phases, [1, 0, 0, 0]);
     assert_eq!(object.production_doors.phase_end_frames, [140, 0, 0, 0]);
     assert!(object.production_doors.hold_opens[0]);
-    assert_eq!(object.construction_complete_clear_frame, 90);
+    assert_eq!(object.construction.complete_clear_frame, 90);
 }
 
 #[test]

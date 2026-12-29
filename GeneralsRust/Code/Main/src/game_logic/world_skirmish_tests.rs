@@ -490,7 +490,7 @@ fn america_vehicle_dozer_is_retail_starting_builder() {
         .find(|o| o.template_name == "SpawnedBuilderScaffold")
         .unwrap();
     assert!(site.status.under_construction);
-    assert_eq!(site.builder_id, Some(builder));
+    assert_eq!(site.construction.builder_id, Some(builder));
 }
 
 #[test]

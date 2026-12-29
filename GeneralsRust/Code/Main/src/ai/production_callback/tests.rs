@@ -640,7 +640,7 @@ fn produced_collector_visits_saved_build_list_in_order_without_touching_peer() {
                 .map(|row| row.current_gatherers).collect::<Vec<_>>();
             visits.push((center, counts));
             assert!(world.unit_command_ai_dock_supply_center(truck, center, None));
-            assert_eq!(world.host_object(truck).unwrap().preferred_dock_id, Some(center));
+            assert_eq!(world.host_object(truck).unwrap().supply.preferred_dock_id, Some(center));
         },
     ).unwrap();
     assert_eq!(visits, [
@@ -650,7 +650,7 @@ fn produced_collector_visits_saved_build_list_in_order_without_touching_peer() {
     let rows = &restored.ai_manager.ai_players[&1].building_queue;
     assert_eq!(rows.iter().map(|r| r.current_gatherers).collect::<Vec<_>>(), [1, 0, 1, 0]);
     let truck = restored.host_object(truck).unwrap();
-    assert_eq!(truck.preferred_dock_id, Some(centers[2]));
+    assert_eq!(truck.supply.preferred_dock_id, Some(centers[2]));
     assert_eq!(truck.target, Some(centers[2]));
     assert_eq!(truck.ai_state(), AIState::ReturningResources);
     let after = builder.create_world_snapshot(&restored).unwrap();

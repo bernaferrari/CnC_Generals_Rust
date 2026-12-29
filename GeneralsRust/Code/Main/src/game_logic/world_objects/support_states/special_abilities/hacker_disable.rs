@@ -304,7 +304,7 @@ impl GameLogic {
         self.hero_abilities
             .disable_fx_toggle
             .insert(object_id, new_do_fx);
-        #[cfg(test)] { self.observations.hacker_disable_building_count = self.observations.hacker_disable_building_count.saturating_add(1); }
+        #[cfg(test)] { self.observations.combat.hacker_disable_building_count = self.observations.combat.hacker_disable_building_count.saturating_add(1); }
 
         // HDB is an intrinsic persistent SpecialAbilityUpdate. An omitted
         // PersistentPrepTime is the C++ zero default, not a signal to turn it

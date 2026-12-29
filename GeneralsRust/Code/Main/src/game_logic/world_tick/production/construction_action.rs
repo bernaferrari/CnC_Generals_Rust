@@ -25,7 +25,7 @@ impl GameLogic {
             return Ok(false);
         };
         if !target.status.under_construction
-            || target.builder_id.is_some_and(|owner| owner != builder)
+            || !target.construction.accepts_builder(builder)
         {
             return Ok(false);
         }
@@ -53,13 +53,13 @@ impl GameLogic {
         let target = self.objects.get_mut(&site).expect("borrowed site");
         target.set_under_construction_model_conditions(true);
         // CPP510-536: percent, raw health, then producer and builder, one logic frame.
-        target.construction_percent = (target.construction_percent + 1. / frames).min(1.);
+        target.construction.percent = (target.construction.percent + 1. / frames).min(1.);
         target.internal_change_health(target.health.maximum / frames);
         self.health_events
             .record_applied_heal(site, target.health.current);
         target.producer_id = Some(builder);
-        target.builder_id = Some(builder);
-        if target.construction_percent < 1. {
+        target.construction.builder_id = Some(builder);
+        if target.construction.percent < 1. {
             return Ok(false);
         }
         self.construction_events
@@ -142,7 +142,7 @@ impl GameLogic {
                     .objects
                     .get(&site)
                     .filter(|o| o.status.under_construction)
-                    .and_then(|o| o.builder_id);
+                    .and_then(|o| o.construction.builder_id);
                 if let Some(builder) = builder {
                     self.dozer_build_action_frame_owned(builder, site, effects)?;
                 }

@@ -26,7 +26,6 @@ impl DrawConditionFacts {
             // C++ MODELCONDITION_ARMED (ModelState.h:163) has no automatic
             // producer anywhere in GeneralsMD/Code; do not synthesize it from
             // armed-rider transports.
-            let _ = self.armed;
         }
         // SlowDeathBehavior.cpp:286,395–403 and PhysicsUpdate.cpp:865–866
         // own EXPLODED_FLAILING, EXPLODED_BOUNCING and SPLATTED. Keep those
@@ -84,7 +83,8 @@ impl DrawConditionFacts {
             use generals_sim::object::body::apply_body_damage_model_bits;
             // C++ ActiveBody.cpp:1219: a building that is still going up is
             // short of health, not damaged.
-            let body = if (self.under_construction || self.whole) && !self.destroyed {
+            let whole = self.enhanced_models && self.is_structure;
+            let body = if (self.under_construction || whole) && !self.destroyed {
                 BodyDamageType::Pristine
             } else {
                 BodyDamageType::from_ordinal(self.body_damage_state)

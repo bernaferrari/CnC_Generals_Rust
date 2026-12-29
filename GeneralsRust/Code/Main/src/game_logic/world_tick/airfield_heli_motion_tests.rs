@@ -182,7 +182,7 @@ End
         CommandExecutor::new(&mut logic, 0)
             .execute_command(command)
             .unwrap() == CommandResult::Success);
-    let state = logic.heli_takeoff_or_landing.motion(heli).unwrap();
+    let state = logic.airfields.helipad_motion.motion(heli).unwrap();
     assert!(state.landing);
     assert_eq!(state.airfield_id, pad);
     assert_eq!(state.leg(), HelipadLeg::First);
@@ -201,7 +201,7 @@ fn authored_helipad_callback_issues_goal_without_integrating_pose() {
         || {
             let (mut logic, _, heli) = authored_match();
             let before = logic.objects[&heli].get_position();
-            let goal = logic.heli_takeoff_or_landing.motion(heli).unwrap().points()[0];
+            let goal = logic.airfields.helipad_motion.motion(heli).unwrap().points()[0];
             let _ = logic.tick_airfield_parking_heal();
             let object = &logic.objects[&heli];
             assert_eq!(
@@ -223,20 +223,20 @@ fn authored_helipad_leg_threshold_is_inclusive_3d_without_pose_snap() {
         "authored_helipad_leg_threshold_is_inclusive_3d_without_pose_snap",
         || {
             let (mut logic, _, heli) = authored_match();
-            let path = logic.heli_takeoff_or_landing.motion(heli).unwrap().points();
+            let path = logic.airfields.helipad_motion.motion(heli).unwrap().points();
             let outside = path[0] + Vec3::new(0.0, 3.01, 0.0);
             logic.set_fixture_object_position(heli, outside);
             logic
                 .step_heli_takeoff_or_landing(heli, &mut Default::default())
                 .unwrap();
-            assert_eq!(logic.heli_takeoff_or_landing.motion(heli).unwrap().leg(), HelipadLeg::First);
+            assert_eq!(logic.airfields.helipad_motion.motion(heli).unwrap().leg(), HelipadLeg::First);
             assert_eq!(logic.objects[&heli].get_position(), outside);
             let boundary = path[0] + Vec3::new(0.0, 3.0, 0.0);
             logic.set_fixture_object_position(heli, boundary);
             logic
                 .step_heli_takeoff_or_landing(heli, &mut Default::default())
                 .unwrap();
-            assert_eq!(logic.heli_takeoff_or_landing.motion(heli).unwrap().leg(), HelipadLeg::Second);
+            assert_eq!(logic.airfields.helipad_motion.motion(heli).unwrap().leg(), HelipadLeg::Second);
             assert_eq!(
                 logic.objects[&heli].get_position(),
                 boundary,
@@ -249,7 +249,7 @@ fn authored_helipad_leg_threshold_is_inclusive_3d_without_pose_snap() {
             logic
                 .step_heli_takeoff_or_landing(heli, &mut Default::default())
                 .unwrap();
-            assert!(logic.heli_takeoff_or_landing.motion(heli).is_none());
+            assert!(logic.airfields.helipad_motion.motion(heli).is_none());
             assert_eq!(logic.objects[&heli].ai_state(), AIState::Docked);
             assert_eq!(
                 logic.objects[&heli].get_position(),
@@ -279,7 +279,7 @@ fn authored_helipad_takeoff_completion_enters_owned_idle() {
             logic
                 .step_heli_takeoff_or_landing(heli, &mut Default::default())
                 .unwrap();
-            assert_eq!(logic.heli_takeoff_or_landing.motion(heli).unwrap().leg(), HelipadLeg::Second);
+            assert_eq!(logic.airfields.helipad_motion.motion(heli).unwrap().leg(), HelipadLeg::Second);
             logic.set_fixture_object_position(heli, approach);
             logic
                 .step_heli_takeoff_or_landing(heli, &mut Default::default())
@@ -316,7 +316,7 @@ fn authored_helipad_full_frame_has_only_the_driving_locomotor_motion() {
                 .get_mut(&heli)
                 .unwrap()
                 .return_to_base_requested = false;
-            control.heli_takeoff_or_landing.remove(heli);
+            control.airfields.helipad_motion.remove(heli);
             let before = actual.objects[&heli].get_position();
             for _ in 0..2 {
                 let frame = actual.frame;
@@ -347,8 +347,8 @@ fn authored_helipad_callbacks_use_the_driving_same_id_owner() {
             let (mut first, _, heli) = authored_match();
             let (mut second, _, other) = authored_match();
             assert_eq!(heli, other);
-            let first_goal = first.heli_takeoff_or_landing.motion(heli).unwrap().points()[0];
-            let second_goal = second.heli_takeoff_or_landing.motion(other).unwrap().points()[0];
+            let first_goal = first.airfields.helipad_motion.motion(heli).unwrap().points()[0];
+            let second_goal = second.airfields.helipad_motion.motion(other).unwrap().points()[0];
             let first_pose = first_goal + Vec3::new(0.0, 3.0, 0.0);
             let second_pose = second_goal + Vec3::new(0.0, 40.0, 0.0);
             first.set_fixture_object_position(heli, first_pose);
@@ -356,16 +356,16 @@ fn authored_helipad_callbacks_use_the_driving_same_id_owner() {
             first
                 .step_heli_takeoff_or_landing(heli, &mut Default::default())
                 .unwrap();
-            assert_eq!(first.heli_takeoff_or_landing.motion(heli).unwrap().leg(), HelipadLeg::Second);
-            assert_eq!(second.heli_takeoff_or_landing.motion(other).unwrap().leg(), HelipadLeg::First);
+            assert_eq!(first.airfields.helipad_motion.motion(heli).unwrap().leg(), HelipadLeg::Second);
+            assert_eq!(second.airfields.helipad_motion.motion(other).unwrap().leg(), HelipadLeg::First);
             assert_eq!(second.objects[&other].get_position(), second_pose);
             second
                 .step_heli_takeoff_or_landing(other, &mut Default::default())
                 .unwrap();
             assert_eq!(first.objects[&heli].get_position(), first_pose);
             assert_eq!(second.objects[&other].get_position(), second_pose);
-            assert_eq!(first.heli_takeoff_or_landing.motion(heli).unwrap().leg(), HelipadLeg::Second);
-            assert_eq!(second.heli_takeoff_or_landing.motion(other).unwrap().leg(), HelipadLeg::First);
+            assert_eq!(first.airfields.helipad_motion.motion(heli).unwrap().leg(), HelipadLeg::Second);
+            assert_eq!(second.airfields.helipad_motion.motion(other).unwrap().leg(), HelipadLeg::First);
         },
     );
 }
@@ -383,7 +383,7 @@ fn airfield_return_after_reload_targets_the_destroyed_producer() {
                 source.host_object(aircraft).unwrap().jet_producer_location_vec(),
                 Some(wreck)
             );
-            source.heli_takeoff_or_landing.remove(aircraft);
+            source.airfields.helipad_motion.remove(aircraft);
             source.release_airfield_parking_space_for_jet(aircraft);
             source.set_fixture_object_position(aircraft, Vec3::new(135.0, 120.0, 170.0));
             source.destroy_object(pad).unwrap();
@@ -425,7 +425,7 @@ fn helipad_save_continues_landing_and_takeoff_from_the_saved_leg() {
             for landing in [true, false] {
                 let (mut source, pad, heli) = authored_match();
                 let [approach, parking] = source
-                    .heli_takeoff_or_landing
+                    .airfields.helipad_motion
                     .motion(heli)
                     .unwrap()
                     .points();
@@ -440,7 +440,7 @@ fn helipad_save_continues_landing_and_takeoff_from_the_saved_leg() {
                     .host_object_mut(heli)
                     .unwrap()
                     .return_to_base_requested = false;
-                let motion = source.heli_takeoff_or_landing.motion(heli).unwrap();
+                let motion = source.airfields.helipad_motion.motion(heli).unwrap();
                 let builder = SnapshotBuilder::new();
                 let bytes = builder
                     .create_world_snapshot(&source)
@@ -453,7 +453,7 @@ fn helipad_save_continues_landing_and_takeoff_from_the_saved_leg() {
                 builder
                     .restore_from_snapshot(&saved, &mut restored)
                     .unwrap();
-                assert_eq!(restored.heli_takeoff_or_landing.motion(heli), Some(motion));
+                assert_eq!(restored.airfields.helipad_motion.motion(heli), Some(motion));
 
                 for goal in motion.points().into_iter().skip(usize::from(!landing)) {
                     for world in [&mut source, &mut restored] {
@@ -463,8 +463,8 @@ fn helipad_save_continues_landing_and_takeoff_from_the_saved_leg() {
                             .unwrap();
                     }
                     assert_eq!(
-                        source.heli_takeoff_or_landing.motion(heli),
-                        restored.heli_takeoff_or_landing.motion(heli),
+                        source.airfields.helipad_motion.motion(heli),
+                        restored.airfields.helipad_motion.motion(heli),
                     );
                     let expected = source.host_object(heli).unwrap();
                     let actual = restored.host_object(heli).unwrap();
@@ -476,7 +476,7 @@ fn helipad_save_continues_landing_and_takeoff_from_the_saved_leg() {
                     assert_eq!(actual.ai_state(), expected.ai_state());
                 }
 
-                assert!(restored.heli_takeoff_or_landing.motion(heli).is_none());
+                assert!(restored.airfields.helipad_motion.motion(heli).is_none());
                 assert_eq!(
                     restored.host_object(heli).unwrap().contained_by,
                     landing.then_some(pad)

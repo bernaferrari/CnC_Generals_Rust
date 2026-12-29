@@ -1232,11 +1232,11 @@ impl super::RenderPipeline {
     /// heap below it, and a hull leans the way the heap slopes.
     pub(super) fn climb(&mut self, u: &crate::presentation_frame::UnitRenderInput, matrix: Mat4) -> Mat4 {
         if self.ruins.heaps.is_empty() && self.ruins.climbers.is_empty() && self.remains.idle() { return matrix; }
-        if !u.rests_on_ground || u.is_structure { self.ruins.climbers.remove(&u.id); return matrix; }
-        let tick = self.interpolation.shown_tick(u.logic_frame);
-        let size = if u.object_type == crate::presentation_frame::PresentationObjectType::Infantry { 0. } else { u.selection_radius.clamp(4., 26.) };
+        if !u.rests_on_ground || u.conditions.is_structure { self.ruins.climbers.remove(&u.id); return matrix; }
+        let tick = self.interpolation.shown_tick(u.conditions.logic_frame);
+        let size = if u.conditions.object_type == crate::presentation_frame::PresentationObjectType::Infantry { 0. } else { u.selection_radius.clamp(4., 26.) };
         // Men step over wrecks and scrap. Tracks shove them.
-        let extra = if size == 0. && !u.destroyed { self.remains.slope(matrix.w_axis.truncate()) } else { 0. };
+        let extra = if size == 0. && !u.conditions.destroyed { self.remains.slope(matrix.w_axis.truncate()) } else { 0. };
         self.ruins.climb(u.id, matrix, size, tick, extra)
     }
 
@@ -1248,7 +1248,7 @@ impl super::RenderPipeline {
         let items = self.render_items.split_off(from);
         let hips = self.soldiers.contacts((id, 0)).map(|c| c[2]).filter(|_| kind == remains::Kind::Body);
         let middle = hips.map(|h| h.with_y(items[0].world_position.y));
-        self.remains.take(u, kind, middle, items, u.logic_frame);
+        self.remains.take(u, kind, middle, items, u.conditions.logic_frame);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1319,28 +1319,28 @@ impl super::RenderPipeline {
         let (mut movers, mut sites, mut loads, mut blocks) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let quiet = self.ruins.idle() && self.remains.idle();
         for u in units {
-            if u.is_structure {
-                if u.under_construction && !quiet { sites.push((u.position, u.selection_radius)); }
-                if !quiet && !u.destroyed && !u.under_construction
+            if u.conditions.is_structure {
+                if u.conditions.under_construction && !quiet { sites.push((u.position, u.selection_radius)); }
+                if !quiet && !u.conditions.destroyed && !u.conditions.under_construction
                     && let Some(o) = frame.objects.by_id(u.id) && o.max_height_above_position > 3.
                 {
                     let half = o.pick_box_half_extents.map_or(Vec2::splat(0.7 * u.selection_radius), Vec2::from);
                     let turn = u.world_matrix_with_drawable_instance(None).to_scale_rotation_translation().1;
                     blocks.push(Block { id: u.id, at: u.position, turn, half, tall: o.max_height_above_position, velocity: Vec3::ZERO });
                 }
-                if u.destroyed || self.ruins.holds(u.id) { continue; }
-                if !u.under_construction && !self.ruins.marks.contains_key(&u.id)
+                if u.conditions.destroyed || self.ruins.holds(u.id) { continue; }
+                if !u.conditions.under_construction && !self.ruins.marks.contains_key(&u.id)
                     && let Some(left) = frame.objects.by_id(u.id).filter(|o| o.health_max > 0.).map(|o| o.health_current / o.health_max).filter(|left| (0.001..0.985).contains(left))
                 {
                     self.ruins.marks.insert(u.id, Marks::weathered(left));
                 }
                 let models = || u.draw_models.iter().map(|m| &m.model_key).filter(|m| !m.trim().is_empty());
                 if models().next().is_none() { continue; }
-                let breaks = !u.under_construction && frame.objects.by_id(u.id).is_some_and(|o| !o.has_weapon);
+                let breaks = !u.conditions.under_construction && frame.objects.by_id(u.id).is_some_and(|o| !o.has_weapon);
                 let site = self.sites.look(u.id);
                 // What is being sold has no walls of its own any more.
                 if site.is_some_and(|s| s.0 == Stage::Selling) { continue; }
-                let built = site.filter(|_| u.under_construction).map(|s| super::building_sites::cladding(u.position.y, u.max_height_above_position, &s.1));
+                let built = site.filter(|_| u.conditions.under_construction).map(|s| super::building_sites::cladding(u.position.y, u.max_height_above_position, &s.1));
                 match self.ruins.standing.get_mut(&u.id) {
                     Some(s) => {
                         (s.breaks, s.built) = (breaks, built);
@@ -1354,10 +1354,10 @@ impl super::RenderPipeline {
                     }
                 }
             } else if !quiet {
-                let vehicle = u.object_type == crate::presentation_frame::PresentationObjectType::Vehicle;
+                let vehicle = u.conditions.object_type == crate::presentation_frame::PresentationObjectType::Vehicle;
                 let climb = self.ruins.climbers.get(&u.id).copied();
-                if let Some(c) = climb.filter(|_| !u.destroyed && (vehicle || u.velocity.length_squared() > 4.)) { loads.push((c, u.velocity.with_y(0.))); }
-                if !vehicle || u.destroyed || !u.rests_on_ground { continue; }
+                if let Some(c) = climb.filter(|_| !u.conditions.destroyed && (vehicle || u.velocity.length_squared() > 4.)) { loads.push((c, u.velocity.with_y(0.))); }
+                if !vehicle || u.conditions.destroyed || !u.rests_on_ground { continue; }
                 let at = u.position + Vec3::Y * climb.map_or(0., |c| c.lift);
                 let mut hull = Block::hull(u.id, &u.world_matrix_with_drawable_instance(None), u.selection_radius, u.velocity);
                 hull.at = at;

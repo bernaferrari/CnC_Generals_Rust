@@ -161,7 +161,7 @@ impl GameLogic {
             candidates,
             &mut Default::default(),
         )?;
-        #[cfg(test)] { self.observations.neutron_shell_blasts = self.observations.neutron_shell_blasts.saturating_add(1); }
+        #[cfg(test)] { self.observations.combat.neutron_shell_blasts = self.observations.combat.neutron_shell_blasts.saturating_add(1); }
         self.queue_audio_event(
             AudioEventRequest::new(NEUTRON_SHELL_AUDIO)
                 .with_position(impact)

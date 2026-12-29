@@ -26,6 +26,8 @@ pub(in crate::game_logic::object) use defaults::{
     default_pitch_roll_yaw_factor, default_true, default_unset_pathfind_cell, default_z_friction,
 };
 mod entity;
+mod work;
+pub use work::{Construction, Docking, Supply};
 mod rare;
 pub use rare::{AbsentState, Rare};
 mod rare_state;

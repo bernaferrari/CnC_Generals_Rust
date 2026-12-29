@@ -809,7 +809,7 @@ fn supply_center_accepts_deposit_same_player_only() {
     let cid = ObjectId(8801);
     let mut center = Object::new(t, cid, Team::USA);
     center.owner_player_id = Some(0);
-    center.construction_percent = 1.0;
+    center.construction.percent = 1.0;
     center.status.under_construction = false;
     logic.objects.insert(cid, center);
     assert!(logic.supply_center_accepts_deposit_for_test(cid, Team::USA, Some(0)));

@@ -4,20 +4,20 @@ use crate::game_logic::object::WeaponFireStatus;
 use generals_sim::object::animation_steering::SteeringAnimation;
 use generals_sim::weapon::WeaponSlotType;
 
-pub(super) struct DrawConditionFacts {
+/// Model selection state shared by immediate object queries and frozen mesh draws.
+/// Snapshot ordinals are decoded when the draw is prepared.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawConditionFacts {
     pub active_weapon_slot: WeaponSlotType,
     pub ai_state: crate::game_logic::AIState,
     pub airborne_target: bool,
     pub anim_steer_turn: SteeringAnimation,
-    pub armed: bool,
     pub armor_crate_upgrade: u8,
     pub attacking: bool,
     pub back_crushed: bool,
     pub body_damage_state: u8,
     pub captured: bool,
-    pub cell_is_cliff: bool,
     pub cell_is_underwater: bool,
-    pub combat_cycle_rider: u8,
     pub construction_percent: f32,
     pub continuous_fire_coast_until_frame: u32,
     pub continuous_fire_level: u8,
@@ -38,7 +38,6 @@ pub(super) struct DrawConditionFacts {
     pub logic_frame: u32,
     pub model_condition_bits: u128,
     pub moving: bool,
-    pub moving_backwards: bool,
     pub object_type: PresentationObjectType,
     pub object_weather: i32,
     pub object_time: i32,
@@ -62,7 +61,7 @@ pub(super) struct DrawConditionFacts {
     pub weapon_fire_status: Option<WeaponFireStatus>,
     /// Keeps its own model whatever its health. Enhanced shows the damage of a
     /// living building hit by hit instead of changing the whole model at once.
-    pub whole: bool,
+    pub(crate) enhanced_models: bool,
     pub world_is_night: bool,
     pub world_is_snow: bool,
 }
@@ -75,8 +74,8 @@ mod weapon_and_damage_bits;
 /// lifecycle, damage, or other presentation state.
 pub(super) fn without_infantry_weapon_pose(bits: u128) -> u128 {
     use crate::game_logic::host_enum_table_residual::{
-        MC_BIT_PREATTACK_A, MC_BIT_RELOADING_C, using_weapon_a_model_bit,
-        using_weapon_b_model_bit, using_weapon_c_model_bit,
+        MC_BIT_PREATTACK_A, MC_BIT_RELOADING_C, using_weapon_a_model_bit, using_weapon_b_model_bit,
+        using_weapon_c_model_bit,
     };
     // The three contiguous four-phase weapon banks in ModelConditionFlags.
     const PHASES: u128 = (1u128 << (MC_BIT_RELOADING_C + 1)) - (1u128 << MC_BIT_PREATTACK_A);
@@ -112,6 +111,70 @@ pub(super) fn infantry_death_pose(bits: u128) -> u128 {
 }
 
 impl DrawConditionFacts {
+    /// The serialized presentation row stays flat for save and replay compatibility.
+    /// Model selection uses typed values from this point on.
+    pub(super) fn from_snapshot(ro: &RenderableObjectData) -> Self {
+        Self {
+            active_weapon_slot: WeaponSlotType::from_u32(u32::from(ro.active_weapon_slot))
+                .unwrap_or(WeaponSlotType::Primary),
+            ai_state: crate::game_logic::AIState::from_ordinal(ro.ai_state_ordinal),
+            airborne_target: ro.airborne_target,
+            anim_steer_turn: SteeringAnimation::from_ordinal(ro.anim_steer_turn),
+            armor_crate_upgrade: ro.armor_crate_upgrade,
+            attacking: ro.attacking,
+            back_crushed: ro.back_crushed,
+            body_damage_state: ro.body_damage_state,
+            captured: ro.captured,
+            cell_is_underwater: ro.cell_is_underwater,
+            construction_percent: ro.construction_percent,
+            continuous_fire_coast_until_frame: ro.continuous_fire_coast_until_frame,
+            continuous_fire_level: ro.continuous_fire_level,
+            destroyed: ro.destroyed,
+            disguised: ro.disguised,
+            dock_kind: ro.dock_kind,
+            enemy_near: ro.enemy_near,
+            front_crushed: ro.front_crushed,
+            is_deployed: ro.is_deployed,
+            is_firing_weapon: ro.is_firing_weapon,
+            is_aiming_weapon: ro.is_aiming_weapon,
+            is_panicking: ro.is_panicking,
+            is_structure: ro.is_structure,
+            is_surrendered: ro.is_surrendered,
+            is_unit: ro.is_unit,
+            jammed: ro.weapons_jammed,
+            jet_slow_death_active: ro.jet_slow_death_active,
+            logic_frame: 0,
+            model_condition_bits: ro.model_condition_bits,
+            moving: ro.moving,
+            object_type: ro.object_type,
+            object_weather: ro.object_weather,
+            object_time: ro.object_time,
+            occupant_count: ro.occupant_count,
+            over_water: ro.over_water,
+            parachute_open: ro.parachute_open,
+            parachuting: ro.parachuting,
+            production_door_phase: ro.production_door_phase,
+            prone: ro.prone,
+            radar_active: ro.radar_active,
+            radar_extend_complete: ro.radar_extend_complete,
+            second_life: ro.second_life,
+            shock_grounded_once: ro.shock_grounded_once,
+            shock_stun_frames: ro.shock_stun_frames,
+            stored_supplies: ro
+                .authored_carried_boxes
+                .map_or(ro.stored_supplies, |boxes| boxes.max(0) as u32),
+            topple_lean_radians: ro.topple_lean_radians,
+            under_construction: ro.under_construction,
+            user_1: ro.user_1,
+            user_2: ro.user_2,
+            using_ability: ro.using_ability,
+            weapon_fire_status: WeaponFireStatus::from_ordinal(ro.weapon_fire_status),
+            enhanced_models: ro.stride_from_speed,
+            world_is_night: false,
+            world_is_snow: false,
+        }
+    }
+
     fn fired_this_frame(&self) -> bool {
         use crate::game_logic::host_enum_table_residual::{
             MC_BIT_FIRING_A, MC_BIT_FIRING_B, MC_BIT_FIRING_C,

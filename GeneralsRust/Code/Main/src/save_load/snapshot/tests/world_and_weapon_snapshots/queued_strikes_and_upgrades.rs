@@ -14,7 +14,7 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
     source
         .queue_special_power_strike(&SpecialPowerType::CarpetBomb, caster, Vec3::new(40.0, 0.0, 0.0))
         .unwrap();
-    let transport = ObjectId(source.carpet_bomb_flight_reg.deliveries[0].transport_id);
+    let transport = ObjectId(source.deliveries.carpet_bomb.deliveries[0].transport_id);
     source.host_object_mut(transport).unwrap().team = Team::China;
     source.destroy_object(caster).unwrap();
     source.process_destroy_list();
@@ -92,7 +92,7 @@ End
     enemy.template_mut().armor = 0.0;
     let strike = source.queue_special_power_strike(&SpecialPowerType::CarpetBomb, caster, target).unwrap();
     assert!(source.special_power_strikes().get(strike).unwrap().live_carpet_delivery);
-    let payload_ids: Vec<_> = source.carpet_bomb_flight_reg.deliveries[0]
+    let payload_ids: Vec<_> = source.deliveries.carpet_bomb.deliveries[0]
         .payload_ids
         .iter()
         .copied()
@@ -307,11 +307,11 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
         .map(|actor| actor.id)
         .expect("queued A10 must have an actual aircraft");
     let delivery = source
-        .a10_strike_flight_reg
+        .deliveries.a10_strike
         .delivery_for_transport(jet)
         .unwrap();
     assert_eq!(
-        source.a10_strike_flight_reg.delivery_strike_id(delivery),
+        source.deliveries.a10_strike.delivery_strike_id(delivery),
         Some(strike_id)
     );
     // C++ OCL delivery owns aircraft, visible payload and weapon timing. The
@@ -325,7 +325,7 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     }
     assert!(
         source
-            .a10_strike_flight_reg
+            .deliveries.a10_strike
             .delivery_missile_ids(delivery)
             .is_empty()
     );
@@ -356,11 +356,11 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     );
     assert_eq!(restored.host_object(enemy_id).unwrap().health.current, 200.);
     assert_eq!(
-        restored.a10_strike_flight_reg.delivery_for_transport(jet),
+        restored.deliveries.a10_strike.delivery_for_transport(jet),
         Some(delivery)
     );
     assert!(
-        restored.a10_strike_flight_reg.transport_lifetime_matches(
+        restored.deliveries.a10_strike.transport_lifetime_matches(
             delivery,
             jet,
             &restored
@@ -402,8 +402,8 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
                 .map(|actor| actor.health.current)
         );
         assert_eq!(
-            source.a10_strike_flight_reg.deliveries[&delivery].impacts,
-            restored.a10_strike_flight_reg.deliveries[&delivery].impacts
+            source.deliveries.a10_strike.deliveries[&delivery].impacts,
+            restored.deliveries.a10_strike.deliveries[&delivery].impacts
         );
         if a.phase == HostStrikePhase::Completed {
             break;
@@ -420,7 +420,7 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     assert!(strike.multi_strike_applied > 0);
     assert!(strike.objects_hit > 0);
     assert!(
-        restored.a10_strike_flight_reg.deliveries[&delivery].impacts > 0,
+        restored.deliveries.a10_strike.deliveries[&delivery].impacts > 0,
         "completion requires an actual visible missile impact, not a registry circle"
     );
     let health = restored

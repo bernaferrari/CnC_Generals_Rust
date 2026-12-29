@@ -685,11 +685,11 @@ impl SnapshotBuilder {
         object.target = snapshot.target;
         object.target_location = snapshot.target_location;
         let supply = &snapshot.supply;
-        object.preferred_dock_id = supply.preferred_dock_id;
-        object.supply_center_spawn_behavior_fired = supply.supply_center_spawn_behavior_fired;
-        object.supply_truck_state = supply.supply_truck_state;
-        object.supply_truck_force_pending = supply.supply_truck_force_pending;
-        object.supply_truck_next_dock_action_frame = supply.supply_truck_next_dock_action_frame;
+        object.supply.preferred_dock_id = supply.preferred_dock_id;
+        object.supply.starter_spawned = supply.supply_center_spawn_behavior_fired;
+        object.supply.truck_state = supply.supply_truck_state;
+        object.supply.force_pending = supply.supply_truck_force_pending;
+        object.supply.next_dock_action_frame = supply.supply_truck_next_dock_action_frame;
         object.set_stored_supplies(supply.generic_stored_supplies);
         if object.thing().template.supply_truck_metadata.is_some() {
             object.set_carried_supply_boxes(supply.stored_supply_boxes);
@@ -775,7 +775,7 @@ impl SnapshotBuilder {
         object.status.under_construction = status.under_construction;
         object.status.sold = status.sold;
         object.status.reconstructing = status.reconstructing;
-        object.construction_power_admitted = status.construction_power_admitted;
+        object.construction.power_admitted = status.construction_power_admitted;
         object.status.moving = status.moving;
         object.status.attacking = status.attacking;
         object.status.airborne_target = status.airborne_target;
@@ -1136,7 +1136,7 @@ impl SnapshotBuilder {
                         object.id
                     )));
                 }
-                object.construction_percent = building_snapshot.construction_progress;
+                object.construction.percent = building_snapshot.construction_progress;
                 let template = object.get_template();
                 let detached = template.receiving_client_template.is_none();
                 let has_power_bonus = template.energy_bonus.unwrap_or(0) != 0;

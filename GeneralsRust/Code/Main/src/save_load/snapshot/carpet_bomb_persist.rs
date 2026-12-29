@@ -28,7 +28,7 @@ pub struct CarpetBombRecordSnapshot {
 pub(super) fn capture_record(
     world: &GameLogic,
 ) -> SaveLoadResult<Option<CarpetBombRecordSnapshot>> {
-    let registry = &world.carpet_bomb_flight_reg;
+    let registry = &world.deliveries.carpet_bomb;
     if registry.deliveries.is_empty()
         && registry.transports_spawned == 0
         && registry.bombs_scheduled == 0
@@ -73,11 +73,11 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(payload) = payload else {
-        game_logic.carpet_bomb_flight_reg = HostCarpetBombFlightRegistry::default();
+        game_logic.deliveries.carpet_bomb = HostCarpetBombFlightRegistry::default();
         return Ok(());
     };
     validate_typed_payload(&payload)?;
-    game_logic.carpet_bomb_flight_reg = HostCarpetBombFlightRegistry {
+    game_logic.deliveries.carpet_bomb = HostCarpetBombFlightRegistry {
         transports_spawned: payload.transports_spawned,
         bombs_scheduled: payload.bombs_scheduled,
         bombs_dropped: payload.bombs_dropped,
@@ -158,12 +158,12 @@ mod tests {
     #[test]
     fn snapshot_round_trips_carpet_deliveries() {
         let mut source = GameLogic::new();
-        source.carpet_bomb_flight_reg.transports_spawned = 1;
-        source.carpet_bomb_flight_reg.bombs_scheduled = 15;
-        source.carpet_bomb_flight_reg.bombs_dropped = 4;
-        source.carpet_bomb_flight_reg.impacts = 3;
-        source.carpet_bomb_flight_reg.impact_counted = vec![101];
-        source.carpet_bomb_flight_reg.deliveries = vec![CarpetBombTransportDelivery {
+        source.deliveries.carpet_bomb.transports_spawned = 1;
+        source.deliveries.carpet_bomb.bombs_scheduled = 15;
+        source.deliveries.carpet_bomb.bombs_dropped = 4;
+        source.deliveries.carpet_bomb.impacts = 3;
+        source.deliveries.carpet_bomb.impact_counted = vec![101];
+        source.deliveries.carpet_bomb.deliveries = vec![CarpetBombTransportDelivery {
             transport_id: 11,
             source_id: 7,
             faction: Team::USA,
@@ -182,7 +182,7 @@ mod tests {
         );
 
         let mut restored = GameLogic::new();
-        restored.carpet_bomb_flight_reg.deliveries.push(
+        restored.deliveries.carpet_bomb.deliveries.push(
             CarpetBombTransportDelivery::new(
                 99,
                 0,
@@ -196,7 +196,7 @@ mod tests {
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
-        let reg = &restored.carpet_bomb_flight_reg;
+        let reg = &restored.deliveries.carpet_bomb;
         assert_eq!(reg.transports_spawned, 1);
         assert_eq!(reg.bombs_scheduled, 15);
         assert_eq!(reg.bombs_dropped, 4);
@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn absent_record_clears_stale_deliveries() {
         let mut logic = GameLogic::new();
-        logic.carpet_bomb_flight_reg.deliveries.push(
+        logic.deliveries.carpet_bomb.deliveries.push(
             CarpetBombTransportDelivery::new(
                 2,
                 1,
@@ -243,7 +243,7 @@ mod tests {
             ),
         );
         apply(None, &mut logic).expect("apply");
-        assert!(logic.carpet_bomb_flight_reg.deliveries.is_empty());
+        assert!(logic.deliveries.carpet_bomb.deliveries.is_empty());
     }
 
     #[test]
@@ -267,7 +267,7 @@ mod tests {
             error.to_string().contains("invalid carpet-bomb target"),
             "{error}"
         );
-        assert!(receiving.carpet_bomb_flight_reg.deliveries.is_empty());
+        assert!(receiving.deliveries.carpet_bomb.deliveries.is_empty());
     }
 
     #[test]
@@ -370,7 +370,7 @@ End
                 .all(|object| !object.payload.carpet_bomb_payload),
             "destroyed transport must destroy all still-contained payloads"
         );
-        assert_eq!(world.carpet_bomb_flight_reg.bombs_dropped, 0);
+        assert_eq!(world.deliveries.carpet_bomb.bombs_dropped, 0);
         assert_eq!(world.host_object(victim).unwrap().health.current, 5000.0);
     }
 
@@ -410,7 +410,7 @@ End
 
         // Verify the pre-created China payload arms ChinaCarpetBombWeapon (radius 75).
         let payload_id = crate::game_logic::ObjectId(
-            world.carpet_bomb_flight_reg.deliveries[0].payload_ids[0],
+            world.deliveries.carpet_bomb.deliveries[0].payload_ids[0],
         );
         assert_eq!(
             world.host_object(payload_id).unwrap().template_name,
@@ -426,16 +426,16 @@ End
 
         for frame in 1..=250 {
             step_carpet_world(&mut world, frame);
-            if world.carpet_bomb_flight_reg.impacts >= CarpetBombFactionTier::China.bomb_count() {
+            if world.deliveries.carpet_bomb.impacts >= CarpetBombFactionTier::China.bomb_count() {
                 break;
             }
         }
         assert_eq!(
-            world.carpet_bomb_flight_reg.bombs_dropped,
+            world.deliveries.carpet_bomb.bombs_dropped,
             CarpetBombFactionTier::China.bomb_count()
         );
         assert_eq!(
-            world.carpet_bomb_flight_reg.impacts,
+            world.deliveries.carpet_bomb.impacts,
             CarpetBombFactionTier::China.bomb_count()
         );
         assert_eq!(
@@ -471,11 +471,11 @@ End
             .unwrap();
 
         let mut frame = 0u64;
-        while source.carpet_bomb_flight_reg.impacts < 2 && frame < 150 {
+        while source.deliveries.carpet_bomb.impacts < 2 && frame < 150 {
             frame += 1;
             step_carpet_world(&mut source, frame);
         }
-        assert_eq!(source.carpet_bomb_flight_reg.impacts, 2);
+        assert_eq!(source.deliveries.carpet_bomb.impacts, 2);
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -491,13 +491,13 @@ End
             step_carpet_world(&mut source, step);
             step_carpet_world(&mut restored, step);
             assert_eq!(
-                source.carpet_bomb_flight_reg.impacts,
-                restored.carpet_bomb_flight_reg.impacts,
+                source.deliveries.carpet_bomb.impacts,
+                restored.deliveries.carpet_bomb.impacts,
                 "mid-delivery restore diverged at frame {step}"
             );
         }
         assert_eq!(
-            restored.carpet_bomb_flight_reg.impacts,
+            restored.deliveries.carpet_bomb.impacts,
             CarpetBombFactionTier::America.bomb_count()
         );
     }

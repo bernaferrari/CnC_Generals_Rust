@@ -442,3 +442,108 @@ fn constructing_an_already_bound_unit_shares_the_definition_until_a_write() {
     assert!(!std::ptr::eq(first.get_template(), second.get_template()));
     assert_ne!(first.get_template().sight_range, second.get_template().sight_range);
 }
+
+#[test]
+fn fixture_category_preserves_template_state_and_authored_buildings_use_ini() {
+    use crate::game_logic::host_superweapon_kindof::AMERICA_PARTICLE_CANNON_UPLINK;
+
+    let id = ObjectId(31);
+    let simple = Object::new_simple(
+        id,
+        ObjectType::Building,
+        AMERICA_PARTICLE_CANNON_UPLINK.into(),
+    );
+    assert_eq!(simple.team, Team::Neutral);
+    assert_eq!(simple.object_type, ObjectType::Building);
+    assert!(simple.building_data.is_none());
+    assert!(simple.get_template().selected_weapon_sets.is_some());
+    assert_eq!((simple.power_provided, simple.power_consumed), (0, 10));
+    assert_eq!(simple.health.current, 100.);
+    assert_eq!(simple.construction.percent, 1.);
+
+    let mut template = ThingTemplate::new(AMERICA_PARTICLE_CANNON_UPLINK);
+    template.add_kind_of(KindOf::Structure);
+    template.energy_production = Some(-12);
+    template.max_health = 500.;
+    template.body_initial_health = Some(175.);
+    let authored = Object::new_with_logic_frame(template, id, Team::USA, 41);
+    assert_eq!(authored.object_type, ObjectType::Building);
+    assert!(authored.building_data.is_some());
+    assert!(authored.get_template().selected_weapon_sets.is_some());
+    assert_eq!((authored.power_provided, authored.power_consumed), (0, 12));
+    assert_eq!(authored.health.current, 175.);
+    assert_eq!(authored.health.maximum, 500.);
+    assert_eq!(
+        authored.safe_occlusion_frame,
+        simple.safe_occlusion_frame + 41
+    );
+}
+
+#[test]
+fn work_state_keeps_flat_object_json_and_independent_continuations() {
+    let mut template = ThingTemplate::new("WorkSite");
+    template.dock_starting_boxes = Some(15);
+    let mut site = Object::new(template, ObjectId(34), Team::USA);
+    let worker = ObjectId(35);
+    let peer = ObjectId(36);
+    assert_eq!(site.warehouse_boxes(), 15);
+    assert_eq!(site.supply.drawable_boxes, 15);
+    site.set_warehouse_boxes(12);
+    site.supply.begin_loading(44);
+    site.supply.preferred_dock_id = Some(peer);
+    site.construction.builder_id = Some(worker);
+    site.construction.percent = 0.25;
+    site.construction.complete_clear_frame = 50;
+    site.docking.active_docker = Some(worker);
+    site.docking.repair.last_repair = Some(worker);
+    site.docking.repair.health_per_frame = 2.5;
+
+    let json = serde_json::to_value(&site).unwrap();
+    assert_eq!(json["construction_percent"], 0.25);
+    assert_eq!(json["construction_complete_clear_frame"], 50);
+    assert_eq!(json["supply_truck_next_dock_action_frame"], 44);
+    assert_eq!(json["warehouse_boxes"], 12);
+    assert_eq!(json["drawable_supply_boxes"], 12);
+    assert_eq!(json["drawable_supply_max_boxes"], 15);
+    assert_eq!(
+        json["dock_active_docker"],
+        serde_json::to_value(worker).unwrap()
+    );
+    let mut loaded: Object = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        loaded.supply.truck_state,
+        SupplyTruckState::DockingWarehouse
+    );
+    assert_eq!(loaded.supply.preferred_dock_id, Some(peer));
+    assert_eq!(loaded.warehouse_boxes(), 12);
+    assert!(loaded.construction.accepts_builder(worker));
+    assert!(!loaded.construction.accepts_builder(peer));
+    assert!(!loaded.tick_construction_complete_clear(49));
+    assert!(loaded.tick_construction_complete_clear(50));
+    assert!(!loaded.tick_construction_complete_clear(50));
+    assert_eq!(site.construction.complete_clear_frame, 50);
+
+    assert!(!loaded.docking.release(peer));
+    assert_eq!(loaded.docking.repair.last_repair, Some(worker));
+    assert!(loaded.docking.release(worker));
+    assert_eq!(loaded.docking.repair.last_repair, None);
+    assert_eq!(loaded.docking.repair.health_per_frame, 2.5);
+    assert_eq!(site.docking.active_docker, Some(worker));
+}
+
+#[test]
+fn target_eligibility_tolerates_roundoff_without_completing_construction() {
+    let mut site =
+        Object::new_under_construction(ThingTemplate::new("Site"), ObjectId(38), Team::USA);
+    assert_eq!(site.health.current, 1.);
+    assert_eq!(site.construction.percent, 0.);
+    site.construction.percent = 0.999;
+    assert!(site.unfinished_for_targeting());
+    site.set_status_under_construction(false);
+    assert!(!site.unfinished_for_targeting());
+    assert!(!site.is_constructed());
+    site.construction.percent = 0.998;
+    assert!(site.unfinished_for_targeting());
+    site.construction.percent = 1.;
+    assert!(site.is_constructed());
+}

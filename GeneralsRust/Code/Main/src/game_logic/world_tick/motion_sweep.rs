@@ -626,7 +626,7 @@ impl TravelPass {
 
 impl GameLogic {
     fn flight_owner(&self, o: &Object) -> Option<ObjectId> {
-        self.heli_takeoff_or_landing
+        self.airfields.helipad_motion
             .motion(o.id)
             .map(|m| m.airfield_id)
             .or_else(|| {

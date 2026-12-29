@@ -25,7 +25,7 @@ fn sell_last_tunnel_ejects_shared_pool() {
         .expect("tn");
     if let Some(o) = logic.host_object_mut(tid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let uid = logic
         .create_object("GLARebel", Team::GLA, glam::Vec3::new(1.0, 0.0, 0.0))
@@ -37,7 +37,7 @@ fn sell_last_tunnel_ejects_shared_pool() {
     assert!(logic.tunnel_network.record_enter(gla_key, uid, tid));
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
     assert!(logic.start_sell_object(tid).unwrap());
-    assert!(logic.observations.sell_tunnel_last_ejects > 0);
+    assert!(logic.observations.construction.sell_tunnel_last_ejects > 0);
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 0);
     let u = logic.host_object(uid).expect("ejected");
     assert!(u.contained_by.is_none());
@@ -88,7 +88,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         .expect("bunker");
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         if let Some(bd) = o.building_data.as_mut() {
             bd.max_garrison = 5;
         }
@@ -112,7 +112,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         );
     }
     assert!(logic.start_sell_object(bid).unwrap());
-    assert!(logic.observations.sell_passengers_ejected > 0);
+    assert!(logic.observations.construction.sell_passengers_ejected > 0);
     let r = logic.host_object(rid).expect("ranger ejected");
     assert!(r.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Idle);
@@ -127,7 +127,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         .expect("af");
     if let Some(o) = logic.host_object_mut(afid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let jid = logic
         .create_object(
@@ -159,7 +159,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
     );
     assert!(logic.objects.ordered_ids().contains(&jid));
     logic.process_destroy_list();
-    assert!(logic.observations.sell_parked_units_killed > 0);
+    assert!(logic.observations.construction.sell_parked_units_killed > 0);
     assert!(logic.host_object(jid).is_none());
 }
 
@@ -187,7 +187,7 @@ fn sell_destroys_owned_mines_by_producer() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let mid = logic
         .create_object("StandardMine", Team::USA, glam::Vec3::new(5.0, 0.0, 0.0))
@@ -200,9 +200,9 @@ fn sell_destroys_owned_mines_by_producer() {
     }
     assert!(logic.start_sell_object(sid).unwrap());
     logic.process_destroy_list();
-    assert!(logic.host_object(mid).is_none() || logic.observations.sell_owned_mines_destroyed > 0);
+    assert!(logic.host_object(mid).is_none() || logic.observations.construction.sell_owned_mines_destroyed > 0);
     // Mine should be marked for destroy
-    assert!(logic.observations.sell_owned_mines_destroyed > 0);
+    assert!(logic.observations.construction.sell_owned_mines_destroyed > 0);
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn sell_allows_under_construction_and_reconstructing() {
         .expect("uc");
     if let Some(o) = logic.host_object_mut(uc) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.5;
+        o.construction.percent = 0.5;
     }
     assert!(logic.start_sell_object(uc).unwrap());
     assert!(logic.is_object_being_sold(uc));
@@ -241,7 +241,7 @@ fn sell_allows_under_construction_and_reconstructing() {
     if let Some(o) = logic.host_object_mut(recon) {
         o.set_status_under_construction(true);
         o.set_status_reconstructing(true);
-        o.construction_percent = 0.3;
+        o.construction.percent = 0.3;
     }
     assert!(logic.start_sell_object(recon).unwrap());
     assert!(logic.is_object_being_sold(recon));
@@ -278,7 +278,7 @@ fn sell_process_scaffold_sold_model_and_refund() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(id) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut_by_team(Team::USA) {
@@ -291,7 +291,7 @@ fn sell_process_scaffold_sold_model_and_refund() {
     assert!(o.status.sold);
     assert!(o.status.unselectable);
     assert!(!o.status.selected);
-    assert!((o.construction_percent - 0.999).abs() < 1e-4);
+    assert!((o.construction.percent - 0.999).abs() < 1e-4);
     assert!(host_model_condition_has(
         o.model_condition_bits,
         partially_constructed_model_bit()
@@ -319,8 +319,8 @@ fn sell_process_scaffold_sold_model_and_refund() {
         }
     }
     assert!(logic.host_object(id).is_none(), "sold object destroyed");
-    assert!(logic.observations.sell_process_starts > 0);
-    assert!(logic.observations.sell_process_finishes > 0);
+    assert!(logic.observations.construction.sell_process_starts > 0);
+    assert!(logic.observations.construction.sell_process_finishes > 0);
     // Refund 50% of 800 = 400 with default sell percentage.
     let money = logic
         .get_players()
@@ -382,7 +382,7 @@ fn actively_constructing_bit_on_dozer_and_factory() {
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         // create_object attaches no BuildingData; producer queue needs it or
         // the push below is a silent no-op (C++ ProductionUpdate owns it).
         if o.building_data.is_none() {
@@ -418,7 +418,7 @@ fn actively_constructing_bit_on_dozer_and_factory() {
         .expect("scaffold");
     if let Some(site) = logic.host_object_mut(sid) {
         site.set_status_under_construction(true);
-        site.construction_percent = 0.0;
+        site.construction.percent = 0.0;
     }
     let resumed = logic.resume_construction(&[did], sid).expect("resume");
     assert!(
@@ -507,7 +507,7 @@ fn scaffold_model_conditions_follow_cpp_placement_start_and_completion() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.0;
+        o.construction.percent = 0.0;
     }
     // C++ DozerAIUpdate::construct and WorkerAIUpdate::construct.
     if let Some(o) = logic.host_object_mut(sid) {
@@ -595,8 +595,8 @@ fn construction_complete_radar_and_production_door_cycle() {
         )
         .expect("barracks");
     logic.notify_structure_construction_complete(bid).unwrap();
-    assert!(logic.observations.structure_complete_events > 0);
-    assert!(logic.observations.radar_construction_events > 0);
+    assert!(logic.observations.announcements.structure_complete_events > 0);
+    assert!(logic.observations.announcements.radar_construction_events > 0);
     let text = logic
         .last_radar_message_text()
         .unwrap_or("")
@@ -611,8 +611,8 @@ fn construction_complete_radar_and_production_door_cycle() {
     if let Some(b) = logic.host_object_mut(bid) {
         b.start_production_door_cycle(frame);
     }
-    logic.observations.production_door_cycles = logic.observations.production_door_cycles.saturating_add(1);
-    assert!(logic.observations.production_door_cycles > 0);
+    logic.observations.construction.production_door_cycles = logic.observations.construction.production_door_cycles.saturating_add(1);
+    assert!(logic.observations.construction.production_door_cycles > 0);
     let b = logic.host_object(bid).expect("b");
     assert!(host_model_condition_has(
         b.model_condition_bits,

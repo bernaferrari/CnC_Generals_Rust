@@ -54,7 +54,7 @@ fn angry_mob_projectile_flies_and_impacts() {
             AngryMobProjectileKind::Molotov,
         )
         .expect("spawn molotov");
-    assert!(logic.observations.angry_mob_projectiles_spawned >= 1);
+    assert!(logic.observations.combat.angry_mob_projectiles_spawned >= 1);
     assert_eq!(
         logic.host_object(mid).map(|o| o.template_name.as_str()),
         Some(ANGRY_MOB_MOLOTOV_PROJECTILE)

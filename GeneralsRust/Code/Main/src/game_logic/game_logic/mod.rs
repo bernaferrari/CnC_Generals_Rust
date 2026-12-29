@@ -22,6 +22,8 @@ mod construct;
 mod crate_tick;
 pub(crate) use crate_tick::score_kind_of;
 mod host;
+#[cfg(test)]
+mod observations;
 pub(crate) use host::{ReceivingTemplateBaseline, TickWork};
 mod host_object_store;
 mod map_loading;

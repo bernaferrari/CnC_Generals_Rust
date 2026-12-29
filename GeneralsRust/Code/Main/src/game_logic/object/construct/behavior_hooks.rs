@@ -208,7 +208,7 @@ impl Object {
         per_frame: f32,
     ) {
         self.thing.template.repair_dock_frames_for_full_heal = Some(frames);
-        self.repair_dock_cache = generals_sim::docking::RepairDockCache {
+        self.docking.repair = generals_sim::docking::RepairDockCache {
             last_repair: last,
             health_per_frame: per_frame,
         };

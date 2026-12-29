@@ -257,20 +257,7 @@ impl GameLogic {
                 crate::game_logic::host_neutron_missile_update::HostNeutronMissileUpdateRegistry::new(),
             scud_storm_missile_flight_reg:
                 crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightRegistry::new(),
-            carpet_bomb_flight_reg:
-                crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightRegistry::new(),
-            artillery_barrage_flight_reg:
-                crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightRegistry::new(),
-            a10_strike_flight_reg:
-                generals_sim::a10_delivery::A10DeliveryRegistry::new(),
-            daisy_cutter_flight_reg:
-                crate::game_logic::host_daisy_cutter_flight::HostDaisyCutterFlightRegistry::new(),
-            anthrax_bomb_flight_reg:
-                crate::game_logic::host_anthrax_bomb_flight::HostAnthraxBombFlightRegistry::new(),
-            cluster_mines_flight_reg:
-                generals_sim::delivery_flight::ClusterMinesFlightRegistry::new(),
-            emp_pulse_flight_reg:
-                crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightRegistry::new(),
+            deliveries: Default::default(),
             command_button_hunt_reg: crate::game_logic::host_command_button_hunt::HostCommandButtonHuntRegistry::new(),
             preorder_create_reg: crate::game_logic::host_preorder_create::HostPreorderCreateRegistry::new(),
             upgrade_die_reg: crate::game_logic::host_upgrade_die::HostUpgradeDieRegistry::new(),
@@ -292,12 +279,7 @@ impl GameLogic {
             propaganda_scan: crate::game_logic::host_propaganda::HostPropagandaScanState::new(),
 
             microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry::new(),
-            airfield_parking_spaces: Default::default(),
-            airfield_runways: Default::default(),
-            heli_takeoff_or_landing: Default::default(),
-            airfield_healing: Default::default(),
-
-            flight_decks: std::collections::HashMap::new(),
+            airfields: Default::default(),
             emp_pulses: crate::game_logic::host_emp_pulse::HostEmpPulseRegistry::new(),
             baikonur_launches:
                 crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry::new(),
@@ -431,10 +413,6 @@ impl GameLogic {
             eva_beacon_detected: 0,
             sell_list: Default::default(),
             special_power_completion_log: crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionLog::default(),
-            #[cfg(test)]
-            sticky_bomb_follow_ticks: 0,
-            #[cfg(test)]
-            sticky_bomb_target_deaths: 0,
             pending_camera_focus: None,
             visual_speed_multiplier: 1.0,
             script_time_frozen_by_script: false,
@@ -872,13 +850,7 @@ impl GameLogic {
         self.fuel_air_gas_reg.clear();
         self.neutron_missile_update_reg.clear();
         self.scud_storm_missile_flight_reg.clear();
-        self.carpet_bomb_flight_reg.clear();
-        self.artillery_barrage_flight_reg.clear();
-        self.a10_strike_flight_reg.clear();
-        self.daisy_cutter_flight_reg.clear();
-        self.anthrax_bomb_flight_reg.clear();
-        self.cluster_mines_flight_reg.clear();
-        self.emp_pulse_flight_reg.clear();
+        self.deliveries.clear();
         self.command_button_hunt_reg.clear();
         self.preorder_create_reg.clear();
         self.upgrade_die_reg.clear();
@@ -896,12 +868,7 @@ impl GameLogic {
         self.propaganda_scan.clear();
 
         self.microwaves.clear();
-        self.airfield_parking_spaces.clear();
-        self.airfield_runways.clear();
-        self.heli_takeoff_or_landing.clear();
-        self.airfield_healing.clear();
-
-        self.flight_decks.clear();
+        self.airfields.clear();
         self.emp_pulses.clear();
         self.baikonur_launches =
             crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry::new();
@@ -1002,8 +969,6 @@ impl GameLogic {
         self.sell_list.clear();
         self.special_power_completion_log =
             crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionLog::default();
-        #[cfg(test)] { self.sticky_bomb_follow_ticks = 0; }
-        #[cfg(test)] { self.sticky_bomb_target_deaths = 0; }
         self.pending_camera_focus = None;
         self.session_view.pending_focus_previous_target = None;
         self.session_view.scripted.motion = Default::default();
@@ -1078,18 +1043,43 @@ mod ownership_tests {
     use super::*;
 
     #[test]
+    fn reset_releases_only_this_worlds_airfields_and_deliveries() {
+        let mut first = GameLogic::new();
+        let mut peer = GameLogic::new();
+        let field = ObjectId(30);
+        let plane = ObjectId(31);
+        for world in [&mut first, &mut peer] {
+            world.airfields.runways.ensure_layout(field, 1);
+            assert!(world.airfields.runways.slots_mut(field)[0].reserve(plane, true));
+            world.deliveries.carpet_bomb.transports_spawned = 2;
+            world.observations.support.repair_vehicle_heals = 3;
+            world.observations.support.last_crate_drop_spawned = 4;
+        }
+        first.fieldcraft.experiment.rank_by_destination = true;
+        first.reset();
+        assert!(first.airfields.runways.slots(field).is_empty());
+        assert_eq!(first.deliveries.carpet_bomb.transports_spawned, 0);
+        assert_eq!(first.observations.support.repair_vehicle_heals, 0);
+        assert_eq!(first.observations.support.last_crate_drop_spawned, 0);
+        assert!(!first.fieldcraft.experiment.rank_by_destination);
+        assert_eq!(peer.airfields.runways.slots(field)[0].occupant, Some(plane));
+        assert_eq!(peer.deliveries.carpet_bomb.transports_spawned, 2);
+        assert_eq!(peer.observations.support.repair_vehicle_heals, 3);
+    }
+
+    #[test]
     fn test_observations_reset_with_their_match() {
         let mut first = GameLogic::new();
         let mut second = GameLogic::new();
-        first.observations.last_cash_hack_request_amount = 800;
-        first.observations.last_crate_drop_spawned = 7;
-        first.observations.weapon_laser_beams_spawned = 4;
-        second.observations.weapon_laser_beams_spawned = 2;
+        first.observations.support.last_cash_hack_request_amount = 800;
+        first.observations.support.last_crate_drop_spawned = 7;
+        first.observations.combat.weapon_laser_beams_spawned = 4;
+        second.observations.combat.weapon_laser_beams_spawned = 2;
         first.reset();
-        assert_eq!(first.observations.last_cash_hack_request_amount, 0);
-        assert_eq!(first.observations.last_crate_drop_spawned, 0);
-        assert_eq!(first.observations.weapon_laser_beams_spawned, 0);
-        assert_eq!(second.observations.weapon_laser_beams_spawned, 2);
+        assert_eq!(first.observations.support.last_cash_hack_request_amount, 0);
+        assert_eq!(first.observations.support.last_crate_drop_spawned, 0);
+        assert_eq!(first.observations.combat.weapon_laser_beams_spawned, 0);
+        assert_eq!(second.observations.combat.weapon_laser_beams_spawned, 2);
     }
 
     #[test]

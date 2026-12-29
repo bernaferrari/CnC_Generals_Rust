@@ -724,7 +724,7 @@ mod live_upgrade_mux_tests {
                 .iter()
                 .any(|event| event.event_type == UNIT && event.object_id == Some(producer))
         );
-        assert!(logic.observations.eva_upgrade_complete == 0);
+        assert!(logic.observations.announcements.eva_upgrade_complete == 0);
         assert!(
             logic
                 .queued_audio_events
@@ -742,7 +742,7 @@ mod live_upgrade_mux_tests {
 
         logic.apply_host_upgrade_complete(Team::USA, 0, UPGRADE);
 
-        assert!(logic.observations.eva_upgrade_complete > 0);
+        assert!(logic.observations.announcements.eva_upgrade_complete > 0);
         let unit_events: Vec<_> = logic
             .queued_audio_events
             .iter()
@@ -919,7 +919,7 @@ mod live_upgrade_mux_tests {
             .expect("china cc");
         if let Some(obj) = logic.host_object_mut(cc) {
             obj.set_status_under_construction(false);
-            obj.construction_percent = 1.0;
+            obj.construction.percent = 1.0;
         }
         logic.update_player_radar();
         assert!(
@@ -949,7 +949,7 @@ mod live_upgrade_mux_tests {
             .expect("gla cc");
         if let Some(obj) = logic.host_object_mut(cc) {
             obj.set_status_under_construction(false);
-            obj.construction_percent = 1.0;
+            obj.construction.percent = 1.0;
         }
         logic.update_player_radar();
         assert!(
@@ -974,7 +974,7 @@ mod live_upgrade_mux_tests {
             .expect("usa cc");
         if let Some(obj) = logic.host_object_mut(cc) {
             obj.set_status_under_construction(false);
-            obj.construction_percent = 1.0;
+            obj.construction.percent = 1.0;
         }
         logic.update_player_radar();
         assert!(
@@ -1018,7 +1018,7 @@ mod live_upgrade_mux_tests {
             .expect("van");
         if let Some(obj) = logic.host_object_mut(van) {
             obj.set_status_under_construction(false);
-            obj.construction_percent = 1.0;
+            obj.construction.percent = 1.0;
         }
         logic.update_player_radar();
         assert!(

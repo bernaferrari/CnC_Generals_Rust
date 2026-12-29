@@ -715,7 +715,8 @@ impl SimSession {
 
         let mut objects = Vec::with_capacity(unit_inputs.len());
         for u in unit_inputs {
-            if u.destroyed {
+            let conditions = &u.conditions;
+            if conditions.destroyed {
                 continue;
             }
             let raw = raw_by_id.get(&u.id.0).copied();
@@ -788,28 +789,28 @@ impl SimSession {
                 selection_flash_remaining: u.selection_flash_remaining,
                 selection_flash_color: u.selection_flash_color,
                 veterancy: veterancy_label(u.veterancy).to_string(),
-                object_type: object_type_label(u.object_type).to_string(),
+                object_type: object_type_label(conditions.object_type).to_string(),
                 building_type,
-                is_unit: u.is_unit,
-                is_structure: u.is_structure,
-                under_construction: u.under_construction,
-                construction_percent: u.construction_percent,
+                is_unit: conditions.is_unit,
+                is_structure: conditions.is_structure,
+                under_construction: conditions.under_construction,
+                construction_percent: conditions.construction_percent,
                 max_height_above_position: u.max_height_above_position,
-                destroyed: u.destroyed,
-                moving: u.moving,
-                attacking: u.attacking,
-                is_firing_weapon: u.is_firing_weapon,
-                body_damage_state: u.body_damage_state,
+                destroyed: conditions.destroyed,
+                moving: conditions.moving,
+                attacking: conditions.attacking,
+                is_firing_weapon: conditions.is_firing_weapon,
+                body_damage_state: conditions.body_damage_state,
                 fow_alpha: u.fow_visibility.visibility_alpha,
                 is_explored: u.fow_visibility.is_explored,
                 presentation_opacity: u.presentation_opacity,
                 effectively_stealthed: u.effectively_stealthed,
-                disguised: u.disguised,
+                disguised: conditions.disguised,
                 turret_angle_deg: u.turret_angle_deg,
                 turret_pitch_deg: u.turret_pitch_deg,
                 alt_turret_angle_deg: u.alt_turret_angle_deg,
                 alt_turret_pitch_deg: u.alt_turret_pitch_deg,
-                topple_lean_radians: u.topple_lean_radians,
+                topple_lean_radians: conditions.topple_lean_radians,
                 topple_dir: [u.topple_dir_x, u.topple_dir_y],
                 local_lean: u.local_lean,
                 float_yaw: u.float_yaw,
@@ -817,8 +818,8 @@ impl SimSession {
                 float_enabled: u.float_enabled,
                 shadows_enabled: u.shadows_enabled,
                 shadow_type_bits: u.shadow_type_bits,
-                radar_active: u.radar_active,
-                production_door_phase: u.production_door_phase,
+                radar_active: conditions.radar_active,
+                production_door_phase: conditions.production_door_phase,
                 status_tint: u.status_tint,
                 move_destination,
                 rally_point,

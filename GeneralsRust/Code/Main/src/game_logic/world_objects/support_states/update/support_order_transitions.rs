@@ -24,14 +24,14 @@ impl GameLogic {
                 || self
                     .objects
                     .get(&id)
-                    .is_some_and(|dock| dock.dock_active_docker == Some(object_id)))
+                    .is_some_and(|dock| dock.docking.active_docker == Some(object_id)))
         {
             if self.supply_center_accepts_deposit(id, team, owner_player_id) {
                 return Ok(Some(id));
             }
             self.release_dock_if_holder(id, object_id);
             if let Some(unit) = self.objects.get_mut(&object_id) {
-                unit.supply_truck_state = SupplyTruckState::Wanting;
+                unit.supply.truck_state = SupplyTruckState::Wanting;
             }
         }
         let Some(center_id) =

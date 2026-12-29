@@ -341,7 +341,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
             true
         );
         assert_eq!(
-            world.host_object(dock).unwrap().dock_active_docker,
+            world.host_object(dock).unwrap().docking.active_docker,
             Some(active)
         );
         let slots: Vec<_> = world
@@ -388,7 +388,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     assert_eq!(
-        world_a.host_object(dock_a).unwrap().dock_active_docker,
+        world_a.host_object(dock_a).unwrap().docking.active_docker,
         Some(active_a),
         "Object holder effects remain deferred until a mutable GameLogic boundary"
     );
@@ -413,7 +413,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
 
     let dock_after_a = world_a.host_object(dock_a).unwrap();
     let active_after_a = world_a.host_object(active_a).unwrap();
-    assert_eq!(dock_after_a.dock_active_docker, None);
+    assert_eq!(dock_after_a.docking.active_docker, None);
     assert_eq!(dock_after_a.model_condition_bits & active_model, 0);
     assert_eq!(dock_after_a.model_condition_bits & beginning_model, 0);
     assert_eq!(dock_after_a.model_condition_bits & docking_model, 0);
@@ -440,7 +440,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
 
     let dock_after_b = world_b.host_object(dock_b).unwrap();
     let active_after_b = world_b.host_object(active_b).unwrap();
-    assert_eq!(dock_after_b.dock_active_docker, Some(active_b));
+    assert_eq!(dock_after_b.docking.active_docker, Some(active_b));
     assert_ne!(dock_after_b.model_condition_bits & active_model, 0);
     assert_eq!(dock_after_b.model_condition_bits & ending_model, 0);
     assert_ne!(active_after_b.model_condition_bits & active_model, 0);
@@ -495,7 +495,7 @@ fn seeking_repair_path_keeps_existing_dock_reservation_hq_z0490() {
         );
     }
 
-    let first_epoch = world.host_object(first).unwrap().dock_cancel_epoch;
+    let first_epoch = world.host_object(first).unwrap().docking.cancel_epoch;
     assert_eq!(
         world.try_claim_dock_for_test(dock, first).expect("result"),
         false
@@ -506,7 +506,7 @@ fn seeking_repair_path_keeps_existing_dock_reservation_hq_z0490() {
         "the path adapter restores the outer repair state after assigning movement"
     );
     assert_eq!(
-        world.host_object(first).unwrap().dock_cancel_epoch,
+        world.host_object(first).unwrap().docking.cancel_epoch,
         first_epoch,
         "nested approach movement must preserve the outer dock session"
     );

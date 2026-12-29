@@ -132,7 +132,7 @@ impl GameLogic {
         }
 
         self.admit_object_drawable_deselection(mine_id);
-        #[cfg(test)] { self.observations.mine_clears = self.observations.mine_clears.saturating_add(1); }
+        #[cfg(test)] { self.observations.support.mine_clears = self.observations.support.mine_clears.saturating_add(1); }
 
         self.queue_audio_event(
             AudioEventRequest::new(MINE_CLEARED_AUDIO)
@@ -224,13 +224,13 @@ impl GameLogic {
                 match reason {
                     HostMineDetonateReason::Proximity => {
                         #[cfg(test)] {
-                            self.observations.mine_proximity_detonations = self.observations.mine_proximity_detonations.saturating_add(1);
+                            self.observations.support.mine_proximity_detonations = self.observations.support.mine_proximity_detonations.saturating_add(1);
                         }
                     }
                     HostMineDetonateReason::Timed => {
                         #[cfg(test)]
                         {
-                            self.observations.mine_timed_detonations = self.observations.mine_timed_detonations.saturating_add(1);
+                            self.observations.support.mine_timed_detonations = self.observations.support.mine_timed_detonations.saturating_add(1);
                         }
                     }
                     HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.mine_manual_detonations = self.mine_manual_detonations.saturating_add(1),
@@ -314,14 +314,14 @@ impl GameLogic {
         match reason {
             HostMineDetonateReason::Proximity => {
                 #[cfg(test)] {
-                self.observations.mine_proximity_detonations =
-                    self.observations.mine_proximity_detonations.saturating_add(1);
+                self.observations.support.mine_proximity_detonations =
+                    self.observations.support.mine_proximity_detonations.saturating_add(1);
                 }
             }
             HostMineDetonateReason::Timed => {
                 #[cfg(test)] {
-                self.observations.mine_timed_detonations =
-                    self.observations.mine_timed_detonations.saturating_add(1);
+                self.observations.support.mine_timed_detonations =
+                    self.observations.support.mine_timed_detonations.saturating_add(1);
                 }
             }
             HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => {

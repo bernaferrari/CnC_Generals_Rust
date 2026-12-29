@@ -241,7 +241,7 @@ fn queued_jet_reserves_exit_stall() {
     assert!(logic.enqueue_production(af, "ExitReserveRaptor".into()));
     assert!(
         logic
-            .airfield_parking_spaces
+            .airfields.parking
             .stalls(af)
             .is_some_and(|spaces| {
                 spaces

@@ -24,7 +24,7 @@ fn state(world: &GameLogic) -> Vec<(u32, bool, bool, bool)> {
         .map(|o| {
             (
                 o.id.0,
-                o.construction_power_admitted,
+                o.construction.power_admitted,
                 o.status.sold,
                 o.status.reconstructing,
             )
@@ -50,7 +50,7 @@ fn world_save_restores_owned_status_without_sale_queue_or_peer_callbacks() {
     }
     {
         let object = source.host_object_mut(id).unwrap();
-        object.construction_power_admitted = true;
+        object.construction.power_admitted = true;
         object.status.sold = true;
         object.status.reconstructing = true;
     }
@@ -58,7 +58,7 @@ fn world_save_restores_owned_status_without_sale_queue_or_peer_callbacks() {
     // for Object's independently saved SOLD/reconstructing continuation.
     {
         let object = receiving.host_object_mut(control).unwrap();
-        object.construction_power_admitted = true;
+        object.construction.power_admitted = true;
         object.status.sold = true;
         object.status.reconstructing = true;
     }

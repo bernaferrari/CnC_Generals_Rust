@@ -27,12 +27,12 @@ impl GameLogic {
             .collect();
         for (id, identity) in flights {
             let delivery = self
-                .a10_strike_flight_reg
+                .deliveries.a10_strike
                 .delivery_for_transport(id)
                 .expect("admitted A10 transport has a receiving delivery");
             // A historical ID is not permission to run another actor's lifetime.
             if !self
-                .a10_strike_flight_reg
+                .deliveries.a10_strike
                 .transport_lifetime_matches(delivery, id, &identity)
             {
                 continue;
@@ -94,7 +94,7 @@ impl GameLogic {
                 });
                 if let Some(payload_id) = payload {
                     assert!(
-                        self.a10_strike_flight_reg
+                        self.deliveries.a10_strike
                             .bind_missile(delivery, id, payload_id),
                         "new A10 missile must bind exactly once to its source delivery"
                     );
@@ -142,7 +142,7 @@ impl GameLogic {
                     }
                 }
                 assert!(
-                    self.a10_strike_flight_reg
+                    self.deliveries.a10_strike
                         .complete_visible_payload_attempt(delivery, id)
                 );
                 let Some(data) = self
@@ -156,7 +156,7 @@ impl GameLogic {
                 data.complete_visible_payload_attempt();
                 let exhausted = data.missiles_remaining() == 0;
                 if exhausted {
-                    self.a10_strike_flight_reg
+                    self.deliveries.a10_strike
                         .note_transport_payload_exhausted(delivery, id);
                 }
             }
@@ -206,7 +206,7 @@ impl GameLogic {
                             DamageType::Bullet,
                             presentation_effects,
                         )?;
-                    if let Some(strike) = self.a10_strike_flight_reg.delivery_strike_id(delivery) {
+                    if let Some(strike) = self.deliveries.a10_strike.delivery_strike_id(delivery) {
                         self.special_power_strikes.credit_live_a10_delivery_impact(
                             strike, damage, hits, destroyed, false, position,
                         );
@@ -261,7 +261,7 @@ impl GameLogic {
                 );
             }
             if at_exit {
-                self.a10_strike_flight_reg.note_transport_exit(delivery, id);
+                self.deliveries.a10_strike.note_transport_exit(delivery, id);
                 let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
             }
         }
@@ -278,10 +278,10 @@ impl GameLogic {
                 std::sync::Arc::ptr_eq(&object.visual_draw_identity_token, &identity)
             };
             let delivery = self
-                .a10_strike_flight_reg
+                .deliveries.a10_strike
                 .delivery_for_missile(id)
                 .expect("admitted A10 missile has a receiving delivery");
-            let aim = self.a10_strike_flight_reg.delivery_strike_id(delivery)
+            let aim = self.deliveries.a10_strike.delivery_strike_id(delivery)
                 .and_then(|strike| self.special_power_strikes.get(strike)).map(|strike| strike.target_position);
             if let Some(aim) = aim.filter(|_| self.motion_rules.enhanced()) {
                 self.steer_strike_missile(id, aim, presentation_effects);
@@ -321,16 +321,16 @@ impl GameLogic {
                     None,
                 );
                 self.reconcile_receiving_a10_delivery_actors();
-                if self.a10_strike_flight_reg.note_missile_impact(delivery, id) {
-                    let final_wave = self.a10_strike_flight_reg.delivery_is_final(delivery);
-                    if let Some(strike) = self.a10_strike_flight_reg.delivery_strike_id(delivery) {
+                if self.deliveries.a10_strike.note_missile_impact(delivery, id) {
+                    let final_wave = self.deliveries.a10_strike.delivery_is_final(delivery);
+                    if let Some(strike) = self.deliveries.a10_strike.delivery_strike_id(delivery) {
                         self.special_power_strikes.credit_live_a10_delivery_impact(
                             strike, damage, hits, destroyed, final_wave, epicenter,
                         );
                     }
                     if final_wave {
                         let _ = self
-                            .a10_strike_flight_reg
+                            .deliveries.a10_strike
                             .complete_delivery_if_final(delivery);
                     }
                 }
@@ -352,10 +352,10 @@ impl GameLogic {
     /// Reconcile only delivery capability receipts against the actual owner.
     /// No damage or synthetic final impact is admitted by this sweep.
     fn reconcile_receiving_a10_delivery_actors(&mut self) {
-        for delivery in self.a10_strike_flight_reg.delivery_ids() {
-            for transport in self.a10_strike_flight_reg.delivery_transport_ids(delivery) {
+        for delivery in self.deliveries.a10_strike.delivery_ids() {
+            for transport in self.deliveries.a10_strike.delivery_transport_ids(delivery) {
                 let capable = self.objects.get(&transport).is_some_and(|object| {
-                    self.a10_strike_flight_reg.transport_lifetime_matches(
+                    self.deliveries.a10_strike.transport_lifetime_matches(
                         delivery,
                         transport,
                         &object.visual_draw_identity_token,
@@ -366,17 +366,17 @@ impl GameLogic {
                             .is_some_and(|data| data.missiles_remaining() != 0)
                 });
                 if !capable {
-                    self.a10_strike_flight_reg
+                    self.deliveries.a10_strike
                         .note_transport_exit(delivery, transport);
                 }
             }
-            for missile in self.a10_strike_flight_reg.delivery_missile_ids(delivery) {
+            for missile in self.deliveries.a10_strike.delivery_missile_ids(delivery) {
                 let active = self
                     .objects
                     .get(&missile)
                     .is_some_and(|object| object.is_alive() && object.payload.a10_strike_missile);
                 if !active {
-                    self.a10_strike_flight_reg
+                    self.deliveries.a10_strike
                         .note_missile_retired_without_impact(delivery, missile);
                 }
             }
@@ -385,9 +385,9 @@ impl GameLogic {
 
     fn finish_ready_a10_deliveries(&mut self) {
         self.reconcile_receiving_a10_delivery_actors();
-        for delivery in self.a10_strike_flight_reg.finalizable_deliveries() {
+        for delivery in self.deliveries.a10_strike.finalizable_deliveries() {
             if let Some(Some(strike)) = self
-                .a10_strike_flight_reg
+                .deliveries.a10_strike
                 .complete_delivery_if_final(delivery)
             {
                 self.special_power_strikes

@@ -162,7 +162,7 @@ fn special_power_buttons_disabled_on_cooldown_or_in_use() {
         .expect("puc");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.status.selected = true;
         o.special_power_ready = false;
         o.special_power_cooldown_remaining = 45.0;

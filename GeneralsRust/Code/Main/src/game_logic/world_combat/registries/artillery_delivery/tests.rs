@@ -308,7 +308,7 @@ fn authored_artillery_release_follows_carrier_through_save_load_and_destruction(
     let result = restored.special_power_strikes.get(strike).unwrap();
     assert_eq!(result.phase, HostStrikePhase::Completed);
     assert_eq!(result.multi_strike_applied, 1);
-    assert_eq!(restored.artillery_barrage_flight_reg.shells_dropped, 1);
+    assert_eq!(restored.deliveries.artillery_barrage.shells_dropped, 1);
     assert!(result.total_damage_applied <= 105.0);
 }
 

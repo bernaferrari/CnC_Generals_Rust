@@ -180,7 +180,7 @@ impl GameLogic {
             ActionState::MoveToPosition => {
                 if let Some(target_object) = target.and_then(|t| self.objects.get(&t)) {
                     facts.claim_valid = match current {
-                        DozerTask::Build => target_object.builder_id == Some(id),
+                        DozerTask::Build => target_object.construction.builder_id == Some(id),
                         DozerTask::Repair => {
                             target_object
                                 .sole_healing_benefactor

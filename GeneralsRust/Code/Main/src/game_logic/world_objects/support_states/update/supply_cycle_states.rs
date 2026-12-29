@@ -32,7 +32,7 @@ impl GameLogic {
             DockCrippleVictimAction, dock_cripple_victim_action,
         };
         let owns_crippled_dock = self.objects.get(&warehouse_id).is_some_and(|warehouse| {
-            warehouse.dock_active_docker == Some(collector_id)
+            warehouse.docking.active_docker == Some(collector_id)
                 && matches!(
                     warehouse.body_damage_state,
                     generals_sim::object::BodyDamageType::ReallyDamaged
@@ -47,7 +47,7 @@ impl GameLogic {
         if self
             .objects
             .get(&warehouse_id)
-            .and_then(|dock| dock.dock_active_docker)
+            .and_then(|dock| dock.docking.active_docker)
             != Some(collector_id)
         {
             return Ok(false);
@@ -56,7 +56,7 @@ impl GameLogic {
         let Some(collector) = self.objects.get(&collector_id) else {
             return Ok(false);
         };
-        let inside = collector.supply_truck_state == SupplyTruckState::DockingWarehouse;
+        let inside = collector.supply.truck_state == SupplyTruckState::DockingWarehouse;
         let airborne = collector.is_kind_of(KindOf::Aircraft) || collector.status.airborne_target;
         match dock_cripple_victim_action(true, inside, airborne) {
             DockCrippleVictimAction::KillGround => {
@@ -77,8 +77,8 @@ impl GameLogic {
                     effects,
                 )?;
                 if let Some(object) = self.objects.get_mut(&collector_id) {
-                    object.supply_truck_force_pending = true;
-                    object.supply_truck_state = SupplyTruckState::Wanting;
+                    object.supply.force_pending = true;
+                    object.supply.truck_state = SupplyTruckState::Wanting;
                 }
             }
             DockCrippleVictimAction::None => return Ok(true),
@@ -180,17 +180,15 @@ impl GameLogic {
                 .get(&object_id)
                 .map(|object| {
                     (
-                        object.supply_truck_state,
-                        object.supply_truck_next_dock_action_frame,
+                        object.supply.truck_state,
+                        object.supply.next_dock_action_frame,
                     )
                 })
                 .unwrap_or((SupplyTruckState::Idle, 0));
             if state != SupplyTruckState::DockingWarehouse {
                 let ready = self.frame.saturating_add(self.box_loading_frames(&metadata));
                 if let Some(object) = self.objects.get_mut(&object_id) {
-                    object.supply_truck_force_pending = false;
-                    object.supply_truck_state = SupplyTruckState::DockingWarehouse;
-                    object.supply_truck_next_dock_action_frame  = ready;
+                    object.supply.begin_loading(ready);
                 }
                 return Ok(());
             }
@@ -250,7 +248,7 @@ impl GameLogic {
             let ready = self.frame.saturating_add(self.box_loading_frames(&metadata));
             if let Some(collector) = self.objects.get_mut(&object_id) {
                 collector.set_carried_supply_boxes(next_carried);
-                collector.supply_truck_next_dock_action_frame  = ready;
+                collector.supply.next_dock_action_frame  = ready;
             }
             self.update_receiving_drawable_supply_status(
                 object_id, metadata.max_boxes, next_carried, effects,
@@ -400,16 +398,15 @@ impl GameLogic {
                     .get(&object_id)
                     .map(|object| {
                         (
-                            object.supply_truck_state,
-                            object.supply_truck_next_dock_action_frame,
+                            object.supply.truck_state,
+                            object.supply.next_dock_action_frame,
                         )
                     })
                     .unwrap_or((SupplyTruckState::Idle, 0));
                 if state != SupplyTruckState::DockingCenter {
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.supply_truck_state = SupplyTruckState::DockingCenter;
-                        object.supply_truck_next_dock_action_frame =
-                            self.frame.saturating_add(metadata.center_delay_frames);
+                        let ready = self.frame.saturating_add(metadata.center_delay_frames);
+                        object.supply.begin_unloading(ready);
                     }
                     return Ok(());
                 }
@@ -591,8 +588,8 @@ impl GameLogic {
 
             if supply_lines_boost > 0 {
                 #[cfg(test)] {
-                self.observations.supply_lines_bonus_cash_total = self
-                    .observations.supply_lines_bonus_cash_total
+                self.observations.support.supply_lines_bonus_cash_total = self
+                    .observations.support.supply_lines_bonus_cash_total
                     .saturating_add(supply_lines_boost);
                 }
             }
@@ -611,8 +608,8 @@ impl GameLogic {
                     .filter(|sid| self.objects.get(sid).is_some_and(|s| s.is_alive()));
                 if let Some(sid) = source_id {
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.supply_truck_state = SupplyTruckState::Wanting;
-                        object.supply_truck_next_dock_action_frame = 0;
+                        object.supply.truck_state = SupplyTruckState::Wanting;
+                        object.supply.next_dock_action_frame = 0;
                     }
                     self.set_ai_state_decision_aware_with_effects(
                         object_id,
@@ -652,8 +649,8 @@ impl GameLogic {
                             self.frame,
                             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                         );
-                        obj.supply_truck_state = SupplyTruckState::Wanting;
-                        obj.supply_truck_next_dock_action_frame = 0;
+                        obj.supply.truck_state = SupplyTruckState::Wanting;
+                        obj.supply.next_dock_action_frame = 0;
                     }
                     self.set_ai_state_decision_aware_with_effects(
                         object_id,

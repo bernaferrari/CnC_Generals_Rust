@@ -300,8 +300,8 @@ impl GameLogic {
             )?;
         }
         #[cfg(test)] {
-        self.observations.dozer_cancel_task_events = self
-            .observations.dozer_cancel_task_events
+        self.observations.construction.dozer_cancel_task_events = self
+            .observations.construction.dozer_cancel_task_events
             .saturating_add(ids.len() as u32);
         }
         Ok(())
@@ -323,10 +323,8 @@ impl GameLogic {
     pub fn worker_exit_supply_for_dozer_task(&mut self, worker_id: ObjectId) {
         self.cancel_dock_reservation(worker_id);
         if let Some(w) = self.objects.get_mut(&worker_id) {
-            w.preferred_dock_id = None;
-            w.supply_truck_state = crate::game_logic::SupplyTruckState::Idle;
-            w.supply_truck_force_pending = false;
-            w.supply_truck_next_dock_action_frame = 0;
+            w.supply.preferred_dock_id = None;
+            w.supply.park();
         }
     }
 
@@ -351,21 +349,13 @@ impl GameLogic {
         let ferrying = matches!(
             obj.ai_state(),
             AIState::Gathering | AIState::ReturningResources
-        ) || matches!(
-            obj.supply_truck_state,
-            crate::game_logic::SupplyTruckState::Wanting
-                | crate::game_logic::SupplyTruckState::DockingWarehouse
-                | crate::game_logic::SupplyTruckState::DockingCenter
-                | crate::game_logic::SupplyTruckState::Regrouping
-        ) || obj.supply_truck_force_pending;
+        ) || obj.supply.is_active();
         if !ferrying {
             return;
         }
         self.cancel_dock_reservation(worker_id);
         if let Some(w) = self.objects.get_mut(&worker_id) {
-            w.supply_truck_state = crate::game_logic::SupplyTruckState::Idle;
-            w.supply_truck_force_pending = false;
-            w.supply_truck_next_dock_action_frame = 0;
+            w.supply.park();
         }
     }
 
@@ -400,7 +390,7 @@ impl GameLogic {
         // C++ ActionManager.cpp:458-485 — reject only while the recorded
         // builder is alive and currently DOZER_TASK_BUILD on this structure.
         // A dead or re-tasked exclusive builder must not freeze the scaffold.
-        if let Some(bid) = structure.builder_id {
+        if let Some(bid) = structure.construction.builder_id {
             if self.builder_is_actively_building(bid, structure_id) {
                 return false;
             }
@@ -434,7 +424,7 @@ impl GameLogic {
                 continue;
             }
 
-            #[cfg(test)] { self.observations.resume_construction_events = self.observations.resume_construction_events.saturating_add(1); }
+            #[cfg(test)] { self.observations.construction.resume_construction_events = self.observations.construction.resume_construction_events.saturating_add(1); }
             {
                 self.update_actively_constructing_model_conditions();
             }
@@ -444,7 +434,7 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn record_dozer_repair_complete(&mut self) {
-        #[cfg(test)] { self.observations.repair_complete_events = self.observations.repair_complete_events.saturating_add(1); }
+        #[cfg(test)] { self.observations.construction.repair_complete_events = self.observations.construction.repair_complete_events.saturating_add(1); }
     }
 
     /// C++ `DozerAIUpdate::getBoredRange` (DozerAIUpdate.cpp:2305-2312).
@@ -496,13 +486,7 @@ impl GameLogic {
         let active = matches!(
             obj.ai_state(),
             AIState::Gathering | AIState::ReturningResources
-        ) || matches!(
-            obj.supply_truck_state,
-            crate::game_logic::SupplyTruckState::Wanting
-                | crate::game_logic::SupplyTruckState::DockingWarehouse
-                | crate::game_logic::SupplyTruckState::DockingCenter
-                | crate::game_logic::SupplyTruckState::Regrouping
-        ) || obj.supply_truck_force_pending;
+        ) || obj.supply.is_active();
         active
             && (obj.is_resource_collector()
                 || obj
@@ -717,7 +701,7 @@ impl GameLogic {
                 if !self.dozer_new_task_repair(id, target_id)? {
                     continue;
                 }
-                #[cfg(test)] { self.observations.dozer_bored_repair_events = self.observations.dozer_bored_repair_events.saturating_add(1); }
+                #[cfg(test)] { self.observations.construction.dozer_bored_repair_events = self.observations.construction.dozer_bored_repair_events.saturating_add(1); }
                 continue;
             }
 
@@ -738,8 +722,8 @@ impl GameLogic {
                     // Approach residual — attack resolution happens in combat update.
                     self.path_approach_with_state(id, mine_pos, AIState::Attacking);
                     #[cfg(test)] {
-                    self.observations.dozer_bored_mine_clear_events =
-                        self.observations.dozer_bored_mine_clear_events.saturating_add(1);
+                    self.observations.construction.dozer_bored_mine_clear_events =
+                        self.observations.construction.dozer_bored_mine_clear_events.saturating_add(1);
                     }
                 }
             }

@@ -239,7 +239,7 @@ impl GameLogic {
     #[cfg(test)]
     /// Total residual cash credited from Supply Lines drop-off boost (observability).
     pub fn supply_lines_bonus_cash_total(&self) -> u32 {
-        self.observations.supply_lines_bonus_cash_total
+        self.observations.support.supply_lines_bonus_cash_total
     }
 
     #[cfg(test)]
@@ -326,58 +326,58 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual garrison honesty: successful structure enter count.
     pub fn garrison_enters(&self) -> u32 {
-        self.observations.garrison_enters
+        self.observations.support.garrison_enters
     }
 
     #[cfg(test)]
     /// Residual garrison honesty: successful exit/evacuate count.
     pub fn garrison_exits(&self) -> u32 {
-        self.observations.garrison_exits
+        self.observations.support.garrison_exits
     }
 
     #[cfg(test)]
     /// Residual garrison honesty: fire-from-garrison shots applied.
     pub fn garrison_fires(&self) -> u32 {
-        self.observations.garrison_fires
+        self.observations.support.garrison_fires
     }
 
     #[cfg(test)]
     /// Residual transport honesty: successful vehicle load count.
     pub fn transport_loads(&self) -> u32 {
-        self.observations.transport_loads
+        self.observations.support.transport_loads
     }
 
     #[cfg(test)]
     /// Residual transport honesty: successful unload/evacuate count.
     pub fn transport_unloads(&self) -> u32 {
-        self.observations.transport_unloads
+        self.observations.support.transport_unloads
     }
 
     #[cfg(test)]
     /// Residual Overlord BattleBunker honesty: successful infantry enter count.
     pub fn overlord_bunker_enters(&self) -> u32 {
-        self.observations.overlord_bunker_enters
+        self.observations.support.overlord_bunker_enters
     }
 
     #[cfg(test)]
     /// Residual Overlord BattleBunker honesty: successful exit/evacuate count.
     pub fn overlord_bunker_exits(&self) -> u32 {
-        self.observations.overlord_bunker_exits
+        self.observations.support.overlord_bunker_exits
     }
 
     /// Record a residual structure-garrison enter (tests / host path).
     pub fn record_garrison_enter(&mut self) {
-        #[cfg(test)] { self.observations.garrison_enters = self.observations.garrison_enters.saturating_add(1); }
+        #[cfg(test)] { self.observations.support.garrison_enters = self.observations.support.garrison_enters.saturating_add(1); }
     }
 
     /// Record a residual garrison exit (tests / host path).
     pub fn record_garrison_exit(&mut self) {
-        #[cfg(test)] { self.observations.garrison_exits = self.observations.garrison_exits.saturating_add(1); }
+        #[cfg(test)] { self.observations.support.garrison_exits = self.observations.support.garrison_exits.saturating_add(1); }
     }
 
     /// Record a residual transport load (tests / host path).
     pub fn record_transport_load(&mut self) {
-        #[cfg(test)] { self.observations.transport_loads = self.observations.transport_loads.saturating_add(1); }
+        #[cfg(test)] { self.observations.support.transport_loads = self.observations.support.transport_loads.saturating_add(1); }
     }
 
     #[cfg(test)]
@@ -389,7 +389,7 @@ impl GameLogic {
     }
 
     pub fn record_transport_unload(&mut self) {
-        #[cfg(test)] { self.observations.transport_unloads = self.observations.transport_unloads.saturating_add(1); }
+        #[cfg(test)] { self.observations.support.transport_unloads = self.observations.support.transport_unloads.saturating_add(1); }
     }
 
     #[cfg(test)]

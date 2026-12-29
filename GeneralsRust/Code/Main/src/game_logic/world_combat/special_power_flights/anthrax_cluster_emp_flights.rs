@@ -106,7 +106,7 @@ impl GameLogic {
                     o.producer_id = Some(producer);
                     o.release_payload(SpawnedPayloadKind::AnthraxBomb, target, plane_vel);
                 }
-                self.anthrax_bomb_flight_reg.record_drop();
+                self.deliveries.anthrax_bomb.record_drop();
             }
         }
 
@@ -184,7 +184,7 @@ impl GameLogic {
                     .with_position(impact)
                     .with_priority(150),
                 );
-                self.anthrax_bomb_flight_reg.record_toxin_field();
+                self.deliveries.anthrax_bomb.record_toxin_field();
                 let gamma = self.objects.get(&id).is_some_and(|o| o.template_name.to_ascii_lowercase().contains("gamma"));
                 let _ = self.dispatch_fx_list_at_host_position_with_effects(if gamma { "FX_AnthraxGammaBomb" } else { "FX_AnthraxBomb" }, impact, presentation_effects);
                 let _ = self.combat_particles.spawn(
@@ -194,7 +194,7 @@ impl GameLogic {
                     Some(id),
                     None,
                 );
-                self.anthrax_bomb_flight_reg.record_detonation();
+                self.deliveries.anthrax_bomb.record_detonation();
                 destroy.push(id);
             }
         }
@@ -336,7 +336,7 @@ impl GameLogic {
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.cluster_mines_flight_reg.record_transport();
+        self.deliveries.cluster_mines.record_transport();
         // C++ OCLSpecialPower::doSpecialPowerAtLocation → base createViewObject.
         // Retail SuperweaponClusterMines ViewObjectRange 250 / Duration 30000ms.
         let _ = self.create_special_power_view_object_at_with_effects(
@@ -440,7 +440,7 @@ impl GameLogic {
                     o.producer_id = Some(producer);
                     o.release_payload(SpawnedPayloadKind::ClusterMinesBomb, target, plane_vel);
                 }
-                self.cluster_mines_flight_reg.record_drop();
+                self.deliveries.cluster_mines.record_drop();
             }
         }
 
@@ -474,7 +474,7 @@ impl GameLogic {
                     presentation_effects,
                 );
 
-                self.cluster_mines_flight_reg
+                self.deliveries.cluster_mines
                     .record_minefield(mines.len() as u32);
                 let _ = self.dispatch_fx_list_at_host_position_with_effects("WeaponFX_ClusterMineImpact", impact, presentation_effects);
                 let _ = self.combat_particles.spawn(
@@ -554,7 +554,7 @@ impl GameLogic {
         }
         self.note_emp_spheroid_expiry(fallback_expiry);
         self.emp_pulses.record_spheroid_spawn();
-        self.emp_pulse_flight_reg.record_spheroid();
+        self.deliveries.emp_pulse.record_spheroid();
         Some(sid)
     }
 
@@ -655,8 +655,8 @@ impl GameLogic {
             self.hero_abilities
                 .record_disable_fx_until(pid, frame.saturating_add(lifetime));
             #[cfg(test)] {
-            self.observations.supw_patriot_emp_sparks_spawned =
-                self.observations.supw_patriot_emp_sparks_spawned.saturating_add(1);
+            self.observations.combat.supw_patriot_emp_sparks_spawned =
+                self.observations.combat.supw_patriot_emp_sparks_spawned.saturating_add(1);
             }
         }
     }
@@ -793,7 +793,7 @@ impl GameLogic {
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.emp_pulse_flight_reg.record_transport();
+        self.deliveries.emp_pulse.record_transport();
         let _ = self.create_delivery_radius_decal_with_effects(
             tid,
             target,
@@ -893,7 +893,7 @@ impl GameLogic {
                     o.release_payload(SpawnedPayloadKind::EmpPulseBomb, target, Vec3::ZERO);
                     let _ = (player_id, caster);
                 }
-                self.emp_pulse_flight_reg.record_drop();
+                self.deliveries.emp_pulse.record_drop();
             }
         }
 
@@ -929,7 +929,7 @@ impl GameLogic {
                     producer,
                     presentation_effects,
                 );
-                self.emp_pulse_flight_reg.record_detonation();
+                self.deliveries.emp_pulse.record_detonation();
                 let _ = self.dispatch_fx_list_at_host_position_with_effects("WeaponFX_EMPPulseImpact", impact, presentation_effects);
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,

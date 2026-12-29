@@ -28,7 +28,7 @@ pub(crate) struct SinkingHulls {
 impl UnitRenderInput {
     /// An afloat hull that is dying or whose authored lifetime will remove it.
     pub(crate) fn is_sinking_wreck(&self) -> bool {
-        self.float_enabled && (self.destroyed || self.float_sink_until.is_some())
+        self.float_enabled && (self.conditions.destroyed || self.float_sink_until.is_some())
     }
 }
 
@@ -55,7 +55,7 @@ impl SinkingHulls {
         if !u.is_sinking_wreck() {
             return u.enhanced_float_instance(instance, Some(terrain), ground);
         }
-        let now = u.logic_frame;
+        let now = u.conditions.logic_frame;
         self.latest = self.latest.max(now);
         let clock = self.clocks.entry(u.id).or_insert((now, now));
         clock.1 = now;

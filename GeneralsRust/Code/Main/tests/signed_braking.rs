@@ -57,7 +57,7 @@ fn assert_isolated(object: &Object) {
     assert!(!object.worker_ai_update);
     assert!(object.dozer_tasks.requests[0].target.is_none());
     assert!(object.dozer_tasks.requests[1].target.is_none());
-    assert!(object.preferred_dock_id.is_none());
+    assert!(object.supply.preferred_dock_id.is_none());
     assert_eq!(object.physics_get_mass(), 1.0);
     assert_eq!(object.pending_velocity_change.x, 0.0);
     assert_eq!(object.pending_velocity_change.z, 0.0);

@@ -143,138 +143,9 @@ fn unit_render_input_world_matrix_applies_mesh_scale() {
     use super::super::super::*;
     use glam::Vec3;
     let mut u = UnitRenderInput {
-        receiving_draw_models: None,
-        id: ObjectId(1),
-        template_name: "T".into(),
-        model_key: "M".into(),
-        physics_visual_local: None,
-        object_pose: None,
-        #[cfg(feature = "game_client")]
-        specialized_draw: None,
-        draw_models: Default::default(),
-        draw_playback_identity: None,
-        #[cfg(feature = "game_client")]
-        native_emp_update: false,
-        draw_animation_completion_targets: Vec::new(),
-        projectile_clip_statuses: [None; 3],
         mesh_scale: 2.0,
-        team: Team::USA,
-        team_color: [1.0, 1.0, 1.0, 1.0],
         position: Vec3::new(10.0, 0.0, 20.0),
-        orientation: 0.0,
-        float_yaw: 0.0,
-        float_pitch: 0.0,
-        float_enabled: false,
-        rests_on_ground: false,
-        float_sink_since: None,
-        float_sink_until: None,
-        topple_lean_radians: 0.0,
-        ash: 0.0,
-        topple_dir_x: 1.0,
-        topple_dir_y: 0.0,
-        local_lean: [0.0, 0.0],
-        shadows_enabled: true,
-        shadow_type_bits: 0,
-        shadow_size_x: 0.0,
-        shadow_ground_y: 0.0,
-        shadow: Default::default(),
-        terrain_decal_type: 8,
-        terrain_decal_size: 0.0,
-        terrain_decal_opacity: 0.0,
-        turret_angle_deg: 0.0,
-        turret_pitch_deg: 0.0,
-        alt_turret_angle_deg: 0.0,
-        alt_turret_pitch_deg: 0.0,
-        selected: false,
-        selection_radius: 5.0,
-        selection_flash_remaining: 0,
-        selection_flash_color: None,
-
-        model_condition_bits: 0,
-        production_door_phase: 0,
-        is_structure: false,
-        is_unit: true,
-        moving: false,
-        attacking: false,
-        is_firing_weapon: false,
-        is_aiming_weapon: false,
-        active_weapon_slot: 0,
-        weapon_fire_status: 0,
-        is_panicking: false,
-        moving_backwards: false,
-        weapon_set_player_upgrade: false,
-        second_life: false,
-        front_crushed: false,
-        back_crushed: false,
-        user_1: false,
-        user_2: false,
-        weapon_crate_upgrade: 0,
-        armor_crate_upgrade: 0,
-        enemy_near: false,
-        armed: false,
-        shock_was_airborne: false,
-        shock_allow_bounce: false,
-        shock_grounded_once: false,
-        shock_stun_frames: 0,
-        power_plant_rods_extended: false,
-        power_plant_rods_done_frame: 0,
-        jet_slow_death_active: false,
-        anim_steer_turn: 0,
-        body_damage_state: 0,
-        poison_tinted: false,
-        defector_flash: false,
-        is_deployed: false,
-        radar_active: false,
-        radar_extend_complete: false,
-        effectively_stealthed: false,
-        under_construction: false,
-        construction_percent: 0.0,
-        max_height_above_position: 0.0,
-
-        disguised: false,
-        disguise_as_template: None,
-        occupant_count: 0,
-        ai_state_ordinal: 0,
-        combat_cycle_rider: 0,
-        contained_by: None,
-        parachuting: false,
-        using_ability: false,
-        airborne_target: false,
-        object_type: PresentationObjectType::Neutral,
-        velocity: Vec3::ZERO,
-        enhanced_models: false,
-        veterancy: PresentationVeterancy::Rookie,
-        over_water: false,
-        cell_is_cliff: false,
-        cell_is_underwater: false,
-        disabled: false,
-        parachute_open: false,
-        world_is_snow: false,
-        object_weather: 0,
-        object_time: 0,
-        world_is_night: false,
-
-        captured: false,
-        overcharge_enabled: false,
-        death_type_name: String::new(),
-        continuous_fire_level: 0,
-        prone: false,
-        jammed: false,
-        destroyed: false,
-        continuous_fire_coast_until_frame: 0,
-        logic_frame: 0,
-        is_surrendered: false,
-        engine_bridged: false,
-        fow_visibility: ObjectVisibility::FULLY_VISIBLE,
-        presentation_opacity: 1.0,
-        second_material_pass_opacity: 0.0,
-        status_tint: [0.0; 3],
-        stored_supplies: 0,
-        drawable_supply_boxes: 0,
-        drawable_supply_max_boxes: 0,
-        dock_kind: crate::game_logic::DockKind::None,
-        drawable_shroud: PresentationDrawableShroudFacts::default(),
-        sub_object_visibility: Default::default(),
+        ..unit_render_input_fixture()
     };
     let m = u.world_matrix();
     // Column-major: scale is on the diagonal of the upper 3x3 after T*R*S.
@@ -310,9 +181,9 @@ fn aflame_bits_come_from_host_not_death_type_name() {
     let flame = 1u128 << aflame_model_bit();
     let burn = 1u128 << burned_model_bit();
     let mut u = unit_render_input_fixture();
-    u.model_condition_bits = flame;
+    u.conditions.model_condition_bits = flame;
     u.death_type_name.clear();
-    u.destroyed = false;
+    u.conditions.destroyed = false;
     let bits = u.model_condition_bits_with_combat_flags();
     assert_ne!(
         bits & flame,
@@ -321,9 +192,9 @@ fn aflame_bits_come_from_host_not_death_type_name() {
     );
     assert_eq!(bits & burn, 0, "death name must not invent BURNED");
 
-    u.model_condition_bits = 0;
+    u.conditions.model_condition_bits = 0;
     u.death_type_name = "DEATH_BURNED".into();
-    u.destroyed = true;
+    u.conditions.destroyed = true;
     let bits = u.model_condition_bits_with_combat_flags();
     assert_eq!(bits & flame, 0, "death type name must not stamp AFLAME");
 }
@@ -433,20 +304,20 @@ fn shock_and_airborne_motion_never_invent_death_poses() {
 
     // Object.cpp:1834 and PhysicsUpdate.cpp:768–769 swap the surviving
     // victim's stunned pose on first ground contact.
-    input.shock_stun_frames = 3;
+    input.conditions.shock_stun_frames = 3;
     assert_eq!(
         input.model_condition_bits_with_combat_flags() & poses,
         airborne_stun
     );
-    input.shock_grounded_once = true;
+    input.conditions.shock_grounded_once = true;
     assert_eq!(input.model_condition_bits_with_combat_flags() & poses, stunned);
 
     // An unrelated death after landing is not a fall kill. An explicit
     // SPLATTED from the physics damage callback must still pass through.
-    input.shock_stun_frames = 0;
-    input.destroyed = true;
+    input.conditions.shock_stun_frames = 0;
+    input.conditions.destroyed = true;
     assert_eq!(input.model_condition_bits_with_combat_flags() & poses, 0);
-    input.model_condition_bits |= splat;
+    input.conditions.model_condition_bits |= splat;
     assert_eq!(input.model_condition_bits_with_combat_flags() & poses, splat);
 }
 
@@ -459,17 +330,17 @@ fn jet_afterburner_bits_survive_presentation_and_exhaust_not_invented() {
     let ab = 1u128 << jetafterburner_model_bit();
     let ex = 1u128 << jetexhaust_model_bit();
     let mut u = unit_render_input_fixture();
-    u.object_type = PresentationObjectType::Aircraft;
-    u.model_condition_bits = ab;
-    u.moving = true;
-    u.airborne_target = true;
+    u.conditions.object_type = PresentationObjectType::Aircraft;
+    u.conditions.model_condition_bits = ab;
+    u.conditions.moving = true;
+    u.conditions.airborne_target = true;
     u.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
-    u.jet_slow_death_active = false;
+    u.conditions.jet_slow_death_active = false;
     let bits = u.model_condition_bits_with_combat_flags();
     assert_ne!(bits & ab, 0, "takeoff JETAFTERBURNER must not be wiped");
     assert_eq!(bits & ex, 0, "presentation must not invent JETEXHAUST");
-    u.jet_slow_death_active = true;
-    u.model_condition_bits = 0;
+    u.conditions.jet_slow_death_active = true;
+    u.conditions.model_condition_bits = 0;
     let crash = u.model_condition_bits_with_combat_flags();
     assert_ne!(crash & ab, 0, "crash still stamps JETAFTERBURNER");
 }
@@ -479,7 +350,7 @@ fn topple_world_matrix_falls_along_crush_direction() {
     let mut u = unit_render_input_fixture();
     u.mesh_scale = 1.0;
     u.orientation = 0.0;
-    u.topple_lean_radians = 0.4;
+    u.conditions.topple_lean_radians = 0.4;
     u.topple_dir_x = 0.0;
     u.topple_dir_y = 1.0;
     let along_z = u.world_matrix();
@@ -505,144 +376,58 @@ fn collapse_lean_tilts_like_a_topple_without_toppled_art() {
     assert!((collapsing.y_axis - upright.y_axis).length() > 0.1, "the sinking hall tilts");
     assert_eq!(u.model_condition_bits_with_combat_flags(), upright_bits, "no TOPPLED art");
     u.local_lean = [0.0, 0.0];
-    u.topple_lean_radians = 0.15;
+    u.conditions.topple_lean_radians = 0.15;
     u.topple_dir_x = 1.0;
     u.topple_dir_y = 0.0;
     assert!((u.world_matrix().y_axis - collapsing.y_axis).length() < 1e-5, "same axes as a topple");
 }
 
+fn renderable_fixture() -> RenderableObject {
+    let mut logic = GameLogic::new();
+    let mut template = ThingTemplate::new("DrawSubject");
+    template.add_kind_of(KindOf::Vehicle);
+    template.set_health(100.0);
+    logic.templates.insert(template.name.clone(), template);
+    let id = logic
+        .create_object("DrawSubject", Team::USA, glam::Vec3::ZERO)
+        .unwrap();
+    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    frame.objects.by_id(id).unwrap().clone()
+}
+
 fn unit_render_input_fixture() -> UnitRenderInput {
-    UnitRenderInput {
-        receiving_draw_models: None,
-        id: ObjectId(1),
-        template_name: "T".into(),
-        model_key: "M".into(),
-        physics_visual_local: None,
-        object_pose: None,
-        #[cfg(feature = "game_client")]
-        specialized_draw: None,
-        draw_models: Default::default(),
-        draw_playback_identity: None,
-        #[cfg(feature = "game_client")]
-        native_emp_update: false,
-        draw_animation_completion_targets: Vec::new(),
-        projectile_clip_statuses: [None; 3],
-        mesh_scale: 1.0,
-        team: Team::USA,
-        team_color: [1.0, 1.0, 1.0, 1.0],
-        position: glam::Vec3::ZERO,
-        orientation: 0.0,
-        float_yaw: 0.0,
-        float_pitch: 0.0,
-        float_enabled: false,
-        rests_on_ground: false,
-        float_sink_since: None,
-        float_sink_until: None,
-        topple_lean_radians: 0.0,
-        ash: 0.0,
-        topple_dir_x: 1.0,
-        topple_dir_y: 0.0,
-        local_lean: [0.0, 0.0],
-        shadows_enabled: true,
-        shadow_type_bits: 0,
-        shadow_size_x: 0.0,
-        shadow_ground_y: 0.0,
-        shadow: Default::default(),
-        terrain_decal_type: 8,
-        terrain_decal_size: 0.0,
-        terrain_decal_opacity: 0.0,
-        turret_angle_deg: 0.0,
-        turret_pitch_deg: 0.0,
-        alt_turret_angle_deg: 0.0,
-        alt_turret_pitch_deg: 0.0,
-        selected: false,
-        selection_radius: 5.0,
-        selection_flash_remaining: 0,
-        selection_flash_color: None,
+    UnitRenderInput::from_renderable(&renderable_fixture())
+}
 
-        model_condition_bits: 0,
-        production_door_phase: 0,
-        is_structure: false,
-        is_unit: true,
-        moving: false,
-        attacking: false,
-        is_firing_weapon: false,
-        is_aiming_weapon: false,
-        active_weapon_slot: 0,
-        weapon_fire_status: 0,
-        is_panicking: false,
-        moving_backwards: false,
-        weapon_set_player_upgrade: false,
-        second_life: false,
-        front_crushed: false,
-        back_crushed: false,
-        user_1: false,
-        user_2: false,
-        weapon_crate_upgrade: 0,
-        armor_crate_upgrade: 0,
-        enemy_near: false,
-        armed: false,
-        shock_was_airborne: false,
-        shock_allow_bounce: false,
-        shock_grounded_once: false,
-        shock_stun_frames: 0,
-        power_plant_rods_extended: false,
-        power_plant_rods_done_frame: 0,
-        jet_slow_death_active: false,
-        anim_steer_turn: 0,
-        body_damage_state: 0,
-        poison_tinted: false,
-        defector_flash: false,
-        is_deployed: false,
-        radar_active: false,
-        radar_extend_complete: false,
-        effectively_stealthed: false,
-        under_construction: false,
-        construction_percent: 0.0,
-        max_height_above_position: 0.0,
+#[test]
+fn frozen_draw_keeps_the_selected_weapon_and_environment_across_later_edits() {
+    use crate::game_logic::host_enum_table_residual::{
+        night_model_bit, snow_model_bit, using_weapon_a_model_bit, using_weapon_c_model_bit,
+    };
 
-        disguised: false,
-        disguise_as_template: None,
-        occupant_count: 0,
-        ai_state_ordinal: 0,
-        combat_cycle_rider: 0,
-        contained_by: None,
-        parachuting: false,
-        using_ability: false,
-        airborne_target: false,
-        object_type: PresentationObjectType::Neutral,
-        velocity: glam::Vec3::ZERO,
-        enhanced_models: false,
-        veterancy: PresentationVeterancy::Rookie,
-        over_water: false,
-        cell_is_cliff: false,
-        cell_is_underwater: false,
-        disabled: false,
-        parachute_open: false,
-        world_is_snow: false,
-        object_weather: 0,
-        object_time: 0,
-        world_is_night: false,
-        captured: false,
-        overcharge_enabled: false,
-        death_type_name: String::new(),
-        continuous_fire_level: 0,
-        prone: false,
-        jammed: false,
-        destroyed: false,
-        continuous_fire_coast_until_frame: 0,
-        logic_frame: 0,
-        is_surrendered: false,
-        engine_bridged: false,
-        fow_visibility: ObjectVisibility::FULLY_VISIBLE,
-        presentation_opacity: 1.0,
-        second_material_pass_opacity: 0.0,
-        status_tint: [0.0; 3],
-        stored_supplies: 0,
-        drawable_supply_boxes: 0,
-        drawable_supply_max_boxes: 0,
-        dock_kind: crate::game_logic::DockKind::None,
-        drawable_shroud: PresentationDrawableShroudFacts::default(),
-        sub_object_visibility: Default::default(),
-    }
+    let mut row = renderable_fixture();
+    row.attacking = true;
+    row.is_firing_weapon = true;
+    row.active_weapon_slot = 2;
+    let first = UnitRenderInput::from_renderable_with_environment(None, &row, true, false, 7);
+
+    row.active_weapon_slot = 0;
+    let second = UnitRenderInput::from_renderable_with_environment(None, &row, false, true, 8);
+    let snow = 1u128 << snow_model_bit();
+    let night = 1u128 << night_model_bit();
+    let primary = 1u128 << using_weapon_a_model_bit();
+    let tertiary = 1u128 << using_weapon_c_model_bit();
+    let mask = primary | tertiary | snow | night;
+    assert_eq!(
+        first.model_condition_bits_with_combat_flags() & mask,
+        tertiary | snow
+    );
+    assert_eq!(
+        second.model_condition_bits_with_combat_flags() & mask,
+        primary | night
+    );
+    assert_eq!(
+        (first.conditions.logic_frame, second.conditions.logic_frame),
+        (7, 8)
+    );
 }

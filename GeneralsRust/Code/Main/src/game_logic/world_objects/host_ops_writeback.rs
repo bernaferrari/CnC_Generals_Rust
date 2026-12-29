@@ -617,7 +617,7 @@ impl GameLogic {
             } => {
                 self.set_owned_object_position_with_effects(id, position, frame, effects);
                 if sticky_follow_tick {
-                    #[cfg(test)] { self.sticky_bomb_follow_ticks = self.sticky_bomb_follow_ticks.saturating_add(1); }
+                    #[cfg(test)] { self.observations.combat.sticky_bomb_follow_ticks = self.observations.combat.sticky_bomb_follow_ticks.saturating_add(1); }
                 }
             }
             HostStateChange::ConfigureSpawnedPayload {
@@ -740,7 +740,7 @@ impl GameLogic {
     /// Fraction is 0–1; use `host_authoritative_construction_cpp` for 0–100.
     pub fn host_authoritative_construction(&self, id: ObjectId) -> Option<(f32, bool)> {
         self.host_object(id)
-            .map(|o| (o.construction_percent, o.status.under_construction))
+            .map(|o| (o.construction.percent, o.status.under_construction))
     }
 
     /// C++ construction percent (0–100, −1 complete, −50 sell). Converts at the GW 0–1 boundary.

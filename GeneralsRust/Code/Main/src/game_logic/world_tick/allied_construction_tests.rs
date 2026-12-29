@@ -88,7 +88,7 @@ fn resumed(world: &mut GameLogic) -> (ObjectId, ObjectId) {
 fn first_piece(world: &mut GameLogic, site: ObjectId) {
     for _ in 0..600 {
         world.update_with_dt(1.0 / 30.0);
-        if world.host_object(site).unwrap().construction_percent > 0.0 {
+        if world.host_object(site).unwrap().construction.percent > 0.0 {
             return;
         }
     }
@@ -111,8 +111,8 @@ fn allied_resume_is_rejected_before_the_builder_can_get_stuck() {
         world.update_with_dt(1.0 / 30.0);
     }
     let current = world.host_object(site).unwrap();
-    assert_eq!(current.builder_id, None);
-    assert_eq!(current.construction_percent, 0.0);
+    assert_eq!(current.construction.builder_id, None);
+    assert_eq!(current.construction.percent, 0.0);
     assert_eq!(current.health.current, hp);
     assert!(current.status.under_construction);
     assert_eq!(current.owner_player_id, Some(1));
@@ -141,12 +141,12 @@ fn builder_frames_use_builder_handicap_and_power() {
     first_piece(&mut peer, peer_site);
     let current = first.host_object(site).unwrap();
     // Int(30*2) / 0.5 = 120 frames; full power is Int(30*2) = 60.
-    assert!((current.construction_percent - 1.0 / 120.0).abs() < 0.00001);
+    assert!((current.construction.percent - 1.0 / 120.0).abs() < 0.00001);
     assert!((current.health.current - 2.0).abs() < 0.0001);
     assert_eq!(current.producer_id, Some(builder));
-    assert_eq!(current.builder_id, Some(builder));
+    assert_eq!(current.construction.builder_id, Some(builder));
     assert!(
-        (peer.host_object(peer_site).unwrap().construction_percent - 1.0 / 60.0).abs() < 0.00001
+        (peer.host_object(peer_site).unwrap().construction.percent - 1.0 / 60.0).abs() < 0.00001
     );
     for _ in 0..600 {
         if !first.host_object(site).unwrap().status.under_construction {
@@ -170,5 +170,5 @@ fn active_builder_is_exclusive() {
     // is BUILD on this site, which DozerActionState::onEnter sets (cpp:1205).
     first_piece(&mut world, site);
     assert!(!world.can_resume_construction_of(second, site));
-    assert_eq!(world.host_object(site).unwrap().builder_id, Some(builder));
+    assert_eq!(world.host_object(site).unwrap().construction.builder_id, Some(builder));
 }

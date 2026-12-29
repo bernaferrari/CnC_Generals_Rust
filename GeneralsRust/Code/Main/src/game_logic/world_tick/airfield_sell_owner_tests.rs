@@ -171,7 +171,7 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
     assert_eq!(queued(&world), vec![unrelated]);
     assert!(world.start_sell_object(rack).unwrap());
     assert!(world.host_object(rack).unwrap().status.sold);
-    assert_eq!(world.host_object(rack).unwrap().construction_percent, 0.999);
+    assert_eq!(world.host_object(rack).unwrap().construction.percent, 0.999);
     assert_eq!(world.host_object(rack).unwrap().ai_state(), AIState::Idle);
     assert_eq!(
         world.host_object(rack).unwrap().last_command_source,
@@ -180,7 +180,7 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
     assert_instant_die(&world, slots[0]);
     assert_instant_die(&world, slots[2]);
     assert_eq!(queued(&world), vec![unrelated, slots[0], slots[2]]);
-    assert_eq!(world.observations.sell_parked_units_killed, 3);
+    assert_eq!(world.observations.construction.sell_parked_units_killed, 3);
     let slow = world.host_object(slots[1]).unwrap();
     assert_eq!(slow.health.current, 0.0);
     assert!(slow.status.on_die_started);
@@ -201,7 +201,7 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
     );
     assert!(!world.host_object(unrelated).unwrap().status.on_die_started);
     assert!(queued(&peer).is_empty());
-    assert_eq!(peer.observations.sell_parked_units_killed, 0);
+    assert_eq!(peer.observations.construction.sell_parked_units_killed, 0);
     assert!(!peer.host_object(peer_rack).unwrap().status.sold);
     for id in peer_slots {
         let object = peer.host_object(id).unwrap();
@@ -342,9 +342,9 @@ fn authored_airfield_sell_keeps_the_reservation_when_the_actual_body_rejects_kil
     assert_eq!(world.aircraft_parking_stall(id), Some(0));
     assert!(world.airfield_has_reserved_space(rack, id));
     assert!(world.jet_holds_airfield_runway(rack, id));
-    assert_eq!(world.airfield_parking_spaces.stalls(rack).unwrap()[0].object_id, Some(id));
+    assert_eq!(world.airfields.parking.stalls(rack).unwrap()[0].object_id, Some(id));
     assert!(queued(&world).is_empty());
-    assert_eq!(world.observations.sell_parked_units_killed, 0);
+    assert_eq!(world.observations.construction.sell_parked_units_killed, 0);
 }
 
 #[test]
@@ -423,8 +423,8 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
     assert_eq!(live.producer_id, Some(rack));
     assert_eq!(world.aircraft_parking_stall(survivor), Some(1));
     assert!(world.airfield_has_reserved_space(rack, survivor));
-    assert_eq!(world.observations.sell_passengers_ejected, 0);
-    assert_eq!(world.observations.sell_parked_units_killed, 1);
+    assert_eq!(world.observations.construction.sell_passengers_ejected, 0);
+    assert_eq!(world.observations.construction.sell_parked_units_killed, 1);
     assert_eq!(
         world
             .host_object(rack)
@@ -725,7 +725,7 @@ fn player_attack_queues_three_jets_for_two_runways() {
     world.tick_jet_ai_update_all().unwrap();
     assert_eq!(world.airfield_runway_reserved_count(rack), 2);
     let waiting = world
-        .airfield_runways
+        .airfields.runways
         .slots(rack)
         .iter()
         .find_map(|slot| slot.next_takeoff)
@@ -742,7 +742,7 @@ fn player_attack_queues_three_jets_for_two_runways() {
     // A new order on the ground must preserve the taxi leg and replace
     // just the victim. A cancelled waiter must give up its place in line.
     let first = world
-        .airfield_runways
+        .airfields.runways
         .slots(rack)
         .iter()
         .find(|slot| slot.next_takeoff == Some(waiting))
@@ -779,7 +779,7 @@ fn player_attack_queues_three_jets_for_two_runways() {
     );
     assert!(
         world
-            .airfield_runways
+            .airfields.runways
             .slots(rack)
             .iter()
             .all(|slot| slot.next_takeoff.is_none())

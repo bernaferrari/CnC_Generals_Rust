@@ -643,7 +643,7 @@ impl GameLogic {
             }
         });
         if let Some(obj) = self.objects.get_mut(&object_id) {
-            obj.supply_truck_state = SupplyTruckState::Wanting;
+            obj.supply.truck_state = SupplyTruckState::Wanting;
         }
         match wanting_dock_target(number_boxes) {
             WantingDockTarget::Center => {
@@ -672,7 +672,7 @@ impl GameLogic {
                             &mut crate::game_logic::ScriptPresentationEffects::default()
                                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                         );
-                        obj.supply_truck_state = SupplyTruckState::Wanting;
+                        obj.supply.truck_state = SupplyTruckState::Wanting;
                     }
                     self.set_ai_state_decision_aware_for_ai(object_id, AIState::Gathering)?;
                     if warehouse {
@@ -704,8 +704,8 @@ impl GameLogic {
         if obj.thing().template.supply_truck_metadata.is_none() {
             return Ok(());
         }
-        let force = obj.supply_truck_force_pending;
-        let state = obj.supply_truck_state;
+        let force = obj.supply.force_pending;
+        let state = obj.supply.truck_state;
         if !force && state != SupplyTruckState::Regrouping && state != SupplyTruckState::Wanting {
             return Ok(());
         }
@@ -717,14 +717,14 @@ impl GameLogic {
         }
         if !self.collector_available_for_supplying(object_id) {
             if let Some(obj) = self.objects.get_mut(&object_id) {
-                obj.supply_truck_force_pending = false;
+                obj.supply.force_pending = false;
             }
             return Ok(());
         }
         // C++ Wanting onEnter: setForceWantingState(false) — one try.
         if let Some(obj) = self.objects.get_mut(&object_id) {
-            obj.supply_truck_force_pending = false;
-            obj.supply_truck_state = SupplyTruckState::Wanting;
+            obj.supply.force_pending = false;
+            obj.supply.truck_state = SupplyTruckState::Wanting;
         }
         self.arm_worker_harvest_mine_clearing(object_id);
         self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
@@ -760,9 +760,9 @@ impl GameLogic {
         // building left. An idle collector can retry when a new center opens.
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.ignored_obstacle_id = None;
-            obj.supply_truck_state = SupplyTruckState::Regrouping;
-            obj.supply_truck_force_pending = true;
-            obj.supply_truck_next_dock_action_frame = 0;
+            obj.supply.truck_state = SupplyTruckState::Regrouping;
+            obj.supply.force_pending = true;
+            obj.supply.next_dock_action_frame = 0;
             if matches!(obj.ai_state(), AIState::ReturningResources | AIState::Gathering) {
                 let mut audio = crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events);
                 obj.stop_moving(&mut audio);

@@ -549,7 +549,7 @@ impl GameLogic {
         let Some(object) = self.take_object_for_physical_retirement(id, effects)? else {
             return Ok(None);
         };
-        self.remove_host_dock_approach_queue(id, object.dock_active_docker);
+        self.remove_host_dock_approach_queue(id, object.docking.active_docker);
         self.clear_removed_object_references(id);
         Ok(Some(object))
     }

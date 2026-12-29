@@ -440,8 +440,8 @@ impl GameLogic {
                 .get(&master)
                 .map_or(0.0, |o| o.health.current - before);
             if gain > 0.0 {
-                #[cfg(test)] { self.observations.battle_drone_repairs += 1; }
-                #[cfg(test)] { self.observations.battle_drone_repair_amount += gain; }
+                #[cfg(test)] { self.observations.combat.battle_drone_repairs += 1; }
+                #[cfg(test)] { self.observations.combat.battle_drone_repair_amount += gain; }
             }
         }
         Ok(())

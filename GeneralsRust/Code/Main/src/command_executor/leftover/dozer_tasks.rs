@@ -247,7 +247,7 @@ impl GameLogic {
         }
         if let Some(st) = self.objects.get_mut(&tid) {
             st.set_under_construction_model_conditions(true);
-            st.builder_id = Some(dozer_id);
+            st.construction.builder_id = Some(dozer_id);
         }
         true
     }
@@ -327,7 +327,7 @@ impl GameLogic {
         }
         if !repair {
             if let Some(site) = self.objects.get_mut(&target) {
-                site.builder_id = Some(id);
+                site.construction.builder_id = Some(id);
             }
         }
         self.dozer_primary_reset_owned(id);

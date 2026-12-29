@@ -427,7 +427,7 @@ End
         drive_carpet_frame(&mut game_logic, f);
     }
     assert_eq!(
-        game_logic.carpet_bomb_flight_reg.bombs_dropped, 0,
+        game_logic.deliveries.carpet_bomb.bombs_dropped, 0,
         "no bomb drops before DoorDelay expires"
     );
     assert_eq!(

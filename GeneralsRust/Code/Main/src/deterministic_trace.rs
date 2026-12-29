@@ -39,7 +39,7 @@ impl TraceObject {
             ai_state: summarize_ai_state(&object.ai_state()),
             target: object.target,
             target_location: object.target_location,
-            construction_percent: object.construction_percent,
+            construction_percent: object.construction.percent,
         }
     }
 }

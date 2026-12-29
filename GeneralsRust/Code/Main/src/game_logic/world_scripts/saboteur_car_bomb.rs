@@ -866,8 +866,7 @@ impl GameLogic {
             .objects
             .registered()
             .map(|(&hid, pad)| {
-                let under_construction =
-                    pad.status.under_construction || pad.construction_percent + 0.001 < 1.0;
+                let under_construction = pad.unfinished_for_targeting();
                 let is_heal_pad = pad.is_kind_of(KindOf::HealPad);
                 generals_sim::target_acquisition::AcquisitionCandidate {
                     id: hid,

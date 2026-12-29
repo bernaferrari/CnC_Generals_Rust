@@ -37,7 +37,7 @@ impl GameLogic {
     pub(super) fn object_contributes_power(object: &Object) -> bool {
         // Object::~Object removes the Team contribution, after onDie/onDelete.
         // The resource phase can run in between while the actor is still installed.
-        object.is_constructed() || object.construction_power_admitted
+        object.is_constructed() || object.construction.power_admitted
     }
 
     /// Player.cpp:1653 calls Object::friend_adjustPowerForPlayer even when
@@ -545,8 +545,8 @@ impl GameLogic {
             );
             if deposited != 0 && boost_for_registry > 0 {
                 #[cfg(test)] {
-                self.observations.supply_lines_bonus_cash_total = self
-                    .observations.supply_lines_bonus_cash_total
+                self.observations.support.supply_lines_bonus_cash_total = self
+                    .observations.support.supply_lines_bonus_cash_total
                     .saturating_add(boost_for_registry.min(deposited));
                 }
             }

@@ -1016,7 +1016,7 @@ fn dozer_construct_places_barracks_under_construction() {
                 .is_some_and(|object| object.dozer_tasks.current == DozerTask::Build)
                 && world
                     .get_object(barracks_id)
-                    .is_some_and(|site| site.construction_percent > 0.0)
+                    .is_some_and(|site| site.construction.percent > 0.0)
         }),
         "dozer must enter its build task and advance the scaffold"
     );

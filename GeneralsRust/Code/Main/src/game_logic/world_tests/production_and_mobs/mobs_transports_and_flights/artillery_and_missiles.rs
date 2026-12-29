@@ -57,16 +57,16 @@ fn artillery_barrage_flight_drops_shells() {
         "CREATE_AT_EDGE_FARTHEST_FROM_TARGET z+=300 then preferred height, y={}",
         lead.y
     );
-    assert_eq!(logic.artillery_barrage_flight_reg.transports_spawned, 12);
+    assert_eq!(logic.deliveries.artillery_barrage.transports_spawned, 12);
     for f in 0..400 {
         logic.frame = f;
         let _ = logic.update_artillery_barrage_flights();
-        if logic.artillery_barrage_flight_reg.impacts >= 1 {
+        if logic.deliveries.artillery_barrage.impacts >= 1 {
             break;
         }
     }
-    assert!(logic.artillery_barrage_flight_reg.shells_dropped >= 1);
-    assert!(logic.artillery_barrage_flight_reg.impacts >= 1);
+    assert!(logic.deliveries.artillery_barrage.shells_dropped >= 1);
+    assert!(logic.deliveries.artillery_barrage.impacts >= 1);
 }
 
 #[test]
@@ -212,18 +212,18 @@ fn china_carpet_bomb_flight_uses_china_payload() {
     let name = logic.host_object(transport).unwrap().template_name.clone();
     assert_eq!(name, "ChinaJetCarpetBomber");
     assert_eq!(
-        logic.carpet_bomb_flight_reg.bombs_scheduled,
+        logic.deliveries.carpet_bomb.bombs_scheduled,
         CarpetBombFactionTier::China.bomb_count()
     );
     for f in 0..400 {
         logic.frame = f;
         let _ = logic.update_carpet_bomb_flights();
         drive_carpet_payload_native_lifecycle(&mut logic);
-        if logic.carpet_bomb_flight_reg.impacts >= 1 {
+        if logic.deliveries.carpet_bomb.impacts >= 1 {
             break;
         }
     }
-    assert!(logic.carpet_bomb_flight_reg.impacts >= 1);
+    assert!(logic.deliveries.carpet_bomb.impacts >= 1);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn airforce_carpet_bomb_flight_uses_airf_payload() {
     let name = logic.host_object(transport).unwrap().template_name.clone();
     assert_eq!(name, "AirF_AmericaJetB3");
     assert_eq!(
-        logic.carpet_bomb_flight_reg.bombs_scheduled,
+        logic.deliveries.carpet_bomb.bombs_scheduled,
         CarpetBombFactionTier::AirForce.bomb_count()
     );
 }
@@ -285,17 +285,17 @@ fn carpet_bomb_flight_drops_payload() {
             Some(crate::game_logic::host_deliver_payload::CargoPayload::CarpetBombs)
         )
     );
-    assert!(logic.carpet_bomb_flight_reg.bombs_scheduled >= 15);
+    assert!(logic.deliveries.carpet_bomb.bombs_scheduled >= 15);
     for f in 0..400 {
         logic.frame = f;
         let _ = logic.update_carpet_bomb_flights();
         drive_carpet_payload_native_lifecycle(&mut logic);
-        if logic.carpet_bomb_flight_reg.impacts >= 1 {
+        if logic.deliveries.carpet_bomb.impacts >= 1 {
             break;
         }
     }
-    assert!(logic.carpet_bomb_flight_reg.bombs_dropped >= 1);
-    assert!(logic.carpet_bomb_flight_reg.impacts >= 1);
+    assert!(logic.deliveries.carpet_bomb.bombs_dropped >= 1);
+    assert!(logic.deliveries.carpet_bomb.impacts >= 1);
     // Damage is applied at drop epicenters along the residual line; foe may
     // miss variance/line if off the stripe — check damage if still alive near center.
     let hp1 = logic

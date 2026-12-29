@@ -179,7 +179,7 @@ fn receiving_repair_runs_unpack_extend_then_real_healing_once_without_peer_influ
         Repair::Welding
     );
     assert_eq!(game.host_object(master).unwrap().health.current, 41.0);
-    assert_eq!(game.observations.battle_drone_repairs, 1);
+    assert_eq!(game.observations.combat.battle_drone_repairs, 1);
     peer.update_owned_slaved_object(peer_drone)
         .expect("valid slaved fixture");
     assert_eq!(peer.host_object(peer_master).unwrap().health.current, 100.0);
@@ -419,7 +419,7 @@ fn missing_selected_locomotor_ages_countdown_without_slave_effects() {
         assert_eq!(after.guard_offset, before.guard_offset);
         assert!(owner.movement.path.is_empty());
         assert_eq!(game.host_object(master).unwrap().health.current, 40.0);
-        assert_eq!(game.observations.battle_drone_repairs, 0);
+        assert_eq!(game.observations.combat.battle_drone_repairs, 0);
         assert_eq!(game.logic_random.seed_words(), random_before);
     }
 }
@@ -886,7 +886,7 @@ fn slave_defect_uses_original_contained_sold_and_construction_status_gates() {
     }
     let (mut game, master, drone) = world();
     let destination = named_master_team(&mut game, master);
-    game.host_object_mut(drone).unwrap().construction_percent = 0.2;
+    game.host_object_mut(drone).unwrap().construction.percent = 0.2;
     assert!(
         game.defect_host_object(drone, destination, 0),
         "CPP gates the status bit, not a progress epsilon"

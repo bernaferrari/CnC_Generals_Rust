@@ -242,7 +242,7 @@ fn write_object_crc(crc: &mut WordCrc, object: &Object) {
     crc.write_u32(object.status.disabled_emp_until_frame);
     crc.write_u32(object.status.disabled_paralyzed_until_frame);
 
-    crc.write_f32(object.construction_percent);
+    crc.write_f32(object.construction.percent);
 
     write_option_object_id(crc, object.target);
     write_option_vec3(crc, object.target_location);

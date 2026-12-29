@@ -56,7 +56,7 @@ fn microwave_tank_disables_enemy_structure() {
         let b = game_logic.host_object_mut(barracks_id).unwrap();
         // Ensure structure residual + constructed.
         b.object_type = ObjectType::Building;
-        b.construction_percent = 1.0;
+        b.construction.percent = 1.0;
         b.set_status_under_construction(false);
     }
 
@@ -124,7 +124,7 @@ fn microwave_tank_disables_enemy_structure() {
     {
         let a = game_logic.host_object_mut(ally_id).unwrap();
         a.object_type = ObjectType::Building;
-        a.construction_percent = 1.0;
+        a.construction.percent = 1.0;
         a.set_status_under_construction(false);
         // Force cook attempt on ally (should not disable).
     }
@@ -180,7 +180,7 @@ fn microwave_tank_skips_non_microwave() {
     {
         let b = game_logic.host_object_mut(barracks_id).unwrap();
         b.object_type = ObjectType::Building;
-        b.construction_percent = 1.0;
+        b.construction.percent = 1.0;
         b.set_status_under_construction(false);
     }
     {
@@ -873,7 +873,7 @@ fn midflight_shell_resumes_at_the_same_position_and_hits_on_the_same_tick() {
     let rng_before = logic.logic_random.seed_words();
     logic.jam_combat_projectile_after_subdual_edge(shell);
     assert_eq!(logic.logic_random.seed_words(), rng_before);
-    assert_eq!(logic.observations.ecm_missiles_jammed, 0);
+    assert_eq!(logic.observations.combat.ecm_missiles_jammed, 0);
     let after_jam = logic.combat_system.projectiles_snapshot().remove(0);
     assert_eq!(after_jam.target_id, target_id);
     assert_eq!(after_jam.target_position, target_position);
@@ -1464,7 +1464,7 @@ fn point_defense_laser_shot_spawns_exactly_one_beam_object() {
 
     assert_eq!(world.point_defense_intercepts(), 1);
     assert_eq!(
-        world.observations.weapon_laser_beams_spawned, 1,
+        world.observations.combat.weapon_laser_beams_spawned, 1,
         "Weapon.cpp:1016-1031 creates exactly one LaserName object per accepted PDL shot"
     );
     assert_eq!(

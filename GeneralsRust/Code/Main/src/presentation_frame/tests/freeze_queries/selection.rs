@@ -32,7 +32,7 @@ fn runtime_host_presentation_query_helpers() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(p) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.first_mobile_friendly_id(Team::USA), Some(u));

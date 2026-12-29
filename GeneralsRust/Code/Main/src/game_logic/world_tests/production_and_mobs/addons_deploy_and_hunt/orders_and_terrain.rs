@@ -502,7 +502,7 @@ fn queued_infantry_spawns_during_simulation() {
         .create_object_for_player("TestBarracks", 0, Vec3::ZERO)
         .expect("barracks");
     if let Some(building) = logic.host_object_mut(barracks) {
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
         building.set_status_under_construction(false);
     }
     assert!(logic.enqueue_production(barracks, "TestInfantry".to_string()));
@@ -695,7 +695,7 @@ fn construction_complete_end_dock_uses_stored_action() {
         let obj = logic.host_object_mut(pad_id).expect("pad");
         obj.template_mut().build_time = 0.5; // 15 frames
         obj.set_status_under_construction(true);
-        obj.construction_percent = 0.0;
+        obj.construction.percent = 0.0;
     }
     assert!(logic.resume_construction(&[dozer], pad_id).expect("resume"));
     let action = logic
@@ -708,11 +708,11 @@ fn construction_complete_end_dock_uses_stored_action() {
     for _ in 0..300 {
         advance_logic_frames(&mut logic, 1);
         let pad = logic.host_object(pad_id).expect("pad");
-        done = !pad.status.under_construction && pad.construction_percent >= 1.0;
+        done = !pad.status.under_construction && pad.construction.percent >= 1.0;
         if done {
             break;
         }
-        if !moved && pad.construction_percent > 0.0 {
+        if !moved && pad.construction.percent > 0.0 {
             // Mid-build the dozer stands off the stored ACTION line.
             let (obj, _attack_events, _audio, partition_obj) = logic
                 .host_object_attack_audio_partition_mut(dozer)

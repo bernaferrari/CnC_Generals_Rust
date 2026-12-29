@@ -773,7 +773,7 @@ impl HeadlessSkirmish {
             .registered_values()
             .filter(|object| object.owner_player_id == Some(player))
             .filter(|object| object.get_template().name.eq_ignore_ascii_case(name))
-            .map(|object| (object.id, object.status.under_construction, object.construction_percent))
+            .map(|object| (object.id, object.status.under_construction, object.construction.percent))
             .collect();
         sites.sort_unstable_by_key(|site| site.0.0);
         sites

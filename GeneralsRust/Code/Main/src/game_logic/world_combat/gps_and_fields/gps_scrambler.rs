@@ -68,8 +68,7 @@ impl GameLogic {
                 let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
                 let is_infantry = obj.is_kind_of(KindOf::Infantry);
                 let is_ally = self.gps_grant_is_ally(player_id, caster_id, caster_team, obj);
-                let under_construction =
-                    obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
+                let under_construction = obj.unfinished_for_targeting();
                 // C++ receiveGrant skips canDisguise() (StealthUpdate.cpp:184-185).
                 let is_disguise = obj.stealth_can_disguise();
                 let has_stealth_module = obj.has_gps_stealth_module();

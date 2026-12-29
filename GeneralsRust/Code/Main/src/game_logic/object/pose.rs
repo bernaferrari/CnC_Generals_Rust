@@ -1051,28 +1051,24 @@ impl Object {
         let bit = construction_complete_model_bit();
         self.model_condition_bits |= 1u128 << bit;
         if now > 0 {
-            self.construction_complete_clear_frame =
+            self.construction.complete_clear_frame =
                 now.saturating_add(self.construction_complete_duration_frames());
         } else {
             // Structure build-complete path: clear after residual duration from next tick
             // when caller supplies frame via arm helper.
-            self.construction_complete_clear_frame = 0;
+            self.construction.complete_clear_frame = 0;
         }
         self.refresh_model_condition_bits();
     }
 
     #[inline]
     pub fn tick_construction_complete_clear(&mut self, now: u32) -> bool {
-        if self.construction_complete_clear_frame == 0 {
-            return false;
-        }
-        if now < self.construction_complete_clear_frame {
+        if !self.construction.take_completion_deadline(now) {
             return false;
         }
         use crate::game_logic::host_enum_table_residual::construction_complete_model_bit;
         let bit = construction_complete_model_bit();
         self.model_condition_bits &= !(1u128 << bit);
-        self.construction_complete_clear_frame = 0;
 
         self.refresh_model_condition_bits();
         true

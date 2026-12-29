@@ -220,7 +220,7 @@ impl GameLogic {
                 && builder.is_kind_of(KindOf::FSAirfield)
                 && self.airfield_parking_capacity(builder_id).is_some_and(|_| {
                     !self
-                        .airfield_parking_spaces
+                        .airfields.parking
                         .stalls(builder_id)
                         .is_some_and(|spaces| {
                             spaces

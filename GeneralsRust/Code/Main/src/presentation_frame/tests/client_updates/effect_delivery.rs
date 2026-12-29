@@ -27,7 +27,7 @@ fn presentation_feeds_victory_and_construction() {
         .expect("c");
     if let Some(o) = logic.host_object_mut(barracks) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         let mut bd = BuildingData::new(BuildingType::Barracks);
         bd.production_queue.push(ProductionItem {
             runtime_entry_identity: 0,
@@ -47,7 +47,7 @@ fn presentation_feeds_victory_and_construction() {
     }
     if let Some(o) = logic.host_object_mut(constructing) {
         o.status.under_construction = true;
-        o.construction_percent = 0.4;
+        o.construction.percent = 0.4;
         o.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -309,7 +309,7 @@ fn presentation_feeds_control_bar_garrison_inventory() {
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(bunker) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.status.selected = true;
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
@@ -390,7 +390,7 @@ fn presentation_feeds_control_bar_veterancy_and_production() {
         .expect("building");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.status.selected = true;
         o.experience = Experience {
             current: 500.0,
@@ -480,7 +480,7 @@ fn queued_toxin_tractor_uses_the_produced_objects_button_image() {
         .unwrap();
     let dealer = logic.host_object_mut(id).unwrap();
     dealer.status.under_construction = false;
-    dealer.construction_percent = 1.0;
+    dealer.construction.percent = 1.0;
     dealer.status.selected = true;
     let mut building = BuildingData::new(BuildingType::WarFactory);
     building.production_queue.push(ProductionItem {

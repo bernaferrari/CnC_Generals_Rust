@@ -59,7 +59,7 @@ fn barracks_command_set_allows_ranger_rejects_crusader() {
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert_eq!(
         logic.can_make_unit(bid, "AmericaInfantryRanger"),
@@ -150,7 +150,7 @@ fn china_and_gla_barracks_command_sets_allow_retail_infantry() {
         .expect("china barracks");
     if let Some(o) = logic.host_object_mut(china_id) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert_eq!(
         logic.can_make_unit(china_id, "ChinaInfantryRedguard"),
@@ -168,7 +168,7 @@ fn china_and_gla_barracks_command_sets_allow_retail_infantry() {
         .expect("gla barracks");
     if let Some(o) = logic.host_object_mut(gla_id) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert_eq!(logic.can_make_unit(gla_id, "GLAInfantryRebel"), CANMAKE_OK);
     assert_eq!(
@@ -209,17 +209,17 @@ fn construction_percent_cpp_scale_and_exclusive_dozer() {
         .expect("bldg");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.1;
+        o.construction.percent = 0.1;
         o.template_mut().build_time = 10.0;
     }
     let before = logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0);
     let _ = logic.update_with_dt(1.0);
     let after_idle = logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0);
     assert!(
         (after_idle - before).abs() < 1e-5,
@@ -236,7 +236,7 @@ fn construction_percent_cpp_scale_and_exclusive_dozer() {
     advance_logic_frames(&mut logic, 120);
     let after_dock = logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0);
     assert!(
         after_dock > after_idle,
@@ -270,7 +270,7 @@ fn exclusive_dozer_does_not_stack_build_rate() {
         .expect("scaffold").expect("ObjectId");
     if let Some(o) = logic.host_object_mut(sid) {
         o.template_mut().build_time = 10.0;
-        o.construction_percent = 0.0;
+        o.construction.percent = 0.0;
     }
     let d1 = logic
         .create_object("TestDozer", Team::USA, glam::Vec3::new(2.0, 0.0, 0.0))
@@ -299,7 +299,7 @@ fn exclusive_dozer_does_not_stack_build_rate() {
         );
     }
     assert_eq!(
-        logic.host_object(sid).and_then(|o| o.builder_id),
+        logic.host_object(sid).and_then(|o| o.construction.builder_id),
         Some(d1),
         "structure must keep the first exclusive builder"
     );
@@ -308,7 +308,7 @@ fn exclusive_dozer_does_not_stack_build_rate() {
     let mut walked = 0;
     while logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0)
         <= 0.0
         && walked < 300
@@ -318,7 +318,7 @@ fn exclusive_dozer_does_not_stack_build_rate() {
     }
     let start = logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0);
     assert!(start > 0.0, "the first builder must reach its dock");
     // One building frame advances the site by 1/frames (energy-scaled); the second
@@ -326,7 +326,7 @@ fn exclusive_dozer_does_not_stack_build_rate() {
     advance_logic_frames(&mut logic, 1);
     let per_frame = logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0)
         - start;
     assert!(per_frame > 0.0, "the first builder keeps building");
@@ -334,7 +334,7 @@ fn exclusive_dozer_does_not_stack_build_rate() {
     advance_logic_frames(&mut logic, 30);
     let after = logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0)
         - mid;
     assert!(
@@ -386,7 +386,7 @@ fn under_construction_starts_at_one_hp_and_gains_linearly() {
     let mut walked = 0;
     while logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0)
         <= 0.0
         && walked < 300
@@ -397,7 +397,7 @@ fn under_construction_starts_at_one_hp_and_gains_linearly() {
     advance_logic_frames(&mut logic, 30);
     let percent = logic
         .host_object(sid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .unwrap_or(0.0);
     let after = logic
         .host_object(sid)
@@ -449,7 +449,7 @@ fn factory_door_phases_use_ini_door_times() {
         .expect("wf");
     if let Some(o) = logic.host_object_mut(id) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.start_production_door_cycle(0);
         assert_eq!(o.production_doors.phases[0], 1);
         assert_eq!(
@@ -476,7 +476,7 @@ fn queue_head_allowed_to_build_recheck_cancels_script_disallowed_unit() {
         .expect("brx");
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(logic.enqueue_production(bid, "TestInfantry".into()));
     if let Some(p) = logic.get_player_mut(0) {
@@ -503,7 +503,7 @@ fn queue_head_allowed_to_build_recheck_cancels_script_disallowed_unit() {
         .expect("cc");
     if let Some(o) = logic.host_object_mut(cc) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(logic.enqueue_production(cc, "TestDozer".into()));
     if let Some(p) = logic.get_player_mut(0) {
@@ -557,7 +557,7 @@ fn completed_ranger_leaves_barracks_without_a_door_cycle() {
         .expect("brx");
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(logic.enqueue_production(bid, "AmericaInfantryRanger".into()));
     // Fast-forward queue head to complete without opening the door.
@@ -609,7 +609,7 @@ fn start_production_door_cycle_preserves_opening_deadline() {
     assert!(open > 1, "fixture must use a multi-frame DoorOpeningTime");
     if let Some(o) = logic.host_object_mut(id) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.start_production_door_cycle(10);
         assert_eq!(o.production_doors.phases[0], 1);
         assert_eq!(o.production_doors.phase_end_frames[0], 10 + open);
@@ -657,7 +657,7 @@ fn door_animated_factory_releases_after_opening_time() {
         .expect("wf");
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(logic.enqueue_production(bid, "AmericaTankCrusader".into()));
     if let Some(o) = logic.host_object_mut(bid) {
@@ -752,7 +752,7 @@ fn closing_factory_door_pops_waiting_open_for_next_unit() {
     let door_end_frame = logic.frame.saturating_add(90);
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.production_doors.phases[0] = 4;
         o.production_doors.active_index = 0;
         o.production_doors.phase_end_frames[0] = door_end_frame;
@@ -807,7 +807,7 @@ fn completed_production_preserves_factory_identity_exit_facing_and_rally() {
             .host_object_and_partition_mut(producer_id)
             .expect("producer object");
         producer.set_status_under_construction(false);
-        producer.construction_percent = 1.0;
+        producer.construction.percent = 1.0;
         producer.set_orientation_with_partition_owner(exit_facing, fixture_partition_producer);
     }
 
@@ -904,7 +904,7 @@ fn dozer_dock_plays_under_construction_loop_and_stops_on_complete() {
                 .expect("scaffold").expect("ObjectId");
             if let Some(o) = logic.host_object_mut(sid) {
                 o.template_mut().build_time = 10.0;
-                o.construction_percent = 0.0;
+                o.construction.percent = 0.0;
             }
             let did = logic
                 .create_object("TestDozer", Team::USA, glam::Vec3::new(2.0, 0.0, 0.0))
@@ -933,7 +933,7 @@ fn dozer_dock_plays_under_construction_loop_and_stops_on_complete() {
                 logic.queued_audio_events
             );
             if let Some(o) = logic.host_object_mut(sid) {
-                o.construction_percent = 0.99;
+                o.construction.percent = 0.99;
             }
             logic.queued_audio_events.clear();
             for _ in 0..30 {
@@ -975,7 +975,7 @@ fn construction_audio_fixture(logic: &mut GameLogic, pos: glam::Vec3) -> ObjectI
         .expect("construction site").expect("ObjectId");
     let object = logic.host_object_mut(site).unwrap();
     object.template_mut().build_time = 10.0;
-    object.construction_percent = 0.0;
+    object.construction.percent = 0.0;
     let dozer = logic
         .create_object("TestDozer", Team::USA, pos + glam::Vec3::new(2.0, 0.0, 0.0))
         .expect("builder");
@@ -995,7 +995,7 @@ fn construction_audio_site(logic: &mut GameLogic, pos: glam::Vec3) -> ObjectId {
         .expect("ObjectId");
     let object = logic.host_object_mut(site).unwrap();
     object.template_mut().build_time = 10.0;
-    object.construction_percent = 0.0;
+    object.construction.percent = 0.0;
     logic.queued_audio_events.clear();
     site
 }
@@ -1038,7 +1038,7 @@ fn construction_audio_same_id_completion_and_reset_are_owner_local() {
             }
             a.queued_audio_events.clear();
             b.queued_audio_events.clear();
-            b.host_object_mut(b_site).unwrap().construction_percent = 0.99;
+            b.host_object_mut(b_site).unwrap().construction.percent = 0.99;
             for _ in 0..30 {
                 drive_dozer_frame(&mut b, &[b_dozer, b_site]);
                 if !b.host_object(b_site).unwrap().status.under_construction {
@@ -1060,7 +1060,7 @@ fn construction_audio_same_id_completion_and_reset_are_owner_local() {
                     .map(|event| (&event.event_type, event.stop, event.is_looping, event.object_id))
                     .collect::<Vec<_>>(),
                 b.objects.construction_audio_loop(b_site),
-                b.host_object(b_site).unwrap().construction_percent
+                b.host_object(b_site).unwrap().construction.percent
             );
             drive_dozer_frame(&mut a, &[a_dozer, a_site]);
             assert!(

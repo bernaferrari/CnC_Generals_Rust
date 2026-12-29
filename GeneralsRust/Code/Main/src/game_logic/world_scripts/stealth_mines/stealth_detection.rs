@@ -325,8 +325,8 @@ impl GameLogic {
                 .is_some_and(|obj| obj.detector.complete_scan(frame))
             {
                 #[cfg(test)] {
-                self.observations.stealth_detector_rate_scans =
-                    self.observations.stealth_detector_rate_scans.saturating_add(1);
+                self.observations.combat.stealth_detector_rate_scans =
+                    self.observations.combat.stealth_detector_rate_scans.saturating_add(1);
                 }
             }
         }
@@ -429,16 +429,16 @@ impl GameLogic {
                             if crate::game_logic::host_sentry_drone::is_sentry_drone_template(name) =>
                         {
                             #[cfg(test)] {
-                            self.observations.sentry_drone_detects =
-                                self.observations.sentry_drone_detects.saturating_add(1);
+                            self.observations.combat.sentry_drone_detects =
+                                self.observations.combat.sentry_drone_detects.saturating_add(1);
                             }
                         }
                         Some(name)
                             if crate::game_logic::host_slave_drones::is_scout_drone_template(name) =>
                         {
                             #[cfg(test)] {
-                            self.observations.scout_drone_detects =
-                                self.observations.scout_drone_detects.saturating_add(1);
+                            self.observations.combat.scout_drone_detects =
+                                self.observations.combat.scout_drone_detects.saturating_add(1);
                             }
                         }
                         _ => {}

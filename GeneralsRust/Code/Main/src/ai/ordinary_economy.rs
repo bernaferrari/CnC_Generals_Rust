@@ -104,7 +104,7 @@ impl GameLogic {
                     if self.object_owned_by_player(object, player) {
                         if object.status.under_construction {
                             let builder = object
-                                .builder_id
+                                .construction.builder_id
                                 .filter(|&id| self.host_object(id).is_some());
                             let position = object.get_position();
                             let builder = builder
@@ -451,7 +451,7 @@ End
             world.get_player(1).unwrap().default_team_id
         );
         assert_eq!(wall.producer_id, Some(dozer));
-        assert_eq!(wall.builder_id, None);
+        assert_eq!(wall.construction.builder_id, None);
         assert_eq!(
             world.host_object(dozer).unwrap().dozer_task_build_target(),
             None
@@ -465,8 +465,8 @@ End
             Vec3::new(position.x, ground, position.z)
         );
         assert!((wall.get_orientation() - angle).abs() < 0.00001);
-        assert_eq!(wall.construction_percent, 1.0);
-        assert!(wall.status.under_construction && wall.construction_power_admitted);
+        assert_eq!(wall.construction.percent, 1.0);
+        assert!(wall.status.under_construction && wall.construction.power_admitted);
         assert_ne!(wall.name, "BoundOnlyAfterInstantCallback");
         let owner = world.get_player(1).unwrap();
         assert_eq!(owner.resources.supplies, 250);
@@ -606,7 +606,7 @@ End
         assert_eq!(fields.object_timestamp, 4);
         let structure = world.host_object(built.object_id.unwrap()).unwrap();
         assert!(structure.status.under_construction);
-        assert_eq!(structure.builder_id, Some(dozer));
+        assert_eq!(structure.construction.builder_id, Some(dozer));
         assert!((structure.get_orientation() - angle).abs() < 0.00001);
         assert_eq!(world.get_player(1).unwrap().effective_supplies(), 750);
         let timing = ai.ordinary_timing.unwrap();

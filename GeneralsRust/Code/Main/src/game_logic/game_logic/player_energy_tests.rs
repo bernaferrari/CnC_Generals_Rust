@@ -234,7 +234,7 @@ fn energy_delta_recovers_radar_at_deadline_before_the_player_expiry() {
                 .unwrap();
             assert!(!world.players[&1].has_radar());
             let object = world.host_object_mut(id).unwrap();
-            object.construction_percent = 1.0;
+            object.construction.percent = 1.0;
             object.set_status_under_construction(false);
             world.notify_structure_construction_complete(id).unwrap();
         } else {

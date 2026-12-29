@@ -32,7 +32,7 @@ fn spawn_constructed_cc(logic: &mut GameLogic, owner: u32, at: Vec3) -> u32 {
     {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.set_status_under_construction(false);
-        obj.construction_percent = 1.0;
+        obj.construction.percent = 1.0;
     }
     id.0
 }

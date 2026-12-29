@@ -905,8 +905,8 @@ impl GameLogic {
         // Workers omit the latch (WorkerAIUpdate.cpp:516-526).
         if unit.thing().template.supply_truck_metadata.is_some() && !unit.is_kind_of(KindOf::Worker)
         {
-            unit.supply_truck_state = crate::game_logic::SupplyTruckState::Idle;
-            unit.supply_truck_force_pending = false;
+            unit.supply.truck_state = crate::game_logic::SupplyTruckState::Idle;
+            unit.supply.force_pending = false;
         }
         let _ = unit;
         if needs_idle_entry && !self.enter_base_ai_idle_owned(id, effects)? {

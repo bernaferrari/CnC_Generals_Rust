@@ -62,7 +62,7 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
         let collector = world.host_object(chinook).expect("collector");
         assert_eq!(collector.carried_supply_boxes(), 1);
         assert_eq!(collector.ai_state(), AIState::ReturningResources);
-        assert_ne!(collector.supply_truck_state, SupplyTruckState::DockingCenter);
+        assert_ne!(collector.supply.truck_state, SupplyTruckState::DockingCenter);
     }
     world.set_owned_object_position_with_effects(
         chinook,
@@ -218,9 +218,9 @@ fn supply_center_pays_each_removed_box_and_skips_empty_drawable_callbacks() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        carrier.supply_truck_state = SupplyTruckState::DockingCenter;
-        carrier.supply_truck_next_dock_action_frame = frame;
-        carrier.preferred_dock_id = Some(center);
+        carrier.supply.truck_state = SupplyTruckState::DockingCenter;
+        carrier.supply.next_dock_action_frame = frame;
+        carrier.supply.preferred_dock_id = Some(center);
         world
             .update_support_states_with_effects(
                 &[truck, center],
@@ -291,9 +291,9 @@ fn supply_dropoff_grants_authored_dock_stealth_and_preserves_permanent_grants() 
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        collector.supply_truck_state = SupplyTruckState::DockingCenter;
-        collector.supply_truck_next_dock_action_frame = 0;
-        collector.preferred_dock_id = Some(center);
+        collector.supply.truck_state = SupplyTruckState::DockingCenter;
+        collector.supply.next_dock_action_frame = 0;
+        collector.supply.preferred_dock_id = Some(center);
 
         logic.update_support_states(&[truck, center], 1.0 / 30.0).unwrap();
         let collector = logic.host_object(truck).unwrap();
@@ -417,7 +417,7 @@ fn authored_signed_supply_uses_receiving_price_and_real_dock() {
                 assert!(world.set_host_object_name(warehouse, "PriceDepot"));
                 world.initialize_receiving_named_cache_for_fixture();
                 assert_eq!(
-                    world.host_object(warehouse).unwrap().drawable_supply_boxes,
+                    world.host_object(warehouse).unwrap().supply.drawable_boxes,
                     100
                 );
                 (warehouse, center, truck)
@@ -464,8 +464,8 @@ fn authored_signed_supply_uses_receiving_price_and_real_dock() {
                     let mut audio = crate::game_logic::ObjectAudio::record(&mut audio);
                     collector.set_target(Some(warehouse), frame, attack_events, &mut audio);
                     collector.set_ai_state(AIState::Gathering, frame, &mut audio);
-                    collector.supply_truck_state = SupplyTruckState::DockingWarehouse;
-                    collector.supply_truck_next_dock_action_frame = frame;
+                    collector.supply.truck_state = SupplyTruckState::DockingWarehouse;
+                    collector.supply.next_dock_action_frame = frame;
                 }
                 world
                     .update_support_states(&[truck, warehouse], 1.0 / 30.0)
@@ -474,7 +474,7 @@ fn authored_signed_supply_uses_receiving_price_and_real_dock() {
                     world.host_object(warehouse).unwrap().warehouse_boxes(),
                     remaining
                 );
-                assert_eq!(world.host_object(truck).unwrap().drawable_supply_boxes, 1);
+                assert_eq!(world.host_object(truck).unwrap().supply.drawable_boxes, 1);
                 {
                     let collector = world.host_object_mut(truck).unwrap();
                     collector.set_ai_state(
@@ -482,14 +482,14 @@ fn authored_signed_supply_uses_receiving_price_and_real_dock() {
                         frame,
                         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                     );
-                    collector.supply_truck_state = SupplyTruckState::DockingCenter;
-                    collector.supply_truck_next_dock_action_frame = frame;
-                    collector.preferred_dock_id = Some(center);
+                    collector.supply.truck_state = SupplyTruckState::DockingCenter;
+                    collector.supply.next_dock_action_frame = frame;
+                    collector.supply.preferred_dock_id = Some(center);
                 }
                 world
                     .update_support_states(&[truck, center], 1.0 / 30.0)
                     .unwrap();
-                assert_eq!(world.host_object(truck).unwrap().drawable_supply_boxes, 0);
+                assert_eq!(world.host_object(truck).unwrap().supply.drawable_boxes, 0);
                 let owner = world.get_player(DOCK_OWNER).unwrap();
                 assert_eq!(owner.resources.supplies, cash);
                 assert_eq!(owner.statistics.money_earned(), cash);
@@ -508,7 +508,7 @@ fn authored_signed_supply_uses_receiving_price_and_real_dock() {
                 custom.initialize_receiving_named_cache_for_fixture();
                 assert!(custom.apply_warehouse_set_value("PriceDepot", 151));
                 assert_eq!(
-                    custom.host_object(warehouse).unwrap().drawable_supply_boxes,
+                    custom.host_object(warehouse).unwrap().supply.drawable_boxes,
                     boxes
                 );
             }
@@ -562,9 +562,9 @@ fn supply_center_deposits_credit_center_owner_and_reject_allies() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        collector.supply_truck_state = SupplyTruckState::DockingCenter;
-        collector.supply_truck_next_dock_action_frame = 0;
-        collector.preferred_dock_id = Some(ally_center_id);
+        collector.supply.truck_state = SupplyTruckState::DockingCenter;
+        collector.supply.next_dock_action_frame = 0;
+        collector.supply.preferred_dock_id = Some(ally_center_id);
     }
 
     let _ = logic.update_support_states(&[allied_collector_id, ally_center_id], 1.0 / 30.0);
@@ -611,9 +611,9 @@ fn supply_center_deposits_credit_center_owner_and_reject_allies() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        collector.supply_truck_state = SupplyTruckState::DockingCenter;
-        collector.supply_truck_next_dock_action_frame = 0;
-        collector.preferred_dock_id = Some(own_center_id);
+        collector.supply.truck_state = SupplyTruckState::DockingCenter;
+        collector.supply.next_dock_action_frame = 0;
+        collector.supply.preferred_dock_id = Some(own_center_id);
     }
 
     let _ = logic.update_support_states(&[own_collector_id, own_center_id], 1.0 / 30.0);
@@ -641,12 +641,12 @@ fn supply_center_deposits_credit_center_owner_and_reject_allies() {
         .host_object(own_collector_id)
         .expect("collector after drop");
     assert_eq!(
-        collector.drawable_supply_boxes, 0,
+        collector.supply.drawable_boxes, 0,
         "C++ loseOneBox must clear collector crate count on drop-off"
     );
     assert!(
         !crate::game_logic::host_supply_gather::collector_carrying_from_boxes(
-            collector.drawable_supply_boxes
+            collector.supply.drawable_boxes
         )
     );
 }
@@ -745,7 +745,7 @@ fn chinook_unloads_over_offset_waiting_point_and_flies_another_trip() {
                     assert_eq!(payment.carried_amount, 4 * world.supply_box_value() as u32);
                     assert!(unit.get_position().y > 75.);
                     assert_eq!(unit.carried_supply_boxes(), 0);
-                    assert_eq!(unit.drawable_supply_boxes, 0);
+                    assert_eq!(unit.supply.drawable_boxes, 0);
                     trips += 1;
                 }
                 if trips == 2 {
@@ -759,7 +759,7 @@ fn chinook_unloads_over_offset_waiting_point_and_flies_another_trip() {
                 "at {:?}, {:?}/{:?}, cargo {}, goal {:?}",
                 unit.get_position(),
                 unit.ai_state(),
-                unit.supply_truck_state,
+                unit.supply.truck_state,
                 unit.carried_supply_boxes(),
                 unit.requested_destination
             );

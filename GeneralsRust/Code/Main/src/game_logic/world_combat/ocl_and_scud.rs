@@ -1023,7 +1023,7 @@ impl GameLogic {
             if wing_physics {
                 self.issue_artillery_aircraft_move(tid, move_to_pos);
             }
-            self.artillery_barrage_flight_reg.record_transport();
+            self.deliveries.artillery_barrage.record_transport();
 
             // C++ ObjectCreationList.cpp:414-417: only formation 0 gets a delivery decal.
             if formation_index == 0 {

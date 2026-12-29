@@ -1,7 +1,5 @@
 use super::*;
-use crate::game_logic::object::WeaponFireStatus;
-use generals_sim::object::animation_steering::SteeringAnimation;
-use generals_sim::weapon::WeaponSlotType;
+pub use super::draw_conditions::DrawConditionFacts;
 
 #[cfg(feature = "game_client")]
 #[path = "physics_visual_host_inputs.rs"]
@@ -122,6 +120,7 @@ pub struct UnitRenderInput {
     pub(crate) receiving_draw_models:
         Option<std::sync::Arc<crate::game_logic::thing::ReceivingDrawModels>>,
     pub id: ObjectId,
+    pub conditions: DrawConditionFacts,
     pub template_name: String,
     /// Primary model retained for backwards-compatible callers. The WGPU mesh
     /// pass renders every entry in `draw_models`, not just this first key.
@@ -165,8 +164,6 @@ pub struct UnitRenderInput {
     /// Enhanced sinking clock: slow-death start and scheduled removal frames.
     pub float_sink_since: Option<u32>,
     pub float_sink_until: Option<u32>,
-    /// C++ ToppleUpdate lean residual for mesh tilt.
-    pub topple_lean_radians: f32,
     /// Share of a tree turned to ash that has blown away.
     pub ash: f32,
     /// C++ `m_toppleDirection.x` (host X).
@@ -209,146 +206,28 @@ pub struct UnitRenderInput {
     /// C++ `flashAsSelected(&color)` envelope RGB. `None` is white default.
     pub selection_flash_color: Option<[f32; 3]>,
 
-    /// Frozen ModelConditionFlags residual for mesh subobject selection.
-    pub model_condition_bits: u128,
-    /// Production door residual phase.
-    pub production_door_phase: u8,
-    pub is_structure: bool,
-    pub is_unit: bool,
-    /// Frozen combat motion flags for mesh model-condition stamping.
-    pub moving: bool,
-    pub attacking: bool,
-    pub is_firing_weapon: bool,
-    pub is_aiming_weapon: bool,
-    /// Active weapon slot (0=A,1=B,2=C).
-    pub active_weapon_slot: u8,
-    /// WeaponFireStatus ordinal.
-    pub weapon_fire_status: u8,
-    /// Panicking residual.
-    pub is_panicking: bool,
-    /// moving_backwards residual.
-    pub moving_backwards: bool,
-    /// weapon_set_player_upgrade residual.
-    pub weapon_set_player_upgrade: bool,
-    /// Weapon crate upgrade level 0/1/2.
-    pub weapon_crate_upgrade: u8,
-    /// Armor crate upgrade level 0/1/2.
-    pub armor_crate_upgrade: u8,
-    /// Enemy-near model.
-    pub enemy_near: bool,
-    /// ARMED model.
-    pub armed: bool,
     /// Shockwave airborne.
     pub shock_was_airborne: bool,
     /// Shock allow bounce.
     pub shock_allow_bounce: bool,
-    /// Shock grounded-once.
-    pub shock_grounded_once: bool,
-    /// Shock stun frames remaining.
-    pub shock_stun_frames: u32,
-    /// Power plant rods extended.
-    pub power_plant_rods_extended: bool,
-    /// Power plant rods done frame.
-    pub power_plant_rods_done_frame: u32,
-    /// Jet slow-death active.
-    pub jet_slow_death_active: bool,
-    /// Animation steering turn anim ordinal.
-    pub anim_steer_turn: u8,
-    /// Body damage ordinal for mesh variant resolve (0..3).
-    pub body_damage_state: u8,
     /// C++ TINT_STATUS_POISONED.
     pub poison_tinted: bool,
     /// C++ DefectionHelper flash.
     pub defector_flash: bool,
-    /// C++ OBJECT_STATUS_DEPLOYED.
-    pub is_deployed: bool,
-    /// Structure radar dish active.
-    pub radar_active: bool,
-    /// Radar extend animation complete.
-    pub radar_extend_complete: bool,
     /// C++ effectively stealthed (stealthed && !detected && !disguised).
     pub effectively_stealthed: bool,
-    /// Structure under construction.
-    pub under_construction: bool,
-    /// Construction progress 0..1.
-    pub construction_percent: f32,
     /// C++ `GeometryInfo::getMaxHeightAbovePosition` frozen for construction sink.
     pub max_height_above_position: f32,
 
-    /// Disguised residual (mesh/template swap for non-allied viewers).
-    pub disguised: bool,
-    /// Disguise template name for mesh key swap.
-    pub disguise_as_template: Option<String>,
-    /// Structure occupant count (garrisoned model bit).
-    pub occupant_count: u16,
-    /// Host AI state ordinal (Docked=12, Docking=18, ...).
-    pub ai_state_ordinal: u8,
-    /// Combat cycle rider slot (1-based).
-    pub combat_cycle_rider: u8,
     /// Container id when this unit is inside another object.
     pub contained_by: Option<ObjectId>,
-    /// Parachuting residual for mesh model-condition.
-    pub parachuting: bool,
-    /// using_ability residual (special power pose).
-    pub using_ability: bool,
-    /// airborne_target residual (air unit identity).
-    pub airborne_target: bool,
-    /// Presentation object type for jet exhaust.
-    pub object_type: PresentationObjectType,
     /// Velocity residual for jet exhaust when moving.
     pub velocity: Vec3,
-    pub(crate) enhanced_models: bool,
     /// Presentation veterancy residual for weaponset model bits.
     pub veterancy: PresentationVeterancy,
-    /// Over-water residual for mesh model-condition.
-    pub over_water: bool,
-    /// Terrain cell cliff.
-    pub cell_is_cliff: bool,
-    /// Terrain cell underwater.
-    pub cell_is_underwater: bool,
-    /// Any host disable residual that blocks acting (stun pose).
-    pub disabled: bool,
-    /// Second-life residual.
-    pub second_life: bool,
-    /// Front crushed.
-    pub front_crushed: bool,
-    /// Back crushed.
-    pub back_crushed: bool,
-    /// USER_1 model.
-    pub user_1: bool,
-    /// USER_2 model.
-    pub user_2: bool,
-    /// Parachute open (with parachuting => freefall when false).
-    pub parachute_open: bool,
-    /// World snow residual stamped into mesh model-condition.
-    pub world_is_snow: bool,
-    /// C++ `TheKey_objectWeather`: 0 follow `world_is_snow`, 1 force clear, 2 force set.
-    pub object_weather: i32,
-    /// C++ `TheKey_objectTime`: 0 follow `world_is_night`, 1 force clear, 2 force set.
-    pub object_time: i32,
 
-    /// World night residual stamped into mesh model-condition.
-    pub world_is_night: bool,
-    /// Captured residual for CAPTURED model-condition.
-    pub captured: bool,
-    /// Power plant overcharge.
-    pub overcharge_enabled: bool,
-    /// Death type name residual for burned/aflame pose.
+    /// Selects the infantry death tint. The host condition bank owns the death pose.
     pub death_type_name: String,
-    /// Continuous-fire level (0 slow / 1 mean / 2 fast).
-    pub continuous_fire_level: u8,
-    /// Prone residual.
-    pub prone: bool,
-    /// Weapons jammed.
-    pub jammed: bool,
-    /// destroyed/dying residual.
-    pub destroyed: bool,
-    /// Continuous-fire coast-until frame for reload.
-    pub continuous_fire_coast_until_frame: u32,
-    /// Presentation logic frame for coast comparison.
-    pub logic_frame: u32,
-    /// Surrendered residual (RAISING_FLAG mesh bit).
-    pub is_surrendered: bool,
     /// Skip main mesh pass when RenderBridge owns this drawable.
     pub engine_bridged: bool,
     /// Local-player FOW from the presentation snapshot (not a live shroud query).
@@ -361,14 +240,10 @@ pub struct UnitRenderInput {
     pub second_material_pass_opacity: f32,
     /// Frozen C++ Drawable tint-status RGB (signed additive; 0 = none).
     pub status_tint: [f32; 3],
-    /// Frozen stored supply boxes/cash used to stamp MODELCONDITION_CARRYING.
-    pub stored_supplies: u32,
     /// Frozen warehouse crate-box count for W3DSupplyDraw hide.
     pub drawable_supply_boxes: i32,
     /// Frozen warehouse startingBoxes for W3DSupplyDraw hide.
     pub drawable_supply_max_boxes: i32,
-    /// Frozen dock kind so crate hide only runs on warehouses.
-    pub dock_kind: crate::game_logic::DockKind,
     /// Frozen direct-object C++ shroud facts.  Renderer code receives this
     /// owned input and must not derive an ordinal status from FOW alpha.
     pub drawable_shroud: PresentationDrawableShroudFacts,
@@ -627,6 +502,7 @@ impl UnitRenderInput {
         Self {
             receiving_draw_models: ro.receiving_draw_models.clone(),
             id: ro.id,
+            conditions: DrawConditionFacts::from_snapshot(ro),
             template_name: ro.template_name.clone(),
             model_key,
             draw_models,
@@ -658,7 +534,6 @@ impl UnitRenderInput {
             ),
             float_sink_since: ro.float_sink_since,
             float_sink_until: ro.float_sink_until,
-            topple_lean_radians: ro.topple_lean_radians,
             ash: ro.ash,
             topple_dir_x: ro.topple_dir_x,
             topple_dir_y: ro.topple_dir_y,
@@ -680,87 +555,23 @@ impl UnitRenderInput {
             selected: ro.selected,
             selection_radius: ro.selection_radius.max(5.0),
             selection_flash_remaining: ro.selection_flash_remaining,
-            model_condition_bits: ro.model_condition_bits,
-            production_door_phase: ro.production_door_phase,
-            is_structure: ro.is_structure,
-            is_unit: ro.is_unit,
-            moving: ro.moving,
-            attacking: ro.attacking,
-            is_firing_weapon: ro.is_firing_weapon,
-            is_aiming_weapon: ro.is_aiming_weapon,
-            active_weapon_slot: ro.active_weapon_slot,
-            weapon_fire_status: ro.weapon_fire_status,
-            is_panicking: ro.is_panicking,
-            moving_backwards: ro.moving_backwards,
-            weapon_set_player_upgrade: ro.weapon_set_player_upgrade,
-            weapon_crate_upgrade: ro.weapon_crate_upgrade,
-            armor_crate_upgrade: ro.armor_crate_upgrade,
-            enemy_near: ro.enemy_near,
-            armed: ro.armed,
-            body_damage_state: ro.body_damage_state,
             shock_was_airborne: ro.shock_was_airborne,
             shock_allow_bounce: ro.shock_allow_bounce,
-            shock_grounded_once: ro.shock_grounded_once,
-            shock_stun_frames: ro.shock_stun_frames,
-            power_plant_rods_extended: ro.power_plant_rods_extended,
-            power_plant_rods_done_frame: ro.power_plant_rods_done_frame,
-            jet_slow_death_active: ro.jet_slow_death_active,
-            anim_steer_turn: ro.anim_steer_turn,
             poison_tinted: ro.poison_tinted,
             defector_flash: ro.defector_flash,
-            is_deployed: ro.is_deployed,
-            radar_active: ro.radar_active,
-            radar_extend_complete: ro.radar_extend_complete,
             effectively_stealthed: ro.effectively_stealthed,
-            under_construction: ro.under_construction,
-            construction_percent: ro.construction_percent,
             max_height_above_position: ro.max_height_above_position,
 
-            disguised: ro.disguised,
-            disguise_as_template: ro.disguise_as_template.clone(),
-            occupant_count: ro.occupant_count,
-            ai_state_ordinal: ro.ai_state_ordinal,
-            combat_cycle_rider: ro.combat_cycle_rider,
             contained_by: ro.contained_by,
-            parachuting: ro.parachuting,
-            using_ability: ro.using_ability,
-            airborne_target: ro.airborne_target,
-            object_type: ro.object_type,
             velocity: ro.velocity,
-            enhanced_models: ro.stride_from_speed,
             veterancy: ro.veterancy,
-            over_water: ro.over_water,
-            cell_is_cliff: ro.cell_is_cliff,
-            cell_is_underwater: ro.cell_is_underwater,
-            disabled: ro.disabled,
-            second_life: ro.second_life,
-            front_crushed: ro.front_crushed,
-            back_crushed: ro.back_crushed,
-            user_1: ro.user_1,
-            user_2: ro.user_2,
-            parachute_open: ro.parachute_open,
-            world_is_snow: false,
-            object_weather: ro.object_weather,
-            object_time: ro.object_time,
-            world_is_night: false,
 
-            captured: ro.captured,
-            overcharge_enabled: ro.overcharge_enabled,
             death_type_name: ro.death_type_name.clone(),
-            continuous_fire_level: ro.continuous_fire_level,
-            prone: ro.prone,
-            jammed: ro.weapons_jammed,
-            destroyed: ro.destroyed,
-            continuous_fire_coast_until_frame: ro.continuous_fire_coast_until_frame,
-            logic_frame: 0,
-            is_surrendered: ro.is_surrendered,
             engine_bridged: ro.engine_bridged,
             fow_visibility: ro.fow_visibility,
             presentation_opacity: 1.0,
             second_material_pass_opacity: 0.0,
             status_tint: ro.status_tint,
-            stored_supplies: ro.authored_carried_boxes
-                .map_or(ro.stored_supplies, |boxes| boxes.max(0) as u32),
             drawable_supply_boxes: if ro.dock_kind == crate::game_logic::DockKind::SupplyWarehouse {
                 ro.drawable_supply_boxes
             } else {
@@ -773,7 +584,6 @@ impl UnitRenderInput {
             } else {
                 0
             },
-            dock_kind: ro.dock_kind,
             drawable_shroud: ro.drawable_shroud,
             sub_object_visibility: ro.sub_object_visibility.clone(),
         }
@@ -797,9 +607,9 @@ impl UnitRenderInput {
         } else {
             Self::from_renderable(ro)
         };
-        input.world_is_snow = world_is_snow;
-        input.world_is_night = world_is_night;
-        input.logic_frame = logic_frame;
+        input.conditions.world_is_snow = world_is_snow;
+        input.conditions.world_is_night = world_is_night;
+        input.conditions.logic_frame = logic_frame;
         input.resolve_draw_models_for_frozen_conditions(asset_manager);
         input
     }
@@ -950,7 +760,7 @@ impl UnitRenderInput {
         // C++ SubObjectsUpgrade::upgradeImplementation / forceRefresh runs
         // after ConditionState hide/show. Skip while disguised: the live
         // visual is the replacement template, which has no Bombload children.
-        if !self.disguised {
+        if !self.conditions.disguised {
             directives.extend(self.sub_object_visibility.directives().map(|(name, hidden)| {
                 crate::assets::AuthoredDrawSubobjectVisibility {
                     name: name.to_owned(),
@@ -1031,7 +841,7 @@ impl UnitRenderInput {
         MeshPose {
             position: self.position,
             orientation: self.orientation,
-            topple_lean_radians: self.topple_lean_radians,
+            topple_lean_radians: self.conditions.topple_lean_radians,
             topple_dir_x: self.topple_dir_x,
             topple_dir_y: self.topple_dir_y,
             local_lean: self.local_lean,
@@ -1040,86 +850,9 @@ impl UnitRenderInput {
         .matrix(mesh_scale, instance, self.physics_visual_local)
     }
 
-    /// Ensure combat motion flags are present in model-condition bits.
-    /// Also stamp production-door phase bits for structure mesh.
-    /// Stamp deployed + radar dish model-condition residual bits.
-    /// Stamp construction scaffold model-condition residual bits.
-    /// Stamp GARRISONED model-condition residual when occupied.
-    /// Stamp parachuting / jetexhaust / using-weapon residual bits.
-    /// Stamp weaponset veterancy residual bits.
-    /// Stamp OVER_WATER residual bit; RIDER1..8 pass through per cnc-7nw.
-    /// Stamp body-damage / DISGUISED / STUNNED residual bits.
-    /// Stamp TOPPLED / FREEFALL / NIGHT / SNOW residual bits.
-    /// Stamp CAPTURED / LOADED / POWER_PLANT_UPGRADED residual bits.
-    /// Stamp BURNED / AFLAME / SPECIAL_CHEERING / CARRYING residual bits.
-    /// Stamp CONTINUOUS_FIRE_* / PRONE / PREATTACK_A / TURRET_ROTATE residual bits.
-    /// Stamp JAMMED / DYING / RELOADING_A / PACKING / UNPACKING residual bits.
-    /// Stamp RAISING_FLAG from is_surrendered.
+    /// Resolve this draw using the same condition banks as the live object query.
     pub fn model_condition_bits_with_combat_flags(&self) -> u128 {
-        super::draw_conditions::DrawConditionFacts {
-            active_weapon_slot: WeaponSlotType::from_u32(u32::from(self.active_weapon_slot))
-                .unwrap_or(WeaponSlotType::Primary),
-            ai_state: crate::game_logic::AIState::from_ordinal(
-                self.ai_state_ordinal,
-            ),
-            airborne_target: self.airborne_target,
-            anim_steer_turn: SteeringAnimation::from_ordinal(self.anim_steer_turn),
-            armed: self.armed,
-            armor_crate_upgrade: self.armor_crate_upgrade,
-            attacking: self.attacking,
-            back_crushed: self.back_crushed,
-            body_damage_state: self.body_damage_state,
-            captured: self.captured,
-            cell_is_cliff: self.cell_is_cliff,
-            cell_is_underwater: self.cell_is_underwater,
-            combat_cycle_rider: self.combat_cycle_rider,
-            construction_percent: self.construction_percent,
-            continuous_fire_coast_until_frame: self.continuous_fire_coast_until_frame,
-            continuous_fire_level: self.continuous_fire_level,
-            destroyed: self.destroyed,
-            disguised: self.disguised,
-            dock_kind: self.dock_kind,
-            enemy_near: self.enemy_near,
-            front_crushed: self.front_crushed,
-            is_deployed: self.is_deployed,
-            is_firing_weapon: self.is_firing_weapon,
-            is_aiming_weapon: self.is_aiming_weapon,
-            is_panicking: self.is_panicking,
-            is_structure: self.is_structure,
-            is_surrendered: self.is_surrendered,
-            is_unit: self.is_unit,
-            jammed: self.jammed,
-            jet_slow_death_active: self.jet_slow_death_active,
-            logic_frame: self.logic_frame,
-            model_condition_bits: self.model_condition_bits,
-            moving: self.moving,
-            moving_backwards: self.moving_backwards,
-            object_type: self.object_type,
-            object_weather: self.object_weather,
-            object_time: self.object_time,
-            occupant_count: self.occupant_count,
-            over_water: self.over_water,
-            parachute_open: self.parachute_open,
-            parachuting: self.parachuting,
-            production_door_phase: self.production_door_phase,
-            prone: self.prone,
-            radar_active: self.radar_active,
-            radar_extend_complete: self.radar_extend_complete,
-            second_life: self.second_life,
-            shock_grounded_once: self.shock_grounded_once,
-            shock_stun_frames: self.shock_stun_frames,
-            stored_supplies: self.stored_supplies,
-            topple_lean_radians: self.topple_lean_radians,
-            under_construction: self.under_construction,
-            user_1: self.user_1,
-            user_2: self.user_2,
-            using_ability: self.using_ability,
-            whole: self.enhanced_models && self.is_structure && !self.destroyed,
-            weapon_fire_status: WeaponFireStatus::from_ordinal(self.weapon_fire_status),
-            world_is_night: self.world_is_night,
-            world_is_snow: self.world_is_snow,
-        }
-        .bits()
+        self.conditions.bits()
     }
 
     /// Never-explored skip for the main mesh pass (snapshot FOW only).

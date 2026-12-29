@@ -16,7 +16,7 @@ impl Object {
 
     pub fn new_under_construction(template: ThingTemplate, id: ObjectId, team: Team) -> Self {
         let mut obj = Self::new(template, id, team);
-        obj.construction_percent = 0.0;
+        obj.construction.percent = 0.0;
         obj.set_status_under_construction(true);
         // C++ DozerAIUpdate::construct (DozerAIUpdate.cpp:1706-1708):
         // newly constructed objects start at one hit point.

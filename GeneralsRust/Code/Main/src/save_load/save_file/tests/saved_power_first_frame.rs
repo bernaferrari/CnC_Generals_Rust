@@ -341,7 +341,7 @@ fn admit_source(logic: &mut GameLogic, case: Case) {
         Control::IncompleteProducer => {
             let object = logic.host_object_mut(ObjectId(1)).unwrap();
             object.status.under_construction = true;
-            object.construction_percent = 0.5;
+            object.construction.percent = 0.5;
         }
         Control::DamagedProducer => {
             logic.host_object_mut(ObjectId(1)).unwrap().health.current = 500.0
@@ -391,7 +391,7 @@ fn foreign_world(logic: &GameLogic, case: Case) -> GameLogic {
         Control::ForeignDeadProducer => producer.health.current = 0.0,
         Control::ForeignIncompleteProducer => {
             producer.status.under_construction = true;
-            producer.construction_percent = 0.25;
+            producer.construction.percent = 0.25;
         }
         _ => unreachable!(),
     }
@@ -405,7 +405,7 @@ fn foreign_state(foreign: &GameLogic) -> Value {
             "id": id.0,
             "health": object.health.current,
             "under_construction": object.status.under_construction,
-            "construction_percent": object.construction_percent,
+            "construction_percent": object.construction.percent,
         })
     }).collect();
     json!({"objects":objects,"frame":foreign.get_frame()})
@@ -424,7 +424,7 @@ fn load_with_foreign_world(
         Control::ForeignDeadProducer => assert_eq!(producer.health.current, 0.0),
         Control::ForeignIncompleteProducer => {
             assert!(producer.status.under_construction);
-            assert_eq!(producer.construction_percent, 0.25);
+            assert_eq!(producer.construction.percent, 0.25);
         }
         _ => unreachable!(),
     }
@@ -438,7 +438,7 @@ fn load_with_foreign_world(
             "generic_alive":producer.is_alive(),"generic_constructed":producer.is_constructed(),
             "local_health":producer.health.current,"local_destroyed":producer.status.destroyed,
             "local_under_construction":producer.status.under_construction,
-            "local_construction_percent":producer.construction_percent}),
+            "local_construction_percent":producer.construction.percent}),
         );
         // Ordinary predicates use only the receiving saved object. The positive
         // control above proves the same-ID peer really disagrees.
@@ -452,13 +452,13 @@ fn load_with_foreign_world(
         );
         assert_eq!(producer.health.current, 1000.0);
         assert!(!producer.status.under_construction);
-        assert_eq!(producer.construction_percent, 1.0);
+        assert_eq!(producer.construction.percent, 1.0);
         let player = logic.get_player(OWNER_ID).unwrap();
         (
             result,
             json!({"generic_alive":producer.is_alive(),"generic_constructed":producer.is_constructed(),
             "local_health":producer.health.current,"local_under_construction":producer.status.under_construction,
-            "local_construction_percent":producer.construction_percent,
+            "local_construction_percent":producer.construction.percent,
             "produced":player.power_produced,"consumed":player.power_consumed,"available":player.power_available}),
         )
     };
@@ -510,7 +510,7 @@ fn observe(logic: &GameLogic) -> Value {
         "constructed":object.is_constructed(),"disabled":object.is_disabled(),
         "health":object.health.current,"under_construction":object.status.under_construction,
         "disabled_held":object.status.disabled_held,
-        "construction_percent":object.construction_percent,"provided":object.power_provided,
+        "construction_percent":object.construction.percent,"provided":object.power_provided,
         "consumed":object.power_consumed,"target":object.target.map(|id|id.0),
         "discharge":object.weapon_discharge_marker().sequence,"fire_intents":object.fire_intent_count,
         "weapon_slots":(0..3).map(|slot|object.weapon_slot(slot).is_some()).collect::<Vec<_>>()
@@ -608,7 +608,7 @@ fn violations(logic: &GameLogic, case: Case, updates: u32, restored: bool) -> Ve
             "preserved detailed disabled/construction status",
         );
         require(
-            object.construction_percent == if incomplete { 0.5 } else { 1.0 },
+            object.construction.percent == if incomplete { 0.5 } else { 1.0 },
             "preserved construction progress",
         );
         require(

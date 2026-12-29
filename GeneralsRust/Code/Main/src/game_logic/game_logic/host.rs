@@ -49,6 +49,66 @@ pub(crate) struct WorkerPoseChanges {
     pub(crate) settled: std::collections::BTreeSet<ObjectId>,
 }
 
+/// Reservations, movement and repair rosters share the match lifetime.
+/// Each retains its own ordered save records and C++ release policy.
+#[derive(Default)]
+pub(in crate::game_logic) struct Airfields {
+    /// C++ ParkingPlaceBehavior `m_spaces`: exact per-airfield reservation
+    /// records, sized from authored NumRows × NumCols rather than a generic
+    /// container roster or retail-name capacity.
+    pub(super) parking: generals_sim::airfield_parking::AirfieldParking,
+    /// C++ ParkingPlaceBehavior runway in-use (airfield → runway slots → jet).
+    pub(super) runways: generals_sim::airfield_runways::AirfieldRunways,
+    /// C++ `HeliTakeoffOrLandingState` two-point climb/descent (NeedsRunway=No).
+    pub(super) helipad_motion: generals_sim::helipad_motion::HelipadMotions,
+    /// C++ ParkingPlaceBehavior ordered healees and pulse deadline.
+    pub(super) healing: generals_sim::airfield_healing::AirfieldHealingRoster,
+
+    /// C++ FlightDeckBehavior runtime stalls / launch-wave / designated orders.
+    pub(in crate::game_logic) flight_decks: std::collections::HashMap<
+        ObjectId,
+        crate::game_logic::host_flight_deck::HostFlightDeckState,
+    >,
+}
+
+impl Airfields {
+    pub(super) fn clear(&mut self) {
+        self.parking.clear();
+        self.runways.clear();
+        self.helipad_motion.clear();
+        self.healing.clear();
+        self.flight_decks.clear();
+    }
+}
+
+/// In-flight DeliverPayload missions. Reset in the original callback order.
+#[derive(Default)]
+pub(crate) struct PayloadFlights {
+    pub(crate) carpet_bomb:
+        crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightRegistry,
+    pub(crate) artillery_barrage:
+        crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightRegistry,
+    pub(crate) a10_strike: generals_sim::a10_delivery::A10DeliveryRegistry,
+    pub(crate) daisy_cutter:
+        crate::game_logic::host_daisy_cutter_flight::HostDaisyCutterFlightRegistry,
+    pub(crate) anthrax_bomb:
+        crate::game_logic::host_anthrax_bomb_flight::HostAnthraxBombFlightRegistry,
+    pub(crate) cluster_mines: generals_sim::delivery_flight::ClusterMinesFlightRegistry,
+    pub(crate) emp_pulse: crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightRegistry,
+}
+
+impl PayloadFlights {
+    pub(super) fn clear(&mut self) {
+        self.carpet_bomb.clear();
+        self.artillery_barrage.clear();
+        self.a10_strike.clear();
+        self.daisy_cutter.clear();
+        self.anthrax_bomb.clear();
+        self.cluster_mines.clear();
+        self.emp_pulse.clear();
+    }
+}
+
 pub struct GameLogic {
     pub(crate) tick_work: TickWork,
     /// Only active during one worker batch. Every intermediate step uses
@@ -391,7 +451,7 @@ pub struct GameLogic {
     /// Science UpgradeOCL selects Ambush1/2/3 and Chem/Demo/Slth rebel templates.
     pub(super) host_ambushes: crate::game_logic::host_ambush::HostAmbushRegistry,
     #[cfg(test)]
-    pub(super) observations: TestObservations,
+    pub(super) observations: super::observations::TestObservations,
 
     /// Host USA Leaflet Drop.
     /// Queues on DoSpecialPower; after Delay disables enemy infantry/vehicles
@@ -467,27 +527,7 @@ pub struct GameLogic {
     /// C++ ScudStormMissile ballistic flight residual counters.
     pub(super) scud_storm_missile_flight_reg:
         crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightRegistry,
-    /// C++ CarpetBomb DeliverPayload residual counters.
-    pub(crate) carpet_bomb_flight_reg:
-        crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightRegistry,
-    /// C++ ArtilleryBarrage DeliverPayload residual counters.
-    pub(crate) artillery_barrage_flight_reg:
-        crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightRegistry,
-    /// C++ A10Thunderbolt DeliverPayload residual counters.
-    pub(crate) a10_strike_flight_reg:
-        generals_sim::a10_delivery::A10DeliveryRegistry,
-    /// C++ DaisyCutter DeliverPayload residual counters.
-    pub(crate) daisy_cutter_flight_reg:
-        crate::game_logic::host_daisy_cutter_flight::HostDaisyCutterFlightRegistry,
-    /// C++ AnthraxBomb DeliverPayload residual counters.
-    pub(crate) anthrax_bomb_flight_reg:
-        crate::game_logic::host_anthrax_bomb_flight::HostAnthraxBombFlightRegistry,
-    /// C++ ClusterMines DeliverPayload residual counters.
-    pub(crate) cluster_mines_flight_reg:
-        generals_sim::delivery_flight::ClusterMinesFlightRegistry,
-    /// C++ EMPPulse DeliverPayload residual counters.
-    pub(crate) emp_pulse_flight_reg:
-        crate::game_logic::host_emp_pulse_flight::HostEmpPulseFlightRegistry,
+    pub(crate) deliveries: PayloadFlights,
     /// C++ CommandButtonHuntUpdate residual counters.
     pub(super) command_button_hunt_reg:
         crate::game_logic::host_command_button_hunt::HostCommandButtonHuntRegistry,
@@ -537,23 +577,7 @@ pub struct GameLogic {
     /// Host America Microwave Tank (DISABLED_SUBDUED on structures).
     /// Fail-closed: not full subdual accumulate/heal / laser stream / emitter field.
     pub(super) microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry,
-    /// C++ ParkingPlaceBehavior `m_spaces`: exact per-airfield reservation
-    /// records, sized from authored NumRows × NumCols rather than a generic
-    /// container roster or retail-name capacity.
-    pub(super) airfield_parking_spaces: generals_sim::airfield_parking::AirfieldParking,
-    /// C++ ParkingPlaceBehavior runway in-use (airfield → runway slots → jet).
-    pub(super) airfield_runways: generals_sim::airfield_runways::AirfieldRunways,
-    /// C++ `HeliTakeoffOrLandingState` two-point climb/descent (NeedsRunway=No).
-    pub(super) heli_takeoff_or_landing: generals_sim::helipad_motion::HelipadMotions,
-    /// C++ ParkingPlaceBehavior ordered healees and pulse deadline.
-    pub(super) airfield_healing: generals_sim::airfield_healing::AirfieldHealingRoster,
-
-    /// C++ FlightDeckBehavior runtime stalls / launch-wave / designated orders.
-    pub(crate) flight_decks: std::collections::HashMap<
-        ObjectId,
-        crate::game_logic::host_flight_deck::HostFlightDeckState,
-    >,
-
+    pub(in crate::game_logic) airfields: Airfields,
     /// Host China EMP Pulse (DISABLED_EMP on vehicles/structures).
     /// Fail-closed: not full OCL EMPPulseBomb / EMPPulseEffectSpheroid drawable path.
     pub(super) emp_pulses: crate::game_logic::host_emp_pulse::HostEmpPulseRegistry,
@@ -863,12 +887,6 @@ pub struct GameLogic {
     /// C++ SpecialPowerCompletionDie + PowerPlantUpdate residual log.
     pub(crate) special_power_completion_log:
         crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionLog,
-    #[cfg(test)]
-    /// C++ StickyBombUpdate follow-position residual ticks.
-    pub(crate) sticky_bomb_follow_ticks: u32,
-    #[cfg(test)]
-    /// C++ StickyBombUpdate target-dead charge destroy.
-    pub(crate) sticky_bomb_target_deaths: u32,
     pub(super) pending_camera_focus: Option<Vec3>,
     pub(super) visual_speed_multiplier: f32,
     pub(super) script_time_frozen_by_script: bool,
@@ -1316,111 +1334,4 @@ impl GameLogic {
             )),
         }
     }
-}
-
-/// Per-match observations used by behavior tests. A reset discards the
-/// entire record, including counters that were never read in that match.
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct TestObservations {
-    pub(super) last_cash_hack_request_amount: u32,
-    pub(super) last_cash_hack_stolen_amount: u32,
-    pub(super) last_crate_drop_spawned: u32,
-    pub(super) supply_lines_bonus_cash_total: u32,
-    pub(super) garrison_enters: u32,
-    pub(super) garrison_exits: u32,
-    pub(super) garrison_fires: u32,
-    pub(super) transport_loads: u32,
-    pub(super) transport_unloads: u32,
-    pub(super) overlord_bunker_enters: u32,
-    pub(super) overlord_bunker_exits: u32,
-    pub(super) mine_places: u32,
-    pub(super) mine_proximity_detonations: u32,
-    pub(super) mine_timed_detonations: u32,
-    pub(super) mine_clears: u32,
-    pub(super) repair_structure_commands: u32,
-    pub(super) repair_structure_heals: u32,
-    pub(super) repair_vehicle_heals: u32,
-    pub(super) heal_ambulance_heals: u32,
-    pub(super) heal_heal_pad_heals: u32,
-    pub(super) propaganda_heals: u32,
-    pub(super) propaganda_buffs: u32,
-    pub(super) base_defense_fires: u32,
-    pub(super) point_defense_intercepts: u32,
-    pub(super) ecm_missiles_jammed: u32,
-    pub(super) neutron_shell_blasts: u32,
-    pub(super) comanche_rocket_pod_area_attacks: u32,
-    pub(super) sentry_drone_auto_fires: u32,
-    pub(super) sentry_drone_detects: u32,
-    pub(super) scout_drone_detects: u32,
-    pub(super) scout_drone_attaches: u32,
-    pub(super) hellfire_drone_auto_fires: u32,
-    pub(super) hellfire_drone_attaches: u32,
-    pub(super) aurora_fuel_air_gas_spawned: u32,
-    pub(super) angry_mob_projectiles_spawned: u32,
-    pub(super) helix_minigun_fires: u32,
-    pub(super) helix_minigun_units_hit: u32,
-    pub(super) battle_drone_attaches: u32,
-    pub(super) battle_drone_fires: u32,
-    pub(super) battle_drone_repairs: u32,
-    pub(super) battle_drone_repair_amount: f32,
-    pub(super) tank_hunter_tnt_plants: u32,
-    pub(super) hacker_disable_building_count: u32,
-    pub(super) missile_defender_laser_specials: u32,
-    pub(super) missile_defender_laser_beams_spawned: u32,
-    pub(super) dragon_tank_black_napalm_upgrades: u32,
-    pub(super) gattling_building_ground_fires: u32,
-    pub(super) gattling_building_aa_fires: u32,
-    pub(super) gattling_building_ramp_mean: u32,
-    pub(super) gattling_building_ramp_fast: u32,
-    pub(super) patriot_ground_fires: u32,
-    pub(super) patriot_aa_fires: u32,
-    pub(super) supw_patriot_emp_sparks_spawned: u32,
-    pub(super) patriot_assist_requests: u32,
-    pub(super) patriot_assist_accepts: u32,
-    pub(super) weapon_laser_beams_spawned: u32,
-    pub(super) stealth_detector_rate_scans: u32,
-    pub(super) under_attack_events: u32,
-    pub(super) eva_upgrade_complete: u32,
-    pub(super) eva_general_level_up: u32,
-    pub(super) eva_superweapon_ready: u32,
-    pub(super) eva_superweapon_detected: u32,
-    pub(super) eva_superweapon_launched: u32,
-    pub(super) eva_hero_detected: u32,
-    pub(super) eva_special_launched_misc: u32,
-    pub(super) radar_upgrade_events: u32,
-    pub(super) structure_complete_events: u32,
-    pub(super) unit_ready_events: u32,
-    pub(super) radar_construction_events: u32,
-    pub(super) production_door_cycles: u32,
-    pub(super) sell_process_starts: u32,
-    pub(super) sell_process_finishes: u32,
-    pub(super) sell_owned_mines_destroyed: u32,
-    pub(super) sell_passengers_ejected: u32,
-    pub(super) sell_parked_units_killed: u32,
-    pub(super) sell_tunnel_last_ejects: u32,
-    pub(super) capture_kick_outs: u32,
-    pub(super) capture_tunnel_transfers: u32,
-    pub(super) capture_tunnel_last_ejects: u32,
-    pub(super) capture_tech_model_updates: u32,
-    pub(super) unmanned_reclaims: u32,
-    pub(super) carbomb_unmanned_detonations: u32,
-    pub(super) overcharge_exhaustions: u32,
-    pub(super) dozer_cancel_task_events: u32,
-    pub(super) resume_construction_events: u32,
-    pub(super) repair_complete_events: u32,
-    pub(super) dozer_bored_repair_events: u32,
-    pub(super) dozer_bored_mine_clear_events: u32,
-    pub(super) rebuild_hole_spawns: u32,
-    pub(super) supply_create_warehouse_registers: u32,
-    pub(super) supply_create_center_registers: u32,
-    pub(super) structure_minefield_placements: u32,
-    pub(super) rebuild_hole_reconstructs: u32,
-    pub(super) rebuild_hole_workers: u32,
-    pub(super) rebuild_hole_heals: u32,
-    pub(super) rebuild_hole_completes: u32,
-    pub(super) rebuild_hole_attack_transfers: u32,
-    pub(super) rebuild_hole_bomb_transfers: u32,
-    pub(super) rebuild_hole_recon_deaths: u32,
-    pub(super) rebuild_hole_worker_restarts: u32,
 }

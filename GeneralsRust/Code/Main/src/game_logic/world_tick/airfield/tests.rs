@@ -177,7 +177,7 @@ End
                 use crate::save_load::{SnapshotBuilder, snapshot::WorldSnapshot};
 
                 let (mut source, pad, aircraft) = super::super::heli_motion_tests::authored_match();
-                source.heli_takeoff_or_landing.remove(aircraft);
+                source.airfields.helipad_motion.remove(aircraft);
                 {
                     let jet = source.host_object_mut(aircraft).unwrap();
                     jet.return_to_base_requested = false;

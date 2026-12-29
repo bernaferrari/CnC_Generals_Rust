@@ -249,7 +249,7 @@ mod tests {
                 assert!(object.is_script_unsellable());
                 assert!((object.health.current - object.health.maximum * 0.37).abs() < 0.01);
                 assert!(!object.status.under_construction);
-                assert!(object.construction_power_admitted);
+                assert!(object.construction.power_admitted);
                 assert_eq!(
                     object.script_flash.count, 4,
                     "attached subroutine found the newly named Object"

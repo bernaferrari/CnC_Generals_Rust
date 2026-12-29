@@ -19,7 +19,7 @@ pub(super) fn stall_door_holds(stalls: impl IntoIterator<Item = (bool, bool)>) -
 impl GameLogic {
     pub(in super::super) fn sync_airfield_hangar_doors(&mut self, airfield_id: ObjectId) {
         let holds = stall_door_holds(
-            self.airfield_parking_spaces
+            self.airfields.parking
                 .stalls(airfield_id)
                 .into_iter()
                 .flatten()

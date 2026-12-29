@@ -18,7 +18,7 @@ fn snapshot_round_trips_war_factory_door_phase() {
         factory.production_doors.phase_end_frames = [140, 0, 0, 0];
         factory.production_doors.active_index = 0;
         factory.production_doors.hold_opens[0] = true;
-        factory.construction_complete_clear_frame = 90;
+        factory.construction.complete_clear_frame = 90;
     }
 
     let builder = super::SnapshotBuilder::new();
@@ -39,7 +39,7 @@ fn snapshot_round_trips_war_factory_door_phase() {
     assert_eq!(loaded.production_doors.phase_end_frames, [140, 0, 0, 0]);
     assert_eq!(loaded.production_doors.active_index, 0);
     assert!(loaded.production_doors.hold_opens[0]);
-    assert_eq!(loaded.construction_complete_clear_frame, 90);
+    assert_eq!(loaded.construction.complete_clear_frame, 90);
 
     let mut factory = restored.host_object_mut(factory_id).expect("tick factory");
     // C++ ProductionUpdate.cpp:528 uses elapsed > DoorOpeningTime.
@@ -105,7 +105,7 @@ fn malformed_typed_production_door_rejects_before_receiver_mutation() {
         object.production_doors.phases = [1, 0, 0, 0];
         object.production_doors.phase_end_frames = [140, 0, 0, 0];
         object.production_doors.hold_opens[0] = true;
-        object.construction_complete_clear_frame = 90;
+        object.construction.complete_clear_frame = 90;
     }
     let builder = super::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -123,7 +123,7 @@ fn malformed_typed_production_door_rejects_before_receiver_mutation() {
         let object = receiving.host_object_mut(receiving_factory).unwrap();
         object.production_doors.phases = [4, 0, 0, 0];
         object.production_doors.phase_end_frames = [300, 0, 0, 0];
-        object.construction_complete_clear_frame = 30;
+        object.construction.complete_clear_frame = 30;
     }
     let error = builder
         .restore_from_snapshot(&snapshot, &mut receiving)
@@ -137,5 +137,5 @@ fn malformed_typed_production_door_rejects_before_receiver_mutation() {
     let object = receiving.host_object(receiving_factory).unwrap();
     assert_eq!(object.production_doors.phases, [4, 0, 0, 0]);
     assert_eq!(object.production_doors.phase_end_frames, [300, 0, 0, 0]);
-    assert_eq!(object.construction_complete_clear_frame, 30);
+    assert_eq!(object.construction.complete_clear_frame, 30);
 }

@@ -335,7 +335,7 @@ fn resume_query_uses_recorded_current_owner_even_for_the_same_actor() {
         "ActionManager463 has no self-builder exception"
     );
     assert_eq!(source.resume_construction(&[id], site).unwrap(), false);
-    assert_eq!(source.host_object(site).unwrap().builder_id, Some(id));
+    assert_eq!(source.host_object(site).unwrap().construction.builder_id, Some(id));
     assert_eq!(
         source.host_object(id).unwrap().dozer_tasks.current,
         DozerTask::Build
@@ -736,12 +736,12 @@ fn action_build_world() -> (GameLogic, ObjectId, ObjectId) {
 fn action_build_first_piece(world: &mut GameLogic, builder: ObjectId, site: ObjectId, before: f32) {
     for _ in 0..600 {
         world.update_with_dt(1. / 30.);
-        if world.host_object(site).unwrap().construction_percent > before {
+        if world.host_object(site).unwrap().construction.percent > before {
             break;
         }
     }
     assert!(
-        world.host_object(site).unwrap().construction_percent > before,
+        world.host_object(site).unwrap().construction.percent > before,
         "real full-World BUILD action contributes in its first arrived frame"
     );
     assert_eq!(
@@ -789,19 +789,19 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
         0,
         "the actual Dozer action marks its builder actively constructing"
     );
-    assert!(logic.host_object(id).unwrap().construction_percent > 0.0);
+    assert!(logic.host_object(id).unwrap().construction.percent > 0.0);
     assert!(logic.host_object(id).unwrap().status.under_construction);
-    assert_eq!(logic.host_object(id).unwrap().builder_id, Some(dozer));
+    assert_eq!(logic.host_object(id).unwrap().construction.builder_id, Some(dozer));
     // Preserve the original near-complete precondition, but reach the
     // construction phase through admitted Dozer AI before its next action
     // callbacks perform the final increments.
-    logic.host_object_mut(id).unwrap().construction_percent = 0.99;
-    assert_eq!(logic.host_object(id).unwrap().construction_percent, 0.99);
+    logic.host_object_mut(id).unwrap().construction.percent = 0.99;
+    assert_eq!(logic.host_object(id).unwrap().construction.percent, 0.99);
 
     for _ in 0..6 {
         logic.update_with_dt(1.0 / 30.0);
     }
-    assert_eq!(logic.host_object(id).unwrap().construction_percent, 1.0);
+    assert_eq!(logic.host_object(id).unwrap().construction.percent, 1.0);
     assert!(!logic.host_object(id).unwrap().status.under_construction);
     assert_eq!(
         logic.host_object(dozer).unwrap().dozer_tasks.requests[0].target,
@@ -813,12 +813,12 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
 fn actual_build_native_mid_action_resumes_progress_without_production_timer_contribution() {
     let (mut source, builder, site) = action_build_world();
     action_build_first_piece(&mut source, builder, site, 0.);
-    let before = source.host_object(site).unwrap().construction_percent;
+    let before = source.host_object(site).unwrap().construction.percent;
     source
         .update_construction(&[site, builder], 1.)
         .expect("independent timer/door tick");
     assert_eq!(
-        source.host_object(site).unwrap().construction_percent,
+        source.host_object(site).unwrap().construction.percent,
         before,
         "timer batch no longer contributes"
     );
@@ -832,12 +832,12 @@ fn actual_build_native_mid_action_resumes_progress_without_production_timer_cont
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.host_object(site).unwrap().construction_percent,
+        restored.host_object(site).unwrap().construction.percent,
         before
     );
     action_build_first_piece(&mut restored, builder, site, before);
     assert_eq!(
-        source.host_object(site).unwrap().construction_percent,
+        source.host_object(site).unwrap().construction.percent,
         before,
         "sameID source remains at saved piece"
     );
@@ -852,11 +852,11 @@ fn scheduled_build_restore_and_same_id_peer_remain_world_owned() {
     let (mut source, builder, site) = action_build_world();
     let (mut peer, peer_builder, peer_site) = action_build_world();
     assert_eq!((builder, site), (peer_builder, peer_site));
-    let peer_initial = peer.host_object(site).unwrap().construction_percent;
+    let peer_initial = peer.host_object(site).unwrap().construction.percent;
 
     action_build_first_piece(&mut source, builder, site, 0.0);
-    let saved_progress = source.host_object(site).unwrap().construction_percent;
-    assert_eq!(peer.host_object(site).unwrap().construction_percent, peer_initial);
+    let saved_progress = source.host_object(site).unwrap().construction.percent;
+    assert_eq!(peer.host_object(site).unwrap().construction.percent, peer_initial);
 
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
@@ -867,13 +867,13 @@ fn scheduled_build_restore_and_same_id_peer_remain_world_owned() {
     factory.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
     action_build_first_piece(&mut restored, builder, site, saved_progress);
-    assert_eq!(source.host_object(site).unwrap().construction_percent, saved_progress);
-    assert_eq!(peer.host_object(site).unwrap().construction_percent, peer_initial);
+    assert_eq!(source.host_object(site).unwrap().construction.percent, saved_progress);
+    assert_eq!(peer.host_object(site).unwrap().construction.percent, peer_initial);
 
     action_build_first_piece(&mut peer, builder, site, peer_initial);
-    assert_eq!(source.host_object(site).unwrap().construction_percent, saved_progress);
-    assert!(restored.host_object(site).unwrap().construction_percent > saved_progress);
-    assert_eq!(peer.host_object(site).unwrap().builder_id, Some(peer_builder));
+    assert_eq!(source.host_object(site).unwrap().construction.percent, saved_progress);
+    assert!(restored.host_object(site).unwrap().construction.percent > saved_progress);
+    assert_eq!(peer.host_object(site).unwrap().construction.builder_id, Some(peer_builder));
 }
 #[test]
 fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_original_native_wire()
@@ -1013,7 +1013,7 @@ fn actual_entered_build_rejects_changed_controller_without_canceling_pending_req
     };
     assert!(world.set_host_object_team(site, team).unwrap());
     let before = (
-        world.host_object(site).unwrap().construction_percent,
+        world.host_object(site).unwrap().construction.percent,
         world.host_object(site).unwrap().health.current,
     );
     world.frame = world.frame.wrapping_add(1);
@@ -1021,7 +1021,7 @@ fn actual_entered_build_rejects_changed_controller_without_canceling_pending_req
         .dozer_update_primary_owned(builder).unwrap();
     assert_eq!(
         (
-            world.host_object(site).unwrap().construction_percent,
+            world.host_object(site).unwrap().construction.percent,
             world.host_object(site).unwrap().health.current
         ),
         before
@@ -1083,11 +1083,11 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
                     "CPP1667 supplies both bits before onCreate"
                 );
                 assert_eq!(
-                    target.construction_percent, 1.,
+                    target.construction.percent, 1.,
                     "authored initial factory state before construct tail"
                 );
                 assert_eq!(target.health.current, 1000.);
-                assert_eq!(target.builder_id, None);
+                assert_eq!(target.construction.builder_id, None);
                 assert_eq!(target.producer_id, None);
                 assert!(target.weapon_slot(0).is_some(), "authored PRIMARY exists before completion");
                 assert_eq!(
@@ -1095,7 +1095,7 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
                     crate::game_logic::WeaponLockType::NotLocked,
                     "onBuildComplete has not run at birth"
                 );
-                assert!(!target.construction_power_admitted);
+                assert!(!target.construction.power_admitted);
                 assert_eq!(
                     world.get_player(0).unwrap().power_produced,
                     power,
@@ -1106,9 +1106,9 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
         .expect("actual rebuild construct")
         .expect("rebuild bypasses normal cost/prerequisite refusal");
     assert!(observed);
-    assert_eq!(world.host_object(site).unwrap().construction_percent, 0.);
+    assert_eq!(world.host_object(site).unwrap().construction.percent, 0.);
     assert_eq!(world.host_object(site).unwrap().health.current, 1.);
-    assert_eq!(world.host_object(site).unwrap().builder_id, Some(builder));
+    assert_eq!(world.host_object(site).unwrap().construction.builder_id, Some(builder));
     assert_eq!(
         world.host_object(builder).unwrap().dozer_tasks.requests[0].target,
         Some(site)
@@ -1119,7 +1119,7 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
         "rebuild never withdraws400 authored cost"
     );
     action_build_first_piece(&mut world, builder, site, 0.);
-    world.host_object_mut(site).unwrap().construction_percent = 0.9999;
+    world.host_object_mut(site).unwrap().construction.percent = 0.9999;
     assert!(
         world
             .dozer_build_action_frame_owned(builder, site, &mut Default::default())
@@ -1184,5 +1184,5 @@ fn begin_construct_routes_to_the_stored_rotated_work_dock_without_axis_swap() {
     assert_eq!(builder.requested_destination, Some(dock));
     assert_eq!(builder.dozer_tasks.docks[0][0].point(), Some(dock));
     assert_eq!(builder.dozer_tasks.requests[0].target, Some(site));
-    assert_eq!(logic.host_object(site).unwrap().builder_id, Some(actor));
+    assert_eq!(logic.host_object(site).unwrap().construction.builder_id, Some(actor));
 }

@@ -204,12 +204,12 @@ fn china_wall_linebuild_uses_first_constructor_full_body_and_no_cash_debit() {
     assert_eq!(walls[1].get_position(), Vec3::new(18.0, 0.0, 10.0));
     for wall in walls {
         assert!(wall.status.under_construction);
-        assert_eq!(wall.construction_percent, 1.0);
+        assert_eq!(wall.construction.percent, 1.0);
         assert_eq!(wall.health.current, 1000.0);
         assert_eq!(wall.health.maximum, 1000.0);
         assert_eq!(wall.body_initial_health(), 1000.0);
         assert_eq!(wall.producer_id, Some(first));
-        assert_eq!(wall.builder_id, None);
+        assert_eq!(wall.construction.builder_id, None);
         assert_eq!(wall.get_orientation(), std::f32::consts::PI);
     }
     for id in [first, second] {
@@ -366,7 +366,7 @@ fn blocked_ordinary_line_preserves_the_prior_real_dozer_task_and_order() {
     let prior_object = world.host_object(prior_task).unwrap();
     assert_eq!(prior_object.template_name, TEMPLATE);
     assert_eq!(prior_object.health.current, 1.0);
-    assert_eq!(prior_object.construction_percent, 0.0);
+    assert_eq!(prior_object.construction.percent, 0.0);
     let funds_after_prior = world.get_player(0).unwrap().resources.supplies;
     assert_eq!(funds_after_prior, 9_500);
     let blocker = admit_existing_line_blocker(
@@ -442,10 +442,10 @@ fn parsed_signed_line_limit_is_consumed_by_actual_wall_command() {
             .filter(|object| object.template_name == "Owner61ChinaWall")
         {
             assert!(wall.status.under_construction);
-            assert_eq!(wall.construction_percent, 1.0);
+            assert_eq!(wall.construction.percent, 1.0);
             assert_eq!(wall.health.current, 1000.0);
             assert_eq!(wall.producer_id, Some(first));
-            assert_eq!(wall.builder_id, None);
+            assert_eq!(wall.construction.builder_id, None);
         }
         for id in [first, second] {
             assert!(
@@ -531,10 +531,10 @@ fn linebuild_authored_facing_controls_rotated_footprints_in_the_driving_world() 
         for wall in &walls {
             assert_eq!(wall.get_orientation(), orientation);
             assert!(wall.status.under_construction);
-            assert_eq!(wall.construction_percent, 1.0);
+            assert_eq!(wall.construction.percent, 1.0);
             assert_eq!(wall.health.current, 1000.0);
             assert_eq!(wall.producer_id, Some(*first));
-            assert_eq!(wall.builder_id, None);
+            assert_eq!(wall.construction.builder_id, None);
         }
         assert_eq!(world.get_player(0).unwrap().resources.supplies, 50);
         assert_eq!(

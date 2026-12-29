@@ -62,7 +62,7 @@ fn fixture() -> (GameLogic, ObjectId) {
     // DozerAIUpdate::privateResumeConstruction -> newTask(DOZER_TASK_BUILD):
     // records the request and claims the scaffold (setBuilder).
     assert!(world.resume_construction(&[builder], id).expect("resume"));
-    assert_eq!(world.host_object(id).unwrap().builder_id, Some(builder));
+    assert_eq!(world.host_object(id).unwrap().construction.builder_id, Some(builder));
     world
         .ai_manager
         .add_ai_player(0, Team::USA, crate::ai::AIDifficulty::Medium);
@@ -124,7 +124,7 @@ fn ordinary_completion_runs_attached_ui_synchronously_without_pending_delivery()
             .session_view
             .letterbox_visibility_delivered_since_present
     );
-    assert!(world.host_object(id).unwrap().construction_power_admitted);
+    assert!(world.host_object(id).unwrap().construction.power_admitted);
     assert_eq!(world.host_object(id).unwrap().health.current, 675.);
     assert_eq!(world.host_object(id).unwrap().name, "CompletedUiScaffold");
     assert!(
@@ -139,7 +139,7 @@ fn ordinary_completion_runs_attached_ui_synchronously_without_pending_delivery()
         !peer
             .host_object(peer_id)
             .unwrap()
-            .construction_power_admitted
+            .construction.power_admitted
     );
     assert!(
         !peer
@@ -179,12 +179,12 @@ fn admitted_native_step_keeps_ui_loan_through_ordinary_construction_phase() {
     assert!(world.session_view.pending_letterbox_visibility.is_empty());
     assert_eq!(world.host_object(id).unwrap().name, "CompletedUiScaffold");
     assert_eq!(world.host_object(id).unwrap().health.current, 675.);
-    assert!(world.host_object(id).unwrap().construction_power_admitted);
+    assert!(world.host_object(id).unwrap().construction.power_admitted);
     assert!(
         !peer
             .host_object(peer_id)
             .unwrap()
-            .construction_power_admitted
+            .construction.power_admitted
     );
     assert!(
         !peer

@@ -37,7 +37,7 @@ impl GameLogic {
         {
             return true;
         }
-        if let Some(state) = self.heli_takeoff_or_landing.motion(jet_id) {
+        if let Some(state) = self.airfields.helipad_motion.motion(jet_id) {
             if state.landing && state.airfield_id == airfield_id {
                 return true;
             }
@@ -75,7 +75,7 @@ impl GameLogic {
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
-            if self.heli_takeoff_or_landing.motion(id).is_some() {
+            if self.airfields.helipad_motion.motion(id).is_some() {
                 continue;
             }
             let ready = self.objects.get(&id).is_some_and(|o| {

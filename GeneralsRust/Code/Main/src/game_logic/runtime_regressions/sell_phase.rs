@@ -21,7 +21,7 @@ fn owned_sell_phase_finishes_without_ready_writeback() {
         logic.update_sell_list();
         if frame == 44 {
             // CPP startSell sets 99.9%, retained through frame44.
-            assert_eq!(logic.host_object(id).unwrap().construction_percent, 0.999);
+            assert_eq!(logic.host_object(id).unwrap().construction.percent, 0.999);
         }
         if frame == 178 {
             assert!(

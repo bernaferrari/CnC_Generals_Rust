@@ -12,12 +12,12 @@ impl GameLogic {
     ) {
         if let Some(owner) = self.objects.get(&airfield_id).filter(|owner| owner.thing().template.flight_deck.is_some()) {
             let generation = owner.visual_object_generation;
-            if generation != 0 && self.flight_decks.get(&airfield_id).is_some_and(|state| state.owner_generation == generation) {
+            if generation != 0 && self.airfields.flight_decks.get(&airfield_id).is_some_and(|state| state.owner_generation == generation) {
                 self.set_flight_deck_healee(airfield_id, jet_id, add);
             }
             return;
         }
-        self.airfield_healing.set_healee(airfield_id, jet_id, add, self.frame);
+        self.airfields.healing.set_healee(airfield_id, jet_id, add, self.frame);
     }
 
     pub(super) fn set_airfield_healee_for_jet(&mut self, jet_id: ObjectId, add: bool) {
@@ -28,7 +28,7 @@ impl GameLogic {
             .into_iter()
             .chain(self.objects.get(&jet_id).and_then(|jet| jet.chinook_ai.as_ref())
                 .and_then(|ai| ai.airfield_id).map(ObjectId))
-            .chain(self.airfield_parking_spaces.airfields_for_aircraft(jet_id))
+            .chain(self.airfields.parking.airfields_for_aircraft(jet_id))
             .collect();
         for airfield_id in airfields {
             self.set_airfield_healee(airfield_id, jet_id, add);
@@ -89,7 +89,7 @@ impl GameLogic {
                 }
             }
         }
-        let current: Vec<_> = self.airfield_healing.registered().collect();
+        let current: Vec<_> = self.airfields.healing.registered().collect();
         for (airfield_id, jet_id) in &current {
             if !desired.contains(&(*airfield_id, *jet_id)) {
                 self.set_airfield_healee(*airfield_id, *jet_id, false);
@@ -147,7 +147,7 @@ impl GameLogic {
         self.apply_pending_helipad_exits(presentation_effects);
         self.tick_heli_takeoff_or_landing_with_effects(presentation_effects)?;
         self.tick_flight_decks_with_effects(presentation_effects)?;
-        if has_airfield || has_aircraft || self.airfield_healing.registered().next().is_some() {
+        if has_airfield || has_aircraft || self.airfields.healing.registered().next().is_some() {
             self.sync_airfield_healees();
             self.pulse_airfield_healees_with_effects(presentation_effects)?;
         }
@@ -236,9 +236,9 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let now = self.frame;
-        let airfields: Vec<_> = self.airfield_healing.owners().collect();
+        let airfields: Vec<_> = self.airfields.healing.owners().collect();
         for airfield_id in airfields {
-            let Some(healees) = self.airfield_healing.take_due_pulse(airfield_id, now) else {
+            let Some(healees) = self.airfields.healing.take_due_pulse(airfield_id, now) else {
                 continue;
             };
             let heal_per_sec = self
@@ -276,28 +276,28 @@ impl GameLogic {
     }
 
     pub(crate) fn snapshot_airfield_healing(&self) -> Vec<AirfieldHealing> {
-        self.airfield_healing.snapshot()
+        self.airfields.healing.snapshot()
     }
 
     pub(crate) fn restore_airfield_healing(&mut self, rows: &[AirfieldHealing]) {
-        self.airfield_healing.restore_validated(rows);
+        self.airfields.healing.restore_validated(rows);
     }
 
     pub(crate) fn snapshot_airfield_parking_spaces(
         &self,
     ) -> Vec<generals_sim::airfield_parking::AirfieldParkingReservations> {
-        self.airfield_parking_spaces.snapshot()
+        self.airfields.parking.snapshot()
     }
 
     pub(crate) fn restore_airfield_parking_spaces(
         &mut self,
         rows: &[generals_sim::airfield_parking::AirfieldParkingReservations],
     ) {
-        self.airfield_parking_spaces.restore(rows);
+        self.airfields.parking.restore(rows);
     }
 
     pub(crate) fn snapshot_helipad_motions(&self) -> Vec<HelipadMotionSnapshot> {
-        self.heli_takeoff_or_landing
+        self.airfields.helipad_motion
             .snapshot()
             .into_iter()
             .filter(|row| self.objects.get(&row.aircraft).is_some_and(Object::is_alive))
@@ -305,19 +305,19 @@ impl GameLogic {
     }
 
     pub(crate) fn restore_helipad_motions(&mut self, rows: &[HelipadMotionSnapshot]) {
-        self.heli_takeoff_or_landing.restore(rows);
+        self.airfields.helipad_motion.restore(rows);
     }
 
     pub(crate) fn snapshot_airfield_runways(
         &self,
     ) -> Vec<generals_sim::airfield_runways::AirfieldRunwayReservations> {
-        self.airfield_runways.snapshot()
+        self.airfields.runways.snapshot()
     }
 
     pub(crate) fn restore_airfield_runways(
         &mut self,
         rows: &[generals_sim::airfield_runways::AirfieldRunwayReservations],
     ) {
-        self.airfield_runways.restore(rows);
+        self.airfields.runways.restore(rows);
     }
 }

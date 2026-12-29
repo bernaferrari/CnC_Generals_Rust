@@ -90,7 +90,7 @@ fn make_nexus_logic_with_member_fields(member_fields: &str) -> (GameLogic, Objec
         )
         .expect("nexus");
     if let Some(o) = logic.objects.get_mut(&nid) {
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.status.under_construction = false;
     }
     (logic, nid)
@@ -336,7 +336,7 @@ fn same_id_replacement_resets_only_receiving_world_combat_cadence() {
     let replacement = Object::new(template, nid, Team::GLA);
     owner.try_admit_host_object(replacement).unwrap();
     let replacement = owner.objects.get_mut(&nid).unwrap();
-    replacement.construction_percent = 1.0;
+    replacement.construction.percent = 1.0;
     replacement.status.under_construction = false;
     assert_ne!(replacement.visual_object_generation, old_generation);
     assert!(replacement.spawn_behavior.child_births().is_empty());

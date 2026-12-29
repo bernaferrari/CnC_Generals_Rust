@@ -540,7 +540,7 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
         .expect("free collector live");
     assert_eq!(free.ai_state(), crate::game_logic::AIState::Gathering);
     assert_eq!(free.target, Some(source_id));
-    assert_eq!(free.preferred_dock_id, Some(center_id));
+    assert_eq!(free.supply.preferred_dock_id, Some(center_id));
 
     let second_center = logic
         .create_object("AmericaSupplyCenter", Team::USA, Vec3::new(500.0, 0.0, 0.0))
@@ -607,7 +607,7 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
         .expect("paid collector live");
     assert_eq!(paid.ai_state(), crate::game_logic::AIState::ReturningResources);
     assert_eq!(paid.target, Some(second_center));
-    assert_eq!(paid.preferred_dock_id, Some(second_center));
+    assert_eq!(paid.supply.preferred_dock_id, Some(second_center));
     assert_eq!(
         ai.building_queue.iter().map(|pad| pad.current_gatherers).collect::<Vec<_>>(),
         [2, 0, 1, 1],

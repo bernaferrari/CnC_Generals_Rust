@@ -129,7 +129,7 @@ fn actual_dozer_creation_lowers_receiving_map_and_preserves_same_id_peer() {
                 a.host_object(id).unwrap().get_position(),
                 Vec3::new(30., 50., 30.)
             );
-            assert_eq!(a.host_object(id).unwrap().builder_id, Some(builder_a));
+            assert_eq!(a.host_object(id).unwrap().construction.builder_id, Some(builder_a));
             assert_eq!(a.host_object(id).unwrap().health.current, 1.);
             assert_eq!(
                 a.get_player(authored_owner_id(&a))

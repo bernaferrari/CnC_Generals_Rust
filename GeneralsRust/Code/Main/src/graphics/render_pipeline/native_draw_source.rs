@@ -149,8 +149,8 @@ impl<'a> NativeDrawSource<'a> {
             mesh_scale: source.mesh_scale,
             float_yaw: source.float_yaw,
             float_pitch: source.float_pitch,
-            under_construction: source.under_construction,
-            construction_percent: source.construction_percent,
+            under_construction: source.conditions.under_construction,
+            construction_percent: source.conditions.construction_percent,
             max_height_above_position: source.max_height_above_position,
         }
     }

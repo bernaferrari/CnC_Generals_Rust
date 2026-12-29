@@ -125,7 +125,7 @@ impl GameLogic {
         };
         let airfield = self.objects.get(&airfield_id)?;
         let metadata = airfield.thing().template.parking_place.as_ref()?;
-        let spaces = self.airfield_parking_spaces.stalls(airfield_id)?;
+        let spaces = self.airfields.parking.stalls(airfield_id)?;
         let index = spaces
             .iter()
             .position(|space| space.object_id == Some(jet_id))?;
@@ -237,7 +237,7 @@ impl GameLogic {
         };
         info.runway_approach.y =
             runway_end.y + metadata.approach_height + metadata.landing_deck_height_offset;
-        if self.airfield_runways.slots(airfield_id).get(col)
+        if self.airfields.runways.slots(airfield_id).get(col)
             .is_some_and(|slot| slot.was_in_line && slot.occupant == Some(jet_id))
         {
             info.runway_start = info.runway_prep;

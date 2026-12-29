@@ -110,8 +110,8 @@ impl GameLogic {
                 LASER_GUIDED_BEAM_LIFETIME_FRAMES,
             ));
         #[cfg(test)] {
-        self.observations.missile_defender_laser_beams_spawned =
-            self.observations.missile_defender_laser_beams_spawned.saturating_add(1);
+        self.observations.combat.missile_defender_laser_beams_spawned =
+            self.observations.combat.missile_defender_laser_beams_spawned.saturating_add(1);
         }
         Some(bid)
     }
@@ -448,8 +448,8 @@ impl GameLogic {
                 let _ = self.engage_target_decision_aware(object_id, channel.target_id);
             }
             #[cfg(test)] {
-            self.observations.missile_defender_laser_specials = self
-                .observations.missile_defender_laser_specials
+            self.observations.combat.missile_defender_laser_specials = self
+                .observations.combat.missile_defender_laser_specials
                 .saturating_add(1);
             }
             // PersistentPrepTime 500ms keeps the beam and re-triggers.
@@ -875,8 +875,8 @@ impl GameLogic {
         }
 
         #[cfg(test)] {
-        self.observations.comanche_rocket_pod_area_attacks = self
-            .observations.comanche_rocket_pod_area_attacks
+        self.observations.combat.comanche_rocket_pod_area_attacks = self
+            .observations.combat.comanche_rocket_pod_area_attacks
             .saturating_add(1);
         }
 
@@ -1026,8 +1026,8 @@ impl GameLogic {
         }
 
         #[cfg(test)] {
-        self.observations.sentry_drone_auto_fires =
-            self.observations.sentry_drone_auto_fires.saturating_add(1);
+        self.observations.combat.sentry_drone_auto_fires =
+            self.observations.combat.sentry_drone_auto_fires.saturating_add(1);
         }
         Ok(())
     }
@@ -1245,20 +1245,20 @@ impl GameLogic {
         match kind {
             SlaveDroneKind::Scout => {
                 #[cfg(test)] {
-                self.observations.scout_drone_attaches =
-                    self.observations.scout_drone_attaches.saturating_add(1);
+                self.observations.combat.scout_drone_attaches =
+                    self.observations.combat.scout_drone_attaches.saturating_add(1);
                 }
             }
             SlaveDroneKind::Hellfire => {
                 #[cfg(test)] {
-                self.observations.hellfire_drone_attaches =
-                    self.observations.hellfire_drone_attaches.saturating_add(1);
+                self.observations.combat.hellfire_drone_attaches =
+                    self.observations.combat.hellfire_drone_attaches.saturating_add(1);
                 }
             }
             SlaveDroneKind::Battle => {
                 #[cfg(test)] {
-                self.observations.battle_drone_attaches =
-                    self.observations.battle_drone_attaches.saturating_add(1);
+                self.observations.combat.battle_drone_attaches =
+                    self.observations.combat.battle_drone_attaches.saturating_add(1);
                 }
             }
         }

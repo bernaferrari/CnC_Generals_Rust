@@ -36,9 +36,9 @@ fn repair_cache_roundtrip_preserves_zero_rate_fractional_duration_and_peer() {
         object.thing().template.repair_dock_frames_for_full_heal,
         Some(2.5)
     );
-    assert_eq!(object.repair_dock_cache.last_repair, Some(ObjectId(900)));
+    assert_eq!(object.docking.repair.last_repair, Some(ObjectId(900)));
     assert_eq!(
-        object.repair_dock_cache.health_per_frame.to_bits(),
+        object.docking.repair.health_per_frame.to_bits(),
         0.0f32.to_bits()
     );
     assert_eq!(
@@ -48,7 +48,7 @@ fn repair_cache_roundtrip_preserves_zero_rate_fractional_duration_and_peer() {
             .repair_dock_frames_for_full_heal,
         Some(7.0)
     );
-    assert_eq!(peer.objects[&id].repair_dock_cache.last_repair, None);
+    assert_eq!(peer.objects[&id].docking.repair.last_repair, None);
 }
 
 #[test]
@@ -74,11 +74,11 @@ fn repair_cache_raw_float_values_and_historical_ids_survive() {
             .unwrap();
         let object = &restored.objects[&id];
         assert_eq!(
-            object.repair_dock_cache.last_repair,
+            object.docking.repair.last_repair,
             Some(ObjectId(u32::MAX))
         );
         assert_eq!(
-            object.repair_dock_cache.health_per_frame.to_bits(),
+            object.docking.repair.health_per_frame.to_bits(),
             rate.to_bits()
         );
         assert_eq!(
@@ -117,12 +117,12 @@ fn repair_cache_missing_on_receiving_dock_is_transactional() {
     );
     assert_eq!(receiver.frame, 77);
     assert_eq!(
-        receiver.objects[&same_id].repair_dock_cache.last_repair,
+        receiver.objects[&same_id].docking.repair.last_repair,
         Some(ObjectId(42))
     );
     assert_eq!(
         receiver.objects[&same_id]
-            .repair_dock_cache
+            .docking.repair
             .health_per_frame,
         9.0
     );
@@ -192,13 +192,13 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    source.objects.get_mut(&dock).unwrap().dock_active_docker = Some(master);
+    source.objects.get_mut(&dock).unwrap().docking.active_docker = Some(master);
     source.frame = 10;
     source.update_support_states_for_test(&[master], 1.0 / 30.0);
     assert!(source.objects[&master].health.current > 20.0);
     assert!(source.objects[&master].health.current < 100.0);
-    let rate = source.objects[&dock].repair_dock_cache.health_per_frame;
-    assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, Some(master));
+    let rate = source.objects[&dock].docking.repair.health_per_frame;
+    assert_eq!(source.objects[&dock].docking.repair.last_repair, Some(master));
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -221,7 +221,7 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
         .unwrap();
     assert_eq!(
         restored.objects[&dock]
-            .repair_dock_cache.health_per_frame
+            .docking.repair.health_per_frame
             .to_bits(),
         rate.to_bits()
     );
@@ -236,13 +236,13 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
             // Original f32 additions leave the third pulse one ULP below max.
             assert_eq!(original.health.current.to_bits(), 100.0_f32.to_bits() - 1);
             assert_eq!(original.ai_state(), AIState::SeekingRepair);
-            assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, Some(master));
+            assert_eq!(source.objects[&dock].docking.repair.last_repair, Some(master));
         } else if frame == 13 {
             assert_eq!(original.health.current, 100.0);
             assert_eq!(original.ai_state(), AIState::SeekingRepair);
-            assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, Some(master));
+            assert_eq!(source.objects[&dock].docking.repair.last_repair, Some(master));
         } else if frame == 14 {
-            assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, None);
+            assert_eq!(source.objects[&dock].docking.repair.last_repair, None);
         }
         assert_eq!(
             resumed.health.current.to_bits(),
@@ -259,14 +259,14 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
         );
         assert_eq!(resumed.ai_state(), original.ai_state());
         assert_eq!(
-            restored.objects[&dock].repair_dock_cache.last_repair,
-            source.objects[&dock].repair_dock_cache.last_repair
+            restored.objects[&dock].docking.repair.last_repair,
+            source.objects[&dock].docking.repair.last_repair
         );
         assert_eq!(
             restored.objects[&dock]
-                .repair_dock_cache.health_per_frame
+                .docking.repair.health_per_frame
                 .to_bits(),
-            source.objects[&dock].repair_dock_cache.health_per_frame.to_bits()
+            source.objects[&dock].docking.repair.health_per_frame.to_bits()
         );
     }
 }
@@ -301,10 +301,10 @@ fn repair_cache_saved_definition_rebinds_factory_for_future_creations() {
             .repair_dock_frames_for_full_heal,
         Some(2.5)
     );
-    assert_eq!(receiver.objects[&created].repair_dock_cache.last_repair, None);
-    assert_eq!(receiver.objects[&created].repair_dock_cache.health_per_frame, 0.0);
+    assert_eq!(receiver.objects[&created].docking.repair.last_repair, None);
+    assert_eq!(receiver.objects[&created].docking.repair.health_per_frame, 0.0);
     assert_eq!(
-        receiver.objects[&id].repair_dock_cache.last_repair,
+        receiver.objects[&id].docking.repair.last_repair,
         Some(ObjectId(90))
     );
 }
@@ -372,7 +372,7 @@ fn malformed_typed_repair_dock_rejects_before_receiver_mutation() {
     );
     assert_eq!(receiver.frame, 77);
     assert_eq!(
-        receiver.objects[&same_id].repair_dock_cache.last_repair,
+        receiver.objects[&same_id].docking.repair.last_repair,
         Some(ObjectId(42))
     );
 }

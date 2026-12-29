@@ -134,7 +134,7 @@ impl GameLogic {
         let (root, info, side, now) = (o.get_position(), o.geometry_info(), o.owner_player_id, self.frame);
         let radius = info.bounding_circle_radius();
         let army = ["America", "China", "GLA"].iter().any(|n| o.template_name.contains(n));
-        let whole = o.construction_percent <= 0. || o.construction_percent >= 1. || !o.status.under_construction;
+        let whole = o.construction.percent <= 0. || o.construction.percent >= 1. || !o.status.under_construction;
         let mut finds = Vec::new();
         for i in 0..u32::from(home.inside) {
             let r = |lane| noise(id.0 ^ i.wrapping_mul(0x9E37_79B9), lane);

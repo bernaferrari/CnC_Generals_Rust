@@ -767,7 +767,7 @@ mod tests {
             logic.host_object(id).unwrap().carried_supply_boxes(),
             8
         );
-        assert_eq!(logic.host_object(id).unwrap().drawable_supply_boxes, 8);
+        assert_eq!(logic.host_object(id).unwrap().supply.drawable_boxes, 8);
         logic
             .tick_chinook_ai(1.0 / 30.0)
             .expect("receiving AI operation succeeds");
@@ -781,7 +781,7 @@ mod tests {
             "diverted landing must dump cash crates"
         );
         assert_eq!(
-            obj.drawable_supply_boxes, 0,
+            obj.supply.drawable_boxes, 0,
             "diverted landing must dump crate visuals"
         );
 
@@ -808,7 +808,7 @@ mod tests {
             "combat drop must dump cash crates"
         );
         assert_eq!(
-            obj.drawable_supply_boxes, 0,
+            obj.supply.drawable_boxes, 0,
             "combat drop must dump crate visuals"
         );
     }

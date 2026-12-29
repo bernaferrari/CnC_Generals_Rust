@@ -179,12 +179,12 @@ impl GameLogic {
             let _ = write!(out, "\n   open: {} at {:.0?}, retry {:.0}, lost {:.0?}, rebuilds {}, nearest enemy {:.0?}", b.template_name, b.position, b.retry_at, b.destroyed_at_time, b.max_rebuilds, foe);
         }
         for site in ai.building_queue.iter().filter_map(|b| self.host_object(b.object_id?)).filter(|o| o.status.under_construction) {
-            let builder = site.builder_id.and_then(|id| self.host_object(id));
-            let _ = write!(out, "\n   {} {:.0}% at {:.0?}, builder {:?}", site.template_name, site.construction_percent * 100., site.get_position(),
+            let builder = site.construction.builder_id.and_then(|id| self.host_object(id));
+            let _ = write!(out, "\n   {} {:.0}% at {:.0?}, builder {:?}", site.template_name, site.construction.percent * 100., site.get_position(),
                 builder.map(|b| (b.id.0, b.ai_state(), b.get_position().round(), b.requested_destination.map(|p| p.round()), b.movement.path.len(), b.is_blocked_and_stuck, b.waiting_for_path)));
         }
         for o in self.host_objects().registered_values().filter(|o| o.is_alive() && o.owner_player_id == Some(player) && o.is_kind_of(KindOf::Harvester)) {
-            let _ = write!(out, "\n   {} {} {:?} at {:.0?} to {:.0?} doing {:?}", o.id.0, o.template_name, o.ai_state(), o.get_position(), o.requested_destination, (&o.supply_truck_state, o.carried_supply_boxes(), o.target, o.preferred_dock_id, o.supply_truck_force_pending, (o.supply_truck_next_dock_action_frame, o.status.moving, o.movement.path.len(), o.movement.path_cursor.current(), o.waiting_for_path, o.is_blocked_and_stuck, o.cur_locomotor_name.clone(), o.ignored_obstacle_id)));
+            let _ = write!(out, "\n   {} {} {:?} at {:.0?} to {:.0?} doing {:?}", o.id.0, o.template_name, o.ai_state(), o.get_position(), o.requested_destination, (&o.supply.truck_state, o.carried_supply_boxes(), o.target, o.supply.preferred_dock_id, o.supply.force_pending, (o.supply.next_dock_action_frame, o.status.moving, o.movement.path.len(), o.movement.path_cursor.current(), o.waiting_for_path, o.is_blocked_and_stuck, o.cur_locomotor_name.clone(), o.ignored_obstacle_id)));
             let at = o.get_position();
             let mut near: Vec<_> = self.host_objects().registered_values().filter(|n| n.id != o.id && n.is_alive())
                 .map(|n| (n.get_position().distance(at) - n.geometry_info().bounding_circle_radius() - o.geometry_info().bounding_circle_radius(), n)).filter(|n| n.0 < 12.).collect();
@@ -220,7 +220,7 @@ impl GameLogic {
                 continue;
             };
             let position = site.get_position();
-            if let Some(builder) = site.builder_id.and_then(|builder| self.host_object(builder)) {
+            if let Some(builder) = site.construction.builder_id.and_then(|builder| self.host_object(builder)) {
                 if self.object_owned_by_player(builder, player) && !builder.status.disabled_unmanned {
                     let builder_id = builder.id;
                     // The original also sends Resume to the recorded builder.
@@ -230,7 +230,7 @@ impl GameLogic {
                 }
                 // AISkirmishPlayer.cpp:137–140 releases a captured or unmanned
                 // builder even if its old Build task still points to the site.
-                self.host_object_mut(id).expect("live AI scaffold").builder_id = None;
+                self.host_object_mut(id).expect("live AI scaffold").construction.builder_id = None;
             }
             // CPP143–150 starts training before it looks for someone to take
             // over. An available substitute does not cancel the paid order.
@@ -398,14 +398,14 @@ mod tests {
                     .expect("retail neutral SupplyDock");
                 assert!(world.unit_command_dock_at_supply_warehouse(workers[0], warehouse));
                 assert_eq!(
-                    world.host_object(workers[0]).unwrap().supply_truck_state,
+                    world.host_object(workers[0]).unwrap().supply.truck_state,
                     SupplyTruckState::Wanting
                 );
                 assert!(
                     world
                         .host_object(workers[0])
                         .unwrap()
-                        .supply_truck_force_pending
+                        .supply.force_pending
                 );
 
                 // Player 2 owns a lone worker reserved for AI bridge repair.
@@ -501,7 +501,7 @@ mod tests {
         let data = AiDataView::from_world(&world);
         world.update_owned_ai_economy(1, 0.0, &data).unwrap();
         let scaffold = world.ai_manager.ai_players[&1].building_queue[0].object_id.unwrap();
-        assert_eq!(world.host_object(scaffold).unwrap().builder_id, Some(original));
+        assert_eq!(world.host_object(scaffold).unwrap().construction.builder_id, Some(original));
         assert_eq!(world.get_player(1).unwrap().resources.supplies, 9900);
 
         let survivor = world
@@ -514,7 +514,7 @@ mod tests {
         world.frame += 1;
         world.update_owned_ai_economy(1, now, &data).unwrap();
         assert_eq!(
-            world.host_object(scaffold).unwrap().builder_id,
+            world.host_object(scaffold).unwrap().construction.builder_id,
             Some(survivor)
         );
         let queue = &world
@@ -904,7 +904,7 @@ mod tests {
             Some(scaffold),
         );
         let active_worker = world.host_object(worker).unwrap();
-        assert!(active_worker.supply_truck_force_pending);
-        assert_eq!(active_worker.preferred_dock_id, Some(dock));
+        assert!(active_worker.supply.force_pending);
+        assert_eq!(active_worker.supply.preferred_dock_id, Some(dock));
     }
 }

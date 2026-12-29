@@ -916,7 +916,7 @@ fn collect_remaining_blob_shadows(
                 crate::presentation_frame::PRESENTATION_DEFAULT_GROUND_HEIGHT
             };
             let lift = (anchor.y - ground).max(0.);
-            let (effect, opacity) = if u.enhanced_models {
+            let (effect, opacity) = if u.conditions.enhanced_models {
                 (
                     cast_footprint(
                         u.orientation,

@@ -437,7 +437,7 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
         .expect("patriot");
     if let Some(p) = logic.host_object_mut(pat) {
         p.set_status_under_construction(false);
-        p.construction_percent = 100.0;
+        p.construction.percent = 100.0;
         if let Some(w) = p.weapon.as_mut() {
             w.last_fire_time = -10.0;
         }

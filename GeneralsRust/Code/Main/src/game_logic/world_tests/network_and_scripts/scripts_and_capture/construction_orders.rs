@@ -162,8 +162,8 @@ fn dozer_line_ordinary_scaffolds_use_one_constructor_in_selection_order() {
     for tile in tiles {
         assert!(tile.status.under_construction);
         assert_eq!(tile.health.current, 1.0);
-        assert_eq!(tile.construction_percent, 0.0);
-        assert_eq!(tile.builder_id, Some(dozer_a));
+        assert_eq!(tile.construction.percent, 0.0);
+        assert_eq!(tile.construction.builder_id, Some(dozer_a));
         assert_eq!(tile.producer_id, Some(dozer_a));
     }
     assert_eq!(

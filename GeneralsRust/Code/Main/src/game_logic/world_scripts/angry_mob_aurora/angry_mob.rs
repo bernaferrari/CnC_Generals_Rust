@@ -268,7 +268,7 @@ impl GameLogic {
                 }) {
                     return None;
                 }
-                if obj.status.under_construction || obj.construction_percent + 0.001 < 1.0 {
+                if obj.unfinished_for_targeting() {
                     return None;
                 }
                 if obj.status.disabled_unmanned

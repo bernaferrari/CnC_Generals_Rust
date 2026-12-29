@@ -220,7 +220,7 @@ fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &S
                     .find(|p| world.is_location_legal_to_build_for_builder_with_effects(team, *p, name, Some(ids[0]), &mut Default::default()))
                     .ok_or("no room to build")?;
                 let result = CommandExecutor::new(world, player).execute_build(&ids, name, at, turn.to_radians());
-                world.host_objects().registered_values().find(|o| o.builder_id == Some(ids[0]) && o.status.under_construction)
+                world.host_objects().registered_values().find(|o| o.construction.builder_id == Some(ids[0]) && o.status.under_construction)
                     .map(|o| o.id).ok_or_else(|| format!("{name} was refused: {result:?}"))
             })
         };
@@ -261,7 +261,7 @@ fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &S
         }
         let Some(o) = world.host_object(ids[0]) else { continue };
         if let Some(house) = site.and_then(|id| world.host_object(id)) {
-            let working = house.construction_percent > 0. && house.status.under_construction || house.health.current > 0.801 * house.health.maximum;
+            let working = house.construction.percent > 0. && house.status.under_construction || house.health.current > 0.801 * house.health.maximum;
             if arrived.is_none() && working && tick > ORDER { arrived = Some(tick - ORDER); }
             let whole = if wreck.is_some() { house.health.current >= house.health.maximum } else { !house.status.under_construction };
             if done.is_none() && whole { done = Some(tick - ORDER); }

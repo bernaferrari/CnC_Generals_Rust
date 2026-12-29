@@ -1013,7 +1013,7 @@ impl SnapshotBuilder {
             assert!(restored_a10_registry
                 .restore_transport_lifetime(*id, &actor.visual_draw_identity_token,));
         }
-        game_logic.a10_strike_flight_reg = restored_a10_registry;
+        game_logic.deliveries.a10_strike = restored_a10_registry;
         game_logic
             .special_power_strikes_mut()
             .reconcile_a10_delivery_ownership(&a10_delivery_candidate.live_strike_ids);
@@ -1053,7 +1053,7 @@ impl SnapshotBuilder {
                 && let Some(object) = game_logic.host_object_mut(id)
             {
                 object.production_doors = door.doors;
-                object.construction_complete_clear_frame = door.construction_complete_clear_frame;
+                object.construction.complete_clear_frame = door.construction_complete_clear_frame;
                 let phase = door.doors.phases[usize::from(door.doors.active_index)];
                 object.apply_production_door_phase(phase);
                 if door.construction_complete_clear_frame > 0 {

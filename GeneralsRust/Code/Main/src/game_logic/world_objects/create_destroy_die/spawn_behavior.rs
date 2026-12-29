@@ -92,9 +92,7 @@ impl GameLogic {
             return false;
         }
         if let Some(collector) = self.host_object_mut(collector_id) {
-            collector.supply_truck_force_pending = true;
-            collector.supply_truck_state = SupplyTruckState::Wanting;
-            collector.supply_truck_next_dock_action_frame = 0;
+            collector.supply.start_collecting();
         }
         let is_computer =
             collector_owner.is_some_and(|pid| self.ai_manager.ai_players.contains_key(&pid));
@@ -116,7 +114,7 @@ impl GameLogic {
         {
             // `m_preferredDock` is set by the supply-center/AI handoff, and
             // stays distinct from merely sharing a faction team.
-            collector.preferred_dock_id = Some(center_id);
+            collector.supply.preferred_dock_id = Some(center_id);
             collector.set_target_with_operation(
                 Some(source_id),
                 attack_events,
@@ -128,9 +126,7 @@ impl GameLogic {
             // Keep a concrete one-shot latch/state mirror alongside the
             // host AIState.  The latter still owns path following; the former
             // makes the supply dock cadence observable and saveable.
-            collector.supply_truck_force_pending = true;
-            collector.supply_truck_state = SupplyTruckState::Wanting;
-            collector.supply_truck_next_dock_action_frame = 0;
+            collector.supply.start_collecting();
             // Do not replace `movement.path`: it already contains the
             // producer's natural/custom exit route.  Once it completes, the
             // normal Gathering update proceeds to this acquired warehouse.

@@ -728,7 +728,7 @@ impl GameLogic {
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.carpet_bomb_flight_reg.record_transport();
+        self.deliveries.carpet_bomb.record_transport();
         // C++ ObjectCreationList.cpp:374-437: the DeliverPayload nugget
         // pre-creates every payload object with the transport's owner, sets
         // the transport as producer, and contains it on the transport.
@@ -758,7 +758,7 @@ impl GameLogic {
                 payload_ids.push(bid.0);
             }
         }
-        self.carpet_bomb_flight_reg.register_delivery(
+        self.deliveries.carpet_bomb.register_delivery(
             crate::game_logic::host_carpet_bomb_flight::CarpetBombTransportDelivery::new(
                 tid.0,
                 source_id.0,
@@ -841,7 +841,7 @@ impl GameLogic {
         let mut release_plan: Vec<(u32, Vec3, Vec3)> = Vec::new();
         let mut dead_transport_payloads: Vec<u32> = Vec::new();
         let mut finished_transports: Vec<u32> = Vec::new();
-        for delivery in &mut self.carpet_bomb_flight_reg.deliveries {
+        for delivery in &mut self.deliveries.carpet_bomb.deliveries {
             if delivery.is_done() {
                 finished_transports.push(delivery.transport_id);
                 continue;
@@ -905,7 +905,7 @@ impl GameLogic {
                 self.frame,
                 presentation_effects,
             ) {
-                self.carpet_bomb_flight_reg.record_drop();
+                self.deliveries.carpet_bomb.record_drop();
             }
         }
         // C++ DeliveringState success → HeadOffMapState (not while payload remains).
@@ -962,10 +962,10 @@ impl GameLogic {
         // (native HeightDie kill) or left the world completed its warhead
         // lifecycle exactly once.
         let mut completed: Vec<u32> = Vec::new();
-        for delivery in &self.carpet_bomb_flight_reg.deliveries {
+        for delivery in &self.deliveries.carpet_bomb.deliveries {
             for index in 0..(delivery.next_payload as usize).min(delivery.payload_ids.len()) {
                 let payload = delivery.payload_ids[index];
-                if self.carpet_bomb_flight_reg.impact_counted.contains(&payload) {
+                if self.deliveries.carpet_bomb.impact_counted.contains(&payload) {
                     continue;
                 }
                 let done = self
@@ -983,21 +983,21 @@ impl GameLogic {
                 .get(&ObjectId(payload))
                 .map(|object| object.get_position())
                 .or_else(|| {
-                    self.carpet_bomb_flight_reg
+                    self.deliveries.carpet_bomb
                         .deliveries
                         .iter()
                         .find(|delivery| delivery.payload_ids.contains(&payload))
                         .map(|delivery| delivery.target)
                 })
                 .unwrap_or(Vec3::ZERO);
-            self.carpet_bomb_flight_reg.impact_counted.push(payload);
-            self.carpet_bomb_flight_reg.record_impact();
+            self.deliveries.carpet_bomb.impact_counted.push(payload);
+            self.deliveries.carpet_bomb.record_impact();
             // Strike bookkeeping: the authored warhead applies its
             // own damage through the weapon pipeline, so exact per-wave
             // damage statistics are no longer invented here; wave counting
             // still completes the queued strike.
-            let final_wave = self.carpet_bomb_flight_reg.impacts
-                >= self.carpet_bomb_flight_reg.bombs_scheduled;
+            let final_wave = self.deliveries.carpet_bomb.impacts
+                >= self.deliveries.carpet_bomb.bombs_scheduled;
             self.special_power_strikes.credit_live_flight_impact(
                 crate::game_logic::special_power_strikes::HostSuperweaponKind::CarpetBomb,
                 0.0,
@@ -1077,7 +1077,7 @@ impl GameLogic {
             None
         };
         let jets = i32::try_from(definition.map_or(tier.formation_size(), |n| n.formation_size)).ok()?;
-        let delivery_id = self.a10_strike_flight_reg.begin_delivery(source_id, tier, strike_id)?;
+        let delivery_id = self.deliveries.a10_strike.begin_delivery(source_id, tier, strike_id)?;
         use crate::game_logic::host_deliver_payload::find_closest_edge_point_residual;
         let edge = if definition.is_some() {
             let mut edge = find_closest_edge_point_residual(
@@ -1186,7 +1186,7 @@ impl GameLogic {
                 continue;
             };
             transport.a10_strike_transport = Some(Box::new(data));
-            let bound = self.a10_strike_flight_reg.bind_transport(delivery_id, tid);
+            let bound = self.deliveries.a10_strike.bind_transport(delivery_id, tid);
             assert!(bound, "new A10 transport ID must bind exactly once");
             let identity = &self
                 .objects
@@ -1194,7 +1194,7 @@ impl GameLogic {
                 .expect("newly bound A10 actor")
                 .visual_draw_identity_token;
             assert!(
-                self.a10_strike_flight_reg
+                self.deliveries.a10_strike
                     .bind_transport_lifetime(delivery_id, tid, identity),
                 "new A10 transport lifetime must bind exactly once"
             );
@@ -1211,7 +1211,7 @@ impl GameLogic {
             }
         }
         let _ = self
-            .a10_strike_flight_reg
+            .deliveries.a10_strike
             .finish_delivery_launch(delivery_id);
         first
     }

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn carpet_bomb_archive_round_trip_uses_typed_cbpd_without_legacy_frame() {
     let mut source = GameLogic::new();
-    source.carpet_bomb_flight_reg.deliveries.push(
+    source.deliveries.carpet_bomb.deliveries.push(
         crate::game_logic::host_carpet_bomb_flight::CarpetBombTransportDelivery::new(
             11,
             7,
@@ -13,7 +13,7 @@ fn carpet_bomb_archive_round_trip_uses_typed_cbpd_without_legacy_frame() {
             vec![101],
         ),
     );
-    source.carpet_bomb_flight_reg.transports_spawned = 1;
+    source.deliveries.carpet_bomb.transports_spawned = 1;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.carpet_bomb.is_some());
@@ -34,7 +34,7 @@ fn carpet_bomb_archive_round_trip_uses_typed_cbpd_without_legacy_frame() {
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    let drops = &receiving.carpet_bomb_flight_reg.deliveries;
+    let drops = &receiving.deliveries.carpet_bomb.deliveries;
     assert_eq!(drops.len(), 1);
     assert_eq!(drops[0].transport_id, 11);
     assert_eq!(drops[0].target, Vec3::new(120.0, 0.0, 40.0));

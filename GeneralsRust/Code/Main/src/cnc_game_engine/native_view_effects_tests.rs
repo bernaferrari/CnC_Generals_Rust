@@ -71,7 +71,7 @@ fn entry(unit: &crate::presentation_frame::UnitRenderInput) -> PresentationDrawa
         float_yaw: 0.,
         float_pitch: 0.,
         destroyed: false,
-        model_condition_bits: unit.model_condition_bits,
+        model_condition_bits: unit.conditions.model_condition_bits,
         body_damage_state: 0,
         kind_names: Arc::new(vec![]),
         team_color: [1.; 4],
@@ -422,7 +422,7 @@ End
         }
         let object = world.host_object_mut(ID).unwrap();
         object.set_status_under_construction(bits == active);
-        object.construction_percent = if bits == active { 0.25 } else { 1.0 };
+        object.construction.percent = if bits == active { 0.25 } else { 1.0 };
         if bits == active {
             object.set_under_construction_model_conditions(true);
         } else {
@@ -442,8 +442,8 @@ End
         let policy = receiving_native_drawable_policy_for(&world);
         let content = world.receiving_module_content.as_mut().unwrap();
         let mut drawable = entry(&source);
-        drawable.under_construction = source.under_construction;
-        drawable.construction_percent = source.construction_percent;
+        drawable.under_construction = source.conditions.under_construction;
+        drawable.construction_percent = source.conditions.construction_percent;
         drawable.module_admission = PresentationModuleAdmission::Authored(
             content.admitted_template("StrictCameraOwner").unwrap(),
         );

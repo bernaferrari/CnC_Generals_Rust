@@ -47,7 +47,7 @@ fn command_center_radar_enables_player_has_radar() {
         .expect("command center");
     if let Some((obj, health_events)) = game_logic.host_object_and_health_events_mut(cc_id) {
         obj.set_status_under_construction(false);
-        obj.construction_percent = 1.0;
+        obj.construction.percent = 1.0;
     }
 
     game_logic.update_player_radar();
@@ -119,7 +119,7 @@ fn radar_van_enables_player_has_radar() {
         .expect("radar van");
     if let Some(obj) = game_logic.host_object_mut(van_id) {
         obj.set_status_under_construction(false);
-        obj.construction_percent = 1.0;
+        obj.construction.percent = 1.0;
     }
 
     game_logic.update_player_radar();
@@ -156,7 +156,7 @@ fn fake_command_center_does_not_grant_radar() {
         .expect("fake cc");
     if let Some(obj) = game_logic.host_object_mut(fake_id) {
         obj.set_status_under_construction(false);
-        obj.construction_percent = 1.0;
+        obj.construction.percent = 1.0;
     }
 
     game_logic.update_player_radar();

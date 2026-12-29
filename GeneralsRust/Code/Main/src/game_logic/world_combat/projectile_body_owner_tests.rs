@@ -278,7 +278,7 @@ fn receiving_projectile_lazy_admission_is_isolated_and_missing_never_bootstraps(
     );
     assert_eq!(missing.objects.registered_len(), 1);
     assert_eq!(missing.cleanup_stream_missiles_spawned, 0);
-    assert_eq!(missing.observations.angry_mob_projectiles_spawned, 0);
+    assert_eq!(missing.observations.combat.angry_mob_projectiles_spawned, 0);
     for name in [
         "CleanupStreamProjectile",
         "GenericTankShell",

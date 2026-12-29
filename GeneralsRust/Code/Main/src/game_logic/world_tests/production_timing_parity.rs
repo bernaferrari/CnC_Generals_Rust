@@ -69,7 +69,7 @@ fn unmapped_dozer_hp_gain_uses_energy_adjusted_build_time_frames() {
                 .expect("scaffold").expect("ObjectId");
             if let Some(site) = logic.host_object_mut(sid) {
                 site.template_mut().build_time = 10.0; // 300 authored frames
-                site.construction_percent = 0.0;
+                site.construction.percent = 0.0;
             }
             let did = logic
                 .create_object("TestDozer", Team::USA, glam::Vec3::new(2.0, 0.0, 0.0))
@@ -82,7 +82,7 @@ fn unmapped_dozer_hp_gain_uses_energy_adjusted_build_time_frames() {
             // Main host-authoritative production path; one elapsed second is 30 logic frames.
             let _ = logic.update_construction(&[sid], 1.0);
             let after = logic.host_object(sid).expect("site after");
-            let progress = after.construction_percent - before.construction_percent;
+            let progress = after.construction.percent - before.construction.percent;
             let health_gain = after.health.current - before.health.current;
             assert_eq!(
                 configured_power_factor,
@@ -141,7 +141,7 @@ fn dozer_tick_truncates_handicap_before_player_template_modifier() {
         .expect("scaffold").expect("ObjectId");
     if let Some(site) = logic.host_object_mut(sid) {
         site.template_mut().build_time = 0.3; // C++ Int(0.3 * 30) = 9 frames
-        site.construction_percent = 0.0;
+        site.construction.percent = 0.0;
     }
     let did = logic
         .create_object_for_player("TestDozer", 0, glam::Vec3::new(2.0, 0.0, 0.0))
@@ -153,11 +153,11 @@ fn dozer_tick_truncates_handicap_before_player_template_modifier() {
     // The builder walks to its dock, then its Dozer machine runs one BUILD frame.
     // The builder walks to its dock; its Dozer machine runs the first BUILD
     // frame there, which is the first non-zero progress.
-    let builder = logic.host_object(sid).and_then(|o| o.builder_id).expect("builder");
+    let builder = logic.host_object(sid).and_then(|o| o.construction.builder_id).expect("builder");
     let mut progress = 0.0;
     for _ in 0..300 {
         advance_logic_frames(&mut logic, 1);
-        progress = logic.host_object(sid).expect("site").construction_percent;
+        progress = logic.host_object(sid).expect("site").construction.percent;
         if progress > 0.0 {
             break;
         }

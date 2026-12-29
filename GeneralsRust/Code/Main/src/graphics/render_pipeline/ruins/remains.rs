@@ -23,9 +23,9 @@ pub(in super::super) enum Kind { Body, Hull, Scrap }
 
 impl Kind {
     fn of(u: &UnitRenderInput) -> Option<Self> {
-        if u.is_structure || u.contained_by.is_some() || u.cell_is_underwater || u.float_enabled || u.ash > 0. { return None; }
-        if u.object_type == PresentationObjectType::Infantry {
-            return (u.destroyed && !u.airborne_target && !u.parachuting).then_some(Self::Body);
+        if u.conditions.is_structure || u.contained_by.is_some() || u.conditions.cell_is_underwater || u.float_enabled || u.ash > 0. { return None; }
+        if u.conditions.object_type == PresentationObjectType::Infantry {
+            return (u.conditions.destroyed && !u.conditions.airborne_target && !u.conditions.parachuting).then_some(Self::Body);
         }
         if u.is_wreck() { return Some(Self::Hull); }
         #[cfg(feature = "game_client")]

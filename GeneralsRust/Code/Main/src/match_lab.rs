@@ -131,7 +131,7 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
             }
         }
         if let Some((id, from, to)) = watch && (from..to).contains(&tick) && let Some(o) = world.host_objects().registered_values().find(|o| o.id.0 == id) {
-            let _ = writeln!(report, "{tag} watch {tick} {:?} {:?} at {:.1?} to {:.0?} path {} cur {:?} waits {} queued {} stamp {} blocked {} {} {} max {:.1} yields {:?}", o.ai_state(), o.supply_truck_state, o.get_position(), o.requested_destination,
+            let _ = writeln!(report, "{tag} watch {tick} {:?} {:?} at {:.1?} to {:.0?} path {} cur {:?} waits {} queued {} stamp {} blocked {} {} {} max {:.1} yields {:?}", o.ai_state(), o.supply.truck_state, o.get_position(), o.requested_destination,
                 o.movement.path.len(), o.movement.path_cursor.current(), o.waiting_for_path, o.queue_for_path_frame, o.path_timestamp, o.is_blocked, o.is_blocked_and_stuck, o.num_frames_blocked, o.cur_max_blocked_speed, o.movement_yield.is_moving_away());
         }
         if tick % 15 == 0 {

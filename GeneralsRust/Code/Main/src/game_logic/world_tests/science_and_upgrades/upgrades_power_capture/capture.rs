@@ -115,7 +115,7 @@ End
     let before_hp = logic.host_object(sid).unwrap().health.current;
 
     assert!(logic.maybe_detonate_carbomb_on_unmanned(cid).unwrap());
-    assert!(logic.observations.carbomb_unmanned_detonations > 0);
+    assert!(logic.observations.construction.carbomb_unmanned_detonations > 0);
     // Car destroyed.
     assert!(
         logic.host_object(cid).is_none()
@@ -179,7 +179,7 @@ fn infantry_collision_reclaims_unmanned_vehicle() {
     }
 
     assert!(logic.try_infantry_unmanned_reclaim(iid, vid));
-    assert!(logic.observations.unmanned_reclaims > 0);
+    assert!(logic.observations.construction.unmanned_reclaims > 0);
     assert!(
         logic.objects.contains_key(&iid),
         "recrew queues physical removal until the C++ end phase"
@@ -293,7 +293,7 @@ fn capture_tech_building_sets_captured_model_condition() {
     logic
         .on_capture_object(id, Team::Neutral, Team::USA)
         .expect("valid capture test fixture");
-    assert!(logic.observations.capture_tech_model_updates > 0);
+    assert!(logic.observations.construction.capture_tech_model_updates > 0);
     assert!(
         logic
             .host_object(id)
@@ -371,8 +371,8 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
         .on_capture_object(tnl, Team::GLA, Team::USA)
         .expect("valid capture test fixture");
 
-    assert!(logic.observations.capture_tunnel_transfers > 0);
-    assert!(logic.observations.capture_tunnel_last_ejects > 0);
+    assert!(logic.observations.construction.capture_tunnel_transfers > 0);
+    assert!(logic.observations.construction.capture_tunnel_last_ejects > 0);
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 0);
     // C++ last-tunnel capture → TunnelTracker::destroyObject (cave-in).
     let unit = logic.host_object(uid).expect("rebel queued for destroy");
@@ -446,8 +446,8 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
         .on_capture_object(t1, Team::GLA, Team::USA)
         .expect("valid capture test fixture");
 
-    assert!(logic.observations.capture_tunnel_transfers > 0);
-    assert_eq!(logic.observations.capture_tunnel_last_ejects, 0);
+    assert!(logic.observations.construction.capture_tunnel_transfers > 0);
+    assert_eq!(logic.observations.construction.capture_tunnel_last_ejects, 0);
     // Pool stays with GLA (second entrance remains).
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
     assert_eq!(
@@ -637,7 +637,7 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
         );
     }
     logic.on_capture_kick_passengers(tid, Team::USA, Team::GLA);
-    assert!(logic.observations.capture_kick_outs > 0);
+    assert!(logic.observations.construction.capture_kick_outs > 0);
     assert!(
         logic
             .host_object(tid)
@@ -664,9 +664,9 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
     assert!(logic.tunnel_network.record_enter(gla_key, uid, tnl));
-    let before = logic.observations.capture_kick_outs;
+    let before = logic.observations.construction.capture_kick_outs;
     logic.on_capture_kick_passengers(tnl, Team::GLA, Team::USA);
-    assert_eq!(logic.observations.capture_kick_outs, before);
+    assert_eq!(logic.observations.construction.capture_kick_outs, before);
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
 }
 

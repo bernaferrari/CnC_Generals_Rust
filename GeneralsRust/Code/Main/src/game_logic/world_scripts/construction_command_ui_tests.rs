@@ -141,9 +141,9 @@ fn queued_build_preserves_scaffold_then_receiving_ui_completion() {
     let object = owner.host_object(scaffold).unwrap();
     assert!(object.status.under_construction);
     assert_eq!(object.health.current, 1.);
-    assert_eq!(object.construction_percent, 0.);
+    assert_eq!(object.construction.percent, 0.);
     assert_eq!(object.producer_id, Some(builder));
-    assert_eq!(object.builder_id, Some(builder));
+    assert_eq!(object.construction.builder_id, Some(builder));
     assert_eq!(object.get_position(), Vec3::new(120., 0., 140.));
     assert_eq!(owner.get_player(0).unwrap().resources.supplies, 900);
     assert!(ui.0.is_empty(), "ordinary scaffold birth is not completion");
@@ -170,7 +170,7 @@ fn queued_build_preserves_scaffold_then_receiving_ui_completion() {
         owner
             .host_object(scaffold)
             .unwrap()
-            .construction_power_admitted
+            .construction.power_admitted
     );
     assert!(
         owner.ai_manager.ai_players[&0]
@@ -191,7 +191,7 @@ fn queued_build_preserves_scaffold_then_receiving_ui_completion() {
         !peer
             .host_object(peer_scaffold)
             .unwrap()
-            .construction_power_admitted
+            .construction.power_admitted
     );
     assert!(
         !peer

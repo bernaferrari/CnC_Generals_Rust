@@ -104,7 +104,7 @@ impl GameLogic {
                         command_set_override: obj.command_set_override.clone().unwrap_or_default(),
                         can_produce: obj.building_data.is_some()
                             && !obj.status.under_construction
-                            && obj.construction_percent >= 1.0,
+                            && obj.construction.percent >= 1.0,
                         production_is_upgrade: false,
                         production_paused: false,
                     });
@@ -118,11 +118,11 @@ impl GameLogic {
             if obj.status.under_construction {
                 // Estimate time remaining based on construction percent (assuming 30 second build time)
                 let estimated_total_time = 30.0;
-                let time_remaining = estimated_total_time * (1.0 - obj.construction_percent);
+                let time_remaining = estimated_total_time * (1.0 - obj.construction.percent);
 
                 build_queue.push(BuildQueueEntry {
                     template_name: obj.name.clone(),
-                    percent_complete: obj.construction_percent,
+                    percent_complete: obj.construction.percent,
                     time_remaining,
                 });
             }

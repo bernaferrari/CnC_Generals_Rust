@@ -1870,7 +1870,7 @@ mod fire_death_attribution_tests {
         for id in [launcher, bomb, victim] {
             let object = world.host_object_mut(id).unwrap();
             object.status.under_construction = false;
-            object.construction_percent = 1.0;
+            object.construction.percent = 1.0;
         }
         world.host_object_mut(bomb).unwrap().producer_id = Some(launcher);
 
@@ -1900,7 +1900,7 @@ mod fire_death_attribution_tests {
         for id in [bomb, victim] {
             let object = world.host_object_mut(id).unwrap();
             object.status.under_construction = false;
-            object.construction_percent = 1.0;
+            object.construction.percent = 1.0;
         }
 
         world

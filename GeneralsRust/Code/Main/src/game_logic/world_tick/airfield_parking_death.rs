@@ -20,17 +20,17 @@ impl GameLogic {
                 .get(&id)
                 .is_some_and(|object| !object.status.effectively_dead)
         };
-        if let Some(spaces) = self.airfield_parking_spaces.stalls_mut(airfield_id) {
+        if let Some(spaces) = self.airfields.parking.stalls_mut(airfield_id) {
             for space in spaces {
                 if space.object_id.is_some_and(|id| !live(id)) {
                     *space = ParkingSlot::default();
                 }
             }
         }
-        for runway in self.airfield_runways.slots_mut(airfield_id) {
+        for runway in self.airfields.runways.slots_mut(airfield_id) {
             runway.purge_dead(live);
         }
-        self.airfield_healing.retain_healees(airfield_id, self.frame, live);
+        self.airfields.healing.retain_healees(airfield_id, self.frame, live);
         self.sync_airfield_hangar_doors(airfield_id);
     }
 
@@ -49,14 +49,14 @@ impl GameLogic {
         else {
             return Ok(0);
         };
-        self.airfield_parking_spaces
+        self.airfields.parking
             .ensure_stalls(airfield_id, capacity);
         self.purge_dead_airfield_reservations(airfield_id);
         let mut killed = 0u32;
         for index in 0..capacity {
             // Earlier onDie callbacks can change later reservations or bodies.
             let Some(jet_id) = self
-                .airfield_parking_spaces
+                .airfields.parking
                 .stalls(airfield_id)
                 .and_then(|spaces| spaces.get(index))
                 .and_then(|space| space.object_id)

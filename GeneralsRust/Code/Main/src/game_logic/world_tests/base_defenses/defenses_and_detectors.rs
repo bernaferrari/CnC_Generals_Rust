@@ -739,7 +739,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
             "master must receive scout upgrade tag residual"
         );
     }
-    assert!(game_logic.observations.scout_drone_attaches > 0);
+    assert!(game_logic.observations.combat.scout_drone_attaches > 0);
 
     // Scout detects stealthed enemy.
     let stealth_id = game_logic
@@ -761,7 +761,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
             "scout detector residual must reveal stealthed enemy"
         );
     }
-    assert!(game_logic.observations.scout_drone_detects > 0);
+    assert!(game_logic.observations.combat.scout_drone_detects > 0);
 
     // Attach Hellfire residual to same master (fail-closed: no ConflictsWith skip).
     game_logic
@@ -794,7 +794,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         let m = game_logic.host_object(master_id).unwrap();
         assert!(m.has_upgrade_tag(UPGRADE_AMERICA_HELLFIRE_DRONE));
     }
-    assert!(game_logic.observations.hellfire_drone_attaches > 0);
+    assert!(game_logic.observations.combat.hellfire_drone_attaches > 0);
 
     // Complete the Scout detection phase without leaving its Infantry
     // victim in Hellfire's acquisition range. C++ Weapon.cpp:954-989 and
@@ -865,7 +865,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
     let _ = game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP);
     game_logic.tick_nested_attack_machines(&[hf_id], 40.0 / 30.0, 40);
     assert_eq!(
-        game_logic.observations.hellfire_drone_auto_fires, 0,
+        game_logic.observations.combat.hellfire_drone_auto_fires, 0,
         "AIM transition must not fire its next state's body early"
     );
     game_logic.frame = 41;
@@ -878,7 +878,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert!(
-        game_logic.observations.hellfire_drone_auto_fires > 0,
+        game_logic.observations.combat.hellfire_drone_auto_fires > 0,
         "hellfire auto-fire residual honesty must fire"
     );
     assert_eq!(
@@ -1087,7 +1087,7 @@ fn hellfire_scatter_misses_infantry_residual() {
             &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
         );
     }
-    assert!(logic.observations.hellfire_drone_auto_fires > 0);
+    assert!(logic.observations.combat.hellfire_drone_auto_fires > 0);
     assert!((HELLFIRE_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
     // Vehicle path still damages (no infantry scatter gate).
     let tank = logic
@@ -1119,10 +1119,10 @@ fn hellfire_scatter_misses_infantry_residual() {
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     assert!(
-        hp_after < hp_before || logic.observations.hellfire_drone_auto_fires > 0,
+        hp_after < hp_before || logic.observations.combat.hellfire_drone_auto_fires > 0,
         "hellfire must still engage vehicles (hp {}->{})",
         hp_before,
         hp_after
     );
-    assert!(logic.observations.hellfire_drone_auto_fires > 0);
+    assert!(logic.observations.combat.hellfire_drone_auto_fires > 0);
 }

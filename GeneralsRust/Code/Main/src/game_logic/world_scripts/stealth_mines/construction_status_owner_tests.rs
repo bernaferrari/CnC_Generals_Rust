@@ -251,7 +251,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
             let object = owner.host_object_mut(site).unwrap();
             object.status.under_construction = boolean;
             object.core.object_status_bits = if raw { bit } else { 0 };
-            object.construction_power_admitted = true;
+            object.construction.power_admitted = true;
             resident_partition_phase(&mut owner);
             if via_masks {
                 let (set, clear): (&[&str], &[&str]) = if effective {
@@ -284,7 +284,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
                 effective
             );
             assert!(
-                object.construction_power_admitted,
+                object.construction.power_admitted,
                 "normalization is not a false-to-true edge"
             );
             if via_masks {
@@ -318,7 +318,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
                 !effective
             );
             assert_eq!(
-                object.construction_power_admitted, effective,
+                object.construction.power_admitted, effective,
                 "only an actual entering edge resets power admission"
             );
         }
@@ -353,7 +353,7 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
     owner
         .host_object_mut(site)
         .unwrap()
-        .construction_power_admitted = true;
+        .construction.power_admitted = true;
     owner
         .apply_upgrade_to_object_with_effects_checked(site, UPGRADE, &mut Default::default())
         .unwrap();
@@ -375,7 +375,7 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
         "UNDER_CONSTRUCTION"
     ));
     assert!(
-        !object.construction_power_admitted,
+        !object.construction.power_admitted,
         "set/clear may not collapse into a final no-edge result"
     );
     assert_live(&peer, [peer_id]);
@@ -418,7 +418,7 @@ fn construction_completion_observes_uc_mine_death_before_player_and_build_comple
     assert_eq!(site, peer_site);
     assert!(owner.set_object_under_construction_with_effects(site, true, &mut Default::default()));
     let object = owner.host_object_mut(site).unwrap();
-    object.construction_percent = 0.75;
+    object.construction.percent = 0.75;
     object.internal_change_health(150. - object.health.current);
     object.set_under_construction_model_conditions(true);
     let id = mine(&mut owner, 1);
@@ -437,9 +437,9 @@ fn construction_completion_observes_uc_mine_death_before_player_and_build_comple
             object.health.current, 150.,
             "completion preserves existing scaffold damage"
         );
-        assert_eq!(object.construction_percent, 1.);
+        assert_eq!(object.construction.percent, 1.);
         assert!(
-            !object.construction_power_admitted,
+            !object.construction.power_admitted,
             "Player completion is still later"
         );
         for bit in [
@@ -451,7 +451,7 @@ fn construction_completion_observes_uc_mine_death_before_player_and_build_comple
         }
     });
     assert!(observed);
-    assert!(owner.host_object(site).unwrap().construction_power_admitted);
+    assert!(owner.host_object(site).unwrap().construction.power_admitted);
     assert_killed(&owner, id);
     assert!(owner.objects.ordered_ids().contains(&id));
     assert_live(&peer, [peer_id]);

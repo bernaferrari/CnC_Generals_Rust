@@ -291,8 +291,8 @@ impl GameLogic {
                     self.notify_turret_fired(defense_id);
                 }
                 #[cfg(test)] {
-                self.observations.base_defense_fires =
-                    self.observations.base_defense_fires.saturating_add(1);
+                self.observations.combat.base_defense_fires =
+                    self.observations.combat.base_defense_fires.saturating_add(1);
                 }
                 // C++ continuous fire lives on the weapon discharge itself, so
                 // the authored-rule path must ramp the structure gattling too
@@ -307,13 +307,13 @@ impl GameLogic {
                 if is_patriot {
                     if target_is_air {
                         #[cfg(test)] {
-                        self.observations.patriot_aa_fires =
-                            self.observations.patriot_aa_fires.saturating_add(1);
+                        self.observations.combat.patriot_aa_fires =
+                            self.observations.combat.patriot_aa_fires.saturating_add(1);
                         }
                     } else {
                         #[cfg(test)] {
-                        self.observations.patriot_ground_fires =
-                            self.observations.patriot_ground_fires.saturating_add(1);
+                        self.observations.combat.patriot_ground_fires =
+                            self.observations.combat.patriot_ground_fires.saturating_add(1);
                         }
                     }
                 }
@@ -560,16 +560,16 @@ impl GameLogic {
             );
         }
 
-        #[cfg(test)] { self.observations.base_defense_fires = self.observations.base_defense_fires.saturating_add(1); }
+        #[cfg(test)] { self.observations.combat.base_defense_fires = self.observations.combat.base_defense_fires.saturating_add(1); }
 
         // Per-structure residual honesty counters.
         if is_patriot {
             if slot == air_slot {
-                #[cfg(test)] { self.observations.patriot_aa_fires = self.observations.patriot_aa_fires.saturating_add(1); }
+                #[cfg(test)] { self.observations.combat.patriot_aa_fires = self.observations.combat.patriot_aa_fires.saturating_add(1); }
             } else {
                 #[cfg(test)] {
-                self.observations.patriot_ground_fires =
-                    self.observations.patriot_ground_fires.saturating_add(1);
+                self.observations.combat.patriot_ground_fires =
+                    self.observations.combat.patriot_ground_fires.saturating_add(1);
                 }
             }
         }
@@ -632,8 +632,8 @@ impl GameLogic {
         }
 
         #[cfg(test)] {
-        self.observations.patriot_assist_requests =
-            self.observations.patriot_assist_requests.saturating_add(1);
+        self.observations.combat.patriot_assist_requests =
+            self.observations.combat.patriot_assist_requests.saturating_add(1);
         }
 
         // C++ Weapon.cpp:2865–2893 checks the distance to the requester.
@@ -703,8 +703,8 @@ impl GameLogic {
                 assistant_laser,
             ));
             #[cfg(test)] {
-            self.observations.patriot_assist_accepts =
-                self.observations.patriot_assist_accepts.saturating_add(1);
+            self.observations.combat.patriot_assist_accepts =
+                self.observations.combat.patriot_assist_accepts.saturating_add(1);
             }
             // The original creates the feedback before the incoming shot
             // can kill the victim or another request can replace the order.
@@ -842,8 +842,8 @@ impl GameLogic {
             ).unwrap_or(false);
             if attacked {
                 #[cfg(test)] {
-                self.observations.base_defense_fires =
-                    self.observations.base_defense_fires.saturating_add(1);
+                self.observations.combat.base_defense_fires =
+                    self.observations.combat.base_defense_fires.saturating_add(1);
                 }
             }
         }
@@ -852,7 +852,7 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual honesty counter: base-defense auto-fire residual shots.
     pub fn base_defense_fires(&self) -> u32 {
-        self.observations.base_defense_fires
+        self.observations.combat.base_defense_fires
     }
 
     /// C++ Weapon::createLaser ThingFactory residual for combat LaserName beams.
@@ -931,7 +931,7 @@ impl GameLogic {
             expires_at: expires,
         }));
         let _ = to_id;
-        #[cfg(test)] { self.observations.weapon_laser_beams_spawned = self.observations.weapon_laser_beams_spawned.saturating_add(1); }
+        #[cfg(test)] { self.observations.combat.weapon_laser_beams_spawned = self.observations.combat.weapon_laser_beams_spawned.saturating_add(1); }
         Some(bid)
     }
 
@@ -1176,8 +1176,8 @@ impl GameLogic {
                                     );
                                 }
                                 #[cfg(test)] {
-                                self.observations.point_defense_intercepts =
-                                    self.observations.point_defense_intercepts.saturating_add(1);
+                                self.observations.combat.point_defense_intercepts =
+                                    self.observations.combat.point_defense_intercepts.saturating_add(1);
                                 }
                             }
                             // PointDefenseLaserUpdate.cpp:192-198 assigns the reload
@@ -1221,31 +1221,31 @@ impl GameLogic {
     #[cfg(test)]
     /// Residual honesty counter: PDL intercept residual shots.
     pub fn point_defense_intercepts(&self) -> u32 {
-        self.observations.point_defense_intercepts
+        self.observations.combat.point_defense_intercepts
     }
 
     #[cfg(test)]
     /// Residual honesty counter: neutron shell blasts.
     pub fn neutron_shell_blasts(&self) -> u32 {
-        self.observations.neutron_shell_blasts
+        self.observations.combat.neutron_shell_blasts
     }
 
     #[cfg(test)]
     /// Residual honesty counter: rocket-pod area attacks.
     pub fn comanche_rocket_pod_area_attacks(&self) -> u32 {
-        self.observations.comanche_rocket_pod_area_attacks
+        self.observations.combat.comanche_rocket_pod_area_attacks
     }
 
     #[cfg(test)]
     /// Residual honesty counter: Sentry auto-fire residual shots.
     pub fn sentry_drone_auto_fires(&self) -> u32 {
-        self.observations.sentry_drone_auto_fires
+        self.observations.combat.sentry_drone_auto_fires
     }
 
     #[cfg(test)]
     /// Residual honesty counter: Sentry detector residual reveals.
     pub fn sentry_drone_detects(&self) -> u32 {
-        self.observations.sentry_drone_detects
+        self.observations.combat.sentry_drone_detects
     }
 
     #[cfg(test)]

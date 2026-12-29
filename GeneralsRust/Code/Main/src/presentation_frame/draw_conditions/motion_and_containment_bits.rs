@@ -31,7 +31,6 @@ impl DrawConditionFacts {
             if self.is_panicking {
                 bits |= 1u128 << panicking_model_bit();
             }
-            let _ = self.moving_backwards; // freeze residual; no dedicated ZH model bit
         }
         // Clear door 1..4 banks then set active phase bit on each door bank
         // Only the reserved hangar is driven by production_door_phase;
@@ -134,18 +133,11 @@ impl DrawConditionFacts {
             // (slots 1+3 → RIDER1+RIDER3) in Object::model_condition_bits —
             // never RIDER1..n contiguously from occupant count, and ordinary
             // transports never raise RIDER bits at all.
-            let _ = (self.combat_cycle_rider, &self.ai_state);
         }
         // C++ WaveGuideUpdate.cpp:647 owns MODELCONDITION_FLOODED, and C++
         // AIStates.cpp:1626,1817-1834 + Chinook rappel own CLIMBING / RAPPELLING
         // on the host model_condition_bits; pass them through untouched rather
         // than re-deriving them from cell_is_underwater / cell_is_cliff.
-        let _ = (
-            self.cell_is_underwater,
-            self.cell_is_cliff,
-            self.airborne_target,
-            self.is_unit,
-        );
 
         // Parachuting / jet exhaust / using-weapon pose residual bits.
         {

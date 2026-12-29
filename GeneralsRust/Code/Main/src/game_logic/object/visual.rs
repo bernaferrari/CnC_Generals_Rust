@@ -107,7 +107,7 @@ impl Object {
             object_type: self.object_type,
             team: self.team,
             under_construction: self.status.under_construction,
-            construction_percent: self.construction_percent,
+            construction_percent: self.construction.percent,
         }
     }
 

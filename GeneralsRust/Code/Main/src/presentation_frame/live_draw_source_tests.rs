@@ -22,7 +22,7 @@ fn receiving_world(case: u8) -> GameLogic {
         }
         2 => {
             obj.status.under_construction = true;
-            obj.construction_percent = 0.375;
+            obj.construction.percent = 0.375;
             obj.production_doors.phases[0] = 2;
             obj.health.current = 40.0;
         }
@@ -97,8 +97,8 @@ fn live_camera_conditions_match_actual_frozen_draw_route_without_consuming_audio
         );
         assert_eq!(live.template_name, frozen.template_name);
         assert_eq!(live.mesh_scale, frozen.mesh_scale);
-        assert_eq!(live.under_construction, frozen.under_construction);
-        assert_eq!(live.construction_percent, frozen.construction_percent);
+        assert_eq!(live.under_construction, frozen.conditions.under_construction);
+        assert_eq!(live.construction_percent, frozen.conditions.construction_percent);
         assert_eq!(
             live.receiving_draw_models
                 .first_object_draw(live.condition_bits),

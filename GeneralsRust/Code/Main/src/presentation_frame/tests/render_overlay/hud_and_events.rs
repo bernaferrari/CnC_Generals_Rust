@@ -448,7 +448,7 @@ fn supply_and_model_keys_freeze_from_host() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(sc) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.building_data = Some(Box::new(BuildingData::new(BuildingType::SupplyCenter)));
         o.stored_resources = Resources {
             supplies: 1500,
@@ -492,12 +492,12 @@ fn building_type_freeze_from_host() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(wf) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
     if let Some(o) = logic.host_object_mut(cc) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -546,7 +546,7 @@ fn mobile_and_producer_freeze_from_host() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(b) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         if o.building_data.is_none() {
             o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Barracks,
@@ -555,7 +555,7 @@ fn mobile_and_producer_freeze_from_host() {
     }
     if let Some(o) = logic.host_object_mut(w) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.building_data = None;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

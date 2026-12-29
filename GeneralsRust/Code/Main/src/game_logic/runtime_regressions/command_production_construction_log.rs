@@ -40,7 +40,7 @@ fn cancellation_refunds_once_and_preserves_the_other_building_site() {
         .unwrap();
     let site = logic.host_object(bid).unwrap();
     assert!(site.status.under_construction);
-    assert_eq!(site.construction_percent, 0.0);
+    assert_eq!(site.construction.percent, 0.0);
     let player = logic
         .get_players()
         .values()

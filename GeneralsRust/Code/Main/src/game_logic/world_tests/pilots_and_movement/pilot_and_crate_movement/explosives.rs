@@ -464,7 +464,7 @@ fn sticky_bomb_follows_moving_vehicle() {
         "charge rides roof offset Z, y={}",
         cpos.y
     );
-    assert!(logic.sticky_bomb_follow_ticks >= 1);
+    assert!(logic.observations.combat.sticky_bomb_follow_ticks >= 1);
 }
 
 #[test]
@@ -740,7 +740,7 @@ fn sticky_bomb_destroyed_when_target_dies() {
         .map(|o| o.is_alive())
         .unwrap_or(false);
     assert!(
-        !charge_alive || logic.sticky_bomb_target_deaths >= 1,
+        !charge_alive || logic.observations.combat.sticky_bomb_target_deaths >= 1,
         "charge must die with target"
     );
 }

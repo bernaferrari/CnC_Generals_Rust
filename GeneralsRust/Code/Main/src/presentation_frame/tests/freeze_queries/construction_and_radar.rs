@@ -20,7 +20,7 @@ fn sold_status_freezes_into_presentation() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(logic.start_sell_object(id).unwrap());
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -91,10 +91,10 @@ fn production_door_opening_freezes_into_presentation() {
     let uri = frame.unit_render_inputs();
     if let Some(u) = uri.iter().find(|u| u.id == id) {
         assert!(host_model_condition_has(
-            u.model_condition_bits,
+            u.conditions.model_condition_bits,
             door_1_opening_model_bit()
         ));
-        assert_eq!(u.production_door_phase, 1);
+        assert_eq!(u.conditions.production_door_phase, 1);
     }
 }
 

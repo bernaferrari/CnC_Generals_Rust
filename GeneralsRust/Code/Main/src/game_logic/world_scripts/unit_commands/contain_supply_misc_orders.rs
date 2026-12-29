@@ -27,7 +27,7 @@ impl GameLogic {
                 if let Some(st) = self.objects.get_mut(&sid) {
                     if st.status.under_construction {
                         // C++ Object::setBuilder (DozerAIUpdate.cpp:1677 / 1986).
-                        st.builder_id = Some(id);
+                        st.construction.builder_id = Some(id);
                     }
                 }
             }
@@ -276,9 +276,7 @@ impl GameLogic {
         }
         self.cancel_dock_reservation(id);
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.preferred_dock_id = Some(supply_center);
-            unit.supply_truck_state = crate::game_logic::SupplyTruckState::Wanting;
-            unit.supply_truck_force_pending = true;
+            unit.supply.choose_dock(supply_center);
             unit.set_order_target_with_operation(
                 Some(supply_center),
                 &mut self.attack_events,
@@ -336,9 +334,7 @@ impl GameLogic {
             unit.stop_attack(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            unit.preferred_dock_id = Some(warehouse);
-            unit.supply_truck_state = crate::game_logic::SupplyTruckState::Wanting;
-            unit.supply_truck_force_pending = true;
+            unit.supply.choose_dock(warehouse);
             unit.set_order_target_with_operation(
                 Some(warehouse),
                 &mut self.attack_events,
@@ -1285,7 +1281,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        obj.construction_percent = 1.0;
+        obj.construction.percent = 1.0;
         obj.status.under_construction = false;
         true
     }
@@ -1318,7 +1314,7 @@ impl GameLogic {
         };
         obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         obj.status.under_construction = false;
-        obj.construction_percent = 1.0;
+        obj.construction.percent = 1.0;
         true
     }
 

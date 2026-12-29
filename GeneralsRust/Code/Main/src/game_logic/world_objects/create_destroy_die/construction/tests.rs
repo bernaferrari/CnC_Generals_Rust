@@ -50,11 +50,11 @@ fn ordinary_scaffold_factory_observes_cpp_birth_before_payment_and_placement() {
                 witnessed = true;
                 let object = world.host_object(id).unwrap();
                 assert!(object.status.under_construction);
-                assert!(!object.construction_power_admitted);
+                assert!(!object.construction.power_admitted);
                 assert_eq!(object.health.current, 900.0);
-                assert_eq!(object.construction_percent, 1.0);
+                assert_eq!(object.construction.percent, 1.0);
                 assert_eq!(object.producer_id, None);
-                assert_eq!(object.builder_id, None);
+                assert_eq!(object.construction.builder_id, None);
                 assert_eq!(object.get_position(), Vec3::ZERO);
                 assert_eq!(object.warehouse_boxes(), 7);
                 assert!(
@@ -62,7 +62,7 @@ fn ordinary_scaffold_factory_observes_cpp_birth_before_payment_and_placement() {
                         object.model_condition_bits
                     )
                 );
-                assert_eq!(world.observations.supply_create_warehouse_registers, 1);
+                assert_eq!(world.observations.construction.supply_create_warehouse_registers, 1);
                 assert_eq!(world.get_player(0).unwrap().effective_supplies(), 1000);
             },
         )
@@ -70,9 +70,9 @@ fn ordinary_scaffold_factory_observes_cpp_birth_before_payment_and_placement() {
     assert!(witnessed);
     let object = logic.host_object(id).unwrap();
     assert_eq!(object.producer_id, Some(constructor));
-    assert_eq!(object.builder_id, Some(constructor));
+    assert_eq!(object.construction.builder_id, Some(constructor));
     assert_eq!(object.health.current, 1.0);
-    assert_eq!(object.construction_percent, 0.0);
+    assert_eq!(object.construction.percent, 0.0);
     assert_eq!(object.get_position(), position);
     assert_eq!(object.get_orientation(), 0.7);
     assert_eq!(logic.get_player(0).unwrap().effective_supplies(), 700);
@@ -123,7 +123,7 @@ fn same_id_construction_worlds_keep_factory_resources_and_builders_isolated() {
         Vec3::new(20.0, 0.0, 30.0)
     );
     assert_eq!(
-        first.host_object(a).unwrap().builder_id,
+        first.host_object(a).unwrap().construction.builder_id,
         Some(first_builder)
     );
     assert_eq!(first.get_player(0).unwrap().effective_supplies(), 700);
@@ -206,7 +206,7 @@ fn ordinary_scaffold_defers_create_module_completion_until_real_completion() {
         logic.host_object(id).unwrap().model_condition_bits
     ));
     let object = logic.host_object_mut(id).unwrap();
-    object.construction_percent = 1.0;
+    object.construction.percent = 1.0;
     object.set_status_under_construction(false);
     logic.notify_structure_construction_complete(id).unwrap();
     assert!(has_preorder_model_bit(
@@ -243,7 +243,7 @@ fn assert_owned_completion(world: &GameLogic, id: ObjectId) {
             .object_count_changed_frame(),
         8
     );
-    assert!(world.host_object(id).unwrap().construction_power_admitted);
+    assert!(world.host_object(id).unwrap().construction.power_admitted);
 }
 
 #[test]
@@ -295,20 +295,20 @@ fn ordinary_player_completion_reaches_owned_ai_script_and_power_before_modules()
             object.health.current, 450.0,
             "completion preserves scaffold damage"
         );
-        assert_eq!(object.construction_percent, 1.0);
+        assert_eq!(object.construction.percent, 1.0);
         assert_eq!(
             object.body_damage_state,
             generals_sim::object::BodyDamageType::Damaged
         );
-        assert_eq!(object.builder_id, Some(builder));
+        assert_eq!(object.construction.builder_id, Some(builder));
         assert_eq!(
             world.host_object(builder).unwrap().dozer_task_build_target(),
             Some(id)
         );
-        assert!(!object.construction_power_admitted);
+        assert!(!object.construction.power_admitted);
         assert_eq!(world.get_player(0).unwrap().statistics.resources_spent(), 0);
         assert_eq!(world.get_player(0).unwrap().power_consumed, 0);
-        assert_eq!(world.observations.supply_create_center_registers, 0);
+        assert_eq!(world.observations.construction.supply_create_center_registers, 0);
         assert_eq!(world.ai_manager.ai_players[&0].next_building_time, 700.0);
         assert!(
             !crate::game_logic::host_preorder_create::has_preorder_model_bit(
@@ -329,14 +329,14 @@ fn ordinary_player_completion_reaches_owned_ai_script_and_power_before_modules()
         world.get_player(0).unwrap().statistics.resources_spent(),
         300
     );
-    assert_eq!(world.observations.supply_create_center_registers, 1);
+    assert_eq!(world.observations.construction.supply_create_center_registers, 1);
     world.notify_structure_construction_complete(id).unwrap();
     assert_eq!(world.get_player(0).unwrap().power_consumed, 15);
     assert_eq!(
         world.get_player(0).unwrap().statistics.resources_spent(),
         300
     );
-    assert_eq!(world.observations.supply_create_center_registers, 1);
+    assert_eq!(world.observations.construction.supply_create_center_registers, 1);
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn structure_player_completion_replaces_only_its_owned_footprint() {
         fixture_partition_object,
     );
     object.set_status_under_construction(false);
-    object.construction_percent = 1.0;
+    object.construction.percent = 1.0;
     world.complete_owned_structure_player(id, 0, false).unwrap();
     // Player.cpp:1644-1645 removes then re-adds at the live position
     // (AIPathfind.cpp:4175-4230 rasterizes obj->getPosition()); a raw
@@ -830,7 +830,7 @@ fn last_dozer_frame_splats_the_live_wall_layer_before_leaving_the_site() {
         "OwnedScaffold", 0, builder, site_position, 0.0,
         Resources { supplies: 0, power: 0 },
     ).unwrap().expect("wall scaffold");
-    world.host_object_mut(site).unwrap().construction_percent = 0.9999;
+    world.host_object_mut(site).unwrap().construction.percent = 0.9999;
 
     let mut infantry = ThingTemplate::new("WallBuildOccupant");
     infantry.add_kind_of(KindOf::Infantry).set_health(100.0);

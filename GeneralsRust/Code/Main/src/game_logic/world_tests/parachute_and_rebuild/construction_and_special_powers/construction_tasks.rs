@@ -53,7 +53,7 @@ fn dozer_repair_sets_actively_constructing_and_completes() {
     logic.host_object_mut(sid).unwrap().health.current = max;
     drive_dozer_frame(&mut logic, &[did, sid]);
     assert!(
-        logic.observations.repair_complete_events == 0,
+        logic.observations.construction.repair_complete_events == 0,
         "the validation cancel precedes the action state's full-health branch"
     );
     assert_eq!(logic.host_object(did).unwrap().dozer_tasks.current, DozerTask::Invalid);
@@ -91,10 +91,10 @@ fn resume_construction_dispatches_only_to_the_local_dozer_in_this_match() {
         game.process_commands();
     };
     order(&mut game, 1);
-    assert_eq!(game.host_object(site).unwrap().builder_id, None);
+    assert_eq!(game.host_object(site).unwrap().construction.builder_id, None);
     order(&mut game, 0);
-    assert_eq!(game.host_object(site).unwrap().builder_id, Some(builder));
-    assert_eq!(peer.host_object(site).unwrap().builder_id, None);
+    assert_eq!(game.host_object(site).unwrap().construction.builder_id, Some(builder));
+    assert_eq!(peer.host_object(site).unwrap().construction.builder_id, None);
 }
 
 #[test]
@@ -110,18 +110,18 @@ fn resume_construction_assigns_dozer_and_model_bits() {
         .expect("site");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.35;
+        o.construction.percent = 0.35;
         o.set_under_construction_model_conditions(false); // awaiting
     }
     let did = logic
         .create_object("TestDozer", Team::USA, glam::Vec3::new(10.0, 0.0, 0.0))
         .expect("dozer");
     assert_eq!(logic.resume_construction(&[did], sid).expect("result"), true);
-    assert!(logic.observations.resume_construction_events > 0);
+    assert!(logic.observations.construction.resume_construction_events > 0);
     // privateResumeConstruction -> newTask(BUILD) records the request and
     // claims the site (DozerAIUpdate.cpp:1985-1986 setBuilder).
     assert_eq!(logic.host_object(did).unwrap().dozer_tasks.requests[0].target, Some(sid));
-    assert_eq!(logic.host_object(sid).unwrap().builder_id, Some(did));
+    assert_eq!(logic.host_object(sid).unwrap().construction.builder_id, Some(did));
     // DozerAIUpdate.cpp:507-511: only DoBuildAtDock animates the builder.
     for _ in 0..300 {
         // Full logic frames so the authored locomotor carries it to the dock.
@@ -197,14 +197,14 @@ fn resume_construction_leaves_an_allied_players_site_unclaimed() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.2;
+        o.construction.percent = 0.2;
     }
     let did = logic
         .create_object_for_player("AmericaVehicleDozer", 0, glam::Vec3::new(10.0, 0.0, 0.0))
         .expect("dozer");
     assert!(!logic.can_resume_construction_of(did, sid));
     assert!(!logic.resume_construction(&[did], sid).unwrap());
-    assert_eq!(logic.host_object(sid).unwrap().builder_id, None);
+    assert_eq!(logic.host_object(sid).unwrap().construction.builder_id, None);
     assert_eq!(logic.host_object(did).unwrap().dozer_tasks.requests[0].target, None);
 }
 
@@ -241,7 +241,7 @@ fn resume_construction_preserves_mixed_group_orders_and_replaces_a_dying_builder
     // A dying unit can still be present with a live-looking task during retirement.
     logic.host_object_mut(old).unwrap().health.current = 0.;
     assert!(logic.resume_construction(&[tank, old, builder], site).unwrap());
-    assert_eq!(logic.host_object(site).unwrap().builder_id, Some(builder));
+    assert_eq!(logic.host_object(site).unwrap().construction.builder_id, Some(builder));
     assert_eq!(logic.host_object(tank).unwrap().ai_state(), AIState::Moving);
     assert_eq!(logic.host_object(builder).unwrap().dozer_tasks.requests[0].target, Some(site));
 }
@@ -258,7 +258,7 @@ fn resume_construction_paths_distant_dozer_without_constructing_anim() {
         .expect("site");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.1;
+        o.construction.percent = 0.1;
         o.set_under_construction_model_conditions(false); // awaiting
     }
     let did = logic
@@ -293,7 +293,7 @@ fn resume_construction_crosses_the_scaffold_obstacle() {
         .expect("site");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.1;
+        o.construction.percent = 0.1;
         o.set_under_construction_model_conditions(false); // awaiting
     }
     let did = logic
@@ -364,8 +364,8 @@ fn resume_construction_allows_dead_or_retasked_builder() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.4;
-        o.builder_id = Some(ObjectId(9999));
+        o.construction.percent = 0.4;
+        o.construction.builder_id = Some(ObjectId(9999));
     }
     let did = logic
         .create_object(
@@ -379,7 +379,7 @@ fn resume_construction_allows_dead_or_retasked_builder() {
         "dead builder_id must not block resume"
     );
     assert_eq!(logic.resume_construction(&[did], sid).expect("result"), true);
-    assert_eq!(logic.host_object(sid).and_then(|o| o.builder_id), Some(did));
+    assert_eq!(logic.host_object(sid).and_then(|o| o.construction.builder_id), Some(did));
 
     let did2 = logic
         .create_object(
@@ -407,7 +407,7 @@ fn resume_construction_allows_dead_or_retasked_builder() {
     );
     assert_eq!(logic.resume_construction(&[did2], sid).expect("result"), true);
     assert_eq!(
-        logic.host_object(sid).and_then(|o| o.builder_id),
+        logic.host_object(sid).and_then(|o| o.construction.builder_id),
         Some(did2)
     );
 }
@@ -442,42 +442,42 @@ fn worker_build_or_repair_releases_supply_dock() {
         )
         .expect("worker");
     if let Some(dock) = logic.host_object_mut(dock_id) {
-        dock.dock_active_docker = Some(wid);
+        dock.docking.active_docker = Some(wid);
     }
     if let Some(w) = logic.host_object_mut(wid) {
-        w.preferred_dock_id = Some(dock_id);
+        w.supply.preferred_dock_id = Some(dock_id);
         w.target = Some(dock_id);
-        w.supply_truck_state = SupplyTruckState::DockingWarehouse;
-        w.supply_truck_force_pending = true;
-        w.supply_truck_next_dock_action_frame = 12;
+        w.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        w.supply.force_pending = true;
+        w.supply.next_dock_action_frame = 12;
     }
 
     logic.worker_exit_supply_for_dozer_task(wid);
     let dock = logic.host_object(dock_id).expect("dock live");
-    assert_eq!(dock.dock_active_docker, None);
+    assert_eq!(dock.docking.active_docker, None);
     let w = logic.host_object(wid).expect("worker live");
-    assert_eq!(w.preferred_dock_id, None);
-    assert_eq!(w.supply_truck_state, SupplyTruckState::Idle);
-    assert!(!w.supply_truck_force_pending);
-    assert_eq!(w.supply_truck_next_dock_action_frame, 0);
+    assert_eq!(w.supply.preferred_dock_id, None);
+    assert_eq!(w.supply.truck_state, SupplyTruckState::Idle);
+    assert!(!w.supply.force_pending);
+    assert_eq!(w.supply.next_dock_action_frame, 0);
 
     if let Some(dock) = logic.host_object_mut(dock_id) {
-        dock.dock_active_docker = Some(wid);
+        dock.docking.active_docker = Some(wid);
     }
     if let Some(w) = logic.host_object_mut(wid) {
-        w.preferred_dock_id = Some(dock_id);
-        w.supply_truck_state = SupplyTruckState::Wanting;
+        w.supply.preferred_dock_id = Some(dock_id);
+        w.supply.truck_state = SupplyTruckState::Wanting;
     }
     assert_eq!(logic.unit_command_begin_construct(wid, glam::Vec3::new(20.0, 0.0, 20.0)).expect("result"), true);
     assert_eq!(
         logic
             .host_object(dock_id)
-            .and_then(|d| d.dock_active_docker),
+            .and_then(|d| d.docking.active_docker),
         None
     );
     let w = logic.host_object(wid).expect("worker after construct");
-    assert_eq!(w.preferred_dock_id, None);
-    assert_eq!(w.supply_truck_state, SupplyTruckState::Idle);
+    assert_eq!(w.supply.preferred_dock_id, None);
+    assert_eq!(w.supply.truck_state, SupplyTruckState::Idle);
     assert_eq!(w.ai_state(), AIState::Constructing);
 }
 
@@ -492,7 +492,7 @@ fn cancel_construction_clears_dozer_actively_constructing() {
         .expect("site");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.4;
+        o.construction.percent = 0.4;
         o.set_under_construction_model_conditions(false); // awaiting
     }
     let did = logic
@@ -523,7 +523,7 @@ fn cancel_construction_clears_dozer_actively_constructing() {
         d.model_condition_bits,
         actively_constructing_model_bit()
     ));
-    assert!(logic.observations.dozer_cancel_task_events > 0);
+    assert!(logic.observations.construction.dozer_cancel_task_events > 0);
 }
 
 #[test]
@@ -557,7 +557,7 @@ fn construction_complete_clears_after_duration() {
     // AmericaPowerPlant authors no ConstructionCompleteDuration → C++ default 0
     // flashes one frame (pose uses authored.max(1)).
     let duration = 1u32;
-    assert_eq!(o.construction_complete_clear_frame, 10 + duration);
+    assert_eq!(o.construction.complete_clear_frame, 10 + duration);
     // Before duration elapses: bit remains.
     let before = 10 + duration - 1;
     logic.frame = before;
@@ -582,7 +582,7 @@ fn construction_complete_clears_after_duration() {
         logic
             .host_object(id)
             .unwrap()
-            .construction_complete_clear_frame,
+            .construction.complete_clear_frame,
         0
     );
 }

@@ -755,7 +755,7 @@ fn snapshot_restores_overlapping_supplies_and_worker_orders_by_id() {
     let idle_worker = source.host_object_mut(idle_worker_id).unwrap();
     assert_eq!(idle_worker.ai_state(), AIState::Idle);
     idle_worker.target = Some(other_supply_id);
-    idle_worker.preferred_dock_id = Some(other_supply_id);
+    idle_worker.supply.preferred_dock_id = Some(other_supply_id);
     idle_worker.target_location = Some(target_position);
     {
         let worker = source
@@ -799,7 +799,7 @@ fn snapshot_restores_overlapping_supplies_and_worker_orders_by_id() {
     assert_eq!(idle_worker.owner_player_id, Some(7));
     assert_eq!(idle_worker.ai_state(), AIState::Idle);
     assert_eq!(idle_worker.target, Some(other_supply_id));
-    assert_eq!(idle_worker.preferred_dock_id, Some(other_supply_id));
+    assert_eq!(idle_worker.supply.preferred_dock_id, Some(other_supply_id));
     assert_eq!(idle_worker.target_location, Some(target_position));
 }
 

@@ -38,7 +38,7 @@ fn world(variation_one: &str, variation_two: &str) -> (GameLogic, ObjectId) {
         .expect("create barracks");
     let building = logic.host_object_mut(producer).expect("producer");
     building.set_status_under_construction(false);
-    building.construction_percent = 1.0;
+    building.construction.percent = 1.0;
     (logic, producer)
 }
 

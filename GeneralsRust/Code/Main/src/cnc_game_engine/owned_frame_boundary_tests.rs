@@ -517,7 +517,7 @@ fn ordinary_boundary_keeps_actual_construction_completion_pending_for_presentati
     {
         let plant = logic.host_object_mut(plant).expect("plant");
         plant.set_status_under_construction(false);
-        plant.construction_percent = 1.0;
+        plant.construction.percent = 1.0;
     }
     // The real BUILD request (DozerAIUpdate.cpp:1948-2008 newTask): the
     // builder places an authored scaffold and its own DozerAIUpdate enters
@@ -543,13 +543,13 @@ fn ordinary_boundary_keeps_actual_construction_completion_pending_for_presentati
     // Advance owned frames until the builder's first BUILD contribution.
     for _ in 0..600 {
         advance_owned(&mut logic);
-        if logic.host_object(id).unwrap().construction_percent > 0.0 {
+        if logic.host_object(id).unwrap().construction.percent > 0.0 {
             break;
         }
     }
     let actor = logic.host_object(dozer).unwrap();
     assert!(
-        logic.host_object(id).unwrap().construction_percent > 0.0,
+        logic.host_object(id).unwrap().construction.percent > 0.0,
         "dozer never contributed BUILD progress: frame={} request={:?} ai={:?} build={:?} dozer_pos={:?} dock={:?}",
         logic.frame,
         actor.dozer_tasks.requests[0],
@@ -566,7 +566,7 @@ fn ordinary_boundary_keeps_actual_construction_completion_pending_for_presentati
     assert!(logic.host_object(id).unwrap().status.under_construction);
     assert!(!logic.construction_events.has_pending(id));
     // One more BUILD frame (1 / 30 of a one-second BuildTime) completes it.
-    logic.host_object_mut(id).unwrap().construction_percent = 0.99;
+    logic.host_object_mut(id).unwrap().construction.percent = 0.99;
     advance_owned(&mut logic);
     assert!(!logic.host_object(id).unwrap().status.under_construction);
     assert!(logic.construction_events.has_pending(id));

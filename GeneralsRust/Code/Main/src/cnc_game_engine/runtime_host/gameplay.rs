@@ -911,7 +911,7 @@ impl CnCGameEngine {
                             o.template_name.to_ascii_lowercase().contains("barracks")
                                 || o.is_kind_of(crate::game_logic::KindOf::FSBarracks)
                         })
-                        .map(|o| (o.id, o.construction_percent, o.status.under_construction))
+                        .map(|o| (o.id, o.construction.percent, o.status.under_construction))
                         .collect();
                     candidates.into_iter().find_map(|(id, hpct, huc)| {
                         let (pct, uc) = self

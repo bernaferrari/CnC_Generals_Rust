@@ -27,7 +27,7 @@ fn reconstructing_death_transfers_attackers_back_to_hole() {
         .expect("orig");
     if let Some(o) = logic.host_object_mut(orig) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let hole = logic.maybe_spawn_rebuild_hole(orig).expect("hole");
     // Simulate reconstructing building with producer = hole.
@@ -42,7 +42,7 @@ fn reconstructing_death_transfers_attackers_back_to_hole() {
         o.set_status_under_construction(true);
         o.set_status_reconstructing(true);
         o.producer_id = Some(hole);
-        o.construction_percent = 0.3;
+        o.construction.percent = 0.3;
     }
     if let Some(h) = logic.host_object_mut(hole) {
         h.rebuild_hole.reconstructing_id = Some(rid);
@@ -67,7 +67,7 @@ fn reconstructing_death_transfers_attackers_back_to_hole() {
     logic
         .mark_object_for_destruction(rid, None)
         .expect("reconstruction death start");
-    assert!(logic.observations.rebuild_hole_recon_deaths > 0);
+    assert!(logic.observations.construction.rebuild_hole_recon_deaths > 0);
     assert_eq!(logic.host_object(aid).unwrap().target, Some(hole));
     let h = logic.host_object(hole).unwrap();
     assert!(h.rebuild_hole.reconstructing_id.is_none());
@@ -97,7 +97,7 @@ fn rebuild_hole_transfers_sticky_bombs_to_reconstruction() {
             .expect("s");
         if let Some(o) = logic.host_object_mut(sid) {
             o.set_status_under_construction(false);
-            o.construction_percent = 1.0;
+            o.construction.percent = 1.0;
         }
         logic.maybe_spawn_rebuild_hole(sid).expect("hole")
     };
@@ -122,7 +122,7 @@ fn rebuild_hole_transfers_sticky_bombs_to_reconstruction() {
             .and_then(|m| m.attached_to),
         Some(rid)
     );
-    assert!(logic.observations.rebuild_hole_bomb_transfers > 0);
+    assert!(logic.observations.construction.rebuild_hole_bomb_transfers > 0);
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn rebuild_hole_transfers_attackers_and_cancel_skips_refund() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let aid = logic
         .create_object(
@@ -165,7 +165,7 @@ fn rebuild_hole_transfers_attackers_and_cancel_skips_refund() {
         a.target = Some(sid);
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
-    assert!(logic.observations.rebuild_hole_attack_transfers > 0);
+    assert!(logic.observations.construction.rebuild_hole_attack_transfers > 0);
     assert_eq!(logic.host_object(aid).unwrap().target, Some(hole));
     // Reconstructing cancel: no refund.
     if let Some(p) = logic.get_player_mut(0) {
@@ -178,7 +178,7 @@ fn rebuild_hole_transfers_attackers_and_cancel_skips_refund() {
     if let Some(o) = logic.host_object_mut(rid) {
         o.set_status_under_construction(true);
         o.set_status_reconstructing(true);
-        o.construction_percent = 0.2;
+        o.construction.percent = 0.2;
     }
     // Simulate cancel refund policy.
     let refund = {
@@ -206,7 +206,7 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         .expect("tn");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     assert!(logic.host_object(hole).unwrap().rebuild_hole.present);
@@ -228,13 +228,13 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         logic.frame.max(1).saturating_add(600),
         "WorkerRespawnDelay 20000ms → 600 frames"
     );
-    assert!(logic.observations.rebuild_hole_spawns > 0);
+    assert!(logic.observations.construction.rebuild_hole_spawns > 0);
     // Heal residual while waiting.
     if let Some(h) = logic.host_object_mut(hole) {
         h.health.current = 100.0;
     }
     let _ = logic.update_rebuild_holes();
-    assert!(logic.observations.rebuild_hole_heals > 0);
+    assert!(logic.observations.construction.rebuild_hole_heals > 0);
     // Force ready → worker + reconstructing building; hole stays masked.
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
@@ -242,8 +242,8 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
     }
     logic.frame = now;
     let _ = logic.update_rebuild_holes();
-    assert!(logic.observations.rebuild_hole_reconstructs > 0);
-    assert!(logic.observations.rebuild_hole_workers > 0);
+    assert!(logic.observations.construction.rebuild_hole_reconstructs > 0);
+    assert!(logic.observations.construction.rebuild_hole_workers > 0);
     let h = logic
         .host_object(hole)
         .expect("hole still present while reconstructing");
@@ -260,15 +260,15 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
     // Complete construction → hole removed.
     if let Some(b) = logic.host_object_mut(rid) {
         b.set_status_under_construction(false);
-        b.construction_percent = 1.0;
+        b.construction.percent = 1.0;
     }
     let _ = logic.update_rebuild_holes();
     logic.process_destroy_list();
     assert!(logic.host_object(hole).is_none());
-    assert!(logic.observations.rebuild_hole_completes > 0);
-    assert!(logic.observations.rebuild_hole_spawns > 0);
-    assert!(logic.observations.rebuild_hole_reconstructs > 0);
-    assert!(logic.observations.rebuild_hole_workers > 0);
+    assert!(logic.observations.construction.rebuild_hole_completes > 0);
+    assert!(logic.observations.construction.rebuild_hole_spawns > 0);
+    assert!(logic.observations.construction.rebuild_hole_reconstructs > 0);
+    assert!(logic.observations.construction.rebuild_hole_workers > 0);
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn rebuild_hole_transfers_script_name_and_skips_defeated_player() {
         .expect("tn");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.name = "NamedTunnel".into();
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
@@ -321,7 +321,7 @@ fn rebuild_hole_transfers_script_name_and_skips_defeated_player() {
         .expect("tn2");
     if let Some(o) = dead.host_object_mut(sid2) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(
         dead.maybe_spawn_rebuild_hole(sid2).is_none(),
@@ -339,7 +339,7 @@ fn rebuild_hole_worker_death_resumes_existing_scaffold() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     let now = logic.frame.max(1);
@@ -364,7 +364,7 @@ fn rebuild_hole_worker_death_resumes_existing_scaffold() {
     let h = logic.host_object(hole).expect("hole after worker death");
     assert!(h.rebuild_hole.worker_id.is_none());
     assert_eq!(h.rebuild_hole.reconstructing_id, Some(rid));
-    assert!(logic.observations.rebuild_hole_worker_restarts > 0);
+    assert!(logic.observations.construction.rebuild_hole_worker_restarts > 0);
     // After WorkerRespawnDelay, a new worker must resume the same scaffold.
     let later = logic.frame.max(1).saturating_add(600);
     if let Some(h) = logic.host_object_mut(hole) {
@@ -401,7 +401,7 @@ fn rebuild_hole_copies_dying_building_geometry() {
         .expect("palace");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.set_geometry_bounds_min(glam::Vec3::new(-40.0, 0.0, -35.0));
         o.set_geometry_bounds_max(glam::Vec3::new(40.0, 55.0, 35.0));
         o.set_geometry_radius(53.0);
@@ -429,7 +429,7 @@ fn rebuild_hole_complete_transfers_script_name() {
         .expect("tn");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.name = "NamedTunnel".into();
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
@@ -445,7 +445,7 @@ fn rebuild_hole_complete_transfers_script_name() {
         .expect("recon");
     if let Some(b) = logic.host_object_mut(rid) {
         b.set_status_under_construction(false);
-        b.construction_percent = 1.0;
+        b.construction.percent = 1.0;
     }
     let _ = logic.update_rebuild_holes();
     logic.process_destroy_list();
@@ -473,7 +473,7 @@ fn captured_gla_building_exposes_rebuild_hole() {
         .expect("captured");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.owner_player_id = Some(1);
     }
     let hole = logic
@@ -505,7 +505,7 @@ fn usa_china_command_center_does_not_expose_gla_rebuild_hole() {
             .expect(name);
         if let Some(o) = logic.host_object_mut(sid) {
             o.set_status_under_construction(false);
-            o.construction_percent = 1.0;
+            o.construction.percent = 1.0;
             o.owner_player_id = Some(0);
         }
         assert!(
@@ -525,7 +525,7 @@ fn rebuild_hole_and_scaffold_death_destroys_worker() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     let now = logic.frame.max(1);
@@ -566,7 +566,7 @@ fn rebuild_hole_and_scaffold_death_destroys_worker() {
         .expect("b2");
     if let Some(o) = logic.host_object_mut(sid2) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let hole2 = logic.maybe_spawn_rebuild_hole(sid2).expect("hole2");
     let now2 = logic.frame.max(1);
@@ -620,7 +620,7 @@ fn rebuild_hole_authored_max_clips_template_health() {
         .expect("building");
     let building = logic.host_object_mut(building_id).expect("building");
     building.set_status_under_construction(false);
-    building.construction_percent = 1.0;
+    building.construction.percent = 1.0;
 
     let hole_id = logic.maybe_spawn_rebuild_hole(building_id).expect("hole");
     let hole = logic.host_object(hole_id).expect("hole object");
@@ -643,7 +643,7 @@ fn scud_storm_uses_authored_rebuild_hole_name() {
         .expect("scud");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("scud hole");
     assert_eq!(
@@ -663,7 +663,7 @@ fn scud_storm_uses_authored_rebuild_hole_name() {
         .expect("fake");
     if let Some(o) = logic.host_object_mut(fid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(
         logic.maybe_spawn_rebuild_hole(fid).is_none(),
@@ -685,7 +685,7 @@ fn rebuild_hole_clock_starts_at_death_start_not_topple_done() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     logic.frame = 10;
     let _ = logic.mark_object_for_destruction(sid, None);
@@ -720,7 +720,7 @@ fn rebuild_hole_uses_dying_owner_not_faction_team() {
         .expect("p2 barracks");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     let h = logic.host_object(hole).expect("hole obj");
@@ -737,7 +737,7 @@ fn finished_rebuild_hole_goes_through_destroy_object() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     let now = logic.frame.max(1);
@@ -752,7 +752,7 @@ fn finished_rebuild_hole_goes_through_destroy_object() {
         .expect("recon");
     if let Some(b) = logic.host_object_mut(rid) {
         b.set_status_under_construction(false);
-        b.construction_percent = 1.0;
+        b.construction.percent = 1.0;
     }
     let _ = logic.update_rebuild_holes();
     assert!(

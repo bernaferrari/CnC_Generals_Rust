@@ -301,8 +301,7 @@ impl GameLogic {
                 let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
                 let is_airborne = obj.status.airborne_target;
                 let is_spawns = obj.is_spawns_are_the_weapons();
-                let under_construction =
-                    obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
+                let under_construction = obj.unfinished_for_targeting();
                 let emp_hardened = obj.plays(crate::game_logic::Role::EmpHardened);
                 Some((
                     *id,

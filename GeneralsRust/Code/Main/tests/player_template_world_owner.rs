@@ -604,7 +604,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
             .any(|object| {
                 object.template_name == "OwnedSite"
                     && object.owner_player_id == Some(1)
-                    && object.builder_id == Some(owner_builder)
+                    && object.construction.builder_id == Some(owner_builder)
                     && object.status.under_construction
             })
     );

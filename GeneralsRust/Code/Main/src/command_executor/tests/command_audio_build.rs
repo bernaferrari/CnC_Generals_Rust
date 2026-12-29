@@ -580,7 +580,7 @@ fn dozer_place_and_cancel_use_calc_cost_to_build_handicap() {
         .expect("placed barracks");
     let building = logic.host_object(building_id).expect("placed scaffold");
     assert_eq!(building.producer_id, Some(dozer));
-    assert_eq!(building.builder_id, Some(dozer));
+    assert_eq!(building.construction.builder_id, Some(dozer));
 
     // Keep this actual cancel's output separate from the paid scaffold birth.
     logic.economy_events.clear();

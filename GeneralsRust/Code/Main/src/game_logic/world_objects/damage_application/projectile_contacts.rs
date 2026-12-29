@@ -538,7 +538,7 @@ impl GameLogic {
                 }
             }
             if let Some((strike, position)) = artillery {
-                self.artillery_barrage_flight_reg.record_impact();
+                self.deliveries.artillery_barrage.record_impact();
                 self.special_power_strikes.record_impact_wave(
                     strike,
                     artillery_damage.damage,

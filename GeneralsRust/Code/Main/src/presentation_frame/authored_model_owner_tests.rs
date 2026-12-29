@@ -65,12 +65,12 @@ fn receiving_model_render_input_keeps_its_table_through_environment_and_disguise
     let mut input =
         UnitRenderInput::from_renderable_with_environment(None, &frame.objects[0], false, false, 0);
     assert!(input.draw_models.is_empty());
-    input.model_condition_bits =
+    input.conditions.model_condition_bits =
         1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_DAMAGED;
     // The renderer deliberately rebuilds damage bits from the frozen canonical
     // Body ordinal. A raw stale DAMAGED bit alone cannot override a pristine
     // Body; advance both facts to represent an actual damaged input.
-    input.body_damage_state = 1;
+    input.conditions.body_damage_state = 1;
     assert_ne!(
         input.model_condition_bits_with_combat_flags()
             & (1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_DAMAGED),

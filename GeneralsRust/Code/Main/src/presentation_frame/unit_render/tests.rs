@@ -375,7 +375,7 @@ fn carrying_bit_stamps_from_stored_supplies() {
         .into_iter()
         .find(|u| u.id == id)
         .expect("chinook input");
-    assert!(input.stored_supplies > 0);
+    assert!(input.conditions.stored_supplies > 0);
     let carry = 1u128 << crate::game_logic::host_enum_table_residual::carrying_model_bit();
     assert_ne!(
         input.model_condition_bits_with_combat_flags() & carry,

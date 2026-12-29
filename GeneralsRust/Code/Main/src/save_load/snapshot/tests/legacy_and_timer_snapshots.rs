@@ -467,7 +467,7 @@ fn snapshot_round_trips_builder_id_and_dozer_build_task() {
     source.frame = 77;
     source.dozer_new_task_build(dozer, scaffold).unwrap();
     assert_eq!(
-        source.host_object(scaffold).unwrap().builder_id,
+        source.host_object(scaffold).unwrap().construction.builder_id,
         Some(dozer)
     );
     assert_eq!(
@@ -485,7 +485,7 @@ fn snapshot_round_trips_builder_id_and_dozer_build_task() {
         .restore_from_snapshot(&decoded, &mut restored)
         .expect("restore admitted receiving source");
     assert_eq!(
-        restored.host_object(scaffold).unwrap().builder_id,
+        restored.host_object(scaffold).unwrap().construction.builder_id,
         Some(dozer)
     );
     let loaded = &restored.host_object(dozer).unwrap().dozer_tasks;
@@ -512,7 +512,7 @@ fn snapshot_round_trips_sell_list_mid_sell() {
         .create_object("AmericaPowerPlant", Team::USA, Vec3::ZERO)
         .expect("plant");
     if let Some(obj) = source.host_object_mut(id) {
-        obj.construction_percent = 1.0;
+        obj.construction.percent = 1.0;
         obj.set_status_under_construction(false);
         obj.set_status_reconstructing(false);
     }
@@ -559,10 +559,10 @@ fn snapshot_round_trips_sell_list_mid_sell() {
         restored.is_object_being_sold(id),
         "load must keep the building on BuildAssistant sell_list"
     );
-    let before = restored.host_object(id).unwrap().construction_percent;
+    let before = restored.host_object(id).unwrap().construction.percent;
     restored.set_current_frame(u64::from(sell_frame.saturating_add(50)));
     restored.update_sell_list();
-    let after = restored.host_object(id).unwrap().construction_percent;
+    let after = restored.host_object(id).unwrap().construction.percent;
     assert!(
         after < before,
         "restored sell_list must keep deconstructing (before={before}, after={after})"

@@ -923,7 +923,7 @@ impl GameLogic {
             let done = self.update_scud_storm_missile_flights_with_effects(ui);
             self.carry_on("update_scud_storm_missile_flights_with_effects", done)?;
         }
-        if modules.has(self, Self::BIT_CARPET_BOMB) || !self.carpet_bomb_flight_reg.deliveries.is_empty() {
+        if modules.has(self, Self::BIT_CARPET_BOMB) || !self.deliveries.carpet_bomb.deliveries.is_empty() {
             let done = self.update_carpet_bomb_flights_with_effects(ui);
             self.carry_on("update_carpet_bomb_flights_with_effects", done)?;
         }

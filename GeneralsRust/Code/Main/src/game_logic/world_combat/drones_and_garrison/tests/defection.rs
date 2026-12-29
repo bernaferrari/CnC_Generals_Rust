@@ -25,7 +25,7 @@ fn defector_rejects_structure_contained_and_unfinished() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(unfinished) {
         o.set_status_under_construction(true);
-        o.construction_percent = 0.2;
+        o.construction.percent = 0.2;
     }
     let contained = logic
         .create_object("TestTank", Team::GLA, Vec3::new(60.0, 0.0, 0.0))

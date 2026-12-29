@@ -26,7 +26,7 @@ fn authored_airfield_update_does_not_retry_a_kill_rejected_when_sold() {
         assert!(object.native_die_runtime.completed.is_empty());
         assert!(world.airfield_has_reserved_space(rack, id));
         assert!(queued(&world).is_empty());
-        assert_eq!(world.observations.sell_parked_units_killed, 0);
+        assert_eq!(world.observations.construction.sell_parked_units_killed, 0);
     }
 }
 

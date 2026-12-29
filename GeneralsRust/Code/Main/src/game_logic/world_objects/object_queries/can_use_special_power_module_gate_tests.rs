@@ -107,7 +107,7 @@ fn sold_and_under_construction_cannot_fire_special_power() {
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
         o.status.sold = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(
         logic.is_special_power_ready_for(id, &SpecialPowerType::ParticleCannon),
@@ -116,7 +116,7 @@ fn sold_and_under_construction_cannot_fire_special_power() {
 
     if let Some(o) = logic.host_object_mut(id) {
         o.status.sold = true;
-        o.construction_percent = 0.999;
+        o.construction.percent = 0.999;
         o.status.under_construction = false;
     }
     assert!(
@@ -131,7 +131,7 @@ fn sold_and_under_construction_cannot_fire_special_power() {
     if let Some(o) = logic.host_object_mut(id) {
         o.status.sold = false;
         o.status.under_construction = true;
-        o.construction_percent = 0.4;
+        o.construction.percent = 0.4;
     }
     assert!(
         !logic.is_special_power_ready_for(id, &SpecialPowerType::ParticleCannon),

@@ -158,10 +158,10 @@ fn current_encoded_save_restores_queued_a10_deliveries() {
         )
         .unwrap();
     assert!(
-        !source.a10_strike_flight_reg.deliveries.is_empty(),
+        !source.deliveries.a10_strike.deliveries.is_empty(),
         "actual queued A10 delivery, not empty registry compatibility"
     );
-    assert!(source.a10_strike_flight_reg.transports_spawned > 0);
+    assert!(source.deliveries.a10_strike.transports_spawned > 0);
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
     let mut receiving = world(0.5, 0.2);
@@ -170,8 +170,8 @@ fn current_encoded_save_restores_queued_a10_deliveries() {
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();
-    let original = &source.a10_strike_flight_reg;
-    let restored = &receiving.a10_strike_flight_reg;
+    let original = &source.deliveries.a10_strike;
+    let restored = &receiving.deliveries.a10_strike;
     assert_eq!(restored.transports_spawned, original.transports_spawned);
     assert_eq!(restored.missiles_scheduled, original.missiles_scheduled);
     assert_eq!(restored.next_delivery_id, original.next_delivery_id);

@@ -43,7 +43,7 @@ End
     world.get_player_mut(0).unwrap().resources.supplies = cash;
     let object = world.objects.get_mut(&source).unwrap();
     object.health.current = health;
-    object.construction_percent = 0.25;
+    object.construction.percent = 0.25;
     object.status.under_construction = true;
     object.movement.target_position = Some(Vec3::new(x + 10.0, 0.0, 12.0));
     object.target = Some(target);
@@ -80,7 +80,7 @@ fn conflicting_world() -> (GameLogic, ObjectId, ObjectId) {
     object.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
     object.target = None;
     object.movement.target_position = None;
-    object.construction_percent = 1.0;
+    object.construction.percent = 1.0;
     object.status.under_construction = false;
     if let Some(building) = object.building_data.as_mut() {
         building.garrisoned_units.clear();

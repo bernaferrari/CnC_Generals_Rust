@@ -97,7 +97,7 @@ fn entry(unit: &UnitRenderInput) -> PresentationDrawableSync {
         float_yaw: 0.,
         float_pitch: 0.,
         destroyed: false,
-        model_condition_bits: unit.model_condition_bits,
+        model_condition_bits: unit.conditions.model_condition_bits,
         body_damage_state: 0,
         kind_names: Arc::new(vec![]),
         team_color: [1.; 4],
@@ -473,8 +473,8 @@ fn real_receiver_owns_constructor_dirty_setters_and_peer_reset_lifetimes_before_
     *a.objects.get_mut(&ID).unwrap().template_mut() = template(DRAW);
     let recovered = source(&mut a);
     assert_eq!(
-        recovered.model_condition_bits,
-        invalid_source.model_condition_bits
+        recovered.conditions.model_condition_bits,
+        invalid_source.conditions.model_condition_bits
     );
     sync(&mut client, &mut pipeline, &mut graphics, &recovered, 2500);
     assert_eq!(

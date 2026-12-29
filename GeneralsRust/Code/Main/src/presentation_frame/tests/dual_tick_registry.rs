@@ -1022,7 +1022,7 @@ fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal()
         .expect("resident drawable retains its captured visual identity");
     assert_eq!(input.template_name, "DirectHostVisualDisguise");
     assert!(
-        input.destroyed,
+        input.conditions.destroyed,
         "visual residency does not rewrite gameplay destruction"
     );
     logic

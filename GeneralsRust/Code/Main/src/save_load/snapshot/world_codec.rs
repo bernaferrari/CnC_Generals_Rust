@@ -524,7 +524,7 @@ mod tests {
 
     fn carpet_bomb_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.carpet_bomb_flight_reg.deliveries.push(
+        source.deliveries.carpet_bomb.deliveries.push(
             crate::game_logic::host_carpet_bomb_flight::CarpetBombTransportDelivery::new(
                 11,
                 7,

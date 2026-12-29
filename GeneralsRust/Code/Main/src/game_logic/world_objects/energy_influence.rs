@@ -866,7 +866,7 @@ End";
             let id = ObjectId(id);
             let mut actor = Object::new(ThingTemplate::new("GridFixture"), id, Team::USA);
             actor.owner_player_id = Some(1);
-            actor.construction_percent = 1.0;
+            actor.construction.percent = 1.0;
             actor.power_provided = provided;
             actor.power_consumed = consumed;
             world.objects.admit(id, actor);
@@ -1567,7 +1567,7 @@ End";
             )
             .unwrap();
         assert!(world.objects[&instant].status.under_construction);
-        assert!(world.objects[&instant].construction_power_admitted);
+        assert!(world.objects[&instant].construction.power_admitted);
         assert_eq!(world.players[&1].power_produced, 20, "Player completion");
         assert_eq!(world.players[&1].power_available, 10);
         assert!(world.players[&1].has_radar());
@@ -1582,7 +1582,7 @@ End";
 
         for owner in [&mut world, &mut restored] {
             assert!(owner.objects[&instant].status.under_construction);
-            assert!(owner.objects[&instant].construction_power_admitted);
+            assert!(owner.objects[&instant].construction.power_admitted);
             assert_eq!(owner.players[&1].power_produced, 20);
             owner.update_player_resources(0.);
             assert_eq!(owner.players[&1].power_produced, 20);

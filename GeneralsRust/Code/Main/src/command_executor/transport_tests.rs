@@ -998,7 +998,7 @@ fn execute_exit_tunnel_walks_exit_start_not_idle_drop() {
         .unwrap();
     if let Some(t) = logic.host_object_mut(tunnel) {
         t.set_status_under_construction(false);
-        t.construction_percent = 1.0;
+        t.construction.percent = 1.0;
         let _ = t.add_occupant(pax);
     }
     let frame = logic.frame;
@@ -1583,7 +1583,7 @@ fn railed_evacuate_uses_dock_unload_not_open_contain_walk() {
     let dock = &logic.host_object(ferry).unwrap().railed_dock;
     assert_eq!(dock.unloading.as_ref().map(|rider| rider.id), Some(pax));
     assert_eq!(dock.unload_count, -1);
-    assert_eq!(logic.host_object(ferry).unwrap().dock_active_docker, None);
+    assert_eq!(logic.host_object(ferry).unwrap().docking.active_docker, None);
 }
 
 #[test]

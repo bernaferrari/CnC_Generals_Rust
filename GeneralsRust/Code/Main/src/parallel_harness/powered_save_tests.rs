@@ -82,7 +82,7 @@ fn check_power_plant_save() {
         [(site, true, progress)]
     );
     let restored = receiving.logic.host_object(site).unwrap();
-    assert_eq!(restored.builder_id, Some(dozer));
+    assert_eq!(restored.construction.builder_id, Some(dozer));
     assert_eq!(restored.health.current, health);
     assert_eq!(
         receiving

@@ -497,7 +497,7 @@ fn unit_display_info_carries_command_set_override() {
         obj.status.selected = true;
         obj.object_type = crate::game_logic::ObjectType::Building;
         obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
-        obj.construction_percent = 1.0;
+        obj.construction.percent = 1.0;
         obj.status.under_construction = false;
         obj.command_set_override = Some("CommandSetAmericaBarracks".into());
     }

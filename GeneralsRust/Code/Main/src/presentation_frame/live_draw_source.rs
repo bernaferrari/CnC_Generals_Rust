@@ -20,7 +20,7 @@ pub(super) fn moving_for_draw(obj: &crate::game_logic::Object, frame: u32, brace
     !braced && obj.visually_moving() && !infantry_shot(obj, frame)
 }
 
-/// The bank that picks the drawn model. See `DrawConditionFacts::whole`.
+/// The bank that picks the drawn model. See `DrawConditionFacts::enhanced_models`.
 pub(super) fn drawn_condition_bits(logic: &GameLogic, obj: &crate::game_logic::Object) -> u128 {
     let bits = current_base_condition_bits(logic, obj);
     let whole = logic.motion_rules.enhanced() && obj.is_kind_of(KindOf::Structure)
@@ -240,7 +240,7 @@ pub(super) fn object_condition_facts(
         obj.body_damage_state
     } as u8;
     let braced = obj.holds_weapon_pose(frame);
-    let construction_percent = obj.construction_percent;
+    let construction_percent = obj.construction.percent;
     let under_construction = obj.status.under_construction;
     super::draw_conditions::DrawConditionFacts {
         active_weapon_slot: WeaponSlotType::from_u32(u32::from(obj.active_weapon_slot))
@@ -252,16 +252,12 @@ pub(super) fn object_condition_facts(
             .as_ref()
             .map(|state| state.current_turn_anim)
             .unwrap_or_default(),
-        armed: obj.armed_riders_upgrade_weapon_set
-            || (!obj.occupants.is_empty() && obj.passengers_allowed_to_fire),
         armor_crate_upgrade: obj.armor_crate_upgrade,
         attacking: obj.attacking_for_draw(braced),
         back_crushed: obj.back_crushed,
         body_damage_state: body_damage_state,
         captured: obj.has_captured_model_condition() || obj.is_private_captured(),
-        cell_is_cliff: obj.cell_is_cliff,
         cell_is_underwater: obj.cell_is_underwater,
-        combat_cycle_rider: obj.combat_cycle_rider,
         construction_percent: construction_percent.clamp(0.0, 1.0),
         continuous_fire_coast_until_frame: obj.continuous_fire_coast_until_frame,
         continuous_fire_level: obj.continuous_fire_level,
@@ -284,7 +280,6 @@ pub(super) fn object_condition_facts(
         logic_frame: frame,
         model_condition_bits: base_condition_bits_from_object(obj, frame),
         moving: moving_for_draw(obj, frame, braced),
-        moving_backwards: obj.moving_backwards,
         object_type: PresentationObjectType::from_host(obj.object_type),
         object_weather: obj.object_weather,
         object_time: obj.object_time,
@@ -305,7 +300,7 @@ pub(super) fn object_condition_facts(
         ),
         topple_lean_radians: obj.presentation_topple_lean_radians(),
         under_construction: under_construction,
-        whole: false,
+        enhanced_models: false,
         user_1: obj.model_condition_bits
             & (1u128 << crate::game_logic::host_enum_table_residual::user_1_model_bit())
             != 0,

@@ -117,7 +117,7 @@ fn shared_timer_ready_fires_eva_superweapon_ready() {
         o.special_power_cooldown_remaining = 0.05;
         o.set_special_power_ready(false);
     }
-    assert!(logic.observations.eva_superweapon_ready == 0);
+    assert!(logic.observations.announcements.eva_superweapon_ready == 0);
     // Object tick_timers edge → try_eva_superweapon_ready residual.
     if let Some(o) = logic.host_object_mut(id) {
         let became = o.tick_timers(
@@ -129,7 +129,7 @@ fn shared_timer_ready_fires_eva_superweapon_ready() {
     // GameLogic update path also calls try_eva on became_ready — call residual directly.
     logic.try_eva_superweapon_ready(id, Team::USA, AMERICA_PARTICLE_CANNON_UPLINK);
     assert!(
-        logic.observations.eva_superweapon_ready > 0,
+        logic.observations.announcements.eva_superweapon_ready > 0,
         "structure SW ready edge must fire EVA SuperweaponReady residual"
     );
     assert!(

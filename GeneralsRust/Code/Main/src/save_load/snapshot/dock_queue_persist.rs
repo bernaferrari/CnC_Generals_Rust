@@ -145,7 +145,7 @@ fn capture(game_logic: &GameLogic) -> DockQueueRecordSnapshot {
 fn clear_dock_state(game_logic: &mut GameLogic) {
     game_logic.reset_host_dock_approach_queues();
     for object in game_logic.objects.registered_values_mut() {
-        object.dock_active_docker = None;
+        object.docking.active_docker = None;
     }
 }
 
@@ -167,7 +167,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &DockQueueRecordSnapshot) 
         let Some(object) = game_logic.host_object_mut(entry.dock_id) else {
             continue;
         };
-        object.dock_active_docker = entry.active_docker;
+        object.docking.active_docker = entry.active_docker;
         if let Some(docker_id) = entry.active_docker {
             game_logic.track_restored_active_docker(docker_id);
         }
@@ -360,7 +360,7 @@ mod tests {
         assert!(source_queue.reached[waiting_slot]);
         assert_eq!(source_queue.wait_started.get(&waiting), Some(&41));
         assert_eq!(
-            source.host_object(dock).unwrap().dock_active_docker,
+            source.host_object(dock).unwrap().docking.active_docker,
             Some(active)
         );
 
@@ -378,7 +378,7 @@ mod tests {
             Some(&17)
         );
         assert_eq!(
-            other.host_object(other_dock).unwrap().dock_active_docker,
+            other.host_object(other_dock).unwrap().docking.active_docker,
             Some(other_active)
         );
 
@@ -406,7 +406,7 @@ mod tests {
             "restore must use the authoritative warehouse template"
         );
         assert_eq!(
-            restored.host_object(dock).unwrap().dock_active_docker,
+            restored.host_object(dock).unwrap().docking.active_docker,
             Some(active)
         );
         let restored_queue = queue_for(&restored);
@@ -453,7 +453,7 @@ mod tests {
             Some(&17)
         );
         assert_eq!(
-            other.host_object(other_dock).unwrap().dock_active_docker,
+            other.host_object(other_dock).unwrap().docking.active_docker,
             Some(other_active)
         );
 

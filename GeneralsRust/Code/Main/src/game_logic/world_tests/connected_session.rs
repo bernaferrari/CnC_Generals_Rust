@@ -343,7 +343,7 @@ fn construct_and_produce(world: &mut GameLogic, dozer: ObjectId) -> (ObjectId, O
         .id;
     let site = world.host_object(barracks).unwrap();
     assert!(site.status.under_construction);
-    assert_eq!(site.builder_id, Some(dozer));
+    assert_eq!(site.construction.builder_id, Some(dozer));
     assert_eq!(site.producer_id, Some(dozer));
     assert_eq!(site.health.current, 1.0);
     assert_eq!(
@@ -366,7 +366,7 @@ fn construct_and_produce(world: &mut GameLogic, dozer: ObjectId) -> (ObjectId, O
         !building.status.under_construction,
         "real dock/build operation must complete"
     );
-    assert!(building.construction_power_admitted);
+    assert!(building.construction.power_admitted);
     assert_eq!(
         world.get_player(0).unwrap().statistics.structures_built(),
         structures_before + 1
@@ -534,8 +534,8 @@ fn connected_construction_movement_combat_save_continues_without_peer_interferen
         "actual lethal attack must reach death/cleanup"
     );
     assert_eq!(
-        source.host_object(barracks).unwrap().construction_percent,
-        receiver.host_object(barracks).unwrap().construction_percent
+        source.host_object(barracks).unwrap().construction.percent,
+        receiver.host_object(barracks).unwrap().construction.percent
     );
     assert_eq!(peer.get_player(0).unwrap().effective_supplies(), peer_cash);
 }

@@ -253,8 +253,8 @@ impl GameLogic {
                 }
                 #[cfg(test)]
                 {
-                    self.observations.supply_lines_bonus_cash_total =
-                        self.observations.supply_lines_bonus_cash_total.saturating_add(boost);
+                    self.observations.support.supply_lines_bonus_cash_total =
+                        self.observations.support.supply_lines_bonus_cash_total.saturating_add(boost);
                 }
                 self.host_deliver_payloads
                     .record_cash_credited(plan.mission_id, amount);
@@ -672,8 +672,8 @@ impl GameLogic {
         }
         if boost > 0 {
             #[cfg(test)] {
-            self.observations.supply_lines_bonus_cash_total =
-                self.observations.supply_lines_bonus_cash_total.saturating_add(boost);
+            self.observations.support.supply_lines_bonus_cash_total =
+                self.observations.support.supply_lines_bonus_cash_total.saturating_add(boost);
             }
         }
         let pos = self

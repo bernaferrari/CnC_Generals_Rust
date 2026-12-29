@@ -126,7 +126,7 @@ fn sale_start_sets_percent_and_status_immediately() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).unwrap();
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.set_status_under_construction(false);
     }
     assert!(logic.start_sell_object(oid).unwrap());
@@ -136,7 +136,7 @@ fn sale_start_sets_percent_and_status_immediately() {
             .host_objects()
             .lookup(&oid)
             .unwrap()
-            .construction_percent
+            .construction.percent
             - 0.999)
             .abs()
             < 1e-4,
@@ -186,7 +186,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
     {
         let o = logic.host_object_mut(oid).expect("o");
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
     assert!(logic.start_sell_object(oid).unwrap());
 
@@ -199,7 +199,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
         }
         let pct = logic
             .host_object(oid)
-            .map(|o| o.construction_percent)
+            .map(|o| o.construction.percent)
             .unwrap_or(-1.0);
         if pct < -0.1 {
             break;
@@ -207,7 +207,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
     }
     let host_pct = logic
         .host_object(oid)
-        .map(|o| o.construction_percent)
+        .map(|o| o.construction.percent)
         .expect("still selling");
     assert!(
         host_pct < 0.0,
@@ -221,7 +221,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
         assert!(sold.sold && sold.unselectable);
         assert_eq!(sold.construction_percent, 0.0);
         assert_eq!(
-            logic.host_object(oid).unwrap().construction_percent,
+            logic.host_object(oid).unwrap().construction.percent,
             host_pct
         );
     }
@@ -276,7 +276,7 @@ fn sell_command_uses_authored_refund_value_through_world_completion() {
         {
             let object = logic.host_object_mut(structure_id).expect("structure");
             object.set_status_under_construction(false);
-            object.construction_percent = 1.0;
+            object.construction.percent = 1.0;
         }
 
         let sell = GameCommand {
@@ -333,7 +333,7 @@ fn sell_command_uses_authored_refund_value_through_world_completion() {
                 .host_object_mut(fallback_id)
                 .expect("fallback structure");
             object.set_status_under_construction(false);
-            object.construction_percent = 1.0;
+            object.construction.percent = 1.0;
         }
         let fallback_sell = GameCommand {
             command_type: CommandType::Sell {

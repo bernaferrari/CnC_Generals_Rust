@@ -57,9 +57,9 @@ impl AIPlayer {
             // WorkerAIUpdate implements SupplyTruckAIInterface. A worker
             // already on a Dozer task bypasses the ferry/forced-Wanting gate.
             if !has_task && object.worker_ai_update
-                && (object.supply_truck_force_pending
+                && (object.supply.force_pending
                     || matches!(
-                        object.supply_truck_state,
+                        object.supply.truck_state,
                         SupplyTruckState::Wanting
                             | SupplyTruckState::DockingWarehouse
                             | SupplyTruckState::DockingCenter
@@ -1287,7 +1287,7 @@ impl AIPlayer {
                     // factory/spawner that happened to create the unit.  A
                     // collector rescued after its old center dies must count
                     // toward its newly assigned depot immediately.
-                    && object.preferred_dock_id == Some(center_id)
+                    && object.supply.preferred_dock_id == Some(center_id)
                     && object.is_resource_collector()
             })
             .count() as u32
@@ -1339,7 +1339,7 @@ impl AIPlayer {
                 // C++ AIPlayer::queueSupplyTruck uses aiDock(...,
                 // CMD_FROM_PLAYER) specifically so SupplyTruckAIUpdate stores
                 // this center in m_preferredDock.
-                collector.preferred_dock_id = Some(center_id);
+                collector.supply.preferred_dock_id = Some(center_id);
             }
         }
         Ok(routed)
@@ -1358,8 +1358,8 @@ impl AIPlayer {
             .registered()
             .filter_map(|(&id, object)| {
                 let spawned_here_without_a_dock =
-                    object.producer_id == Some(center_id) && object.preferred_dock_id.is_none();
-                let already_assigned_to_this_center = object.preferred_dock_id == Some(center_id);
+                    object.producer_id == Some(center_id) && object.supply.preferred_dock_id.is_none();
+                let already_assigned_to_this_center = object.supply.preferred_dock_id == Some(center_id);
                 (game_logic.object_owned_by_player(object, self.player_id)
                     && object.is_alive()
                     && object.is_resource_collector()
@@ -1406,7 +1406,7 @@ impl AIPlayer {
             .registered()
             .filter_map(|(&id, collector)| {
                 let missing_preferred_dock = collector
-                    .preferred_dock_id
+                    .supply.preferred_dock_id
                     .is_none_or(|dock_id| game_logic.host_object(dock_id).is_none());
                 (game_logic.object_owned_by_player(collector, self.player_id)
                     && collector.is_alive()
@@ -1429,7 +1429,7 @@ impl AIPlayer {
         // a new local warehouse here: retail reattaches before its subsequent
         // resource scan, and an already-full collector must be able to return
         // directly to the replacement center.
-        collector.preferred_dock_id = Some(center_id);
+        collector.supply.preferred_dock_id = Some(center_id);
         true
     }
 

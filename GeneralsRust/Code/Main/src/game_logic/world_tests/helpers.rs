@@ -1410,7 +1410,7 @@ pub(super) fn add_completed_power_plant(logic: &mut GameLogic, player: u32) -> O
         .expect("authored power plant");
     let plant = logic.host_object_mut(id).expect("plant");
     plant.set_status_under_construction(false);
-    plant.construction_percent = 1.0;
+    plant.construction.percent = 1.0;
     id
 }
 
@@ -1444,7 +1444,7 @@ pub(super) fn dock_builder_for_site(logic: &mut GameLogic, site: ObjectId) -> Ob
     use generals_sim::dozer::DozerBuildSubTask;
     let builder = logic
         .host_object(site)
-        .and_then(|o| o.builder_id)
+        .and_then(|o| o.construction.builder_id)
         .expect("resumed construction records its builder");
     for _ in 0..300 {
         let arrived = logic.host_object(builder).is_some_and(|o| {
@@ -1471,9 +1471,9 @@ pub(super) fn dozer_site_state(logic: &GameLogic, builder: ObjectId, site: Objec
         b.map(|o| o.owner_player_id),
         b.map(|o| o.get_position()),
         t.map(|o| o.status.under_construction),
-        t.map(|o| o.builder_id),
+        t.map(|o| o.construction.builder_id),
         t.map(|o| o.owner_player_id),
-        t.map(|o| o.construction_percent),
+        t.map(|o| o.construction.percent),
         t.map(|o| o.get_position()),
     )
 }

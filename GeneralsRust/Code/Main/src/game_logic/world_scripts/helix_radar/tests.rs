@@ -50,7 +50,7 @@ mod cash_hack_target_tests {
             .expect("uc");
         if let Some(o) = logic.host_object_mut(unfinished) {
             o.set_status_under_construction(true);
-            o.construction_percent = 0.4;
+            o.construction.percent = 0.4;
         }
         let own = logic
             .create_object(

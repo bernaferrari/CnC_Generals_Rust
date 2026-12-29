@@ -422,7 +422,7 @@ impl GameLogic {
         )? {
             return Ok(());
         }
-        #[cfg(test)] { self.observations.garrison_fires = self.observations.garrison_fires.saturating_add(1); }
+        #[cfg(test)] { self.observations.support.garrison_fires = self.observations.support.garrison_fires.saturating_add(1); }
         let flash_muzzle = self
             .objects
             .get(&garrisoned_id)

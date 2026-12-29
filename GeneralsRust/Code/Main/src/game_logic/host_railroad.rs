@@ -257,7 +257,7 @@ impl GameLogic {
                 if !obj.is_alive() {
                     return None;
                 }
-                if obj.status.under_construction || obj.construction_percent + 0.001 < 1.0 {
+                if obj.unfinished_for_targeting() {
                     return None;
                 }
                 let role = railroad_role(railroad, obj);
@@ -657,7 +657,7 @@ mod tests {
             .create_object(name, Team::USA, pos)
             .expect("spawn railroad object");
         if let Some(o) = logic.objects.get_mut(&id) {
-            o.construction_percent = 1.0;
+            o.construction.percent = 1.0;
             o.status.under_construction = false;
         }
         id
@@ -1729,7 +1729,7 @@ mod tests {
             .create_object(name, Team::USA, pos)
             .expect("spawn victim");
         if let Some(o) = logic.objects.get_mut(&id) {
-            o.construction_percent = 1.0;
+            o.construction.percent = 1.0;
             o.status.under_construction = false;
             o.owner_player_id = Some(3);
             o.selection_radius = 8.0;

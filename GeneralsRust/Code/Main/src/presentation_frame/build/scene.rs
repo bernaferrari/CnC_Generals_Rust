@@ -949,7 +949,7 @@ impl<'a> Projection<'a> {
         let containment = passengers.container;
         let redirected_capacity =
             (containment.id != obj.id).then(|| containment.transport_capacity());
-        let auth_construction_percent = body.construction_percent;
+        let auth_construction_percent = body.construction.percent;
         let auth_under_construction = body.status.under_construction;
         // Prefer the explicitly authored template model only when the
         // loaded Object INI has no retained ConditionState table.  A
@@ -1292,8 +1292,8 @@ impl<'a> Projection<'a> {
             stored_supplies: obj.stored_resources.supplies,
             authored_warehouse_boxes: obj.warehouse_boxes(),
             authored_carried_boxes: authored_carried_boxes,
-            drawable_supply_boxes: obj.drawable_supply_boxes,
-            drawable_supply_max_boxes: obj.drawable_supply_max_boxes,
+            drawable_supply_boxes: obj.supply.drawable_boxes,
+            drawable_supply_max_boxes: obj.supply.drawable_max_boxes,
             dock_kind: template.dock_kind,
             capturable: template.capturable,
             immune_to_capture: template.immune_to_capture,

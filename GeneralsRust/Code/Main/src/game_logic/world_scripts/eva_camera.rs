@@ -85,7 +85,7 @@ impl GameLogic {
             pos,
             game_engine::common::system::radar::RadarEventType::Upgrade,
         );
-        #[cfg(test)] { self.observations.radar_upgrade_events = self.observations.radar_upgrade_events.saturating_add(1); }
+        #[cfg(test)] { self.observations.announcements.radar_upgrade_events = self.observations.announcements.radar_upgrade_events.saturating_add(1); }
     }
 
     pub fn try_eva_upgrade_complete(&mut self, player_id: u32) {
@@ -94,7 +94,7 @@ impl GameLogic {
         }
         self.eva_announcements
             .request(generals_sim::eva::EvaEvent::UpgradeComplete);
-        #[cfg(test)] { self.observations.eva_upgrade_complete = self.observations.eva_upgrade_complete.saturating_add(1); }
+        #[cfg(test)] { self.observations.announcements.eva_upgrade_complete = self.observations.announcements.eva_upgrade_complete.saturating_add(1); }
     }
 
     /// C++ TheEva->setShouldPlay(EVA_GeneralLevelUp) (local player).
@@ -104,7 +104,7 @@ impl GameLogic {
         }
         self.eva_announcements
             .request(generals_sim::eva::EvaEvent::GeneralLevelUp);
-        #[cfg(test)] { self.observations.eva_general_level_up = self.observations.eva_general_level_up.saturating_add(1); }
+        #[cfg(test)] { self.observations.announcements.eva_general_level_up = self.observations.announcements.eva_general_level_up.saturating_add(1); }
     }
 
     /// Award skill points and fire GeneralLevelUp EVA on rank change.
@@ -216,7 +216,7 @@ impl GameLogic {
             let drain = self.under_attack_event_history.len() - 64;
             self.under_attack_event_history.drain(0..drain);
         }
-        #[cfg(test)] { self.observations.under_attack_events = self.observations.under_attack_events.saturating_add(1); }
+        #[cfg(test)] { self.observations.announcements.under_attack_events = self.observations.announcements.under_attack_events.saturating_add(1); }
 
         let (msg_key, audio) = if is_infantry || is_vehicle {
             if is_harvester {
@@ -1441,7 +1441,7 @@ mod tests {
             !logic.try_under_attack_from_damage(victim),
             "AI-vs-AI damage must not warn the local player"
         );
-        assert!(logic.observations.under_attack_events == 0);
+        assert!(logic.observations.announcements.under_attack_events == 0);
 
         let mut ranger_t = ThingTemplate::new("AmericaInfantryRanger");
         ranger_t.add_kind_of(KindOf::Infantry).set_health(100.0);
@@ -1452,7 +1452,7 @@ mod tests {
             .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("local ranger");
         assert!(logic.try_under_attack_from_damage(local));
-        assert!(logic.observations.under_attack_events > 0);
+        assert!(logic.observations.announcements.under_attack_events > 0);
     }
     #[test]
     fn campaign_player_allies_cc_fires_ally_under_attack() {

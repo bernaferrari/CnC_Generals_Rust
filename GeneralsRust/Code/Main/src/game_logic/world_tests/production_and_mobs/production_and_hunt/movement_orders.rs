@@ -138,9 +138,9 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
         let mut data = BuildingData::new(BuildingType::RepairPad);
         data.rally_point = Some(rally);
         building.building_data = Some(Box::new(data));
-        building.dock_active_docker = Some(tank);
+        building.docking.active_docker = Some(tank);
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
     }
     {
         let ai_entry_frame = logic.frame;
@@ -167,7 +167,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
         assert_eq!(unit.ai_state(), AIState::SeekingRepair);
         assert_eq!(unit.target, Some(pad));
         assert_eq!(
-            logic.host_object(pad).unwrap().dock_active_docker,
+            logic.host_object(pad).unwrap().docking.active_docker,
             Some(tank)
         );
     }
@@ -189,7 +189,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
     assert_eq!(unit.ignored_obstacle_id, Some(pad));
     let ending = 1u128 << crate::game_logic::host_enum_table_residual::docking_ending_model_bit();
     let dock = logic.host_object(pad).expect("repair pad");
-    assert_eq!(dock.dock_active_docker, None);
+    assert_eq!(dock.docking.active_docker, None);
     assert_ne!(dock.model_condition_bits & ending, 0);
     assert_ne!(unit.model_condition_bits & ending, 0);
 }
@@ -217,9 +217,9 @@ fn repair_action_after_filling_without_a_rally_goes_idle() {
         .expect("tank");
     {
         let building = logic.host_object_mut(pad).expect("pad");
-        building.dock_active_docker = Some(tank);
+        building.docking.active_docker = Some(tank);
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
     }
     {
         let ai_entry_frame = logic.frame;
@@ -247,7 +247,7 @@ fn repair_action_after_filling_without_a_rally_goes_idle() {
         assert_eq!(unit.ai_state(), AIState::SeekingRepair);
         assert_eq!(unit.target, Some(pad));
         assert_eq!(
-            logic.host_object(pad).unwrap().dock_active_docker,
+            logic.host_object(pad).unwrap().docking.active_docker,
             Some(tank)
         );
     }
@@ -611,7 +611,7 @@ fn reissued_gather_paths_to_the_approach() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.preferred_dock_id = Some(warehouse);
+        unit.supply.preferred_dock_id = Some(warehouse);
         unit.pending_move = Some(approach);
         // Xfer restores this request kind alongside the queued destination.
         unit.requested_destination = Some(approach);
@@ -751,7 +751,7 @@ fn return_click_paths_to_the_supply_center_approach() {
         let pad = logic.host_object_mut(center).expect("center");
         pad.selection_radius = 40.0;
         pad.set_status_under_construction(false);
-        pad.construction_percent = 1.0;
+        pad.construction.percent = 1.0;
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.unit_command_return_supplies(truck, center));
@@ -795,7 +795,7 @@ fn stunned_return_click_holds_the_approach() {
         let pad = logic.host_object_mut(center).expect("center");
         pad.selection_radius = 40.0;
         pad.set_status_under_construction(false);
-        pad.construction_percent = 1.0;
+        pad.construction.percent = 1.0;
     }
     logic
         .host_object_mut(truck)
@@ -1161,7 +1161,7 @@ fn carrier_idle_replaces_the_jet_building_ignore_with_the_carrier() {
         orientation: 0.0,
         runway: 0,
     });
-    logic.flight_decks.insert(carrier, state);
+    logic.airfields.flight_decks.insert(carrier, state);
     assert!(logic.flight_deck_ai_do_command(carrier, HostFlightDeckCommand::Idle, None, None));
     let unit = logic.host_object(jet).expect("jet");
     assert_eq!(unit.ai_state(), AIState::Entering);
@@ -1385,7 +1385,7 @@ fn garrison_enter_ignores_the_bunker() {
         data.max_garrison = 4;
         building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
     }
     use crate::game_logic::pathfinding::GridPos;
     let wall_x = {

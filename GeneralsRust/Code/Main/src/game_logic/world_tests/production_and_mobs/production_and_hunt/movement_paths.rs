@@ -181,13 +181,13 @@ fn full_truck_returns_to_the_supply_center_approach() {
     {
         let src = logic.host_object_mut(warehouse).expect("warehouse");
         src.set_warehouse_boxes(1);
-        src.dock_active_docker = Some(truck);
+        src.docking.active_docker = Some(truck);
         src.selection_radius = 40.0;
     }
     {
         let pad = logic.host_object_mut(center).expect("center");
         pad.set_status_under_construction(false);
-        pad.construction_percent = 1.0;
+        pad.construction.percent = 1.0;
         pad.selection_radius = 40.0;
     }
     {
@@ -206,8 +206,8 @@ fn full_truck_returns_to_the_supply_center_approach() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_carried_supply_boxes(1);
-        unit.supply_truck_state = SupplyTruckState::DockingWarehouse;
-        unit.supply_truck_next_dock_action_frame = 0;
+        unit.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        unit.supply.next_dock_action_frame = 0;
     }
     logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
     let unit = logic.host_object(truck).expect("truck");
@@ -248,7 +248,7 @@ fn full_truck_returns_to_the_supply_center_approach() {
         src.set_warehouse_boxes(1);
         src.selection_radius = 40.0;
         src.set_status_under_construction(false);
-        src.construction_percent = 1.0;
+        src.construction.percent = 1.0;
     }
     {
         let (unit, fixture_partition_unit) =
@@ -261,7 +261,7 @@ fn full_truck_returns_to_the_supply_center_approach() {
         );
         unit.movement.clear_path();
         unit.movement.target_position = None;
-        unit.supply_truck_state = SupplyTruckState::Wanting;
+        unit.supply.truck_state = SupplyTruckState::Wanting;
     }
     let start = logic.players.get(&0).expect("player").resources.supplies;
     for _ in 0..4 {
@@ -323,7 +323,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
         let pad = logic.host_object_mut(center).expect("center");
         pad.selection_radius = 40.0;
         pad.set_status_under_construction(false);
-        pad.construction_percent = 1.0;
+        pad.construction.percent = 1.0;
     }
     {
         let ai_entry_frame = logic.frame;
@@ -333,7 +333,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.supply_truck_force_pending = true;
+        unit.supply.force_pending = true;
         unit.set_carried_supply_boxes(1);
     }
     logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
@@ -353,7 +353,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_carried_supply_boxes(0);
-        unit.supply_truck_force_pending = true;
+        unit.supply.force_pending = true;
         unit.set_status_moving(false);
         unit.movement.clear_path();
         unit.movement.target_position = None;
@@ -376,7 +376,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
     let regrouped = logic.host_object(truck).expect("truck");
     assert_eq!(regrouped.ai_state(), AIState::Moving);
     assert_eq!(
-        regrouped.supply_truck_state,
+        regrouped.supply.truck_state,
         crate::game_logic::SupplyTruckState::Regrouping
     );
     assert!(regrouped.ignored_obstacle_id.is_none());
@@ -414,7 +414,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
         );
         unit.set_status_moving(false);
         unit.set_carried_supply_boxes(0);
-        unit.supply_truck_force_pending = true;
+        unit.supply.force_pending = true;
         unit.movement.clear_path();
         unit.movement.target_position = None;
         unit.ignored_obstacle_id = Some(center);
@@ -428,7 +428,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
     );
     assert!(close.ignored_obstacle_id.is_none());
     assert_eq!(
-        close.supply_truck_state,
+        close.supply.truck_state,
         crate::game_logic::SupplyTruckState::Regrouping
     );
 }
@@ -461,7 +461,7 @@ fn repair_approach_crosses_the_buildings_obstacle() {
         let building = logic.host_object_mut(pad_id).expect("pad");
         building.health.current = 100.0;
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
     }
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
@@ -545,7 +545,7 @@ fn finished_repair_releases_the_dozer() {
     {
         let building = logic.host_object_mut(pad_id).expect("pad");
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
         building.health.current = building.health.maximum - 1.0;
     }
     {
@@ -611,7 +611,7 @@ fn dead_repair_target_releases_the_dozer() {
         building.health.current = 0.0;
         building.status.destroyed = true;
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
     }
     {
         let ai_entry_frame = logic.frame;
@@ -665,7 +665,7 @@ fn repair_without_a_target_does_not_keep_the_task() {
         let building = logic.host_object_mut(pad_id).expect("pad");
         building.health.current = 50.0;
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
     }
     {
         let ai_entry_frame = logic.frame;
@@ -749,7 +749,7 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
         data.rally_point = Some(rally);
         building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
     }
     {
         let ai_entry_frame = logic.frame;
@@ -827,7 +827,7 @@ fn passthrough_rally_snapshots_the_pad() {
         data.rally_point = Some(Vec3::new(80.0, 0.0, 0.0));
         building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
-        building.construction_percent = 1.0;
+        building.construction.percent = 1.0;
     }
     {
         let ai_entry_frame = logic.frame;

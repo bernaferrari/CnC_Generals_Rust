@@ -363,7 +363,7 @@ impl GameLogic {
                 let parking_free = if airfield_holds_parking {
                     let cap = parking_place.and_then(|m| m.capacity()).unwrap_or(0);
                     Self::count_free_airfield_parking_slots(
-                        self.airfield_parking_spaces.stalls(id),
+                        self.airfields.parking.stalls(id),
                         cap,
                     )
                 } else {
@@ -381,7 +381,7 @@ impl GameLogic {
                 // for genuinely free parking.
                 let head_exit_slots = if airfield_holds_parking {
                     let exit_reserved = self
-                        .airfield_parking_spaces
+                        .airfields.parking
                         .stalls(id)
                         .map(|spaces| {
                             spaces
@@ -1314,7 +1314,7 @@ impl GameLogic {
                     prod.production_doors.phase_end_frames[door] = now.saturating_add(wait);
                 } else if door_count > 0 && prod.production_doors.phases[door] == 0 {
                     prod.start_production_door_cycle_at(self.frame, door);
-                    #[cfg(test)] { self.observations.production_door_cycles = self.observations.production_door_cycles.saturating_add(1); }
+                    #[cfg(test)] { self.observations.construction.production_door_cycles = self.observations.construction.production_door_cycles.saturating_add(1); }
                 }
                 // C++ QueueProductionExitUpdate mutates its own per-Object
                 // delay/burst state after each successful exit.  This is not

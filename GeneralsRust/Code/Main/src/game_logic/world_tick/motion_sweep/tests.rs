@@ -1017,7 +1017,7 @@ fn flight_legs_only_exempt_their_own_pad() {
             let mut jet = actor(3, KindOf::Aircraft, start);
             jet.allow_invalid_position = true;
             if helicopter {
-                w.heli_takeoff_or_landing.set_motion(
+                w.airfields.helipad_motion.set_motion(
                     jet.id,
                     generals_sim::helipad_motion::HelipadMotion::new(
                         ObjectId(1),
@@ -1027,7 +1027,7 @@ fn flight_legs_only_exempt_their_own_pad() {
                     ),
                 );
             } else {
-                w.heli_takeoff_or_landing.remove(jet.id);
+                w.airfields.helipad_motion.remove(jet.id);
                 jet.producer_id = Some(ObjectId(1));
                 jet.jet_ai.takeoff_in_progress = !landing;
                 jet.jet_ai.landing_in_progress = landing;

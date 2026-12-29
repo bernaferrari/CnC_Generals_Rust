@@ -505,7 +505,7 @@ fn repair_mid_build_keeps_pending_build_and_idle_resumes() {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.builder_id = Some(dozer);
+        sc.construction.builder_id = Some(dozer);
     }
     damage_for_fixture(&mut logic, damaged, 200.0);
     assert!(logic.dozer_new_task_build(dozer, scaffold).expect("park BUILD"));
@@ -620,7 +620,7 @@ fn same_frame_build_repair_tie_resumes_build() {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.builder_id = Some(dozer);
+        sc.construction.builder_id = Some(dozer);
     }
     damage_for_fixture(&mut logic, damaged, 200.0);
     let _ = logic.dozer_new_task_build(dozer, scaffold);
@@ -736,7 +736,7 @@ fn idle_resumes_repair_parked_by_newer_build() {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.builder_id = Some(dozer);
+        sc.construction.builder_id = Some(dozer);
     }
     damage_for_fixture(&mut logic, damaged, 200.0);
     let _ = logic.dozer_new_task_repair(dozer, damaged);
@@ -805,7 +805,7 @@ fn active_builder() -> (GameLogic, ObjectId, ObjectId) {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.builder_id = Some(dozer);
+        sc.construction.builder_id = Some(dozer);
     }
     let _ = logic.dozer_new_task_build(dozer, scaffold);
     let frame = logic.frame;
@@ -888,7 +888,7 @@ fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() 
         worker.last_command_source = HUNT_CMD_FROM_SCRIPT;
         worker.set_movement_goal_object(Some(scaffold));
     }
-    logic.host_object_mut(carrier).unwrap().supply_truck_state = SupplyTruckState::Wanting;
+    logic.host_object_mut(carrier).unwrap().supply.truck_state = SupplyTruckState::Wanting;
     let issue = |world: &mut GameLogic, order| {
         CommandExecutor::new(world, 0)
             .execute_command(command(0, order, vec![builder, carrier])).unwrap()
@@ -919,7 +919,7 @@ fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() 
     assert_eq!(worker.last_command_source, HUNT_CMD_FROM_PLAYER);
     assert_ne!(worker.movement_goal_object(), Some(scaffold));
     let worker = logic.host_object(carrier).unwrap();
-    assert_eq!(worker.supply_truck_state, SupplyTruckState::Wanting);
+    assert_eq!(worker.supply.truck_state, SupplyTruckState::Wanting);
     assert_eq!(worker.last_command_source, HUNT_CMD_FROM_SCRIPT);
     assert_eq!(worker.movement_goal_object(), Some(scaffold));
     assert_eq!(worker.target, None);
@@ -943,7 +943,7 @@ fn player_stop_cancels_current_build_so_idle_does_not_resume() {
     {
         let sc = logic.host_object(scaffold).expect("sc");
         assert_eq!(
-            sc.builder_id,
+            sc.construction.builder_id,
             Some(dozer),
             "C++ cancelTask does not clear builder_id"
         );
@@ -1076,7 +1076,7 @@ End
     }
     {
         let sc = logic.host_object(scaffold).expect("sc");
-        assert_eq!(sc.builder_id, Some(dozer));
+        assert_eq!(sc.construction.builder_id, Some(dozer));
         assert!(sc.status.under_construction);
     }
     let frame = logic.frame;
@@ -1140,7 +1140,7 @@ fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.builder_id = Some(worker);
+        sc.construction.builder_id = Some(worker);
     }
     let _ = logic.dozer_new_task_build(worker, scaffold);
     let frame = logic.frame;
@@ -1177,7 +1177,7 @@ fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        w.supply_truck_state = SupplyTruckState::Regrouping;
+        w.supply.truck_state = SupplyTruckState::Regrouping;
     }
     assert!(
         !logic.dozer_idle_resume_pending_build(worker),
@@ -1420,8 +1420,8 @@ fn replacing_build_task_retains_both_scaffold_builder_ids() {
     assert!(first_dock.is_some());
     logic.frame = 6;
     let _ = logic.dozer_new_task_build(dozer, second);
-    assert_eq!(logic.host_object(first).unwrap().builder_id, Some(dozer));
-    assert_eq!(logic.host_object(second).unwrap().builder_id, Some(dozer));
+    assert_eq!(logic.host_object(first).unwrap().construction.builder_id, Some(dozer));
+    assert_eq!(logic.host_object(second).unwrap().construction.builder_id, Some(dozer));
     let active = logic.host_object(dozer).unwrap();
     assert_eq!(active.dozer_task_build_target(), Some(second));
     assert_eq!(active.dozer_tasks.requests[0].order_frame, 6);
@@ -1439,6 +1439,6 @@ fn replacing_build_task_retains_both_scaffold_builder_ids() {
     assert_eq!(completed.dozer_task_build_target(), None);
     assert_eq!(completed.dozer_tasks.requests[0].order_frame, 0);
     assert_eq!(completed.dozer_dock_action(), None);
-    assert_eq!(logic.host_object(first).unwrap().builder_id, Some(dozer));
-    assert_eq!(logic.host_object(second).unwrap().builder_id, Some(dozer));
+    assert_eq!(logic.host_object(first).unwrap().construction.builder_id, Some(dozer));
+    assert_eq!(logic.host_object(second).unwrap().construction.builder_id, Some(dozer));
 }

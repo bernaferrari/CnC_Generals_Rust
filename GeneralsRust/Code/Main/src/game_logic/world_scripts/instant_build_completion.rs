@@ -97,7 +97,7 @@ impl GameLogic {
         let Some(object) = self.host_object(structure) else {
             return Ok(());
         };
-        if object.owner_player_id != Some(owner) || object.construction_power_admitted {
+        if object.owner_player_id != Some(owner) || object.construction.power_admitted {
             return Ok(());
         }
         let counts_as_building = Self::live_score_counts_as_building_create(object);
@@ -141,7 +141,7 @@ impl GameLogic {
             }
         }
         if let Some(object) = self.objects.get_mut(&structure) {
-            object.construction_power_admitted = true;
+            object.construction.power_admitted = true;
         }
         self.admit_completed_structure_power(structure);
         // The AI owner callback follows power admission; CreateModules are

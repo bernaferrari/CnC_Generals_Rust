@@ -258,7 +258,7 @@ impl GameLogic {
         if !o.is_kind_of(KindOf::Structure) || o.is_kind_of(KindOf::Bridge) || o.is_kind_of(KindOf::LandmarkBridge)
             || o.is_kind_of(KindOf::BridgeTower) || o.thing().template.authored_structure_topple
             || o.status.sold || o.rebuild_hole.present || o.mine_data.is_some()
-            || o.status.under_construction && o.construction_percent < 0.3 { return; }
+            || o.status.under_construction && o.construction.percent < 0.3 { return; }
         let last = self.knocks.iter().rfind(|k| k.id == id);
         let fall = Fall {
             id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now,

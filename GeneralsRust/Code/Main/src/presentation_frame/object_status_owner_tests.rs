@@ -50,7 +50,7 @@ fn selection_and_construction_progress_freeze_with_the_receiving_body() {
 
     let object = world.host_object_mut(id).unwrap();
     object.health.maximum = 150.0;
-    object.construction_percent = 0.4;
+    object.construction.percent = 0.4;
     object.status.under_construction = true;
     world.select_objects_no_sound(0, vec![id]);
     assert!(world.host_object(id).unwrap().status.selected);

@@ -690,7 +690,7 @@ impl GameLogic {
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.daisy_cutter_flight_reg.record_transport(tier);
+        self.deliveries.daisy_cutter.record_transport(tier);
         let _ = self.create_delivery_radius_decal_with_effects(
             tid,
             target,
@@ -794,7 +794,7 @@ impl GameLogic {
                         SpawnedPayloadKind::DaisyCutter { moab_template }, target, Vec3::ZERO,
                     );
                 }
-                self.daisy_cutter_flight_reg.record_drop();
+                self.deliveries.daisy_cutter.record_drop();
             }
         }
 
@@ -844,7 +844,7 @@ impl GameLogic {
                     Some(id),
                     None,
                 );
-                self.daisy_cutter_flight_reg.record_detonation();
+                self.deliveries.daisy_cutter.record_detonation();
                 destroy.push(id);
             }
         }
@@ -1018,7 +1018,7 @@ impl GameLogic {
             o.movement.target_position = None;
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.anthrax_bomb_flight_reg.record_transport();
+        self.deliveries.anthrax_bomb.record_transport();
         let _ = self.create_delivery_radius_decal_with_effects(
             tid,
             target,

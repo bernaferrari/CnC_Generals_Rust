@@ -23,7 +23,7 @@ fn anthrax_bomb_exits_plane_at_delivery_distance_not_over_click() {
         logic.frame = f;
         let plane_before = logic.host_object(jet).map(|o| o.get_position());
         let _ = logic.update_anthrax_bomb_flights();
-        if logic.anthrax_bomb_flight_reg.bombs_dropped >= 1 {
+        if logic.deliveries.anthrax_bomb.bombs_dropped >= 1 {
             plane_at_drop = plane_before;
             bomb_pos = logic
                 .host_objects()
@@ -91,12 +91,12 @@ fn anthrax_gamma_science_drops_gamma_bomb_and_field() {
     for f in 0..400 {
         logic.frame = f;
         let _ = logic.update_anthrax_bomb_flights();
-        if logic.anthrax_bomb_flight_reg.toxin_fields_spawned >= 1 {
+        if logic.deliveries.anthrax_bomb.toxin_fields_spawned >= 1 {
             break;
         }
     }
-    assert!(logic.anthrax_bomb_flight_reg.bombs_dropped >= 1);
-    assert!(logic.anthrax_bomb_flight_reg.toxin_fields_spawned >= 1);
+    assert!(logic.deliveries.anthrax_bomb.bombs_dropped >= 1);
+    assert!(logic.deliveries.anthrax_bomb.toxin_fields_spawned >= 1);
     let field = logic
         .special_power_strikes
         .toxin_fields()
@@ -131,7 +131,7 @@ fn cluster_mines_bomb_exits_plane_not_over_click() {
         logic.frame = f;
         let plane_before = logic.host_object(jet).map(|o| o.get_position());
         let _ = logic.update_cluster_mines_flights();
-        if logic.cluster_mines_flight_reg.bombs_dropped >= 1 {
+        if logic.deliveries.cluster_mines.bombs_dropped >= 1 {
             plane_at_drop = plane_before;
             bomb_pos = logic
                 .host_objects()
@@ -581,7 +581,7 @@ fn sneak_shockwave_damages_under_construction_structures() {
         .unwrap();
     {
         let obj = logic.objects.get_mut(&building).unwrap();
-        obj.construction_percent = 0.5;
+        obj.construction.percent = 0.5;
         obj.status.under_construction = true;
     }
     let hp_building0 = logic.host_object(building).unwrap().health.current;

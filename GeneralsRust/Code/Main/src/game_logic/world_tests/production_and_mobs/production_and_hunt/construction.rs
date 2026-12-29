@@ -295,14 +295,14 @@ fn dozer_construction_rate_applies_handicap_buildtime() {
     {
         let obj = logic.host_object_mut(pad_id).expect("pad");
         obj.set_status_under_construction(true);
-        obj.construction_percent = 0.0;
+        obj.construction.percent = 0.0;
     }
     assert!(logic.resume_construction(&[dozer], pad_id).expect("resume"));
     // The builder walks to its dock; the first BUILD frame is the first progress.
     let mut progress = 0.0;
     for _ in 0..300 {
         advance_logic_frames(&mut logic, 1);
-        progress = logic.host_object(pad_id).unwrap().construction_percent;
+        progress = logic.host_object(pad_id).unwrap().construction.percent;
         if progress > 0.0 {
             break;
         }
@@ -345,7 +345,7 @@ fn arrived_moving_dozer_builds_at_the_dock() {
     {
         let obj = logic.host_object_mut(pad_id).expect("pad");
         obj.set_status_under_construction(true);
-        obj.builder_id = Some(dozer);
+        obj.construction.builder_id = Some(dozer);
     }
     {
         let ai_entry_frame = logic.frame;
@@ -373,7 +373,7 @@ fn arrived_moving_dozer_builds_at_the_dock() {
         obj.waiting_for_path = false;
     }
     let _ = logic.update_construction(&[pad_id], 1.0);
-    let progress = logic.host_object(pad_id).unwrap().construction_percent;
+    let progress = logic.host_object(pad_id).unwrap().construction.percent;
     assert!(
         progress > 0.0,
         "an arrived dozer still tagged Moving must build, got {progress}"
@@ -411,7 +411,7 @@ fn simulation_step_builds_when_dozer_is_at_the_pad() {
     {
         let obj = logic.host_object_mut(pad_id).expect("pad");
         obj.set_status_under_construction(true);
-        obj.builder_id = Some(dozer);
+        obj.construction.builder_id = Some(dozer);
     }
     {
         let ai_entry_frame = logic.frame;
@@ -441,7 +441,7 @@ fn simulation_step_builds_when_dozer_is_at_the_pad() {
     for _ in 0..30 {
         logic.update();
     }
-    let progress = logic.host_object(pad_id).unwrap().construction_percent;
+    let progress = logic.host_object(pad_id).unwrap().construction.percent;
     assert!(
         progress > 0.0,
         "a simulation step must build while the dozer is at the pad, got {progress}"
@@ -470,7 +470,7 @@ fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Opt
         let obj = logic.host_object_mut(pad_id).expect("pad");
         obj.template_mut().build_time = 0.1; // 3 frames
         obj.set_status_under_construction(true);
-        obj.construction_percent = 0.0;
+        obj.construction.percent = 0.0;
     }
     assert!(logic.resume_construction(&[dozer], pad_id).expect("resume"));
     let action = logic
@@ -484,7 +484,7 @@ fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Opt
         advance_logic_frames(&mut logic, 1);
         let done = logic
             .host_object(pad_id)
-            .is_some_and(|pad| !pad.status.under_construction && pad.construction_percent >= 1.0);
+            .is_some_and(|pad| !pad.status.under_construction && pad.construction.percent >= 1.0);
         if done {
             let unit = logic.host_object(dozer).expect("dozer");
             path_end = unit.movement.path.last().copied();
@@ -504,9 +504,9 @@ fn simulation_step_finishes_a_short_build() {
     let (logic, pad_id, dozer, action, end_dock, path_end) = run_authored_short_build();
     let pad = logic.host_object(pad_id).unwrap();
     assert!(
-        !pad.status.under_construction && pad.construction_percent >= 1.0,
+        !pad.status.under_construction && pad.construction.percent >= 1.0,
         "a short build must finish, percent={} under={}",
-        pad.construction_percent,
+        pad.construction.percent,
         pad.status.under_construction
     );
     let path_end = path_end.expect("completion-frame path to the end dock");

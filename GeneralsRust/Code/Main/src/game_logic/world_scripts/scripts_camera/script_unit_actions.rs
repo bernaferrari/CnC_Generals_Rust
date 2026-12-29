@@ -70,7 +70,7 @@ impl GameLogic {
                         && object.get_template().supply_truck_metadata.is_some()
                         && let Some(object) = self.host_object_mut(id)
                     {
-                        object.supply_truck_force_pending = true;
+                        object.supply.force_pending = true;
                     }
                 }
             }

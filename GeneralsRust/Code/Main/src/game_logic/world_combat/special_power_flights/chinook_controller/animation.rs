@@ -82,7 +82,7 @@ mod tests {
         assert!(logic.dump_chinook_cargo_on_entry(id, &mut Default::default()));
         let obj = logic.host_object(id).unwrap();
         assert_eq!(obj.carried_supply_boxes(), 0);
-        assert_eq!(obj.drawable_supply_boxes, 0);
+        assert_eq!(obj.supply.drawable_boxes, 0);
     }
 
     #[test]

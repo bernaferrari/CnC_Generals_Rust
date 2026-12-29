@@ -2,6 +2,8 @@ use super::*;
 use super::{dozer_tasks, material_commands, runtime_attachment};
 use generals_sim::object::locomotor::FinalPosition;
 
+/// A live simulation actor. Flat serde names are for JSON interchange.
+/// Binary saves use explicit ObjectSnapshot records and their continuations.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Object {
     /// Immutable classification policy; wire/clone admission is rebound explicitly.
@@ -85,48 +87,16 @@ pub struct Object {
     pub rebuild_hole: Rare<generals_sim::rebuild_hole::RebuildHoleState>,
     /// C++ Object::m_producerID (hole is producer of reconstructing building).
     pub producer_id: Option<ObjectId>,
-    /// C++ Object::m_builderID residual — exclusive dozer/worker building this
-    /// structure. DozerAIUpdate refuses a second builder when this is set
-    /// (DozerAIUpdate.cpp:305).
-    #[serde(default)]
-    pub builder_id: Option<ObjectId>,
+    #[serde(flatten)]
+    pub construction: Construction,
     /// Canonical requested/entered Dozer task owner, initialized with Object.
     #[serde(default)]
     pub dozer_tasks: Rare<dozer_tasks::DozerTasks>,
 
-    /// C++ SupplyTruckAIUpdate/WorkerAIUpdate::m_preferredDock.
-    ///
-    /// AIPlayer deliberately issues its collector dock command as
-    /// `CMD_FROM_PLAYER`, which makes the chosen SupplyCenter persist across
-    /// gather/return cycles instead of letting ResourceManager choose a
-    /// different nearby center.
-    #[serde(default)]
-    pub preferred_dock_id: Option<ObjectId>,
-    /// C++ one-shot SpawnBehavior state for SupplyCenter/Stash starter collectors.
-    ///
-    /// The spawned unit can die, but `OneShot = Yes` must not become eligible
-    /// again merely because no live child remains.
-    #[serde(default)]
-    pub supply_center_spawn_behavior_fired: bool,
-    /// C++ `SupplyTruckAIUpdate::m_stateMachine` compact state.
-    #[serde(default)]
-    pub supply_truck_state: SupplyTruckState,
-    /// C++ `m_forceWantingState`; consumed exactly once after the authored
-    /// SupplyCenter exit completes.
-    #[serde(default)]
-    pub supply_truck_force_pending: bool,
-    /// Earliest frame at which the current warehouse/center dock may act.
-    #[serde(default)]
-    pub supply_truck_next_dock_action_frame: u32,
-    /// SupplyWarehouseDockUpdate::m_boxesStored.
-    #[serde(default)]
-    pub(super) warehouse_boxes: i32,
-    /// SupplyTruckAIInterface's physical cargo, including Chinook and Worker.
-    #[serde(default)]
-    pub(super) carried_supply_boxes: i32,
-    /// C++ `DockUpdate::m_activeDocker` — only this docker may enter/act.
-    #[serde(default)]
-    pub dock_active_docker: Option<ObjectId>,
+    #[serde(flatten)]
+    pub supply: Supply,
+    #[serde(flatten)]
+    pub docking: Docking,
     /// C++ `RailedTransportAIUpdate` runtime (`m_inTransit`,
     /// `m_waypointDataLoaded`, `m_currentPath`, `m_path[0..m_numPaths]`).
     #[serde(default)]
@@ -135,21 +105,8 @@ pub struct Object {
     #[serde(default)]
     pub(crate) railed_dock: Rare<generals_sim::railed_transport::RailedDockState>,
 
-    /// C++ `Drawable::updateDrawableSupplyStatus` current boxes.
-    #[serde(default)]
-    pub drawable_supply_boxes: i32,
-    /// C++ startingBoxes argument to `updateDrawableSupplyStatus`.
-    #[serde(default)]
-    pub drawable_supply_max_boxes: i32,
-    /// C++ RepairDockUpdate runtime cache.
-    #[serde(default)]
-    pub(crate) repair_dock_cache: generals_sim::docking::RepairDockCache,
-
     /// C++ HighlanderBody (cannot die from normal damage).
     pub highlander_body: bool,
-    /// C++ ProductionUpdate m_constructionCompleteFrame.
-    /// Absolute frame when CONSTRUCTION_COMPLETE bit should clear (0 = inactive).
-    pub construction_complete_clear_frame: u32,
     /// C++ Object::m_soleHealingBenefactorID.
     pub sole_healing_benefactor: Option<ObjectId>,
     /// C++ Object::m_soleHealingBenefactorExpirationFrame.
@@ -587,9 +544,6 @@ pub struct Object {
     #[serde(default)]
     pub charge_plant_unpack_remaining_seconds: Option<f32>,
 
-    /// Construction progress (0.0 to 1.0)
-    pub construction_percent: f32,
-
     /// Building-specific data (present for structures)
     pub building_data: Option<Box<BuildingData>>,
 
@@ -611,15 +565,8 @@ pub struct Object {
     #[serde(default)]
     pub script_flash: generals_sim::script_flash::ScriptFlashState,
 
-    /// Monotonic callback stamp for synchronous DockUpdate reservation cancel.
-    /// Runtime-only; the owning GameLogic reconciles changes before queue use.
-    #[serde(skip)]
-    pub(crate) dock_cancel_epoch: u64,
     /// Canonical retained AI state belongs to this admitted Object.
     pub(crate) unit_ai_runtime: generals_sim::object::ai::UnitAiState,
-    /// Player completion admits power even when instant construction retains UC.
-    #[serde(skip)]
-    pub(crate) construction_power_admitted: bool,
 
     // Command system compatibility fields
     /// Object type identifier

@@ -23,7 +23,7 @@ fn emp_pulse_flight_disables_on_impact() {
         .unwrap();
     assert!(!logic.host_object(foe).unwrap().is_disabled());
     assert!(logic.activate_emp_pulse(1, Vec3::new(140.0, 0.0, 0.0), Some(cc_id)));
-    assert!(logic.emp_pulse_flight_reg.transports_spawned >= 1);
+    assert!(logic.deliveries.emp_pulse.transports_spawned >= 1);
     // Not yet disabled until bomb impact.
     assert!(
         !logic.host_object(foe).unwrap().is_disabled()
@@ -34,7 +34,7 @@ fn emp_pulse_flight_disables_on_impact() {
         let _ = logic.update_emp_pulse_flights();
         // C++ EMPUpdate fires doDisableAttack StartFadeTime (9 frames) after
         // the spheroid spawns, so the disable trails the bomb detonation.
-        if logic.emp_pulse_flight_reg.detonations >= 1
+        if logic.deliveries.emp_pulse.detonations >= 1
             && (logic
                 .host_object(foe)
                 .map(|o| o.is_disabled())
@@ -44,8 +44,8 @@ fn emp_pulse_flight_disables_on_impact() {
             break;
         }
     }
-    assert!(logic.emp_pulse_flight_reg.bombs_dropped >= 1);
-    assert!(logic.emp_pulse_flight_reg.detonations >= 1);
+    assert!(logic.deliveries.emp_pulse.bombs_dropped >= 1);
+    assert!(logic.deliveries.emp_pulse.detonations >= 1);
     assert!(
         logic
             .host_object(foe)
@@ -91,7 +91,7 @@ fn cluster_mines_flight_places_field() {
             "inbound cluster DeliveryDecal ring missing"
         );
     }
-    assert!(logic.cluster_mines_flight_reg.transports_spawned >= 1);
+    assert!(logic.deliveries.cluster_mines.transports_spawned >= 1);
     assert!(
         logic.special_power_strikes().view_object_count() >= 1,
         "Cluster Mines must spawn SpecialPowerViewObject at the drop"
@@ -108,13 +108,13 @@ fn cluster_mines_flight_places_field() {
     for f in 0..400 {
         logic.frame = f;
         let _ = logic.update_cluster_mines_flights();
-        if logic.cluster_mines_flight_reg.minefields_placed >= 1 {
+        if logic.deliveries.cluster_mines.minefields_placed >= 1 {
             break;
         }
     }
-    assert!(logic.cluster_mines_flight_reg.bombs_dropped >= 1);
-    assert!(logic.cluster_mines_flight_reg.minefields_placed >= 1);
-    assert!(logic.cluster_mines_flight_reg.mines_spawned >= 1);
+    assert!(logic.deliveries.cluster_mines.bombs_dropped >= 1);
+    assert!(logic.deliveries.cluster_mines.minefields_placed >= 1);
+    assert!(logic.deliveries.cluster_mines.mines_spawned >= 1);
     let mines_after = logic
         .host_objects()
         .registered_values()
@@ -170,14 +170,14 @@ fn anthrax_bomb_flight_drops_payload() {
             Some(crate::game_logic::host_deliver_payload::CargoPayload::Anthrax(_))
         )
     );
-    assert!(logic.anthrax_bomb_flight_reg.transports_spawned >= 1);
+    assert!(logic.deliveries.anthrax_bomb.transports_spawned >= 1);
     for f in 0..400 {
         logic.frame = f;
         let _ = logic.update_anthrax_bomb_flights();
         // The residual payload lands at the release pose (DeliveryDistance
         // band), not at the target; hold the victim under the falling bomb so
         // the C++ impact blast is observable.
-        if logic.anthrax_bomb_flight_reg.bombs_dropped >= 1 {
+        if logic.deliveries.anthrax_bomb.bombs_dropped >= 1 {
             let bomb_pos = logic
                 .host_objects()
                 .registered_values()
@@ -196,13 +196,13 @@ fn anthrax_bomb_flight_drops_payload() {
                 }
             }
         }
-        if logic.anthrax_bomb_flight_reg.detonations >= 1 {
+        if logic.deliveries.anthrax_bomb.detonations >= 1 {
             break;
         }
     }
-    assert!(logic.anthrax_bomb_flight_reg.bombs_dropped >= 1);
-    assert!(logic.anthrax_bomb_flight_reg.detonations >= 1);
-    assert!(logic.anthrax_bomb_flight_reg.toxin_fields_spawned >= 1);
+    assert!(logic.deliveries.anthrax_bomb.bombs_dropped >= 1);
+    assert!(logic.deliveries.anthrax_bomb.detonations >= 1);
+    assert!(logic.deliveries.anthrax_bomb.toxin_fields_spawned >= 1);
     let hp1 = logic
         .host_object(foe)
         .map(|o| o.health.current)
@@ -247,5 +247,5 @@ fn anthrax_bomb_queue_spawns_one_cargo_plane() {
         planes, 1,
         "Anthrax must not also run generic execute_ocl (got {planes} cargo planes)"
     );
-    assert!(logic.anthrax_bomb_flight_reg.transports_spawned >= 1);
+    assert!(logic.deliveries.anthrax_bomb.transports_spawned >= 1);
 }

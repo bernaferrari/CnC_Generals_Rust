@@ -31,10 +31,7 @@ fn is_legal_superweapon_cash_hack_victim(victim: &Object, caster_team: Option<Te
     if victim.rebuild_hole.present {
         return false;
     }
-    if victim.status.under_construction
-        || victim.construction_percent + 0.001 < 1.0
-        || victim.status.sold
-    {
+    if victim.unfinished_for_targeting() || victim.status.sold {
         return false;
     }
     is_cash_hack_target(

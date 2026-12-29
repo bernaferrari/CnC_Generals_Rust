@@ -118,22 +118,22 @@ End
             "afterburners only at PauseBeforeTakeoff"
         );
     }
-    let queued_column = logic.airfield_runways.slots(af).iter()
+    let queued_column = logic.airfields.runways.slots(af).iter()
         .position(|slot| slot.next_takeoff == Some(jets[2]))
         .expect("third jet holds a takeoff queue place");
-    let queued = logic.airfield_runways.slots(af)[queued_column];
+    let queued = logic.airfields.runways.slots(af)[queued_column];
     let builder = crate::save_load::SnapshotBuilder::new();
     let archive = builder.create_world_snapshot(&logic).unwrap().to_bytes().unwrap();
     let saved = crate::save_load::snapshot::WorldSnapshot::from_bytes(&archive).unwrap();
     let mut restored = runway_world();
     builder.restore_from_snapshot(&saved, &mut restored).unwrap();
-    assert_eq!(restored.airfield_runways.slots(af), logic.airfield_runways.slots(af));
+    assert_eq!(restored.airfields.runways.slots(af), logic.airfields.runways.slots(af));
     restored.transfer_runway_reservation_to_next_in_line(queued.occupant.unwrap());
-    let promoted = restored.airfield_runways.slots(af)[queued_column];
+    let promoted = restored.airfields.runways.slots(af)[queued_column];
     assert_eq!(promoted.occupant, Some(jets[2]));
     assert_eq!(promoted.next_takeoff, None);
     assert!(promoted.was_in_line);
-    assert_eq!(logic.airfield_runways.slots(af)[queued_column], queued);
+    assert_eq!(logic.airfields.runways.slots(af)[queued_column], queued);
 
     // Move first jet clear and tick → frees a runway for third.
     // C++ ParkingPlaceBehavior releases a runway only once the holder is
@@ -152,7 +152,7 @@ End
     // next-in-line jet (ParkingPlaceBehavior m_nextInLineForTakeoff), so the
     // behavioral check is that jets[0] no longer holds a runway.
     let held: std::collections::HashSet<ObjectId> = logic
-        .airfield_runways
+        .airfields.runways
         .slots(af)
         .iter()
         .filter_map(|slot| slot.occupant)
@@ -279,7 +279,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
         // Landing runway released after dock.
         assert!(
             logic
-                .airfield_runways
+                .airfields.runways
                 .slots(af)
                 .iter()
                 .all(|slot| slot.occupant != Some(jet))
@@ -413,8 +413,8 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
         "helipad_takeoff_is_two_point_climb_not_altitude_pop",
         || {
             let (mut logic, pad_id, heli_id) = authored_match();
-            let parking = logic.heli_takeoff_or_landing.motion(heli_id).unwrap().points()[1];
-            logic.heli_takeoff_or_landing.remove(heli_id);
+            let parking = logic.airfields.helipad_motion.motion(heli_id).unwrap().points()[1];
+            logic.airfields.helipad_motion.remove(heli_id);
             {
                 let (heli, fixture_partition_heli) =
                     logic.host_object_and_partition_mut(heli_id).unwrap();
@@ -454,7 +454,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                     pad_y
                 );
                 assert!(
-                    logic.heli_takeoff_or_landing.motion(heli_id).is_some(),
+                    logic.airfields.helipad_motion.motion(heli_id).is_some(),
                     "two-point HeliTakeoff state must be armed"
                 );
             }
@@ -465,7 +465,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                 logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
                 let y = logic.objects.get(&heli_id).unwrap().get_position().y;
                 if (y - approach).abs() <= 3.0
-                    && logic.heli_takeoff_or_landing.motion(heli_id).is_none()
+                    && logic.airfields.helipad_motion.motion(heli_id).is_none()
                 {
                     break;
                 }
@@ -477,7 +477,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                 heli.get_position().y,
                 approach
             );
-            assert!(logic.heli_takeoff_or_landing.motion(heli_id).is_none());
+            assert!(logic.airfields.helipad_motion.motion(heli_id).is_none());
             assert!(heli.status.airborne_target);
         },
     );
@@ -510,7 +510,7 @@ fn repaired_helipad_aircraft_auto_takeoff() {
             (heli.get_position().y - pad_y).abs() < 1e-3,
             "auto-takeoff must use two-point climb, not pop"
         );
-        assert!(logic.heli_takeoff_or_landing.motion(heli_id).is_some());
+        assert!(logic.airfields.helipad_motion.motion(heli_id).is_some());
     }
 }
 
@@ -579,7 +579,7 @@ fn helipad_landing_uses_two_point_descent_not_pad_snap() {
             heli.contained_by.is_none(),
             "far helipad landing must not snap-dock"
         );
-        assert!(logic.heli_takeoff_or_landing.motion(heli_id).is_some());
+        assert!(logic.airfields.helipad_motion.motion(heli_id).is_some());
         let y = heli.get_position().y;
         assert!(y > 10.0, "descent must start from current altitude, y={y}");
     }

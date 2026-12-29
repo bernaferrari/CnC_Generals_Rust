@@ -38,7 +38,7 @@ fn airfield_dock_reloads_countermeasures() {
     // Ensure constructed residual for dock.
     if let Some(o) = logic.host_object_mut(af_id) {
         o.set_status_under_construction(false);
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
 
     let air = logic

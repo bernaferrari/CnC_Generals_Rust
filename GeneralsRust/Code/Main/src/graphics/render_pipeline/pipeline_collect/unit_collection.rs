@@ -25,7 +25,7 @@ fn rooted_stem(
     let mut stem = Stem::new(species, root, ahead.y.atan2(ahead.x), high.y * scale, reach * scale);
     stem.lean = lean.to_array();
     stem.down = f32::from(up.z < 0.12);
-    if unit.model_condition_bits >> crate::game_logic::host_enum_table_residual::aflame_model_bit() & 1 != 0 {
+    if unit.conditions.model_condition_bits >> crate::game_logic::host_enum_table_residual::aflame_model_bit() & 1 != 0 {
         stem.burning = 1.;
         stem.charred = stem.charred.max(0.55);
         stem.lost = stem.lost.max(0.25);
@@ -304,7 +304,7 @@ fn draw_candidates(
 }
 
 fn unit_death_tint(unit: &crate::presentation_frame::UnitRenderInput) -> [f32; 3] {
-    if unit.object_type != crate::presentation_frame::PresentationObjectType::Infantry {
+    if unit.conditions.object_type != crate::presentation_frame::PresentationObjectType::Infantry {
         unit.status_tint
     } else if unit.death_type_name.contains("BURNED") {
         [-0.6; 3]
@@ -591,7 +591,7 @@ impl RenderPipeline {
             }
             let object_id = u.id;
             use super::super::ruins::remains::Care;
-            let care = if enhanced { self.remains.care(u, u.logic_frame, || self.soldiers.at_rest(object_id)) } else { Care::Living };
+            let care = if enhanced { self.remains.care(u, u.conditions.logic_frame, || self.soldiers.at_rest(object_id)) } else { Care::Living };
             match care {
                 Care::Kept => continue,
                 Care::Take(kind) => taking = Some((object_id, index, kind, self.render_items.len())),
@@ -672,10 +672,10 @@ impl RenderPipeline {
             // ConditionState. Apply C++ current/next TransitionState at the
             // draw collection boundary using this RenderPipeline's explicit
             // state owner; never reconstruct a model from mesh-name suffixes.
-            let site = self.sites.look(object_id).filter(|_| u.enhanced_models && self.native_terrain.as_ref().is_some());
+            let site = self.sites.look(object_id).filter(|_| u.conditions.enhanced_models && self.native_terrain.as_ref().is_some());
             // Until the first spade goes in there is only the plan: the same
             // see-through building the player put down, for nobody else to see.
-            let planned = u.under_construction && u.enhanced_models && u.construction_percent <= 0.;
+            let planned = u.conditions.under_construction && u.conditions.enhanced_models && u.conditions.construction_percent <= 0.;
             if planned {
                 if !bypass_fow && !presentation.as_deref().is_none_or(|f| f.objects.by_id(object_id).is_none_or(|o| f.is_owned_by_local(o))) { continue; }
                 u.presentation_opacity *= PLAN_OPACITY;
@@ -709,7 +709,7 @@ impl RenderPipeline {
                 continue;
             }
 
-            if u.is_structure && self.ruins.holds(object_id) { continue; }
+            if u.conditions.is_structure && self.ruins.holds(object_id) { continue; }
             counts.alive_objects += 1;
 
             if draw_models.is_empty() && native_ghost_scales.is_none() {
@@ -765,7 +765,7 @@ impl RenderPipeline {
                 }
                 // Our own frame and cladding stand in for the authored scaffolds.
                 let framed = !planned && site.is_some_and(|s| matches!(s.0, Stage::Building | Stage::Selling));
-                if u.is_structure && u.enhanced_models && self.native_terrain.as_ref().is_some()
+                if u.conditions.is_structure && u.conditions.enhanced_models && self.native_terrain.as_ref().is_some()
                     && only_for_construction(u, draw_module_index) { continue; }
                 expected_ghost_models += 1;
                 // A queued v4 visual record is a one-shot candidate. Remove
@@ -789,8 +789,8 @@ impl RenderPipeline {
                 if !framed {
                     draw_model.adjust_construction_height(
                         &mut draw_world_matrix,
-                        u.under_construction,
-                        u.construction_percent,
+                        u.conditions.under_construction,
+                        u.conditions.construction_percent,
                         u.max_height_above_position,
                     );
                 }
@@ -952,7 +952,7 @@ impl RenderPipeline {
                         None
                     }
                     RenderModelLoadResult::Failed => {
-                        if u.enhanced_models && !scene_culled && in_frustum && !mirror_only
+                        if u.conditions.enhanced_models && !scene_culled && in_frustum && !mirror_only
                             && real_w3d_name_resolved(model_name)
                             && !model_name.eq_ignore_ascii_case("none")
                         {
@@ -1139,7 +1139,7 @@ impl RenderPipeline {
                     &pre_cull_mesh_pose,
                     &weapon_controls,
                     &authored_subobject_visibility,
-                    u.world_is_night,
+                    u.conditions.world_is_night,
                 )
             {
                 ghost_render_objects.push(render_object);
@@ -1220,7 +1220,7 @@ impl RenderPipeline {
         let use_field_replacements = self
             .forward_pass
             .field_models
-            .use_replacements(u.enhanced_models);
+            .use_replacements(u.conditions.enhanced_models);
         let first_part = self.render_items.len();
         let mut chassis = None;
         let outfit = use_field_replacements
@@ -1236,7 +1236,7 @@ impl RenderPipeline {
                 continue;
             }
             let Some(mesh_local_transform) = visible_mesh_transform(
-                w3d_model, mesh_idx, mesh_pose, u.world_is_night, &weapon_controls,
+                w3d_model, mesh_idx, mesh_pose, u.conditions.world_is_night, &weapon_controls,
                 &authored_subobject_visibility, template_name, model_name,
                 &mut self.debug_warned_bad_mesh_transforms,
             ) else { continue };
@@ -1324,7 +1324,7 @@ impl RenderPipeline {
                 let Some((palette, source)) = self.soldiers.follow(
                     (object_id, draw_module_index), outfit, u, animation_object,
                     presentation, visual_plans,
-                    self.interpolation.shown_tick(u.logic_frame), self.interpolation.projected_shadow_world(object_id, world_matrix),
+                    self.interpolation.shown_tick(u.conditions.logic_frame), self.interpolation.projected_shadow_world(object_id, world_matrix),
                     &|x, z| self.ruins.thick(x, z),
                     #[cfg(feature = "game_client")]
                     self.native_terrain.as_ref(),
@@ -1443,7 +1443,7 @@ impl RenderPipeline {
         let visible = visibility.visibility_alpha >= 1.
             && unit.drawable_shroud.raw_status == PresentationObjectShroudStatus::Clear
             && unit.presentation_opacity > 0.;
-        let Some(radius) = beacon_radius(unit.object_type, unit.selection_radius, visible, unit.destroyed)
+        let Some(radius) = beacon_radius(unit.conditions.object_type, unit.selection_radius, visible, unit.conditions.destroyed)
             else { return };
         let Some(mesh) = graphics.get_model(UNIT_BEACON).and_then(|model| model.meshes.first())
             else { return };
@@ -1577,7 +1577,7 @@ impl RenderPipeline {
         );
         if trace_id.is_some_and(|id| id == 0 || id == object_id.0)
             && matches!(
-                u.object_type,
+                u.conditions.object_type,
                 crate::presentation_frame::PresentationObjectType::Infantry
             )
             && let Some(obj) = animation_object
@@ -1595,7 +1595,7 @@ impl RenderPipeline {
                 });
             eprintln!(
                 "[infantry] frame={} id={} module={} pos={:?} vel={:?} yaw={} target={:?} clip={:?} sample={} flags={:032x} moving={} attacking={} anim={:?}",
-                u.logic_frame,
+                u.conditions.logic_frame,
                 object_id.0,
                 draw_module_index,
                 u.position,
@@ -1607,8 +1607,8 @@ impl RenderPipeline {
                     .map(|binding| binding.state_key()),
                 anim_frame,
                 u.model_condition_bits_with_combat_flags(),
-                u.moving,
-                u.attacking,
+                u.conditions.moving,
+                u.conditions.attacking,
                 animation_name,
             );
         }
@@ -1759,14 +1759,14 @@ impl RenderPipeline {
                 )
             })
             .or_else(|| {
-                (u.under_construction
+                (u.conditions.under_construction
                     && !planned
-                    && (0.0..1.0).contains(&u.construction_percent)
+                    && (0.0..1.0).contains(&u.conditions.construction_percent)
                     && u.max_height_above_position > 0.0)
                     .then(|| {
                         (
                             gameplay_to_render_transform(drawable_world_matrix).w_axis.y
-                                + u.construction_percent * u.max_height_above_position,
+                                + u.conditions.construction_percent * u.max_height_above_position,
                             0,
                         )
                     })
@@ -1782,11 +1782,11 @@ impl RenderPipeline {
             })
             .or_else(|| {
                 (u.ash > 0.
-                    && u.object_type == crate::presentation_frame::PresentationObjectType::Infantry)
+                    && u.conditions.object_type == crate::presentation_frame::PresentationObjectType::Infantry)
                     .then_some((u.ash, 3))
             })
             .or(planned.then_some((0., 4)))
-            .or_else(|| u.is_structure.then(|| self.ruins.marked(u.id)).flatten())
+            .or_else(|| u.conditions.is_structure.then(|| self.ruins.marked(u.id)).flatten())
     }
 
     fn sample_missing_model(&mut self, template_name: &str, model_name: &str, reason: &str) {

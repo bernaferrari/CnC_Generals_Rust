@@ -180,7 +180,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         game_logic.frame = f;
         let _ = game_logic.update_special_power_strikes();
         let _ = game_logic.update_anthrax_bomb_flights();
-        if detonation_frame.is_none() && game_logic.anthrax_bomb_flight_reg.detonations >= 1 {
+        if detonation_frame.is_none() && game_logic.deliveries.anthrax_bomb.detonations >= 1 {
             detonation_frame = Some(f);
         }
         if let (Some(d), None) = (detonation_frame, tox_after_first_tick) {
@@ -206,7 +206,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         "DeliverPayload approach + HeightDie fall must delay the impact (frame {detonation_frame})"
     );
     assert!(
-        game_logic.anthrax_bomb_flight_reg.bombs_dropped >= 1,
+        game_logic.deliveries.anthrax_bomb.bombs_dropped >= 1,
         "cargo plane must drop the AnthraxBomb payload"
     );
 
@@ -324,8 +324,8 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         .special_power_strikes()
         .completed_of_kind(HostSuperweaponKind::AnthraxBomb);
     assert_eq!(completed.len(), 1);
-    assert!(game_logic.anthrax_bomb_flight_reg.detonations >= 1);
-    assert!(game_logic.anthrax_bomb_flight_reg.toxin_fields_spawned >= 1);
+    assert!(game_logic.deliveries.anthrax_bomb.detonations >= 1);
+    assert!(game_logic.deliveries.anthrax_bomb.toxin_fields_spawned >= 1);
 
     game_logic.process_destroy_list();
 }

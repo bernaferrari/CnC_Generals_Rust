@@ -1405,7 +1405,7 @@ End
             pristine_bones: Some(&assets), ..Default::default()
         };
         assert!(!world.try_claim_railed_dock(ferry, rider, &mut effects).unwrap());
-        assert_eq!(world.objects[&ferry].dock_active_docker, None,
+        assert_eq!(world.objects[&ferry].docking.active_docker, None,
             "being within a pathfinding cell must not complete the approach");
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let queued = builder.create_world_snapshot(&world).unwrap();
@@ -1415,7 +1415,7 @@ End
         queued_world.admit_object_ini_sources([("rail-turret.ini".into(), ini.into())]).unwrap();
         builder.restore_from_snapshot(&queued, &mut queued_world).unwrap();
         assert!(!queued_world.try_claim_railed_dock(ferry, rider, &mut Default::default()).unwrap());
-        assert_eq!(queued_world.objects[&ferry].dock_active_docker, None);
+        assert_eq!(queued_world.objects[&ferry].docking.active_docker, None);
         assert_eq!(queued_world.objects[&ferry].railed_dock.queue_moves[&rider].goal, Vec3::new(50., 0., 0.));
         world.cancel_dock_reservation(rider);
         world.railed_dock_approach(ferry, rider, config, &mut effects).unwrap();

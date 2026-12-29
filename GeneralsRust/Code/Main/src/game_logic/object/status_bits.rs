@@ -294,7 +294,7 @@ impl Object {
         let uc_after = status_bits_has(self.core.object_status_bits, "UNDER_CONSTRUCTION");
         self.status.under_construction = uc_after;
         if uc_after && !uc_before {
-            self.construction_power_admitted = false;
+            self.construction.power_admitted = false;
         }
         if status_bits_has(self.core.object_status_bits, "REPULSOR") {
             self.status.repulsor = true;
@@ -754,7 +754,7 @@ impl Object {
     /// callbacks after releasing this Object borrow.
     pub fn set_status_under_construction(&mut self, v: bool) {
         if v && !self.under_construction_status() {
-            self.construction_power_admitted = false;
+            self.construction.power_admitted = false;
         }
         let mask = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(&[
             "UNDER_CONSTRUCTION",
@@ -1025,32 +1025,30 @@ impl Object {
     }
 
     pub(crate) fn warehouse_boxes(&self) -> i32 {
-        self.warehouse_boxes
+        self.supply.warehouse_boxes
     }
 
     pub(crate) fn set_warehouse_boxes(&mut self, boxes: i32) {
-        self.warehouse_boxes = boxes;
-        self.drawable_supply_boxes = boxes;
-        self.drawable_supply_max_boxes = self.thing.template.dock_starting_boxes.unwrap_or(0);
+        self.supply
+            .set_stock(boxes, self.thing.template.dock_starting_boxes.unwrap_or(0));
     }
 
     pub(crate) fn carried_supply_boxes(&self) -> i32 {
-        self.carried_supply_boxes
+        self.supply.carried_boxes
     }
 
     pub(crate) fn set_carried_supply_boxes(&mut self, boxes: i32) {
-        self.carried_supply_boxes = boxes;
-        self.drawable_supply_boxes = boxes;
-        self.drawable_supply_max_boxes = self
+        let capacity = self
             .thing
             .template
             .supply_truck_metadata
             .map_or(0, |metadata| metadata.max_boxes);
+        self.supply.set_cargo(boxes, capacity);
     }
 
     pub(crate) fn supply_carrier_has_cargo(&self) -> bool {
         if self.thing.template.supply_truck_metadata.is_some() {
-            self.carried_supply_boxes != 0
+            self.supply.carried_boxes != 0
         } else {
             self.stored_resources.supplies != 0
         }
@@ -1058,7 +1056,7 @@ impl Object {
 
     pub(crate) fn has_positive_supply_cargo(&self) -> bool {
         if self.thing.template.supply_truck_metadata.is_some() {
-            self.carried_supply_boxes > 0
+            self.supply.carried_boxes > 0
         } else {
             self.stored_resources.supplies > 0
         }
@@ -1148,7 +1146,7 @@ impl Object {
         if crate::game_logic::host_supply_gather::is_live_dock_ai_state(&self.ai_state())
             && self.ai_state() != state
         {
-            self.dock_cancel_epoch = self.dock_cancel_epoch.wrapping_add(1);
+            self.docking.cancel_epoch = self.docking.cancel_epoch.wrapping_add(1);
         }
         let was_entering = matches!(self.ai_state(), AIState::Entering);
         let leaving_panic_state = self.ai_state() == AIState::Panic && state != AIState::Panic;

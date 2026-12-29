@@ -197,7 +197,7 @@ impl GameLogic {
             if let Some(obj) = retired {
                 // A DockUpdate queue is module-owned; discard it with the
                 // owning dock Object rather than retaining a dead ObjectId.
-                self.remove_host_dock_approach_queue(event.id, obj.dock_active_docker);
+                self.remove_host_dock_approach_queue(event.id, obj.docking.active_docker);
                 // C++ contain onRemoving when the occupant dies: leave the
                 // garrison list and free this unit's FIREPOINT/STATION slot.
                 if let Some(cid) = obj.contained_by {
@@ -553,12 +553,12 @@ mod tests {
             .expect("rider");
         if let Some(o) = logic.host_object_mut(t1) {
             o.set_status_under_construction(false);
-            o.construction_percent = 1.0;
+            o.construction.percent = 1.0;
             let _ = o.add_occupant(uid);
         }
         if let Some(o) = logic.host_object_mut(t2) {
             o.set_status_under_construction(false);
-            o.construction_percent = 1.0;
+            o.construction.percent = 1.0;
         }
         if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(uid) {
             u.set_contained_by_with_partition_owner(Some(t1), true, fixture_partition_u);
@@ -631,7 +631,7 @@ mod tests {
             .expect("t3");
         if let Some(o) = logic.host_object_mut(t3) {
             o.set_status_under_construction(false);
-            o.construction_percent = 1.0;
+            o.construction.percent = 1.0;
         }
         assert_eq!(logic.host_object(t3).unwrap().tunnel_system_key(), key);
         logic.tunnel_network.on_tunnel_created(key, t3);

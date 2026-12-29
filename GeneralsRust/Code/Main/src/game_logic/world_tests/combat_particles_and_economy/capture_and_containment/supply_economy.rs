@@ -1073,7 +1073,7 @@ fn loaded_combat_chinook_does_not_auto_gather() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        chinook.supply_truck_state = SupplyTruckState::DockingWarehouse;
+        chinook.supply.truck_state = SupplyTruckState::DockingWarehouse;
         chinook.set_carried_supply_boxes(0);
     }
     let infantry = logic
@@ -1154,8 +1154,8 @@ fn supply_truck_force_wanting_reenters_gathering() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        collector.supply_truck_state = SupplyTruckState::Regrouping;
-        collector.supply_truck_force_pending = true;
+        collector.supply.truck_state = SupplyTruckState::Regrouping;
+        collector.supply.force_pending = true;
         collector.set_carried_supply_boxes(0);
         collector.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     }
@@ -1179,10 +1179,10 @@ fn supply_truck_force_wanting_reenters_gathering() {
     );
     assert_eq!(after.target, Some(source));
     assert!(
-        !after.supply_truck_force_pending,
+        !after.supply.force_pending,
         "Wanting onEnter clears force"
     );
-    assert_eq!(after.supply_truck_state, SupplyTruckState::Wanting);
+    assert_eq!(after.supply.truck_state, SupplyTruckState::Wanting);
 }
 
 #[test]
@@ -1237,7 +1237,7 @@ fn worker_gather_arms_mine_clearing_detail() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        worker.supply_truck_state = SupplyTruckState::DockingWarehouse;
+        worker.supply.truck_state = SupplyTruckState::DockingWarehouse;
         assert!(!worker.test_weapon_condition(8));
     }
 

@@ -240,7 +240,7 @@ fn structure_exposes_command_sell() {
     // Under construction: CancelConstruction, not Sell.
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = true;
-        o.construction_percent = 0.4;
+        o.construction.percent = 0.4;
     }
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let cmds2 = frame2.unit_command_buttons();
@@ -552,7 +552,7 @@ fn presentation_feeds_unit_command_panel_buttons() {
 
     if let Some(o) = logic.host_object_mut(barracks) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     }
     logic.select_objects(0, vec![barracks]);

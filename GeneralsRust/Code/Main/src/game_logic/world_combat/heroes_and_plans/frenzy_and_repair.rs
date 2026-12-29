@@ -137,8 +137,7 @@ impl GameLogic {
                     || obj.weapon.is_some()
                     || obj.secondary_weapon.is_some()
                     || obj.tertiary_weapon.is_some();
-                let under_construction =
-                    obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
+                let under_construction = obj.unfinished_for_targeting();
                 Some((
                     *id,
                     is_structure,
@@ -187,8 +186,7 @@ impl GameLogic {
                 || occ.weapon.is_some()
                 || occ.secondary_weapon.is_some()
                 || occ.tertiary_weapon.is_some();
-            let under_construction =
-                occ.status.under_construction || occ.construction_percent + 0.001 < 1.0;
+            let under_construction = occ.unfinished_for_targeting();
             if !is_legal_frenzy_target(is_structure, true, true, can_attack, under_construction) {
                 continue;
             }
@@ -318,8 +316,7 @@ impl GameLogic {
                     obj.team == caster_team && caster_team != Team::Neutral,
                     player_allies,
                 );
-                let under_construction =
-                    obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
+                let under_construction = obj.unfinished_for_targeting();
                 let is_damaged = obj.health.current + 0.01 < obj.health.maximum;
                 Some((*id, is_vehicle, is_ally, under_construction, is_damaged))
             })

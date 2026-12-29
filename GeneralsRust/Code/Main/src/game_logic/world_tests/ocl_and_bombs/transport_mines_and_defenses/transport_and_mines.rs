@@ -495,14 +495,14 @@ fn cluster_mines_special_power_places_mines() {
 
     // DeliverPayload residual: cargo plane drops bomb then mines place on impact.
     assert!(
-        game_logic.cluster_mines_flight_reg.transports_spawned >= 1
+        game_logic.deliveries.cluster_mines.transports_spawned >= 1
             || game_logic.mine_places() as usize >= 1,
         "ClusterMines must spawn cargo residual or place mines"
     );
     for f in 0..400 {
         game_logic.frame = f;
         let _ = game_logic.update_cluster_mines_flights();
-        if game_logic.cluster_mines_flight_reg.minefields_placed >= 1
+        if game_logic.deliveries.cluster_mines.minefields_placed >= 1
             || game_logic.mine_places() as usize >= CLUSTER_MINE_COUNT
         {
             break;

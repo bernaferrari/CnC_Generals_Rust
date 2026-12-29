@@ -590,7 +590,7 @@ impl GameLogic {
             is_moving: obj.status.moving,
             is_attacking: obj.status.attacking,
             under_construction: obj.status.under_construction,
-            construction_percent: obj.construction_percent,
+            construction_percent: obj.construction.percent,
             experience_level: obj.experience.level,
             ai_state: obj.ai_state().clone(),
             can_attack: obj.can_attack(),

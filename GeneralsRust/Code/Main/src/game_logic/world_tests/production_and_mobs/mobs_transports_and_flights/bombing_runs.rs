@@ -101,16 +101,16 @@ fn moab_flight_uses_jet_b3() {
         logic.host_object(jet).unwrap().template_name,
         "AmericaJetB3"
     );
-    assert!(logic.daisy_cutter_flight_reg.moab_transports_spawned >= 1);
+    assert!(logic.deliveries.daisy_cutter.moab_transports_spawned >= 1);
     for f in 0..400 {
         logic.frame = f;
         logic.update_daisy_cutter_flights().unwrap();
-        if logic.daisy_cutter_flight_reg.detonations >= 1 {
+        if logic.deliveries.daisy_cutter.detonations >= 1 {
             break;
         }
     }
-    assert!(logic.daisy_cutter_flight_reg.bombs_dropped >= 1);
-    assert!(logic.daisy_cutter_flight_reg.detonations >= 1);
+    assert!(logic.deliveries.daisy_cutter.bombs_dropped >= 1);
+    assert!(logic.deliveries.daisy_cutter.detonations >= 1);
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn daisy_science_moab_upgrades_b52_to_b3() {
         b3,
         "SCIENCE_MOAB UpgradeOCL must send AmericaJetB3, not B52"
     );
-    assert!(logic.daisy_cutter_flight_reg.moab_transports_spawned >= 1);
+    assert!(logic.deliveries.daisy_cutter.moab_transports_spawned >= 1);
 }
 
 #[test]
@@ -229,16 +229,16 @@ fn daisy_cutter_flight_drops_bomb() {
             Some(crate::game_logic::host_deliver_payload::CargoPayload::DaisyCutter(_))
         )
     );
-    assert!(logic.daisy_cutter_flight_reg.transports_spawned >= 1);
+    assert!(logic.deliveries.daisy_cutter.transports_spawned >= 1);
     for f in 0..400 {
         logic.frame = f;
         logic.update_daisy_cutter_flights().unwrap();
-        if logic.daisy_cutter_flight_reg.detonations >= 1 {
+        if logic.deliveries.daisy_cutter.detonations >= 1 {
             break;
         }
     }
-    assert!(logic.daisy_cutter_flight_reg.bombs_dropped >= 1);
-    assert!(logic.daisy_cutter_flight_reg.detonations >= 1);
+    assert!(logic.deliveries.daisy_cutter.bombs_dropped >= 1);
+    assert!(logic.deliveries.daisy_cutter.detonations >= 1);
     let hp1 = logic
         .host_object(foe)
         .map(|o| o.health.current)
@@ -521,19 +521,19 @@ fn a10_strike_flight_drops_missiles() {
     );
     // DeliverPayloadAIUpdate.cpp:770-802 creates visible payload during delivery,
     // not while the flight is constructed. Observe admitted payload at that phase.
-    assert_eq!(logic.a10_strike_flight_reg.missiles_scheduled, 0);
+    assert_eq!(logic.deliveries.a10_strike.missiles_scheduled, 0);
     for f in 0..400 {
         logic.frame = f;
         let _ = logic.update_a10_strike_flights();
-        if logic.a10_strike_flight_reg.impacts >= 1
-            && logic.a10_strike_flight_reg.missiles_scheduled >= 6
+        if logic.deliveries.a10_strike.impacts >= 1
+            && logic.deliveries.a10_strike.missiles_scheduled >= 6
         {
             break;
         }
     }
-    assert!(logic.a10_strike_flight_reg.missiles_scheduled >= 6);
-    assert!(logic.a10_strike_flight_reg.missiles_dropped >= 1);
-    assert!(logic.a10_strike_flight_reg.impacts >= 1);
+    assert!(logic.deliveries.a10_strike.missiles_scheduled >= 6);
+    assert!(logic.deliveries.a10_strike.missiles_dropped >= 1);
+    assert!(logic.deliveries.a10_strike.impacts >= 1);
 }
 
 #[test]
@@ -566,14 +566,14 @@ fn a10_missiles_drop_from_jet_when_close_not_on_timer() {
     logic.frame = 1;
     let _ = logic.update_a10_strike_flights();
     assert_eq!(
-        logic.a10_strike_flight_reg.missiles_dropped, 0,
+        logic.deliveries.a10_strike.missiles_dropped, 0,
         "must not timer-drop missiles while the jet is far from the target"
     );
     let mut first_drop_xz = None;
     for f in 2..400 {
         logic.frame = f;
         let _ = logic.update_a10_strike_flights();
-        if logic.a10_strike_flight_reg.missiles_dropped >= 1 {
+        if logic.deliveries.a10_strike.missiles_dropped >= 1 {
             first_drop_xz = logic
                 .host_objects()
                 .registered_values()
@@ -582,7 +582,7 @@ fn a10_missiles_drop_from_jet_when_close_not_on_timer() {
             break;
         }
     }
-    assert!(logic.a10_strike_flight_reg.missiles_dropped >= 1);
+    assert!(logic.deliveries.a10_strike.missiles_dropped >= 1);
     let jet_pos = logic.host_object(jet).unwrap().get_position();
     let jet_dist = ((jet_pos.x - target.x).powi(2) + (jet_pos.z - target.z).powi(2)).sqrt();
     assert!(

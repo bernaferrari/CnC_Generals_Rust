@@ -344,7 +344,7 @@ impl GameLogic {
             }
             if collector {
                 if let Some(unit) = self.host_object_mut(unit_id) {
-                    unit.supply_truck_force_pending = delivery.resource_gatherer;
+                    unit.supply.force_pending = delivery.resource_gatherer;
                 }
                 if delivery.resource_gatherer {
                     // BuildList is the player's ordered ledger. Increment and

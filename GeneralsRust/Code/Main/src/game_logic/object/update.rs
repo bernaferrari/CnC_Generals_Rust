@@ -377,7 +377,7 @@ impl Object {
     pub fn update_construction(&mut self, dt: f32) {
         if self.status.under_construction {
             let build_rate = 1.0 / self.thing.template.build_time;
-            self.construction_percent += build_rate * dt;
+            self.construction.percent += build_rate * dt;
 
             // C++ DozerAIUpdate.cpp:1708+526: start 1 HP, then
             // +maxHealth / framesToBuild each logic frame — including the
@@ -389,8 +389,8 @@ impl Object {
                 (self.health.current.max(1.0) + per_frame * logic_frames).min(self.health.maximum);
             self.internal_change_health(target - self.health.current);
 
-            if self.construction_percent >= 1.0 {
-                self.construction_percent = 1.0;
+            if self.construction.percent >= 1.0 {
+                self.construction.percent = 1.0;
                 self.set_status_under_construction(false);
             }
         }

@@ -46,7 +46,7 @@ fn collector_returns_to_assigned_supply_center_over_nearer_center() {
     let frame = logic.frame;
     {
         let collector = logic.host_object_mut(collector_id).expect("collector live");
-        collector.preferred_dock_id = Some(assigned_center);
+        collector.supply.preferred_dock_id = Some(assigned_center);
         collector.set_carried_supply_boxes(1);
         collector.set_ai_state(
             crate::game_logic::AIState::ReturningResources,
@@ -159,7 +159,7 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
         let (collector, attack_events) = logic
             .host_object_and_attack_events_mut(loose_collector)
             .expect("surviving collector live");
-        collector.preferred_dock_id = Some(missing_former_dock);
+        collector.supply.preferred_dock_id = Some(missing_former_dock);
         collector.set_order_target(
             Some(source_id),
             attack_events,
@@ -179,7 +179,7 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
     let collector = logic
         .host_object(loose_collector)
         .expect("reassigned collector live");
-    assert_eq!(collector.preferred_dock_id, Some(replacement_center));
+    assert_eq!(collector.supply.preferred_dock_id, Some(replacement_center));
     assert_eq!(collector.ai_state(), crate::game_logic::AIState::Gathering);
     assert_eq!(collector.target, Some(source_id));
     assert!(

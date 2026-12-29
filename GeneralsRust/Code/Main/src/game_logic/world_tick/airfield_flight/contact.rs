@@ -8,7 +8,7 @@ use super::*;
 
 impl GameLogic {
     pub(super) fn finish_helipad_landing(&mut self, jet_id: ObjectId, airfield_id: ObjectId) {
-        self.heli_takeoff_or_landing.remove(jet_id);
+        self.airfields.helipad_motion.remove(jet_id);
         {
             let Some(jet) = self.objects.get_mut(&jet_id) else {
                 return;

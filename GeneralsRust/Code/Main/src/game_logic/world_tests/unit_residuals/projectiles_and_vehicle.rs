@@ -192,7 +192,7 @@ fn lazr_patriot_laser_dual_slot() {
     // Mark constructed (structures start under construction).
     if let Some(p) = game_logic.host_object_mut(pat_id) {
         p.set_status_under_construction(false);
-        p.construction_percent = 100.0;
+        p.construction.percent = 100.0;
     }
 
     {
@@ -257,7 +257,7 @@ fn lazr_patriot_laser_dual_slot() {
         "Lazr Patriot ground residual must damage (dealt={dealt_g}, before={hp_before}, after={hp_after})"
     );
     assert!(
-        game_logic.observations.patriot_ground_fires > 0
+        game_logic.observations.combat.patriot_ground_fires > 0
             || game_logic.base_defense_fires() > 0,
         "patriot residual fire honesty"
     );

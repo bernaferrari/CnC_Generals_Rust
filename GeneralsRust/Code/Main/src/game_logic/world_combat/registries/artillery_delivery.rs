@@ -275,7 +275,7 @@ impl GameLogic {
             if wing_physics {
                 self.issue_artillery_aircraft_move(id, approach);
             }
-            self.artillery_barrage_flight_reg.record_transport();
+            self.deliveries.artillery_barrage.record_transport();
             first = first.or(Some(id));
             if index == 0 {
                 if let Some(nugget) = definition {
@@ -375,7 +375,7 @@ impl GameLogic {
                         .release_reinforcement_payload(id, effects)?
                         .is_some()
                     {
-                        self.artillery_barrage_flight_reg.record_drop();
+                        self.deliveries.artillery_barrage.record_drop();
                     }
                     // DeliveringState keeps kicking one contained item out every
                     // DropDelay until the carrier roster is empty.  The state
@@ -395,7 +395,7 @@ impl GameLogic {
                         }
                     }
                 } else if let Some(shell) = self.release_artillery_payload(id, aim, payload, effects)? {
-                    self.artillery_barrage_flight_reg.record_drop();
+                    self.deliveries.artillery_barrage.record_drop();
                     if let Some(strike) = strike {
                         self.special_power_strikes
                             .track_artillery_projectile(strike, shell);
@@ -942,7 +942,7 @@ impl GameLogic {
                     Some(id),
                     None,
                 );
-                self.artillery_barrage_flight_reg.record_impact();
+                self.deliveries.artillery_barrage.record_impact();
                 if let Some(strike) = self
                     .special_power_strikes
                     .artillery_strike_for_projectile(id)

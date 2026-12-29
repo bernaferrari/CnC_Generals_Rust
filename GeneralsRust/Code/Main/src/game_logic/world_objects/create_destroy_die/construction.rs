@@ -360,7 +360,7 @@ impl GameLogic {
         observe_factory(self, id);
         if let Some(object) = self.objects.get_mut(&id) {
             object.producer_id = constructor;
-            object.builder_id = constructor;
+            object.construction.builder_id = constructor;
         }
         if let (Some(player_id), Some(cost)) = (owner_player_id, cost) {
             let player = (match self.players.get_mut(&player_id) {
@@ -391,7 +391,7 @@ impl GameLogic {
         // Player::onStructureCreated is intentionally empty in C++ (1628).
         // This is not the completion callback and must not activate power/score.
         if let Some(object) = self.objects.get_mut(&id) {
-            object.construction_percent = 0.0;
+            object.construction.percent = 0.0;
             object.internal_change_health(1.0 - object.health.current);
             object.set_under_construction_model_conditions(false);
         }

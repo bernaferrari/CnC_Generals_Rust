@@ -135,7 +135,7 @@ impl GameLogic {
                 repair_target_pos,
                 radar_notifications::RadarKind::Generic,
             );
-            #[cfg(test)] { self.observations.repair_complete_events = self.observations.repair_complete_events.saturating_add(1); }
+            #[cfg(test)] { self.observations.construction.repair_complete_events = self.observations.construction.repair_complete_events.saturating_add(1); }
             self.release_dozer_repair_order(object_id)?;
             return Ok(());
         }
@@ -190,7 +190,7 @@ impl GameLogic {
             // C++ DOZER:RepairComplete.
             let msg = "DOZER:RepairComplete";
             self.queue_radar_message_at(msg, repair_pos, radar_notifications::RadarKind::Generic);
-            #[cfg(test)] { self.observations.repair_complete_events = self.observations.repair_complete_events.saturating_add(1); }
+            #[cfg(test)] { self.observations.construction.repair_complete_events = self.observations.construction.repair_complete_events.saturating_add(1); }
             self.release_dozer_repair_order(object_id)?;
         }
         Ok(())

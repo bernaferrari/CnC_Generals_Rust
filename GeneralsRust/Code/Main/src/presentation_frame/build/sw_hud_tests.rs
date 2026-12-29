@@ -125,7 +125,7 @@ fn spawn_sw(
         .expect("sw");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.special_powers.authored_special_power_timers.entry(0).or_default().0 = object_remaining;
         o.special_powers.authored_public_timer_registered.insert(0);
         o.special_power_cooldown_remaining = object_remaining;
@@ -413,11 +413,11 @@ fn script_hide_and_uc_skip_sold_keeps_row() {
     );
     if let Some(o) = logic.host_object_mut(uc) {
         o.status.under_construction = true;
-        o.construction_percent = 0.4;
+        o.construction.percent = 0.4;
     }
     if let Some(o) = logic.host_object_mut(ready) {
         o.status.sold = true;
-        o.construction_percent = 0.999;
+        o.construction.percent = 0.999;
         o.status.under_construction = false;
     }
     logic.hide_script_superweapon_object_for_test(hidden);

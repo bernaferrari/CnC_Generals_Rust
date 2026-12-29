@@ -55,8 +55,8 @@ fn supply_wanting_skips_enemy_warehouse_even_when_players_share_faction() {
         .expect("collector");
     {
         let object = logic.host_object_mut(collector).expect("collector mut");
-        object.supply_truck_force_pending = true;
-        object.supply_truck_state = crate::game_logic::SupplyTruckState::Wanting;
+        object.supply.force_pending = true;
+        object.supply.truck_state = crate::game_logic::SupplyTruckState::Wanting;
         object.set_ai_state(
             AIState::Idle,
             0,
@@ -126,9 +126,9 @@ fn supply_wanting_prefers_valid_dock_past_scan_limit_and_falls_back_when_empty()
         .expect("collector");
     {
         let object = logic.host_object_mut(collector).expect("collector mut");
-        object.preferred_dock_id = Some(preferred);
-        object.supply_truck_force_pending = true;
-        object.supply_truck_state = SupplyTruckState::Wanting;
+        object.supply.preferred_dock_id = Some(preferred);
+        object.supply.force_pending = true;
+        object.supply.truck_state = SupplyTruckState::Wanting;
         object.set_ai_state(
             AIState::Idle,
             0,
@@ -152,9 +152,9 @@ fn supply_wanting_prefers_valid_dock_past_scan_limit_and_falls_back_when_empty()
     {
         let object = logic.host_object_mut(collector).unwrap();
         object.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-        object.preferred_dock_id = Some(preferred);
-        object.supply_truck_force_pending = true;
-        object.supply_truck_state = SupplyTruckState::Wanting;
+        object.supply.preferred_dock_id = Some(preferred);
+        object.supply.force_pending = true;
+        object.supply.truck_state = SupplyTruckState::Wanting;
         object.set_ai_state(
             AIState::Idle,
             0,
@@ -243,9 +243,9 @@ fn supply_wanting_falls_back_when_preferred_warehouse_approach_is_full() {
         .expect("collector");
     {
         let object = logic.host_object_mut(collector).expect("collector mut");
-        object.preferred_dock_id = Some(preferred);
-        object.supply_truck_force_pending = true;
-        object.supply_truck_state = SupplyTruckState::Wanting;
+        object.supply.preferred_dock_id = Some(preferred);
+        object.supply.force_pending = true;
+        object.supply.truck_state = SupplyTruckState::Wanting;
         object.set_ai_state(
             AIState::Idle,
             0,
@@ -339,7 +339,7 @@ fn complete_one_slot_center(logic: &mut GameLogic, center_id: ObjectId) {
     let center = logic.host_object_mut(center_id).expect("center");
     center.selection_radius = 40.0;
     center.set_status_under_construction(false);
-    center.construction_percent = 1.0;
+    center.construction.percent = 1.0;
 }
 
 fn spawn_center_queue_truck(logic: &mut GameLogic, position: Vec3) -> ObjectId {
@@ -392,9 +392,9 @@ fn spawn_loaded_center_collector(
     {
         let object = logic.host_object_mut(collector).expect("collector");
         object.set_carried_supply_boxes(1);
-        object.preferred_dock_id = preferred;
-        object.supply_truck_force_pending = true;
-        object.supply_truck_state = crate::game_logic::SupplyTruckState::Wanting;
+        object.supply.preferred_dock_id = preferred;
+        object.supply.force_pending = true;
+        object.supply.truck_state = crate::game_logic::SupplyTruckState::Wanting;
     }
     set_test_ai_state(logic, collector, AIState::Idle);
     collector
@@ -466,7 +466,7 @@ fn supply_center_selection_full_only_regroups_without_deposit() {
     let object = logic.host_object(collector).expect("collector");
     assert_ne!(object.ai_state(), AIState::ReturningResources);
     assert_eq!(
-        object.supply_truck_state,
+        object.supply.truck_state,
         crate::game_logic::SupplyTruckState::Regrouping,
         "C++ Wanting failure enters regroup rather than docking the full center"
     );
@@ -492,7 +492,7 @@ fn supply_center_selection_resumes_after_approach_slot_frees() {
     logic
         .update_support_states_for_test(&[collector], 1.0 / 30.0);
     assert_eq!(
-        logic.host_object(collector).expect("collector").supply_truck_state,
+        logic.host_object(collector).expect("collector").supply.truck_state,
         crate::game_logic::SupplyTruckState::Regrouping
     );
 
@@ -564,8 +564,8 @@ fn admitted_supply_dock_still_transfers_if_relationship_changes_in_transit() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        object.supply_truck_state = SupplyTruckState::DockingWarehouse;
-        object.supply_truck_next_dock_action_frame = 0;
+        object.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        object.supply.next_dock_action_frame = 0;
     }
     // The source is legal when the dock session is admitted and the truck
     // starts travelling. C++ AIDock does not re-run ActionManager at action().
@@ -638,9 +638,9 @@ fn supply_warehouse_scan_uses_cpp_strict_radius_and_zero_semantics() {
             .expect("collector");
         {
             let object = logic.host_object_mut(collector).unwrap();
-            object.preferred_dock_id = preferred.then_some(source);
-            object.supply_truck_force_pending = true;
-            object.supply_truck_state = SupplyTruckState::Wanting;
+            object.supply.preferred_dock_id = preferred.then_some(source);
+            object.supply.force_pending = true;
+            object.supply.truck_state = SupplyTruckState::Wanting;
             object.set_ai_state(
                 AIState::Idle,
                 0,
@@ -728,20 +728,20 @@ fn supply_center_deposit_reselects_preference_instead_of_reusing_enemy_source() 
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        object.preferred_dock_id = Some(former_source);
+        object.supply.preferred_dock_id = Some(former_source);
         object.set_carried_supply_boxes(1);
         object.set_ai_state(
             AIState::ReturningResources,
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        object.supply_truck_state = SupplyTruckState::DockingCenter;
-        object.supply_truck_next_dock_action_frame = 0;
+        object.supply.truck_state = SupplyTruckState::DockingCenter;
+        object.supply.next_dock_action_frame = 0;
     }
     // Change the preferred warehouse while returning. The source that was
     // preferred on departure has become enemy-owned; a new WANTING session
     // must query a legal destination after the center deposit.
-    logic.host_object_mut(collector).unwrap().preferred_dock_id = Some(preferred);
+    logic.host_object_mut(collector).unwrap().supply.preferred_dock_id = Some(preferred);
 
     let _ = logic.update_support_states(&[collector, center_id], 1.0 / 30.0);
 
@@ -785,13 +785,13 @@ fn active_supply_delivery_finishes_when_another_carrier_fills_the_waiting_line()
         logic.update_support_states(&[active], 1. / 30.).unwrap();
     }
     assert_eq!(
-        logic.host_object(center).unwrap().dock_active_docker,
+        logic.host_object(center).unwrap().docking.active_docker,
         Some(active)
     );
     let waiting = fill_one_slot_center(&mut logic, center);
     logic.update_support_states(&[active], 1. / 30.).unwrap();
     assert_eq!(logic.host_object(active).unwrap().carried_supply_boxes(), 0);
-    assert_eq!(logic.host_object(center).unwrap().dock_active_docker, None);
+    assert_eq!(logic.host_object(center).unwrap().docking.active_docker, None);
     assert!(center_queue_owner(&logic, center, waiting));
     assert_eq!(logic.take_supply_dropoff_events().len(), 1);
 }
@@ -808,12 +808,12 @@ fn selling_the_only_center_releases_the_dock_and_keeps_cargo_for_its_replacement
         logic.update_support_states(&[carrier], 1. / 30.).unwrap();
     }
     assert_eq!(
-        logic.host_object(center).unwrap().dock_active_docker,
+        logic.host_object(center).unwrap().docking.active_docker,
         Some(carrier)
     );
     logic.host_object_mut(center).unwrap().set_status_sold(true);
     logic.update_support_states(&[carrier], 1. / 30.).unwrap();
-    assert_eq!(logic.host_object(center).unwrap().dock_active_docker, None);
+    assert_eq!(logic.host_object(center).unwrap().docking.active_docker, None);
     assert_eq!(
         logic.host_object(carrier).unwrap().carried_supply_boxes(),
         1

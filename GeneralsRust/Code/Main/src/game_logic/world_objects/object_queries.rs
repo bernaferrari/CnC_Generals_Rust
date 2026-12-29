@@ -233,7 +233,7 @@ impl GameLogic {
             .objects
             .get(&query_id)
             .filter(|collector| collector.thing().template.supply_truck_metadata.is_some())
-            .and_then(|collector| collector.preferred_dock_id);
+            .and_then(|collector| collector.supply.preferred_dock_id);
         if let Some(preferred) = preferred
             && self.supply_warehouse_available_for(preferred, query_id)
         {
@@ -420,7 +420,7 @@ impl GameLogic {
         let preferred = self
             .objects
             .get(&collector_id)
-            .and_then(|collector| collector.preferred_dock_id);
+            .and_then(|collector| collector.supply.preferred_dock_id);
         if let Some(center_id) = preferred {
             let valid_preferred_center = self
                 .supply_center_accepts_deposit(center_id, team, owner_player_id)

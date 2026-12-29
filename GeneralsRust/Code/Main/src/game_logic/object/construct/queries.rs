@@ -94,7 +94,13 @@ impl Object {
     }
 
     pub fn is_constructed(&self) -> bool {
-        !self.status.under_construction && self.construction_percent >= 1.0
+        !self.status.under_construction && self.construction.percent >= 1.0
+    }
+
+    /// Target eligibility allows the last thousandth of progress when the
+    /// status has already cleared. Production still requires full completion.
+    pub(crate) fn unfinished_for_targeting(&self) -> bool {
+        self.status.under_construction || self.construction.percent + 0.001 < 1.0
     }
 
     #[inline]

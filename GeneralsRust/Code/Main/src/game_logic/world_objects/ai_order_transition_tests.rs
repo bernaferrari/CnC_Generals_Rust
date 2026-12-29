@@ -955,7 +955,7 @@ fn created_structure_starts_completed() {
     let id = logic
         .create_object("HoleT", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("hole");
-    assert_eq!(logic.host_object(id).unwrap().construction_percent, 1.0);
+    assert_eq!(logic.host_object(id).unwrap().construction.percent, 1.0);
     assert!(!logic.host_object(id).unwrap().status.under_construction);
 }
 

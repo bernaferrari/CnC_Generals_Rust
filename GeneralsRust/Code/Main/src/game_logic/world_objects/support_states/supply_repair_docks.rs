@@ -93,7 +93,7 @@ impl GameLogic {
         if !self.host_dock_approach_queues.any_cancel_epoch_changed(|docker_id| {
             self.objects
                 .get(&docker_id)
-                .map(|object| object.dock_cancel_epoch)
+                .map(|object| object.docking.cancel_epoch)
         }) {
             return;
         }
@@ -108,7 +108,7 @@ impl GameLogic {
                     docker_id,
                     self.objects
                         .get(&docker_id)
-                        .map(|object| object.dock_cancel_epoch),
+                        .map(|object| object.docking.cancel_epoch),
                 )
             })
             .collect();
@@ -118,7 +118,7 @@ impl GameLogic {
                 let mut docks: Vec<_> = objects
                     .registered()
                     .filter_map(|(dock_id, dock)| {
-                        (dock.dock_active_docker == Some(docker_id)).then_some(*dock_id)
+                        (dock.docking.active_docker == Some(docker_id)).then_some(*dock_id)
                     })
                     .collect();
                 docks.sort_unstable();
@@ -130,7 +130,7 @@ impl GameLogic {
         let active_docker = self
             .objects
             .get(&dock_id)
-            .and_then(|dock| dock.dock_active_docker);
+            .and_then(|dock| dock.docking.active_docker);
         let tracked = self
             .host_dock_approach_queues
             .tracked_docker_ids_for_dock(dock_id, active_docker);
@@ -144,7 +144,7 @@ impl GameLogic {
                     docker_id,
                     self.objects
                         .get(&docker_id)
-                        .map(|object| object.dock_cancel_epoch),
+                        .map(|object| object.docking.cancel_epoch),
                 )
             })
             .collect();
@@ -154,7 +154,7 @@ impl GameLogic {
                 let mut docks: Vec<_> = objects
                     .registered()
                     .filter_map(|(dock_id, dock)| {
-                        (dock.dock_active_docker == Some(docker_id)).then_some(*dock_id)
+                        (dock.docking.active_docker == Some(docker_id)).then_some(*dock_id)
                     })
                     .collect();
                 docks.sort_unstable();
@@ -172,14 +172,14 @@ impl GameLogic {
         let current = self
             .objects
             .get(&docker_id)
-            .map(|object| object.dock_cancel_epoch);
+            .map(|object| object.docking.cancel_epoch);
         let objects = &self.objects;
         self.host_dock_approach_queues
             .reconcile_cancel_epochs(&[(docker_id, current)], |docker_id| {
                 let mut docks: Vec<_> = objects
                     .registered()
                     .filter_map(|(dock_id, dock)| {
-                        (dock.dock_active_docker == Some(docker_id)).then_some(*dock_id)
+                        (dock.docking.active_docker == Some(docker_id)).then_some(*dock_id)
                     })
                     .collect();
                 docks.sort_unstable();
@@ -194,7 +194,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(dock_id, dock)| {
-                dock.dock_active_docker
+                dock.docking.active_docker
                     .map(|docker_id| (*dock_id, docker_id))
             })
             .collect();
@@ -223,12 +223,12 @@ impl GameLogic {
     }
 
     /// Seed active-session cancellation identity after queue-tail restore has
-    /// assigned `Object::dock_active_docker` on its already-admitted objects.
+    /// assigned `Docking::active_docker` on its already-admitted objects.
     pub(crate) fn track_restored_active_docker(&mut self, docker_id: ObjectId) {
         let epoch = self
             .objects
             .get(&docker_id)
-            .map(|object| object.dock_cancel_epoch)
+            .map(|object| object.docking.cancel_epoch)
             .unwrap_or(0);
         self.host_dock_approach_queues
             .track_restored_active_docker(docker_id, epoch);
@@ -271,7 +271,7 @@ impl GameLogic {
                     docker_id,
                     self.objects
                         .get(&docker_id)
-                        .map(|object| object.dock_cancel_epoch),
+                        .map(|object| object.docking.cancel_epoch),
                 )
             })
             .collect();
@@ -280,7 +280,7 @@ impl GameLogic {
             let mut docks: Vec<_> = objects
                 .registered()
                 .filter_map(|(dock_id, dock)| {
-                    (dock.dock_active_docker == Some(docker_id)).then_some(*dock_id)
+                    (dock.docking.active_docker == Some(docker_id)).then_some(*dock_id)
                 })
                 .collect();
             docks.sort_unstable();
@@ -293,7 +293,7 @@ impl GameLogic {
         let active = dock_ids
             .into_iter()
             .filter_map(|dock_id| {
-                let docker_id = self.objects.get(&dock_id)?.dock_active_docker?;
+                let docker_id = self.objects.get(&dock_id)?.docking.active_docker?;
                 (!pending_effects.contains(&(dock_id, docker_id))).then_some((dock_id, docker_id))
             })
             .collect();
@@ -325,7 +325,7 @@ impl GameLogic {
             .filter_map(|docker_id| {
                 self.objects
                     .get(&docker_id)
-                    .map(|object| (docker_id, object.dock_cancel_epoch))
+                    .map(|object| (docker_id, object.docking.cancel_epoch))
             })
             .collect();
         self.host_dock_approach_queues
@@ -445,7 +445,7 @@ impl GameLogic {
                             | generals_sim::object::BodyDamageType::Rubble
                     );
                 (
-                    dock.dock_active_docker,
+                    dock.docking.active_docker,
                     dock.template_name.clone(),
                     dock.is_kind_of(crate::game_logic::KindOf::RepairPad),
                     dock.thing().template.dock_kind,
@@ -526,7 +526,7 @@ impl GameLogic {
         let docker_cancel_epoch = self
             .objects
             .get(&docker_id)
-            .map(|object| object.dock_cancel_epoch)
+            .map(|object| object.docking.cancel_epoch)
             .unwrap_or(0);
         let objects = &self.objects;
         let tick = {
@@ -557,14 +557,14 @@ impl GameLogic {
                 |docker_id| {
                     objects
                         .registered()
-                        .any(|(_, dock)| dock.dock_active_docker == Some(docker_id))
+                        .any(|(_, dock)| dock.docking.active_docker == Some(docker_id))
                 },
             )
         };
         match tick {
             DockApproachTick::ClearToAct => {
                 if let Some(dock) = self.objects.get_mut(&dock_id) {
-                    dock.dock_active_docker = Some(docker_id);
+                    dock.docking.active_docker = Some(docker_id);
                 }
                 if current != Some(docker_id) && arrival != DockApproachArrival::Railed {
                     self.apply_docking_model_conditions(dock_id, docker_id, DockModelTransition::Docked);
@@ -660,21 +660,12 @@ impl GameLogic {
         docker_id: ObjectId,
         transition: DockModelTransition,
     ) {
-        let was_holder = self
-            .objects
-            .get(&dock_id)
-            .is_some_and(|dock| dock.dock_active_docker == Some(docker_id));
-        if let Some(dock) = self.objects.get_mut(&dock_id) {
+        let was_holder = self.objects.get_mut(&dock_id).is_some_and(|dock| {
             dock.railed_dock.cancel_approach(docker_id);
-            if dock.dock_active_docker == Some(docker_id) {
-                dock.dock_active_docker = None;
-            }
-            if dock.repair_dock_cache.last_repair == Some(docker_id) {
-                dock.repair_dock_cache.last_repair = None;
-            }
-        }
+            dock.docking.release(docker_id)
+        });
         let active_elsewhere = self.objects.registered().any(|(other_id, dock)| {
-            *other_id != dock_id && dock.dock_active_docker == Some(docker_id)
+            *other_id != dock_id && dock.docking.active_docker == Some(docker_id)
         });
         self.host_dock_approach_queues.cancel_dock(
             dock_id,
@@ -692,7 +683,7 @@ impl GameLogic {
         self.apply_pending_host_dock_cancellation_effects();
         let mut docks = Vec::new();
         if let Some(obj) = self.objects.get(&docker_id) {
-            if let Some(id) = obj.preferred_dock_id {
+            if let Some(id) = obj.supply.preferred_dock_id {
                 docks.push(id);
             }
             if let Some(id) = obj.target {
@@ -702,8 +693,8 @@ impl GameLogic {
             }
         }
         for (id, obj) in self.objects.registered() {
-            if (obj.dock_active_docker == Some(docker_id)
-                || obj.repair_dock_cache.last_repair == Some(docker_id)
+            if (obj.docking.active_docker == Some(docker_id)
+                || obj.docking.repair.last_repair == Some(docker_id)
                 || obj.railed_dock.queue_moves.contains_key(&docker_id))
                 && !docks.contains(id)
             {
@@ -727,7 +718,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn cancel_retiring_dock_reservation(&mut self, object: &Object) {
         self.cancel_dock_reservation(object.id);
         let mut docks = Vec::new();
-        if let Some(dock) = object.preferred_dock_id {
+        if let Some(dock) = object.supply.preferred_dock_id {
             docks.push(dock);
         }
         if let Some(dock) = object.target {
@@ -894,7 +885,7 @@ impl GameLogic {
             }
             AIState::ReturningResources => {
                 if let Some(obj) = self.objects.get_mut(&docker_id) {
-                    obj.supply_truck_state = SupplyTruckState::Wanting;
+                    obj.supply.truck_state = SupplyTruckState::Wanting;
                 }
                 self.begin_supply_regroup(docker_id, team, owner, pos)?;
             }
@@ -1035,7 +1026,7 @@ impl GameLogic {
             self.repair_dock_heal_per_frame_for_docker(dock_id, docker_id, maximum, current);
         if current >= maximum {
             if let Some(dock) = self.objects.get_mut(&dock_id) {
-                dock.repair_dock_cache.last_repair = None;
+                dock.docking.repair.last_repair = None;
             }
             return false;
         }
@@ -1062,7 +1053,7 @@ impl GameLogic {
             return 0.0;
         };
         let frames = pad.thing().template.repair_dock_frames_for_full_heal;
-        pad.repair_dock_cache
+        pad.docking.repair
             .rate_for(docker_id, max_hp, current_hp, || frames)
     }
 
@@ -1145,7 +1136,7 @@ impl GameLogic {
         let preferred = self
             .objects
             .get(&collector_id)
-            .and_then(|collector| collector.preferred_dock_id);
+            .and_then(|collector| collector.supply.preferred_dock_id);
         if let Some(center_id) = preferred {
             if self.supply_center_accepts_deposit(center_id, team, owner_player_id)
                 && self.supply_center_clear_to_approach(center_id, collector_id)

@@ -115,7 +115,7 @@ fn publishing_a_construction_site_does_not_advance_it() {
     {
         let o = logic.host_object_mut(oid).expect("o");
         o.status.under_construction = true;
-        o.construction_percent = 0.99;
+        o.construction.percent = 0.99;
     }
 
     let frame = logic.get_frame();
@@ -130,7 +130,7 @@ fn publishing_a_construction_site_does_not_advance_it() {
         assert!(site.under_construction);
     }
     let site = logic.host_object(oid).unwrap();
-    assert!((site.construction_percent - 0.99).abs() < 1e-5);
+    assert!((site.construction.percent - 0.99).abs() < 1e-5);
     assert!(site.status.under_construction);
     assert_eq!(logic.get_frame(), frame);
 }
@@ -299,7 +299,7 @@ fn construction_frames_use_their_own_actor_state_with_equal_ids() {
             .create_object("VisibleSite", Team::USA, Vec3::ZERO)
             .unwrap();
         let actor = world.host_object_mut(id).unwrap();
-        actor.construction_percent = 0.0;
+        actor.construction.percent = 0.0;
         actor.set_status_under_construction(true);
         (world, id)
     }
@@ -311,9 +311,9 @@ fn construction_frames_use_their_own_actor_state_with_equal_ids() {
     assert_eq!(initial.construction_percent, 0.0);
     assert!(initial.under_construction);
 
-    owner.host_object_mut(id).unwrap().construction_percent = 0.25;
+    owner.host_object_mut(id).unwrap().construction.percent = 0.25;
     let foreign_actor = peer.host_object_mut(peer_id).unwrap();
-    foreign_actor.construction_percent = 0.9;
+    foreign_actor.construction.percent = 0.9;
     foreign_actor.status.sold = true;
     foreign_actor.status.reconstructing = true;
     foreign_actor.status.unselectable = true;
@@ -361,7 +361,7 @@ fn construction_completion_and_body_heal_publish_separate_changes() {
     {
         let o = logic.host_object_mut(oid).expect("o");
         o.status.under_construction = true;
-        o.construction_percent = 0.99;
+        o.construction.percent = 0.99;
         o.health.current = 50.0;
     }
     // CPP VictoryConditions87–95/168–196: skirmish requires a live
@@ -443,7 +443,7 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
         o.rebuild_hole.worker_id = Some(worker);
         o.rebuild_hole.reconstructing_id = Some(bld);
         o.producer_id = Some(hole);
-        o.construction_complete_clear_frame = 250;
+        o.construction.complete_clear_frame = 250;
     }
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -459,7 +459,7 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
         logic
             .host_object(hole)
             .unwrap()
-            .construction_complete_clear_frame,
+            .construction.complete_clear_frame,
         250
     );
 

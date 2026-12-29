@@ -147,8 +147,8 @@ impl GameLogic {
                 })
             {
                 #[cfg(test)] {
-                self.observations.hellfire_drone_auto_fires =
-                    self.observations.hellfire_drone_auto_fires.saturating_add(1);
+                self.observations.combat.hellfire_drone_auto_fires =
+                    self.observations.combat.hellfire_drone_auto_fires.saturating_add(1);
                 }
             }
             if object
@@ -160,8 +160,8 @@ impl GameLogic {
                 })
             {
                 #[cfg(test)] {
-                self.observations.battle_drone_fires =
-                    self.observations.battle_drone_fires.saturating_add(1);
+                self.observations.combat.battle_drone_fires =
+                    self.observations.combat.battle_drone_fires.saturating_add(1);
                 }
             }
             if object
@@ -173,8 +173,8 @@ impl GameLogic {
                 })
             {
                 #[cfg(test)] {
-                self.observations.helix_minigun_fires =
-                    self.observations.helix_minigun_fires.saturating_add(1);
+                self.observations.combat.helix_minigun_fires =
+                    self.observations.combat.helix_minigun_fires.saturating_add(1);
                 }
             }
             object.stamp_weapon_discharge_marker(WeaponDischargeMarker {

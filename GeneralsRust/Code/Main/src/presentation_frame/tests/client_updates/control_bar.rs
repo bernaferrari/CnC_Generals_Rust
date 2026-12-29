@@ -211,7 +211,7 @@ fn ocl_timer_selection_hides_command_set_strip() {
         .expect("zone");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.status.selected = true;
         o.set_command_set_override(Some("AmericaInfantryRangerCommandSet".into()));
     }
@@ -265,7 +265,7 @@ fn under_construction_keeps_cancel_when_script_disabled() {
         o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.status.under_construction = true;
-        o.construction_percent = 0.4;
+        o.construction.percent = 0.4;
         o.set_script_disabled_with_partition_owner(true, fixture_partition);
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -357,7 +357,7 @@ fn empty_command_set_garrison_builds_structure_inventory() {
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(bunker) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.status.selected = true;
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;

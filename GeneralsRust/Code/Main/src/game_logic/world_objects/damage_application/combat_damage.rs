@@ -85,8 +85,8 @@ impl GameLogic {
                         .unwrap_or(false)
                 {
                     #[cfg(test)] {
-                    self.observations.helix_minigun_units_hit =
-                        self.observations.helix_minigun_units_hit.saturating_add(1);
+                    self.observations.combat.helix_minigun_units_hit =
+                        self.observations.combat.helix_minigun_units_hit.saturating_add(1);
                     }
                 }
                 if result.destroyed {

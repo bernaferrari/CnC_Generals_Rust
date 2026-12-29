@@ -516,7 +516,7 @@ fn structure_superweapon_creation_starts_full_recharge() {
     }
     // Finish construction.
     if let Some(o) = logic.host_object_mut(scud_uc) {
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.set_status_under_construction(false);
     }
     logic.notify_structure_construction_complete(scud_uc).unwrap();

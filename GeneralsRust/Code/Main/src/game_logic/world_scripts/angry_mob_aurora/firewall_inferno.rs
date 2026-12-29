@@ -58,8 +58,8 @@ impl GameLogic {
         );
         if upgraded {
             #[cfg(test)] {
-            self.observations.dragon_tank_black_napalm_upgrades = self
-                .observations.dragon_tank_black_napalm_upgrades
+            self.observations.combat.dragon_tank_black_napalm_upgrades = self
+                .observations.combat.dragon_tank_black_napalm_upgrades
                 .saturating_add(1);
             }
         }

@@ -60,7 +60,7 @@ impl GameLogic {
         let grounded = !jet.jet_allows_air_loco()
             && (jet.contained_by.is_some()
                 || self
-                    .airfield_parking_spaces
+                    .airfields.parking
                     .airfields_for_aircraft(jet_id)
                     .next()
                     .is_some());

@@ -253,26 +253,15 @@ impl Object {
             production_doors: Default::default(),
             rebuild_hole: Default::default(),
             producer_id: None,
-            builder_id: None,
+            construction: Construction::default(),
             dozer_tasks,
 
-            preferred_dock_id: None,
-            supply_center_spawn_behavior_fired: false,
-            supply_truck_state: SupplyTruckState::Idle,
-            supply_truck_force_pending: false,
-            supply_truck_next_dock_action_frame: 0,
-            dock_active_docker: None,
+            supply: Supply::new(dock_starting_boxes),
+            docking: Docking::default(),
             railed_transit: Default::default(),
             railed_dock: Default::default(),
 
-            warehouse_boxes: dock_starting_boxes,
-            carried_supply_boxes: 0,
-            drawable_supply_boxes: dock_starting_boxes,
-            drawable_supply_max_boxes: dock_starting_boxes,
-            repair_dock_cache: Default::default(),
-
             highlander_body: false,
-            construction_complete_clear_frame: 0,
             sole_healing_benefactor: None,
             sole_healing_benefactor_expiration_frame: 0,
             idle_since_frame: 0,
@@ -480,7 +469,6 @@ impl Object {
             hacker_disable_channel: None,
             charge_plant_unpack_remaining_seconds: None,
 
-            construction_percent: 1.0, // Fully constructed by default
             building_data: building_data.map(Box::new),
             production_exit_state: Default::default(),
             stored_resources: Resources::default(),
@@ -489,11 +477,9 @@ impl Object {
             selection_flash: Default::default(),
             script_flash: Default::default(),
 
-            dock_cancel_epoch: 0,
             unit_ai_runtime: generals_sim::object::ai::UnitAiState::with_auto_acquire(
                 auto_acquire_when_idle,
             ),
-            construction_power_admitted: false,
             object_type,
             template_name,
             target_location: None,

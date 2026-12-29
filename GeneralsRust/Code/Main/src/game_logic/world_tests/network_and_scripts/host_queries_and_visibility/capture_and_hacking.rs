@@ -1133,7 +1133,7 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
         .host_object(collector_id)
         .expect("collector after executor authority");
     assert_eq!(collector.ai_state(), AIState::ReturningResources);
-    assert_eq!(collector.preferred_dock_id, Some(own_center_id));
+    assert_eq!(collector.supply.preferred_dock_id, Some(own_center_id));
 }
 
 #[test]

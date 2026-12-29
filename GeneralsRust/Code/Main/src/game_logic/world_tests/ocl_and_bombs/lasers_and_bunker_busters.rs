@@ -375,7 +375,7 @@ fn gattling_building_ramp_fire_rate_and_aa() {
         "gattling building ground residual honesty"
     );
     assert!(
-        game_logic.observations.gattling_building_ramp_mean > 0
+        game_logic.observations.combat.gattling_building_ramp_mean > 0
             || game_logic.gattling_building_ramp_fast() > 0,
         "gattling building continuous-fire ramp must reach MEAN or FAST"
     );

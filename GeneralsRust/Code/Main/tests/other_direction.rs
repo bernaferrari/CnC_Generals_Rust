@@ -66,7 +66,7 @@ fn active_guards(object: &Object, ultra: bool) {
         object.dozer_tasks.requests[0].target.is_none()
             && object.dozer_tasks.requests[1].target.is_none()
     );
-    assert!(object.preferred_dock_id.is_none());
+    assert!(object.supply.preferred_dock_id.is_none());
     assert!(
         object.weapon.is_none()
             && object.secondary_weapon.is_none()

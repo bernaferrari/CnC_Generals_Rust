@@ -313,7 +313,7 @@ fn construction_and_veterancy_freeze_from_host() {
     }
     if let Some(obj) = logic.host_object_mut(bid) {
         obj.status.under_construction = true;
-        obj.construction_percent = 0.55;
+        obj.construction.percent = 0.55;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let u = frame.objects.iter().find(|o| o.id == uid).expect("u");

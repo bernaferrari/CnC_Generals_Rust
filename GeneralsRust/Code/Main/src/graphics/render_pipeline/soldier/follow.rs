@@ -21,7 +21,8 @@ impl Soldiers {
     ) -> Option<(Arc<Vec<Mat4>>, u32)> {
         let root = upright_z(world.w_axis.truncate());
         let ahead = world.x_axis.truncate();
-        let dead = unit.destroyed || object.is_some_and(|o| o.health_max > 0. && o.health_current <= 0.);
+        let conditions = &unit.conditions;
+        let dead = conditions.destroyed || object.is_some_and(|o| o.health_max > 0. && o.health_current <= 0.);
         let resting = unit.rests_on_ground || dead;
         let deck = unit.shadow_ground_y;
         let ground = |x: f32, y: f32| -> Option<f32> {
@@ -39,9 +40,13 @@ impl Soldiers {
         let target = object.and_then(|o| o.attack_target)
             .and_then(|id| frame?.objects.by_id(id))
             .map(|o| upright_z(o.position) + Vec3::Z * if o.is_structure { 12. } else { 8. });
-        let act = if unit.parachuting { Act::Parachute }
-            else if unit.is_surrendered { Act::Surrender }
-            else if !unit.moving && (unit.using_ability || matches!(unit.ai_state_ordinal, 7 | 8 | 14 | 19)) { Act::Work }
+        use crate::game_logic::AIState;
+        let act = if conditions.parachuting { Act::Parachute }
+            else if conditions.is_surrendered { Act::Surrender }
+            else if !conditions.moving && (conditions.using_ability || matches!(
+                conditions.ai_state,
+                AIState::Constructing | AIState::Repairing | AIState::SpecialAbility | AIState::Capturing
+            )) { Act::Work }
             else { Act::None };
         let motion = Motion {
             generation: unit.draw_playback_identity.as_ref().map_or(0, |id| id.object_generation()),
@@ -50,7 +55,7 @@ impl Soldiers {
             yaw: ahead.z.atan2(ahead.x),
             scale,
             velocity: upright_z(unit.velocity),
-            engaged: unit.attacking || unit.is_firing_weapon || unit.is_aiming_weapon,
+            engaged: conditions.attacking || conditions.is_firing_weapon || conditions.is_aiming_weapon,
             target,
             fired: shots.iter().map(|shot| shot.discharge.sequence).max().unwrap_or(0),
             health: object.map_or(1., |o| (o.health_current / o.health_max.max(1.)).clamp(0., 1.)),
@@ -60,9 +65,9 @@ impl Soldiers {
             scatter: Vec2::new(unit.topple_dir_x, unit.topple_dir_y),
             // On his way up or down a heap he keeps his feet.
             airborne: root.z - below > 1.4 * scale && !unit.rests_on_ground,
-            prone: unit.prone,
-            panic: unit.is_panicking,
-            loaded: unit.stored_supplies > 0,
+            prone: conditions.prone,
+            panic: conditions.is_panicking,
+            loaded: conditions.stored_supplies > 0,
             act,
         };
         let palette = self.pose(key, outfit, &Drive { motion, ground: &ground }, world)?;

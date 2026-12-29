@@ -116,7 +116,7 @@ fn assert_constructor_admission(world: &mut GameLogic, name: &str) {
         .unwrap();
     assert!(site.status.under_construction);
     assert_eq!(site.owner_player_id, Some(0));
-    assert_eq!(site.builder_id, Some(builder));
+    assert_eq!(site.construction.builder_id, Some(builder));
     assert_eq!(site.producer_id, Some(builder));
     assert_eq!(site.health.current, 1.0);
 }

@@ -521,7 +521,7 @@ fn script_idle_all_units_and_resume_supply_write_live() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        obj.supply_truck_force_pending = false;
+        obj.supply.force_pending = false;
     }
 
     let opponent = logic
@@ -567,7 +567,7 @@ fn script_idle_all_units_and_resume_supply_write_live() {
         logic
             .host_object(truck)
             .expect("truck")
-            .supply_truck_force_pending,
+            .supply.force_pending,
         "RESUME_SUPPLY_TRUCKING must setForceWantingState on idle collectors"
     );
 }

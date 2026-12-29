@@ -114,12 +114,12 @@ fn skirmish_starts_one_structure_with_a_live_dozer_assignment() {
     let before = logic
         .host_object(structure_id)
         .expect("under-construction scaffold")
-        .construction_percent;
+        .construction.percent;
     for _ in 0..40 {
         logic.update_with_dt(1.0 / LOGIC_FRAMES_PER_SECOND);
         if logic
             .host_object(structure_id)
-            .is_some_and(|scaffold| scaffold.construction_percent > before)
+            .is_some_and(|scaffold| scaffold.construction.percent > before)
         {
             break;
         }
@@ -127,7 +127,7 @@ fn skirmish_starts_one_structure_with_a_live_dozer_assignment() {
     let after = logic
         .host_object(structure_id)
         .expect("live scaffold")
-        .construction_percent;
+        .construction.percent;
     assert!(
         after > before,
         "the assigned dozer advances construction instead of leaving a dead scaffold"

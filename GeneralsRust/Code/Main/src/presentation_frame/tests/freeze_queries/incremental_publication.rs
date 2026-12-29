@@ -76,7 +76,7 @@ fn incremental_publish_matches_fresh_and_reuses_idle_rows() {
         .expect("upgraded");
     if let Some(o) = logic.host_object_mut(idle_building) {
         o.status.under_construction = false;
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
     }
 
     let prev = PresentationFrame::try_publish_into(

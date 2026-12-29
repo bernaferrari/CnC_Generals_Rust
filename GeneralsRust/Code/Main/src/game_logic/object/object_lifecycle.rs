@@ -50,8 +50,8 @@ impl Object {
             native_lifecycle: self.native_lifecycle.clone(),
             repair_dock: repair_dock.map(|frames| RepairDockSnapshot {
                 frames_bits: frames.to_bits(),
-                last_repair: self.repair_dock_cache.last_repair,
-                health_per_frame_bits: self.repair_dock_cache.health_per_frame.to_bits(),
+                last_repair: self.docking.repair.last_repair,
+                health_per_frame_bits: self.docking.repair.health_per_frame.to_bits(),
             }),
             proximity_updates: None,
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),

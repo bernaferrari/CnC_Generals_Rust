@@ -431,7 +431,7 @@ impl GameLogic {
         };
 
         let occupied = self
-            .airfield_parking_spaces
+            .airfields.parking
             .stalls(airfield_id)
             .into_iter()
             .flatten()

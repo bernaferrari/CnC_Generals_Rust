@@ -89,10 +89,10 @@ impl SnapshotBuilder {
         let production_door = (doors.phases.iter().any(|&phase| phase != 0)
             || doors.hold_opens.iter().any(|&held| held)
             || doors.active_index != 0
-            || object.construction_complete_clear_frame != 0)
+            || object.construction.complete_clear_frame != 0)
             .then_some(ProductionDoorContinuation {
                 doors,
-                construction_complete_clear_frame: object.construction_complete_clear_frame,
+                construction_complete_clear_frame: object.construction.complete_clear_frame,
             });
         let detector = *object.detector;
         let stealth_detector = (detector.enabled
@@ -215,7 +215,7 @@ impl SnapshotBuilder {
             team: object.team,
             owner_player_id: object.owner_player_id,
             producer_id: object.producer_id.filter(|id| id.0 != 0),
-            builder_id: object.builder_id,
+            builder_id: object.construction.builder_id,
             geometry: GeometryInfo {
                 shape: None,
                 position,
@@ -286,11 +286,11 @@ impl SnapshotBuilder {
                 guard_mode: object.guard_mode,
             },
             supply: SupplyRuntimeSnapshot {
-                preferred_dock_id: object.preferred_dock_id,
-                supply_center_spawn_behavior_fired: object.supply_center_spawn_behavior_fired,
-                supply_truck_state: object.supply_truck_state,
-                supply_truck_force_pending: object.supply_truck_force_pending,
-                supply_truck_next_dock_action_frame: object.supply_truck_next_dock_action_frame,
+                preferred_dock_id: object.supply.preferred_dock_id,
+                supply_center_spawn_behavior_fired: object.supply.starter_spawned,
+                supply_truck_state: object.supply.truck_state,
+                supply_truck_force_pending: object.supply.force_pending,
+                supply_truck_next_dock_action_frame: object.supply.next_dock_action_frame,
                 warehouse_boxes: object.warehouse_boxes(),
                 stored_supply_boxes: object.carried_supply_boxes(),
                 generic_stored_supplies: object.stored_resources.supplies,
@@ -354,7 +354,7 @@ impl SnapshotBuilder {
                 .unwrap_or(object.status.under_construction),
             sold: object.status.sold,
             reconstructing: object.status.reconstructing,
-            construction_power_admitted: object.construction_power_admitted,
+            construction_power_admitted: object.construction.power_admitted,
             selected: object.status.selected,
             moving: object.status.moving,
             attacking: object.status.attacking,
@@ -568,7 +568,7 @@ impl SnapshotBuilder {
                 construction_progress: game_logic
                     .host_authoritative_construction(object.id)
                     .map(|(pct, _)| pct)
-                    .unwrap_or(object.construction_percent),
+                    .unwrap_or(object.construction.percent),
                 power_provided: object.power_provided,
                 power_required: object.power_consumed,
                 is_powered: object.power_provided >= object.power_consumed,
@@ -759,7 +759,7 @@ impl SnapshotBuilder {
                 object.vision_spies = spies.into();
             }
             if saved.builder_id.is_some() {
-                object.builder_id = saved.builder_id;
+                object.construction.builder_id = saved.builder_id;
             }
 
             if let Some(entry) = &saved.persist_tail {

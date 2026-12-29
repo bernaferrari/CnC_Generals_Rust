@@ -115,7 +115,7 @@ fn avenger_air_laser_spawns_laser_beam_object() {
     let bid = logic
         .spawn_weapon_laser_beam_object(AVENGER_LASER_NAME, shooter, Some(target), from, to)
         .expect("AvengerLaserBeam");
-    assert!(logic.observations.weapon_laser_beams_spawned > 0);
+    assert!(logic.observations.combat.weapon_laser_beams_spawned > 0);
     let beam = logic.host_object(bid).unwrap();
     assert_eq!(beam.template_name, AVENGER_LASER_NAME);
     assert_eq!(
@@ -168,7 +168,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
         .unwrap();
     // complete construction residual
     if let Some(o) = logic.objects.get_mut(&nid) {
-        o.construction_percent = 1.0;
+        o.construction.percent = 1.0;
         o.status.under_construction = false;
     }
     logic.set_current_frame(1);
@@ -399,7 +399,7 @@ fn aurora_fuel_air_impact_spawns_gas_object() {
         .saturating_add(AURORA_FUEL_AIR_DIVE_IMPACT_FRAMES);
     let _ = logic.update_aurora_bombs();
 
-    assert!(logic.observations.aurora_fuel_air_gas_spawned >= 1);
+    assert!(logic.observations.combat.aurora_fuel_air_gas_spawned >= 1);
     let gas = logic
         .host_objects()
         .registered_values()
