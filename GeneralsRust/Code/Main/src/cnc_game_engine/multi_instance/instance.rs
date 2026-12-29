@@ -444,31 +444,14 @@ fn run_instance(
     let boot_started = Instant::now();
     let _ = boot_admitted.send(());
     drop(boot_admitted);
-    let window = Arc::clone(&spawn.window);
-    let gpu = spawn.gpu.clone();
-    let (mut engine, mut services) = pollster::block_on(async move {
-        let startup_sources = CnCGameEngine::load_startup_game_data_texts(None)
-            .map_err(anyhow::Error::msg)?;
-        let paths = crate::config::startup_paths::StartupUserData::admit(
-            &startup_sources
-                .iter()
-                .map(|(_, text)| text.clone())
-                .collect::<Vec<_>>(),
-            &args,
-        )?;
-        let mut services = crate::subsystem_manager::ApplicationServices::new();
-        let engine = CnCGameEngine::new_for_instance(
-            window,
-            args,
-            startup_sources,
-            paths,
-            &mut services,
-            gpu,
-        )
-        .await?;
-        anyhow::Ok((Box::new(engine), services))
-    })
-    .map_err(|e| format!("engine boot: {e:#}"))?;
+    let boot = super::super::boot::EngineBoot::shared_device(
+        Arc::clone(&spawn.window),
+        args,
+        spawn.gpu.clone(),
+    );
+    let (engine, mut services) =
+        pollster::block_on(boot.start()).map_err(|e| format!("engine boot: {e:#}"))?;
+    let mut engine = Box::new(engine);
 
     // One logic frame per host update; the update cadence sets the sim rate.
     engine.clock.fixed_logic_step = Some(LOGIC_FRAME);

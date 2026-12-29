@@ -10,7 +10,10 @@ pub(crate) struct StartupUserData {
 }
 
 impl StartupUserData {
-    pub(crate) fn admit(texts: &[String], command_line: &CommandLineArgs) -> Result<Self> {
+    pub(crate) fn admit<'a>(
+        texts: impl IntoIterator<Item = &'a String>,
+        command_line: &CommandLineArgs,
+    ) -> Result<Self> {
         let explicit = match command_line.options.get("userdata") {
             None => None,
             Some(value) => {

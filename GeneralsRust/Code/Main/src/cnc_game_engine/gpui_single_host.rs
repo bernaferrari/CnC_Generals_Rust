@@ -160,32 +160,14 @@ impl GeneralsGpuiHostView {
         let host_window = Arc::new(HostWindow::Gpui(Arc::clone(&gpui_host)));
 
         super::register_real_game_client_bootstrap();
-        let prewarmed =
-            CnCGameEngine::start_prewarmed_startup_workers(&host_window, cmd_args.as_ref());
-        let startup_sources =
-            CnCGameEngine::load_startup_game_data_with_images(None, &archive_images)?;
-        let paths = crate::config::startup_paths::StartupUserData::admit(
-            &startup_sources
-                .iter()
-                .map(|(_, text)| text.clone())
-                .collect::<Vec<_>>(),
-            &cmd_args,
-        )
-        .map_err(|err| format!("{err:?}"))?;
-        let mut services = crate::subsystem_manager::ApplicationServices::new();
-
-        let mut engine = Box::new(
-            pollster::block_on(CnCGameEngine::new_for_application(
-                host_window,
-                Arc::clone(&cmd_args),
-                startup_sources,
-                paths,
-                &mut services,
-                &archive_images,
-                Some(prewarmed),
-            ))
-            .map_err(|err| format!("{err:?}"))?,
+        let boot = super::boot::EngineBoot::application(
+            host_window,
+            Arc::clone(&cmd_args),
+            archive_images,
         );
+        let (engine, services) =
+            pollster::block_on(boot.start()).map_err(|err| format!("{err:?}"))?;
+        let mut engine = Box::new(engine);
         let startup_art = engine.startup_art();
         engine.application.gpui_menu = Some(GpuiMenuHost::new_in_process(
             services.user_data_root(),

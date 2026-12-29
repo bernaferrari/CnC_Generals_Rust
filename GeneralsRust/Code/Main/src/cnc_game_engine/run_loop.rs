@@ -591,50 +591,16 @@ pub async fn run_cnc_game_with_archive_images(
                             engine_init_last_log_at = None;
                             created_window
                                 .set_title("Command & Conquer Generals Zero Hour - Initializing");
-                            let startup_window = created_window.clone();
-                            let startup_args = cmd_args.clone();
-                            let archive_images = std::mem::take(&mut startup_archive_images);
-                            let prewarmed_startup_workers =
-                                CnCGameEngine::start_prewarmed_startup_workers(
-                                    &startup_window,
-                                    startup_args.as_ref(),
-                                );
+                            let boot = super::boot::EngineBoot::application(
+                                created_window.clone(),
+                                cmd_args.clone(),
+                                std::mem::take(&mut startup_archive_images),
+                            );
                             *engine_init_future = Some(Box::pin(async move {
-                                let startup_total_timer =
-                                    super::boot::BootStageTimer::start("runloop.startup_future_total");
-                                let startup_game_data_timer =
-                                    super::boot::BootStageTimer::start("runloop.startup_gamedata_load");
-                                let startup_sources = CnCGameEngine::load_startup_game_data_with_images(None, &archive_images)
-                                    .map_err(anyhow::Error::msg)?;
-                                startup_game_data_timer.finish();
-
-                                let startup_paths_timer =
-                                    super::boot::BootStageTimer::start("runloop.startup_userdata_admit");
-                                let paths = crate::config::startup_paths::StartupUserData::admit(
-                                    &startup_sources.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>(),
-                                    &startup_args,
-                                )?;
-                                startup_paths_timer.finish();
-
-                                let services_timer =
-                                    super::boot::BootStageTimer::start("runloop.application_services_new");
-                                let mut services = crate::subsystem_manager::ApplicationServices::new();
-                                services_timer.finish();
-
-                                let constructor_timer =
-                                    super::boot::BootStageTimer::start("runloop.engine_constructor");
-                                let engine = CnCGameEngine::new_for_application(
-                                    startup_window,
-                                    startup_args,
-                                    startup_sources,
-                                    paths,
-                                    &mut services,
-                                    &archive_images,
-                                    Some(prewarmed_startup_workers),
-                                ).await?;
-                                constructor_timer.finish();
-                                startup_total_timer.finish();
-                                Ok((engine, services))
+                                let timer = super::boot::BootStageTimer::start("runloop.startup_future_total");
+                                let session = boot.start().await?;
+                                timer.finish();
+                                Ok(session)
                             }));
                         }
                     }

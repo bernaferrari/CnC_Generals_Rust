@@ -99,12 +99,6 @@ impl CnCGameEngine {
     }
     /// One application-boundary loose-file/archive resolver; constructors
     /// consume private parsed content and never select ambient game data.
-    pub(crate) fn load_startup_game_data_texts(
-        assets: Option<&StartupAssets>,
-    ) -> Result<Vec<(&'static str, String)>, String> {
-        Self::load_startup_game_data_with_images(assets, &[])
-    }
-
     pub(in super::super) fn load_startup_game_data_with_images(
         assets: Option<&StartupAssets>,
         archive_images: &[crate::assets::archive::ArchiveImage],

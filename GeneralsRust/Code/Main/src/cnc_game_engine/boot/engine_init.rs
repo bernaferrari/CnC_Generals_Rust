@@ -35,18 +35,74 @@ struct StartupCamera {
     replay_fast_forward: bool,
 }
 
+impl SaveSession {
+    fn open(application_paths: &StartupUserData) -> Result<Self> {
+        let mut save_file_manager =
+            SaveFileManager::with_save_directory(application_paths.save_directory());
+        save_file_manager
+            .init()
+            .map_err(|err| anyhow::anyhow!("Save file manager init failed: {err}"))?;
+        Ok(Self {
+            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+            save_capture: Default::default(),
+            save_file_manager,
+            autosave_clock: Default::default(),
+            pending_popup_save_slot: None,
+            pending_popup_save_display_name: None,
+        })
+    }
+}
+
+impl MatchTransition {
+    fn loading(
+        campaign_manager: crate::save_load::CampaignManager,
+        map_victory_rules: Arc<crate::game_logic::victory_conditions::MapVictoryRules>,
+        command_line: &CommandLineArgs,
+    ) -> Self {
+        let application_map_fallback = CnCGameEngine::allow_debug_startup_flags()
+            .then_some(command_line.map_name.as_deref())
+            .flatten()
+            .map(str::trim)
+            .filter(|map| !map.is_empty())
+            .map(str::to_owned);
+
+        Self {
+            // Default boot flow should land in the menu unless explicitly quick-starting.
+            current_state: GameState::Loading,
+            pending_state: None,
+            campaign_manager,
+            map_victory_rules,
+            default_starting_cash: crate::game_logic::Player::DEFAULT_STARTING_MONEY,
+            rejected_native_worlds: Default::default(),
+            application_map_fallback,
+            last_new_game_identity: None,
+            pending_match_start: None,
+            #[cfg(feature = "game_client")]
+            source_new_game_background: None,
+        }
+    }
+}
+
 impl CnCGameEngine {
     pub(super) async fn new_with_startup(
-        window: Arc<HostWindow>,
-        command_line: Arc<CommandLineArgs>,
-        startup_sources: Vec<(&'static str, String)>,
-        application_paths: StartupUserData,
+        boot: EngineBoot,
+        profile: StartupProfile,
         application_services: &mut ApplicationServices,
-        archive_images: &[ArchiveImage],
-        host_gpu: Option<ww3d_engine::HostGpu>,
-        prewarmed_workers: Option<StartupPrewarmWorkers>,
     ) -> Result<Self> {
-        let mut command_line = command_line;
+        let EngineBoot {
+            window,
+            mut command_line,
+            host,
+        } = boot;
+        let StartupProfile {
+            paths: application_paths,
+            sources: startup_sources,
+        } = profile;
+        let (images, prewarmed_workers, host_gpu) = match host {
+            StartupHost::Application { images, workers } => (images, Some(workers), None),
+            StartupHost::SharedDevice(gpu) => (Vec::new(), None, Some(gpu)),
+        };
+        let archive_images = images.as_slice();
         if host_gpu.is_none() && !RuntimeHostBridge::is_headless_mode(&command_line) {
             crate::config::mod_selection::ModSelection::apply(
                 application_paths.root(), Arc::make_mut(&mut command_line),
@@ -56,7 +112,7 @@ impl CnCGameEngine {
         info!("🎮 Initializing Command & Conquer Generals Zero Hour Game Engine");
         info!("📋 Starting subsystem initialization sequence...");
 
-        let no_audio_command_line = command_line.no_audio && Self::allow_debug_startup_flags();
+        let no_audio_command_line = EngineBoot::audio_disabled(&command_line);
         if no_audio_command_line {
             info!("🔇 Audio disabled via -noaudio");
         }
@@ -70,11 +126,8 @@ impl CnCGameEngine {
             RuntimeHostBridge::is_runtime_host_requested(command_line.as_ref());
         let (size, engine_config) = Self::startup_surface(&window, runtime_host_headless);
         #[cfg(not(target_arch = "wasm32"))]
-        let workers = Self::prepare_startup_workers(
-            prewarmed_workers, &engine_config,
-            (runtime_host_headless || window.uses_offscreen_target()) && host_gpu.is_none(),
-            !no_audio_command_line,
-        );
+        let workers = prewarmed_workers
+            .unwrap_or_else(|| StartupPrewarmWorkers::start(None, !no_audio_command_line));
         #[cfg(not(target_arch = "wasm32"))]
         let startup_headless_ww3d_worker = workers.headless_ww3d;
         #[cfg(target_arch = "wasm32")]
@@ -144,27 +197,18 @@ impl CnCGameEngine {
         let audio_startup_requires_quit =
             Self::startup_audio_should_quit(no_audio_command_line, audio_output.is_some());
 
-        let camera_settings = Self::load_startup_camera(&startup_sources, &application_paths, &command_line)?;
-        // This is the serial post-asset INI/rules chain. Time the whole chain
-        // and each archive-backed definition family because these reads compose
-        // much of the visible boot cost while the helpers themselves stay foreign.
-        let startup_rules_timer = BootStageTimer::start("boot.startup_rules_ini_chain");
+        let camera_settings =
+            Self::load_startup_camera(&startup_sources, &application_paths, &command_line)?;
         let (mut game_logic, map_victory_rules) = Self::create_startup_world(
             &application_channels,
             &application_assets,
             &startup_sources,
-        )?;
-        camera_settings.camera.admit(&mut game_logic).map_err(anyhow::Error::msg)?;
-        Self::admit_startup_world_rules(
-            &mut game_logic,
-            &application_assets,
-            &startup_sources,
+            camera_settings.camera,
             &command_line.raw_args,
             startup_terrain_lod,
         )?;
-        startup_rules_timer.finish();
 
-        let (recorder_inputs, resource_manager, save_file_manager) =
+        let (recorder_inputs, resource_manager, saves) =
             Self::prepare_session_storage(&mut game_logic, &application_paths)?;
         // Initialize minimap renderer now that we know the world bounds.
         let minimap_timer = BootStageTimer::start("boot.minimap_renderer_initialize");
@@ -196,18 +240,13 @@ impl CnCGameEngine {
         let ui_manager = Self::initialize_startup_view(
             &mut game_logic,
             size,
-            &save_file_manager,
+            &saves.save_file_manager,
             camera_settings.options,
             command_line.quick_start,
-            launch.start_in_menu,
         )?;
 
-        let application_map_fallback = Self::allow_debug_startup_flags()
-            .then(|| command_line.map_name.as_deref())
-            .flatten()
-            .map(str::trim)
-            .filter(|map| !map.is_empty())
-            .map(str::to_owned);
+        let transition =
+            MatchTransition::loading(campaign_manager, map_victory_rules, &command_line);
 
         #[cfg(feature = "game_client")]
         let game_client = Self::create_startup_client(
@@ -250,20 +289,7 @@ impl CnCGameEngine {
                 chat_panel: crate::ui::ChatPanel::new(),
                 ui_manager,
             },
-            transition: MatchTransition {
-                // Default boot flow should land in the menu unless explicitly quick-starting.
-                current_state: GameState::Loading,
-                pending_state: None,
-                campaign_manager,
-                map_victory_rules,
-                default_starting_cash: crate::game_logic::Player::DEFAULT_STARTING_MONEY,
-                rejected_native_worlds: Default::default(),
-                application_map_fallback,
-                last_new_game_identity: None,
-                pending_match_start: None,
-                #[cfg(feature = "game_client")]
-                source_new_game_background: None,
-            },
+            transition,
             startup: EngineStartup::new(launch.load, launch.start_in_menu),
             shell: ShellSession::capture_application(),
             game_logic: super::super::match_owner::MatchOwner::new(game_logic),
@@ -271,14 +297,7 @@ impl CnCGameEngine {
             last_presentation_frame: None,
             simulation: Default::default(),
             effects: Default::default(),
-            saves: SaveSession {
-                #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-                save_capture: Default::default(),
-                save_file_manager,
-                autosave_clock: Default::default(),
-                pending_popup_save_slot: None,
-                pending_popup_save_display_name: None,
-            },
+            saves,
             #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
             rewind: Default::default(),
             match_view: Default::default(),
@@ -363,7 +382,10 @@ impl CnCGameEngine {
         self.startup.load_state = StartupLoadState::Complete;
     }
 
-    fn startup_surface(window: &HostWindow, headless: bool) -> (winit::dpi::LogicalSize<u32>, EngineConfig) {
+    pub(super) fn startup_surface(
+        window: &HostWindow,
+        headless: bool,
+    ) -> (winit::dpi::LogicalSize<u32>, EngineConfig) {
         let (logical_w, logical_h) =
             super::super::types::logical_window_extent_for_mode(window, headless);
         let size = winit::dpi::LogicalSize::new(logical_w, logical_h);
@@ -378,34 +400,6 @@ impl CnCGameEngine {
         engine_config.height = target.height.max(1);
 
         (size, engine_config)
-    }
-
-    // Overlap device setup with archive and profile loading. Hosted instances
-    // supply their own GPU and windowed engines need a real surface.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn prepare_startup_workers(
-        prewarmed: Option<StartupPrewarmWorkers>,
-        config: &EngineConfig,
-        headless: bool,
-        audio_enabled: bool,
-    ) -> StartupPrewarmWorkers {
-        let mut workers = prewarmed.unwrap_or(StartupPrewarmWorkers {
-            headless_ww3d: None,
-            audio_sink: None,
-        });
-        if headless {
-            workers.headless_ww3d.get_or_insert_with(|| {
-                super::workers::spawn_startup_headless_ww3d_worker(config.clone())
-            });
-        } else {
-            workers.headless_ww3d = None;
-        }
-        if audio_enabled {
-            workers.audio_sink.get_or_insert_with(
-                game_engine::common::audio::game_audio::spawn_rodio_default_sink_prewarm,
-            );
-        }
-        workers
     }
 
     fn prepare_startup_launch(
@@ -473,7 +467,6 @@ impl CnCGameEngine {
         save_file_manager: &SaveFileManager,
         options: UserPreferences,
         quick_start: bool,
-        start_in_menu: bool,
     ) -> Result<UIManager> {
         let defaults = Self::startup_camera_defaults_for(game_logic);
         let native_camera = super::super::camera_height::CameraHeight::new(
@@ -489,11 +482,6 @@ impl CnCGameEngine {
             camera.camera_yaw_radians,
         );
         let view_matrix = Mat4::look_at_rh(camera_position, camera_look, Vec3::Y);
-
-        // Both shell and gameplay rely on incremental loading, without a blocking prewarm.
-        if !start_in_menu {
-            info!("Skipping blocking startup model preload for gameplay startup");
-        }
 
         let ui_manager = Self::initialize_startup_ui(
             size, save_file_manager, options, quick_start, game_logic,
@@ -956,7 +944,11 @@ impl CnCGameEngine {
     fn prepare_session_storage(
         game_logic: &mut GameLogic,
         application_paths: &StartupUserData,
-    ) -> Result<(game_engine::common::recorder::RecorderOwnerInputs, ResourceManager, SaveFileManager)> {
+    ) -> Result<(
+        game_engine::common::recorder::RecorderOwnerInputs,
+        ResourceManager,
+        SaveSession,
+    )> {
         let persistence_timer = BootStageTimer::start("boot.recorder_resource_savefile_init");
         let recorder_inputs = Self::capture_recorder_application_inputs(
             game_logic.get_current_map_name().to_owned(),
@@ -967,13 +959,9 @@ impl CnCGameEngine {
             .timing.replay_pending
             .reset_recorder_owned(recorder_inputs.clone());
         let resource_manager = ResourceManager::new();
-        let mut save_file_manager =
-            SaveFileManager::with_save_directory(application_paths.save_directory());
-        save_file_manager
-            .init()
-            .map_err(|err| anyhow::anyhow!("Save file manager init failed: {err}"))?;
+        let saves = SaveSession::open(application_paths)?;
         persistence_timer.finish();
-        Ok((recorder_inputs, resource_manager, save_file_manager))
+        Ok((recorder_inputs, resource_manager, saves))
     }
 
     fn admit_startup_player_settings(
@@ -1077,10 +1065,14 @@ impl CnCGameEngine {
         application_channels: &Arc<game_engine::common::common_services::ApplicationChannels>,
         application_assets: &Arc<StartupAssets>,
         startup_sources: &[(&str, String)],
+        camera: StartupCameraRules,
+        raw_args: &[String],
+        terrain_lod: StartupTerrainLod,
     ) -> anyhow::Result<(
         GameLogic,
         Arc<crate::game_logic::victory_conditions::MapVictoryRules>,
     )> {
+        let startup_rules_timer = BootStageTimer::start("boot.startup_rules_ini_chain");
         let ocl_sources_timer = BootStageTimer::start("boot.ocl_sources_load");
         let ocl_sources =
             Self::load_ocl_application_sources(application_assets).map_err(anyhow::Error::msg)?;
@@ -1135,6 +1127,15 @@ impl CnCGameEngine {
         game_logic
             .admit_ocl_application_sources(&ocl_sources)
             .map_err(anyhow::Error::msg)?;
+        camera.admit(&mut game_logic).map_err(anyhow::Error::msg)?;
+        Self::admit_startup_world_rules(
+            &mut game_logic,
+            application_assets,
+            startup_sources,
+            raw_args,
+            terrain_lod,
+        )?;
+        startup_rules_timer.finish();
         Ok((game_logic, map_victory_rules))
     }
 
@@ -1152,7 +1153,7 @@ impl CnCGameEngine {
         let body_damage_timer = BootStageTimer::start("boot.body_damage_baseline_load");
         // These four families use the archives after mount. Power bar and particles
         // below still use the earlier application sources (GameEngine.cpp:339).
-        let mounted = Self::load_startup_game_data_texts(Some(application_assets))
+        let mounted = Self::load_startup_game_data_with_images(Some(application_assets), &[])
             .map_err(anyhow::Error::msg)?;
         let damage = overlay_startup_rules(&mounted, BodyDamageRules::overlay_ini_text)?;
         body_damage_timer.finish();

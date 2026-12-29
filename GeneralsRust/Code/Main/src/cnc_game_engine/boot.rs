@@ -16,82 +16,105 @@ mod workers;
 use ini_baselines::StartupTerrainLod;
 pub(super) use workers::{BootStageTimer, StartupHeadlessWw3dWorker, StartupPrewarmWorkers};
 
+use crate::assets::archive::ArchiveImage;
+use crate::config::startup_paths::StartupUserData;
+use crate::subsystem_manager::ApplicationServices;
+
+/// A standalone window prewarms its own device. Each tile instead receives
+/// the host's device and must never start a second graphics worker.
+enum StartupHost {
+    Application {
+        images: Vec<ArchiveImage>,
+        workers: StartupPrewarmWorkers,
+    },
+    SharedDevice(ww3d_engine::HostGpu),
+}
+
+pub(super) struct EngineBoot {
+    window: Arc<HostWindow>,
+    command_line: Arc<CommandLineArgs>,
+    host: StartupHost,
+}
+
+struct StartupProfile {
+    sources: Vec<(&'static str, String)>,
+    paths: StartupUserData,
+}
+
+impl EngineBoot {
+    fn audio_disabled(args: &CommandLineArgs) -> bool {
+        args.no_audio && CnCGameEngine::allow_debug_startup_flags()
+    }
+
+    pub(super) fn application(
+        window: impl IntoHostWindow,
+        command_line: Arc<CommandLineArgs>,
+        images: Vec<ArchiveImage>,
+    ) -> Self {
+        let window = window.into_host_window();
+        let offscreen =
+            window.uses_offscreen_target() || RuntimeHostBridge::is_headless_mode(&command_line);
+        let workers = StartupPrewarmWorkers::start(
+            offscreen.then_some(window.as_ref()),
+            !Self::audio_disabled(&command_line),
+        );
+        Self {
+            window,
+            command_line,
+            host: StartupHost::Application { images, workers },
+        }
+    }
+
+    pub(super) fn shared_device(
+        window: impl IntoHostWindow,
+        command_line: Arc<CommandLineArgs>,
+        gpu: ww3d_engine::HostGpu,
+    ) -> Self {
+        Self {
+            window: window.into_host_window(),
+            command_line,
+            host: StartupHost::SharedDevice(gpu),
+        }
+    }
+
+    /// Resolve the profile from base GameData before creating services or mounting a mod.
+    fn profile(&self) -> Result<StartupProfile> {
+        let images = match &self.host {
+            StartupHost::Application { images, .. } => images.as_slice(),
+            StartupHost::SharedDevice(_) => &[],
+        };
+        let timer = BootStageTimer::start("runloop.startup_gamedata_load");
+        let sources = CnCGameEngine::load_startup_game_data_with_images(None, images)
+            .map_err(anyhow::Error::msg)?;
+        timer.finish();
+        let timer = BootStageTimer::start("runloop.startup_userdata_admit");
+        let paths =
+            StartupUserData::admit(sources.iter().map(|(_, text)| text), &self.command_line)?;
+        timer.finish();
+        Ok(StartupProfile { sources, paths })
+    }
+
+    pub(super) async fn start(self) -> Result<(CnCGameEngine, ApplicationServices)> {
+        let profile = self.profile()?;
+        let timer = BootStageTimer::start("runloop.application_services_new");
+        let mut services = ApplicationServices::new();
+        timer.finish();
+        let timer = BootStageTimer::start("runloop.engine_constructor");
+        let engine = CnCGameEngine::new_with_startup(self, profile, &mut services).await?;
+        timer.finish();
+        Ok((engine, services))
+    }
+}
+
 impl CnCGameEngine {
     pub async fn new(
         window: impl IntoHostWindow,
         command_line: Arc<CommandLineArgs>,
-        application_services: &mut crate::subsystem_manager::ApplicationServices,
+        application_services: &mut ApplicationServices,
     ) -> Result<Self> {
-        let window = window.into_host_window();
-        let prewarmed =
-            Self::start_prewarmed_startup_workers(&window, command_line.as_ref());
-        let startup_sources = Self::load_startup_game_data_texts(None)
-            .map_err(anyhow::Error::msg)?;
-        let application_paths = crate::config::startup_paths::StartupUserData::admit(
-            &startup_sources
-                .iter()
-                .map(|(_, text)| text.clone())
-                .collect::<Vec<_>>(),
-            &command_line,
-        )?;
-        Self::new_with_startup(
-            window,
-            command_line,
-            startup_sources,
-            application_paths,
-            application_services,
-            &[],
-            None,
-            Some(prewarmed),
-        )
-        .await
-    }
-
-    /// Boot one engine of a multi-instance host: headless, rendering on the
-    /// host's shared device into this engine's own off-screen target.
-    pub(super) async fn new_for_instance(
-        window: impl IntoHostWindow,
-        command_line: Arc<CommandLineArgs>,
-        startup_sources: Vec<(&'static str, String)>,
-        application_paths: crate::config::startup_paths::StartupUserData,
-        application_services: &mut crate::subsystem_manager::ApplicationServices,
-        host_gpu: ww3d_engine::HostGpu,
-    ) -> Result<Self> {
-        let window = window.into_host_window();
-        Self::new_with_startup(
-            window,
-            command_line,
-            startup_sources,
-            application_paths,
-            application_services,
-            &[],
-            Some(host_gpu),
-            None,
-        )
-        .await
-    }
-
-    pub(super) async fn new_for_application(
-        window: impl IntoHostWindow,
-        command_line: Arc<CommandLineArgs>,
-        startup_sources: Vec<(&'static str, String)>,
-        application_paths: crate::config::startup_paths::StartupUserData,
-        application_services: &mut crate::subsystem_manager::ApplicationServices,
-        archive_images: &[crate::assets::archive::ArchiveImage],
-        prewarmed_workers: Option<StartupPrewarmWorkers>,
-    ) -> Result<Self> {
-        let window = window.into_host_window();
-        Self::new_with_startup(
-            window,
-            command_line,
-            startup_sources,
-            application_paths,
-            application_services,
-            archive_images,
-            None,
-            prewarmed_workers,
-        )
-        .await
+        let boot = EngineBoot::application(window, command_line, Vec::new());
+        let profile = boot.profile()?;
+        Self::new_with_startup(boot, profile, application_services).await
     }
 }
 
