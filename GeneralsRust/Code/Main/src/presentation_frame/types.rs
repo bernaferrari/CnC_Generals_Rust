@@ -36,29 +36,6 @@ pub struct PresentationProductionItem {
     pub progress_ratio: f32,
 }
 
-impl PresentationProductionItem {
-    fn progress_ratio(progress: f32, total_time: f32) -> f32 {
-        if total_time <= 0.0 {
-            1.0
-        } else {
-            (progress / total_time).clamp(0.0, 1.0)
-        }
-    }
-
-    #[inline]
-    pub fn from_host_item(item: &crate::game_logic::buildings::ProductionItem) -> Self {
-        Self {
-            runtime_entry_identity: item.runtime_entry_identity,
-            template_name: item.template_name.clone(),
-            progress: item.progress,
-            total_time: item.total_time,
-            cost_supplies: item.cost.supplies,
-            is_upgrade: item.is_upgrade(),
-            progress_ratio: Self::progress_ratio(item.progress, item.total_time),
-        }
-    }
-}
-
 /// Snapshot-owned veterancy rank (host Experience residual).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PresentationVeterancy {

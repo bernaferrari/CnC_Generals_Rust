@@ -5,6 +5,7 @@ use super::super::surface_contact::SurfaceContact;
 use super::super::{kind_facts, live_draw_source, shadow};
 use super::*;
 use crate::game_logic::game_logic::world_objects::fog_ghosts::HostGhostScaleSource;
+use crate::game_logic::buildings::ProductionItem;
 use std::borrow::Cow;
 
 pub(super) struct Viewer {
@@ -182,52 +183,58 @@ fn freeze_object_inputs(
     }
 }
 
-// One expression per field for both publication and comparison. Override
-// equality with `=>` to compare by reference where sampling allocates, mutates
-// a cache or needs identity/pose checks. Only pure expressions may omit it.
-// Require complete component literals so a new sample cannot silently default.
-macro_rules! publish_object {
+// Compare borrowed strings and lists before allocating the owned component.
+// Expensive observations belong in locals. The expressions below are either
+// values or conversions that only run when a row needs to be materialized.
+macro_rules! observe_component {
     (@same $existing:expr, $value:expr => $check:expr) => { $check };
     (@same $existing:expr, $value:expr) => { $existing == $value };
-    ($prior:expr, $lists:ident, $slot:expr, |$old:ident| {
-        $($(#[$attr:meta])* $field:ident: $value:expr $(=> $check:expr)?,)*
-        @components
-        $($group:ident: $ty:ident {
-            $($(#[$sub_attr:meta])* $part:ident: $sample:expr $(=> $matches:expr)?,)*
-        },)*
-        @lists
-        $($list:ident: $collect:expr => $reusable:expr,)*
-    }) => {{
-        let previous = $prior;
-        let unchanged = previous.filter(|&$old| {
+    ($prior:expr, |$old:ident| { $($(#[$attr:meta])* $field:ident: $value:expr $(=> $check:expr)?,)* }) => {{
+        if let Some(row) = $prior.filter(|&$old| {
             $(
                 $(#[$attr])*
-                if !publish_object!(@same $old.$field, $value $(=> $check)?) {
-                    return false;
-                }
-            )*
-            $($(
-                $(#[$sub_attr])*
-                if !publish_object!(@same $old.$group.$part, $sample $(=> $matches)?) {
-                    return false;
-                }
-            )*)*
-            $(
-                if !($reusable) {
+                if !observe_component!(@same $old.$field, $value $(=> $check)?) {
                     return false;
                 }
             )*
             true
+        }) {
+            Cow::Borrowed(row)
+        } else {
+            Cow::Owned(Self { $($(#[$attr])* $field: $value,)* })
+        }
+    }};
+}
+
+// Compare cheap fields first. Stop comparing components on the first change.
+// A later difference only requires cloning the earlier, unchanged components.
+macro_rules! publish_object {
+    ($prior:expr, $lists:ident, $slot:expr, |$old:ident| {
+        $($field:ident: $value:expr $(=> $check:expr)?,)*
+        @components
+        $($group:ident: $ty:ident($($arg:expr),* $(,)?),)*
+        @lists
+        $($list:ident: $collect:expr => $reusable:expr,)*
+    }) => {{
+        let mut previous = $prior.filter(|&$old| {
+            $(if !observe_component!(@same $old.$field, $value $(=> $check)?) {
+                return false;
+            })*
+            true
         });
-        if let Some(row) = unchanged {
+        $(
+            let $group = $ty::observe(previous.map(|row| &row.$group), $($arg),*);
+            if matches!($group, Cow::Owned(_)) {
+                previous = None;
+            }
+        )*
+        if let Some(row) = previous.filter(|&$old| true $(&& ($reusable))*) {
             $lists.retain_path_row($slot, &row.path_waypoints);
             RenderableObject::reuse_unchanged(row)
         } else {
             RenderableObject::from(RenderableObjectData {
-                $($(#[$attr])* $field: $value,)*
-                $($group: $ty {
-                    $($(#[$sub_attr])* $part: $sample,)*
-                },)*
+                $($field: $value,)*
+                $($group: $group.into_owned(),)*
                 $($list: $collect,)*
             })
         }
@@ -1291,6 +1298,442 @@ impl RenderWeapon {
     }
 }
 
+impl PresentationProductionItem {
+    pub fn from_host_item(item: &ProductionItem) -> Self {
+        Self::observe(None, item).into_owned()
+    }
+
+    fn observe<'p>(prior: Option<&'p Self>, item: &ProductionItem) -> Cow<'p, Self> {
+        let ratio = if item.total_time <= 0.0 {
+            1.0
+        } else {
+            (item.progress / item.total_time).clamp(0.0, 1.0)
+        };
+        observe_component!(prior, |old| {
+            runtime_entry_identity: item.runtime_entry_identity,
+            template_name: item.template_name.clone() => old.template_name == item.template_name,
+            progress: item.progress,
+            total_time: item.total_time,
+            cost_supplies: item.cost.supplies,
+            is_upgrade: item.is_upgrade(),
+            progress_ratio: ratio,
+        })
+    }
+
+    /// Unchanged queues borrow their frame storage. On the first new order
+    /// materialize the matching prefix once and append the remainder directly.
+    fn observe_queue<'p>(prior: Option<&'p [Self]>, queue: &[ProductionItem]) -> Cow<'p, [Self]> {
+        let Some(previous) = prior.filter(|old| old.len() == queue.len()) else {
+            return Cow::Owned(queue.iter().map(Self::from_host_item).collect());
+        };
+        for (index, (old, item)) in previous.iter().zip(queue).enumerate() {
+            if let Cow::Owned(entry) = Self::observe(Some(old), item) {
+                let mut entries = Vec::with_capacity(queue.len());
+                entries.extend_from_slice(&previous[..index]);
+                entries.push(entry);
+                entries.extend(queue[index + 1..].iter().map(Self::from_host_item));
+                return Cow::Owned(entries);
+            }
+        }
+        Cow::Borrowed(previous)
+    }
+}
+
+impl RenderProduction {
+    fn observe<'p>(
+        prior: Option<&'p Self>,
+        obj: &Object,
+        body: &Object,
+        operational: bool,
+        _logic: &GameLogic,
+    ) -> Cow<'p, Self> {
+        let building_data = obj.work.building_data.as_ref();
+        let queue = PresentationProductionItem::observe_queue(
+            prior.map(|row| row.queue.as_slice()),
+            building_data.map_or(&[][..], |b| b.production_queue.as_slice()),
+        );
+        #[cfg(gpui_menu_native)]
+        let has_orders = !queue.is_empty();
+        let can_produce = building_data.is_some()
+            && !body.status.under_construction
+            && body.work.construction.percent >= 1.0
+            && operational;
+        observe_component!(prior, |old| {
+            building_type: building_data.map(|b| PresentationBuildingType::from_host(b.building_type)),
+            queue: queue.into_owned() => matches!(queue, Cow::Borrowed(_)),
+            producer_id: obj.work.producer_id,
+            #[cfg(gpui_menu_native)]
+            can_repeat_production: has_orders
+                && _logic.production_max_queue_entries_for_object(obj) > 1,
+            #[cfg(gpui_menu_native)]
+            can_reorder_production: has_orders
+                && _logic.airfield_parking_capacity(obj.id).is_none(),
+            paused: building_data.is_some_and(|b| b.production_paused),
+            rally_point: obj.rally_point_for_exit(),
+            door_phase: obj.work.production.production_doors.phases[0],
+            produced_at_helipad: obj.is_kind_of(KindOf::ProducedAtHelipad),
+            can_produce: can_produce,
+        })
+    }
+}
+
+impl RenderTransport {
+    fn observe<'p>(
+        prior: Option<&'p Self>,
+        obj: &Object,
+        containment: &Object,
+        riders: &[String],
+    ) -> Cow<'p, Self> {
+        let transport = &obj.transit.passengers;
+        let overlord_bunker_capacity = if containment.id == obj.id {
+            usize::MAX
+        } else {
+            containment.transport_capacity()
+        };
+        let contain_module = &containment.thing().template.transport.contain_module;
+        let contain_kind = contain_module.kind;
+        let contain_module_present = contain_kind != crate::game_logic::ContainModuleKind::None;
+        let contain_admission = containment.normal_enter_admission();
+        observe_component!(prior, |old| {
+            rider_change_allowed_templates: riders.to_owned()
+                => old.rider_change_allowed_templates == riders,
+            is_humvee_transport: transport.is_humvee_transport,
+            is_listening_outpost_transport: transport.is_listening_outpost_transport,
+            is_troop_crawler_transport: transport.is_troop_crawler_transport,
+            is_helix_transport: transport.is_helix_transport,
+            is_battle_bus_transport: transport.is_battle_bus_transport,
+            is_technical_transport: transport.is_technical_transport,
+            is_combat_cycle_transport: transport.is_combat_cycle_transport,
+            is_tunnel_network: transport.is_tunnel_network,
+            is_combat_chinook_transport: transport.is_combat_chinook_transport,
+            max_transport: transport.max_transport,
+            overlord_bunker_capacity: overlord_bunker_capacity,
+            contain_module_present: contain_module_present,
+            contain_module_kind: contain_kind,
+            contain_admission: contain_admission,
+            contain_allow_allies_inside: contain_module.allow_allies_inside,
+            contain_allow_enemies_inside: contain_module.allow_enemies_inside,
+            contain_allow_neutral_inside: contain_module.allow_neutral_inside,
+            transport_slot_count: obj.transport_slot_count(),
+            passengers_allowed_to_fire: containment.transit.passengers.passengers_allowed_to_fire,
+        })
+    }
+}
+
+impl RenderIndicators {
+    fn observe<'p>(
+        prior: Option<&'p Self>,
+        logic: &GameLogic,
+        obj: &Object,
+        is_beacon: bool,
+        supply_drop_zone: bool,
+        is_structure: bool,
+        is_vehicle: bool,
+    ) -> Cow<'p, Self> {
+        let logic_frame = logic.timing.frame;
+        let beacon_caption = logic.mission.beacons.beacon_client.caption(obj.id);
+        let ocl_timer_seconds = if supply_drop_zone {
+            logic
+                .supply_drop_zones()
+                .remaining_ocl_timer_seconds(obj.id, logic_frame)
+        } else {
+            0
+        };
+        let show_healing = obj.should_show_healing_icon(logic_frame);
+        let healing_icon_type = if is_structure {
+            1
+        } else if is_vehicle {
+            2
+        } else {
+            0
+        };
+        let defector_flash = obj
+            .abilities
+            .interactions
+            .defection_helper
+            .as_ref()
+            .is_some_and(|d| d.flash_this_frame || d.final_white_flash);
+        observe_component!(prior, |old| {
+            beacon_caption: beacon_caption.map(str::to_owned)
+                => old.beacon_caption.as_deref() == beacon_caption,
+            is_beacon: is_beacon,
+            display_name: obj.identity.name.clone()
+                => old.display_name == obj.identity.name,
+            defector_flash: defector_flash,
+            show_healing: show_healing,
+            healing_icon_type: healing_icon_type,
+            emoticon_name: obj.display.appearance.emoticon.name.clone()
+                => old.emoticon_name == obj.display.appearance.emoticon.name,
+            emoticon_frames_left: obj.display.appearance.emoticon.frames_left,
+            ocl_timer_seconds: ocl_timer_seconds,
+            cheer_timer: obj.display.appearance.cheer_timer,
+            show_health_bar: obj.display.appearance.show_health_bar,
+        })
+    }
+}
+
+impl RenderOccupants {
+    fn observe<'p>(
+        prior: Option<&'p Self>,
+        logic: &GameLogic,
+        obj: &Object,
+        canonical: Option<&Object>,
+        passengers: Passengers<'_>,
+    ) -> Cow<'p, Self> {
+        let spawn_children = canonical.and_then(|owner| spawn_children(logic, owner));
+        observe_component!(prior, |old| {
+            occupant_count: passengers.displayed,
+            rappeller_count: passengers.rappellers,
+            garrisoned_units: passengers.visible.into_owned()
+                => old.garrisoned_units.as_slice() == passengers.visible.as_ref(),
+            spawn_children: spawn_children.map(Iterator::collect)
+                => match (&spawn_children, &old.spawn_children) {
+                    (None, None) => true,
+                    (Some(ids), Some(previous)) => ids.clone().eq(previous.iter().copied()),
+                    _ => false,
+                },
+            normal_enter_authoritative_occupant_count: Some(passengers.total),
+            stealth_garrison_occupant_count: passengers.stealth,
+            max_garrison: passengers.max_garrison,
+            contained_by: obj.transit.contained_by,
+            combat_cycle_rider: obj.transit.passengers.combat_cycle_rider,
+        })
+    }
+}
+
+impl RenderSpecialPower {
+    fn observe<'p>(
+        prior: Option<&'p Self>,
+        logic: &GameLogic,
+        obj: &Object,
+        special_power_module_states: std::sync::Arc<
+            [generals_presentation::SpecialPowerModulePresentationState],
+        >,
+    ) -> Cow<'p, Self> {
+        let ready_power = ready_superweapon(logic, obj);
+        let ready_sp_name = ready_power.map(|module| module.special_power_template.as_str());
+        let ready_sp_id = ready_power.map(|module| module.special_power_template_id);
+        observe_component!(prior, |old| {
+            ready_template_name: ready_sp_name.map(str::to_owned)
+                => old.ready_template_name.as_deref() == ready_sp_name,
+            ready_template_id: ready_sp_id,
+            override_destination: obj.abilities.special_powers.override_destination,
+            ready: obj.abilities.powers.special_power_ready,
+            module_states: special_power_module_states
+                => std::sync::Arc::ptr_eq(&old.module_states, &special_power_module_states)
+                    || old.module_states == special_power_module_states,
+            cooldown: obj.abilities.powers.special_power_cooldown.max(0.0),
+            cooldown_remaining: obj.abilities.powers.special_power_cooldown_remaining.max(0.0),
+        })
+    }
+}
+
+impl RenderDamage {
+    fn observe<'p>(
+        prior: Option<&'p Self>,
+        obj: &Object,
+        destroyed_for_mesh: bool,
+    ) -> Cow<'p, Self> {
+        let body_ord = {
+            use generals_sim::object::BodyDamageType;
+            let state = if destroyed_for_mesh {
+                BodyDamageType::Rubble
+            } else {
+                obj.active_body_ledger.body_damage_state
+            };
+            state as u8
+        };
+        let death_type_name = if destroyed_for_mesh {
+            obj.status.death.kind.as_name()
+        } else {
+            ""
+        };
+        let damage_fx = obj
+            .life
+            .death_effects
+            .pending_transition_damage_fx
+            .last()
+            .and_then(|e| e.fx_name.as_deref());
+        let bone_fx = obj
+            .condition
+            .damage
+            .bone_fx_damage
+            .as_ref()
+            .and_then(|b| b.last_fx.as_deref());
+        let death_fx = obj.life.death_effects.pending_death_fx.as_deref();
+        let last_damage_source_host = obj
+            .condition
+            .damage
+            .last_damage_source
+            .map(|id| id.0)
+            .unwrap_or(0);
+        observe_component!(prior, |old| {
+            body_damage_state: body_ord,
+            damage_fx_name: damage_fx.map(str::to_owned)
+                => old.damage_fx_name.as_deref() == damage_fx,
+            bone_fx_name: bone_fx.map(str::to_owned)
+                => old.bone_fx_name.as_deref() == bone_fx,
+            poison_tinted: obj.is_poison_tinted(),
+            death_fx_name: death_fx.map(str::to_owned)
+                => old.death_fx_name.as_deref() == death_fx,
+            death_type_name: death_type_name.to_owned()
+                => old.death_type_name.as_str() == death_type_name,
+            second_life: obj.armament.upgrades.armor_set_second_life,
+            front_crushed: obj.active_body_ledger.front_crushed,
+            back_crushed: obj.active_body_ledger.back_crushed,
+            last_damage_source_host: last_damage_source_host,
+            gaining_subdual: obj.active_body_ledger.subdual_damage > 0.0,
+        })
+    }
+}
+
+impl RenderConstruction {
+    fn observe<'p>(prior: Option<&'p Self>, obj: &Object, body: &Object) -> Cow<'p, Self> {
+        let rebuild = &obj.life.rebuild_hole;
+        let target = obj.work.dozer_tasks.requests[0].target;
+        observe_component!(prior, |old| {
+            under_construction: body.status.under_construction,
+            is_dozer_task_pending: target.is_some(),
+            dozer_build_target: target,
+            construction_percent: body.work.construction.percent.clamp(0.0, 1.0),
+            sold: obj.status.sold,
+            script_unsellable: obj.core.script_unsellable,
+            is_rebuild_hole: rebuild.present,
+            rebuild_template_name: rebuild.template_name.clone().unwrap_or_default()
+                => old.rebuild_template_name == rebuild.template_name.as_deref().unwrap_or(""),
+            rebuild_ready_frame: rebuild.ready_frame,
+            rebuild_spawner_id: rebuild.spawner_id,
+            rebuild_worker_id: rebuild.worker_id,
+            rebuild_reconstructing_id: rebuild.reconstructing_id,
+            reconstructing: obj.status.reconstructing,
+        })
+    }
+}
+
+impl RenderCommands {
+    fn observe<'p>(
+        prior: Option<&'p Self>,
+        obj: &Object,
+        facts: &FrameTemplate<'_>,
+    ) -> Cow<'p, Self> {
+        let template = obj.get_template();
+        let command_set_override_ref = obj.orders.command_set_override.as_deref().unwrap_or("");
+        let command_set_name_ref = if command_set_override_ref.is_empty() {
+            facts.command_set_name()
+        } else {
+            command_set_override_ref
+        };
+        observe_component!(prior, |old| {
+            object_type: PresentationObjectType::from_host(obj.identity.object_type),
+            upgrade_cameo_names: template.construction.upgrade_cameo_names.clone()
+                => old.upgrade_cameo_names == template.construction.upgrade_cameo_names,
+            single_use_command_used: obj.core.single_use_command_used,
+            command_set_override: command_set_override_ref.to_owned()
+                => old.command_set_override.as_str() == command_set_override_ref,
+            command_set_name: command_set_name_ref.to_owned()
+                => old.command_set_name.as_str() == command_set_name_ref,
+        })
+    }
+}
+
+impl RenderStealth {
+    fn observe<'p>(prior: Option<&'p Self>, obj: &Object) -> Cow<'p, Self> {
+        let effectively_stealthed = obj.is_effectively_stealthed();
+        let can_disguise_as_team = freeze_direct_can_disguise_as_team(obj);
+        let friendly_stealth_opacity = freeze_friendly_stealth_opacity(obj);
+        let friendly_stealth_opacity_max = obj.stealth_friendly_opacity_max();
+        let disguise_transition_opacity = if obj.status.disguise.frames > 0 {
+            obj.status.disguise.opacity
+        } else {
+            1.0
+        };
+        observe_component!(prior, |old| {
+            undetected_defector: obj.is_undetected_defector(),
+            masked: obj.status.masked,
+            ignoring_stealth: obj.status.weapon.ignoring_stealth,
+            stealthed: obj.status.stealthed,
+            detected: obj.status.detected,
+            effectively_stealthed: effectively_stealthed,
+            can_disguise_as_team: can_disguise_as_team,
+            friendly_stealth_opacity: friendly_stealth_opacity,
+            friendly_stealth_opacity_max: friendly_stealth_opacity_max,
+            camo_stealth_look: obj.display.appearance.camo_stealth_look,
+            disguise_as_template: obj.sensors.disguise.shown_template.clone()
+                => old.disguise_as_template == obj.sensors.disguise.shown_template,
+            disguise_as_team: obj.sensors.disguise.shown_team,
+            disguised: obj.status.disguised,
+            disguise_transition_opacity: disguise_transition_opacity,
+            detection_range: obj.sensors.detector.range.max(0.0),
+            detection_rate_frames: obj.sensors.detector.rate_frames,
+            innate_stealth: obj.sensors.concealment.innate_stealth,
+            camo_friendly_opacity: obj.display.appearance.camo_friendly_opacity,
+            is_detector: obj.sensors.detector.enabled,
+        })
+    }
+}
+
+impl RenderVisual {
+    fn observe<'p>(
+        prior: Option<&'p Self>,
+        row: SceneRow<'_>,
+        draw_models: std::sync::Arc<[crate::assets::AuthoredDrawModel]>,
+        model_condition_bits: u128,
+        shadow: RenderShadow,
+        team_color: [f32; 4],
+        explicit_opacity: f32,
+    ) -> Cow<'p, Self> {
+        let obj = row.input.obj;
+        let draw_identity = row.draw_identity;
+        let template = obj.get_template();
+        let appearance = &obj.display.appearance;
+        let model_key_ref = draw_models.first().map(|model| model.model_key.as_str());
+        let user_1 = (obj.model_condition_bits
+            & (1u128 << crate::game_logic::host_enum_table_residual::user_1_model_bit()))
+            != 0;
+        let user_2 = (obj.model_condition_bits
+            & (1u128 << crate::game_logic::host_enum_table_residual::user_2_model_bit()))
+            != 0;
+        let enemy_near = obj.shows_enemy_near();
+        observe_component!(prior, |old| {
+            receiving_draw_models: template.receiving_draw_models()
+                => old.receiving_draw_models.as_deref() == template.receiving_draw_models_ref(),
+            draw_playback_identity: Some(draw_identity)
+                => old.draw_playback_identity.as_ref().is_some_and(|id| {
+                    id == &draw_identity && id.native_pose() == draw_identity.native_pose()
+                }),
+            #[cfg(feature = "game_client")]
+            native_emp_update: obj.has_native_emp_update(),
+            object_weather: appearance.object_weather,
+            object_time: appearance.object_time,
+            team_color: team_color,
+            model_condition_bits: model_condition_bits,
+            user_1: user_1,
+            user_2: user_2,
+            enemy_near: enemy_near,
+            sub_object_visibility: appearance.sub_object_visibility.clone()
+                => old.sub_object_visibility == appearance.sub_object_visibility,
+            model_key: model_key_ref.map(str::to_owned)
+                => old.model_key.as_deref() == model_key_ref,
+            draw_models: draw_models,
+            mesh_scale: appearance.drawable_instance_scale,
+            engine_bridged: false,
+            shadow: shadow,
+            decal: RenderTerrainDecal {
+                kind: appearance.terrain_decal.decal_type,
+                size: appearance.terrain_decal.size,
+                opacity: obj.presentation_terrain_decal_opacity(),
+            },
+            opacity: RenderOpacity {
+                fade_mode: appearance.drawable_fade_mode,
+                fade_start_frame: appearance.drawable_fade_start_frame,
+                fade_frames: appearance.drawable_fade_frames,
+                explicit_opacity,
+                camo_heat_vision_opacity: obj.pending_second_material_pass().unwrap_or(0.0),
+            },
+        })
+    }
+}
+
 impl<'a> Projection<'a> {
     fn is_beacon(&mut self, actor: &Object) -> bool {
         let logic = self.logic;
@@ -1319,18 +1762,14 @@ impl<'a> Projection<'a> {
         let enhanced = self.enhanced;
         let local_player_id = self.viewer.local_player_id;
         let local_team = self.viewer.local_team;
-        let SceneRow {
-            input,
-            colors,
-            is_infantry,
-            draw_identity,
-        } = row;
+        let input = &row.input;
+        let indicator = row.colors.indicator;
+        let is_infantry = row.is_infantry;
         let obj = input.obj;
         let is_structure = obj.is_kind_of(KindOf::Structure);
         let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
         let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
         let is_unit = is_infantry || is_vehicle || is_aircraft;
-        let template = obj.get_template();
         // One ordinary lookup serves the snapshot. Keep its reset mask and
         // the existing per-field fallbacks for linked teardown objects.
         let canonical = logic.host_object(obj.id);
@@ -1338,25 +1777,7 @@ impl<'a> Projection<'a> {
         let is_beacon = canonical.is_some_and(|actor| self.is_beacon(actor));
         let auth_health = body.active_body_ledger.health.current;
         let passengers = Passengers::observe(logic, obj, canonical, local_player_id);
-        let containment = passengers.container;
-        let redirected_capacity =
-            (containment.id != obj.id).then(|| containment.transport_capacity());
-        let auth_construction_percent = body.work.construction.percent;
-        let auth_under_construction = body.status.under_construction;
-        // Prefer the explicitly authored template model only when the
-        // loaded Object INI has no retained ConditionState table.  A
-        // source-authored Draw state below takes precedence; the render
-        // collector must receive that exact W3D key untouched.
         let destroyed_for_mesh = obj.status.destroyed || auth_health <= 0.01;
-        let body_ord = {
-            use generals_sim::object::BodyDamageType;
-            let state = if destroyed_for_mesh {
-                BodyDamageType::Rubble
-            } else {
-                obj.active_body_ledger.body_damage_state
-            };
-            state as u8
-        };
         let model_condition_bits = live_draw_source::drawn_condition_bits(logic, obj);
         let draw_models = resolve_draw_models(
             obj,
@@ -1364,11 +1785,6 @@ impl<'a> Projection<'a> {
             self.application_assets,
             &mut self.fallback_draw_models,
         );
-        // Freeze mesh scale (common combat = 1.0; CINE/weapon peels).
-        let mesh_scale = obj.display.appearance.drawable_instance_scale;
-
-        let ready_power = ready_superweapon(logic, obj);
-        let building_data = obj.work.building_data.as_ref();
         let name = obj.identity.template_name.as_str();
         let facts = self
             .templates
@@ -1376,12 +1792,6 @@ impl<'a> Projection<'a> {
             .or_insert_with(|| FrameTemplate::resolve(logic, name));
         let braced = obj.holds_weapon_pose(logic_frame);
         let is_alive = obj.is_alive();
-        let command_set_override_ref = obj.orders.command_set_override.as_deref().unwrap_or("");
-        let command_set_name_ref = if command_set_override_ref.is_empty() {
-            facts.command_set_name()
-        } else {
-            command_set_override_ref
-        };
         let computed_position = visual_position(
             obj,
             body.get_position(),
@@ -1390,8 +1800,7 @@ impl<'a> Projection<'a> {
         );
         let (computed_orientation, computed_local_lean) =
             actor_attitude(logic, obj, enhanced, is_infantry, is_alive, logic_frame);
-        let computed_team_color = colors.visible_house(obj, &passengers, local_team);
-        let beacon_caption = logic.mission.beacons.beacon_client.caption(obj.id);
+        let computed_team_color = row.colors.visible_house(obj, &passengers, local_team);
         let shadow = self.shadows.sample(
             logic,
             obj,
@@ -1409,97 +1818,26 @@ impl<'a> Projection<'a> {
             model_condition_bits,
             world_velocity,
         );
-        let ocl_timer_seconds = if facts.supply_drop_zone {
-            logic
-                .supply_drop_zones()
-                .remaining_ocl_timer_seconds(obj.id, logic_frame)
-        } else {
-            0
-        };
-        let death_type_name = if destroyed_for_mesh {
-            obj.status.death.kind.as_name()
-        } else {
-            ""
-        };
-        let can_produce = building_data.is_some()
-            && !auth_under_construction
-            && auth_construction_percent >= 1.0
-            && !destroyed_for_mesh
-            && is_alive;
-        let computed_building_type =
-            building_data.map(|b| PresentationBuildingType::from_host(b.building_type));
         let explicit_opacity = if enhanced && obj.life.slow_death.is_some() && is_infantry {
             obj.display.appearance.drawable_explicit_opacity * obj.sinking_body_opacity(logic_frame)
         } else {
             obj.display.appearance.drawable_explicit_opacity
         };
-        let model_key_ref = draw_models.first().map(|model| model.model_key.as_str());
-        let spawn_children = canonical.and_then(|owner| freeze_spawn_children(logic, owner));
-        let production_queue: Vec<_> = building_data
-            .map(|building| building.production_queue.as_slice())
-            .unwrap_or_default()
-            .iter()
-            .map(PresentationProductionItem::from_host_item)
-            .collect();
-        #[cfg(gpui_menu_native)]
-        let production_empty = production_queue.is_empty();
-        let riders = self.rider_change_rosters.allowed_templates(logic, containment);
-        let damage_fx = obj
-            .life.death_effects
-            .pending_transition_damage_fx
-            .last()
-            .and_then(|e| e.fx_name.as_deref());
-        let bone_fx = obj
-            .condition.damage
-            .bone_fx_damage
-            .as_ref()
-            .and_then(|b| b.last_fx.as_deref());
-        let death_fx = obj.life.death_effects.pending_death_fx.as_deref();
-        let decal_opacity = obj.presentation_terrain_decal_opacity();
-        let show_healing = obj.should_show_healing_icon(logic_frame);
-        let healing_icon_type = if is_structure {
-            1
-        } else if is_vehicle {
-            2
-        } else {
-            0
-        };
-        let ready_sp_name = ready_power.map(|module| module.special_power_template.as_str());
-        let ready_sp_id = ready_power.map(|module| module.special_power_template_id);
-        let defector_flash = obj
-            .abilities.interactions
-            .defection_helper
-            .as_ref()
-            .is_some_and(|d| d.flash_this_frame || d.final_white_flash);
+        let apparent_team = passengers.apparent_team;
+        let riders = self
+            .rider_change_rosters
+            .allowed_templates(logic, passengers.container);
         let moving = live_draw_source::moving_for_draw(obj, logic_frame, braced);
-        let effectively_stealthed = obj.is_effectively_stealthed();
-        let can_disguise_as_team = freeze_direct_can_disguise_as_team(obj);
-        let friendly_stealth_opacity = freeze_friendly_stealth_opacity(obj);
-        let friendly_stealth_opacity_max = obj.stealth_friendly_opacity_max();
-        let user_1 = (obj.model_condition_bits
-            & (1u128 << crate::game_logic::host_enum_table_residual::user_1_model_bit()))
-            != 0;
-        let user_2 = (obj.model_condition_bits
-            & (1u128 << crate::game_logic::host_enum_table_residual::user_2_model_bit()))
-            != 0;
-        let enemy_near = obj.shows_enemy_near();
-        let disguise_transition_opacity = if obj.status.disguise.frames > 0 {
-            obj.status.disguise.opacity
-        } else {
-            1.0
-        };
-        let sp_cooldown = obj.abilities.powers.special_power_cooldown.max(0.0);
-        let overlord_bunker_capacity = redirected_capacity.unwrap_or(usize::MAX);
-        let contain_module = &containment.thing().template.transport.contain_module;
-        let contain_kind = contain_module.kind;
-        let contain_module_present = contain_kind != crate::game_logic::ContainModuleKind::None;
-        let contain_admission = containment.normal_enter_admission();
         let is_mobile = obj.is_mobile();
-        let last_damage_source_host = obj.condition.damage.last_damage_source.map(|id| id.0).unwrap_or(0);
-        let camo_heat_vision_opacity = obj.pending_second_material_pass().unwrap_or(0.0);
-
-        let motion = RenderMotion::observe(obj, world_velocity, computed_local_lean, moving, enhanced);
-        let weapon = RenderWeapon::observe(obj, canonical, logic, self.weapon_ready_time_seconds, braced);
+        let motion =
+            RenderMotion::observe(obj, world_velocity, computed_local_lean, moving, enhanced);
+        let weapon = RenderWeapon::observe(
+            obj,
+            canonical,
+            logic,
+            self.weapon_ready_time_seconds,
+            braced,
+        );
         let disables = RenderDisables::observe(obj);
 
         let orders = RenderOrders::observe(logic, obj, canonical);
@@ -1510,7 +1848,16 @@ impl<'a> Projection<'a> {
         let selection = RenderSelection::observe(logic, obj);
         let experience = RenderExperience::observe(logic, obj, input.ground_height);
         let (bounds, health_box_position) = RenderBounds::observe(obj, is_structure);
-        let vision = RenderVision::observe(&input);
+        let vision = RenderVision::observe(input);
+        let terrain = RenderTerrainContact {
+            over_water: obj.motion.surface.over_water,
+            cell_is_cliff: obj.motion.surface.cell_is_cliff,
+            cell_is_underwater: obj.motion.surface.cell_is_underwater,
+            ground_height: input.ground_height,
+            ground_height_from_terrain: input.ground_height_from_terrain,
+            #[cfg(feature = "game_client")]
+            surface_contact: computed_surface_contact,
+        };
 
         // Test the most frequently changing data first. Keep list comparisons
         // last so a moving unit never scans its previous path for reuse.
@@ -1524,7 +1871,7 @@ impl<'a> Projection<'a> {
             selected: obj.status.selected && !obj.drawable_is_effectively_hidden(),
             template_name: obj.identity.template_name.clone()
                 => old.template_name == obj.identity.template_name,
-            team: passengers.apparent_team,
+            team: apparent_team,
             owner_player_id: obj.owner_player_id,
             health_max: obj.active_body_ledger.health.maximum,
             destroyed: destroyed_for_mesh,
@@ -1544,197 +1891,18 @@ impl<'a> Projection<'a> {
             experience: experience,
             bounds: bounds,
             vision: vision,
+            terrain: terrain,
             @components
-            visual: RenderVisual {
-                receiving_draw_models: template.receiving_draw_models()
-                    => old.visual.receiving_draw_models.as_deref() == template.receiving_draw_models_ref(),
-                draw_playback_identity: Some(draw_identity)
-                    => old.visual.draw_playback_identity.as_ref().is_some_and(|id| {
-                        id == &draw_identity && id.native_pose() == draw_identity.native_pose()
-                    }),
-                #[cfg(feature = "game_client")]
-                native_emp_update: obj.has_native_emp_update(),
-                object_weather: obj.display.appearance.object_weather,
-                object_time: obj.display.appearance.object_time,
-                team_color: computed_team_color,
-                model_condition_bits: model_condition_bits,
-                user_1: user_1,
-                user_2: user_2,
-                enemy_near: enemy_near,
-                sub_object_visibility: obj.display.appearance.sub_object_visibility.clone()
-                    => old.visual.sub_object_visibility == obj.display.appearance.sub_object_visibility,
-                model_key: model_key_ref.map(str::to_owned)
-                    => old.visual.model_key.as_deref() == model_key_ref,
-                draw_models: draw_models,
-                mesh_scale: mesh_scale,
-                engine_bridged: false,
-                shadow: shadow,
-                decal: RenderTerrainDecal {
-                    kind: obj.display.appearance.terrain_decal.decal_type,
-                    size: obj.display.appearance.terrain_decal.size,
-                    opacity: decal_opacity,
-                },
-                opacity: RenderOpacity {
-                    fade_mode: obj.display.appearance.drawable_fade_mode,
-                    fade_start_frame: obj.display.appearance.drawable_fade_start_frame,
-                    fade_frames: obj.display.appearance.drawable_fade_frames,
-                    explicit_opacity: explicit_opacity,
-                    camo_heat_vision_opacity: camo_heat_vision_opacity,
-                },
-            },
-            production: RenderProduction {
-                building_type: computed_building_type,
-                queue: production_queue,
-                producer_id: obj.work.producer_id,
-                #[cfg(gpui_menu_native)]
-                can_repeat_production: !production_empty
-                    && logic.production_max_queue_entries_for_object(obj) > 1,
-                #[cfg(gpui_menu_native)]
-                can_reorder_production: !production_empty
-                    && logic.airfield_parking_capacity(obj.id).is_none(),
-                paused: building_data.is_some_and(|b| b.production_paused),
-                rally_point: obj.rally_point_for_exit(),
-                door_phase: obj.work.production.production_doors.phases[0],
-                produced_at_helipad: obj.is_kind_of(KindOf::ProducedAtHelipad),
-                can_produce: can_produce,
-            },
-            transport: RenderTransport {
-                rider_change_allowed_templates: riders.to_owned()
-                    => old.transport.rider_change_allowed_templates == riders,
-                is_humvee_transport: obj.transit.passengers.is_humvee_transport,
-                is_listening_outpost_transport: obj.transit.passengers.is_listening_outpost_transport,
-                is_troop_crawler_transport: obj.transit.passengers.is_troop_crawler_transport,
-                is_helix_transport: obj.transit.passengers.is_helix_transport,
-                is_battle_bus_transport: obj.transit.passengers.is_battle_bus_transport,
-                is_technical_transport: obj.transit.passengers.is_technical_transport,
-                is_combat_cycle_transport: obj.transit.passengers.is_combat_cycle_transport,
-                is_tunnel_network: obj.transit.passengers.is_tunnel_network,
-                is_combat_chinook_transport: obj.transit.passengers.is_combat_chinook_transport,
-                max_transport: obj.transit.passengers.max_transport,
-                overlord_bunker_capacity: overlord_bunker_capacity,
-                contain_module_present: contain_module_present,
-                contain_module_kind: contain_kind,
-                contain_admission: contain_admission,
-                contain_allow_allies_inside: contain_module.allow_allies_inside,
-                contain_allow_enemies_inside: contain_module.allow_enemies_inside,
-                contain_allow_neutral_inside: contain_module.allow_neutral_inside,
-                transport_slot_count: obj.transport_slot_count(),
-                passengers_allowed_to_fire: containment.transit.passengers.passengers_allowed_to_fire,
-            },
-            indicators: RenderIndicators {
-                beacon_caption: beacon_caption.map(str::to_owned)
-                    => old.indicators.beacon_caption.as_deref() == beacon_caption,
-                is_beacon: is_beacon,
-                display_name: obj.identity.name.clone()
-                    => old.indicators.display_name == obj.identity.name,
-                defector_flash: defector_flash,
-                show_healing: show_healing,
-                healing_icon_type: healing_icon_type,
-                emoticon_name: obj.display.appearance.emoticon.name.clone()
-                    => old.indicators.emoticon_name == obj.display.appearance.emoticon.name,
-                emoticon_frames_left: obj.display.appearance.emoticon.frames_left,
-                ocl_timer_seconds: ocl_timer_seconds,
-                cheer_timer: obj.display.appearance.cheer_timer,
-                show_health_bar: obj.display.appearance.show_health_bar,
-            },
-            terrain: RenderTerrainContact {
-                over_water: obj.motion.surface.over_water,
-                cell_is_cliff: obj.motion.surface.cell_is_cliff,
-                cell_is_underwater: obj.motion.surface.cell_is_underwater,
-                ground_height: input.ground_height,
-                ground_height_from_terrain: input.ground_height_from_terrain,
-                #[cfg(feature = "game_client")]
-                surface_contact: computed_surface_contact,
-            },
-            occupants: RenderOccupants {
-                occupant_count: passengers.displayed,
-                rappeller_count: passengers.rappellers,
-                garrisoned_units: passengers.visible.into_owned()
-                    => old.occupants.garrisoned_units.as_slice() == passengers.visible.as_ref(),
-                spawn_children: spawn_children,
-                normal_enter_authoritative_occupant_count: Some(passengers.total),
-                stealth_garrison_occupant_count: passengers.stealth,
-                max_garrison: passengers.max_garrison,
-                contained_by: obj.transit.contained_by,
-                combat_cycle_rider: obj.transit.passengers.combat_cycle_rider,
-            },
-            special_power: RenderSpecialPower {
-                ready_template_name: ready_sp_name.map(str::to_owned)
-                    => old.special_power.ready_template_name.as_deref() == ready_sp_name,
-                ready_template_id: ready_sp_id,
-                override_destination: obj.abilities.special_powers.override_destination,
-                ready: obj.abilities.powers.special_power_ready,
-                module_states: special_power_module_states
-                    => std::sync::Arc::ptr_eq(&old.special_power.module_states, &special_power_module_states)
-                        || old.special_power.module_states == special_power_module_states,
-                cooldown: sp_cooldown,
-                cooldown_remaining: obj.abilities.powers.special_power_cooldown_remaining.max(0.0),
-            },
-            damage: RenderDamage {
-                body_damage_state: body_ord,
-                damage_fx_name: damage_fx.map(str::to_owned)
-                    => old.damage.damage_fx_name.as_deref() == damage_fx,
-                bone_fx_name: bone_fx.map(str::to_owned)
-                    => old.damage.bone_fx_name.as_deref() == bone_fx,
-                poison_tinted: obj.is_poison_tinted(),
-                death_fx_name: death_fx.map(str::to_owned)
-                    => old.damage.death_fx_name.as_deref() == death_fx,
-                death_type_name: death_type_name.to_owned()
-                    => old.damage.death_type_name.as_str() == death_type_name,
-                second_life: obj.armament.upgrades.armor_set_second_life,
-                front_crushed: obj.active_body_ledger.front_crushed,
-                back_crushed: obj.active_body_ledger.back_crushed,
-                last_damage_source_host: last_damage_source_host,
-                gaining_subdual: obj.active_body_ledger.subdual_damage > 0.0,
-            },
-            construction: RenderConstruction {
-                under_construction: auth_under_construction,
-                is_dozer_task_pending: obj.work.dozer_tasks.requests[0].target.is_some(),
-                dozer_build_target: obj.work.dozer_tasks.requests[0].target,
-                construction_percent: auth_construction_percent.clamp(0.0, 1.0),
-                sold: obj.status.sold,
-                script_unsellable: obj.core.script_unsellable,
-                is_rebuild_hole: obj.life.rebuild_hole.present,
-                rebuild_template_name: obj.life.rebuild_hole.template_name.clone().unwrap_or_default()
-                    => old.construction.rebuild_template_name == obj.life.rebuild_hole.template_name.as_deref().unwrap_or(""),
-                rebuild_ready_frame: obj.life.rebuild_hole.ready_frame,
-                rebuild_spawner_id: obj.life.rebuild_hole.spawner_id,
-                rebuild_worker_id: obj.life.rebuild_hole.worker_id,
-                rebuild_reconstructing_id: obj.life.rebuild_hole.reconstructing_id,
-                reconstructing: obj.status.reconstructing,
-            },
-            commands: RenderCommands {
-                object_type: PresentationObjectType::from_host(obj.identity.object_type),
-                upgrade_cameo_names: template.construction.upgrade_cameo_names.clone()
-                    => old.commands.upgrade_cameo_names == template.construction.upgrade_cameo_names,
-                single_use_command_used: obj.core.single_use_command_used,
-                command_set_override: command_set_override_ref.to_owned()
-                    => old.commands.command_set_override.as_str() == command_set_override_ref,
-                command_set_name: command_set_name_ref.to_owned()
-                    => old.commands.command_set_name.as_str() == command_set_name_ref,
-            },
-            stealth: RenderStealth {
-                undetected_defector: obj.is_undetected_defector(),
-                masked: obj.status.masked,
-                ignoring_stealth: obj.status.weapon.ignoring_stealth,
-                stealthed: obj.status.stealthed,
-                detected: obj.status.detected,
-                effectively_stealthed: effectively_stealthed,
-                can_disguise_as_team: can_disguise_as_team,
-                friendly_stealth_opacity: friendly_stealth_opacity,
-                friendly_stealth_opacity_max: friendly_stealth_opacity_max,
-                camo_stealth_look: obj.display.appearance.camo_stealth_look,
-                disguise_as_template: obj.sensors.disguise.shown_template.clone()
-                    => old.stealth.disguise_as_template == obj.sensors.disguise.shown_template,
-                disguise_as_team: obj.sensors.disguise.shown_team,
-                disguised: obj.status.disguised,
-                disguise_transition_opacity: disguise_transition_opacity,
-                detection_range: obj.sensors.detector.range.max(0.0),
-                detection_rate_frames: obj.sensors.detector.rate_frames,
-                innate_stealth: obj.sensors.concealment.innate_stealth,
-                camo_friendly_opacity: obj.display.appearance.camo_friendly_opacity,
-                is_detector: obj.sensors.detector.enabled,
-            },
+            production: RenderProduction(obj, body, is_alive && !destroyed_for_mesh, logic),
+            transport: RenderTransport(obj, passengers.container, riders),
+            indicators: RenderIndicators(logic, obj, is_beacon, facts.supply_drop_zone, is_structure, is_vehicle),
+            occupants: RenderOccupants(logic, obj, canonical, passengers),
+            special_power: RenderSpecialPower(logic, obj, special_power_module_states),
+            damage: RenderDamage(obj, destroyed_for_mesh),
+            construction: RenderConstruction(obj, body),
+            commands: RenderCommands(obj, facts),
+            stealth: RenderStealth(obj),
+            visual: RenderVisual(row, draw_models, model_condition_bits, shadow, computed_team_color, explicit_opacity),
             @lists
             kind_of: lists.kinds(obj)
                 => obj.thing().template.kind_of.presentation_order().eq(old.kind_of.iter().copied()),
@@ -1761,7 +1929,7 @@ impl<'a> Projection<'a> {
                 &renderable,
                 visual_name,
                 health_box_position,
-                colors.indicator,
+                indicator,
             ));
         }
         scene.objects.push(renderable);

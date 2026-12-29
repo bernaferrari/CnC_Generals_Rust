@@ -406,18 +406,17 @@ pub(super) fn freeze_sticky_bomb_overlay(obj: &crate::game_logic::Object, now: u
 /// SpawnBehavior.cpp:282-301 — the interface's admitted m_spawnIDs in
 /// registration order, filtered to births this world still owns. `None`
 /// means the object authors no SpawnBehavior at all.
-pub(super) fn freeze_spawn_children(logic: &GameLogic, owner: &Object) -> Option<Vec<ObjectId>> {
+fn spawn_children<'a>(
+    logic: &'a GameLogic,
+    owner: &'a Object,
+) -> Option<impl Iterator<Item = ObjectId> + Clone + 'a> {
     owner.authors_behavior_module("SpawnBehavior").then(|| {
-        owner
-            .life.spawn_behavior.child_births()
-            .into_iter()
-            .filter_map(|(id, birth)| {
-                let child = logic.host_object(id)?;
-                owner
-                    .spawn_behavior_child_birth_matches(id, &birth, child)
-                    .then_some(id)
-            })
-            .collect()
+        owner.life.spawn_behavior.children().iter().filter_map(move |child| {
+            let actor = logic.host_object(child.id)?;
+            owner
+                .spawn_behavior_child_birth_matches(child.id, &child.birth, actor)
+                .then_some(child.id)
+        })
     })
 }
 

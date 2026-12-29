@@ -477,6 +477,28 @@ fn production_queue_freezes_from_building_data() {
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert_eq!(ro.production.queue.len(), 1);
     assert_eq!(ro.production.queue[0].template_name, "Ranger");
+
+    let publish = |logic: &mut GameLogic, prior: &PresentationFrame| {
+        PresentationFrame::try_publish_into(logic, 0, None, false, Default::default(), Some(prior))
+            .unwrap()
+    };
+    let idle = publish(&mut logic, &frame);
+    assert!(idle.objects.by_id(id).unwrap().shares_payload_with(ro));
+
+    // A later list change must keep the existing queue even when the row
+    // needs to be rebuilt. Replacing just the order identity must invalidate it.
+    logic.host_object_mut(id).unwrap().armament.upgrades.applied_upgrades.insert("Upgrade_X".into());
+    let upgraded = publish(&mut logic, &idle);
+    let changed = upgraded.objects.by_id(id).unwrap();
+    assert!(!changed.shares_payload_with(ro));
+    assert_eq!(changed.production.queue, ro.production.queue);
+    let factory = logic.host_object_mut(id).unwrap().work.building_data.as_mut().unwrap();
+    factory.production_queue[0].runtime_entry_identity = 77;
+    let replaced = publish(&mut logic, &upgraded);
+    let new_order = replaced.objects.by_id(id).unwrap();
+    assert!(!new_order.shares_payload_with(changed));
+    assert_eq!(new_order.production.queue[0].runtime_entry_identity, 77);
+    assert_eq!(changed.production.queue[0].runtime_entry_identity, 0);
     #[cfg(gpui_menu_native)]
     {
         assert!(ro.production.can_repeat_production && ro.production.can_reorder_production);
