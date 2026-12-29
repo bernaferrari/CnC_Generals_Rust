@@ -22,13 +22,13 @@ impl PartitionManager {
     }
 
     /// PartitionData::attachToObject creates its ghost before the first update.
-    pub(super) fn attach_object_ghost(&mut self, object: &Object) {
+    pub(super) fn create_object_ghost(&mut self, object: &Object) -> Option<W3DGhostSceneId> {
         if object.is_kind_of(KindOf::Immobile)
             && !object.get_template().draw.default_draw_without_fog_memory
         {
-            let id = object.id.0;
-            let ghost = self.ghost_scene.add_linked_ghost_object(Some(id), true);
-            self.object_cells.get_mut(&id).expect("fresh PartitionData").ghost = ghost;
+            self.ghost_scene.add_linked_ghost_object(Some(object.id.0), true)
+        } else {
+            None
         }
     }
 
@@ -89,7 +89,7 @@ impl PartitionManager {
             is_small: info.is_small,
             is_box: info.geometry_type == HostGeometryType::Box as u32,
         };
-        self.footprint_cells(info.position[0], info.position[1], footprint, Vec::new())
+        Self::footprint_cells(self.grid, info.position[0], info.position[1], footprint, Vec::new())
     }
 
     /// W3DGhostObjectManager::releasePartitionData preserves the scene across

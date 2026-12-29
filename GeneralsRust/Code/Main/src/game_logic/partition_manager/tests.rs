@@ -605,6 +605,25 @@ fn dense_and_overflow_cells_stay_consistent_across_moves_and_removals() {
 }
 
 #[test]
+fn mapless_restamp_rotates_existing_rows_and_reindexes_only_new_coverage() {
+    let mut grid = PartitionManager::new();
+    let shape = HostPartitionFootprint::small_circle(1.);
+    for (id, x) in [(1, -15.), (2, -18.), (1, -15.), (2, -19.)] {
+        grid.register_object_geometry(id, x, 15., shape);
+    }
+    let rows = grid.cell_slice(-1, 0).unwrap_or_default();
+    assert_eq!(
+        rows.iter().map(|row| (row.id, row.x)).collect::<Vec<_>>(),
+        [(1, -15.), (2, -19.)]
+    );
+    assert_eq!(grid.occupied_cell_count(), 1);
+    grid.register_object_geometry(1, 80.5, 15., shape);
+    assert_eq!(grid.cell_slice(-1, 0).map(|rows| rows.len()), Some(1));
+    assert_eq!(grid.object_cell_bounds(1), Some([1, 0, 2, 0]));
+    assert_eq!(grid.bounds_by_id, [(1, [1, 0, 2, 0]), (2, [-1, 0, -1, 0])]);
+}
+
+#[test]
 fn same_cell_reregistration_refreshes_occupant_pose() {
     let origin = [0.0f32, 0.0f32];
     let mut shroud = generals_sim::shroud::ShroudManager::new();

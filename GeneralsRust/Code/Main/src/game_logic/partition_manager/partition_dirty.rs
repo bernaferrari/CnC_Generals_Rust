@@ -135,6 +135,13 @@ pub(super) struct PartitionObject {
     /// C++ m_lastCell; advanced only after original cell-maintenance callback.
     pub(super) last_cell: Option<(i32, i32)>,
 }
+
+impl PartitionObject {
+    pub(super) fn matches(&self, birth: &Arc<()>) -> bool {
+        self.birth.as_ref().is_some_and(|old| std::ptr::eq(old.as_ptr(), Arc::as_ptr(birth)))
+    }
+}
+
 #[derive(Debug)]
 pub(in crate::game_logic) struct PartitionDirty {
     pub(in crate::game_logic) object_id: u32,
@@ -169,49 +176,44 @@ impl super::PartitionManager {
         // Reject an observation clone/foreign attachment before mutating cells.
         object.validate_partition_namespace(&self.namespace);
         let id = object.id.0;
-        if self.attach_receiving_identity(id, &object.display.visual_draw_identity_token) {
+        self.attach_receiving_identity(id, &object.display.visual_draw_identity_token, |partition| {
             // Contained objects report visible without consulting PartitionData.
             // A new partition must start with fresh visibility history.
             if object.transit.contained_by.is_some() {
-                self.retire_object_shroud_history(id, false);
+                partition.retire_object_shroud_history(id, false);
             }
-            self.attach_object_ghost(object);
-        }
+            partition.create_object_ghost(object)
+        });
         object.bind_partition_namespace(&self.namespace);
     }
 
     #[cfg(test)]
     pub(super) fn attach_receiving_identity_for_test(&mut self, id: u32, birth: &Arc<()>) {
-        self.attach_receiving_identity(id, birth);
+        self.attach_receiving_identity(id, birth, |_| None);
     }
 
-    fn attach_receiving_identity(&mut self, id: u32, birth: &Arc<()>) -> bool {
+    fn attach_receiving_identity(
+        &mut self,
+        id: u32,
+        birth: &Arc<()>,
+        create_ghost: impl FnOnce(&mut Self) -> Option<W3DGhostSceneId>,
+    ) {
         if let Some(module) = self.object_cells.get(&id) {
             assert!(
-                module
-                    .birth
-                    .as_ref()
-                    .is_some_and(|old| std::ptr::eq(old.as_ptr(), Arc::as_ptr(birth))),
+                module.matches(birth),
                 "partition attachment cannot retarget an existing Object lifetime"
             );
-            return false;
+            return;
         }
-        self.object_cells.insert(
-            id,
-            PartitionObject {
-                cells: Vec::new(),
-                cell_bounds: None,
-                pending_index: None,
-                footprint_stamp: None,
-                birth: Some(Arc::downgrade(birth)),
-                identity: Arc::new(()),
-                ghost: None,
-                last_cell: None,
-            },
-        );
+        let ghost = create_ghost(self);
+        self.object_cells.insert(id, PartitionObject {
+            birth: Some(Arc::downgrade(birth)),
+            ghost,
+            ..Default::default()
+        });
         self.mark_receiving_object_dirty(id, birth, true);
-        true
     }
+
     pub(in crate::game_logic) fn receiving_object_is_attached(
         &self,
         id: u32,
@@ -219,8 +221,7 @@ impl super::PartitionManager {
     ) -> bool {
         self.object_cells
             .get(&id)
-            .and_then(|module| module.birth.as_ref())
-            .is_some_and(|old| std::ptr::eq(old.as_ptr(), Arc::as_ptr(birth)))
+            .is_some_and(|module| module.matches(birth))
     }
     /// First dirty request prepends; subsequent requests upgrade flags in place.
     /// A detached Object has no PartitionData and cannot dirty this owner.
@@ -230,12 +231,16 @@ impl super::PartitionManager {
         birth: &Arc<()>,
         cells: bool,
     ) {
-        self.queue_dirty(id, birth, cells);
+        self.queue_dirty(id, birth, cells, true);
     }
 
-    fn queue_dirty(&mut self, id: u32, birth: &Arc<()>, cells: bool) -> bool {
+    /// Restore can queue cell maintenance without a collision pass. A live
+    /// request always enables collisions and keeps the first queue position.
+    pub(super) fn queue_dirty(
+        &mut self, id: u32, birth: &Arc<()>, cells: bool, check_collisions: bool,
+    ) -> bool {
         let Some(module) = self.object_cells.get_mut(&id) else { return false };
-        if !module.birth.as_ref().is_some_and(|old| std::ptr::eq(old.as_ptr(), Arc::as_ptr(birth))) {
+        if !module.matches(birth) {
             return false;
         }
         if let Some(at) = module.pending_index {
@@ -244,22 +249,19 @@ impl super::PartitionManager {
                 dirty.object_id == id && dirty.matches(birth),
                 "pending partition dirty lifetime mismatch"
             );
-            if cells {
-                self.pending_cell_updates.insert(id);
-                dirty.update_cells = true;
-            }
-            dirty.check_collisions = true;
+            dirty.update_cells |= cells;
+            dirty.check_collisions |= check_collisions;
         } else {
             module.pending_index = Some(self.dirty.len());
-            if cells {
-                self.pending_cell_updates.insert(id);
-            }
             self.dirty.push(PartitionWork::Object(PartitionDirty {
                 object_id: id,
                 update_cells: cells,
-                check_collisions: true,
+                check_collisions,
                 birth: Arc::downgrade(birth),
             }));
+        }
+        if cells {
+            self.pending_cell_updates.insert(id);
         }
         true
     }
@@ -341,7 +343,7 @@ impl super::PartitionManager {
         let id = object.id.0;
         let birth = &object.display.visual_draw_identity_token;
         let attached = if moved || (old_angle - object.get_orientation()).abs() > 0.01 {
-            self.queue_dirty(id, birth, true)
+            self.queue_dirty(id, birth, true, true)
         } else {
             // Even tiny steps can accumulate while waiting for a restamp.
             self.is_pending_cell_update(id) && self.receiving_object_is_attached(id, birth)
@@ -364,7 +366,7 @@ mod tests {
         let moved = super::super::CellOccupant {
             id: 7, x: 80., z: 90., contact_radius: 4.,
         };
-        owner.attach_receiving_identity(7, &birth);
+        owner.attach_receiving_identity_for_test(7, &birth);
         owner.pending_cell_updates.record_move(moved);
         owner.mark_receiving_object_dirty(7, &birth, false);
         owner.mark_receiving_object_dirty(7, &Arc::new(()), true);
@@ -374,7 +376,7 @@ mod tests {
         assert!(owner.pending_cell_updates.may_reach(7, glam::Vec3::ZERO, 1.));
         owner.pending_cell_updates.record_move(moved);
         owner.unregister_object(7);
-        owner.attach_receiving_identity(7, &Arc::new(()));
+        owner.attach_receiving_identity_for_test(7, &Arc::new(()));
         assert!(owner.pending_cell_updates.may_reach(7, glam::Vec3::ZERO, 1.));
     }
 
@@ -383,7 +385,7 @@ mod tests {
         let mut owner = super::super::PartitionManager::new();
         let birth = Arc::new(());
         for id in 1..=1024 {
-            owner.attach_receiving_identity(id, &birth);
+            owner.attach_receiving_identity_for_test(id, &birth);
         }
         for id in (1..=1024).step_by(2) {
             assert!(owner.unregister_object(id));
@@ -394,7 +396,7 @@ mod tests {
             owner.mark_receiving_object_dirty(id, &birth, true);
         }
         let replacement = Arc::new(());
-        owner.attach_receiving_identity(1, &replacement);
+        owner.attach_receiving_identity_for_test(1, &replacement);
         assert!(owner.take_next_receiving_dirty().unwrap().matches(&replacement));
         for id in (2..=1024).rev().step_by(2) {
             assert_eq!(owner.take_next_receiving_dirty().unwrap().object_id, id);
@@ -403,11 +405,35 @@ mod tests {
     }
 
     #[test]
+    fn restored_cell_only_work_preserves_order_and_upgrades_in_place() {
+        let mut owner = super::super::PartitionManager::new();
+        let birth = Arc::new(());
+        for id in 1..=2 {
+            owner.attach_receiving_identity_for_test(id, &birth);
+        }
+        while owner.take_next_receiving_dirty().is_some() {}
+        assert!(owner.queue_dirty(1, &birth, true, false));
+        assert!(owner.queue_dirty(2, &birth, true, false));
+        assert!(!owner.queue_dirty(2, &Arc::new(()), true, true));
+        owner.mark_receiving_object_dirty(1, &birth, false);
+        assert_eq!(
+            owner.dirty_objects()
+                .map(|work| (work.object_id, work.update_cells, work.check_collisions))
+                .collect::<Vec<_>>(),
+            [(1, true, true), (2, true, false)]
+        );
+        assert!(owner.is_pending_cell_update(2));
+        assert_eq!(owner.take_next_receiving_dirty().map(|work| work.object_id), Some(2));
+        assert!(!owner.is_pending_cell_update(2));
+        assert!(owner.is_pending_cell_update(1));
+    }
+
+    #[test]
     fn dirty_upgrade_survives_removal_of_an_earlier_entry() {
         let mut owner = super::super::PartitionManager::new();
         let birth = Arc::new(());
         for id in 1..=3 {
-            owner.attach_receiving_identity(id, &birth);
+            owner.attach_receiving_identity_for_test(id, &birth);
         }
         assert!(owner.unregister_object(1));
         owner.mark_receiving_object_dirty(2, &birth, true);
@@ -421,8 +447,8 @@ mod tests {
         let mut owner = super::super::PartitionManager::new();
         let a = Arc::new(());
         let b = Arc::new(());
-        owner.attach_receiving_identity(1, &a);
-        owner.attach_receiving_identity(2, &b);
+        owner.attach_receiving_identity_for_test(1, &a);
+        owner.attach_receiving_identity_for_test(2, &b);
         owner.mark_receiving_object_dirty(1, &a, true);
         assert_eq!(owner.take_next_receiving_dirty().unwrap().object_id, 2);
         assert_eq!(owner.take_next_receiving_dirty().unwrap().object_id, 1);
@@ -435,7 +461,7 @@ mod tests {
         assert_eq!(first.object_id, 1);
         assert!(first.update_cells);
         let mut peer = super::super::PartitionManager::new();
-        peer.attach_receiving_identity(1, &Arc::new(()));
+        peer.attach_receiving_identity_for_test(1, &Arc::new(()));
         owner.unregister_object(1);
         assert!(owner.take_next_receiving_dirty().is_none());
         assert_eq!(peer.take_next_receiving_dirty().unwrap().object_id, 1);

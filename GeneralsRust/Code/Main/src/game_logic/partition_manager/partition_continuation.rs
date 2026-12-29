@@ -2,10 +2,7 @@
 //! Original PartitionManager/PartitionCell loadPostProcess are empty; this is
 //! not a claim that C++ serialized these runtime lists. No actor/module pointers
 //! are serialized: receiving lifetimes are rebound only after roster admission.
-use super::{
-    PartitionManager,
-    partition_dirty::{PartitionDirty, PartitionObject, PartitionWork},
-};
+use super::{PartitionManager, PartitionObject};
 use crate::game_logic::{GameLogic, ObjectId};
 use std::{
     collections::{HashMap, HashSet},
@@ -69,18 +66,12 @@ impl PartitionContinuation {
         }
 
         if let Some([width, height]) = dimensions {
-            for (_, cell) in &self.observations {
-                if let Some((x, z)) = cell {
-                    if *x < 0 || *z < 0 || *x as u32 >= width || *z as u32 >= height {
-                        return Err("partition last-cell lies outside saved grid".into());
-                    }
-                }
+            let outside = |(x, z): (i32, i32)| x < 0 || z < 0 || x as u32 >= width || z as u32 >= height;
+            if self.observations.iter().filter_map(|(_, cell)| *cell).any(outside) {
+                return Err("partition last-cell lies outside saved grid".into());
             }
-
-            for ((x, z), _) in &self.cells {
-                if *x < 0 || *z < 0 || *x as u32 >= width || *z as u32 >= height {
-                    return Err("partition continuation cell lies outside its saved grid".into());
-                }
+            if self.cells.iter().any(|(cell, _)| outside(*cell)) {
+                return Err("partition continuation cell lies outside its saved grid".into());
             }
         }
         Ok(())
@@ -149,30 +140,27 @@ impl PartitionContinuation {
 impl GameLogic {
     pub(crate) fn capture_partition_continuation(&self) -> Result<PartitionContinuation, String> {
         let partition = &self.partition_manager;
-        let mut modules = Vec::new();
-        for (id, module) in &partition.object_cells {
+        let mut ordered: Vec<_> = partition.object_cells.iter().collect();
+        ordered.sort_unstable_by_key(|&(&id, _)| id);
+        let mut modules = Vec::with_capacity(ordered.len());
+        let mut observations = Vec::with_capacity(ordered.len());
+        for (id, module) in ordered {
             let actor = self
                 .objects
                 .get(&ObjectId(*id))
                 .ok_or("partition module has no receiving Object")?;
-            if !partition.receiving_object_is_attached(*id, &actor.display.visual_draw_identity_token) {
+            if !module.matches(&actor.display.visual_draw_identity_token) {
                 return Err("partition module has foreign/unbound Object lifetime".into());
             }
             modules.push((*id, module.cells.clone()));
+            observations.push((*id, module.last_cell));
         }
-        modules.sort_by_key(|row| row.0);
         let cells = partition.captured_cell_id_rows();
         // The named GhostObject block recreates orphan coverage from geometry.
         let dirty = partition
             .dirty_objects()
             .map(|row| (row.object_id, row.update_cells, row.check_collisions))
             .collect();
-        let mut observations: Vec<_> = partition
-            .object_cells
-            .iter()
-            .map(|(id, module)| (*id, module.last_cell))
-            .collect();
-        observations.sort_by_key(|row| row.0);
         let scalar_stamps = self
             .objects
             .registered_values()
@@ -208,21 +196,16 @@ impl GameLogic {
         for (id, cells) in state.modules {
             let actor = self
                 .objects
-                .get_mut(&ObjectId(id))
-                .expect("validated partition Object");
-            actor.bind_partition_namespace(&self.partition_manager.namespace);
+                .get(&ObjectId(id))
+                .ok_or("partition module has no receiving Object")?;
             self.partition_manager.object_cells.insert(
                 id,
                 PartitionObject {
                     cell_bounds: super::cell_bounds(&cells),
                     cells,
                     // Saved COIs have their own order and can precede a dirty pose.
-                    pending_index: None,
-                    footprint_stamp: None,
                     birth: Some(Arc::downgrade(&actor.display.visual_draw_identity_token)),
-                    identity: Arc::new(()),
-                    ghost: None,
-                    last_cell: None,
+                    ..Default::default()
                 },
             );
         }
@@ -232,7 +215,7 @@ impl GameLogic {
             self.partition_manager
                 .object_cells
                 .get_mut(&id)
-                .expect("validated observation")
+                .ok_or("invalid partition last-cell observation")?
                 .last_cell = cell;
         }
         if let Some(cells) = &state.scalar_cells {
@@ -242,7 +225,7 @@ impl GameLogic {
             let actor = self
                 .objects
                 .get_mut(&ObjectId(id))
-                .expect("validated scalar actor");
+                .ok_or("partition scalar receipt has no receiving Object")?;
             actor.sensors.vision.partition_last_affect_applied = applied;
             actor.sensors.vision.partition_last_affect = Some(stamp);
         }
@@ -250,19 +233,12 @@ impl GameLogic {
             let actor = self
                 .objects
                 .get(&ObjectId(id))
-                .expect("validated dirty Object");
-            let partition = &mut self.partition_manager;
-            partition.object_cells.get_mut(&id).expect("validated dirty module")
-                .pending_index = Some(partition.dirty.len());
-            if update_cells {
-                partition.pending_cell_updates.insert(id);
+                .ok_or("partition dirty entry has no receiving Object")?;
+            if !self.partition_manager.queue_dirty(
+                id, &actor.display.visual_draw_identity_token, update_cells, check_collisions,
+            ) {
+                return Err("invalid partition dirty continuation".into());
             }
-            partition.dirty.push(PartitionWork::Object(PartitionDirty {
-                object_id: id,
-                update_cells,
-                check_collisions,
-                birth: Arc::downgrade(&actor.display.visual_draw_identity_token),
-            }));
         }
         Ok(())
     }

@@ -399,9 +399,7 @@ impl GameLogic {
         }
         while let Some(dirty) = self.partition_manager.take_next_receiving_dirty() {
             let id = ObjectId(dirty.object_id);
-            let object = self.objects.get(&id).expect(
-                "attached partition dirty Object remains installed until physical retirement",
-            );
+            let object = &self.objects[&id];
             assert!(
                 dirty.matches(&object.display.visual_draw_identity_token),
                 "partition phase cannot consume a different Object lifetime"
@@ -412,21 +410,13 @@ impl GameLogic {
                     let footprint = super::collide_dispatch::host_object_footprint(object);
                     self.partition_manager.register_object_geometry(id.0, position.x, position.z, footprint);
                 }
-                let (changed, cell) = self
-                    .partition_manager
-                    .scalar_cell_observation(id.0, position.x, position.z);
-                if changed {
-                    let object = self.objects.get_mut(&id).expect("partition actor");
-                    object.handle_partition_cell_maintenance_with_partition_owner(
-                        &mut self.partition_manager,
-                    );
-                    self.partition_manager
-                        .finish_scalar_cell_observation(id.0, cell);
-                }
+                // A mutable roster loan marks the actor active. Acquire it only
+                // when the scalar grid actually reports a cell transition.
+                self.partition_manager.maintain_scalar_cell(id.0, position, |partition| {
+                    self.objects[&id].handle_partition_cell_maintenance_with_partition_owner(partition);
+                });
             }
-            // End the cell-maintenance mutable loan before neighboring actors
-            // are observed. The same installed birth remains the contact source.
-            let object = self.objects.get(&id).expect("partition-maintained Object");
+            let object = &self.objects[&id];
             if dirty.check_collisions && !object.is_kind_of(KindOf::Immobile) {
                 let partition = &self.partition_manager;
                 let objects = &self.objects;
@@ -434,8 +424,7 @@ impl GameLogic {
                 let previous = contacts.len();
                 partition.collect_reachable_contacts(
                     object,
-                    bounds.position,
-                    bounds.radius,
+                    (bounds.position, bounds.radius),
                     &mut contacts,
                     batch.then_some(&mut patches),
                     |other| self.traffic_class(objects.get(&ObjectId(other))?),
@@ -568,14 +557,15 @@ impl GameLogic {
             // Source rereads partition attachment after both onCollide calls.
             // Contact-caused geometry replacement may have a NEW module.
             for id in [a_id, b_id] {
-                if let Some(object) = self.objects.get(&id) {
-                    if !object.status.destroyed && !object.is_kind_of(KindOf::Immobile) {
-                        self.partition_manager.mark_receiving_object_dirty(
-                            id.0,
-                            &object.display.visual_draw_identity_token,
-                            false,
-                        );
-                    }
+                if let Some(object) = self.objects.get(&id)
+                    && !object.status.destroyed
+                    && !object.is_kind_of(KindOf::Immobile)
+                {
+                    self.partition_manager.mark_receiving_object_dirty(
+                        id.0,
+                        &object.display.visual_draw_identity_token,
+                        false,
+                    );
                 }
             }
         }

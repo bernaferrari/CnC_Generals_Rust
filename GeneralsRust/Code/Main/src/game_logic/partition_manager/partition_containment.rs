@@ -7,82 +7,73 @@ use crate::game_logic::{
     GameLogic, HostObjectStore, KindOf, Object, ObjectId, ScriptPresentationEffects,
 };
 use std::sync::Arc;
+
+/// The world operations that a containment walk can perform. Membership
+/// changes never replace objects or alter the contained-item roster.
+struct ContainmentWorld<'a> {
+    objects: &'a mut HostObjectStore,
+    partition: &'a mut PartitionManager,
+    ai_groups: &'a mut AiGroupOwner,
+    pathfinding: &'a mut PathfindingSystem,
+    on_effective_hide: &'a mut dyn FnMut(&Object),
+}
+
 impl GameLogic {
-    /// Split OpenContain world membership from onContainedBy/onRemovedFrom so
+    fn with_containment(
+        &mut self,
+        _effects: Option<&mut ScriptPresentationEffects<'_>>,
+        apply: impl FnOnce(ContainmentWorld<'_>),
+    ) {
+        #[cfg(feature = "game_client")]
+        let mut effects = _effects;
+        apply(ContainmentWorld {
+            objects: &mut self.objects,
+            partition: &mut self.partition_manager,
+            ai_groups: &mut self.roster.ai_groups,
+            pathfinding: &mut self.pathfinding_system,
+            on_effective_hide: &mut |_actor| {
+                #[cfg(feature = "game_client")]
+                if let Some(effects) = &mut effects {
+                    effects.cap_owned_drawable_tracks(
+                        _actor,
+                        self.services.world_services.terrain().as_ref(),
+                        || {
+                            Self::live_draw_playback_identity_in_world(
+                                &self.view.live_draw_playback_world,
+                                self.view.visual_world_epoch,
+                                _actor,
+                            )
+                        },
+                    );
+                }
+            },
+        });
+    }
+
+    /// Keep membership separate from onContainedBy/onRemovedFrom so
     /// module callbacks observe the original intermediate state.
     pub(crate) fn change_owned_containment_world_membership(&mut self, id: ObjectId, add: bool) {
-        change_world_membership(
-            &mut self.objects,
-            &mut self.partition_manager,
-            &mut self.roster.ai_groups,
-            &mut self.pathfinding_system,
-            id,
-            add,
-            &mut Vec::new(),
-            true,
-            &mut |_| {},
-        );
+        self.with_containment(None, |mut world| world.walk(id, add, &mut Vec::new()));
     }
 
     pub(in crate::game_logic) fn change_owned_containment_world_membership_with_track_effects(
         &mut self,
         id: ObjectId,
         add: bool,
-        _effects: &mut ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) {
-        change_world_membership(
-            &mut self.objects,
-            &mut self.partition_manager,
-            &mut self.roster.ai_groups,
-            &mut self.pathfinding_system,
-            id,
-            add,
-            &mut Vec::new(),
-            true,
-            &mut |_actor| {
-                #[cfg(feature = "game_client")]
-                _effects.cap_owned_drawable_tracks(
-                    _actor,
-                    self.services.world_services.terrain().as_ref(),
-                    || {
-                        Self::live_draw_playback_identity_in_world(
-                            &self.view.live_draw_playback_world,
-                            self.view.visual_world_epoch,
-                            _actor,
-                        )
-                    },
-                );
-            },
-        );
+        self.with_containment(Some(effects), |mut world| {
+            world.walk(id, add, &mut Vec::new())
+        });
     }
 
     /// Cave/Tunnel tracker loadPostProcess visits only the saved passenger itself.
     pub(crate) fn restore_shared_tracker_passenger_world_membership(&mut self, id: ObjectId) {
-        change_world_membership(
-            &mut self.objects,
-            &mut self.partition_manager,
-            &mut self.roster.ai_groups,
-            &mut self.pathfinding_system,
-            id,
-            false,
-            &mut Vec::new(),
-            false,
-            &mut |_| {},
-        );
+        self.with_containment(None, |mut world| world.change_one(id, false));
     }
 
-    /// Clear the passenger link and reveal the drawable. Open carriers
-    /// that preserve visibility on release use the non-enclosing path.
     pub(in crate::game_logic) fn release_enclosed_object(&mut self, id: ObjectId) {
-        Self::set_owned_containment_in_parts(
-            &mut self.objects,
-            &mut self.partition_manager,
-            &mut self.roster.ai_groups,
-            &mut self.pathfinding_system,
-            id,
-            None,
-            true,
-        );
+        self.with_containment(None, |mut world| world.set_container(id, None, true));
     }
 
     pub(in crate::game_logic) fn set_owned_containment_with_track_effects(
@@ -90,36 +81,14 @@ impl GameLogic {
         id: ObjectId,
         container: ObjectId,
         enclosing: bool,
-        _effects: &mut ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) {
-        Self::set_owned_containment_in_parts_observed(
-            &mut self.objects,
-            &mut self.partition_manager,
-            &mut self.roster.ai_groups,
-            &mut self.pathfinding_system,
-            id,
-            Some(container),
-            enclosing,
-            &mut |_actor| {
-                #[cfg(feature = "game_client")]
-                _effects.cap_owned_drawable_tracks(
-                    _actor,
-                    self.services.world_services.terrain().as_ref(),
-                    || {
-                        Self::live_draw_playback_identity_in_world(
-                            &self.view.live_draw_playback_world,
-                            self.view.visual_world_epoch,
-                            _actor,
-                        )
-                    },
-                );
-            },
-        );
+        self.with_containment(Some(effects), |mut world| {
+            world.set_container(id, Some(container), enclosing)
+        });
     }
 
     /// Explicit split fields permit audio/movement loans to remain independent.
-    /// Children follow their container's actual list order; no ID sorting or
-    /// inverse contained_by scan is used to manufacture a hierarchy.
     pub(crate) fn set_owned_containment_in_parts(
         objects: &mut HostObjectStore,
         partition: &mut PartitionManager,
@@ -129,97 +98,77 @@ impl GameLogic {
         container: Option<ObjectId>,
         enclosing: bool,
     ) {
-        Self::set_owned_containment_in_parts_observed(
-            objects, partition, ai_groups, pathfinding, id, container, enclosing, &mut |_| {},
+        ContainmentWorld {
+            objects,
+            partition,
+            ai_groups,
+            pathfinding,
+            on_effective_hide: &mut |_| {},
+        }
+        .set_container(id, container, enclosing);
+    }
+}
+
+impl ContainmentWorld<'_> {
+    fn set_container(&mut self, id: ObjectId, container: Option<ObjectId>, enclosing: bool) {
+        let actor = &self.objects[&id];
+        actor.require_partition_owner(Some(self.partition));
+        let previous = actor.transit.contained_by;
+        // OpenContain::addToContain ignores an already-contained rider.
+        if container.is_some() && enclosing && previous != container {
+            self.walk(id, false, &mut Vec::new());
+        } else if container.is_none()
+            && previous.is_some()
+            && actor.status.masked
+            && !self.partition.is_registered(id.0)
+        {
+            self.walk(id, true, &mut Vec::new());
+        }
+        self.objects[&id].finish_containment_reference_with_partition_owner(
+            container,
+            enclosing,
+            self.partition,
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn set_owned_containment_in_parts_observed(
-        objects: &mut HostObjectStore,
-        partition: &mut PartitionManager,
-        ai_groups: &mut AiGroupOwner,
-        pathfinding: &mut PathfindingSystem,
-        id: ObjectId,
-        container: Option<ObjectId>,
-        enclosing: bool,
-        on_effective_hide: &mut impl FnMut(&Object),
-    ) {
-        let actor = objects
-            .get(&id)
-            .expect("receiving containment actor remains installed");
-        actor.require_partition_owner(Some(partition));
-        let was_enclosed = actor.transit.contained_by.is_some() && actor.status.masked;
-        // OpenContain::addToContain ignores an already-contained rider. Avoid
-        // replaying the world-removal and leaveGroup phase for the same link.
-        let is_new_container = actor.transit.contained_by != container;
-        if container.is_some() && enclosing && is_new_container {
-            change_world_membership(
-                objects,
-                partition,
-                ai_groups,
-                pathfinding,
-                id,
-                false,
-                &mut Vec::new(),
-                true,
-                on_effective_hide,
-            );
-        } else if container.is_none() && was_enclosed && !partition.is_registered(id.0) {
-            change_world_membership(
-                objects,
-                partition,
-                ai_groups,
-                pathfinding,
-                id,
-                true,
-                &mut Vec::new(),
-                true,
-                on_effective_hide,
-            );
+    /// Children follow the actual list order. Re-read each pair of installed
+    /// actors at its turn because the parent classifies each rider separately.
+    fn walk(&mut self, id: ObjectId, add: bool, path: &mut Vec<ObjectId>) {
+        assert!(
+            !path.contains(&id),
+            "runtime containment must remain acyclic"
+        );
+        path.push(id);
+        self.change_one(id, add);
+        for child in self.objects[&id].contained_units() {
+            if !self.objects[&id].is_enclosing_container_for(&self.objects[&child]) {
+                self.walk(child, add, path);
+            }
         }
-        let actor = objects
-            .get_mut(&id)
-            .expect("containment membership does not replace actors");
-        actor.finish_containment_reference_with_partition_owner(container, enclosing, partition);
+        assert_eq!(path.pop(), Some(id));
     }
-}
-#[allow(clippy::too_many_arguments)]
-fn change_world_membership(
-    objects: &mut HostObjectStore,
-    partition: &mut PartitionManager,
-    ai_groups: &mut AiGroupOwner,
-    pathfinding: &mut PathfindingSystem,
-    id: ObjectId,
-    add: bool,
-    path: &mut Vec<ObjectId>,
-    recurse: bool,
-    on_effective_hide: &mut impl FnMut(&Object),
-) {
-    assert!(
-        !path.contains(&id),
-        "runtime containment must remain acyclic"
-    );
-    path.push(id);
-    {
-        let actor = objects
-            .get_mut(&id)
-            .expect("contained roster references an installed Object");
-        actor.require_partition_owner(Some(partition));
+
+    fn change_one(&mut self, id: ObjectId, add: bool) {
+        let actor = &mut self.objects[&id];
+        actor.require_partition_owner(Some(self.partition));
         if add {
-            partition.attach_receiving_object(actor);
+            self.partition.attach_receiving_object(actor);
         } else {
-            // OpenContain::addOrRemoveObjFromWorld leaves each visited actor's
-            // group before removing its partition and hiding its drawable.
-            ai_groups.remove_if_birth(id, &Arc::downgrade(&actor.display.visual_draw_identity_token));
-            partition.unregister_object(id.0);
+            // OpenContain leaves the group before unregistering and hiding.
+            self.ai_groups.remove_if_birth(
+                id,
+                &Arc::downgrade(&actor.display.visual_draw_identity_token),
+            );
+            self.partition.unregister_object(id.0);
         }
         let was_hidden = actor.display.appearance.drawable_hidden;
         actor.set_drawable_hidden(!add);
-        // Drawable::setDrawableHidden dispatches its effective flag on a raw state change.
-        if was_hidden != actor.display.appearance.drawable_hidden && actor.drawable_is_effectively_hidden() {
-            on_effective_hide(actor);
+        if was_hidden != actor.display.appearance.drawable_hidden
+            && actor.drawable_is_effectively_hidden()
+        {
+            (self.on_effective_hide)(actor);
         }
+        let pathfinding = &mut self.pathfinding;
         // OpenContain removes the rider from the pathfinder after hiding it.
         // Mobile position and goal cells remain owned by the receiving grid.
         if !add
@@ -227,7 +176,8 @@ fn change_world_membership(
             && !actor.is_kind_of(KindOf::Projectile)
             && !actor.is_kind_of(KindOf::BridgeTower)
             && !actor.is_kind_of(KindOf::BlastCrater)
-            && !(actor.get_template().geometry.fence_width > 0.0 && !actor.is_kind_of(KindOf::DefensiveWall))
+            && !(actor.get_template().geometry.fence_width > 0.0
+                && !actor.is_kind_of(KindOf::DefensiveWall))
             && !actor.is_kind_of(KindOf::Immobile)
             && actor.has_ai_update_interface()
         {
@@ -250,35 +200,4 @@ fn change_world_membership(
             actor.motion.navigation.pathfind_goal_cell = (-1, -1);
         }
     }
-    if !recurse {
-        assert_eq!(path.pop(), Some(id));
-        return;
-    }
-    let children = objects
-        .get(&id)
-        .expect("installed container")
-        .contained_units();
-    for child_id in children {
-        // Re-read this birth and source classifier at its original visit.
-        let actor = objects
-            .get(&id)
-            .expect("installed parent during contained-item walk");
-        let child = objects
-            .get(&child_id)
-            .expect("contained item remains installed until physical retirement");
-        if !actor.is_enclosing_container_for(child) {
-            change_world_membership(
-                objects,
-                partition,
-                ai_groups,
-                pathfinding,
-                child_id,
-                add,
-                path,
-                true,
-                on_effective_hide,
-            );
-        }
-    }
-    assert_eq!(path.pop(), Some(id));
 }

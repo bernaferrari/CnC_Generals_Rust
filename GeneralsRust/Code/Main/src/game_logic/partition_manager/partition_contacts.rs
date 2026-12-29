@@ -147,19 +147,17 @@ impl Patch {
 
 impl super::PartitionManager {
     #[inline]
+    fn contact_module(&self, object: &crate::game_logic::Object) -> Option<&super::PartitionObject> {
+        let module = self.object_cells.get(&object.id.0)?;
+        module.matches(&object.display.visual_draw_identity_token).then_some(module)
+    }
+
+    #[inline]
     pub(in crate::game_logic) fn receiving_contact_object(
         &self,
         object: &crate::game_logic::Object,
     ) -> Option<PartitionContactObject> {
-        let module = self.object_cells.get(&object.id.0)?;
-        let token_ptr = Arc::as_ptr(&object.display.visual_draw_identity_token);
-        if !module
-            .birth
-            .as_ref()
-            .is_some_and(|birth| std::ptr::eq(birth.as_ptr(), token_ptr))
-        {
-            return None;
-        }
+        let module = self.contact_module(object)?;
         Some(PartitionContactObject {
             id: object.id.0,
             actor: Arc::downgrade(&object.display.visual_draw_identity_token),
@@ -204,24 +202,14 @@ impl super::PartitionManager {
     pub(in crate::game_logic) fn collect_reachable_contacts<'a>(
         &self,
         object: &crate::game_logic::Object,
-        center: glam::Vec3,
-        radius: f32,
+        (center, radius): (glam::Vec3, f32),
         contacts: &mut ContactBatch,
         mut patches: Option<&mut ContactPatches>,
         classify: impl Fn(u32) -> Option<TrafficClass>,
         mut admit: impl FnMut(u32) -> Option<&'a crate::game_logic::Object>,
     ) {
         let id = object.id.0;
-        let Some(module) = self.object_cells.get(&id) else {
-            return;
-        };
-        let Some(birth) = &module.birth else { return };
-        if !std::ptr::eq(
-            birth.as_ptr(),
-            Arc::as_ptr(&object.display.visual_draw_identity_token),
-        ) {
-            return;
-        }
+        let Some(module) = self.contact_module(object) else { return };
         // A peer can cover multiple cells. Cache only full IDs. A slot
         // collision just retries the existing ordered pair filter.
         let mut visited = [None; 16];
@@ -241,11 +229,10 @@ impl super::PartitionManager {
                 let Some(second) = contacts.participant(self, peer) else {
                     return;
                 };
-                let first = *source.get_or_insert_with(|| {
-                    contacts
-                        .participant(self, object)
-                        .expect("source birth checked above")
-                });
+                let Some(first) = source.or_else(|| contacts.participant(self, object)) else {
+                    return;
+                };
+                source = Some(first);
                 contacts.pairs.push((first, second));
             };
             if let Some(index) = patches.as_deref_mut() {
@@ -291,11 +278,22 @@ fn dense_contacts_share_birth_handles_preserve_dispatch_order_and_expire_on_deta
         actor
     });
     let mut batch = ContactBatch::default();
+    // A different birth with a recycled ID must not reserve pairs or
+    // participants that would shadow the real source later in this batch.
+    let foreign = Object::new(ThingTemplate::new("Tank"), ObjectId(1), Team::USA);
+    grid.collect_reachable_contacts(
+        &foreign,
+        (glam::Vec3::new(40., 0., 40.), 7.),
+        &mut batch,
+        None,
+        |_| None,
+        |id| actors.iter().find(|a| a.id.0 == id),
+    );
+    assert!(batch.seen.is_empty() && batch.actors.is_empty());
     for actor in &actors {
         grid.collect_reachable_contacts(
             actor,
-            glam::Vec3::new(40., 0., 40.),
-            7.,
+            (glam::Vec3::new(40., 0., 40.), 7.),
             &mut batch,
             None,
             |_| None,
@@ -336,7 +334,7 @@ fn coincident_crowds_have_bounded_degree_and_keep_every_foreign_contact() {
         let mut probes = 0;
         for actor in &actors[..n as usize] {
             grid.collect_reachable_contacts(
-                actor, glam::Vec3::new(60., 0., 60.), 3., &mut batch, Some(&mut patches),
+                actor, (glam::Vec3::new(60., 0., 60.), 3.), &mut batch, Some(&mut patches),
                 |id| match id {
                     id if id <= n => Some((1, 0, true)),
                     id if id == n+1 => Some((2, 0, false)),

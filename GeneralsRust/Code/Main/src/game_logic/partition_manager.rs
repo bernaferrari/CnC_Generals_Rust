@@ -124,6 +124,14 @@ struct PartitionGrid {
     cell_size: f32,
 }
 
+impl PartitionGrid {
+    #[inline]
+    fn slot(self, x: i32, z: i32) -> Option<usize> {
+        let [width, height] = self.dimensions;
+        ((x as usize) < width && (z as usize) < height).then(|| z as usize * width + x as usize)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PartitionFootprintStamp {
     coordinates: [u32; 5],
@@ -307,13 +315,7 @@ impl PartitionManager {
     /// coordinates live in the overflow map instead.
     #[inline(always)]
     fn dense_slot(&self, cx: i32, cz: i32) -> Option<usize> {
-        let grid = self.grid?;
-        let [w, h] = grid.dimensions;
-        if cx >= 0 && cz >= 0 && (cx as usize) < w && (cz as usize) < h {
-            Some(cz as usize * w + cx as usize)
-        } else {
-            None
-        }
+        self.grid?.slot(cx, cz)
     }
 
     /// Occupants of one cell, `None` exactly where the legacy sparse map had
@@ -325,15 +327,6 @@ impl PartitionManager {
             return (!list.is_empty()).then_some(list.as_slice());
         }
         self.overflow_cells.get(&(cx, cz)).map(Vec::as_slice)
-    }
-
-    /// Mutable occupant vec for one cell, materializing overflow entries.
-    #[inline(always)]
-    fn cell_vec_mut(&mut self, cx: i32, cz: i32) -> &mut Vec<CellOccupant> {
-        match self.dense_slot(cx, cz) {
-            Some(slot) => &mut self.dense_cells[slot],
-            None => self.overflow_cells.entry((cx, cz)).or_default(),
-        }
     }
 
     #[inline(always)]
@@ -356,18 +349,22 @@ impl PartitionManager {
         }
     }
 
-    /// Drop every membership of `id` in `key`, mirroring the legacy sparse
-    /// removal of emptied overflow cells and the dense occupancy count.
-    fn remove_cell_occupant(&mut self, key: (i32, i32), id: u32) {
+    /// Stable removal keeps the dense count and sparse map in sync for both
+    /// single-object unregisters and whole batches of movers.
+    fn retain_cell_occupants(
+        &mut self,
+        key: (i32, i32),
+        keep: impl Fn(u32, &PendingCells) -> bool,
+    ) {
         if let Some(slot) = self.dense_slot(key.0, key.1) {
             let list = &mut self.dense_cells[slot];
             let occupied = !list.is_empty();
-            list.retain(|occupant| occupant.id != id);
+            list.retain(|row| keep(row.id, &self.pending_cell_updates));
             if occupied && list.is_empty() {
                 self.occupied_dense_cells -= 1;
             }
         } else if let Some(list) = self.overflow_cells.get_mut(&key) {
-            list.retain(|occupant| occupant.id != id);
+            list.retain(|row| keep(row.id, &self.pending_cell_updates));
             if list.is_empty() {
                 self.overflow_cells.remove(&key);
             }
@@ -536,8 +533,14 @@ impl PartitionManager {
         }
     }
 
-    fn footprint_cells(&self, x: f32, z: f32, fp: HostPartitionFootprint, buffer: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
-        match self.grid {
+    fn footprint_cells(
+        grid: Option<PartitionGrid>,
+        x: f32,
+        z: f32,
+        fp: HostPartitionFootprint,
+        buffer: Vec<(i32, i32)>,
+    ) -> Vec<(i32, i32)> {
+        match grid {
             Some(grid) => super::partition_coi::stamp_grid_into(
                 grid.origin, grid.dimensions, grid.cell_size, x, z, fp, buffer,
             )
@@ -657,15 +660,7 @@ impl PartitionManager {
             moved.push(id);
         }
         for key in touched {
-            if let Some(slot) = self.dense_slot(key.0, key.1) {
-                let list = &mut self.dense_cells[slot];
-                let occupied = !list.is_empty();
-                list.retain(|row| !self.pending_cell_updates.contains(row.id));
-                if occupied && list.is_empty() { self.occupied_dense_cells -= 1; }
-            } else if let Some(list) = self.overflow_cells.get_mut(&key) {
-                list.retain(|row| !self.pending_cell_updates.contains(row.id));
-                if list.is_empty() { self.overflow_cells.remove(&key); }
-            }
+            self.retain_cell_occupants(key, |id, pending| !pending.contains(id));
         }
         // The dirty queue pops from the end. Module identity and the dirty
         // bits must survive until the ordinary scalar maintenance callbacks.
@@ -673,19 +668,13 @@ impl PartitionManager {
         for id in moved.into_iter().rev() {
             let (x, z, fp) = pose(id);
             let scratch = std::mem::take(&mut self.footprint_scratch);
-            let keys = self.footprint_cells(x, z, fp, scratch);
-            let occupant = CellOccupant::of(id, x, z, fp);
-            for &key in &keys { self.push_cell_occupant(key, occupant); }
-            let bounds = cell_bounds(&keys);
-            let module = self.object_cells.get_mut(&id).expect("attached moving object");
-            self.footprint_scratch = std::mem::replace(&mut module.cells, keys);
-            module.footprint_stamp = Some(PartitionFootprintStamp::new(x, z, fp));
-            if module.cell_bounds != bounds {
-                // Avoid N ordered vector insertions on initial placement.
-                reindex |= module.cell_bounds.is_some() != bounds.is_some();
-                module.cell_bounds = bounds;
-                if !reindex { self.index_module_bounds(id, bounds); }
-            }
+            let keys = Self::footprint_cells(self.grid, x, z, fp, scratch);
+            self.publish_cells(
+                CellOccupant::of(id, x, z, fp),
+                PartitionFootprintStamp::new(x, z, fp),
+                keys,
+                Some(&mut reindex),
+            );
         }
         if reindex { self.reindex_module_bounds(); }
     }
@@ -699,60 +688,63 @@ impl PartitionManager {
         fp: HostPartitionFootprint,
     ) {
         let stamp = PartitionFootprintStamp::new(x, z, fp);
-        // A collision-only refresh or vertical move may reuse exact coverage.
-        // Still rotate memberships below, as callback order is observable.
-        let keys = if self.object_cells.get(&id).is_some_and(|m| m.footprint_stamp == Some(stamp)) {
-            None
-        } else {
-            let buffer = std::mem::take(&mut self.footprint_scratch);
-            Some(self.footprint_cells(x, z, fp, buffer))
-        };
-        // Re-stamping appends the actor to each cell. Preserve that order
-        // without deleting and rebuilding identical coverage or its index.
-        if let Some(module) = self.object_cells.get_mut(&id)
-            && keys.as_ref().is_none_or(|cells| module.cells == *cells)
-        {
-            // Move the key list out so the occupant tables can mutate without
-            // aliasing the module borrow; nothing observes the emptied module
-            // before it is restored below.
-            if let Some(cells) = keys {
-                self.footprint_scratch = cells;
-            }
-            let rotated = std::mem::take(&mut module.cells);
-            module.footprint_stamp = Some(stamp);
-            // Same-cell coverage still re-stamps the pose: an object walking
-            // inside one 40x40 cell must not keep its entry-point occupant
-            // coordinates or broadphase pre-rejection goes stale.
-            let occupant = CellOccupant::of(id, x, z, fp);
-            for key in &rotated {
-                let list = self.cell_vec_mut(key.0, key.1);
-                if let Some(at) = list.iter().position(|entry| entry.id == id) {
-                    list[at] = occupant;
-                    if at + 1 < list.len() {
-                        list[at..].rotate_left(1);
-                    }
-                }
-            }
-            self.object_cells.get_mut(&id).expect("registration module").cells = rotated;
-            return;
-        }
-        let keys = keys.expect("changed coverage requires new cells");
-        // Replace the bounds in place once the new footprint is known.
-        if let Some(module) = self.object_cells.get_mut(&id) {
-            let old = std::mem::take(&mut module.cells);
-            self.remove_live_cell_membership(id, &old);
-            self.footprint_scratch = old;
-        }
         let occupant = CellOccupant::of(id, x, z, fp);
-        for key in &keys {
-            self.push_cell_occupant(*key, occupant);
+        let module = self.object_cells.entry(id).or_default();
+        if module.footprint_stamp != Some(stamp) {
+            let buffer = std::mem::take(&mut self.footprint_scratch);
+            let keys = Self::footprint_cells(self.grid, x, z, fp, buffer);
+            if keys != module.cells {
+                let old = std::mem::take(&mut module.cells);
+                self.remove_live_cell_membership(id, &old);
+                self.publish_cells(occupant, stamp, keys, None);
+                self.footprint_scratch = old;
+                return;
+            }
+            self.footprint_scratch = keys;
+            module.footprint_stamp = Some(stamp);
+        }
+        // Even identical coverage must refresh the pose and rotate the row
+        // to the back. Borrow the cells in place, preserving callback order.
+        for &(cx, cz) in &module.cells {
+            let list = match self.grid.and_then(|grid| grid.slot(cx, cz)) {
+                Some(slot) => &mut self.dense_cells[slot],
+                None => self.overflow_cells.entry((cx, cz)).or_default(),
+            };
+            if let Some(at) = list.iter().position(|entry| entry.id == id) {
+                list[at] = occupant;
+                list[at..].rotate_left(1);
+            }
+        }
+    }
+
+    /// Publish after the old memberships have been removed, either for one
+    /// object or by the stable batch compaction. Only batches can defer a
+    /// change in the number of indexed objects until the end of the pass.
+    fn publish_cells(
+        &mut self,
+        occupant: CellOccupant,
+        stamp: PartitionFootprintStamp,
+        keys: Vec<(i32, i32)>,
+        batch_reindex: Option<&mut bool>,
+    ) {
+        for &key in &keys {
+            self.push_cell_occupant(key, occupant);
         }
         let bounds = cell_bounds(&keys);
-        let module = self.object_cells.entry(id).or_default();
-        module.cell_bounds = bounds;
-        module.cells = keys;
+        let module = self.object_cells.entry(occupant.id).or_default();
+        self.footprint_scratch = std::mem::replace(&mut module.cells, keys);
         module.footprint_stamp = Some(stamp);
-        self.index_module_bounds(id, bounds);
+        let previous = std::mem::replace(&mut module.cell_bounds, bounds);
+        if previous == bounds {
+            return;
+        }
+        if let Some(reindex) = batch_reindex {
+            *reindex |= previous.is_some() != bounds.is_some();
+            if *reindex {
+                return;
+            }
+        }
+        self.index_module_bounds(occupant.id, bounds);
     }
 
     /// Keep `bounds_by_id` in step with a module whose cells just changed.
@@ -795,7 +787,7 @@ impl PartitionManager {
 
     fn remove_live_cell_membership(&mut self, id: u32, cells: &[(i32, i32)]) {
         for key in cells {
-            self.remove_cell_occupant(*key, id);
+            self.retain_cell_occupants(*key, |other, _| other != id);
         }
     }
 
@@ -1203,23 +1195,6 @@ impl PartitionManager {
                 }
             }
         }
-    }
-
-    /// Zero-allocation broadphase visitor for all objects in partition cells
-    /// overlapping `[min_x..=max_x] x [min_z..=max_z]`. Objects spanning
-    /// multiple cells may be visited more than once; callers selecting the
-    /// earliest impact parameter along a segment are naturally idempotent.
-    pub(in crate::game_logic) fn for_each_in_xz_aabb(
-        &self,
-        min_x: f32,
-        max_x: f32,
-        min_z: f32,
-        max_z: f32,
-        visit: impl FnMut(u32),
-    ) {
-        let (x0, z0) = self.receiving_cell_coords(min_x, min_z);
-        let (x1, z1) = self.receiving_cell_coords(max_x, max_z);
-        self.ids_in_cell_box([x0, z0, x1, z1]).for_each(visit);
     }
 
     /// Visits the first COI encounter of each object before the original
