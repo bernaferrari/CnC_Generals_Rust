@@ -1,6 +1,25 @@
 //! Startup INI disk resolution and baseline rule loaders admitted before world creation.
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
+use super::super::shell::StartupCameraRules;
 use super::*;
+
+/// Apply every layer in the admitted order and retain the failing source.
+pub(super) fn overlay_startup_rules<T: Default, E: std::fmt::Display>(
+    sources: &[(&str, String)],
+    apply: impl Fn(T, &str) -> std::result::Result<T, E>,
+) -> anyhow::Result<T> {
+    overlay_startup_rules_from(sources, T::default(), apply)
+}
+
+pub(super) fn overlay_startup_rules_from<T, E: std::fmt::Display>(
+    sources: &[(&str, String)],
+    seed: T,
+    apply: impl Fn(T, &str) -> std::result::Result<T, E>,
+) -> anyhow::Result<T> {
+    sources.iter().try_fold(seed, |rules, (path, text)| {
+        apply(rules, text).map_err(|error| anyhow::anyhow!("{path}: {error}"))
+    })
+}
 
 pub(super) struct StartupTerrainLod {
     level: StaticGameLODLevel,
@@ -95,30 +114,7 @@ impl CnCGameEngine {
         paths.push("Data/INI/GameDataDebug.ini");
         Self::load_startup_ini_texts_with_images(&paths, assets, archive_images)
     }
-    pub(in super::super) fn load_production_energy_baseline(
-        assets: &StartupAssets,
-    ) -> Result<game_engine::common::ini::ini_game_data::ProductionEnergyRules, String> {
-        let mut rules = game_engine::common::ini::ini_game_data::ProductionEnergyRules::default();
-        for (path, text) in Self::load_startup_game_data_texts(Some(assets))? {
-            rules = rules
-                .overlay_ini_text(&text)
-                .map_err(|err| format!("{path}: {err}"))?;
-        }
-        Ok(rules)
-    }
-    /// GameEngine.cpp initializes GlobalData before parsing `-mod`; consume
-    /// the captured startup GameData sources rather than later archive mounts.
-    pub(in super::super) fn load_power_bar_baseline(
-        sources: &[(&str, String)],
-    ) -> Result<game_engine::common::ini::ini_game_data::PowerBarRules, String> {
-        let mut rules = game_engine::common::ini::ini_game_data::PowerBarRules::default();
-        for (path, text) in sources {
-            rules = rules
-                .overlay_ini_text(text)
-                .map_err(|error| format!("{path}: {error}"))?;
-        }
-        Ok(rules)
-    }
+
     pub(in super::super) fn load_application_terrain_definitions(
         assets: &StartupAssets,
     ) -> Result<Arc<game_engine::common::ini::ini_terrain::TerrainTypes>, String> {
@@ -139,37 +135,24 @@ impl CnCGameEngine {
         crate::game_logic::terrain_definitions::parse_application_road_sources(&sources)
     }
 
-    pub(in super::super) fn load_body_damage_baseline(
-        assets: &StartupAssets,
-    ) -> Result<crate::game_logic::body_damage_rules::BodyDamagePolicy, String> {
-        use crate::game_logic::body_damage_rules::{BodyDamagePolicy, BodyDamageRules};
-        let mut rules = BodyDamageRules::default();
-        for (path, text) in Self::load_startup_game_data_texts(Some(assets))? {
-            rules = rules
-                .overlay_ini_text(&text)
-                .map_err(|error| format!("{path}: {error}"))?;
-        }
-        Ok(BodyDamagePolicy::Receiving(rules))
-    }
-    pub(in super::super) fn load_lighting_rules_baseline(
+    pub(super) fn load_lighting_rules_baseline(
         raw_args: &[String],
         assets: &StartupAssets,
-    ) -> Result<game_engine::common::ini::ini_game_data::LightingContentRules, String> {
-        let mut rules = game_engine::common::ini::ini_game_data::LightingContentRules::default();
-        for (path, text) in Self::load_startup_game_data_texts(Some(assets))? {
-            rules = rules
-                .overlay_ini_text(&text)
-                .map_err(|error| format!("{path}: {error}"))?;
-        }
+        sources: &[(&str, String)],
+    ) -> anyhow::Result<LightingContentRules> {
+        let mut rules = overlay_startup_rules(sources, |rules: LightingContentRules, text| {
+            rules.overlay_ini_text(text)
+        })?;
         for (path, text) in Self::load_startup_ini_texts(
             &["Data/INI/Default/Water.ini", "Data/INI/Water.ini"],
             Some(assets),
-        )?
+        )
+        .map_err(anyhow::Error::msg)?
         {
             rules.water_definitions = rules
                 .water_definitions
                 .overlay_ini_text(&text, game_engine::common::ini::INILoadType::Overwrite)
-                .map_err(|error| format!("{path}: {error}"))?;
+                .map_err(|error| anyhow::anyhow!("{path}: {error}"))?;
         }
         let mut cli = game_engine::common::command_line::WritableGlobalData::default();
         Self::apply_ordered_startup_overrides_from_raw_args(
@@ -181,73 +164,29 @@ impl CnCGameEngine {
         Ok(rules)
     }
 
-    pub(in super::super) fn load_physics_rules_baseline(
-        assets: &StartupAssets,
-    ) -> Result<game_engine::common::ini::ini_game_data::PhysicsContentRules, String> {
-        let mut rules =
-            game_engine::common::ini::ini_game_data::PhysicsContentRules::from_global_data(
-                &game_engine::common::global_data::GlobalData::default(),
-            );
-        for (path, text) in Self::load_startup_game_data_texts(Some(assets))? {
-            rules = rules
-                .overlay_ini_text(&text)
-                .map_err(|err| format!("{path}: {err}"))?;
-        }
-        rules.validate()
-    }
-
-    pub(in super::super) fn load_camera_rules_baseline(
+    pub(super) fn load_camera_rules_baseline(
         sources: &[(&str, String)],
-        user_data_root: &Path,
-    ) -> Result<
-        (
-            game_engine::common::ini::ini_game_data::CameraContentRules,
-            game_engine::common::ini::ini_game_data::CameraClipRules,
-            game_engine::common::ini::ini_game_data::CameraShakeRules,
-            game_engine::common::ini::ini_game_data::CameraMovementRules,
-            game_engine::common::ini::ini_game_data::CameraInputRules,
-            std::path::PathBuf,
-            bool,
-        ),
-        String,
-    > {
-        let mut rules = game_engine::common::ini::ini_game_data::CameraContentRules::default();
-        let mut clip = game_engine::common::ini::ini_game_data::CameraClipRules::default();
-        let mut shake = game_engine::common::ini::ini_game_data::CameraShakeRules::default();
-        let mut movement = game_engine::common::ini::ini_game_data::CameraMovementRules::default();
-        let mut input = game_engine::common::ini::ini_game_data::CameraInputRules::default();
-        let (_, replay_fast_forward) = crate::config::GlobalData::startup_options_from_texts(
-            sources.iter().map(|(_, text)| text),
-            Some(user_data_root),
-        )
-        .map_err(|e| e.to_string())?;
-        let options_path = user_data_root.join("Options.ini");
-        for (path, text) in sources {
-            rules = rules
-                .overlay_ini_text(text)
-                .map_err(|err| format!("{path}: {err}"))?;
-            clip = clip
-                .overlay_ini_text(text)
-                .map_err(|err| format!("{path}: {err}"))?;
-            shake = shake
-                .overlay_ini_text(text)
-                .map_err(|err| format!("{path}: {err}"))?;
-            input = input
-                .overlay_ini_text(text)
-                .map_err(|err| format!("{path}: {err}"))?;
-            movement = movement
-                .overlay_ini_text(text)
-                .map_err(|err| format!("{path}: {err}"))?;
-        }
-        Ok((
-            rules.validate()?,
-            clip,
-            shake.validate()?,
-            movement,
-            input,
-            options_path,
-            replay_fast_forward,
-        ))
+    ) -> anyhow::Result<StartupCameraRules> {
+        let defaults = StartupCameraRules {
+            rules: Default::default(),
+            clip: Default::default(),
+            shake: Default::default(),
+            movement: Default::default(),
+            input: Default::default(),
+        };
+        // Keep source order across the five projections, including which parse fails first.
+        let mut camera = overlay_startup_rules_from(sources, defaults, |camera, text| {
+            Ok::<_, String>(StartupCameraRules {
+                rules: camera.rules.overlay_ini_text(text)?,
+                clip: camera.clip.overlay_ini_text(text)?,
+                shake: camera.shake.overlay_ini_text(text)?,
+                input: camera.input.overlay_ini_text(text)?,
+                movement: camera.movement.overlay_ini_text(text)?,
+            })
+        })?;
+        camera.rules = camera.rules.validate().map_err(anyhow::Error::msg)?;
+        camera.shake = camera.shake.validate().map_err(anyhow::Error::msg)?;
+        Ok(camera)
     }
 
     pub(in super::super) fn admit_camera_movement_startup_switches(

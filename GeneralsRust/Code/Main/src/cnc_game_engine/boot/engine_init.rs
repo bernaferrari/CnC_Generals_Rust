@@ -9,15 +9,7 @@ use game_engine::common::user_preferences::UserPreferences;
 use super::super::object_ini_boot::ObjectSourceSnapshot;
 use super::super::shell::{StartupCameraRules, StartupDefinitions, StartupTarget};
 
-/// Apply every layer in the admitted order and retain the failing source.
-fn overlay_startup_rules<T: Default, E: std::fmt::Display>(
-    sources: &[(&str, String)],
-    apply: impl Fn(T, &str) -> std::result::Result<T, E>,
-) -> anyhow::Result<T> {
-    sources.iter().try_fold(T::default(), |rules, (path, text)| {
-        apply(rules, text).map_err(|error| anyhow::anyhow!("{path}: {error}"))
-    })
-}
+use super::ini_baselines::{overlay_startup_rules, overlay_startup_rules_from};
 
 struct StartupLaunch {
     start_in_menu: bool,
@@ -127,36 +119,25 @@ impl CnCGameEngine {
             warn!("Subsystem manager available but not initialized");
         }
 
-        let (ww3d, graphics_system, mut render_pipeline) = Self::initialize_startup_graphics(
-            &window, &command_line, engine_config, runtime_host_headless,
-            host_gpu.as_ref(), startup_headless_ww3d_worker,
-        ).await?;
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-        let overlay_worker = if runtime_host_headless {
-            None
-        } else {
-            render_pipeline.compile_order_overlays()
-        };
-        let render_interpolation = command_line.has_option("interpolate");
-        render_pipeline.set_render_interpolation_enabled(render_interpolation);
-        if render_interpolation {
-            info!("Render interpolation enabled (-interpolate): unit transforms blend between 30Hz logic frames");
-        }
-
-        let (receiving_object_sources, application_assets, asset_duration) = Self::load_startup_assets(
-            &graphics_system, &mut render_pipeline, archive_images, selected_mod,
-            &audio.device, &application_paths,
-        ).await?;
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-        if let Some(worker) = overlay_worker {
-            let (selection, ribbon) = worker.join()
-                .map_err(|_| anyhow::anyhow!("Order overlay compilation failed"))?;
-            render_pipeline.install_order_overlays(selection, ribbon);
-        }
-        info!(
-            "BIG archive texture reader wired ({:.2}s total asset setup)",
-            asset_duration.as_secs_f32()
-        );
+        let mut render = Self::initialize_startup_graphics(
+            &window,
+            &command_line,
+            engine_config,
+            runtime_host_headless,
+            host_gpu.as_ref(),
+            startup_headless_ww3d_worker,
+        )
+        .await?;
+        let (receiving_object_sources, application_assets, asset_duration) =
+            Self::load_startup_assets(
+                &mut render,
+                runtime_host_headless,
+                archive_images,
+                selected_mod,
+                &audio.device,
+                &application_paths,
+            )
+            .await?;
 
         let message_processor = Self::startup_message_processor(&window);
         let audio_output = Self::open_startup_audio_output(no_audio_command_line);
@@ -187,30 +168,23 @@ impl CnCGameEngine {
             Self::prepare_session_storage(&mut game_logic, &application_paths)?;
         // Initialize minimap renderer now that we know the world bounds.
         let minimap_timer = BootStageTimer::start("boot.minimap_renderer_initialize");
-        let world_bounds = game_logic.world_bounds();
-        render_pipeline.initialize_minimap_renderer(
-            graphics_system.device_arc(),
-            graphics_system.queue_arc(),
-            world_bounds,
+        render.render_pipeline.initialize_minimap_renderer(
+            render.graphics_system.device_arc(),
+            render.graphics_system.queue_arc(),
+            game_logic.world_bounds(),
         )?;
         minimap_timer.finish();
 
-        let aspect = size.width as f32 / size.height as f32;
-        let projection_matrix = perspective_rh_from_horizontal_fov(
-            DEFAULT_VIEW_FOV_RADIANS,
-            aspect,
-            DEFAULT_VIEW_NEAR_CLIP,
-            DEFAULT_VIEW_FAR_CLIP,
-        );
-
-        let build_map_cache = {
-            let global = game_engine::common::global_data::read();
-            global.writable.build_map_cache
-        };
         // Main owns AuthorityOnly physical-world input.  Snapshot the live
         // C++ GlobalData preference at creation, then accept later Options
         // changes only through its typed host bridge.
-        let use_alternate_mouse = game_engine::common::global_data::read().controls.use_alternate_mouse;
+        let (build_map_cache, use_alternate_mouse) = {
+            let global = game_engine::common::global_data::read();
+            (
+                global.writable.build_map_cache,
+                global.controls.use_alternate_mouse,
+            )
+        };
         let (draw_rmb_scroll_anchor, move_rmb_scroll_anchor) =
             game_engine::common::user_preferences::load_rmb_scroll_anchor_preferences();
 
@@ -220,8 +194,12 @@ impl CnCGameEngine {
         )?;
 
         let ui_manager = Self::initialize_startup_view(
-            &mut game_logic, size, projection_matrix, &save_file_manager,
-            camera_settings.options, command_line.quick_start, launch.start_in_menu,
+            &mut game_logic,
+            size,
+            &save_file_manager,
+            camera_settings.options,
+            command_line.quick_start,
+            launch.start_in_menu,
         )?;
 
         let application_map_fallback = Self::allow_debug_startup_flags()
@@ -238,7 +216,7 @@ impl CnCGameEngine {
 
         let engine_assembly_timer = BootStageTimer::start("boot.engine_struct_assembly");
         let mut engine = Self {
-            application: crate::cnc_game_engine::types::ApplicationHost {
+            application: ApplicationHost {
                 application_assets,
                 mod_stamp,
                 subsystem_manager,
@@ -250,7 +228,7 @@ impl CnCGameEngine {
                 window,
                 native_display: super::super::native_display::NativeDisplayState::new(),
             },
-            sound: crate::cnc_game_engine::types::HostAudio {
+            sound: HostAudio {
                 #[cfg(feature = "game_client")]
                 menu_audio: audio.menu,
                 subsystem_audio_has_focus: true,
@@ -258,24 +236,8 @@ impl CnCGameEngine {
                 background_music: None,
                 sound_effects: Vec::new(),
             },
-            render: Box::new(crate::cnc_game_engine::types::RenderHost {
-                // C++ SAGE equivalent rendering subsystems
-                ww3d,
-                graphics_system,
-                render_pipeline,
-                render_interpolation,
-                draw_module_name_cache: std::cell::RefCell::new(HashMap::new()),
-                kind_name_cache: std::cell::RefCell::new(HashMap::new()),
-                presentation_terrain_cache: PresentationTerrainCache::default(),
-                needs_scene_recollect: false,
-                #[cfg(feature = "game_client")]
-                last_prepared_particles: None,
-                presentation_defer: PresentationDefer::default(),
-                host_direct_visual_world_epoch: 1,
-                #[cfg(feature = "game_client")]
-                settled_drawables: Default::default(),
-            }),
-            control: crate::cnc_game_engine::types::ClientControl {
+            render,
+            control: ClientControl {
                 message_processor,
                 #[cfg(not(feature = "game_client"))]
                 host_message_stream: game_engine::common::message_stream::MessageStream::new(),
@@ -288,7 +250,7 @@ impl CnCGameEngine {
                 chat_panel: crate::ui::ChatPanel::new(),
                 ui_manager,
             },
-            transition: crate::cnc_game_engine::types::MatchTransition {
+            transition: MatchTransition {
                 // Default boot flow should land in the menu unless explicitly quick-starting.
                 current_state: GameState::Loading,
                 pending_state: None,
@@ -302,50 +264,14 @@ impl CnCGameEngine {
                 #[cfg(feature = "game_client")]
                 source_new_game_background: None,
             },
-            startup: crate::cnc_game_engine::types::EngineStartup {
-                load_state: launch.load,
-                target_state: Some(if launch.start_in_menu {
-                    GameState::Menu
-                } else {
-                    GameState::InGame
-                }),
-                start_in_menu: launch.start_in_menu,
-                last_loading_title_update: None,
-                last_reported_progress: 0.0,
-                loading_phase: DEFAULT_LOADING_PHASE.to_string(),
-                last_progress_change_at: Instant::now(),
-                last_stall_warning_at: None,
-                stall_events: 0,
-                max_stall_duration: Duration::ZERO,
-                health_summary_logged: false,
-                loading_overlay_active: false,
-                #[cfg(feature = "game_client")]
-                active_load_screen: None,
-                fps_rollback: None,
-            },
-            shell: crate::cnc_game_engine::types::ShellSession {
-                shell_menu_active: false,
-                #[cfg(feature = "game_client")]
-                replay_menu_metadata:
-                    game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy::capture_application(
-                    ),
-                menu_loading_tick_accumulator: Duration::ZERO,
-                menu_loading_last_tick: Instant::now(),
-                active_menu_shell_hook: None,
-                pending_shell_model_prewarm: VecDeque::new(),
-                menu_enter_frame: None,
-                shell_ui_enqueued_frame: None,
-                last_shell_prewarm_log: None,
-                shell_prewarm_completion_logged: false,
-                menu_world_frames_rendered: 0,
-                last_slow_menu_tick_log: None,
-            },
+            startup: EngineStartup::new(launch.load, launch.start_in_menu),
+            shell: ShellSession::capture_application(),
             game_logic: super::super::match_owner::MatchOwner::new(game_logic),
             live_multiplayer: None,
             last_presentation_frame: None,
             simulation: Default::default(),
             effects: Default::default(),
-            saves: crate::cnc_game_engine::types::SaveSession {
+            saves: SaveSession {
                 #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
                 save_capture: Default::default(),
                 save_file_manager,
@@ -359,91 +285,38 @@ impl CnCGameEngine {
             local: Default::default(),
             resource_manager,
             camera: Default::default(),
-            clock: crate::cnc_game_engine::types::HostFrameClock {
-                render_limit: super::super::render_limit::RenderLimit::load(application_paths.root()),
-                fps_limiter,
-                fps_limiter_last_tick: None,
-                frame_counter: 0,
-                render_call_count: 0,
-                fps: 0.0,
-                average_fps_tracker: super::super::run_loop::AverageFpsTracker::new(),
-                last_frame_timing: None,
-                fixed_logic_step: None,
-                frame_clock: FrameClock::new(),
-            },
+            clock: HostFrameClock::from_preferences(application_paths.root(), fps_limiter),
             keyboard: Default::default(),
             orders: Default::default(),
-            pointer: crate::cnc_game_engine::types::PointerInput {
-                mouse_position: (0.0, 0.0),
-                mouse_cursor_seen: false,
-                mouse_world_position: Vec3::ZERO,
-                last_context_cursor: None,
+            pointer: PointerInput {
                 use_alternate_mouse,
-                host_input_at: None,
-                host_input_view: None,
-                last_click_time: None,
-                last_click_position: None,
-                last_right_click_time: None,
-                last_right_click_screen: None,
-                left_click_release_behavior: LeftMouseReleaseBehavior::Selection,
-                lmb_context_started_physically: false,
-                rmb_scroll_anchor: None,
-                is_rmb_scrolling: false,
                 move_rmb_scroll_anchor,
                 draw_rmb_scroll_anchor,
-                rmb_scroll_started_physically: false,
-                rmb_deselect_down_at: None,
-                rmb_deselect_down_screen: None,
-                rmb_deselect_down_camera: None,
-                is_mmb_rotating: false,
-                mmb_anchor: None,
-                prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click: false,
+                ..Default::default()
             },
-            voice: crate::cnc_game_engine::types::EvaPlayback {
+            voice: EvaPlayback {
                 last_eva_low_power_count: 0,
                 last_eva_insufficient_funds_count: 0,
                 last_eva_base_under_attack_count: 0,
                 last_eva_ally_under_attack_count: 0,
-                eva_recipient: {
+                eva_recipient: super::super::eva_delivery::EvaRecipient::new(
                     #[cfg(feature = "game_client")]
-                    {
-                        super::super::eva_delivery::EvaRecipient::new(audio.speaker)
-                    }
-                    #[cfg(not(feature = "game_client"))]
-                    {
-                        super::super::eva_delivery::EvaRecipient::new()
-                    }
-                },
+                    audio.speaker,
+                ),
             },
             selection: Default::default(),
-            replay: crate::cnc_game_engine::types::ReplayControls {
+            replay: ReplayControls {
                 fast_forward: camera_settings.replay_fast_forward,
                 seek_target: None,
             },
             current_player_id: 0,
             pause: Default::default(),
-            overlays: crate::cnc_game_engine::types::OverlayOptions {
-                show_health_bars: true,
-                show_fps: false,
-                // Ctrl+F3 is the all-unit diagnostic. Normal movement uses
-                // the selected unit's remaining route in modern_order_paths.
-                show_move_lines: false,
-                show_attack_lines: false,
-            },
-            host: crate::cnc_game_engine::types::InteractiveHost {
+            overlays: Default::default(),
+            host: InteractiveHost {
                 headless: runtime_host_headless,
                 golden_capture: super::super::golden_capture::GoldenCapture::from_env(),
                 active: runtime_host_active,
-                update_timings: None,
-                base_ui_screen: None,
-                ui_screen_override: None,
-                saw_skirmish_menu: false,
-                last_gameplay_cmd: String::new(),
-                construction: None,
-                #[cfg(feature = "game_client")]
-                campaign_map_override: None,
-                interactive_playability: InteractivePlayabilityEvidence::default(),
-                pending_capture: false,
+                ..Default::default()
             },
             outcome: Default::default(),
         };
@@ -453,9 +326,7 @@ impl CnCGameEngine {
             warn!(
                 "Audio startup parity: music was not ready during init, marking engine as exiting"
             );
-            engine.transition.current_state = GameState::Exiting;
-            engine.startup.target_state = None;
-            engine.startup.load_state = StartupLoadState::Complete;
+            engine.exit_during_startup();
         }
 
         Self::initialize_cpp_startup_masks();
@@ -468,13 +339,9 @@ impl CnCGameEngine {
         engine.hide_control_bar();
 
         if build_map_cache {
-            engine.transition.current_state = GameState::Exiting;
-            engine.startup.load_state = StartupLoadState::Complete;
-            engine.startup.target_state = None;
-            return Ok(engine);
+            engine.exit_during_startup();
         }
-
-        if audio_startup_requires_quit {
+        if build_map_cache || audio_startup_requires_quit {
             return Ok(engine);
         }
 
@@ -488,6 +355,12 @@ impl CnCGameEngine {
         );
         engine.begin_shell_loading().await?;
         Ok(engine)
+    }
+
+    fn exit_during_startup(&mut self) {
+        self.transition.current_state = GameState::Exiting;
+        self.startup.target_state = None;
+        self.startup.load_state = StartupLoadState::Complete;
     }
 
     fn startup_surface(window: &HostWindow, headless: bool) -> (winit::dpi::LogicalSize<u32>, EngineConfig) {
@@ -597,7 +470,6 @@ impl CnCGameEngine {
     fn initialize_startup_view(
         game_logic: &mut GameLogic,
         size: winit::dpi::LogicalSize<u32>,
-        projection_matrix: Mat4,
         save_file_manager: &SaveFileManager,
         options: UserPreferences,
         quick_start: bool,
@@ -637,7 +509,12 @@ impl CnCGameEngine {
         camera.native_camera = native_camera;
         camera.camera_position = camera_position;
         camera.view_matrix = view_matrix;
-        camera.projection_matrix = projection_matrix;
+        camera.projection_matrix = perspective_rh_from_horizontal_fov(
+            DEFAULT_VIEW_FOV_RADIANS,
+            size.width as f32 / size.height as f32,
+            DEFAULT_VIEW_NEAR_CLIP,
+            DEFAULT_VIEW_FAR_CLIP,
+        );
         Ok(ui_manager)
     }
 
@@ -833,7 +710,7 @@ impl CnCGameEngine {
         runtime_host_headless: bool,
         host_gpu: Option<&ww3d_engine::HostGpu>,
         startup_headless_ww3d_worker: Option<StartupHeadlessWw3dWorker>,
-    ) -> Result<(ww3d_engine::SharedEngine, GraphicsSystem, RenderPipeline)> {
+    ) -> Result<Box<RenderHost>> {
         let ww3d_timer = BootStageTimer::start("boot.ww3d_engine_initialize");
         let ww3d = if let Some(host) = host_gpu {
             ww3d_engine::init_headless_on(engine_config, host).map_err(|err| {
@@ -873,17 +750,49 @@ impl CnCGameEngine {
         let pipeline_timer = InitTimer::new("✅ RenderPipeline initialized");
         let render_pipeline = RenderPipeline::initialize(ww3d.clone(), &graphics_system)?;
         pipeline_timer.finish();
-        Ok((ww3d, graphics_system, render_pipeline))
+        Ok(Box::new(RenderHost {
+            ww3d,
+            graphics_system,
+            render_pipeline,
+            render_interpolation: command_line.has_option("interpolate"),
+            draw_module_name_cache: Default::default(),
+            kind_name_cache: Default::default(),
+            presentation_terrain_cache: PresentationTerrainCache::default(),
+            needs_scene_recollect: false,
+            #[cfg(feature = "game_client")]
+            last_prepared_particles: None,
+            presentation_defer: PresentationDefer::default(),
+            host_direct_visual_world_epoch: 1,
+            #[cfg(feature = "game_client")]
+            settled_drawables: Default::default(),
+        }))
     }
 
     async fn load_startup_assets(
-        graphics_system: &GraphicsSystem,
-        render_pipeline: &mut RenderPipeline,
+        render: &mut RenderHost,
+        headless: bool,
         archive_images: &[ArchiveImage],
         selected_mod: Option<&Path>,
         native_audio_device: &Mutex<game_engine::common::audio::game_audio::AudioManager>,
         application_paths: &StartupUserData,
     ) -> Result<(ObjectSourceSnapshot, Arc<StartupAssets>, Duration)> {
+        // Compile overlays while archive assets are admitted, then install them
+        // on this same pipeline before any world is loaded.
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        let overlay_worker = if headless {
+            None
+        } else {
+            render.render_pipeline.compile_order_overlays()
+        };
+        render
+            .render_pipeline
+            .set_render_interpolation_enabled(render.render_interpolation);
+        if render.render_interpolation {
+            info!(
+                "Render interpolation enabled (-interpolate): unit transforms blend between 30Hz logic frames"
+            );
+        }
+
         // C++ parity: BIG archives MUST be initialized BEFORE asset manager so textures/INI can be read
         info!("📦 Initializing BIG archive file system...");
         let big_archive_timer = BootStageTimer::start("boot.big_archive_initialize");
@@ -914,8 +823,8 @@ impl CnCGameEngine {
         let asset_timer = BootStageTimer::start("boot.asset_manager_initialize");
         let (receiving_object_sources, application_assets) =
             crate::assets::manager::init_asset_manager_with_sources(
-                graphics_system.device_arc().as_ref(),
-                graphics_system.queue_arc().as_ref(),
+                render.graphics_system.device_arc().as_ref(),
+                render.graphics_system.queue_arc().as_ref(),
                 archive_images,
                 selected_mod,
                 |manager| {
@@ -942,7 +851,9 @@ impl CnCGameEngine {
         // The scene renderer was created before the archive-backed application
         // assets. Bind its lazy pass-texture resolver now to this engine's
         // retained asset owner rather than a process-global lookup.
-        render_pipeline.bind_application_assets(Arc::clone(&application_assets));
+        render
+            .render_pipeline
+            .bind_application_assets(Arc::clone(&application_assets));
 
         let big_reader_timer = BootStageTimer::start("boot.big_archive_texture_reader");
         if let Err(err) = crate::assets::archive::init_big_archive_file_reader() {
@@ -951,6 +862,19 @@ impl CnCGameEngine {
             );
         }
         big_reader_timer.finish();
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        if let Some(worker) = overlay_worker {
+            let (selection, ribbon) = worker
+                .join()
+                .map_err(|_| anyhow::anyhow!("Order overlay compilation failed"))?;
+            render
+                .render_pipeline
+                .install_order_overlays(selection, ribbon);
+        }
+        info!(
+            "BIG archive texture reader wired ({:.2}s total asset setup)",
+            asset_duration.as_secs_f32()
+        );
         Ok((receiving_object_sources, application_assets, asset_duration))
     }
 
@@ -996,20 +920,16 @@ impl CnCGameEngine {
         command_line: &CommandLineArgs,
     ) -> Result<StartupCamera> {
         let camera_rules_timer = BootStageTimer::start("boot.camera_rules_options_load");
-        let (
-            camera_rule_base,
-            camera_clip_base,
-            camera_shake_base,
-            mut camera_movement_base,
-            camera_input_base,
-            camera_options_path,
-            replay_fast_forward,
-        ) = Self::load_camera_rules_baseline(startup_sources, application_paths.root())
-            .map_err(anyhow::Error::msg)?;
+        let (_, replay_fast_forward) = crate::config::GlobalData::startup_options_from_texts(
+            startup_sources.iter().map(|(_, text)| text),
+            Some(application_paths.root()),
+        )?;
+        let camera_options_path = application_paths.root().join("Options.ini");
+        let mut camera = Self::load_camera_rules_baseline(startup_sources)?;
         // C++ GameEngine.cpp339 then357: application INI before CLI.
         // Reuse the actual ordered CLI decoder; never copy late GlobalData.
-        camera_movement_base = Self::admit_camera_movement_startup_switches(
-            camera_movement_base,
+        camera.movement = Self::admit_camera_movement_startup_switches(
+            camera.movement,
             &command_line.raw_args,
             Self::allow_debug_startup_flags(),
         );
@@ -1026,13 +946,7 @@ impl CnCGameEngine {
         }
         camera_rules_timer.finish();
         Ok(StartupCamera {
-            camera: StartupCameraRules {
-                rules: camera_rule_base,
-                clip: camera_clip_base,
-                shake: camera_shake_base,
-                movement: camera_movement_base,
-                input: camera_input_base,
-            },
+            camera,
             options: camera_options,
             options_path: camera_options_path,
             replay_fast_forward,
@@ -1231,15 +1145,22 @@ impl CnCGameEngine {
         raw_args: &[String],
         startup_terrain_lod: StartupTerrainLod,
     ) -> anyhow::Result<()> {
+        use crate::game_logic::body_damage_rules::{BodyDamagePolicy, BodyDamageRules};
+        use game_engine::common::ini::ini_game_data::{
+            PhysicsContentRules, PowerBarRules, ProductionEnergyRules,
+        };
         let body_damage_timer = BootStageTimer::start("boot.body_damage_baseline_load");
-        let body_damage_baseline =
-            Self::load_body_damage_baseline(application_assets).map_err(anyhow::Error::msg)?;
+        // These four families use the archives after mount. Power bar and particles
+        // below still use the earlier application sources (GameEngine.cpp:339).
+        let mounted = Self::load_startup_game_data_texts(Some(application_assets))
+            .map_err(anyhow::Error::msg)?;
+        let damage = overlay_startup_rules(&mounted, BodyDamageRules::overlay_ini_text)?;
         body_damage_timer.finish();
-        game_logic.admit_body_damage_baseline(body_damage_baseline);
+        game_logic.admit_body_damage_baseline(BodyDamagePolicy::Receiving(damage));
 
         let lighting_rules_timer = BootStageTimer::start("boot.lighting_rules_baseline_load");
-        let lighting_rules_baseline = Self::load_lighting_rules_baseline(raw_args, application_assets)
-            .map_err(anyhow::Error::msg)?;
+        let lighting_rules_baseline =
+            Self::load_lighting_rules_baseline(raw_args, application_assets, &mounted)?;
         lighting_rules_timer.finish();
         startup_terrain_lod.admit(game_logic, lighting_rules_baseline);
         // Copy the application-selected mask into the receiving simulation;
@@ -1249,22 +1170,29 @@ impl CnCGameEngine {
                 as u32,
         );
         let physics_rules_timer = BootStageTimer::start("boot.physics_rules_baseline_load");
-        let physics_rules_base = Self::load_physics_rules_baseline(application_assets)
-            .map_err(|error| anyhow::anyhow!(error))?;
+        let physics_rules_base = overlay_startup_rules_from(
+            &mounted,
+            PhysicsContentRules::from_global_data(
+                &game_engine::common::global_data::GlobalData::default(),
+            ),
+            PhysicsContentRules::overlay_ini_text,
+        )?
+        .validate()
+        .map_err(anyhow::Error::msg)?;
         physics_rules_timer.finish();
         game_logic
             .admit_physics_rules_base(physics_rules_base)
             .map_err(|error| anyhow::anyhow!(error))?;
 
         let production_energy_timer = BootStageTimer::start("boot.production_energy_baseline_load");
-        let production_energy_base = Self::load_production_energy_baseline(application_assets)
-            .map_err(|err| anyhow::anyhow!(err))?;
+        let production_energy_base =
+            overlay_startup_rules(&mounted, ProductionEnergyRules::overlay_ini_text)?;
         production_energy_timer.finish();
         game_logic.admit_production_energy_base(production_energy_base);
 
         let power_bar_timer = BootStageTimer::start("boot.power_bar_baseline_parse");
         let power_bar_base =
-            Self::load_power_bar_baseline(startup_sources).map_err(|error| anyhow::anyhow!(error))?;
+            overlay_startup_rules(startup_sources, PowerBarRules::overlay_ini_text)?;
         power_bar_timer.finish();
         game_logic.admit_power_bar_base(power_bar_base);
         let body_auto_particle_rules = overlay_startup_rules(
@@ -1598,7 +1526,19 @@ impl CnCGameEngine {
 
 #[cfg(test)]
 mod startup_overlay_tests {
-    use super::overlay_startup_rules;
+    use super::{CnCGameEngine, overlay_startup_rules};
+
+    #[test]
+    fn startup_camera_keeps_earlier_settings_across_partial_overrides() {
+        let sources = [
+            ("base", "GameData\n MaxCameraHeight = 600\n DisableCameraMovements = Yes\n End\n".into()),
+            ("mod", "GameData\n MaxCameraHeight = 750\n KeyboardDefaultScrollSpeedFactor = 0.375\n End\n".into()),
+        ];
+        let camera = CnCGameEngine::load_camera_rules_baseline(&sources).unwrap();
+        assert_eq!(camera.rules.max_camera_height, 750.0);
+        assert!(camera.movement.disable_camera_movement);
+        assert_eq!(camera.input.keyboard_default_scroll_factor, 0.375);
+    }
 
     #[test]
     fn startup_overlay_preserves_order_and_the_first_failing_source() {

@@ -1,71 +1,6 @@
-// Component defaults used when constructing the owning type.
+// Startup constructors for state with non-derivable defaults.
 
-impl Default for crate::cnc_game_engine::types::SimulationDriver {
-    fn default() -> Self {
-        Self {
-            last_tick_meta: None,
-            sim_feedback: std::collections::VecDeque::new(),
-            sim_worker: None,
-            #[cfg(feature = "game_client")]
-            pending_material_observations: None,
-            pending_published_tick: None,
-            pending_recorded_effects: None,
-            next_sim_tick_at: None,
-            observe_sim_frame: None,
-        }
-    }
-}
-
-impl Default for crate::cnc_game_engine::types::KeyState {
-    fn default() -> Self {
-        Self {
-            keys_pressed: HashSet::new(),
-            physical_keys: Default::default(),
-            meta_force_attack_held: false,
-            meta_force_move_held: false,
-        }
-    }
-}
-
-impl Default for crate::cnc_game_engine::types::OrderInput {
-    fn default() -> Self {
-        Self {
-            #[cfg(feature = "game_client")]
-            pending_bar_inputs: Vec::new(),
-            sticky_waypoint_mode: false,
-            #[cfg(gpui_menu_native)]
-            build_plans: Default::default(),
-            planned_orders: Default::default(),
-            squad_care: Default::default(),
-            #[cfg(feature = "game_client")]
-            told: Default::default(),
-            #[cfg(feature = "game_client")]
-            plights: Default::default(),
-            production_loops: Default::default(),
-            sticky_auto_attack: false,
-            pending_structure_placement: None,
-            pending_map_command: None,
-            physical_gather_carrier_ids: HashSet::new(),
-            pending_physical_gather_attempts: Vec::new(),
-        }
-    }
-}
-
-impl Default for crate::cnc_game_engine::types::ViewControls {
-    fn default() -> Self {
-        Self {
-            look_at_modes: super::super::mouse::LookAtHostModes::default(),
-            view_bookmarks: [None; 8],
-            rotate_left_held: false,
-            rotate_right_held: false,
-            zoom_in_held: false,
-            zoom_out_held: false,
-            tracking_selection: false,
-        }
-    }
-}
-
-impl Default for crate::cnc_game_engine::types::PauseState {
+impl Default for PauseState {
     fn default() -> Self {
         Self {
             game_paused: false,
@@ -74,6 +9,87 @@ impl Default for crate::cnc_game_engine::types::PauseState {
             quit_menu_host_active: false,
             popup_host_pause_owned: false,
             popup_host_pause_music: false,
+        }
+    }
+}
+
+impl EngineStartup {
+    fn new(load_state: StartupLoadState, start_in_menu: bool) -> Self {
+        Self {
+            load_state,
+            target_state: Some(if start_in_menu {
+                GameState::Menu
+            } else {
+                GameState::InGame
+            }),
+            start_in_menu,
+            last_loading_title_update: None,
+            last_reported_progress: 0.0,
+            loading_phase: DEFAULT_LOADING_PHASE.to_string(),
+            last_progress_change_at: Instant::now(),
+            last_stall_warning_at: None,
+            stall_events: 0,
+            max_stall_duration: Duration::ZERO,
+            health_summary_logged: false,
+            loading_overlay_active: false,
+            #[cfg(feature = "game_client")]
+            active_load_screen: None,
+            fps_rollback: None,
+        }
+    }
+}
+
+impl ShellSession {
+    fn capture_application() -> Self {
+        Self {
+            shell_menu_active: false,
+            #[cfg(feature = "game_client")]
+            replay_menu_metadata:
+                game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy::capture_application(
+                ),
+            menu_loading_tick_accumulator: Duration::ZERO,
+            menu_loading_last_tick: Instant::now(),
+            active_menu_shell_hook: None,
+            pending_shell_model_prewarm: VecDeque::new(),
+            menu_enter_frame: None,
+            shell_ui_enqueued_frame: None,
+            last_shell_prewarm_log: None,
+            shell_prewarm_completion_logged: false,
+            menu_world_frames_rendered: 0,
+            last_slow_menu_tick_log: None,
+        }
+    }
+}
+
+impl HostFrameClock {
+    fn from_preferences(
+        root: &Path,
+        fps_limiter: super::super::fps_limiter::FpsLimiterState,
+    ) -> Self {
+        Self {
+            render_limit: super::super::render_limit::RenderLimit::load(root),
+            fps_limiter,
+            fps_limiter_last_tick: None,
+            frame_counter: 0,
+            render_call_count: 0,
+            fps: 0.0,
+            average_fps_tracker: super::super::run_loop::AverageFpsTracker::new(),
+            last_frame_timing: None,
+            fixed_logic_step: None,
+            frame_clock: FrameClock::new(),
+        }
+    }
+}
+
+impl Default for OverlayOptions {
+    fn default() -> Self {
+        Self {
+            show_health_bars: true,
+            show_fps: false,
+            // Ctrl+F3 is the all-unit diagnostic. Normal movement uses
+            // the selected unit's remaining route in modern_order_paths.
+            show_move_lines: false,
+            show_attack_lines: false,
         }
     }
 }

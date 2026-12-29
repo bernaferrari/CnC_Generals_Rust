@@ -162,6 +162,7 @@ pub(crate) struct ShellSession {
     pub(crate) last_slow_menu_tick_log: Option<Instant>,
 }
 
+#[derive(Default)]
 pub(crate) struct SimulationDriver {
     /// Small immutable simulation metadata paired with `last_presentation_frame`.
     pub(in crate::cnc_game_engine) last_tick_meta:
@@ -289,6 +290,7 @@ pub(crate) struct LocalCommandFacts {
         std::collections::HashMap<(crate::game_logic::Team, i32, i32, u64, u32), u32>,
 }
 
+#[derive(Default)]
 pub(crate) struct ViewControls {
     // Camera system
     pub(in crate::cnc_game_engine) look_at_modes: super::mouse::LookAtHostModes,
@@ -323,6 +325,7 @@ pub(crate) struct HostFrameClock {
     pub(crate) frame_clock: FrameClock,
 }
 
+#[derive(Default)]
 pub(crate) struct KeyState {
     // Input state
     pub(crate) keys_pressed: HashSet<Key>,
@@ -333,6 +336,7 @@ pub(crate) struct KeyState {
     pub(crate) meta_force_move_held: bool,
 }
 
+#[derive(Default)]
 pub(crate) struct OrderInput {
     #[cfg(feature = "game_client")]
     pub(super) pending_bar_inputs: Vec<super::control_bar_bridge::CapturedBarInput>,
@@ -364,6 +368,7 @@ pub(crate) struct OrderInput {
     pub(crate) pending_physical_gather_attempts: Vec<super::mouse::PhysicalGatherAttempt>,
 }
 
+#[derive(Default)]
 pub(crate) struct PointerInput {
     pub(crate) mouse_position: (f32, f32),
     /// True after a real OS/inject cursor move. Boot default (0,0) must not
@@ -475,6 +480,7 @@ pub(crate) struct OverlayOptions {
     pub(crate) show_attack_lines: bool,
 }
 
+#[derive(Default)]
 pub(crate) struct InteractiveHost {
     pub(crate) headless: bool,
     /// Deterministic golden-frame capture request (renderer plan R0).
