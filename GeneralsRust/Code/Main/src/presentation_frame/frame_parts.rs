@@ -407,3 +407,104 @@ impl From<Option<&crate::game_logic::mission_scripts::CameraLookTowardWaypointRe
         }
     }
 }
+
+impl FrameCaptions {
+    pub(super) fn freeze(logic: &crate::game_logic::GameLogic) -> Self {
+        Self {
+            cinematic_letterbox: logic.cinematic_letterbox(),
+            cinematic_text: logic.cinematic_text().map(str::to_owned),
+            cinematic_text_remaining_ms: logic.cinematic_text_remaining_ms(),
+            cinematic_font: logic.cinematic_font().map(str::to_owned),
+            military_caption: logic.military_caption_text().map(str::to_owned),
+            military_caption_remaining_ms: logic.military_caption_remaining_ms(),
+        }
+    }
+}
+impl FrameTimingInfo {
+    pub(super) fn freeze(logic: &crate::game_logic::GameLogic) -> Self {
+        let steps = logic.fixed_step_diagnostics();
+        Self {
+            script_time_frozen: logic.is_script_time_frozen(),
+            script_camera_time_frozen: logic.is_script_camera_time_frozen(),
+            time_frozen_for_simulation: logic.is_time_frozen_for_simulation(),
+            visual_speed_multiplier: logic.visual_speed_multiplier(),
+            script_fps_limit: logic.peek_pending_script_fps_limit(),
+            logic_steps_run: steps.steps_run as u32,
+            logic_steps_budget_hit: steps.budget_hit,
+            logic_steps_accumulated_seconds: steps.accumulated_time_seconds,
+        }
+    }
+}
+impl CameraDirectives {
+    pub(super) fn freeze(
+        logic: &crate::game_logic::GameLogic,
+        camera_fade: PresentationCameraFade,
+    ) -> Self {
+        let zoom = logic.peek_pending_camera_zoom();
+        let pitch = logic.peek_pending_camera_pitch();
+        let rotate = logic.peek_pending_camera_rotate();
+        Self {
+            script_default_camera_max_height: logic.script_default_camera_max_height(),
+            script_default_camera_pitch: logic.script_default_camera_pitch(),
+            view_guardband: {
+                let [x, y] = logic.native_view_guardband();
+                Some((x, y))
+            },
+            focus: logic.peek_pending_camera_focus().map(|p| [p.x, p.y, p.z]),
+            focus_previous_target: logic
+                .view
+                .session_view
+                .pending_focus_previous_target
+                .map(|p| p.to_array()),
+            follow_facts: super::follow_facts::freeze(logic),
+            follow_position: logic
+                .peek_camera_follow_target_position()
+                .map(|p| [p.x, p.y, p.z]),
+            bw_mode: logic
+                .peek_pending_camera_bw_mode()
+                .map(|m| (m.enabled, m.frames)),
+            shakers: logic
+                .peek_pending_camera_add_shakers()
+                .iter()
+                .map(|s| {
+                    (
+                        [s.position.x, s.position.y, s.position.z],
+                        s.amplitude,
+                        s.duration_seconds,
+                        s.radius,
+                    )
+                })
+                .take(8)
+                .collect(),
+            motion_blur_count: logic.peek_pending_camera_motion_blur_count(),
+            motion_blur: logic.peek_pending_camera_motion_blur().to_vec(),
+            zoom: zoom.map(|z| (z.zoom, z.duration_seconds)),
+            zoom_reset: logic.peek_pending_camera_zoom_reset(),
+            zoom_reset_duration: logic.peek_pending_camera_zoom_reset_duration(),
+            zoom_reset_ease: logic.peek_pending_camera_zoom_reset_ease(),
+            zoom_ease: zoom
+                .map(|z| (z.ease_in_seconds, z.ease_out_seconds))
+                .unwrap_or((0.0, 0.0)),
+            pitch: pitch.map(|p| (p.pitch, p.duration_seconds)),
+            pitch_ease: pitch
+                .map(|p| (p.ease_in_seconds, p.ease_out_seconds))
+                .unwrap_or((0.0, 0.0)),
+            rotate: rotate.map(|r| (r.rotations, r.duration_seconds)),
+            rotate_ease: rotate
+                .map(|r| (r.ease_in_seconds, r.ease_out_seconds))
+                .unwrap_or((0.0, 0.0)),
+            tether_play: logic.peek_camera_tether_play(),
+            slave_enable: logic
+                .peek_pending_camera_slave_enable()
+                .map(|s| (s.thing_template_name.clone(), s.bone_name.clone())),
+            slave_disable: logic.peek_pending_camera_slave_disable(),
+            screen_shakes: logic
+                .peek_pending_screen_shakes()
+                .iter()
+                .map(|s| s.intensity)
+                .take(8)
+                .collect(),
+            fade: camera_fade,
+        }
+    }
+}
