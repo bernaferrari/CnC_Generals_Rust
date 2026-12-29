@@ -585,21 +585,21 @@ fn clipped_cash_and_threat_overlap_and_undo_per_player_without_revealing_cells()
         )
     };
 
-    // A radius of two cells falls off over three. The center lies one
-    // cell left of the grid, so the first two weights are 2/3 and 1/3.
+    // The engine's real_to_int_ceil(80 / 40) gives 3. With the center
+    // one cell off the map, the first two weights are 3/4 and 2/4.
     manager.do_value_affect(&outside, 80.0, 100, mask);
     manager.do_threat_affect(&outside, 80.0, 200, mask);
     for player in [1, 15] {
-        assert_eq!(values(&manager, &edge, player), (66, 133));
-        assert_eq!(values(&manager, &next, player), (33, 66));
+        assert_eq!(values(&manager, &edge, player), (75, 150));
+        assert_eq!(values(&manager, &next, player), (50, 100));
     }
     assert_eq!(values(&manager, &edge, 0), (0, 0));
     assert_eq!(manager.snapshot_state(), before);
 
     manager.do_threat_affect(&edge, 0.0, 11, 1 << 15);
     manager.undo_threat_affect(&outside, 80.0, 200, mask);
-    assert_eq!(values(&manager, &edge, 1), (66, 0));
-    assert_eq!(values(&manager, &edge, 15), (66, 11));
+    assert_eq!(values(&manager, &edge, 1), (75, 0));
+    assert_eq!(values(&manager, &edge, 15), (75, 11));
     manager.undo_value_affect(&outside, 80.0, 100, mask);
     manager.undo_threat_affect(&edge, 0.0, 11, 1 << 15);
     assert_eq!(values(&manager, &edge, 15), (0, 0));
