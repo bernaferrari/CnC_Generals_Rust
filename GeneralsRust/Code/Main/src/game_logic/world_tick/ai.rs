@@ -536,31 +536,51 @@ impl GameLogic {
         falls: &mut Vec<crate::game_logic::falling_tree::Sweep>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
-        let Some(ActorDamage { after, work, death }) =
-            self.tick_actor_timers(object_id, pass, falls, presentation_effects)?
+        let Some(obj) = self.objects.get_mut(&object_id) else {
+            return Ok(());
+        };
+        let active_topple = Self::has_pending_topple_work(obj);
+        if pass.is_inert(obj, active_topple) {
+            obj.tick_terrain_decal_fade();
+            obj.tick_selection_flash();
+            return Ok(());
+        }
+
+        // Only actors that can enter callbacks need a retained identity.
+        let Some(actor) = self.objects.handle(object_id) else {
+            return Ok(());
+        };
+        let Some(status) = self.tick_actor_status(&actor, active_topple, presentation_effects)?
         else {
             return Ok(());
         };
-        if !self.deliver_actor_damage(object_id, work, death, presentation_effects)? {
+        let Some(ActorDamage { after, work, death }) =
+            self.tick_actor_timers(&actor, status, pass, falls, presentation_effects)?
+        else {
+            return Ok(());
+        };
+        if !self.deliver_actor_damage(&actor, work, death, presentation_effects)? {
             return Ok(());
         }
-        self.finish_actor_update(object_id, pass, after, death, presentation_effects)
+        self.finish_actor_update(&actor, pass, after, death, presentation_effects)
     }
 
     fn tick_actor_timers(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
+        status: ActorStatus,
         pass: AiPass,
         falls: &mut Vec<crate::game_logic::falling_tree::Sweep>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<Option<ActorDamage>> {
+        let object_id = actor.id();
         let mut after = AfterDamage::default();
         let Some(phase) =
-            self.tick_lifetime_and_launcher(object_id, pass, &mut after, presentation_effects)?
+            self.tick_lifetime_and_launcher(actor, status, pass, &mut after, presentation_effects)?
         else {
             return Ok(None);
         };
-        let Some(mut obj) = self.objects.get_mut(&object_id) else {
+        let Some(mut obj) = self.objects.resolve_mut(actor) else {
             return Ok(None);
         };
         let was_subdued = obj.status.disabled.subdued;
@@ -573,7 +593,7 @@ impl GameLogic {
         let weapon = WeaponUpdate::after_coast(obj, was_subdued, self.timing.frame);
         let rates = if weapon.needs_world() {
             let rates = weapon.resolve(self, object_id);
-            let Some(current) = self.objects.get_mut(&object_id) else {
+            let Some(current) = self.objects.resolve_mut(actor) else {
                 return Ok(None);
             };
             obj = current;
@@ -587,7 +607,7 @@ impl GameLogic {
 
         if obj.tick_disguise_transition() {
             after.disguise_halfpoint = self.advance_disguise_visual(object_id);
-            let Some(current) = self.objects.get_mut(&object_id) else {
+            let Some(current) = self.objects.resolve_mut(actor) else {
                 return Ok(None);
             };
             obj = current;
@@ -600,11 +620,11 @@ impl GameLogic {
                 viewer: self.local_player_id(),
                 ..phase
             };
-            death = self.tick_death_modules(object_id, phase, falls, presentation_effects)?;
+            death = self.tick_death_modules(actor, phase, falls, presentation_effects)?;
             if death == DeathStep::Retired {
                 return Ok(None);
             }
-            let Some(current) = self.objects.get_mut(&object_id) else {
+            let Some(current) = self.objects.resolve_mut(actor) else {
                 return Ok(None);
             };
             obj = current;
@@ -627,22 +647,16 @@ impl GameLogic {
 
     fn tick_actor_status(
         &mut self,
-        object_id: ObjectId,
-        pass: AiPass,
+        actor: &ActorHandle,
+        active_topple: bool,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<Option<ActorStatus>> {
+        let object_id = actor.id();
         // Advance local update timers. DISABLED_HACKED/EMP expire in
         // the separate end-of-frame disabled-status phase.
-        let Some(mut obj) = self.objects.get_mut(&object_id) else {
+        let Some(mut obj) = self.objects.resolve_mut(actor) else {
             return Ok(None);
         };
-        let active_topple = Self::has_pending_topple_work(obj);
-        if pass.is_inert(obj, active_topple) {
-            obj.tick_terrain_decal_fade();
-            obj.tick_selection_flash();
-            return Ok(None);
-        }
-
         let modules = LegacyModules::for_object(obj);
 
         let mut height_die_terrain = None;
@@ -657,7 +671,7 @@ impl GameLogic {
             .as_ref()
             .is_some_and(|h| h.undetected_defector && h.do_defector_fx);
         if modules.needs_height_die || frenzy_expired || defection_fx {
-            let Some(object) = self.objects.get(&object_id) else {
+            let Some(object) = self.objects.resolve(actor) else {
                 return Ok(None);
             };
             if modules.needs_height_die {
@@ -674,7 +688,7 @@ impl GameLogic {
             if frenzy_expired {
                 self.set_owned_frenzy_bonus(object_id, None, 0);
             }
-            let Some(current) = self.objects.get_mut(&object_id) else {
+            let Some(current) = self.objects.resolve_mut(actor) else {
                 return Ok(None);
             };
             obj = current;
@@ -699,7 +713,7 @@ impl GameLogic {
                     presentation_effects,
                 )?;
             }
-            let Some(current) = self.objects.get(&object_id) else {
+            let Some(current) = self.objects.resolve(actor) else {
                 return Ok(None);
             };
             current
@@ -717,12 +731,14 @@ impl GameLogic {
 
     fn tick_lifetime_and_launcher(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
+        status: ActorStatus,
         pass: AiPass,
         after: &mut AfterDamage,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<Option<DeathPhase>> {
-        let Some(ActorStatus {
+        let object_id = actor.id();
+        let ActorStatus {
             modules,
             lifetime_due,
             mut launcher_due,
@@ -730,13 +746,10 @@ impl GameLogic {
             active_topple,
             height_die_terrain,
             pending_stump,
-        }) = self.tick_actor_status(object_id, pass, presentation_effects)?
-        else {
-            return Ok(None);
-        };
+        } = status;
         if lifetime_due {
-            self.tick_actor_lifetime(object_id, &modules, after, presentation_effects)?;
-            let Some(obj) = self.objects.get(&object_id) else {
+            self.tick_actor_lifetime(actor, &modules, after, presentation_effects)?;
+            let Some(obj) = self.objects.resolve(actor) else {
                 return Ok(None);
             };
             launcher_due = modules.needs_launcher(obj);
@@ -752,7 +765,7 @@ impl GameLogic {
         };
         #[cfg(not(feature = "game_client"))]
         if launcher_due {
-            let Some(obj) = self.objects.get_mut(&object_id) else {
+            let Some(obj) = self.objects.resolve_mut(actor) else {
                 return Ok(None);
             };
             let pos = obj.get_position();
@@ -775,12 +788,13 @@ impl GameLogic {
     /// Reacquire it before deciding which lifetime provider owns this tick.
     fn tick_actor_lifetime(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         modules: &LegacyModules,
         after: &mut AfterDamage,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
-        let Some(mut obj) = self.objects.get_mut(&object_id) else {
+        let object_id = actor.id();
+        let Some(mut obj) = self.objects.resolve_mut(actor) else {
             return Ok(());
         };
         // CPP PoisonedBehavior owns its timer on this Object. Movement
@@ -801,7 +815,7 @@ impl GameLogic {
                 Some(crate::game_logic::host_poisoned_behavior::poison_dot_fx_override()),
                 presentation_effects,
             )?;
-            let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+            let Some(reborrowed) = self.objects.resolve_mut(actor) else {
                 return Ok(());
             };
             obj = reborrowed;
@@ -983,4 +997,38 @@ impl GameLogic {
         }
         Ok(())
     }
+}
+
+#[test]
+fn ai_deferred_death_cannot_destroy_a_readmitted_actor() {
+    let mut world = GameLogic::new();
+    let id = ObjectId(91);
+    let unit = Object::new(
+        crate::game_logic::ThingTemplate::new("Replacement"),
+        id,
+        Team::USA,
+    );
+    world.objects.insert(id, unit);
+    let original = world.objects.handle(id).unwrap();
+    // Retain even the drawable token. Only the roster lifetime changes.
+    let unit = world.objects.remove(&id).unwrap();
+    world.objects.insert(id, unit);
+    let pass = AiPass {
+        dt: 1.0 / 30.0,
+        dense_world: false,
+        auto_heal_scan_due: false,
+        enable_repulsors: false,
+        #[cfg(feature = "game_client")]
+        fx_player: None,
+    };
+    world
+        .finish_actor_update(
+            &original,
+            pass,
+            AfterDamage::default(),
+            DeathStep::Destroy,
+            &mut ScriptPresentationEffects::default(),
+        )
+        .unwrap();
+    assert!(world.objects[&id].is_alive());
 }

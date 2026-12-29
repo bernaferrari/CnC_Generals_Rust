@@ -1,6 +1,7 @@
 //! Application adapters for the receiving simulation's live Object roster.
 
 use super::prelude::*;
+use super::ActorHandle;
 use generals_sim::combat::neutron_missile::NeutronMissileFlight;
 use generals_sim::combat::laser_beam::LaserBeamLifetime;
 use generals_sim::combat::point_defense::PointDefenseState;
@@ -60,6 +61,18 @@ impl std::ops::IndexMut<&ObjectId> for HostObjectStore {
 }
 
 impl HostObjectStore {
+    pub(crate) fn handle(&self, id: ObjectId) -> Option<ActorHandle> {
+        self.0.handle(id)
+    }
+
+    pub(crate) fn resolve(&self, actor: &ActorHandle) -> Option<&Object> {
+        self.0.resolve(actor)
+    }
+
+    pub(crate) fn resolve_mut(&mut self, actor: &ActorHandle) -> Option<&mut Object> {
+        self.0.resolve_mut(actor)
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

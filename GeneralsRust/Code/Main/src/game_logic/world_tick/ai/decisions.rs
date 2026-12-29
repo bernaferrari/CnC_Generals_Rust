@@ -131,19 +131,20 @@ impl AiPass {
 impl GameLogic {
     pub(super) fn dispatch_surviving_ai(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         pass: AiPass,
         ai_dead_entered_this_tick: bool,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
-        let Some(obj) = self.objects.get(&object_id) else {
+        let object_id = actor.id();
+        let Some(obj) = self.objects.resolve(actor) else {
             return Ok(());
         };
         let pending = OptionalUpdates::for_actor(obj, pass);
-        self.run_optional_updates(object_id, pending, pass, presentation_effects)?;
+        self.run_optional_updates(actor, pending, pass, presentation_effects)?;
 
         // Hunt and mood observe any changes from the preceding updates.
-        let (resume, reset) = self.objects.get(&object_id).map_or((false, false), |obj| {
+        let (resume, reset) = self.objects.resolve(actor).map_or((false, false), |obj| {
             (resume_hunt(obj), reset_idle_mood(obj))
         });
         if resume {
@@ -159,7 +160,7 @@ impl GameLogic {
 
         // AIUpdateInterface::update processes path retries before the
         // inherited DozerAIUpdate. Idle dozers propagate errors directly.
-        let work = self.objects.get(&object_id).map(|obj| pass.behavior(obj));
+        let work = self.objects.resolve(actor).map(|obj| pass.behavior(obj));
         match work {
             Some(Behavior::Idle { dozer }) => {
                 self.update_owned_path_retry(object_id);
@@ -189,11 +190,15 @@ impl GameLogic {
                     let done = self.apply_ai_command_with_effects(command, presentation_effects);
                     self.carry_on("apply_ai_command_with_effects", done)?;
                 }
+                if self.objects.resolve(actor).is_none() {
+                    return Ok(());
+                }
                 if state == AIState::Dead && !ai_dead_entered_this_tick {
                     self.update_base_ai_dead_owned(object_id);
                 }
             }
-            Some(Behavior::Skip) | None => {}
+            Some(Behavior::Skip) => {}
+            None => return Ok(()),
         }
         self.update_owned_path_retry(object_id);
         let done = self.dozer_update_primary_owned_with_effects(object_id, presentation_effects);
@@ -203,16 +208,20 @@ impl GameLogic {
 
     fn run_optional_updates(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         pending: OptionalUpdates,
         pass: AiPass,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
+        let object_id = actor.id();
         // OCL_EjectPilotViaParachute residual sink (elevated pilot → ground).
         if pending.parachute && !self.uses_authored_parachute_path(object_id) {
             let done =
                 self.tick_eject_parachute_residual_with_effects(object_id, presentation_effects);
             self.carry_on("tick_eject_parachute_residual_with_effects", done)?;
+            if self.objects.resolve(actor).is_none() {
+                return Ok(());
+            }
             // Separately tracked synthetic cargo residual; genuine authored
             // ParachuteContain advances only through its selected locomotor/Physics.
             self.tick_crate_parachute_with_effects(object_id, presentation_effects);
@@ -221,6 +230,9 @@ impl GameLogic {
         if pending.rappel {
             let done = self.tick_rappel_into_with_effects(object_id, presentation_effects);
             self.carry_on("tick_rappel_into_with_effects", done)?;
+        }
+        if (pending.parachute || pending.rappel) && self.objects.resolve(actor).is_none() {
+            return Ok(());
         }
         // PilotFindVehicleUpdate checks the actor's authored scan and controller.
         if pending.pilot {

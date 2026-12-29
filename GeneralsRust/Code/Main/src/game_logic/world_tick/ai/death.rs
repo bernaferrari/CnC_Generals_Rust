@@ -6,22 +6,21 @@ impl GameLogic {
     /// creation and phase polling still run after a kill is requested.
     pub(super) fn tick_death_modules(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         mut phase: DeathPhase,
         falls: &mut Vec<crate::game_logic::falling_tree::Sweep>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<DeathStep> {
-        let Some(mut obj) = self.objects.get_mut(&object_id) else {
+        let Some(mut obj) = self.objects.resolve_mut(actor) else {
             return Ok(DeathStep::Retired);
         };
         let mut death = DeathStep::Continue;
         if obj.display.collapse.topple_data.is_some() {
-            let Some(kill) =
-                self.advance_actor_topple(object_id, &phase, falls, presentation_effects)
+            let Some(kill) = self.advance_actor_topple(actor, &phase, falls, presentation_effects)
             else {
                 return Ok(DeathStep::Retired);
             };
-            let Some(current) = self.objects.get_mut(&object_id) else {
+            let Some(current) = self.objects.resolve_mut(actor) else {
                 return Ok(DeathStep::Retired);
             };
             obj = current;
@@ -38,23 +37,22 @@ impl GameLogic {
             && let Some((terrain, ini)) = phase.height_die_terrain
             && obj.height_die_due(self.timing.frame, terrain, ini)
         {
-            let generation = obj.display.visual_object_generation;
-            if !self.finish_actor_height_die(object_id, generation, presentation_effects)? {
+            if !self.finish_actor_height_die(actor, presentation_effects)? {
                 return Ok(DeathStep::Retired);
             }
             death = DeathStep::Kill;
         }
         if death == DeathStep::Continue {
-            death = self.advance_slow_death(object_id, presentation_effects)?;
+            death = self.advance_slow_death(actor, presentation_effects)?;
             if death == DeathStep::Retired {
                 return Ok(death);
             }
             if death == DeathStep::Continue
                 && self
                     .objects
-                    .get(&object_id)
+                    .resolve(actor)
                     .is_some_and(|o| o.display.collapse.structure_collapse_data.is_some())
-                && !self.advance_actor_collapse(object_id, &mut phase, presentation_effects)?
+                && !self.advance_actor_collapse(actor, &mut phase, presentation_effects)?
             {
                 return Ok(DeathStep::Retired);
             }
@@ -74,7 +72,7 @@ impl GameLogic {
                 presentation_effects,
             );
         }
-        if !self.poll_actor_death_fx(object_id, phase.viewer, presentation_effects) {
+        if !self.poll_actor_death_fx(actor, phase.viewer, presentation_effects) {
             return Ok(DeathStep::Retired);
         }
         Ok(death)
@@ -84,19 +82,15 @@ impl GameLogic {
     // module. Detonation can retire the missile and reuse its object ID.
     fn finish_actor_height_die(
         &mut self,
-        object_id: ObjectId,
-        generation: u64,
+        actor: &ActorHandle,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
+        let object_id = actor.id();
         if self.objects.neutron_missile_flight(object_id).is_some() {
-            let epoch = self.view.visual_world_epoch;
             let done = self.detonate_strike_missile(object_id, presentation_effects);
             self.carry_on("detonate_strike_missile", done)?;
-            if !self.spawn_identity_matches(object_id, generation, epoch) {
-                return Ok(false);
-            }
         }
-        let Some(obj) = self.objects.get_mut(&object_id) else {
+        let Some(obj) = self.objects.resolve_mut(actor) else {
             return Ok(false);
         };
         obj.finish_height_die(self.timing.frame);
@@ -105,12 +99,13 @@ impl GameLogic {
 
     fn advance_actor_topple(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         phase: &DeathPhase,
         falls: &mut Vec<crate::game_logic::falling_tree::Sweep>,
         _effects: &mut ScriptPresentationEffects<'_>,
     ) -> Option<bool> {
-        let mut obj = self.objects.get_mut(&object_id)?;
+        let object_id = actor.id();
+        let mut obj = self.objects.resolve_mut(actor)?;
         if let Some(td) = obj.display.collapse.topple_data.as_mut() {
             td.ash = generals_sim::environment::landscape::crumble(td.ash);
         }
@@ -123,7 +118,7 @@ impl GameLogic {
             )
         {
             fall.advance_object(self, falls);
-            obj = self.objects.get_mut(&object_id)?;
+            obj = self.objects.resolve_mut(actor)?;
         }
         // Enhanced: a toppled prop lies where it fell instead of
         // dying on landing. The choice is saved with the topple.
@@ -169,11 +164,12 @@ impl GameLogic {
     // then deliver their own phase effects using the receiving world.
     fn apply_crash_pose(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         position: Vec3,
         orientation: f32,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> Option<&mut Object> {
+        let object_id = actor.id();
         if !self.set_owned_object_position_with_effects(
             object_id,
             position,
@@ -182,7 +178,7 @@ impl GameLogic {
         ) {
             return None;
         }
-        let obj = self.objects.get_mut(&object_id)?;
+        let obj = self.objects.resolve_mut(actor)?;
         obj.set_orientation_with_effects(
             orientation,
             &mut effects.reborrow_for_world(
@@ -196,17 +192,16 @@ impl GameLogic {
 
     fn advance_jet_death(
         &mut self,
-        id: ObjectId,
+        actor: &ActorHandle,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<DeathStep> {
-        let Some(obj) = self.objects.get_mut(&id) else {
+        let id = actor.id();
+        let Some(obj) = self.objects.resolve_mut(actor) else {
             return Ok(DeathStep::Retired);
         };
         if obj.life.native_die_runtime.slow_death.is_some() {
-            let generation = obj.display.visual_object_generation;
-            let epoch = self.view.visual_world_epoch;
             let done = self.tick_authored_jet_slow_death(id, effects)?;
-            if done || !self.spawn_identity_matches(id, generation, epoch) {
+            if done || self.objects.resolve(actor).is_none() {
                 return Ok(DeathStep::Retired);
             }
             return Ok(DeathStep::Continue);
@@ -219,7 +214,7 @@ impl GameLogic {
         let (dy, roll, done) = jet.tick(self.timing.frame, position.y.max(0.0));
         let event = jet.take_pending_effects();
         position.y = (position.y + dy).max(0.0);
-        let Some(obj) = self.apply_crash_pose(id, position, orientation + roll, effects) else {
+        let Some(obj) = self.apply_crash_pose(actor, position, orientation + roll, effects) else {
             return Ok(DeathStep::Retired);
         };
         obj.apply_jet_death_phase(event);
@@ -232,31 +227,27 @@ impl GameLogic {
 
     fn advance_helicopter_death(
         &mut self,
-        id: ObjectId,
+        actor: &ActorHandle,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> DeathStep {
-        let Some(obj) = self.objects.get_mut(&id) else {
+        let id = actor.id();
+        let Some(obj) = self.objects.resolve_mut(actor) else {
             return DeathStep::Retired;
         };
         let pos = obj.get_position();
         let orientation = obj.get_orientation();
-        let generation = obj.display.visual_object_generation;
-        let epoch = self.view.visual_world_epoch;
         let Some(heli) = obj.life.demise.helicopter_slow_death.as_mut() else {
             return DeathStep::Continue;
         };
         let (dx, dy, dz, turn, done, _) = heli.tick(self.timing.frame, pos.y.max(0.0));
         let mut event = heli.take_pending_effects();
         let next = Vec3::new(pos.x + dx, (pos.y + dy).max(0.0), pos.z + dz);
-        let Some(obj) = self.apply_crash_pose(id, next, orientation + turn, effects) else {
+        let Some(obj) = self.apply_crash_pose(actor, next, orientation + turn, effects) else {
             return DeathStep::Retired;
         };
         let obj = if std::mem::take(&mut event.held) {
             self.set_owned_passenger_held(id, true, effects);
-            if !self.spawn_identity_matches(id, generation, epoch) {
-                return DeathStep::Retired;
-            }
-            let Some(obj) = self.objects.get_mut(&id) else {
+            let Some(obj) = self.objects.resolve_mut(actor) else {
                 return DeathStep::Retired;
             };
             obj
@@ -273,10 +264,11 @@ impl GameLogic {
 
     fn advance_slow_death(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<DeathStep> {
-        let Some(mut obj) = self.objects.get_mut(&object_id) else {
+        let object_id = actor.id();
+        let Some(mut obj) = self.objects.resolve_mut(actor) else {
             return Ok(DeathStep::Retired);
         };
         // JetSlowDeathBehavior::update extends the base update in the same slot.
@@ -287,11 +279,11 @@ impl GameLogic {
             .as_ref()
             .is_some_and(|jet| jet.is_active())
         {
-            let step = self.advance_jet_death(object_id, presentation_effects)?;
+            let step = self.advance_jet_death(actor, presentation_effects)?;
             if step != DeathStep::Continue {
                 return Ok(step);
             }
-            let Some(current) = self.objects.get_mut(&object_id) else {
+            let Some(current) = self.objects.resolve_mut(actor) else {
                 return Ok(DeathStep::Retired);
             };
             obj = current;
@@ -302,16 +294,11 @@ impl GameLogic {
             .slow_death
             .is_some_and(|state| state.helicopter.is_some())
         {
-            let birth = (
-                obj.display.visual_object_generation,
-                self.view.visual_world_epoch,
-            );
-
             let done = self.tick_authored_helicopter_slow_death(object_id, presentation_effects)?;
-            if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
+            if done {
                 return Ok(DeathStep::Retired);
             }
-            let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+            let Some(reborrowed) = self.objects.resolve_mut(actor) else {
                 return Ok(DeathStep::Retired);
             };
             obj = reborrowed;
@@ -324,11 +311,11 @@ impl GameLogic {
             .as_ref()
             .is_some_and(|h| h.is_active())
         {
-            let step = self.advance_helicopter_death(object_id, presentation_effects);
+            let step = self.advance_helicopter_death(actor, presentation_effects);
             if step != DeathStep::Continue {
                 return Ok(step);
             }
-            let Some(current) = self.objects.get_mut(&object_id) else {
+            let Some(current) = self.objects.resolve_mut(actor) else {
                 return Ok(DeathStep::Retired);
             };
             obj = current;
@@ -337,13 +324,8 @@ impl GameLogic {
             return Ok(DeathStep::Continue);
         }
         if obj.life.native_die_runtime.slow_death.is_some() {
-            let birth = (
-                obj.display.visual_object_generation,
-                self.view.visual_world_epoch,
-            );
-
             let done = self.tick_authored_slow_death_base(object_id, presentation_effects)?;
-            if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
+            if done || self.objects.resolve(actor).is_none() {
                 return Ok(DeathStep::Retired);
             }
         } else if obj.tick_slow_death(self.timing.frame) {
@@ -354,10 +336,11 @@ impl GameLogic {
 
     fn advance_actor_collapse(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         _phase: &mut DeathPhase,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
+        let object_id = actor.id();
         let frame = self.timing.frame;
         // Damage callbacks may start a collapse after the initial FX sample.
         #[cfg(feature = "game_client")]
@@ -374,15 +357,11 @@ impl GameLogic {
         ) else {
             return Ok(false);
         };
-        let Some(obj) = self.objects.get_mut(&object_id) else {
+        let Some(obj) = self.objects.resolve_mut(actor) else {
             return Ok(false);
         };
         #[cfg(not(feature = "game_client"))]
         let completed = obj.tick_structure_collapse(frame, &self.timing.logic_random);
-        let collapse_birth = (
-            obj.display.visual_object_generation,
-            self.view.visual_world_epoch,
-        );
         let collapse_phase_ocls = obj
             .display
             .collapse
@@ -403,7 +382,7 @@ impl GameLogic {
             let fall_dir = self.collapse_fall_direction(object_id);
             if let Some(data) = self
                 .objects
-                .get_mut(&object_id)
+                .resolve_mut(actor)
                 .and_then(|o| o.display.collapse.structure_collapse_data.as_mut())
             {
                 data.fall_dir = fall_dir;
@@ -415,7 +394,7 @@ impl GameLogic {
                 presentation_effects,
             );
             self.carry_on("drop_structure", done)?;
-            if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
+            if self.objects.resolve(actor).is_none() {
                 return Ok(false);
             }
         }
@@ -425,7 +404,7 @@ impl GameLogic {
                 collapse_phase_ocls,
                 presentation_effects,
             );
-            if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
+            if self.objects.resolve(actor).is_none() {
                 return Ok(false);
             }
         }
@@ -437,11 +416,12 @@ impl GameLogic {
 
     fn poll_actor_death_fx(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         _viewer: Option<u32>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> bool {
-        let Some(obj) = self.objects.get_mut(&object_id) else {
+        let object_id = actor.id();
+        let Some(obj) = self.objects.resolve_mut(actor) else {
             return false;
         };
         if obj.display.collapse.structure_collapse_data.is_none() {
@@ -449,10 +429,6 @@ impl GameLogic {
             return true;
         }
         let frame = self.timing.frame;
-        let birth = (
-            obj.display.visual_object_generation,
-            self.view.visual_world_epoch,
-        );
         #[cfg(feature = "game_client")]
         {
             let env = self.observe_object_fx_environment_for(object_id);
@@ -476,7 +452,7 @@ impl GameLogic {
         }
         let Some(data) = self
             .objects
-            .get_mut(&object_id)
+            .resolve_mut(actor)
             .and_then(|o| o.display.collapse.structure_collapse_data.as_mut())
         else {
             return true;
@@ -490,7 +466,7 @@ impl GameLogic {
             requests,
             presentation_effects,
         );
-        self.spawn_identity_matches(object_id, birth.0, birth.1)
+        self.objects.resolve(actor).is_some()
     }
 }
 

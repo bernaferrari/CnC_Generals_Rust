@@ -11,15 +11,14 @@ enum DamageFx {
 impl GameLogic {
     pub(super) fn deliver_actor_damage(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         work: DamageWork,
         death: DeathStep,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
+        let object_id = actor.id();
         let effects_due = !work.is_empty() || death == DeathStep::Destroy;
-        if death == DeathStep::Destroy
-            && !self.finish_death_weapon(object_id, presentation_effects)?
-        {
+        if death == DeathStep::Destroy && !self.finish_death_weapon(actor, presentation_effects)? {
             return Ok(false);
         }
         if work.helicopter {
@@ -29,9 +28,12 @@ impl GameLogic {
             self.update_owned_structure_topple_with_effects(object_id, presentation_effects)
                 .map_err(generals_sim::GameLogicError::Configuration)?;
         }
+        if work.topple && self.objects.resolve(actor).is_none() {
+            return Ok(false);
+        }
         // Reactions ran in the Body callback. Only continuous weapons tick here.
         if work.weapon
-            || self.objects.get(&object_id).is_some_and(|object| {
+            || self.objects.resolve(actor).is_some_and(|object| {
                 !object
                     .abilities
                     .powers
@@ -44,6 +46,9 @@ impl GameLogic {
                 .execute_temporary_weapon_continuous_with_effects(object_id, presentation_effects);
             self.carry_on("execute_temporary_weapon_continuous_with_effects", done)?;
         }
+        if effects_due && self.objects.resolve(actor).is_none() {
+            return Ok(false);
+        }
         if effects_due {
             self.apply_damage_transitions(object_id, presentation_effects)
         } else {
@@ -53,13 +58,14 @@ impl GameLogic {
 
     fn finish_damage_callbacks(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
+        let object_id = actor.id();
         // C++ BoneFXUpdate::update: bounded borrow -> effect -> timer -> next slot.
         if self
             .objects
-            .get(&object_id)
+            .resolve(actor)
             .is_some_and(|object| object.condition.damage.bone_fx_damage.is_some())
         {
             let done = self.update_owned_bone_fx_with_effects(object_id, presentation_effects);
@@ -69,7 +75,7 @@ impl GameLogic {
 
         if self
             .objects
-            .get(&object_id)
+            .resolve(actor)
             .is_some_and(has_pending_creation)
         {
             let done =
@@ -81,7 +87,7 @@ impl GameLogic {
         // transition locks AI commands but does not skip locomotor/physics.
         if self
             .objects
-            .get(&object_id)
+            .resolve(actor)
             .is_some_and(|object| object.ai_death_pending() && object.ai_state() != AIState::Dead)
         {
             return match self.enter_base_ai_dead_owned(object_id, presentation_effects) {
@@ -95,12 +101,13 @@ impl GameLogic {
 
     pub(super) fn finish_actor_update(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         pass: AiPass,
         after: AfterDamage,
         death: DeathStep,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
+        let object_id = actor.id();
         let AfterDamage {
             lifetime_kill,
             poison_kill,
@@ -109,8 +116,8 @@ impl GameLogic {
         } = after;
 
         let ai_dead_entered_this_tick =
-            self.finish_damage_callbacks(object_id, presentation_effects)?;
-        if lifetime_kill {
+            self.finish_damage_callbacks(actor, presentation_effects)?;
+        if lifetime_kill || self.objects.resolve(actor).is_none() {
             // The receiving kill driver already delivered onDie/retention.
             // Never turn a retained corpse into a second forced destroy.
             return Ok(());
@@ -150,17 +157,12 @@ impl GameLogic {
             // (scoreTheKill already ran; destroy_list fallback still needs credit).
             let credit = self
                 .objects
-                .get(&object_id)
+                .resolve(actor)
                 .and_then(|object| object.life.demise.deferred_destruction_credit);
             self.request_object_destruction_with_effects(object_id, credit, presentation_effects)?;
             return Ok(());
         }
-        self.dispatch_surviving_ai(
-            object_id,
-            pass,
-            ai_dead_entered_this_tick,
-            presentation_effects,
-        )
+        self.dispatch_surviving_ai(actor, pass, ai_dead_entered_this_tick, presentation_effects)
     }
 
     fn present_disguise_transition(
@@ -241,13 +243,14 @@ impl GameLogic {
     /// Both callbacks can replace the actor. Stop if either invalidates it.
     fn finish_death_weapon(
         &mut self,
-        object_id: ObjectId,
+        actor: &ActorHandle,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
+        let object_id = actor.id();
         use crate::game_logic::host_temporary_weapon_behavior::{
             FireWeaponWhenDeadEphemeralWeaponSpec, TemporaryWeaponSlot,
         };
-        let Some(obj) = self.objects.get_mut(&object_id) else {
+        let Some(obj) = self.objects.resolve_mut(actor) else {
             return Ok(true);
         };
         if !obj
@@ -258,14 +261,6 @@ impl GameLogic {
         {
             return Ok(true);
         }
-        let birth = obj.display.visual_draw_identity_token.clone();
-        let epoch = self.view.visual_world_epoch;
-        let current = |world: &Self| {
-            world.view.visual_world_epoch == epoch
-                && world.objects.get(&object_id).is_some_and(|obj| {
-                    std::sync::Arc::ptr_eq(&birth, &obj.display.visual_draw_identity_token)
-                })
-        };
         if let Some(fx) = obj.life.death_effects.pending_death_fx.take() {
             let pos = obj.get_position();
             self.dispatch_damage_fx(
@@ -275,14 +270,14 @@ impl GameLogic {
                 DamageFx::Death { killer: None },
                 effects,
             );
-            if !current(self) {
+            if self.objects.resolve(actor).is_none() {
                 return Ok(false);
             }
         }
         // Take before firing so synchronous callbacks cannot fire it twice.
         let Some(weapon) = self
             .objects
-            .get_mut(&object_id)
+            .resolve_mut(actor)
             .and_then(|obj| obj.life.slow_death.as_mut())
             .and_then(|slow| slow.weapon_final.take())
         else {
@@ -310,7 +305,7 @@ impl GameLogic {
                 spec.weapon_template_name
             );
         }
-        Ok(current(self))
+        Ok(self.objects.resolve(actor).is_some())
     }
 
     /// Effects can synchronously replace the object under the same numeric ID.

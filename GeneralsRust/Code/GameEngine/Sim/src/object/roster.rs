@@ -310,6 +310,9 @@ impl RegistrationOrder {
     }
 }
 
+mod handles;
+pub use handles::ActorHandle;
+
 /// Stable per-match allocations with separate ID lookup and ordered visitation.
 #[derive(Debug)]
 pub struct ObjectRoster<T> {
@@ -318,6 +321,7 @@ pub struct ObjectRoster<T> {
     // addresses and O(1) ID lookup via `dense_id_to_slot` / `id_to_slot`.
     slots: Vec<Option<(ObjectId, Box<T>)>>,
     hot: ObjectHotTable,
+    namespace: Arc<()>,
     activity: Activity,
     // Simulation iterates in C++ registration order. Presentation has a
     // different stable order, updated only on membership changes.
@@ -378,6 +382,7 @@ impl<T> Default for ObjectRoster<T> {
         Self {
             slots: Vec::new(),
             hot: ObjectHotTable::default(),
+            namespace: Arc::new(()),
             activity: Activity::default(),
             by_id: BTreeMap::new(),
             registration_serial: 0,
@@ -486,7 +491,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             self.slots.push(Some((id, object)));
             slot
         };
-        self.hot.sync_slot(slot, id, ObjectHotSnapshot::default());
+        self.begin_lifetime(slot, id);
         slot
     }
 
@@ -912,23 +917,12 @@ impl<T: RosterEntry> ObjectRoster<T> {
     #[cfg(any(test, feature = "test-object-roster"))]
     pub fn insert(&mut self, id: ObjectId, object: T) -> Option<T> {
         self.mark_objects_mutably_accessed();
-        self.pilot_find_vehicle.remove(&id);
-        self.angry_mob_flights.remove(&id);
-        self.cleanup_stream_flights.remove(&id);
-        self.neutron_missile_flights.remove(&id);
-        self.special_power_construction_buttons.remove(&id);
-        self.generated_minefields.remove(&id);
-        self.power_plant_rods.remove(&id);
-        self.airfield_pending_helipad_exits.remove(&id);
-        self.construction_audio_loops.remove(&id);
-        self.proximity_updates.remove(&id);
-        self.point_defense_states.remove(&id);
-        self.laser_beams.remove(&id);
+        self.clear_actor_state(&id);
         if let Some(slot) = self.slot_for_id(&id) {
             self.activity.touch(slot);
             let previous = self.slots[slot].replace((id, Box::new(object)));
             self.hot.remove_slot(slot);
-            self.hot.sync_slot(slot, id, ObjectHotSnapshot::default());
+            self.begin_lifetime(slot, id);
             previous.map(|(_, obj)| *obj)
         } else {
             let slot = self.alloc_slot(id, Box::new(object));
@@ -952,11 +946,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.remove_owned(id).map(|object| *object)
     }
 
-    pub fn remove_owned(&mut self, id: &ObjectId) -> Option<Box<T>> {
-        let slot = self.clear_id_slot(id)?;
-        let (_, object) = self.slots[slot].take()?;
-        self.free_slots.push(slot);
-        self.hot.remove_slot(slot);
+    // A recycled numeric ID must never inherit an old actor's side tables.
+    fn clear_actor_state(&mut self, id: &ObjectId) {
         self.pilot_find_vehicle.remove(id);
         self.angry_mob_flights.remove(id);
         self.cleanup_stream_flights.remove(id);
@@ -969,6 +960,14 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.proximity_updates.remove(id);
         self.point_defense_states.remove(id);
         self.laser_beams.remove(id);
+    }
+
+    pub fn remove_owned(&mut self, id: &ObjectId) -> Option<Box<T>> {
+        let slot = self.clear_id_slot(id)?;
+        let (_, object) = self.slots[slot].take()?;
+        self.free_slots.push(slot);
+        self.hot.remove_slot(slot);
+        self.clear_actor_state(id);
         self.mark_objects_mutably_accessed();
         if let Some((_, serial)) = self.by_id.remove(id) {
             self.activity.retire(slot);
@@ -986,6 +985,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.by_id.clear();
         self.registration_serial = 0;
         self.hot.clear();
+        self.namespace = Arc::new(());
         self.free_slots.clear();
         self.dense_id_to_slot.clear();
         self.id_to_slot.clear();

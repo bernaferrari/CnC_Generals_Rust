@@ -615,3 +615,48 @@ fn dense_battle_queries_only_refresh_changed_bodies_and_preserve_sleep() {
     store.clear();
     assert!(query(&mut store).is_empty());
 }
+
+#[test]
+fn actor_handles_survive_updates_but_not_reuse_reset_or_foreign_rosters() {
+    for id in [ObjectId(7), ObjectId(20_000)] {
+        let mut store = ObjectRoster::new();
+        let mut peer = ObjectRoster::new();
+        store.admit(id, Entry::new(id));
+        peer.admit(id, Entry::new(id));
+        let handle = store.handle(id).unwrap();
+        assert_eq!(handle.id(), id);
+        assert!(peer.resolve(&handle).is_none());
+        store.resolve_mut(&handle).unwrap().hits += 1;
+        store.settle(|_| true, |_, _| true);
+        assert_eq!(store.resolve(&handle).unwrap().hits, 1);
+        let removed = store.remove_owned(&id).unwrap();
+        assert!(store.resolve(&handle).is_none());
+        // Re-admit the same allocation identity, with the same ID and generation
+        // in the fixture. Gameplay identity comes from the roster slot.
+        store.admit(id, *removed);
+        let before = store.mutation_count();
+        assert!(store.resolve_mut(&handle).is_none());
+        assert_eq!(store.mutation_count(), before);
+        store.clear();
+        store.admit(id, Entry::new(id));
+        assert!(store.resolve(&handle).is_none());
+        let current = store.handle(id).unwrap();
+        store.insert(id, Entry::new(id));
+        assert!(store.resolve(&current).is_none());
+    }
+}
+
+#[test]
+fn actor_handle_keeps_constructor_identity_and_teardown_visibility_distinct() {
+    let world = Arc::new(());
+    let mut store = ObjectRoster::new_for_world(&world);
+    let id = ObjectId(42);
+    let receipt = store.admit_constructor_lookup(Entry::new(id)).ok().unwrap();
+    let handle = store.handle(id).unwrap();
+    store.register_constructor_lookup(&receipt).unwrap();
+    store.suspend_ordinary_lookup_for_reset();
+    assert!(store.lookup(&id).is_none());
+    assert!(store.resolve(&handle).is_some());
+    store.remove_owned(&id);
+    assert!(store.resolve(&handle).is_none());
+}

@@ -50,6 +50,7 @@ pub use crate_tick::{
 };
 pub(crate) use generals_sim::terrain::CoarseTerrainHeights as PathfindingHeightSamples;
 pub use host::{CampaignSessionKind, GameLogic, RuntimeWeatherState};
+pub(crate) use generals_sim::object::ActorHandle;
 pub use host_object_store::{HostObjectRead, HostObjectStore};
 pub(crate) use player::PlayerSideRole;
 use generals_sim::airfield_parking::ParkingSlot;
