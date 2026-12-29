@@ -69,7 +69,6 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        use crate::game_logic::host_deliver_payload::SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE;
         use crate::game_logic::host_money_crate::HostMoneyCrateRegistry;
         use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
@@ -120,17 +119,9 @@ impl GameLogic {
             .collect();
 
         for plan in item_plans {
-            if !self.definitions.templates.contains_key(&plan.payload_template) {
-                self.ensure_supply_drop_crate_template();
-            }
-            let template_name = if self.definitions.templates.contains_key(&plan.payload_template) {
-                plan.payload_template.clone()
-            } else {
-                SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string()
-            };
-
+            let template_name = &plan.payload_template;
             let authored_money_crate = plan.is_final_item
-                && self.definitions.templates.get(&template_name).is_some_and(|template| {
+                && self.definitions.templates.get(template_name).is_some_and(|template| {
                     template
                         .draw.receiving_client_template
                         .as_ref()
@@ -143,14 +134,14 @@ impl GameLogic {
             // team-only constructor and stay unowned when that team is ambiguous.
             let spawned_id = match plan.source_owner_player_id {
                 Some(player_id) => self.create_object_for_player_with_effects(
-                    &template_name,
+                    template_name,
                     player_id,
                     plan.spawn_position,
                     None,
                     effects,
                 ),
                 None => self.create_object_with_script_effects(
-                    &template_name,
+                    template_name,
                     plan.source_team,
                     plan.spawn_position,
                     None,

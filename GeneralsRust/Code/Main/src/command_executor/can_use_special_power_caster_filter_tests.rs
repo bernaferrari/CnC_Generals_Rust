@@ -1080,3 +1080,34 @@ fn laser_object_click_requires_enemy_vehicle() {
             ).unwrap(), CommandResult::Success, "leftover ActionManager allows enemy vehicle laser lock");
     }
 }
+
+#[test]
+fn missing_power_or_payload_cannot_spend_a_ready_module_or_report_success() {
+    use SpecialPowerType::*;
+    for power in [IonCannon, Paradrop, Ambush, SneakAttack, CrateDrop] {
+        let mut logic = GameLogic::new();
+        logic.add_player(Player::new(0, Team::USA, "USA", true));
+        // A minimal map may contain starter aliases. Exercise a world with
+        // only the caster definition, independent of the active asset pack.
+        logic.definitions.templates.clear();
+        let mut module = test_module(power.clone(), "MissingPayload");
+        module.reload_time_frames = 300;
+        let mut template = ThingTemplate::new("Caster");
+        template.set_health(500.0);
+        template.powers.special_power_modules.push(module);
+        logic.definitions.templates.insert("Caster".into(), template);
+        let caster = logic.create_object("Caster", Team::USA, Vec3::ZERO).unwrap();
+        logic.host_object_mut(caster).unwrap().set_special_power_ready_seconds(&power, 0.0);
+        assert!(logic.is_special_power_ready_for(caster, &power));
+        let definitions = logic.definitions.templates.len();
+
+        let result = CommandExecutor::new(&mut logic, 0)
+            .execute_special_power(&[caster], &power, &crate::command_system::PowerTarget::None)
+            .unwrap();
+        assert_eq!(result, CommandResult::InvalidCommand, "{power:?}");
+        assert!(logic.is_special_power_ready_for(caster, &power), "{power:?}");
+        assert_eq!(logic.definitions.templates.len(), definitions, "{power:?}");
+        assert_eq!(logic.host_sneak_attacks().pending_count(), 0);
+        assert_eq!(logic.host_paradrops().pending_count(), 0);
+    }
+}

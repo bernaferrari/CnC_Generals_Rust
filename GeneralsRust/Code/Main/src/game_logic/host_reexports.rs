@@ -263,7 +263,7 @@ pub use super::host_slave_drones::{
 };
 pub use generals_sim::sneak_attack::{
     GLA_SNEAK_TUNNEL_TEMPLATE, HostSneakAttackKind, HostSneakAttackMission, HostSneakAttackPhase,
-    HostSneakAttackRegistry, SNEAK_ATTACK_RESIDUAL_TEMPLATE, SNEAK_ATTACK_SHOCKWAVE_DAMAGE,
+    HostSneakAttackRegistry, SNEAK_ATTACK_SHOCKWAVE_DAMAGE,
     SNEAK_ATTACK_SPAWN_DELAY_FRAMES,
 };
 

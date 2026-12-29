@@ -827,6 +827,7 @@ fn superweapon_crate_drop_spawns_ten_200_dollar_crates() {
     assert_eq!(SUPERWEAPON_CRATE_DROP_MONEY, 200);
 
     let mut logic = GameLogic::new();
+    logic.install_test_delivery_units(&[("AmericaJetCargoPlane", KindOf::Aircraft), ("200DollarCrate", KindOf::Resource)]);
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure)
@@ -901,6 +902,8 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host() {
     );
 
     let mut logic = GameLogic::new();
+    logic.install_test_paradrop();
+    logic.install_test_ambush();
     logic.add_player(Player::new(0, Team::China, "China", true));
     let mut cc = ThingTemplate::new("ChinaCommandCenter");
     cc.add_kind_of(KindOf::Structure)
@@ -943,7 +946,7 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host() {
     );
     assert!(
         logic
-            .queue_paradrop(
+            .queue_deployment(
                 &SpecialPowerType::InfantryParadrop,
                 src,
                 glam::Vec3::new(110.0, 0.0, 0.0),
@@ -952,7 +955,7 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host() {
     );
     assert!(
         logic
-            .queue_ambush(
+            .queue_deployment(
                 &SpecialPowerType::TerrorCell,
                 src,
                 glam::Vec3::new(130.0, 0.0, 0.0),
@@ -1519,6 +1522,7 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
 
     let mut logic = GameLogic::new();
+    logic.install_test_paradrop();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     logic
         .roster.players
@@ -1546,7 +1550,7 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
         .expect("cc");
 
     let tank_id = logic
-        .queue_paradrop(
+        .queue_deployment(
             &SpecialPowerType::TankParadrop,
             src,
             glam::Vec3::new(80.0, 0.0, 0.0),
@@ -1558,7 +1562,7 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
     assert_eq!(tank.unit_count, 2);
 
     let inf_id = logic
-        .queue_paradrop(
+        .queue_deployment(
             &SpecialPowerType::InfantryParadrop,
             src,
             glam::Vec3::new(120.0, 0.0, 0.0),
@@ -1615,6 +1619,7 @@ fn ambush_science_tier_selects_unit_count() {
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
+    logic.install_test_ambush();
     logic.add_player(Player::new(0, Team::GLA, "GLA", true));
     let mut palace = ThingTemplate::new("GLAPalace");
     palace.add_kind_of(KindOf::Structure).set_health(3000.0);
@@ -1628,7 +1633,7 @@ fn ambush_science_tier_selects_unit_count() {
         .expect("palace");
 
     let id1 = logic
-        .queue_ambush(
+        .queue_deployment(
             &SpecialPowerType::Ambush,
             src,
             glam::Vec3::new(80.0, 0.0, 0.0),
@@ -1646,7 +1651,7 @@ fn ambush_science_tier_selects_unit_count() {
         .unlocked_sciences
         .insert(SCIENCE_AMBUSH3.to_string());
     let id3 = logic
-        .queue_ambush(
+        .queue_deployment(
             &SpecialPowerType::Ambush,
             src,
             glam::Vec3::new(160.0, 0.0, 0.0),
@@ -1675,7 +1680,7 @@ fn ambush_science_tier_selects_unit_count() {
         .unlocked_sciences
         .insert("Chem_SCIENCE_RebelAmbush1".to_string());
     let idc = logic
-        .queue_ambush(
+        .queue_deployment(
             &SpecialPowerType::Ambush,
             src,
             glam::Vec3::new(240.0, 0.0, 0.0),
@@ -1700,6 +1705,7 @@ fn paradrop_science_tier_selects_unit_count() {
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
+    logic.install_test_paradrop();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure)
@@ -1722,7 +1728,7 @@ fn paradrop_science_tier_selects_unit_count() {
 
     // Default tier 1 without science still queues residual L1 count via highest_from_sciences default.
     let id1 = logic
-        .queue_paradrop(
+        .queue_deployment(
             &SpecialPowerType::Paradrop,
             src,
             glam::Vec3::new(100.0, 0.0, 0.0),
@@ -1741,7 +1747,7 @@ fn paradrop_science_tier_selects_unit_count() {
         .unlocked_sciences
         .insert(SCIENCE_PARADROP3.to_string());
     let id3 = logic
-        .queue_paradrop(
+        .queue_deployment(
             &SpecialPowerType::Paradrop,
             src,
             glam::Vec3::new(200.0, 0.0, 0.0),

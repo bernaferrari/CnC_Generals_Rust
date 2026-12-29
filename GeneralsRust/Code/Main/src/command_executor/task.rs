@@ -169,7 +169,7 @@ impl<'order> TaskEffect<'order> {
                 power_type, target, ..
             } => {
                 if let PowerTarget::Object(id) = target
-                    && special_power_orders_unit(power_type)
+                    && super::special_power::special_power_orders_unit(power_type)
                 {
                     Self::UnitPower(power_type, *id)
                 } else {
@@ -224,30 +224,4 @@ impl<'order> TaskEffect<'order> {
             | Invalid => Self::Preserve,
         }
     }
-}
-
-/// A global strike or a power redirected from the sidebar can be used while
-/// unrelated actors are selected. Only a unit action replaces their orders.
-pub(super) fn special_power_orders_unit(power: &SpecialPowerType) -> bool {
-    use crate::game_logic::CapturePowerKind;
-    use SpecialPowerType::*;
-    CapturePowerKind::from_special_power_type(power) != CapturePowerKind::None
-        || matches!(
-            power,
-            DisguiseAsVehiclePower
-                | BlackLotusStealCash
-                | BlackLotusDisableVehicle
-                | HackerDisableBuilding
-                | MicrowaveDisableBuilding
-                | TankHunterTnt
-                | DemoRebelTimedCharges
-                | DemoKellTimedCharges
-                | DemoKellStickyCharges
-                | DemoKellRemoteCharges
-                | BattleBusDemoTrapRollout
-                | BurtonTimedCharges
-                | BurtonRemoteCharges
-                | MissileDefenderLaserGuided
-                | LaserGuidedHowitzer
-        )
 }

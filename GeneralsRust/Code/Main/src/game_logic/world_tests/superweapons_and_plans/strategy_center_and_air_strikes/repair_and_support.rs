@@ -746,6 +746,7 @@ fn ambush_dies_on_bad_land_drowns() {
     use crate::game_logic::host_ambush::AMBUSH_DIES_ON_BAD_LAND;
     assert!(AMBUSH_DIES_ON_BAD_LAND);
     let mut logic = GameLogic::new();
+    logic.install_test_ambush();
     ensure_test_player_for_team(&mut logic, Team::GLA);
     if let Some(p) = logic.get_player_mut(2) {
         p.unlock_science("SCIENCE_RebelAmbush1");
@@ -765,7 +766,7 @@ fn ambush_dies_on_bad_land_drowns() {
     // Direct residual exercise: schedule one unit and mark surface water via terrain stub.
     // Fallback: exercise kill path by setting cell underwater after create via registry API.
     let id = logic
-        .queue_ambush(&SpecialPowerType::Ambush, cc_id, Vec3::new(50.0, 0.0, 50.0))
+        .queue_deployment(&SpecialPowerType::Ambush, cc_id, Vec3::new(50.0, 0.0, 50.0))
         .expect("ambush");
     assert!(id >= 1);
     // Manually exercise DiesOnBadLand residual helper path:
@@ -800,6 +801,7 @@ fn ambush_fade_in_stealths_rebels() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_ambush::{AMBUSH_FADE_TIME_FRAMES, GLA_AMBUSH1_UNIT_COUNT};
     let mut logic = GameLogic::new();
+    logic.install_test_ambush();
     ensure_test_player_for_team(&mut logic, Team::GLA);
     if let Some(p) = logic.get_player_mut(2) {
         p.unlock_science("SCIENCE_RebelAmbush1");
@@ -814,7 +816,7 @@ fn ambush_fade_in_stealths_rebels() {
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     let id = logic
-        .queue_ambush(&SpecialPowerType::Ambush, cc_id, Vec3::new(100.0, 0.0, 0.0))
+        .queue_deployment(&SpecialPowerType::Ambush, cc_id, Vec3::new(100.0, 0.0, 0.0))
         .expect("ambush");
     assert!(id >= 1);
     // Advance through fade delay to spawn.

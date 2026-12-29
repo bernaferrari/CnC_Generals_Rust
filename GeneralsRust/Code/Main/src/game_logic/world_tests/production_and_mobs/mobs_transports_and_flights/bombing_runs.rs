@@ -330,6 +330,7 @@ fn paradrop_cargo_plane_drops_parachute() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::KindOf;
     let mut logic = GameLogic::new();
+    logic.install_test_paradrop();
     ensure_test_player_for_team(&mut logic, Team::USA);
     if let Some(p) = logic.get_player_mut(0) {
         p.unlock_science("SCIENCE_Paradrop1");
@@ -341,7 +342,7 @@ fn paradrop_cargo_plane_drops_parachute() {
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     let id = logic
-        .queue_paradrop(
+        .queue_deployment(
             &SpecialPowerType::Paradrop,
             cc_id,
             Vec3::new(200.0, 0.0, 0.0),

@@ -1522,3 +1522,52 @@ pub(super) fn admit_retail_command_catalog(logic: &mut GameLogic) {
         .admit_fixture_command_action_source(&action_source)
         .unwrap_or_else(|error| panic!("admit retail command catalog: {error}"));
 }
+
+// Minimal object definitions for tests that exercise the mission scheduler
+// without loading INI. Runtime deployment never writes substitute definitions.
+impl GameLogic {
+    pub(crate) fn install_test_delivery_units(&mut self, units: &[(&str, KindOf)]) {
+        for &(name, kind) in units {
+            let mut template = ThingTemplate::new(name);
+            template.add_kind_of(kind).add_kind_of(KindOf::Selectable)
+                .add_kind_of(KindOf::Attackable).set_health(100.0);
+            self.definitions.templates.insert(name.to_owned(), template);
+        }
+    }
+
+    pub(crate) fn install_test_supply_drop(&mut self) {
+        use crate::game_logic::host_deliver_payload::{SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_TEMPLATE};
+        self.install_test_delivery_units(&[(SUPPLY_DROP_PAYLOAD_TEMPLATE, KindOf::Resource)]);
+        let mut plane = ThingTemplate::new(SUPPLY_DROP_CARGO_TRANSPORT);
+        plane.set_health(1000.0)
+            .add_kind_of(KindOf::Aircraft)
+            .add_kind_of(KindOf::Vehicle)
+            .add_kind_of(KindOf::Transport)
+            .add_kind_of(KindOf::ForceAttackable);
+        self.definitions.templates.insert(SUPPLY_DROP_CARGO_TRANSPORT.into(), plane);
+    }
+
+    pub(crate) fn install_test_paradrop(&mut self) {
+        self.install_test_delivery_units(&[
+            ("AmericaInfantryRanger", KindOf::Infantry),
+            ("Infa_AmericaInfantryRanger", KindOf::Infantry),
+            ("Tank_AmericaTankCrusader", KindOf::Vehicle),
+            ("AmericaJetCargoPlane", KindOf::Aircraft),
+            ("AmericaParachute", KindOf::Projectile),
+        ]);
+    }
+
+    pub(crate) fn install_test_ambush(&mut self) {
+        self.install_test_delivery_units(&[
+            ("GLAInfantryRebel", KindOf::Infantry),
+            ("Chem_GLAInfantryRebel", KindOf::Infantry),
+        ]);
+    }
+
+    pub(crate) fn install_test_sneak_attack(&mut self) {
+        self.install_test_delivery_units(&[
+            ("GLASneakAttackTunnelNetwork", KindOf::Structure),
+            ("GLASneakAttackTunnelNetworkStart", KindOf::Structure),
+        ]);
+    }
+}

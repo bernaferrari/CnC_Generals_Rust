@@ -174,6 +174,7 @@ fn sneak_attack_spawns_tunnel_start() {
     use generals_sim::sneak_attack::SNEAK_ATTACK_TUNNEL_START_TEMPLATE;
     let prepared_world = || {
         let mut logic = GameLogic::new();
+        logic.install_test_sneak_attack();
         ensure_test_player_for_team(&mut logic, Team::GLA);
         logic.get_player_mut(2).unwrap().unlock_science("SCIENCE_SneakAttack");
         let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
@@ -189,7 +190,7 @@ fn sneak_attack_spawns_tunnel_start() {
     assert_eq!(cc_id, peer_cc_id);
     assert_eq!(peer.special_ops.deployments.host_sneak_attacks.pending_count(), 0);
     let id = logic
-        .queue_sneak_attack(
+        .queue_deployment(
             &SpecialPowerType::SneakAttack,
             cc_id,
             Vec3::new(100.0, 0.0, 0.0),
@@ -208,7 +209,7 @@ fn sneak_attack_spawns_tunnel_start() {
     assert!(logic.host_object(start_id).unwrap().effects.area_effect.sneak_tunnel_start);
     let peer_target = Vec3::new(0.0, 0.0, 175.0);
     let peer_mission = peer
-        .queue_sneak_attack(&SpecialPowerType::SneakAttack, peer_cc_id, peer_target)
+        .queue_deployment(&SpecialPowerType::SneakAttack, peer_cc_id, peer_target)
         .expect("peer sneak");
     assert_eq!(id, peer_mission);
     assert_eq!(
@@ -244,6 +245,7 @@ fn sneak_attack_applies_placement_facing() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::KindOf;
     let mut logic = GameLogic::new();
+    logic.install_test_sneak_attack();
     ensure_test_player_for_team(&mut logic, Team::GLA);
     if let Some(p) = logic.get_player_mut(2) {
         p.unlock_science("SCIENCE_SneakAttack");
@@ -255,13 +257,9 @@ fn sneak_attack_applies_placement_facing() {
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     let angle = 1.25_f32;
+    let plan = logic.prepare_power_deployment(&SpecialPowerType::SneakAttack, cc_id).unwrap();
     let id = logic
-        .queue_sneak_attack_facing(
-            &SpecialPowerType::SneakAttack,
-            cc_id,
-            Vec3::new(80.0, 0.0, 40.0),
-            angle,
-        )
+        .queue_power_deployment(plan, Vec3::new(80.0, 0.0, 40.0), angle, &mut Default::default())
         .expect("sneak");
     let start_id = logic
         .special_ops.deployments.host_sneak_attacks
@@ -293,6 +291,7 @@ fn sneak_attack_multi_pulse_shockwaves() {
     use crate::game_logic::KindOf;
     use generals_sim::sneak_attack::sneak_attack_shockwave_pulses;
     let mut logic = GameLogic::new();
+    logic.install_test_sneak_attack();
     ensure_test_player_for_team(&mut logic, Team::GLA);
     ensure_test_player_for_team(&mut logic, Team::USA);
     if let Some(p) = logic.get_player_mut(2) {
@@ -312,7 +311,7 @@ fn sneak_attack_multi_pulse_shockwaves() {
         .unwrap();
     let hp0 = logic.host_object(foe).unwrap().active_body_ledger.health.current;
     let id = logic
-        .queue_sneak_attack(
+        .queue_deployment(
             &SpecialPowerType::SneakAttack,
             cc_id,
             Vec3::new(20.0, 0.0, 0.0),
@@ -350,11 +349,12 @@ fn sneak_attack_multi_pulse_shockwaves() {
 fn sneak_attack_spawns_tunnel_and_shockwave() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use generals_sim::sneak_attack::{
-        HostSneakAttackKind, HostSneakAttackPhase, SNEAK_ATTACK_RESIDUAL_TEMPLATE,
+        HostSneakAttackKind, HostSneakAttackPhase, GLA_SNEAK_TUNNEL_TEMPLATE,
         SNEAK_ATTACK_SHOCKWAVE_DAMAGE, SNEAK_ATTACK_SPAWN_DELAY_FRAMES,
     };
 
     let mut game_logic = GameLogic::new();
+    game_logic.install_test_sneak_attack();
     ensure_test_tank_template(&mut game_logic);
     ensure_test_infantry_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::GLA);
@@ -447,8 +447,7 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
             .filter(|o| {
                 o.is_alive()
                     && o.is_kind_of(crate::game_logic::KindOf::Structure)
-                    && !o.effects.area_effect.sneak_tunnel_start
-                    && (o.identity.template_name.contains("Tunnel") || o.identity.template_name.contains("Sneak"))
+                    && o.identity.template_name == GLA_SNEAK_TUNNEL_TEMPLATE
             })
             .count()
     };
@@ -479,6 +478,7 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
     game_logic.timing.frame = SNEAK_ATTACK_SPAWN_DELAY_FRAMES;
     let _ = game_logic.update_sneak_attacks();
 
+    assert_eq!(real_tunnels(&game_logic), 1, "death and the mission must not both spawn a tunnel");
     assert_eq!(
         game_logic.host_sneak_attacks().tunnel_spawn_count(),
         1,
@@ -511,8 +511,8 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
     );
     assert_eq!(
         tunnel.thing().template.name,
-        SNEAK_ATTACK_RESIDUAL_TEMPLATE,
-        "must use residual tunnel template when retail unloaded"
+        GLA_SNEAK_TUNNEL_TEMPLATE,
+        "must spawn the tunnel selected when the power was queued"
     );
     let tpos = tunnel.get_position();
     assert!(
@@ -557,6 +557,7 @@ fn sneak_shockwave_damages_under_construction_structures() {
     use crate::game_logic::KindOf;
 
     let mut logic = GameLogic::new();
+    logic.install_test_sneak_attack();
     ensure_test_player_for_team(&mut logic, Team::GLA);
     logic.get_player_mut(2).unwrap().unlock_science("SCIENCE_SneakAttack");
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
@@ -588,7 +589,7 @@ fn sneak_shockwave_damages_under_construction_structures() {
     let hp_finished0 = logic.host_object(finished).unwrap().active_body_ledger.health.current;
 
     logic
-        .queue_sneak_attack(&SpecialPowerType::SneakAttack, cc_id, target)
+        .queue_deployment(&SpecialPowerType::SneakAttack, cc_id, target)
         .expect("sneak");
     for f in 0..=160 {
         logic.timing.frame = f;

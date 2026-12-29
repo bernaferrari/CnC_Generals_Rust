@@ -84,12 +84,21 @@ impl GameLogic {
         location: Vec3,
         caster_id: Option<ObjectId>,
     ) -> u32 {
+        if !self.prepare_crate_drop() {
+            return 0;
+        }
         self.activate_crate_drop_with_effects(
             player_id,
             location,
             caster_id,
             &mut Default::default(),
         )
+    }
+
+    pub(crate) fn prepare_crate_drop(&mut self) -> bool {
+        use crate::game_logic::host_deliver_payload::{HostDeliverPayloadKind, SUPPLY_DROP_CARGO_TRANSPORT};
+        self.prepare_delivery_template(HostDeliverPayloadKind::SuperweaponCrateDrop.payload_template())
+            && self.prepare_delivery_template(SUPPLY_DROP_CARGO_TRANSPORT)
     }
 
     pub(crate) fn activate_crate_drop_with_effects(
@@ -131,17 +140,6 @@ impl GameLogic {
         };
 
         let tpl_name = HostDeliverPayloadKind::SuperweaponCrateDrop.payload_template();
-        if !self.definitions.templates.contains_key(tpl_name) {
-            let mut t = ThingTemplate::new(tpl_name);
-            t.add_kind_of(KindOf::Resource)
-                .add_kind_of(KindOf::Selectable)
-                .set_health(1.0)
-                .set_cost(0, 0);
-            self.definitions.templates.insert(tpl_name.to_string(), t);
-        }
-
-        // Use the same airframe for a special crate mission and a supply zone.
-        self.ensure_cargo_plane_template();
         // C++ EDGE_NEAR_SOURCE cargo plane. Prefer the live OCL transport spawn.
         let transport_id =
             if let Some(caster) = caster_id.filter(|id| self.objects.contains_key(id)) {

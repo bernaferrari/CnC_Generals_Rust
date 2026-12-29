@@ -598,6 +598,7 @@ fn scheduled_supply_transport_takes_sustained_fire_and_loses_only_unreleased_car
 
     for released in [0, 1, 6] {
         let mut world = GameLogic::new();
+        world.install_test_supply_drop();
         let mut template = ThingTemplate::new("TestSupplyDropZone");
         template.add_kind_of(KindOf::Structure).set_health(1000.);
         world.definitions.templates.insert("TestSupplyDropZone".to_string(), template);
@@ -658,6 +659,7 @@ fn scheduled_supply_transport_takes_sustained_fire_and_loses_only_unreleased_car
 #[test]
 fn scheduled_supply_plane_flies_out_after_the_last_crate() {
     let mut world = GameLogic::new();
+    world.install_test_supply_drop();
     let mut zone = ThingTemplate::new("TestSupplyDropZone");
     zone.add_kind_of(KindOf::Structure).set_health(1000.);
     world.definitions.templates.insert("TestSupplyDropZone".to_string(), zone);

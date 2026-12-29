@@ -1221,8 +1221,8 @@ impl GameLogic {
         &mut self, effects: &mut ScriptPresentationEffects<'_>,
     ) {
         use crate::game_logic::host_deliver_payload::{
-            HostDeliverPayloadKind, SUPPLY_DROP_CARGO_APPROACH_AUDIO,
-            SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE, SUPPLY_DROP_PAYLOAD_TEMPLATE,
+            CARGO_PLANE_PREFERRED_HEIGHT, HostDeliverPayloadKind, SUPPLY_DROP_CARGO_APPROACH_AUDIO,
+            SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_TEMPLATE,
         };
         use crate::game_logic::host_supply_drop_zone::{
             is_legal_supply_drop_zone_income_source, is_supply_drop_zone_template,
@@ -1275,23 +1275,13 @@ impl GameLogic {
                 self.economy.income.supply_drop_zones.freeze_timer(zone_id);
                 continue;
             }
-            if !self.economy.income.supply_drop_zones.try_start_flight(zone_id, frame) {
+            if frame < self.economy.income.supply_drop_zones.ensure_scheduled(zone_id, frame)
+                || !self.prepare_delivery_template(SUPPLY_DROP_PAYLOAD_TEMPLATE)
+                || !self.prepare_delivery_template(SUPPLY_DROP_CARGO_TRANSPORT)
+            {
                 continue;
             }
-
-            // Prefer retail crate template; residual TestSupplyDropZoneCrate otherwise.
-            let payload_template = if self.definitions.templates.contains_key(SUPPLY_DROP_PAYLOAD_TEMPLATE) {
-                SUPPLY_DROP_PAYLOAD_TEMPLATE.to_string()
-            } else {
-                self.ensure_supply_drop_crate_template();
-                SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string()
-            };
-
-            use crate::game_logic::host_deliver_payload::{
-                CARGO_PLANE_PREFERRED_HEIGHT, SUPPLY_DROP_CARGO_TRANSPORT,
-            };
             let owner = self.player_owner_for_event(object_owner, team);
-            self.ensure_cargo_plane_template();
             let mut edge = self.closest_map_edge_point(pos);
             // A zone at the map rim needs an actual inbound run. Approach
             // across the map when the near side is too short for a pass.
@@ -1307,6 +1297,7 @@ impl GameLogic {
             let Some(plane) = self.create_object_for_owner_or_team_with_effects(
                 SUPPLY_DROP_CARGO_TRANSPORT, team, owner, edge.with_y(altitude), None, effects,
             ) else { continue };
+            self.economy.income.supply_drop_zones.try_start_flight(zone_id, frame);
             if let Some(o) = self.objects.get_mut(&plane) {
                 o.note_producer(zone_id);
             }
@@ -1317,7 +1308,7 @@ impl GameLogic {
                 owner,
                 pos,
                 frame,
-                payload_template,
+                SUPPLY_DROP_PAYLOAD_TEMPLATE,
             );
 
             self.bind_crate_transport(mission_id, plane);

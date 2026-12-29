@@ -15,6 +15,7 @@ use glam::Vec3;
 
 fn location_world(water: bool, extent: i32) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
+    world.install_test_paradrop();
     world.add_player(Player::new(0, Team::USA, "USA", true));
     world.add_player(Player::new(1, Team::China, "China", false));
     let mut caster = ThingTemplate::new("HqLocationOwnerCaster");

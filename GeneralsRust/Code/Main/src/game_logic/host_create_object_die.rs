@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) const SNEAK_TUNNEL_OCL: &str = "OCL_CreateSneakAttackTunnel";
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HostCreateObjectDieData {
     pub ocl_name: String,
@@ -126,21 +128,12 @@ pub fn create_object_die_config_for_template(name: &str) -> Option<HostCreateObj
     // Sneak attack start → tunnel network (retail CreateObjectDie + TransferPreviousHealth).
     if n.contains("sneakattack") && n.contains("start") {
         return Some(HostCreateObjectDieData {
-            ocl_name: "OCL_CreateSneakAttackTunnel".into(),
+            ocl_name: SNEAK_TUNNEL_OCL.into(),
             spawn_templates: vec!["GLASneakAttackTunnelNetwork".into()],
             transfer_previous_health: true,
             fired: false,
         });
     }
-    if n.contains("sneakattack") && n.contains("tunnel") && n.contains("start") {
-        return Some(HostCreateObjectDieData {
-            ocl_name: "OCL_CreateSneakAttackTunnel".into(),
-            spawn_templates: vec!["GLASneakAttackTunnelNetwork".into()],
-            transfer_previous_health: true,
-            fired: false,
-        });
-    }
-
     // Aurora bomb → gas cloud residual.
     if n.contains("aurorabomb") || n.contains("aurora_bomb") {
         return Some(HostCreateObjectDieData {

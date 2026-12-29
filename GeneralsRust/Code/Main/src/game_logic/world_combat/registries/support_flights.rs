@@ -282,9 +282,8 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::host_paradrop::{
-            PARADROP_DECAL_RADIUS, PARADROP_OCL, PARADROP_PARACHUTE_CONTAINER, PARADROP_TRANSPORT,
+            PARADROP_DECAL_RADIUS, PARADROP_OCL, PARADROP_TRANSPORT,
         };
-        use crate::game_logic::{KindOf, ThingTemplate};
         use generals_sim::object_creation_list::ObjectCreationNugget;
 
         let start_at_preferred_height = authored_delivery
@@ -316,13 +315,6 @@ impl GameLogic {
         edge.y = 160.0;
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
-        self.ensure_cargo_plane_template();
-        if !self.definitions.templates.contains_key(PARADROP_PARACHUTE_CONTAINER) {
-            let mut t = ThingTemplate::new(PARADROP_PARACHUTE_CONTAINER);
-            t.set_health(50.0).add_kind_of(KindOf::Projectile);
-            self.definitions.templates
-                .insert(PARADROP_PARACHUTE_CONTAINER.to_string(), t);
-        }
         let tid = self.create_object_for_owner_or_team_with_effects(
             PARADROP_TRANSPORT,
             team,

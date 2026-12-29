@@ -464,7 +464,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
         CARGO_PLANE_APPROACH_DELAY_FRAMES, CARGO_PLANE_DOOR_DELAY_FRAMES,
         CARGO_PLANE_PREFERRED_HEIGHT, HostCargoPlaneFlightPhase, HostDeliverPayloadKind,
         SUPPLY_DROP_DROP_DELAY_FRAMES, SUPPLY_DROP_PAYLOAD_COUNT,
-        SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE,
+        SUPPLY_DROP_PAYLOAD_TEMPLATE,
     };
     use crate::game_logic::host_supply_drop_zone::{
         SUPPLY_DROP_ZONE_DROP_CASH, SUPPLY_DROP_ZONE_DROP_CASH_WITH_SUPPLY_LINES,
@@ -485,6 +485,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
     };
 
     let mut game_logic = GameLogic::new();
+    game_logic.install_test_supply_drop();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
     if !game_logic.definitions.templates.contains_key("TestSupplyDropZone") {
@@ -682,13 +683,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
     for id in &completed[0].spawned_payload_ids {
         let obj = game_logic.host_object(*id).expect("spawned crate");
         assert_eq!(obj.team, Team::USA);
-        assert!(
-            obj.thing().template.name == SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE
-                || obj.thing().template.name.contains("Crate")
-                || obj.thing().template.name.contains("SupplyDrop"),
-            "spawned residual crate template, got {}",
-            obj.thing().template.name
-        );
+        assert_eq!(obj.thing().template.name, SUPPLY_DROP_PAYLOAD_TEMPLATE);
         // AmericaCrateParachute residual: elevated spawn (PreferredHeight + DropOffset).
         assert!(
             obj.is_parachuting() || obj.get_position().y <= 0.5,

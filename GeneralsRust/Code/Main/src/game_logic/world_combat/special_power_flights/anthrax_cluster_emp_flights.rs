@@ -206,7 +206,6 @@ impl GameLogic {
 
     pub(crate) fn spawn_sneak_attack_tunnel_start_with_effects(
         &mut self,
-        mission_id: u32,
         team: Team,
         owner_player_id: Option<u32>,
         position: Vec3,
@@ -214,20 +213,6 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use generals_sim::sneak_attack::SNEAK_ATTACK_TUNNEL_START_TEMPLATE;
-        use crate::game_logic::{KindOf, ThingTemplate};
-
-        if !self
-            .definitions.templates
-            .contains_key(SNEAK_ATTACK_TUNNEL_START_TEMPLATE)
-        {
-            let mut t = ThingTemplate::new(SNEAK_ATTACK_TUNNEL_START_TEMPLATE);
-            t.add_kind_of(KindOf::Structure)
-                .add_kind_of(KindOf::Immobile)
-                .set_health(1.0)
-                .set_cost(0, 0);
-            self.definitions.templates
-                .insert(SNEAK_ATTACK_TUNNEL_START_TEMPLATE.to_string(), t);
-        }
         let sid = self.create_object_for_owner_or_team_with_effects(
             SNEAK_ATTACK_TUNNEL_START_TEMPLATE,
             team,
@@ -240,7 +225,6 @@ impl GameLogic {
             o.effects.area_effect.sneak_tunnel_start = true;
             o.set_orientation_with_partition_owner(placement_angle, &mut self.partition_manager);
         }
-        self.special_ops.deployments.host_sneak_attacks.record_tunnel_start(mission_id, sid);
         Some(sid)
     }
 

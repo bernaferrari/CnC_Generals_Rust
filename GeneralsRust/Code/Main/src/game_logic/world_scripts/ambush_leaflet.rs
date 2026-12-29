@@ -4,116 +4,250 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 
+use crate::command_system::SpecialPowerType;
+use crate::game_logic::host_ambush::HostAmbushKind;
+use crate::game_logic::host_paradrop::HostParadropKind;
+use generals_sim::sneak_attack::HostSneakAttackKind;
+
+/// Resolve the owning player and science tier before the module spends its
+/// charge. Delayed spawns retain this exact choice even if ownership changes.
+pub(crate) struct PowerDeployment {
+    source: ObjectId,
+    team: Team,
+    owner: Option<u32>,
+    payload: DeploymentPayload,
+}
+
+enum DeploymentPayload {
+    Paradrop(HostParadropKind, String, u32),
+    Ambush(HostAmbushKind, String, u32),
+    Tunnel(HostSneakAttackKind, String),
+}
+
 impl GameLogic {
-    #[cfg(test)]
-    /// Queue a host residual America Paradrop / Airborne mission from DoSpecialPower.
-    /// Returns mission id when the power maps to a supported residual kind.
-    /// Residual unit_count for a queued/completed host paradrop mission.
-    pub fn paradrop_mission_unit_count(&self, mission_id: u32) -> Option<u32> {
-        self.special_ops.deployments.host_paradrops.get(mission_id).map(|m| m.unit_count)
+    /// The general spawn path can synthesize decorative map objects from
+    /// models. A payload needs a loaded definition or an admitted INI object.
+    pub(in crate::game_logic) fn prepare_delivery_template(&mut self, name: &str) -> bool {
+        if self.definitions.object_content.receiving_module_content.is_some() {
+            self.ensure_host_spawn_template(name)
+        } else {
+            self.definitions.templates.contains_key(name)
+        }
     }
 
-    #[cfg(test)]
-    pub fn queue_paradrop(
+    pub(crate) fn prepare_power_deployment(
         &mut self,
-        power: &crate::command_system::SpecialPowerType,
-        source_object: ObjectId,
-        target_position: Vec3,
-    ) -> Option<u32> {
-        self.queue_paradrop_with_effects(
-            power,
-            source_object,
-            target_position,
-            &mut Default::default(),
-        )
+        power: &SpecialPowerType,
+        source: ObjectId,
+    ) -> Option<PowerDeployment> {
+        use crate::game_logic::host_ambush::resolve_ambush_ocl_payload;
+        use crate::game_logic::host_paradrop::{PARADROP_PARACHUTE_CONTAINER, PARADROP_TRANSPORT};
+        use generals_sim::sneak_attack::SNEAK_ATTACK_TUNNEL_START_TEMPLATE;
+
+        let object = self.objects.get(&source)?;
+        let team = object.team;
+        let owner = match object.owner_player_id {
+            Some(_) => Some(self.player_owner_for_host_object(object)?),
+            None => None,
+        };
+        let sciences = owner
+            .and_then(|id| self.roster.players.get(&id))
+            .filter(|player| player.team == team)
+            .into_iter()
+            .flat_map(|player| player.unlocked_sciences.iter().map(String::as_str));
+
+        let payload = if let Some(kind) = HostParadropKind::from_command_power(power) {
+            let count = kind.payload_count_from_sciences(sciences);
+            let unit = [Some(kind.unit_template()), kind.fallback_template()]
+                .into_iter()
+                .flatten()
+                .find(|name| self.prepare_delivery_template(name))?;
+            if !self.prepare_delivery_template(PARADROP_TRANSPORT)
+                || !self.prepare_delivery_template(PARADROP_PARACHUTE_CONTAINER)
+            {
+                return None;
+            }
+            DeploymentPayload::Paradrop(kind, unit.to_owned(), count)
+        } else if let Some(kind) = HostAmbushKind::from_command_power(power) {
+            let payload = resolve_ambush_ocl_payload(sciences);
+            if !self.prepare_delivery_template(&payload.unit_template) {
+                return None;
+            }
+            DeploymentPayload::Ambush(kind, payload.unit_template, payload.unit_count)
+        } else {
+            let kind = HostSneakAttackKind::from_command_power(power)?;
+            let tunnel = kind.tunnel_template();
+            if !self.prepare_delivery_template(tunnel)
+                || !self.prepare_delivery_template(SNEAK_ATTACK_TUNNEL_START_TEMPLATE)
+            {
+                return None;
+            }
+            DeploymentPayload::Tunnel(kind, tunnel.to_owned())
+        };
+        Some(PowerDeployment {
+            source,
+            team,
+            owner,
+            payload,
+        })
     }
 
-    pub(crate) fn queue_paradrop_with_effects(
+    pub(crate) fn queue_power_deployment(
         &mut self,
-        power: &crate::command_system::SpecialPowerType,
-        source_object: ObjectId,
+        deployment: PowerDeployment,
         target_position: Vec3,
+        placement_angle: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<u32> {
-        use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_TEMPLATE};
-        let kind = HostParadropKind::from_command_power(power)?;
-        let (source_team, source_owner_player_id) = {
-            let source = self.objects.get(&source_object)?;
-            let owner_player_id = if source.owner_player_id.is_some() {
-                Some(self.player_owner_for_host_object(source)?)
-            } else {
-                None
-            };
-            (source.team, owner_player_id)
-        };
+        let PowerDeployment {
+            source: source_object,
+            team: source_team,
+            owner: source_owner_player_id,
+            payload,
+        } = deployment;
         let frame = self.timing.frame;
+        let synchronous = matches!(payload, DeploymentPayload::Ambush(..));
+        let (id, audio) = match payload {
+            DeploymentPayload::Paradrop(kind, unit_template, unit_count) => {
+                let id = self
+                    .special_ops
+                    .deployments
+                    .host_paradrops
+                    .queue_with_unit_count_for_owner(
+                        kind,
+                        source_object,
+                        source_team,
+                        source_owner_player_id,
+                        target_position,
+                        frame,
+                        unit_template,
+                        unit_count,
+                    );
 
-        // Prefer the kind's authored template; Tank falls back to Crusader.
-        // Infantry General keeps Infa_AmericaInfantryRanger (not USA Rangers).
-        let preferred = kind.unit_template();
-        let unit_template = if self.definitions.templates.contains_key(preferred) {
-            preferred.to_string()
-        } else if let Some(fallback) = kind
-            .fallback_template()
-            .filter(|name| self.definitions.templates.contains_key(*name))
-        {
-            fallback.to_string()
-        } else {
-            self.ensure_paradrop_kind_template(kind);
-            preferred.to_string()
-        };
-
-        // C++ findOCL science UpgradeOCL: Tank 1/2/3 Crusaders, USA/Infa 5/10/20.
-        let unit_count = {
-            let sciences: Vec<&str> = source_owner_player_id
-                .and_then(|player_id| self.roster.players.get(&player_id))
-                .filter(|player| player.team == source_team)
-                .into_iter()
-                .flat_map(|player| {
-                    player
-                        .unlocked_sciences
-                        .iter()
-                        .map(|science| science.as_str())
-                })
-                .collect();
-            kind.payload_count_from_sciences(sciences)
-        };
-        let id = self.special_ops.deployments.host_paradrops.queue_with_unit_count_for_owner(
-            kind,
-            source_object,
-            source_team,
-            source_owner_player_id,
-            target_position,
-            frame,
-            unit_template,
-            unit_count,
-        );
-
-        let authored = self.has_authored_paradrop_parachute()
-            && self.special_ops.deployments.host_paradrops.get(id).is_some_and(|mission| mission.is_tier_one_ranger_delivery());
-        let plane = self.spawn_paradrop_cargo_plane_with_effects(
-            source_object, target_position, authored, effects,
-        );
-        if authored {
-            if let Some(transport) = plane {
-                self.special_ops.deployments.host_paradrops.bind_tier_one_transport(id, transport);
-            } else {
-                self.special_ops.deployments.host_paradrops.cancel_drop(id);
+                self.launch_paradrop(id, effects)?;
+                (id, kind.activate_audio())
             }
+            DeploymentPayload::Ambush(kind, unit_template, unit_count) => {
+                let id = self
+                    .special_ops
+                    .deployments
+                    .host_ambushes
+                    .queue_with_unit_count_for_owner(
+                        kind,
+                        source_object,
+                        source_team,
+                        source_owner_player_id,
+                        target_position,
+                        frame,
+                        unit_template,
+                        unit_count,
+                    );
+
+                (id, kind.activate_audio())
+            }
+            DeploymentPayload::Tunnel(kind, tunnel_template) => {
+                // Publish the mission and shockwaves only after the start object exists.
+                let start = self.spawn_sneak_attack_tunnel_start_with_effects(
+                    source_team,
+                    source_owner_player_id,
+                    target_position,
+                    placement_angle,
+                    effects,
+                )?;
+                let id = self
+                    .special_ops
+                    .deployments
+                    .host_sneak_attacks
+                    .queue_for_owner(
+                        kind,
+                        source_object,
+                        source_team,
+                        source_owner_player_id,
+                        target_position,
+                        frame,
+                        tunnel_template,
+                        placement_angle,
+                    );
+
+                self.special_ops
+                    .deployments
+                    .host_sneak_attacks
+                    .record_tunnel_start(id, start);
+                self.special_ops
+                    .deployments
+                    .host_sneak_attacks
+                    .schedule_shockwave_pulses(
+                        id,
+                        source_object,
+                        source_team,
+                        source_owner_player_id,
+                        target_position,
+                        frame,
+                    );
+                // C++ SuperweaponLaunched Sneak Attack EVA.
+                self.try_eva_special_launched_misc_owned(
+                    source_owner_player_id,
+                    source_team,
+                    "sneak",
+                );
+
+                (id, kind.activate_audio())
+            }
+        };
+        self.play_deployment_effects(source_object, target_position, audio);
+        if synchronous {
+            // C++ ObjectCreationList::create spawns the rebels synchronously.
+            self.spawn_due_ambushes_with_effects(effects);
+        }
+        Some(id)
+    }
+
+    fn launch_paradrop(
+        &mut self,
+        id: u32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> Option<()> {
+        let mission = self.special_ops.deployments.host_paradrops.get(id)?;
+        let source = mission.source_object;
+        let team = mission.source_team;
+        let owner = mission.source_owner_player_id;
+        let target = mission.target_position;
+        let authored =
+            mission.is_tier_one_ranger_delivery() && self.has_authored_paradrop_parachute();
+        let Some(plane) =
+            self.spawn_paradrop_cargo_plane_with_effects(source, target, authored, effects)
+        else {
+            self.special_ops.deployments.host_paradrops.cancel_drop(id);
+            return None;
+        };
+        if authored {
+            self.special_ops
+                .deployments
+                .host_paradrops
+                .bind_tier_one_transport(id, plane);
         } else {
             self.economy.income.host_deliver_payloads.queue_for_owner(
                 crate::game_logic::host_deliver_payload::HostDeliverPayloadKind::AmericaParadrop,
-                source_object,
-                source_team,
-                source_owner_player_id,
-                target_position,
-                frame,
+                source,
+                team,
+                owner,
+                target,
+                self.timing.frame,
                 String::new(),
             );
         }
+        Some(())
+    }
 
+    fn play_deployment_effects(
+        &mut self,
+        source_object: ObjectId,
+        target_position: Vec3,
+        audio: &str,
+    ) {
+        let frame = self.timing.frame;
         self.queue_audio_event(
-            AudioEventRequest::new(kind.activate_audio())
+            AudioEventRequest::new(audio)
                 .with_object(source_object)
                 .with_position(target_position)
                 .with_priority(180),
@@ -128,38 +262,24 @@ impl GameLogic {
             Some(source_object),
             None,
         );
-        Some(id)
     }
 
-    /// Insert the kind's authored payload template when the store is empty.
-    pub(in super::super) fn ensure_paradrop_kind_template(
+    #[cfg(test)]
+    pub(crate) fn queue_deployment(
         &mut self,
-        kind: crate::game_logic::host_paradrop::HostParadropKind,
-    ) {
-        use crate::game_logic::host_paradrop::HostParadropKind;
-        let name = kind.unit_template();
-        if self.definitions.templates.contains_key(name) {
-            return;
-        }
-        let mut t = ThingTemplate::new(name);
-        match kind {
-            HostParadropKind::TankParadrop => {
-                t.add_kind_of(KindOf::Vehicle)
-                    .add_kind_of(KindOf::Selectable)
-                    .add_kind_of(KindOf::Attackable)
-                    .set_health(400.0)
-                    .set_cost(800, 0);
-            }
-            HostParadropKind::AmericaParadrop | HostParadropKind::InfantryParadrop => {
-                t.add_kind_of(KindOf::Infantry)
-                    .add_kind_of(KindOf::Selectable)
-                    .add_kind_of(KindOf::Attackable)
-                    .set_health(100.0)
-                    .set_cost(100, 0);
-            }
-        }
-        self.definitions.templates.insert(name.to_string(), t);
+        power: &SpecialPowerType,
+        source: ObjectId,
+        target: Vec3,
+    ) -> Option<u32> {
+        let deployment = self.prepare_power_deployment(power, source)?;
+        self.queue_power_deployment(deployment, target, 0.0, &mut Default::default())
     }
+
+    #[cfg(test)]
+    pub fn paradrop_mission_unit_count(&self, id: u32) -> Option<u32> {
+        self.special_ops.deployments.host_paradrops.get(id).map(|m| m.unit_count)
+    }
+
     #[cfg(test)]
     /// Advance pending host paradrops to drop frame and spawn infantry near target.
     pub fn update_paradrops(&mut self) {
@@ -181,19 +301,10 @@ impl GameLogic {
                 }
                 continue;
             }
-            if !self.definitions.templates.contains_key(&plan.unit_template) {
-                self.ensure_paradrop_kind_template(plan.kind);
-            }
-            let template_name = if self.definitions.templates.contains_key(&plan.unit_template) {
-                plan.unit_template.clone()
-            } else {
-                crate::game_logic::host_paradrop::PARADROP_TEMPLATE.to_string()
-            };
-
             let mut spawned: Vec<ObjectId> = Vec::with_capacity(plan.spawn_positions.len());
             for pos in &plan.spawn_positions {
                 if let Some(id) = self.create_object_for_owner_or_team_with_effects(
-                    &template_name,
+                    &plan.unit_template,
                     plan.source_team,
                     plan.source_owner_player_id,
                     *pos,
@@ -424,117 +535,6 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Queue a host residual GLA Rebel Ambush mission from DoSpecialPower.
-    /// Returns mission id when the power maps to a supported residual kind.
-    pub fn queue_ambush(
-        &mut self,
-        power: &crate::command_system::SpecialPowerType,
-        source_object: ObjectId,
-        target_position: Vec3,
-    ) -> Option<u32> {
-        self.queue_ambush_with_effects(
-            power,
-            source_object,
-            target_position,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn queue_ambush_with_effects(
-        &mut self,
-        power: &crate::command_system::SpecialPowerType,
-        source_object: ObjectId,
-        target_position: Vec3,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<u32> {
-        use crate::game_logic::host_ambush::{HostAmbushKind, resolve_ambush_ocl_payload};
-        let kind = HostAmbushKind::from_command_power(power)?;
-        let (source_team, source_owner_player_id) = {
-            let source = self.objects.get(&source_object)?;
-            let owner_player_id = if source.owner_player_id.is_some() {
-                Some(self.player_owner_for_host_object(source)?)
-            } else {
-                None
-            };
-            (source.team, owner_player_id)
-        };
-        let frame = self.timing.frame;
-
-        // C++ OCLSpecialPower::findOCL: controlling player's sciences only.
-        let sciences: Vec<&str> = source_owner_player_id
-            .and_then(|player_id| self.roster.players.get(&player_id))
-            .filter(|player| player.team == source_team)
-            .into_iter()
-            .flat_map(|player| {
-                player
-                    .unlocked_sciences
-                    .iter()
-                    .map(|science| science.as_str())
-            })
-            .collect();
-        let payload = resolve_ambush_ocl_payload(sciences);
-        self.ensure_ambush_unit_template(&payload.unit_template);
-        let unit_template = if self.definitions.templates.contains_key(&payload.unit_template) {
-            payload.unit_template
-        } else {
-            self.ensure_ambush_infantry_template();
-            crate::game_logic::host_ambush::AMBUSH_TEMPLATE.to_string()
-        };
-
-        let id = self.special_ops.deployments.host_ambushes.queue_with_unit_count_for_owner(
-            kind,
-            source_object,
-            source_team,
-            source_owner_player_id,
-            target_position,
-            frame,
-            unit_template,
-            payload.unit_count,
-        );
-
-        self.queue_audio_event(
-            AudioEventRequest::new(kind.activate_audio())
-                .with_object(source_object)
-                .with_position(target_position)
-                .with_priority(180),
-        );
-        let _ = self.weapons.combat_particles.spawn(
-            CombatParticleKind::WeaponMuzzleFlash,
-            self.objects
-                .get(&source_object)
-                .map(|o| o.get_position())
-                .unwrap_or(target_position),
-            frame,
-            Some(source_object),
-            None,
-        );
-        // C++ ObjectCreationList::create is synchronous in doSpecialPowerAtLocation.
-        self.spawn_due_ambushes_with_effects(effects);
-        Some(id)
-    }
-
-    /// Ensure the leftover OCL CreateObject template exists (Chem/Demo/Slth/base).
-    pub(in super::super) fn ensure_ambush_unit_template(&mut self, name: &str) {
-        if name.is_empty() || self.definitions.templates.contains_key(name) {
-            return;
-        }
-        let mut t = ThingTemplate::new(name);
-        t.add_kind_of(KindOf::Infantry)
-            .add_kind_of(KindOf::Selectable)
-            .add_kind_of(KindOf::Attackable)
-            .set_health(100.0)
-            .set_cost(100, 0);
-        self.definitions.templates.insert(name.to_string(), t);
-    }
-
-    /// Ensure residual infantry template used by GLA Ambush spawn path.
-    pub(in super::super) fn ensure_ambush_infantry_template(&mut self) {
-        use crate::game_logic::host_ambush::AMBUSH_TEMPLATE;
-        self.ensure_ambush_unit_template(AMBUSH_TEMPLATE);
-    }
-
-    #[cfg(test)]
-    /// Advance pending host ambushes to spawn frame and create infantry near target.
     pub fn update_ambushes(&mut self) {
         self.update_ambushes_with_effects(&mut Default::default())
     }
@@ -565,19 +565,10 @@ impl GameLogic {
     ) {
         let plans = self.special_ops.deployments.host_ambushes.plan_due_spawns(self.timing.frame);
         for plan in plans {
-            if !self.definitions.templates.contains_key(&plan.unit_template) {
-                self.ensure_ambush_infantry_template();
-            }
-            let template_name = if self.definitions.templates.contains_key(&plan.unit_template) {
-                plan.unit_template.clone()
-            } else {
-                crate::game_logic::host_ambush::AMBUSH_TEMPLATE.to_string()
-            };
-
             let mut spawned: Vec<ObjectId> = Vec::with_capacity(plan.spawn_positions.len());
             for pos in &plan.spawn_positions {
                 if let Some(id) = self.create_object_for_owner_or_team_with_effects(
-                    &template_name,
+                    &plan.unit_template,
                     plan.source_team,
                     plan.source_owner_player_id,
                     *pos,
@@ -696,22 +687,7 @@ impl GameLogic {
             effects,
         );
 
-        self.queue_audio_event(
-            AudioEventRequest::new(kind.activate_audio())
-                .with_object(source_object)
-                .with_position(target_position)
-                .with_priority(180),
-        );
-        let _ = self.weapons.combat_particles.spawn(
-            CombatParticleKind::WeaponMuzzleFlash,
-            self.objects
-                .get(&source_object)
-                .map(|o| o.get_position())
-                .unwrap_or(target_position),
-            frame,
-            Some(source_object),
-            None,
-        );
+        self.play_deployment_effects(source_object, target_position, kind.activate_audio());
         Some(id)
     }
 
@@ -850,167 +826,6 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Queue a host residual GLA Sneak Attack mission from DoSpecialPower.
-    /// Returns mission id when the power maps to a supported residual kind.
-    pub fn queue_sneak_attack(
-        &mut self,
-        power: &crate::command_system::SpecialPowerType,
-        source_object: ObjectId,
-        target_position: Vec3,
-    ) -> Option<u32> {
-        self.queue_sneak_attack_with_effects(
-            power,
-            source_object,
-            target_position,
-            &mut Default::default(),
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn queue_sneak_attack_with_effects(
-        &mut self,
-        power: &crate::command_system::SpecialPowerType,
-        source_object: ObjectId,
-        target_position: Vec3,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<u32> {
-        self.queue_sneak_attack_facing_with_effects(
-            power,
-            source_object,
-            target_position,
-            0.0,
-            effects,
-        )
-    }
-
-    #[cfg(test)]
-    /// Same as [`queue_sneak_attack`] with C++ PlaceEvent placement angle.
-    pub fn queue_sneak_attack_facing(
-        &mut self,
-        power: &crate::command_system::SpecialPowerType,
-        source_object: ObjectId,
-        target_position: Vec3,
-        placement_angle: f32,
-    ) -> Option<u32> {
-        self.queue_sneak_attack_facing_with_effects(
-            power,
-            source_object,
-            target_position,
-            placement_angle,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn queue_sneak_attack_facing_with_effects(
-        &mut self,
-        power: &crate::command_system::SpecialPowerType,
-        source_object: ObjectId,
-        target_position: Vec3,
-        placement_angle: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<u32> {
-        use generals_sim::sneak_attack::{
-            HostSneakAttackKind, SNEAK_ATTACK_RESIDUAL_TEMPLATE,
-        };
-        let kind = HostSneakAttackKind::from_command_power(power)?;
-        let (source_team, source_owner_player_id) = {
-            let source = self.objects.get(&source_object)?;
-            let owner_player_id = if source.owner_player_id.is_some() {
-                Some(self.player_owner_for_host_object(source)?)
-            } else {
-                None
-            };
-            (source.team, owner_player_id)
-        };
-        let frame = self.timing.frame;
-
-        // Prefer retail tunnel template when loaded; otherwise residual TestSneakTunnel.
-        let preferred = kind.tunnel_template();
-        let tunnel_template = if self.definitions.templates.contains_key(preferred) {
-            preferred.to_string()
-        } else {
-            self.ensure_sneak_tunnel_template();
-            SNEAK_ATTACK_RESIDUAL_TEMPLATE.to_string()
-        };
-
-        let id = self.special_ops.deployments.host_sneak_attacks.queue_for_owner(
-            kind,
-            source_object,
-            source_team,
-            source_owner_player_id,
-            target_position,
-            frame,
-            tunnel_template,
-            placement_angle,
-        );
-
-        // C++ GLASneakAttackTunnelNetworkStart FireWeaponUpdate multi-pulse
-        // residual (Small + 2× Big).  Scheduled here, at the production
-        // queue site, so the raw registry insert stays Xfer-pure and save/
-        // load round trips persist exactly the caller-visible pending list.
-        self.special_ops.deployments.host_sneak_attacks.schedule_shockwave_pulses(
-            id,
-            source_object,
-            source_team,
-            source_owner_player_id,
-            target_position,
-            frame,
-        );
-        // C++ OCL_CreateSneakAttackTunnelStart (Start object, Lifetime 5000ms).
-        let _ = self.spawn_sneak_attack_tunnel_start_with_effects(
-            id,
-            source_team,
-            source_owner_player_id,
-            target_position,
-            placement_angle,
-            effects,
-        );
-
-        // C++ SuperweaponLaunched Sneak Attack EVA.
-        self.try_eva_special_launched_misc_owned(source_owner_player_id, source_team, "sneak");
-
-        self.queue_audio_event(
-            AudioEventRequest::new(kind.activate_audio())
-                .with_object(source_object)
-                .with_position(target_position)
-                .with_priority(180),
-        );
-        let _ = self.weapons.combat_particles.spawn(
-            CombatParticleKind::WeaponMuzzleFlash,
-            self.objects
-                .get(&source_object)
-                .map(|o| o.get_position())
-                .unwrap_or(target_position),
-            frame,
-            Some(source_object),
-            None,
-        );
-        Some(id)
-    }
-
-    /// Ensure residual tunnel structure template used by GLA Sneak Attack spawn path.
-    pub(in super::super) fn ensure_sneak_tunnel_template(&mut self) {
-        use generals_sim::sneak_attack::SNEAK_ATTACK_RESIDUAL_TEMPLATE;
-        if self.definitions.templates.contains_key(SNEAK_ATTACK_RESIDUAL_TEMPLATE) {
-            return;
-        }
-        let mut t = ThingTemplate::new(SNEAK_ATTACK_RESIDUAL_TEMPLATE);
-        t.add_kind_of(KindOf::Structure)
-            .add_kind_of(KindOf::Selectable)
-            .add_kind_of(KindOf::Attackable)
-            .set_health(1000.0)
-            .set_cost(0, 0);
-        self.definitions.templates
-            .insert(SNEAK_ATTACK_RESIDUAL_TEMPLATE.to_string(), t);
-    }
-
-    #[cfg(test)]
-    /// Advance pending host sneak attacks to spawn frame: create tunnel + shockwave.
-    ///
-    /// Matches residual SuperweaponSneakAttack → Start Lifetime 5000ms → tunnel:
-    /// - Spawn delay residual 150 frames
-    /// - Shockwave residual SneakAttackShockwaveWeaponBig (50 dmg / radius 50)
-    /// - Tunnel template GLASneakAttackTunnelNetwork or residual TestSneakTunnel
     pub fn update_sneak_attacks(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_sneak_attacks_with_effects(&mut Default::default())
     }
@@ -1020,7 +835,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use generals_sim::sneak_attack::{
-            SNEAK_ATTACK_RESIDUAL_TEMPLATE, in_sneak_shockwave_radius_2d,
+            in_sneak_shockwave_radius_2d,
         };
 
         self.special_ops.deployments.host_sneak_attacks.clear_frame_events();
@@ -1096,15 +911,6 @@ impl GameLogic {
 
         let plans = self.special_ops.deployments.host_sneak_attacks.plan_due_spawns(self.timing.frame);
         for plan in plans {
-            if !self.definitions.templates.contains_key(&plan.tunnel_template) {
-                self.ensure_sneak_tunnel_template();
-            }
-            let template_name = if self.definitions.templates.contains_key(&plan.tunnel_template) {
-                plan.tunnel_template.clone()
-            } else {
-                SNEAK_ATTACK_RESIDUAL_TEMPLATE.to_string()
-            };
-
             // C++ CreateObjectDie on Start → destroy Start, spawn real tunnel.
             if let Some(start_id) = self
                 .special_ops.deployments.host_sneak_attacks
@@ -1115,7 +921,7 @@ impl GameLogic {
             }
 
             let tunnel_id = self.create_object_for_owner_or_team_with_effects(
-                &template_name,
+                &plan.tunnel_template,
                 plan.source_team,
                 plan.source_owner_player_id,
                 plan.target_position,

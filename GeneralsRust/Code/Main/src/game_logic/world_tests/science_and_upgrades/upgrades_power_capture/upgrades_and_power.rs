@@ -8,6 +8,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
 
     let mut logic = GameLogic::new();
+    logic.install_test_paradrop();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
     logic.timing.frame = 10;
     logic.admit_production_energy_base(game_engine::common::ini::ini_game_data::ProductionEnergyRules::default().overlay_ini_text("GameData\nLowEnergyPenaltyModifier=1\nMinLowEnergyProductionSpeed=.5\nMaxLowEnergyProductionSpeed=.8\nEnd").unwrap());
@@ -222,7 +223,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     // source is player 0, while player 1 shares the same USA faction.  Both
     // the queued mission and every spawned Ranger must retain player 0.
     let paradrop_id = logic
-        .queue_paradrop(
+        .queue_deployment(
             &SpecialPowerType::Paradrop,
             p0_plant,
             Vec3::new(200.0, 0.0, 0.0),

@@ -275,7 +275,7 @@ End
         )]).unwrap();
         world.add_player(Player::new(1, Team::USA, "Paradrops", true));
         let source = world.create_object_for_player("DropSource", 1, Vec3::ZERO).unwrap();
-        let drop = world.queue_paradrop(
+        let drop = world.queue_deployment(
             &SpecialPowerType::Paradrop, source, Vec3::new(240.0, 0.0, 180.0)
         ).unwrap();
 
@@ -333,7 +333,7 @@ End
                 break;
             }
             if first_release.is_some_and(|first| frame == first + 1) {
-                let other = world.queue_paradrop(
+                let other = world.queue_deployment(
                     &SpecialPowerType::Paradrop, source, Vec3::new(240.0, 0.0, 180.0)
                 ).unwrap();
                 overlapping = Some(other);

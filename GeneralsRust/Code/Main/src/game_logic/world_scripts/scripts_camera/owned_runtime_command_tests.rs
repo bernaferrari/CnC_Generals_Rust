@@ -1335,7 +1335,11 @@ fn scripted_paradrop_uses_the_authored_button_during_recharge() {
     world.add_player(Player::new(1, Team::USA, "Paradrops", false));
     crate::fixture_content::admit_fixture_content_with_actions(
         &mut world,
-        &[FixtureObject::new("OwnedParadropCenter")
+        &[
+            FixtureObject::new("AmericaInfantryRanger").kind_of("INFANTRY"),
+            FixtureObject::new("AmericaJetCargoPlane").kind_of("AIRCRAFT VEHICLE"),
+            FixtureObject::new("AmericaParachute").kind_of("PARACHUTE"),
+            FixtureObject::new("OwnedParadropCenter")
             .kind_of("STRUCTURE COMMANDCENTER")
             .health(1000.0)
             .field("CommandSet = OwnedParadropSet")

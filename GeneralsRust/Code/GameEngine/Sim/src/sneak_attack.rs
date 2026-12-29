@@ -18,8 +18,6 @@ pub const SNEAK_ATTACK_SHOCKWAVE_RADIUS: f32 = 50.0;
 
 /// Preferred retail tunnel template after Start dies.
 pub const GLA_SNEAK_TUNNEL_TEMPLATE: &str = "GLASneakAttackTunnelNetwork";
-/// Residual structure template used when retail tunnel is unavailable.
-pub const SNEAK_ATTACK_RESIDUAL_TEMPLATE: &str = "TestSneakTunnel";
 
 /// Activate audio residual (SpecialPower.ini InitiateAtLocationSound).
 pub const SNEAK_ATTACK_ACTIVATE_AUDIO: &str = "SneakAttackActivated";
@@ -547,7 +545,7 @@ mod tests {
             Team::GLA,
             Vec3::new(100.0, 0.0, 50.0),
             0,
-            SNEAK_ATTACK_RESIDUAL_TEMPLATE,
+            GLA_SNEAK_TUNNEL_TEMPLATE,
         );
         assert_eq!(reg.activation_count(), 1);
         assert_eq!(reg.tunnel_spawn_count(), 0);
@@ -563,7 +561,7 @@ mod tests {
         );
         let plans = reg.plan_due_spawns(SNEAK_ATTACK_SPAWN_DELAY_FRAMES);
         assert_eq!(plans.len(), 1);
-        assert_eq!(plans[0].tunnel_template, SNEAK_ATTACK_RESIDUAL_TEMPLATE);
+        assert_eq!(plans[0].tunnel_template, GLA_SNEAK_TUNNEL_TEMPLATE);
 
         reg.record_spawn_complete(id, Some(ObjectId(42)), 2, 100.0);
         assert_eq!(reg.tunnel_spawn_count(), 1);
@@ -582,7 +580,7 @@ mod tests {
             Some(2),
             Vec3::new(10.0, 0.0, 20.0),
             0,
-            SNEAK_ATTACK_RESIDUAL_TEMPLATE,
+            GLA_SNEAK_TUNNEL_TEMPLATE,
             angle,
         );
         assert!((reg.get(id).unwrap().placement_angle - angle).abs() < 1.0e-6);

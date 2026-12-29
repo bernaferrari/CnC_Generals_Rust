@@ -465,10 +465,11 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_paradrop::{
         AMERICA_PARADROP_UNIT_COUNT, HostParadropKind, HostParadropPhase,
-        PARADROP_TEMPLATE,
+        AMERICA_RANGER_TEMPLATE,
     };
 
     let mut game_logic = GameLogic::new();
+    game_logic.install_test_paradrop();
     ensure_test_tank_template(&mut game_logic);
     if let Some(tpl) = game_logic.definitions.templates.get_mut("TestTank") {
         attach_command_special_power(
@@ -588,13 +589,7 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
     for id in &completed[0].spawned_unit_ids {
         let obj = game_logic.host_object(*id).expect("spawned infantry");
         assert_eq!(obj.team, Team::USA);
-        assert!(
-            obj.thing().template.name == PARADROP_TEMPLATE
-                || obj.thing().template.name.contains("Infantry")
-                || obj.thing().template.name.contains("Ranger"),
-            "spawned residual infantry template, got {}",
-            obj.thing().template.name
-        );
+        assert_eq!(obj.thing().template.name, AMERICA_RANGER_TEMPLATE);
         let pos = obj.get_position();
         let dx = pos.x - target.x;
         let dz = pos.z - target.z;
@@ -625,10 +620,11 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
 fn gla_ambush_host_path_queues_and_spawns_infantry() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_ambush::{
-        AMBUSH_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
+        GLA_REBEL_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
     };
 
     let mut game_logic = GameLogic::new();
+    game_logic.install_test_ambush();
     ensure_test_tank_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::GLA);
     if let Some(tpl) = game_logic.definitions.templates.get_mut("TestTank") {
@@ -712,13 +708,7 @@ fn gla_ambush_host_path_queues_and_spawns_infantry() {
     for id in &completed[0].spawned_unit_ids {
         let obj = game_logic.host_object(*id).expect("spawned infantry");
         assert_eq!(obj.team, Team::GLA);
-        assert!(
-            obj.thing().template.name == AMBUSH_TEMPLATE
-                || obj.thing().template.name.contains("Infantry")
-                || obj.thing().template.name.contains("Rebel"),
-            "spawned residual infantry template, got {}",
-            obj.thing().template.name
-        );
+        assert_eq!(obj.thing().template.name, GLA_REBEL_TEMPLATE);
         let pos = obj.get_position();
         let dx = pos.x - target.x;
         let dz = pos.z - target.z;

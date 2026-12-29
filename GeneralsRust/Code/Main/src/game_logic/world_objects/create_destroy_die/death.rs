@@ -1286,71 +1286,46 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let receiving_pending = self.objects.get(&dying_id).is_some_and(|object| {
-            object.life.native_die_runtime.pending_create.is_some()
-                && object
-                    .thing()
-                    .template
-                    .modules.receiving_object_definition
-                    .is_some()
-        });
-        let receiving_declaration = self.objects.get(&dying_id).and_then(|object| {
-            let source_index = object.life.native_die_runtime.pending_create?;
-            object
-                .thing()
-                .template
-                .modules.native_die_declarations
-                .as_deref()?
-                .iter()
-                .find(|declaration| declaration.source_index == source_index)
+        let Some(object) = self.objects.get_mut(&dying_id) else {
+            return Ok(());
+        };
+        let (spawns, transfer_dmg, transfer, subdual, source) =
+            object.take_pending_create_object_die_spawns();
+        let pending = object.life.native_die_runtime.pending_create.take();
+        if let Some(index) = pending {
+            object.life.native_die_runtime.completed.insert(index);
+        }
+
+        // A queued Sneak Attack owns its marker's transition to the tunnel.
+        // The marker can die in an earlier shockwave. Consume its declaration
+        // once, leaving standalone CreateObjectDie and unrelated OCLs intact.
+        let mission_start = object.effects.area_effect.sneak_tunnel_start;
+        let mission_owns = |name: &str| {
+            mission_start && name.eq_ignore_ascii_case(crate::game_logic::host_create_object_die::SNEAK_TUNNEL_OCL)
+        };
+        if let Some(index) = pending
+            && object.thing().template.modules.receiving_object_definition.is_some()
+        {
+            let config = object.thing().template.modules.native_die_declarations
+                .as_deref()
+                .and_then(|declarations| declarations.iter().find(|d| d.source_index == index))
                 .and_then(|declaration| match &declaration.kind {
                     crate::game_logic::native_die_definition::NativeDieKind::Create {
                         config: Some(config),
-                    } => Some(config.clone()),
+                    } if !mission_owns(&config.ocl_name) => Some(config.clone()),
                     _ => None,
-                })
-        });
-        if receiving_pending {
-            let damage_dealer = if let Some(object) = self.objects.get_mut(&dying_id) {
-                let (_, _, _, _, source) = object.take_pending_create_object_die_spawns();
-                if let Some(index) = object.life.native_die_runtime.pending_create.take() {
-                    object.life.native_die_runtime.completed.insert(index);
-                }
-                source
-            } else {
-                None
-            };
-            if let Some(config) = receiving_declaration {
+                });
+            if let Some(config) = config {
                 self.execute_receiving_die_ocl_with_effects(
-                    dying_id,
-                    damage_dealer,
-                    &config,
-                    interpreter,
-                    presentation_effects,
+                    dying_id, source, &config, interpreter, presentation_effects,
                 )?;
             }
             return Ok(());
         }
-        let (spawns, transfer_dmg, transfer, subdual, source, team, owner_player_id, pos) = {
-            let Some(o) = self.objects.get_mut(&dying_id) else {
-                return Ok(());
-            };
-            let (spawns, dmg, transfer, subdual, source) =
-                o.take_pending_create_object_die_spawns();
-            if let Some(index) = o.life.native_die_runtime.pending_create.take() {
-                o.life.native_die_runtime.completed.insert(index);
-            }
-            (
-                spawns,
-                dmg,
-                transfer,
-                subdual,
-                source,
-                o.team,
-                o.owner_player_id,
-                o.get_position(),
-            )
-        };
+        if object.life.demise.create_object_die.as_ref().is_some_and(|config| mission_owns(&config.ocl_name)) {
+            return Ok(());
+        }
+        let (team, owner_player_id, pos) = (object.team, object.owner_player_id, object.get_position());
         self.execute_create_object_die_spawns_with_effects(
             dying_id,
             spawns,
