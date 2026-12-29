@@ -76,6 +76,17 @@ impl<'engine> ScriptActionDispatcher<'engine> {
         action: &ScriptAction,
         driver: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
+        use game_engine::common::random_value::{
+            get_game_logic_random_value, get_game_logic_random_value_real,
+        };
+
+        if self.engine.interpreter().try_execute_variable_action(
+            action,
+            |lo, hi| Ok(get_game_logic_random_value(lo, hi)),
+            |lo, hi| Ok(get_game_logic_random_value_real(lo, hi)),
+        )? {
+            return Ok(ScriptActionResult::Success);
+        }
         if let Some(request) = PlayerAction::decode(action)? {
             let current = self.engine.get_current_player_name();
             return request

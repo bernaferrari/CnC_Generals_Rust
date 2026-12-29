@@ -35,13 +35,12 @@ fn test_terrain_query_wrapper() {
 }
 
 #[test]
-fn test_global_terrain_logic_access() {
-    // Test global terrain logic accessor
-    let terrain_arc = gamelogic::terrain::get_terrain_logic();
-
-    let terrain = terrain_arc.read().unwrap();
-    let height = terrain.get_ground_height(0.0, 0.0, None);
-    assert_eq!(height, 0.0, "Empty terrain should return 0 height");
+fn test_terrain_logic_access_uses_the_current_world() {
+    use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+    let world = new_world_services();
+    let terrain = with_world_services(&world, gamelogic::terrain::get_terrain_logic);
+    assert!(std::sync::Arc::ptr_eq(&terrain, world.terrain()));
+    assert_eq!(terrain.read().unwrap().get_ground_height(0.0, 0.0, None), 0.0);
 }
 
 #[test]

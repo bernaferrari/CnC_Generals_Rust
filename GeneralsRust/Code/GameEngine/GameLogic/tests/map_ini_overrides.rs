@@ -3,6 +3,11 @@ use gamelogic::system::load_map_ini_ui_overrides_from_contents;
 
 #[test]
 fn map_ini_create_overrides_applies_command_set_and_upgrade() {
+    use gamelogic::system::engine_stores::{new_for_world, with_active_stores};
+    with_active_stores(&new_for_world(), check_map_overrides);
+}
+
+fn check_map_overrides() {
     {
         let services = game_engine::common::common_services::common_services();
         let mut ui = services.ini.ui_defs.write();
