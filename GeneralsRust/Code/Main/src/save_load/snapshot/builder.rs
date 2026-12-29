@@ -1010,36 +1010,10 @@ impl SnapshotBuilder {
         &self,
         game_logic: &GameLogic,
     ) -> SaveLoadResult<SpecialPowerStrikeRegistrySnapshot> {
-        let reg = game_logic.special_power_strikes();
-        let snapshot = SpecialPowerStrikeRegistrySnapshot {
-            next_id: reg.next_id(),
-            strikes: reg.strikes_snapshot(),
-            next_radiation_id: reg.next_radiation_id(),
-            radiation_fields: reg.radiation_fields().to_vec(),
-            radiation_fields_spawned_total: reg.radiation_fields_spawned_total(),
-            radiation_objects_spawned: reg.radiation_objects_spawned(),
-            radiation_damage_applications_total: reg.radiation_damage_applications_total(),
-            next_toxin_id: reg.next_toxin_id(),
-            toxin_fields: reg.toxin_fields().to_vec(),
-            toxin_fields_spawned_total: reg.toxin_fields_spawned_total(),
-            toxin_objects_spawned: reg.toxin_objects_spawned(),
-            toxin_damage_applications_total: reg.toxin_damage_applications_total(),
-            next_orbit_id: reg.next_orbit_id(),
-            orbit_fields: reg.orbit_fields().to_vec(),
-            orbit_fields_spawned_total: reg.orbit_fields_spawned_total(),
-            orbit_damage_applications_total: reg.orbit_damage_applications_total(),
-            next_beam_id: reg.next_beam_id(),
-            beam_fields: reg.beam_fields().to_vec(),
-            beam_fields_spawned_total: reg.beam_fields_spawned_total(),
-            beam_objects_spawned: reg.beam_objects_spawned(),
-            beam_damage_applications_total: reg.beam_damage_applications_total(),
-            next_remnant_id: reg.next_remnant_id(),
-            remnant_fields: reg.remnant_fields().to_vec(),
-            remnant_fields_spawned_total: reg.remnant_fields_spawned_total(),
-            remnant_objects_spawned: reg.remnant_objects_spawned(),
-            remnant_damage_applications_total: reg.remnant_damage_applications_total(),
-        };
-        snapshot.validate_particle_settings()?;
+        let snapshot = game_logic.special_power_strikes().snapshot_with_residuals();
+        snapshot
+            .validate_particle_settings()
+            .map_err(SaveLoadError::Corrupted)?;
         Ok(snapshot)
     }
 

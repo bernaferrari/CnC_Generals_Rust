@@ -1399,34 +1399,7 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         game_logic
             .special_power_strikes_mut()
-            .restore_from_snapshot_with_residuals(
-                snapshot.next_id,
-                snapshot.strikes.clone(),
-                snapshot.next_radiation_id,
-                snapshot.radiation_fields.clone(),
-                snapshot.radiation_fields_spawned_total,
-                snapshot.radiation_objects_spawned,
-                snapshot.radiation_damage_applications_total,
-                snapshot.next_toxin_id,
-                snapshot.toxin_fields.clone(),
-                snapshot.toxin_fields_spawned_total,
-                snapshot.toxin_objects_spawned,
-                snapshot.toxin_damage_applications_total,
-                snapshot.next_orbit_id,
-                snapshot.orbit_fields.clone(),
-                snapshot.orbit_fields_spawned_total,
-                snapshot.orbit_damage_applications_total,
-                snapshot.next_beam_id,
-                snapshot.beam_fields.clone(),
-                snapshot.beam_fields_spawned_total,
-                snapshot.beam_objects_spawned,
-                snapshot.beam_damage_applications_total,
-                snapshot.next_remnant_id,
-                snapshot.remnant_fields.clone(),
-                snapshot.remnant_fields_spawned_total,
-                snapshot.remnant_objects_spawned,
-                snapshot.remnant_damage_applications_total,
-            );
+            .restore_from_snapshot_with_residuals(snapshot);
         // Carpet and Anthrax transport/payload continuations survive
         // snapshots; their persisted live flags must keep suppressing the
         // registry blast. The remaining non-A10 flight ownership still falls

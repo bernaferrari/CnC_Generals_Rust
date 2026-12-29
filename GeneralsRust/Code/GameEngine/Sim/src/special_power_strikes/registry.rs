@@ -374,68 +374,6 @@ impl HostSpecialPowerStrikeRegistry {
         next_id: u32,
         strikes: impl IntoIterator<Item = HostSpecialPowerStrike>,
     ) {
-        self.restore_from_snapshot_with_residuals(
-            next_id,
-            strikes,
-            1,
-            Vec::new(),
-            0,
-            0,
-            0,
-            1,
-            Vec::new(),
-            0,
-            0,
-            0,
-            1,
-            Vec::new(),
-            0,
-            0,
-            1,
-            Vec::new(),
-            0,
-            0,
-            0,
-            1,
-            Vec::new(),
-            0,
-            0,
-            0,
-        );
-    }
-
-    /// Replace registry including radiation + toxin + Spectre orbit + PUC beam
-    /// residual fields (save/load).
-    #[allow(clippy::too_many_arguments)]
-    pub fn restore_from_snapshot_with_residuals(
-        &mut self,
-        next_id: u32,
-        strikes: impl IntoIterator<Item = HostSpecialPowerStrike>,
-        next_radiation_id: u32,
-        radiation_fields: impl IntoIterator<Item = HostRadiationField>,
-        radiation_fields_spawned_total: u32,
-        radiation_objects_spawned: u32,
-        radiation_damage_applications_total: u32,
-        next_toxin_id: u32,
-        toxin_fields: impl IntoIterator<Item = HostToxinField>,
-        toxin_fields_spawned_total: u32,
-        toxin_objects_spawned: u32,
-        toxin_damage_applications_total: u32,
-        next_orbit_id: u32,
-        orbit_fields: impl IntoIterator<Item = HostSpectreOrbitField>,
-        orbit_fields_spawned_total: u32,
-        orbit_damage_applications_total: u32,
-        next_beam_id: u32,
-        beam_fields: impl IntoIterator<Item = HostParticleBeamField>,
-        beam_fields_spawned_total: u32,
-        beam_objects_spawned: u32,
-        beam_damage_applications_total: u32,
-        next_remnant_id: u32,
-        remnant_fields: impl IntoIterator<Item = HostParticleRemnantField>,
-        remnant_fields_spawned_total: u32,
-        remnant_objects_spawned: u32,
-        remnant_damage_applications_total: u32,
-    ) {
         self.clear();
         let mut max_id = 0_u32;
         for strike in strikes {
@@ -444,55 +382,6 @@ impl HostSpecialPowerStrikeRegistry {
         }
         // Prefer the saved allocator; never reuse an id that is already present.
         self.next_id = next_id.max(max_id.saturating_add(1)).max(1);
-
-        let mut max_rad = 0_u32;
-        for field in radiation_fields {
-            max_rad = max_rad.max(field.id);
-            self.radiation_fields.push(field);
-        }
-        self.next_radiation_id = next_radiation_id.max(max_rad.saturating_add(1)).max(1);
-        self.radiation_fields_spawned_total = radiation_fields_spawned_total.max(max_rad);
-        self.radiation_objects_spawned = radiation_objects_spawned;
-        self.radiation_damage_applications_total = radiation_damage_applications_total;
-
-        let mut max_tox = 0_u32;
-        for field in toxin_fields {
-            max_tox = max_tox.max(field.id);
-            self.toxin_fields.push(field);
-        }
-        self.next_toxin_id = next_toxin_id.max(max_tox.saturating_add(1)).max(1);
-        self.toxin_fields_spawned_total = toxin_fields_spawned_total.max(max_tox);
-        self.toxin_objects_spawned = toxin_objects_spawned;
-        self.toxin_damage_applications_total = toxin_damage_applications_total;
-
-        let mut max_orb = 0_u32;
-        for field in orbit_fields {
-            max_orb = max_orb.max(field.id);
-            self.orbit_fields.push(field);
-        }
-        self.next_orbit_id = next_orbit_id.max(max_orb.saturating_add(1)).max(1);
-        self.orbit_fields_spawned_total = orbit_fields_spawned_total.max(max_orb);
-        self.orbit_damage_applications_total = orbit_damage_applications_total;
-
-        let mut max_beam = 0_u32;
-        for field in beam_fields {
-            max_beam = max_beam.max(field.id);
-            self.beam_fields.push(field);
-        }
-        self.next_beam_id = next_beam_id.max(max_beam.saturating_add(1)).max(1);
-        self.beam_fields_spawned_total = beam_fields_spawned_total.max(max_beam);
-        self.beam_objects_spawned = beam_objects_spawned;
-        self.beam_damage_applications_total = beam_damage_applications_total;
-
-        let mut max_rem = 0_u32;
-        for field in remnant_fields {
-            max_rem = max_rem.max(field.id);
-            self.remnant_fields.push(field);
-        }
-        self.next_remnant_id = next_remnant_id.max(max_rem.saturating_add(1)).max(1);
-        self.remnant_fields_spawned_total = remnant_fields_spawned_total.max(max_rem);
-        self.remnant_objects_spawned = remnant_objects_spawned;
-        self.remnant_damage_applications_total = remnant_damage_applications_total;
     }
 
     /// Restore ownership for flight paths whose remaining actor state is not
