@@ -12,8 +12,6 @@ use std::path::{Path, PathBuf};
 /// from leftover MainMenu/Skirmish `window_count`.
 pub const CONTROL_BAR_PARENT_NAME: &str = "ControlBar.wnd:ControlBarParent";
 
-/// True only when TheWindowManager has the retail ControlBar parent gadget.
-
 /// Query the receiving client's actual ControlBar tree.
 #[cfg(feature = "game_client")]
 pub fn control_bar_parent_is_live_with_owner(
@@ -28,7 +26,6 @@ pub fn control_bar_parent_is_live_with_owner(
 /// `ControlBar.wnd:ControlBarParent` and `winHide(FALSE)` — it does not
 /// `winRepaint`. Do not `begin_frame`/`draw_all` here: an open UI frame
 /// is classified as abandoned by the next overlay flush and discarded.
-
 /// Materialize ControlBar through the receiving client's owned WindowManager.
 #[cfg(feature = "game_client")]
 pub fn materialise_live_control_bar_with_owner(
@@ -303,7 +300,6 @@ pub fn ensure_control_bar_layout(attempt_window_load: bool) -> GameplayLayoutSta
 
 /// Like [`ensure_control_bar_layout`] but also returns the **live**
 /// `TheWindowManager` window count when a load succeeds (0 otherwise).
-
 pub fn ensure_control_bar_layout_with_count(
     attempt_window_load: bool,
 ) -> (GameplayLayoutStatus, usize) {
@@ -462,11 +458,6 @@ fn try_load_control_bar_via_window_manager_with_owner(
     }
     Err(last_err)
 }
-
-/// Load ControlBar.wnd into the live `TheWindowManager` (C++ `TheWindowManager`).
-///
-/// Ready-gate window_count is measured here — never on a throwaway instance.
-/// Returns the live window count only when `ControlBarParent` exists.
 
 /// Headless throwaway WindowManager parse of ControlBar.wnd.
 ///

@@ -733,9 +733,6 @@ impl Object {
         }
     }
 
-    /// Apply Hijack residual ownership mark (caller sets team).
-    /// C++ ConvertToHijackedVehicleCrateCollide: OBJECT_STATUS_HIJACKED + idle AI.
-
     /// C++ HijackerUpdate enter-vehicle (hide hijacker with vehicle).
     pub fn begin_hijacker_in_vehicle(
         &mut self,
@@ -827,7 +824,6 @@ impl Object {
     /// - cancel dozer tasks
     /// - setVisionRange / setShroudClearingRange from hijacker
     /// - MAX(target, jacker) veterancy on both (jacker may be destroyed after)
-
     pub fn apply_hijacked_from(
         &mut self,
         donor: Option<&Object>,

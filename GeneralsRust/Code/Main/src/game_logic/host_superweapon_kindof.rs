@@ -182,11 +182,6 @@ pub fn superweapon_max_simultaneous_allowed(limit_superweapons: bool) -> Option<
     }
 }
 
-/// C++ EnergyProduction residual for a superweapon template name.
-///
-/// Returns `Some(energy)` where negative values drain power (PUC/Nuke **-10**),
-/// Scud Storm **0**. Non-superweapon templates return `None`.
-
 /// Map a superweapon structure template to its host SpecialPowerType.
 ///
 /// Used by C++ SpecialPowerModule::onSpecialPowerCreation / startPowerRecharge

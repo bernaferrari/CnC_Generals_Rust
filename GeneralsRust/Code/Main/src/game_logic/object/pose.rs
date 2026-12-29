@@ -596,12 +596,6 @@ impl Object {
         self.health_box_anchor().1
     }
 
-    /// C++ ActiveBody visual condition + Drawable::reactToBodyDamageStateChange.
-
-    /// C++ ProductionUpdate MODELCONDITION_CONSTRUCTION_COMPLETE.
-
-    /// C++ RadarUpdate::extendRadar.
-
     /// C++ ProductionUpdate door:
     /// OPENING → WAITING_OPEN → CLOSING → idle.
     /// `theWaitingToCloseFlags` is never set (ProductionUpdate.cpp:513-582).
@@ -882,8 +876,6 @@ impl Object {
         self.refresh_model_condition_bits();
         true
     }
-
-    /// C++ MODELCONDITION_ACTIVELY_CONSTRUCTING (dozer or factory).
 
     /// C++ BuildAssistant sell scaffold model (start of sell).
     /// C++ TechBuildingBehavior MODELCONDITION_CAPTURED.

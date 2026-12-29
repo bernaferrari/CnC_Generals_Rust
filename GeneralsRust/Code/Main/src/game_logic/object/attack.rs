@@ -1418,8 +1418,6 @@ impl Object {
         }
     }
 
-    /// C++ Weapon::setLeechRangeActive residual for a weapon slot.
-
     /// C++ FiringTracker::shotFired FireSoundLoopTime.
     /// Extends the looping fire-audio deadline; records start when newly armed.
     pub fn stamp_fire_sound_loop_after_shot(

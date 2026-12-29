@@ -715,11 +715,6 @@ pub fn should_apply_parachute_free_fall_damage(
     is_parachuting && is_significantly_above_terrain(height_above_terrain)
 }
 
-/// Advance parachute residual sink toward ground (y height axis).
-///
-/// Returns (new_height, landed). Open-chute residual rate (legacy helper).
-/// Linear parachute sink.
-
 /// Step open-chute XZ toward landingOverride.
 ///
 /// Returns (new_x, new_z, moved). Y is driven separately by sink residual.

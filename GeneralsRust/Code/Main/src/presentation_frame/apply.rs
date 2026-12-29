@@ -1279,8 +1279,6 @@ impl PresentationFrame {
         );
     }
 
-    /// Apply selection panel to unit command grid (context-sensitive residual).
-
     /// C++ `ControlBar::populateCommand` — CommandSet.ini slots 1-14 only.
     /// Never invent Patrol / Scatter / Attitude / Cheer / Deploy / PurchaseScience.
     pub fn unit_command_buttons(&self) -> Vec<crate::ui::UnitCommandButton> {

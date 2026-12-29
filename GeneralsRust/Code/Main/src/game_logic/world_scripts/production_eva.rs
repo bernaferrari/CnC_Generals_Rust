@@ -156,13 +156,6 @@ impl GameLogic {
             .is_some_and(|id| self.is_local_player(id))
     }
 
-    /// C++ TheEva->setShouldPlay(EVA_BuildingSabotaged) when victim is local.
-
-    /// C++ CrateCollide::doSabotageFeedbackFX.
-    ///
-    /// Type-specific MiscAudio cue + Drawable::flashAsSelected on the victim.
-    /// Fake buildings skip additional feedback (C++ early return).
-
     /// C++ SabotageSupplyCenter floating cash text:
     /// green GUI:AddCash over saboteur (z+20), red GUI:LoseCash over victim (z+30).
     pub fn spawn_sabotage_cash_floating_texts(
@@ -252,25 +245,6 @@ impl GameLogic {
         self.special_ops.unit_abilities.saboteur.record_feedback_fx();
     }
 
-    /// C++ TheEva->setShouldPlay(EVA_BuildingBeingStolen) when capture prep starts.
-
-    /// C++ TheEva->setShouldPlay(EVA_VehicleStolen) when hijack victim is local.
-
-    /// C++ Object::onDie EVA residual for local non-self-inflicted losses.
-    ///
-    /// - STRUCTURE + MP_COUNT_FOR_VICTORY-class → EVA_BuildingLost (C++ typo BuldingLost)
-    /// - INFANTRY or VEHICLE → EVA_UnitLost + RADAR_EVENT_FAKE residual
-
-    /// C++ Radar::tryUnderAttackEvent.
-    ///
-    /// Throttled by tryEvent distance/time residual. Fires radar attack message,
-    /// audio, and EVA BaseUnderAttack / AllyUnderAttack for victory-class
-    /// structures owned by local / allied players.
-
-    /// C++ Eva::shouldPlayLowPower residual for the local player.
-
-    /// C++ TheEva->setShouldPlay(EVA_UpgradeComplete) (local player).
-
     /// Classify superweapon residual family from template name.
     /// Returns Some("particle"|"nuke"|"scud") for EVA SuperweaponReady paths.
     pub fn classify_superweapon_eva_kind(template_name: &str) -> Option<&'static str> {
@@ -343,10 +317,6 @@ impl GameLogic {
             .and_then(Self::classify_superweapon_eva_power)?;
         Some((obj.owner_player_id, kind))
     }
-
-    /// C++ InGameUI SuperweaponReady EVA (own/ally/enemy × type).
-
-    /// C++ Player::onStructureConstructionComplete SuperweaponDetected EVA.
 
     /// Map HostSuperweaponKind residual to EVA SuperweaponLaunched family key.
     /// Only ParticleCannon / NuclearMissile / ScudStorm map to C++ launched EVA.
@@ -850,14 +820,6 @@ impl GameLogic {
         self.feedback.eva_announcements.request(event);
         #[cfg(test)] { self.observations.announcements.eva_superweapon_ready = self.observations.announcements.eva_superweapon_ready.saturating_add(1); }
     }
-
-    /// C++ ProductionUpdate RADAR_EVENT_UPGRADE + UPGRADE:UpgradeComplete.
-    ///
-    /// Creates a radar event at a producer structure (or team centroid residual)
-    /// and queues a localized upgrade-complete radar message for the local player.
-
-    /// C++ structure construction-complete residual feedback for local owner:
-    /// radar message + authored dozer getVoiceTaskComplete + model condition bit.
 
     /// C++ SpecialPowerModule::onSpecialPowerCreation residual for SW structures.
     ///

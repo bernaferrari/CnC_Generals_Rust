@@ -81,11 +81,6 @@ impl GameLogic {
             .expect("valid explicit standalone mood fixture");
     }
 
-    /// C++ AIUpdateInterface::getMoodMatrixActionAdjustment.
-    ///
-    /// Uses `ai_attitude` on the object (-2 Sleep .. +2 Aggressive).
-    /// Player-controlled residual always returns ACTION_OK.
-
     /// C++ AI vision mood factor (AI_VISIONFACTOR_MOOD).
     pub fn adjusted_vision_range_for_mood(&self, unit_id: ObjectId) -> f32 {
         self.host_adjusted_vision_range(unit_id, false)
@@ -369,8 +364,6 @@ impl GameLogic {
         }
         best.map(|(id, _)| id)
     }
-
-    /// C++ Object::setStatus(OBJECT_STATUS_REPULSOR).
 
     /// C++ Player::setLogicalRetaliationModeEnabled.
     pub fn set_logical_retaliation_mode(&mut self, player_id: u32, enabled: bool) {

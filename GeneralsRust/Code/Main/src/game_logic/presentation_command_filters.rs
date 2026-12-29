@@ -1,19 +1,5 @@
 //! Presentation command filters.
 
-/// Lookup residual name index (exact match).
-
-/// Cmd-filter + env presentation-only residual method names.
-
-/// Ordered residual navigation steps.
-
-/// Runtime-host command residual names.
-
-/// Honesty: method names residual pack.
-
-/// Honesty: nav steps + runtime-host cmd residual pack.
-
-/// Composite residual honesty pack.
-
 /// Sell identity from presentation freeze only (no live get_object).
 pub fn presentation_selected_sellable_structure_ids(
     frame: Option<&crate::presentation_frame::PresentationFrame>,

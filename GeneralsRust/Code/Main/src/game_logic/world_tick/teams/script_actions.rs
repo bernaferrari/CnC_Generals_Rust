@@ -401,11 +401,6 @@ impl GameLogic {
         best.map(|(id, _)| id)
     }
 
-    /// C++ AIIdleState repulsor branch + AIMoveAwayFromRepulsors.
-    ///
-    /// For KINDOF_CAN_BE_REPULSED idle units: flee closest repulsor via
-    /// ai_move_away_from_unit / request_safe_path residual.
-
     /// C++ AIUpdateInterface::notifyCrate host bridge.
     pub fn notify_unit_crate(&mut self, unit_id: ObjectId, crate_id: ObjectId) -> bool {
         let Some(u) = self.objects.get_mut(&unit_id) else {

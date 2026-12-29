@@ -4,8 +4,6 @@ use super::super::super::*;
 use super::{PursuitPathCheck, pursuit_path_check, spawns_are_the_weapons_forces_on_ground};
 
 impl GameLogic {
-    /// C++ canPursue residual for AttackStateMachine CHASE vs APPROACH.
-
     /// C++ outOfWeaponRangeObject state condition.
     ///
     /// True when view is LOS-blocked or target is outside attack range

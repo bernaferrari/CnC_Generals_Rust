@@ -437,8 +437,6 @@ impl AssetManager {
     }
 }
 
-/// Global asset manager instance
-
 /// Initialize the global asset manager
 pub async fn init_asset_manager(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
     init_asset_manager_with_sources(device, queue, &[], None, |_| Ok(()))

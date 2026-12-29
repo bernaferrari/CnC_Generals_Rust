@@ -414,8 +414,6 @@ impl CnCGameEngine {
         });
     }
 
-    /// C++ ControlBar named command button (Upgrade/Cancel/Stop/…).
-
     pub(super) fn arm_pending_unit_ability(&mut self, ability: PendingUnitAbility) {
         if self.orders.pending_structure_placement.is_some() {
             self.cancel_structure_placement_from_ui();

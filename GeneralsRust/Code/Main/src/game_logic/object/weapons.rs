@@ -325,15 +325,6 @@ impl Object {
             .is_none_or(|rules| rules.allowed_nationalism)
     }
 
-    /// C++ WeaponSet model-condition residual for PREATTACK/FIRING/BETWEEN/RELOADING A/B/C.
-    ///
-    /// Maps `weapon_fire_status` + active slot onto ModelConditionFlags bits
-    /// (ALLOW_SURRENDER-off layout: PREATTACK_A=35 .. RELOADING_C=46).
-
-    /// C++ Object::getAmmoPipShowingInfo.
-    ///
-    /// Returns `(clip_size, remaining_ammo)` for the first ShowsAmmoPips weapon.
-
     /// C++ Weapon::getPercentReadyToFire residual for one slot (0.0..1.0).
     fn weapon_slot_percent_ready_to_fire(
         &self,
@@ -1169,8 +1160,6 @@ impl Object {
         current_time - weapon.last_fire_time < interval - 1e-6
     }
 
-    /// C++ PartitionManager::getRelativeAngle2D residual to a world position.
-
     /// Normalize angle to (-PI, PI].
     pub fn normalize_angle_rad(a: f32) -> f32 {
         let mut x = a % (std::f32::consts::TAU);
@@ -1215,8 +1204,6 @@ impl Object {
 
         Self::normalize_angle_rad(actual - desired).abs() <= rel_thresh.max(0.0)
     }
-
-    /// C++ TurretAI::setTurretTargetObject (object-local).
 
     /// C++ TurretAI::friend_turnTowardsPitch.
     pub fn turn_turret_towards_pitch_rad(

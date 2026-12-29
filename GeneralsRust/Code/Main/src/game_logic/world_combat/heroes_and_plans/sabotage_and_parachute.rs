@@ -2,14 +2,6 @@
 use super::*;
 
 impl GameLogic {
-    /// C++ SabotageInternetCenterCrateCollide residual deepen.
-    ///
-    /// - `disableInternetCenterSpyVision` on every team FSInternetCenter
-    /// - `setDisabledUntil(DISABLED_HACKED)` on the sabotaged center
-    /// - `disableHacker` on contained occupants
-    ///
-    /// Returns (internet_centers_spy_disabled, hackers_disabled).
-
     /// C++ SabotageSuperweaponCrateCollide::executeCrateBehavior
     /// (`SabotageSuperweaponCrateCollide.cpp:117-126`): walk every behavior
     /// module, `getSpecialPower()`, `startPowerRecharge()` on each.

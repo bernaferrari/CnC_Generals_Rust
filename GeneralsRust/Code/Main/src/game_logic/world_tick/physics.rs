@@ -125,25 +125,6 @@ impl GameLogic {
             })
     }
 
-    /// Advance Physics stun residual on all shocked units.
-    ///
-    /// Refreshes cell_is_cliff / cell_is_underwater from terrain before each tick
-    /// so testStunnedUnitForDestruction sees live surface residual.
-
-    /// C++ PhysicsBehavior onCollide vehicle crash weapon residual.
-    ///
-    /// Fires temp crash weapon name residual (splash damage at vehicle) and
-    /// destroys the vehicle when falling into a structure.
-
-    /// C++ PhysicsBehavior onCollide immobile bounce residual (stiffness / parachute).
-    ///
-    /// Returns true if bounce was applied. Vehicle crash path is separate
-    /// (`apply_vehicle_crash_into_immobile`).
-
-    /// C++ PhysicsBehavior::checkForOverlapCollision residual between two objects.
-    ///
-    /// `same_team` treats relationship as allies (no crush).
-
     /// C++ PhysicsBehavior::onCollide residual orchestration (host).
     ///
     /// Order: ignore-collisions gate → mutual parachute skip → overlap crush

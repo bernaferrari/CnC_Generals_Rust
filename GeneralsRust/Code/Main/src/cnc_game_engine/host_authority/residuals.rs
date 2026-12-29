@@ -751,11 +751,6 @@ impl CnCGameEngine {
         crate::game_logic::Team::USA
     }
 
-    /// Presentation freeze owns match-over / victory-label residual when
-    /// installed (no live re-evaluate dual-read). Boot residual without freeze uses
-    /// host `evaluate_victory_condition`.
-    #[inline]
-
     /// Single boot evaluate of victory condition for residual peels.
     /// Presentation freeze / host_match_over already own InGame outcomes; this only
     /// covers freeze-miss boot probes so match_over and winner share one evaluate.

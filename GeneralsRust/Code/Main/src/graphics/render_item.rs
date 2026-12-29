@@ -888,8 +888,6 @@ impl RenderItem {
         Some(item)
     }
 
-    /// Generate sorting key for render ordering - equivalent to C++ RenderItem::GenerateSortingKey()
-
     /// Apply C++ flashAsSelected residual as emissive boost.
     /// `flash_color` is white for default `flashAsSelected()`, or the already-
     /// saturated house color when C++ passed `&myHouseColor`.

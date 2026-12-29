@@ -391,8 +391,6 @@ impl SkirmishMenu {
         self.setup_action_buttons();
     }
 
-    /// Get configured game settings for starting
-
     /// Production residual: center of the Start action button (for host click path).
     pub fn start_button_center(&self) -> Option<(i32, i32)> {
         self.action_buttons

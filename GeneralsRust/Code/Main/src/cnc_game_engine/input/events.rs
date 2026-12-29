@@ -1104,7 +1104,6 @@ impl CnCGameEngine {
     /// Returns `None` when the gadget is missing, hidden, disabled, zero-sized,
     /// or `get_window_under_cursor` does not hit the named window (or a
     /// descendant). Geometry-only residual is **not** enough.
-
     #[cfg(feature = "game_client")]
     pub(super) fn named_gadget_center_if_hittable(&self, name: &str) -> Option<(i32, i32)> {
         use std::rc::Rc;

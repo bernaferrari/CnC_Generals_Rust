@@ -511,9 +511,6 @@ impl Object {
         transferred
     }
 
-    /// Apply DISABLED_HACKED residual until `until_frame` (absolute host logic frame).
-    /// C++ SpecialAbilityUpdate: setDisabledUntil(DISABLED_HACKED, now + EffectDuration).
-
     /// C++ Drawable::flashAsSelected (default white/house flash, decay 4).
     /// C++ OBJECT_STATUS_DEPLOYED.
     pub fn is_deployed(&self) -> bool {

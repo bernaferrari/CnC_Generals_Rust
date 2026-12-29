@@ -964,11 +964,6 @@ impl Object {
     }
 
     /// Set the AI state for autonomous behavior
-    /// Apply the canonical combat-status state.
-    ///
-    /// Does not re-log host_ai_state (state already last-written). Syncs
-    /// moving/attacking status bits from the authoritative ordinal.
-
     pub fn set_ai_state(
         &mut self,
         state: AIState,

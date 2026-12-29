@@ -1,19 +1,5 @@
 //! Presentation mouse input.
 
-/// Lookup residual name index (exact match).
-
-/// Mouse input presentation-only residual method names.
-
-/// Ordered residual navigation steps.
-
-/// Runtime-host command residual names.
-
-/// Honesty: method names residual pack.
-
-/// Honesty: nav steps + runtime-host cmd residual pack.
-
-/// Composite residual honesty pack.
-
 /// InGame with a presentation freeze → None (no GameLogic dual-read).
 /// Boot/no-frame → Some(game_logic) so classify still has a live residual.
 pub fn mouse_game_logic_for_process_mouse_input(

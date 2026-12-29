@@ -62,11 +62,6 @@ pub const DISABLE_VEHICLE_HACK_DURATION_FRAMES: u32 =
 /// Audio residual when a vehicle pilot is sniped (host-side cue name).
 pub const SNIPE_VEHICLE_AUDIO: &str = "UnitSniped";
 
-/// C++ `SpecialAbilityUpdate` INI `TriggerSound` for Lotus steal/disable/capture.
-/// Cash/disable/capture cases add EVA + floating text only — no extra SFX names.
-
-// --- Special power template names residual ---
-
 /// Retail SuperweaponCashHack special power name.
 pub const SUPERWEAPON_CASH_HACK: &str = "SuperweaponCashHack";
 /// Retail RequiredScience.

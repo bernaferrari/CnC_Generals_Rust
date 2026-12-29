@@ -203,8 +203,6 @@ impl GameLogic {
         self.host_object_mut(id)
     }
 
-    /// Find the nearest supply center (refinery/supply dropzone) for a team.
-
     /// Whether any road leads there. Aircraft need none.
     pub(crate) fn can_get_to(&self, id: ObjectId, to: Vec3) -> bool {
         let Some(unit) = self.objects.get(&id) else { return false };

@@ -97,16 +97,6 @@ pub fn special_power_bit_name_index(name: &str) -> Option<usize> {
     SPECIAL_POWER_BIT_NAME_LIST.iter().position(|&n| n == name)
 }
 
-/// Residual SpecialPower ReloadTime in seconds for host cooldown consume path.
-///
-/// Unknown powers keep object template cooldown (caller default).
-
-/// C++ `SpecialPowerTemplate::m_sharedNSync` / INI `SharedSyncedTimer`.
-///
-/// Superweapons shared across a player's command centers return `true`.
-/// Unit special abilities (TNT, capture, disable, laser lock, charges) return
-/// `false` and keep per-object timers only.
-
 /// C++ `SpecialPowerTemplate::m_requiredScience` (SpecialPower.ini).
 ///
 /// `None` = SCIENCE_INVALID / no RequiredScience line (always science-ok).
@@ -178,7 +168,6 @@ pub fn special_power_required_science(
 /// C++ SpecialPowerTemplate::hasPublicTimer (SpecialPower.ini PublicTimer=Yes).
 ///
 /// These powers show on the InGameUI superweapon countdown list for the local player.
-
 pub fn special_power_has_public_timer(power: &crate::command_system::SpecialPowerType) -> bool {
     use crate::command_system::SpecialPowerType as P;
     matches!(

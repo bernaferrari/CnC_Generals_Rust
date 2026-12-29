@@ -386,11 +386,6 @@ impl GameLogic {
         )
     }
 
-    /// Make this world's engine-store bundle the ambient resolution target
-    /// (C++ single-world engine: the world being started or committed is THE
-    /// world). Idempotent per bundle — a live world resetting itself must
-    /// not push a duplicate active-stack entry.
-
     /// Bind this instance's WorldServices (nested CommonServices), MainServices,
     /// and logic random stream for the duration of `f` only. Nested restore is
     /// stack-based; a peer instance left alive on the same thread cannot observe

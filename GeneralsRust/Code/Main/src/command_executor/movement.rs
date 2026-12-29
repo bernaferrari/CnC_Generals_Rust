@@ -520,12 +520,6 @@ impl<'a> CommandExecutor<'a> {
         CommandResult::Success
     }
 
-    /// C++ AIGroup::groupMoveToPosition / computeIndividualDestination residual.
-    ///
-    /// Sort movers near→far to the click, take the nearest unit as the free-move
-    /// "center", then offset each unit's goal by its (clamped) vector from that
-    /// center — preserves relative formation instead of inventing a ring.
-
     /// C++ AIGroup player move/stop stealth residual: delay mood auto-acquire until
     /// unstealthed combat stealth units can cloak again.
     pub(super) fn apply_player_stealth_mood_delay(&mut self, unit_ids: &[ObjectId]) {

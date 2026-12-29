@@ -328,8 +328,6 @@ impl OptionsMenu {
         }
     }
 
-    /// Initialize options menu
-
     /// Read a bool option (gameplay toggles).
     pub fn bool_option(&self, key: &str) -> Option<bool> {
         for controls in self.options.values() {

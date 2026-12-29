@@ -58,7 +58,6 @@ pub const INFERNO_FIRE_BURN_AUDIO: &str = "InfernoCannonFire";
 /// Whether template is a residual Inferno Cannon that spawns fire zones.
 ///
 /// Excludes projectile shells (`InfernoTankShell`).
-
 pub fn is_inferno_cannon_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n == "testinfernocannon" || n == "test_inferno_cannon" {

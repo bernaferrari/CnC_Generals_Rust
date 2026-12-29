@@ -97,10 +97,6 @@ impl GameLogic {
         self.private_idle(unit_id)
     }
 
-    /// C++ AIAttackAimAtTargetState::onEnter residual.
-
-    /// C++ AIAttackState::onEnter residual — start nested AttackStateMachine at AIM.
-
     /// C++ Object::chooseBestWeaponForTarget / AIAttackState::chooseWeapon residual.
     ///
     /// Locks `active_weapon_slot` to the PreferMostDamage residual choice.
@@ -178,13 +174,6 @@ impl GameLogic {
         }
         true
     }
-
-    /// C++ cannotPossiblyAttackObject state condition residual.
-    ///
-    /// True when the attacker cannot possibly continue attacking the victim
-    /// (dead, no weapon, same team residual, stealthed undetected).
-
-    /// C++ WeaponSet::getAbleToAttackSpecificObject residual (host-simplified).
 
     /// C++ AIUpdateInterface::transferAttack residual.
     ///

@@ -102,16 +102,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ DozerAIUpdate.cpp:318-348 — PICK_ACTION_POS re-issues the approach
-    /// order until arrival. The host issues the walk once; an approach path
-    /// queued the same frame its scaffold was created can install without ever
-    /// integrating (velocity stays zero, percent frozen at 0). Called from
-    /// `update()` AFTER the fixed step — the proven integration timing (paths
-    /// queued between ticks install and walk). Throttled to once a second.
-
-    /// C++ `DozerAIUpdate::startBuildingSound` / Worker twin.
-    /// Plays the building's PerUnitSound "UnderConstruction" on the site.
-
     pub fn start_building_sound(&mut self, site_id: ObjectId, _template_name: &str, pos: Vec3) {
         let Some(event) = self.objects.get(&site_id).and_then(|site| {
             crate::game_logic::audio_dispatch_impl::resolve_receiving_per_unit_sound(

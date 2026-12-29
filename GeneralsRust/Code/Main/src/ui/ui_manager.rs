@@ -661,8 +661,6 @@ impl UIManager {
         }
     }
 
-    /// Mutable access to the in-game HUD (structure placement residual).
-
     /// Retail end-of-match Victory/Defeat screen.
     pub fn show_match_result(&mut self, victory: bool, local_player_id: u32) {
         if victory {

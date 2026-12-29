@@ -1248,9 +1248,6 @@ impl CnCGameEngine {
         });
     }
 
-    /// Issue Stop to all friendly mobile units (Ctrl+Alt+S is structures).
-    /// Ctrl+Shift+Period residual: stop everything friendly.
-
     /// Runtime-host residual: ensure at least one local mobile is selected.
     pub(super) fn ensure_host_mobile_selection(&mut self) {
         if !self.selection.selected_objects.is_empty() {

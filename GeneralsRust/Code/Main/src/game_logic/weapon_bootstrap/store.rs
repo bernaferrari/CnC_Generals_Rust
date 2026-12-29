@@ -87,11 +87,6 @@ pub(super) fn try_load_weapon_ini_from_disk() -> usize {
     total
 }
 
-/// Seed minimal real-ish stats for host golden units when INI is unavailable.
-///
-/// Values match retail Weapon.ini entries used by those units (damage/range).
-/// Delay is stored in logic frames (30 FPS) after msec conversion.
-
 pub(super) fn seed_death_type_for(
     name: &str,
     damage_type: generals_sim::damage::DamageType,

@@ -177,12 +177,6 @@ impl GameLogic {
         self.behavior.upgrade_effects.host_upgrades.record_cancel(upgrade_name, player_id);
     }
 
-    /// Matches C++ ProductionUpdate upgrade-complete: player mask + object giveUpgrade.
-
-    /// C++ StatusBitsUpgrade::upgradeImplementation residual for team units.
-
-    /// C++ PassengersFireUpgrade residual for Helix BattleBunker unlock.
-
     /// C++ ActiveShroudUpgrade::upgradeImplementation.
     pub fn apply_active_shroud_upgrade(&mut self, id: ObjectId, new_shroud_range: f32) -> bool {
         let Some(obj) = self.objects.get_mut(&id) else {

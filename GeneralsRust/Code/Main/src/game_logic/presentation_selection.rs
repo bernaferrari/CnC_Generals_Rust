@@ -1,21 +1,5 @@
 //! Presentation selection.
 
-/// Lookup residual name index (exact match).
-
-/// UI helpers presentation-only residual method names.
-
-/// Ordered residual navigation steps.
-
-/// Runtime-host command residual names.
-
-/// Honesty: method names residual pack.
-
-/// Honesty: nav steps + runtime-host cmd residual pack.
-
-/// Composite residual honesty pack.
-
-/// Source residual: can_produce / under_construction / special_power_ready are presentation-only.
-
 /// When a presentation freeze is installed, it owns selection residual
 /// (even if empty). Engine `selected_objects` / host-match ids are boot fallbacks
 /// only. Never dual-reads GameLogic `get_player` / `player_selected_objects`.

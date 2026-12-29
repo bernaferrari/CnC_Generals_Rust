@@ -257,8 +257,6 @@ impl ThingTemplate {
         }
     }
 
-    /// C++ WeaponSet.cpp:869-877 — victim matches this slot's PreferredAgainst.
-
     /// C++ WeaponSet.cpp:816-822 — AutoChooseSources includes FROM_PLAYER /
     /// FROM_AI / DEFAULT_SWITCH_WEAPON. NONE (mask 0) is button-only.
     pub fn slot_allows_auto_choose(&self, slot: u8) -> bool {

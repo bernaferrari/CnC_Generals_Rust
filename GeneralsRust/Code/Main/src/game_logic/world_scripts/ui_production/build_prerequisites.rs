@@ -254,8 +254,6 @@ impl GameLogic {
         self.count_superweapon_link_key_owned_by_player_for_template(player_id, template_name) < max
     }
 
-    /// Enqueue unit production on a building if permitted.
-
     /// Living units of template for a team + queued production of that template residual.
     pub fn count_team_units_of_template_owned_or_queued(
         &self,

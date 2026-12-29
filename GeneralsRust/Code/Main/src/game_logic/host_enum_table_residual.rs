@@ -279,8 +279,6 @@ pub const MODELCONDITION_CONTINUOUS_FIRE_MEAN: u32 = 85;
 #[cfg(test)]
 pub const MODELCONDITION_CONTINUOUS_FIRE_FAST: u32 = 86;
 
-/// Lookup ModelCondition bit-name index.
-
 /// C++ MODELCONDITION_CONSTRUCTION_COMPLETE residual bit index from name table.
 pub fn construction_complete_model_bit() -> u32 {
     ModelConditionFlags::CONSTRUCTION_COMPLETE as u32
@@ -295,8 +293,6 @@ pub fn radar_extending_model_bit() -> u32 {
 pub fn radar_upgraded_model_bit() -> u32 {
     ModelConditionFlags::RADAR_UPGRADED as u32
 }
-
-/// C++ MODELCONDITION_DOOR_1_OPENING residual bit.
 
 /// C++ MODELCONDITION_AWAITING_CONSTRUCTION residual bit.
 pub fn awaiting_construction_model_bit() -> u32 {

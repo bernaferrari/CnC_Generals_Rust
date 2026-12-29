@@ -764,8 +764,6 @@ impl CommandSystem {
         false
     }
 
-    /// Validate if selected units can gather from a resource target
-
     /// RMB target classification from presentation freeze.
     /// Selected-unit capability probes prefer `selected_presentation`;
     /// live GameLogic unit dual-read is boot residual only.

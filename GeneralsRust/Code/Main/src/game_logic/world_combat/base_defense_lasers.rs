@@ -99,8 +99,6 @@ impl GameLogic {
         self.observations.combat.patriot_assist_accepts
     }
 
-    /// Weapon.ini LaserName residual beams still live at the current frame.
-
     /// C++ ProjectileStreamUpdate presentation.
     pub fn projectile_stream_snapshot(
         &self,

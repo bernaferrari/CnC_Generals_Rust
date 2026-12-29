@@ -847,11 +847,6 @@ impl Object {
         self.unit_ai_runtime.clear_guard_chase();
     }
 
-    /// C++ AIUpdateInterface::privateGuardRetaliate.
-    ///
-    /// Clears current goal, anchors at `pos` (unit position if None), sets
-    /// goal victim, enters GuardRetaliating, optional max shots.
-
     /// C++ AIUpdateInterface::notifyCrate.
     pub fn notify_crate(&mut self, crate_id: ObjectId) {
         self.orders.crate_created = Some(crate_id);

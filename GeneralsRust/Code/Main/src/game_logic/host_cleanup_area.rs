@@ -132,8 +132,6 @@ pub fn cleanup_scan_requires_move(scan_range: f32, attack_range: f32) -> bool {
     scan_range > attack_range
 }
 
-/// Whether template can issue CleanupArea (ambulance detox or dozer clear).
-
 /// Per-frame cleanup stream projectile step speed.
 pub fn cleanup_stream_missile_step_speed(ignited_and_steering: bool) -> f32 {
     if ignited_and_steering {

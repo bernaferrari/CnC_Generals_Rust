@@ -1032,11 +1032,6 @@ impl Player {
         }
     }
 
-    /// Queue an upgrade for this player when not already queued/completed and affordable.
-    /// Credit absolute supplies (income residual) and log economy channel.
-
-    /// C++ ScoreKeeper::addMoneyEarned.
-
     /// C++ AcademyStats::recordBuildingCapture.
     pub fn record_building_capture(&mut self) {
         self.statistics.structures_captured = self.statistics.structures_captured.saturating_add(1);
@@ -1611,10 +1606,6 @@ impl Default for SkirmishRulesState {
         }
     }
 }
-
-/// Main GameLogic system
-
-/// C++ BuildAssistant FRAMES_TO_ALLOW_SCAFFOLD (LOGICFRAMES_PER_SECOND * 1.5 = 45).
 
 /// C++ FactionBuilding.ini RebuildHoleBehavior WorkerRespawnDelay = 20000ms → 600f.
 pub(super) const REBUILD_HOLE_WORKER_RESPAWN_FRAMES: u32 = 600;

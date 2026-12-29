@@ -2,37 +2,6 @@
 use super::*;
 
 impl GameLogic {
-    /// When an AI computer unit kills and a money crate is spawned nearby, notify.
-    ///
-    /// C++ CreateCrateDie: only PLAYER_COMPUTER killers get notifyCrate.
-
-    /// C++ CreateCrateDie::onDie residual for host destruction processing.
-    ///
-    /// Uses victim template `create_crate_data` list + last_damage_source as killer.
-    /// Spawns money crates and notifies computer killers.
-
-    /// C++ SalvageCrateCollide::executeCrateBehavior.
-    ///
-    /// Priority: armor set → weapon set (chance) → level (chance) → money.
-    /// Returns (kind label, money granted).
-
-    /// C++ VeterancyCrateCollide::executeCrateBehavior (non-pilot AOE).
-    ///
-    /// Grants `levels` to picker and same-team allies within effect_range
-    /// (0 range = picker only). Fail-closed: not full pilot goal-object gate.
-
-    /// Heals all living objects owned by the picker player (C++ healAllObjects).
-
-    /// C++ ShroudCrateCollide::executeCrateBehavior.
-    ///
-    /// Permanently reveals the map for the picker's player (PartitionManager
-    /// revealMapForPlayer).
-
-    /// C++ ScriptEngine::transferObjectName (host bridge).
-    ///
-    /// Moves a script-visible name from `from_id` to `to_id` via host name field
-    /// + NamedObjectTracker when available.
-
     /// C++ `targetCanEject`: a target exposes any `EjectPilotDie` interface.
     ///
     /// Vehicle/hijack eligibility remains owned by the surrounding Hijacker
