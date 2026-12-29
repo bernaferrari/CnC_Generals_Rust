@@ -1,11 +1,14 @@
 use super::*;
 
 pub(super) struct Track {
+    pub appeared: Option<u32>,
     pub pushed: f32,
     pub exposed: u32,
     pub last: Vec2,
     facing: f32,
     window: Vec2,
+    window_ticks: u32,
+    pub motion: quality::Motion,
     velocity: Vec2,
     acceleration: Vec2,
     goal: Option<Vec2>,
@@ -15,7 +18,7 @@ pub(super) struct Track {
     pub stalled_ticks: u32,
     pub unproductive_ticks: u32,
     closest: f32,
-    since_progress: u32,
+    pub since_progress: u32,
     pub current_stall: u32,
     pub longest_stall: u32,
     pub max_drift: f32,
@@ -27,11 +30,14 @@ pub(super) struct Track {
 impl Track {
     pub fn new(a: &Agent) -> Self {
         Self {
+            appeared: None,
             pushed: 0.,
             exposed: 0,
             last: a.pos,
             facing: a.heading,
             window: a.pos,
+            window_ticks: 0,
+            motion: quality::Motion::default(),
             velocity: a.velocity,
             acceleration: Vec2::ZERO,
             goal: a.goal,
@@ -51,16 +57,36 @@ impl Track {
         }
     }
 
+    /// The referee relocated the actor without a corresponding drive step.
+    pub fn teleport(&mut self, pos: Vec2) {
+        self.last = pos;
+        self.reset_leg(pos, self.goal);
+    }
+
+    fn reset_leg(&mut self, origin: Vec2, goal: Option<Vec2>) {
+        self.still = 0;
+        self.closest = goal.map_or(f32::INFINITY, |p| origin.distance(p));
+        self.since_progress = 0;
+        self.current_stall = 0;
+        self.window = origin;
+        self.window_ticks = 0;
+        self.motion.reset_order();
+    }
+
     pub fn sample(&mut self, tick: u32, start: &Agent, a: &Agent, grid: &Grid, moving: bool) {
+        self.appeared.get_or_insert(tick - 1);
         self.exposed += u32::from(grid.ground_at(a.pos) == crate::Ground::Exposed);
-        let step = self.last.distance(a.pos);
+        let origin = self.last;
+        let displacement = a.pos - origin;
+        let step = displacement.length();
         let acceleration = (a.velocity - self.velocity) / DT;
         self.jerk += (acceleration - self.acceleration).length() / DT;
         self.acceleration = acceleration;
         self.velocity = a.velocity;
         self.travel += step;
-        let delta = (a.heading - self.facing).abs() % std::f32::consts::TAU;
-        self.turn += delta.min(std::f32::consts::TAU - delta);
+        let delta = a.heading - self.facing;
+        let turn = delta - (delta / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+        self.turn += turn.abs();
         self.facing = a.heading;
         self.last = a.pos;
         if self.goal != a.goal {
@@ -69,10 +95,7 @@ impl Track {
             // Moving posts change every tick. Resetting the sample origin
             // here would make even full-speed movement look stationary.
             if !moving {
-                self.closest = a.goal.map_or(f32::INFINITY, |p| a.pos.distance(p));
-                self.since_progress = 0;
-                self.current_stall = 0;
-                self.window = a.pos;
+                self.reset_leg(origin, a.goal);
             }
         }
         let Some(goal) = a.goal else {
@@ -82,7 +105,8 @@ impl Track {
             return;
         };
         let range = a.pos.distance(goal);
-        let home = range <= a.tolerance();
+        let tolerance = grid.objective.rally_radius.unwrap_or_else(|| a.tolerance());
+        let home = range <= tolerance;
         if home && step <= DT * 2. && a.velocity.length_squared() <= 4. {
             self.still += 1;
             if self.still == HOLD {
@@ -104,8 +128,26 @@ impl Track {
             self.since_progress += 1;
             self.unproductive_ticks += u32::from(self.since_progress > 3 * HZ);
         }
+        self.motion.worst_lull = self.motion.worst_lull.max(self.since_progress);
+        self.motion.sample(
+            tick,
+            a,
+            quality::Step {
+                displacement,
+                turn,
+                moving,
+                home,
+                beyond_post: range > tolerance + a.tolerance() * 0.25,
+                quiet: self.still > 0,
+                speed_limit: grid.speed(a.kind),
+                toward: goal - a.pos,
+            },
+        );
+
+        self.window_ticks += 1;
         if tick.is_multiple_of(HOLD) {
-            if !home
+            if self.window_ticks == HOLD
+                && !home
                 && self.window.distance(a.pos)
                     < grid.limits(a.kind, a.pos).speed * 0.1 * HOLD as f32 * DT
             {
@@ -116,6 +158,7 @@ impl Track {
                 self.current_stall = 0;
             }
             self.window = a.pos;
+            self.window_ticks = 0;
         }
     }
 }

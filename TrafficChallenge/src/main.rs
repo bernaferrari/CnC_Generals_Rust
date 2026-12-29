@@ -2,8 +2,9 @@ use std::{env, path::PathBuf, process::ExitCode};
 use traffic_challenge::{evaluation, replay::Replay, scenarios, solver::Solver};
 
 const USAGE: &str =
-    "traffic-challenge [all|quick|field|tactics|extreme|SCENE] [--seed N] [--json] [--replay FILE.html]
+    "traffic-challenge [all|quick|field|tactics|battlefield|control|dynamics|groups|logistics|scale|endurance|extreme|SCENE] [--seed N] [--json] [--replay FILE.html]
   --list [SUITE]  Show the available courses
+  --trace FILE    Run a local game capture instead of a generated course
   --seed N        Vary layout, orientation and actor IDs (default 0)
   --order N       Permute actors independently of layout (default 0)
   --wasm FILE     Judge a compiled solver (requires --features judge)
@@ -31,6 +32,18 @@ fn suite(name: &str) -> Option<Vec<&'static str>> {
             "stress-100000",
         ]),
         "tactics" => Some(scenarios::TACTICS.to_vec()),
+        "battlefield" => Some(scenarios::BATTLEFIELD.to_vec()),
+        "control" | "dynamics" => Some(
+            scenarios::BATTLEFIELD
+                .iter()
+                .copied()
+                .filter(|n| scenarios::DYNAMICS.contains(n) == (name == "dynamics"))
+                .collect(),
+        ),
+        "groups" => Some(scenarios::GROUPS.to_vec()),
+        "logistics" => Some(scenarios::LOGISTICS.to_vec()),
+        "scale" => Some(scenarios::SCALE.to_vec()),
+        "endurance" => Some(scenarios::ENDURANCE.to_vec()),
         "field" => Some(scenarios::FIELD.to_vec()),
         "extras" => Some(scenarios::EXTRA_NAMES.to_vec()),
         _ => None,
@@ -39,6 +52,7 @@ fn suite(name: &str) -> Option<Vec<&'static str>> {
 
 fn execute() -> Result<(), String> {
     let mut order = 0;
+    let mut trace = None;
     let mut args = env::args().skip(1);
     let (mut name, mut seed, mut json, mut replay) = (None, 0, false, None);
     #[cfg(feature = "judge")]
@@ -53,7 +67,9 @@ fn execute() -> Result<(), String> {
             "--list" => {
                 let which = args.next().unwrap_or_else(|| "all".into());
                 let names = suite(&which).ok_or_else(|| format!("unknown suite {which}"))?;
-                println!("{}", names.join("\n"));
+                for name in names {
+                    println!("{name}");
+                }
                 return Ok(());
             }
             "-h" | "--help" => {
@@ -72,6 +88,9 @@ fn execute() -> Result<(), String> {
                     .and_then(|v| v.parse().ok())
                     .ok_or("invalid --order")?
             }
+            "--trace" if trace.is_none() => {
+                trace = Some(PathBuf::from(args.next().ok_or("missing capture path")?));
+            }
             "--seed" => {
                 seed = args
                     .next()
@@ -89,8 +108,16 @@ fn execute() -> Result<(), String> {
             _ => return Err(format!("unexpected argument {arg}\n{USAGE}")),
         }
     }
-    let name = name.as_deref().unwrap_or("all");
+    if trace.is_some() && (name.is_some() || order != 0 || seed != 0) {
+        return Err("traces have fixed layouts and actor order".into());
+    }
+    let name = name
+        .as_deref()
+        .unwrap_or(if trace.is_some() { "game-trace" } else { "all" });
     let names = if let Some(names) = suite(name) {
+        if names.is_empty() {
+            return Err(format!("suite {name} is unavailable in this checkout"));
+        }
         if replay.is_some() {
             return Err("choose a single course for --replay".into());
         }
@@ -100,7 +127,7 @@ fn execute() -> Result<(), String> {
     };
     if !json {
         println!(
-            "{:<10} {:>12} {:>8} {:>8} {:>7} {:>9} {:>8} {:>8} {:>10} {:>10} {:>7}",
+            "{:<17} {:>12} {:>8} {:>8} {:>7} {:>9} {:>8} {:>8} {:>10} {:>9} {:>9} {:>9} {:>9} {:>6} {:>6} {:>7}",
             "course",
             "settled",
             "by 20s",
@@ -109,15 +136,24 @@ fn execute() -> Result<(), String> {
             "turn deg",
             "overlap",
             "walls",
-            "plan ms",
-            "tick ms",
+            "plan p95",
+            "p50",
+            "p95",
+            "p99",
+            "peak",
+            "late",
+            "streak",
             "score"
         );
     }
     let mut reports = Vec::new();
     for name in names {
-        let scene = scenarios::build_ordered(name, seed, order)
-            .ok_or_else(|| format!("unknown course {name}. Try --list"))?;
+        let scene = if let Some(file) = &trace {
+            traffic_challenge::trace::load(file)?
+        } else {
+            scenarios::build_ordered(name, seed, order)
+                .ok_or_else(|| format!("unknown course {name}. Try --list"))?
+        };
 
         let mut frames = replay.as_ref().map(|_| Replay::default());
         let native = |frames| {
@@ -139,7 +175,7 @@ fn execute() -> Result<(), String> {
         if !json {
             let o = &report.outcome;
             println!(
-                "{:<10} {:>12} {:>8} {:>8} {:>7.2} {:>9.0} {:>8} {:>8} {:>10.3} {:>10.3} {:>7.2}",
+                "{:<17} {:>12} {:>8} {:>8} {:>7.2} {:>9.0} {:>8} {:>8} {:>10.3} {:>9.3} {:>9.3} {:>9.3} {:>9.3} {:>6} {:>6} {:>7.2}",
                 name,
                 format!("{}/{}", o.settled, o.ordered),
                 o.settled_20s,
@@ -150,7 +186,12 @@ fn execute() -> Result<(), String> {
                 o.final_overlaps,
                 o.wall_ticks,
                 report.planner.p95_ms,
+                report.tick.p50_ms,
                 report.tick.p95_ms,
+                report.tick.p99_ms,
+                report.tick.peak_ms,
+                report.tick.late_ticks,
+                report.tick.longest_late_streak,
                 o.score
             );
         }
@@ -164,7 +205,7 @@ fn execute() -> Result<(), String> {
     } else {
         let score = reports.iter().map(|r| r.outcome.score).sum::<f32>() / reports.len() as f32;
         println!(
-            "Mean score {score:.2}/100    Seed {seed}    Order {order}    Times are p95 per tick"
+            "Mean score {score:.2}/100    Seed {seed}    Order {order}    Times in ms per tick · late > 33⅓ ms"
         );
     }
     Ok(())

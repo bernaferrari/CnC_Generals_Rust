@@ -19,7 +19,7 @@ from leaderboard import rank, summarize
 from report import write_html
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "traffic-0.4"
+VERSION = "traffic-0.5"
 TARGET = "wasm32-unknown-unknown"
 MAX_BYTES = 4 * 1024 * 1024
 
@@ -191,12 +191,14 @@ def course_names(binary, scene):
 
     def names(suite):
         return subprocess.check_output([binary, "--list", suite], text=True, timeout=20).splitlines()
-    if scene in ("all", "quick", "field", "tactics", "extreme"):
+    suites = ("all", "quick", "field", "tactics", "extreme", "groups", "control",
+              "dynamics", "battlefield", "logistics", "scale", "endurance")
+    if scene in suites:
         selected = names(scene)
         if not selected or len(set(selected)) != len(selected):
             raise ValueError("invalid course manifest")
         return selected
-    if scene not in (names("all") + names("tactics") + names("extras") + names("extreme")):
+    if not any(scene in names(s) for s in ("all", "extras", "tactics", "battlefield", "groups", "logistics", "scale", "endurance")):
         raise ValueError("unknown scene")
     return [scene]
 
@@ -290,7 +292,7 @@ def main():
     judge.add_argument("--pack", type=Path)
     judge.add_argument("--repeat", type=int, default=1)
     judge.add_argument("--scene", "--suite", default="all",
-                       help="quick, field, tactics, all (standard), extreme or individual course name")
+                       help="quick, field, tactics, all (standard), control, dynamics, battlefield, groups, logistics, scale, endurance, extreme or course")
     judge.add_argument("--binary", type=Path, help="use a trusted prebuilt judge without Cargo")
     judge.add_argument("--fixed-binary", action="store_true",
                        help="use --binary in place on a read-only filesystem")
@@ -322,7 +324,7 @@ def main():
         print(f"Pack SHA-256  {digest(args.out.read_bytes())}")
     else:
         if args.timeout is None:
-            args.timeout = 600 if args.scene in ("extreme", "marathon", "surge") else 120
+            args.timeout = 600 if args.scene in ("extreme", "marathon", "surge", "scale", "endurance", "long-haul") else 120
         return compare(args)
     return 0
 

@@ -71,7 +71,7 @@ def standings(entries, failed):
         s = e["summary"]
         rows.append([place(s) + escape(e["name"]), f'<span class="score">{s["score"]:.2f}</span>',
                      bounds(s["score_ci95"]), f'{s["settled"]:,} / {s["ordered"]:,}',
-                     f'{s["mean_worst_formation"]:.1%}', f'{s["worst_p95_ms"]:.3f}',
+                     display(s["mean_worst_formation"], ".1%"), f'{s["worst_p95_ms"]:.3f}',
                      memory(s["peak_memory_bytes"]), status(s)])
     html = table(["Solver", "Score", "95% interval", "Settled", "Weakest group",
                   "Tick p95 · ms", "MiB", "Budget"], rows) if entries else ""
@@ -88,17 +88,55 @@ def tradeoffs(entries):
               '<p class="note">Higher and further left is better. The dashed line joins '
               'qualifying solvers that no other entry beats on both axes. Hollow marks exceed '
               'a budget. Horizontal axis in milliseconds.</p>' + plots.scatter(entries) + '</div>')
-    stats = table(["Solver", "Peak ms", "Planner p95 ms", "Fuel / tick · peak"],
-                  [[escape(e["name"]), f'{e["summary"]["worst_peak_ms"]:.2f}',
-                    display(e["summary"]["worst_planner_p95_ms"], ".3f"),
-                    display(e["summary"]["peak_tick_fuel"], ",")] for e in entries])
     if len(entries[0]["scaling"]) > 1:
         right = ('<h3>Scaling curve</h3><p class="note">Population on a log scale against '
                  'p95 tick time in ms. The dashed line is the 30 Hz limit.</p>' + plots.scaling(entries))
     else:
-        right = ('<h3>Resource limits</h3><p class="note">Qualifying scores require zero wall '
-                 'violations, p95 at or below 33.33 ms and a peak at or below 250 ms.</p>' + stats)
-    return f'<div class="split">{common}<div class="panel">{right}</div></div>'
+        right = ('<h3>What counts as a slow tick?</h3><p>At 30 Hz a tick gets 33⅓ ms. '
+                 'Four consecutive misses disqualify a run even when its p95 passes. '
+                 'Each measure uses the median of repeats on the same case.</p>'
+                 '<p>Open Inspect runs to compare early and late tick times, memory growth '
+                 'and the first stalls for each solver.</p>')
+    budget = ('<p>Qualifying entries need zero wall violations, p95 ≤ 33⅓ ms, '
+              'p99 ≤ 66⅔ ms, peak ≤ 250 ms and at most three consecutive late ticks.</p>')
+    costs = cost_table("Solver", [(e["name"], e["summary"]) for e in entries])
+    return f'<div class="split">{common}<div class="panel">{right}</div></div>{budget}{costs}'
+
+
+def cost_table(label, items):
+    rows = []
+    for name, s in items:
+        rows.append([escape(name), *[display(s[k], ".3f") for k in (
+            "worst_p50_ms", "worst_p95_ms", "worst_p99_ms", "worst_peak_ms",
+            "worst_planner_p95_ms", "worst_planner_p99_ms")],
+            f'{s["late_ticks"]:,} / {s["ticks"]:,}', display(s["worst_late_streak"], ","),
+            *[display(s[k], ".3f") for k in ("first_decile_p95_ms", "last_decile_p95_ms")],
+            memory(s["peak_memory_bytes"]), memory(s["memory_growth_bytes"]),
+            display(s["peak_tick_fuel"], ","), display(s["fuel"], ",")])
+    return table([label, "p50 ms", "p95 ms", "p99 ms", "Peak ms", "Plan p95 ms", "Plan p99 ms",
+                  "Late / ticks", "Longest streak", "First 10% p95", "Last 10% p95",
+                  "MiB peak", "MiB growth", "Peak tick fuel", "Total fuel"], rows)
+
+
+def controls(courses):
+    rows = []
+    for name, s in courses.items():
+        c = s["control"]
+        if c is None:
+            continue
+        rows.append([escape(name), display(c["score"]), f'{c["clean_finishes"]}/{c["cases"]}',
+                     c["stuck_units"], *[display(c[k]) for k in ("worst_stall_s",
+                     "worst_no_progress_s", "p95_delay_s", "p99_delay_s", "response_s",
+                     "formation_recovery_s")], c["stop_starts"], c["heading_reversals"],
+                     c["route_reversals"], c["overshoots"], display(c["idle_drift"])])
+    if not rows:
+        return ""
+    return ('<p>Movement quality · Cases without surviving orders are omitted. Counts are totals. '
+            'Stall, no progress, delay and formation times show the worst case. '
+            'Score, response and drift show case means.</p>' +
+            table(["Course", "Control", "Clean runs", "Stuck", "Stall s", "No progress s",
+                   "Delay p95 s", "Delay p99 s", "Response s", "Regroup s", "Restarts",
+                   "Steering flips", "Reversals", "Overshoots", "Idle drift"], rows))
 
 
 def comparisons(entries, reference):
@@ -163,7 +201,7 @@ def details(e):
     rows = []
     for name, c in e["courses"].items():
         rows.append([escape(name), f'{c["score"]:.2f}', f'{c["settled"]:,}/{c["ordered"]:,}',
-                     f'{c["mean_worst_formation"]:.1%}', f'{c["safe_arrivals"]:.1%}',
+                     display(c["mean_worst_formation"], ".1%"), f'{c["safe_arrivals"]:.1%}',
                      f'{c["unproductive_s_per_unit"]:.1f}', f'{c["jam_s_per_unit"]:.1f}',
                      f'{c["turn_deg_per_unit"]:.0f}°', f'{c["jerk_per_unit"]:.1f}',
                      f'{c["recovery_s"]:.2f}', f'{c["correction_per_unit"]:.1f}', c["final_overlaps"], display(c["jobs_per_minute"], ".1f"),
@@ -172,7 +210,11 @@ def details(e):
            f'{s["final_overlaps"]:,} final overlaps · {s["wall_ticks"]:,} wall ticks · '
            f'{s["jobs_completed"]:,} completed jobs</span></summary><div class="inset">',
            table(["Course", "Score", "Settled", "Weakest", "Push-adjusted", "No progress s", "Jam s", "Turn", "Jerk", "Longest jam s", "Push / unit",
-                  "Overlaps", "Jobs/min", "p95 ms"], rows), mission_details(e["courses"])]
+                  "Overlaps", "Jobs/min", "p95 ms"], rows), mission_details(e["courses"]),
+           controls(e["courses"]),
+           '<p>Timing and resources · Each column shows the worst case except late ticks, '
+           'tick counts and total fuel, which are summed. Growth starts after the first plan.</p>',
+           cost_table("Course", e["courses"].items())]
     if "cpu_seconds" in s:
         out.append(f'<p>Total judge CPU time across all repeats including compilation '
                    f'and scoring · {s["cpu_seconds"]:.2f} s</p>')
@@ -187,7 +229,8 @@ def details(e):
     out += ["<p>Lowest-scoring cases to replay</p>",
             table(["Course", "Seed", "Order", "Score", "Weakest group", "First incident"],
                   [[escape(r["scene"]), int(r["seed"]), int(r["order"]), f'{r["outcome"]["score"]:.2f}',
-                    f'{r["outcome"]["worst_formation"]:.1%}', first_incident(r)]
+                    display(r["outcome"]["worst_formation"], ".1%") if r["outcome"]["ordered"] else "—",
+                    first_incident(r)]
                    for r in worst]),
             f'<p>Module SHA-256 <code>{escape(e["sha256"])}</code></p></div></details>']
     return "".join(out)

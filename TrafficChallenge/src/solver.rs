@@ -15,8 +15,33 @@ pub struct Solver {
     neighbors: Neighbors,
 }
 
+/// Preserve the incoming formation as a simple baseline for an area order.
+/// Freeze offsets when orders change. Deriving them again each tick would
+/// keep moving the destination beneath each soldier.
+struct Rally {
+    center: Vec2,
+    scale: f32,
+}
+
+impl Rally {
+    fn fit(radius: f32, agents: &[Agent]) -> Option<Self> {
+        let mut moving = agents.iter().filter(|a| a.active() && a.goal.is_some());
+        let origin = moving.next()?.pos;
+        let (min, max) = moving.fold((origin, origin), |(min, max), a| {
+            (min.min(a.pos), max.max(a.pos))
+        });
+        let half = (max - min) * 0.5;
+        let extent = half.length();
+        Some(Self {
+            center: min + half,
+            scale: (radius * 0.96 / extent.max(1.)).min(1.),
+        })
+    }
+}
+
 struct Route {
     goal: Option<Vec2>,
+    offset: Vec2,
     path: Vec<Crossing>,
     next: usize,
     start: f32,
@@ -36,6 +61,10 @@ impl Solver {
         self.roads = Roads::survey(grid);
         self.lights = self.roads.lanes.iter().map(|_| Light::default()).collect();
         self.routes.clear();
+        let rally = grid
+            .objective
+            .rally_radius
+            .and_then(|radius| Rally::fit(radius, agents));
         for a in agents {
             let path = a
                 .goal
@@ -43,6 +72,9 @@ impl Solver {
                 .unwrap_or_default();
             self.routes.push(Route {
                 goal: a.goal,
+                offset: rally
+                    .as_ref()
+                    .map_or(Vec2::ZERO, |r| (a.pos - r.center) * r.scale),
                 path,
                 next: 0,
                 start: 0.,
@@ -182,6 +214,7 @@ impl Solver {
         for (id, a) in agents.iter().enumerate() {
             commands[id].velocity = Vec2::ZERO;
             let Some(goal) = a.goal else { continue };
+            let goal = goal + self.routes[id].offset;
             let (aim, aligned) = self.target(grid, tick, id, a, goal);
             let delta = aim - a.pos;
             let range = delta.length();
@@ -191,7 +224,10 @@ impl Solver {
             let forward = delta / range;
             let braking = (2. * grid.accel(a.kind) * (range - 0.35 * a.tolerance())).sqrt();
             let speed = (braking - grid.accel(a.kind) * DT).clamp(0., grid.speed(a.kind));
-            commands[id].velocity = if aim == goal && range < 2.5 * a.tolerance() {
+            // Infantry on a direct formation leg already have distinct
+            // posts. Avoid an all-neighbor sweep through dense ranks.
+            let hold_rank = grid.objective.rally_radius.is_some() && a.kind == Kind::Infantry;
+            commands[id].velocity = if aim == goal && (hold_rank || range < 2.5 * a.tolerance()) {
                 forward * speed
             } else {
                 self.neighbors
@@ -234,6 +270,9 @@ impl Neighbors {
         self.heads.fill(END);
         self.next.resize(agents.len(), END);
         for (i, a) in agents.iter().enumerate() {
+            if !a.active() {
+                continue;
+            }
             let cell = self.index(a.pos);
             self.next[i] = std::mem::replace(&mut self.heads[cell], i);
         }

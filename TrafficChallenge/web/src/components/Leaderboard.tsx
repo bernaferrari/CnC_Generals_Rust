@@ -11,9 +11,52 @@ import {
   ChevronDown,
 } from "lucide-react"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs"
+import { PlannerDetails } from "./PlannerDetails"
 import { cn } from "@/lib/utils"
 import type { Release, Workload, Ranking } from "@/model"
-const suites = { reference: "Standard", orders: "Tactics", scaling: "Scaling" }
+
+const suites = {
+  reference: {
+    title: "Standard",
+    description: "Move entire formations through bottlenecks, traffic and changing terrain.",
+  },
+  orders: {
+    title: "Tactics",
+    description: "Follow moving posts, split a platoon and regroup after a scatter order.",
+  },
+  control: {
+    title: "Control",
+    description: "Handle rapid commands, yield to allies and recover formation after a squeeze.",
+  },
+  groups: {
+    title: "Groups",
+    description: "Choose where each unit stops when the whole army gets one rally point.",
+  },
+  dynamics: {
+    title: "Dynamics",
+    description: "React to spreading fire, wrecks, new factory units and changing grip.",
+  },
+  logistics: {
+    title: "Logistics",
+    description: "Share supply docks, board transports and move through limited-capacity tunnels.",
+  },
+  scale: {
+    title: "Load",
+    description:
+      "Measure sudden orders, local road closures and the cost of keeping 99,900 units idle.",
+  },
+  endurance: {
+    title: "Endurance",
+    description:
+      "Keep shuttles moving for 10 and 30 simulated minutes. Check the full report for jobs per minute.",
+  },
+  scaling: {
+    title: "Scaling",
+    description: "Compare p95 tick time as the population grows. Lower times are better.",
+  },
+} satisfies Record<Workload, { title: string; description: string }>
+const suiteKeys = Object.keys(suites) as Workload[]
+
 const planners = {
   hybrid: {
     title: "Hybrid",
@@ -47,7 +90,9 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
   const unitCount = row.scaling.at(-1)?.units
   const Result = row.within_budget ? CircleCheck : CircleAlert
   const metric = scaling ? row.worst_p95_ms : row.score
-  const bar = scaling ? Math.min(metric / 33.333, 1) * 100 : metric
+  const bar = scaling ? Math.min(metric / (1000 / 30), 1) * 100 : metric
+  const arrivals = row.ordered ? ((100 * row.settled) / row.ordered).toFixed(1) + "%" : "—"
+  const stuck = row.control?.stuck_units.toLocaleString("en-US")
   return (
     <tbody className="border-t text-sm">
       <tr className="h-[69px] bg-[#12151a] transition-colors hover:bg-[#191d23]">
@@ -68,7 +113,14 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
             >
               <Icon className="size-[18px]" />
             </span>
-            {title}
+            <span className="text-left">
+              {title}
+              {stuck !== undefined && !scaling && (
+                <span className="text-muted-foreground mt-0.5 block font-mono text-[10px] font-normal md:hidden">
+                  {stuck} stuck
+                </span>
+              )}
+            </span>
             <ChevronDown
               className={cn(
                 "text-muted-foreground size-4 transition-transform",
@@ -92,9 +144,15 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
           </div>
         </td>
         <td className="text-right font-mono text-[#d3d7df] max-sm:hidden">
-          {scaling
-            ? unitCount?.toLocaleString("en-US")
-            : ((100 * row.settled) / row.ordered).toFixed(1) + "%"}
+          {scaling ? unitCount?.toLocaleString("en-US") : arrivals}
+        </td>
+        {!scaling && (
+          <td className="text-right font-mono text-[#d3d7df] max-lg:hidden">
+            {row.control?.score.toFixed(2) ?? "—"}
+          </td>
+        )}
+        <td className="text-right font-mono text-[#d3d7df] max-md:hidden">
+          {scaling ? row.worst_p99_ms.toFixed(2) + " ms" : (stuck ?? "—")}
         </td>
         <td className="text-right font-mono text-[#d3d7df] max-md:hidden">
           {(scaling ? row.worst_peak_ms : row.worst_p95_ms).toFixed(2)} ms
@@ -113,25 +171,8 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
       </tr>
       {open && (
         <tr className="bg-[#181b21]">
-          <td
-            colSpan={scaling ? 5 : 6}
-            className="text-muted-foreground p-5 text-sm leading-relaxed sm:px-8"
-          >
-            <p className="text-foreground mb-2">{strategy}</p>
-            <p>
-              {row.settled.toLocaleString("en-US")} of {row.ordered.toLocaleString("en-US")} orders
-              settled · {row.starved_cases} cases with a stranded group · Worst p95{" "}
-              {row.worst_p95_ms.toFixed(2)} ms · Peak {row.worst_peak_ms.toFixed(2)} ms
-            </p>
-            {scaling && (
-              <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2 font-mono text-xs">
-                {row.scaling.map((t) => (
-                  <li key={t.units}>
-                    {t.units.toLocaleString("en-US")} units · {t.p95_ms.toFixed(3)} ms
-                  </li>
-                ))}
-              </ul>
-            )}
+          <td colSpan={scaling ? 6 : 8}>
+            <PlannerDetails row={row} strategy={strategy} />
           </td>
         </tr>
       )}
@@ -143,85 +184,88 @@ export function Leaderboard({ suites: results }: { suites: Release["suites"] }) 
   return (
     <section id="leaderboard" className="py-12 lg:py-16" aria-labelledby="ranking-title">
       <Tabs defaultValue="reference" className="gap-0">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-5">
           <h2 id="ranking-title" className="section-title">
             Leaderboard
           </h2>
           <TabsList
             aria-label="Benchmark suite"
-            className="h-11 rounded-[9px] border bg-[#15181d] p-1 group-data-[orientation=horizontal]/tabs:h-11 max-sm:w-full"
+            className="grid w-full grid-cols-3 rounded-[9px] border bg-[#15181d] p-1 group-data-[orientation=horizontal]/tabs:h-auto md:grid-cols-9 xl:w-auto"
           >
-            {(Object.keys(suites) as Workload[]).map((key) => (
+            {suiteKeys.map((key) => (
               <TabsTrigger
                 key={key}
                 value={key}
-                className="px-4 text-[13px] font-medium text-[#a6afbc] data-[state=active]:border-white/10 data-[state=active]:bg-[#2d333b] data-[state=active]:text-white sm:px-5"
+                className="h-10 min-w-0 px-1 text-xs font-medium text-[#a6afbc] data-[state=active]:border-white/10 data-[state=active]:bg-[#2d333b] data-[state=active]:text-white max-[360px]:text-[11px] sm:text-[13px] md:h-9 md:text-xs lg:text-[13px] xl:px-3"
               >
-                {suites[key]}
+                {suites[key].title}
               </TabsTrigger>
             ))}
           </TabsList>
         </div>
-        {(Object.entries(results) as [Workload, Release["suites"][Workload]][]).map(
-          ([key, suite]) => {
-            const scaling = key === "scaling"
-            return (
-              <TabsContent value={key} className="mt-0" key={key}>
-                <div className="overflow-hidden rounded-xl border">
-                  <table className="w-full">
-                    <caption className="sr-only">
-                      {suites[key]} reference results. Select a planner for details.
-                    </caption>
-                    <thead className="text-muted-foreground bg-[#191c22] text-left font-mono text-[11px] tracking-[.08em] uppercase [&_th]:h-11 [&_th]:font-medium">
-                      <tr>
-                        {!scaling && <th className="text-center">Rank</th>}
-                        <th className={scaling ? "pl-4 sm:pl-8" : undefined}>Planner</th>
-                        <th>{scaling ? "Tick p95" : "Score"}</th>
-                        <th className="text-right max-sm:hidden">
-                          {scaling ? "Max units" : "Arrivals"}
-                        </th>
-                        <th className="text-right max-md:hidden">
-                          {scaling ? "Peak tick" : "Tick p95"}
-                        </th>
-                        <th className="pr-3 text-right sm:pr-7">Budget</th>
-                      </tr>
-                    </thead>
-                    {(scaling
-                      ? [...suite.rows].sort((a, b) => a.worst_p95_ms - b.worst_p95_ms)
-                      : suite.rows
-                    ).map((row) => (
-                      <PlannerRow key={row.planner} row={row} scaling={scaling} />
-                    ))}
-                  </table>
+        {suiteKeys.map((key) => {
+          const suite = results[key]
+          const scaling = key === "scaling"
+          return (
+            <TabsContent value={key} className="mt-0" key={key}>
+              <p className="text-muted-foreground mb-5 text-sm leading-relaxed">
+                {suites[key].description}
+              </p>
+              <div className="overflow-hidden rounded-xl border">
+                <table className="w-full">
+                  <caption className="sr-only">
+                    {suites[key].title} reference results. Select a planner for details.
+                  </caption>
+                  <thead className="text-muted-foreground bg-[#191c22] text-left font-mono text-[11px] tracking-[.08em] uppercase [&_th]:h-11 [&_th]:font-medium">
+                    <tr>
+                      {!scaling && <th className="text-center">Rank</th>}
+                      <th className={scaling ? "pl-4 sm:pl-8" : undefined}>Planner</th>
+                      <th>{scaling ? "Tick p95" : "Score"}</th>
+                      <th className="text-right max-sm:hidden">
+                        {scaling ? "Max units" : "Arrivals"}
+                      </th>
+                      {!scaling && <th className="text-right max-lg:hidden">Control</th>}
+                      <th className="text-right max-md:hidden">{scaling ? "Tick p99" : "Stuck"}</th>
+                      <th className="text-right max-md:hidden">
+                        {scaling ? "Peak tick" : "Tick p95"}
+                      </th>
+                      <th className="pr-3 text-right sm:pr-7">Budget</th>
+                    </tr>
+                  </thead>
+                  {(scaling
+                    ? [...suite.rows].sort((a, b) => a.worst_p95_ms - b.worst_p95_ms)
+                    : suite.rows
+                  ).map((row) => (
+                    <PlannerRow key={row.planner} row={row} scaling={scaling} />
+                  ))}
+                </table>
+              </div>
+              <div className="text-muted-foreground mt-4 flex flex-wrap items-center justify-between gap-4 text-[13px]">
+                <p>
+                  {suite.courses} courses · {suite.cases} cases per planner · Select a planner for{" "}
+                  {scaling ? "timing details" : "stall and timing details"}
+                </p>
+                <div className="flex gap-6">
+                  <a
+                    className="inline-flex items-center gap-2 hover:text-white"
+                    href={key + ".json"}
+                    download
+                  >
+                    <FileJson className="size-4" />
+                    Raw JSON
+                  </a>
+                  <a
+                    className="text-primary inline-flex items-center gap-1 font-semibold hover:underline"
+                    href={key + ".html"}
+                  >
+                    Full report
+                    <ArrowUpRight className="size-4" />
+                  </a>
                 </div>
-                <div className="text-muted-foreground mt-4 flex flex-wrap items-center justify-between gap-4 text-[13px]">
-                  <p>
-                    {suite.cases} cases per planner ·{" "}
-                    {scaling ? "Lower tick time is better" : "Score out of 100"} · 33.33 ms p95
-                    limit
-                  </p>
-                  <div className="flex gap-6">
-                    <a
-                      className="inline-flex items-center gap-2 hover:text-white"
-                      href={key + ".json"}
-                      download
-                    >
-                      <FileJson className="size-4" />
-                      Raw JSON
-                    </a>
-                    <a
-                      className="text-primary inline-flex items-center gap-1 font-semibold hover:underline"
-                      href={key + ".html"}
-                    >
-                      Full report
-                      <ArrowUpRight className="size-4" />
-                    </a>
-                  </div>
-                </div>
-              </TabsContent>
-            )
-          },
-        )}
+              </div>
+            </TabsContent>
+          )
+        })}
       </Tabs>
     </section>
   )

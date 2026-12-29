@@ -1,8 +1,56 @@
 //! Keep a gradient even in a severe jam. The scale is the half-penalty point.
 use super::*;
 
-fn severity(x: f32, scale: f32) -> f32 {
+pub(super) fn severity(x: f32, scale: f32) -> f32 {
     x / (x + scale)
+}
+
+/// Nominal self-propelled distance plus unavoidable service time. The
+/// static reference cannot be inflated by taking a longer route.
+fn trip_budget(scene: &Scene, start: &Agent, goal: Vec2, release: u32) -> (f32, f32) {
+    use crate::Service;
+    if let Some(link) = scene.rules.facility {
+        let approach = start.pos.distance(link.entry);
+        let crossing = link.entry.distance(link.exit);
+        let depart = link.exit.distance(goal);
+        let dwell = link.dwell as f32 * DT;
+        match link.kind {
+            Service::Supply => return (approach + 3. * crossing + depart, 4. * dwell),
+            Service::Repair => return (approach + link.entry.distance(goal), dwell),
+            Service::Transport if start.group == 0 => {
+                let loads = (scene.agents.len() - 1).div_ceil(link.capacity.max(1) as usize) as f32;
+                return (
+                    approach + (2. * loads - 1.).max(0.) * crossing,
+                    2. * loads * dwell,
+                );
+            }
+            Service::Transport => {
+                let ride = crossing / scene.grid.speed(crate::Kind::Car);
+                return (approach + depart, 2. * dwell + ride);
+            }
+            Service::Tunnel | Service::Overpass => {}
+        }
+    }
+    let speed = scene.grid.speed(start.kind);
+    let mut wait = 0.;
+    let mut previous = start.pos;
+    let mut required = 0.;
+    for leg in
+        scene.rules.orders.iter().filter(|leg| {
+            leg.group == start.group && leg.end > leg.start && leg.sampled(leg.end - 1)
+        })
+    {
+        required += previous.distance(goal + leg.from) + leg.from.distance(leg.to);
+        // A prompt arrival must still hold until the next order. Sweeping
+        // clicks that never receive a scoring sample buy no delay allowance.
+        let end = leg.end.saturating_sub(release) as f32 * DT;
+        wait = f32::max(wait, end - required / speed);
+        previous = goal + leg.to;
+    }
+    (
+        (required + previous.distance(goal)).max(start.tolerance()),
+        wait,
+    )
 }
 
 pub(super) fn summarize(
@@ -13,6 +61,8 @@ pub(super) fn summarize(
     field: FieldResult,
 ) -> Outcome {
     let mut groups = BTreeMap::new();
+    let mut control = quality::Summary::default();
+    let mut parked = 0;
     let mut safe = 0.;
     let mut unproductive = 0.;
     let (mut ordered, mut settled, mut settled_20s, mut last) = (0, 0, 0, 0);
@@ -25,7 +75,16 @@ pub(super) fn summarize(
         if Some(start.group) == scene.rules.independent {
             continue;
         }
+        let life = scene
+            .rules
+            .lifetimes
+            .iter()
+            .find(|life| life.group == start.group);
+        if life.is_some_and(|life| life.remove < scene.ticks) {
+            continue;
+        }
         let Some(goal) = start.goal else {
+            parked += 1;
             drift += t.max_drift;
             parked_away += usize::from(t.last.distance(start.pos) > start.tolerance());
             continue;
@@ -43,32 +102,22 @@ pub(super) fn summarize(
         turn += t.turn.to_degrees();
         jerk += t.jerk / scene.ticks as f32;
         let distance = start.pos.distance(goal).max(start.tolerance());
-        let free_time = distance / scene.grid.speed(start.kind);
         let release = scene
             .rules
             .releases
             .iter()
             .find(|(g, _)| *g == start.group)
-            .map_or(0, |x| x.1);
+            .map_or(0, |x| x.1)
+            .max(life.map_or(0, |life| life.spawn));
         let available = (scene.ticks.saturating_sub(release) as f32 * DT).max(DT);
         let legs = if scene.rules.shuttle {
             t.jobs.max(1)
         } else {
             1
         };
-        // A commanded switchback is necessary travel, not a detour.
-        let mut previous = start.pos;
-        let mut required = 0.;
-        for leg in scene
-            .rules
-            .orders
-            .iter()
-            .filter(|leg| leg.group == start.group)
-        {
-            required += previous.distance(goal + leg.from) + leg.from.distance(leg.to);
-            previous = goal + leg.to;
-        }
-        direct += distance.max(required + previous.distance(goal)) * legs as f32;
+        let (leg_distance, required_wait) = trip_budget(scene, start, goal, release);
+        let free_time = leg_distance / scene.grid.speed(start.kind) + required_wait;
+        direct += leg_distance * legs as f32;
         travel += t.travel;
         let completed = if scene.rules.shuttle {
             t.jobs > 0
@@ -86,6 +135,19 @@ pub(super) fn summarize(
         }
         let priority = scene.rules.priority == Some(start.group);
         urgent += usize::from(priority);
+        let arrived = if !completed {
+            scene.ticks
+        } else if scene.rules.shuttle {
+            t.first_arrival.unwrap()
+        } else {
+            scene.ticks - t.still
+        };
+        let elapsed = arrived.saturating_sub(release) as f32 * DT;
+        let excess = (elapsed - free_time).max(0.);
+        if let Some(life) = life {
+            control.spawn(t.appeared, life.spawn, scene.ticks);
+        }
+        control.add(start.group, t, excess);
         if completed {
             // A pedestrian pushed twenty units has moved four diameters.
             // Credit each arrival separately so a convoy cannot hide a victim.
@@ -93,23 +155,16 @@ pub(super) fn summarize(
             safe += 1. / (1. + t.pushed / (4. * length));
             group.settled += 1;
             settled += 1;
-            let arrived = if scene.rules.shuttle {
-                t.first_arrival.unwrap()
-            } else {
-                scene.ticks - t.still
-            };
             last = last.max(arrived);
             settled_20s += usize::from(arrived <= 20 * HZ);
             on_time += usize::from(scene.rules.deadline.is_none_or(|d| arrived + HOLD <= d));
-            let delay = ((arrived.saturating_sub(release) as f32 * DT - free_time) / available)
-                .clamp(0., 1.);
+            let delay = ((elapsed - free_time) / available).clamp(0., 1.);
             delayed += delay;
             if priority {
                 urgent_credit += 1. - delay;
             }
         }
     }
-    let parked = tracks.len() - ordered - field.independent;
     let n = ordered.max(1) as f32;
     let jam_s_per_unit = jam / n;
     let unproductive_s_per_unit = unproductive / n;
@@ -168,13 +223,22 @@ pub(super) fn summarize(
         + 0.10 * severity(contacts.residual as f32 / n, 0.15)
         + 0.05 * severity(parked_peak_mean, 16.)
         + 0.05 * parked_away as f32 / parked.max(1) as f32;
+    let control = control.finish(
+        ordered == settled
+            && contacts.wall_ticks == 0
+            && contacts.residual == 0
+            && parked_away == 0
+            && field.independent_settled == field.independent
+            && field.service_fraction.is_none_or(|fraction| fraction >= 1.),
+    );
     let score = if contacts.wall_ticks == 0 {
-        100. * completion * (1. - penalty)
+        control.score * completion * (1. - penalty)
     } else {
         0.
     };
     Outcome {
         field,
+        control,
         safe_arrivals,
         formations,
         worst_formation,
@@ -216,4 +280,66 @@ fn severe_jams_keep_a_measurable_gradient() {
             prev = v;
         }
     }
+}
+
+#[test]
+fn demand_time_excludes_clicks_and_includes_compulsory_holds_after_release() {
+    use crate::scenarios::{OrderLeg, build};
+    let mut s = build("open", 0).unwrap();
+    let a = s.agents[0];
+    let goal = a.goal.unwrap();
+    let delta = goal - a.pos;
+    let release = 3 * HZ;
+    let destination = OrderLeg {
+        group: a.group,
+        start: release,
+        end: release + 20 * HZ,
+        from: -delta * 0.5,
+        to: -delta * 0.5,
+    };
+    // Multiple short, impossible mouse positions must not inflate distance.
+    s.rules.orders.push(OrderLeg {
+        end: release + HZ - 1,
+        from: Vec2::Y * 900.,
+        to: Vec2::Y * 900.,
+        ..destination
+    });
+    assert_eq!(trip_budget(&s, &a, goal, release), (delta.length(), 0.));
+    s.rules.orders.push(OrderLeg {
+        start: release + HZ,
+        ..destination
+    });
+    let (length, wait) = trip_budget(&s, &a, goal, release);
+    assert_eq!(length, delta.length());
+    assert!((wait - 15.).abs() < 0.001);
+    // A moving post travels the same distance and cannot be finished early.
+    s.rules.orders[1].from = -delta;
+    assert_eq!(trip_budget(&s, &a, goal, release), (length, wait));
+}
+
+#[test]
+fn passenger_cannot_be_charged_for_walking_the_ferry_crossing() {
+    use crate::{Facility, Kind, Service};
+    let mut s = crate::scenarios::build("open", 0).unwrap();
+    let a = s.agents[0];
+    let goal = a.goal.unwrap();
+    s.rules.facility = Some(Facility {
+        kind: Service::Transport,
+        entry: a.pos + 60. * Vec2::X,
+        exit: goal - 60. * Vec2::X,
+        radius: 32.,
+        dwell: HZ,
+        capacity: 10,
+    });
+    let passenger = Agent {
+        group: 1,
+        kind: Kind::Infantry,
+        ..a
+    };
+    let (walk, wait) = trip_budget(&s, &passenger, goal, 0);
+    assert_eq!(walk, 120.);
+    assert_eq!(wait, 7.);
+    let (drive, dwell) = trip_budget(&s, &a, goal, 0);
+    assert_eq!(drive, 1140.);
+    assert_eq!(dwell, 4.);
 }

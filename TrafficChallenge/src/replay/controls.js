@@ -58,6 +58,7 @@ function chooseGroup(group) {
 function focusUnit(id) {
   if (!Number.isInteger(id) || id<0 || id>=count) return chooseUnit(null);
   const p=frames[frame].poses;
+  if (!present(p,id)) return chooseUnit(id);
   camera.x=p[3*id]/10;
   camera.y=p[3*id+1]/10;
   camera.zoom=Math.max(camera.zoom,Math.min(10,Math.max(width,height)/400));
@@ -96,6 +97,7 @@ function installCamera(pane) {
     const view=transform(canvas), poses=pane.frames[frame].poses;
     let best=Infinity, winner=null;
     for (const id of visible()) {
+      if (!present(poses,id)) continue;
       const x=view.x+poses[id*3]/10*view.scale;
       const y=view.y+poses[id*3+1]/10*view.scale;
       const dist=Math.hypot(e.offsetX-x,e.offsetY-y);
@@ -150,6 +152,17 @@ function refreshBookmarks() {
     if (weakest && weakest.settled<weakest.ordered) {
       bookmark("Weakest G"+weakest.group+" · "+weakest.settled+"/"+weakest.ordered,ticks,pane,{group:weakest.group});
     }
+  }
+  // A changing exposure circle can generate hundreds of cell events.
+  // Bookmark its beginning and end, never every redraw of the boundary.
+  if (groundEvents.length) {
+    const first=groundEvents[0], last=groundEvents.at(-1);
+    bookmark(first.ground==="Mud" ? "Low grip" : "Exposure begins", first.tick+1);
+    if (last.ground==="Firm" && last.tick>first.tick) bookmark("Ground clears",last.tick+1);
+  }
+  for (const life of lifetimes.values()) {
+    if (life.spawn>0) bookmark("Spawn requested G"+life.group,life.spawn+1);
+    if (life.remove<ticks) bookmark((scene.rules.leave_wrecks ? "Wreck" : "Removal")+" G"+life.group,life.remove+1);
   }
   for (const order of scene.rules.orders) {
     const label=order.from.every((v,i)=>v===order.to[i]) ? "Waypoint" : "Moving post";
@@ -228,8 +241,14 @@ for (const group of [...groups.keys()].sort((a,b)=>a-b)) {
   el("formation").add(new Option(name,group));
   text(el("legend"),"● "+name,agents[groups.get(group)[0]].goal?color(group):"#a5b1ad");
 }
-if (grid.ground.includes("Mud")) text(el("legend"),"■ Mud · reduced speed and grip","#dfa77e");
-if (grid.ground.includes("Exposed")) text(el("legend"),"■ Exposed · take a flank to avoid fire","#ff9ca4");
+if (grid.ground.includes("Mud") || groundEvents.some(e=>e.ground==="Mud")) text(el("legend"),"■ Mud · reduced speed and grip","#dfa77e");
+if (grid.ground.includes("Exposed") || groundEvents.some(e=>e.ground==="Exposed")) text(el("legend"),"■ Exposure costs points","#ff9ca4");
+if (scene.rules.rally_radius) text(el("legend"),"◯ Settle inside the rally zone","#c8f592");
+if (scene.rules.facility) {
+  const {kind,dwell,capacity}=scene.rules.facility;
+  const detail=capacity ? "Capacity "+format(capacity)+" · "+seconds(dwell)+" dwell" : "Separate crossing layers";
+  text(el("legend"),"◯ "+kind+" · "+detail,"#ffc68d");
+}
 if (scene.rules.capture) {
   const z=scene.rules.capture;
   text(el("legend"),"◯ Hold with "+z.quorum+" units for "+seconds(z.hold_ticks)+" by "+seconds(z.closes),"#d9ed7f");

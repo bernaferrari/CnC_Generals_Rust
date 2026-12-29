@@ -12,6 +12,7 @@ struct Hull {
     axis: Vec2,
     half: Vec2,
     disc: bool,
+    group: u16,
 }
 
 impl Hull {
@@ -20,6 +21,7 @@ impl Hull {
             axis: Vec2::from_angle(a.heading),
             half: grid.half(a.kind),
             disc: a.kind == Kind::Infantry,
+            group: a.group,
         }
     }
 
@@ -120,7 +122,7 @@ impl Hull {
         let (x1, y1) = grid.tile(at.max(end) + bounds);
         for y in y0..=y1 {
             for x in x0..=x1 {
-                if grid.solid(x, y) {
+                if grid.solid_for(self.group, x, y) {
                     let center = grid.center(x, y);
                     // Project the world-space endpoints actually committed by the
                     // integrator. At map scale, rounding at + step can change a
@@ -162,6 +164,7 @@ impl Hull {
             axis: Vec2::from_angle(mid),
             half: self.half + Vec2::splat(self.half.length() * half_turn.abs()),
             disc: false,
+            group: self.group,
         };
         !envelope.blocked(grid, at, Vec2::ZERO)
             || (splits > 0
@@ -181,14 +184,43 @@ fn radial_push(d: Vec2, radius: f32) -> Vec2 {
     d * (radius / d2.sqrt() - 1.)
 }
 
+fn separate_decks(grid: &Grid, a: &Agent, b: &Agent) -> bool {
+    a.group != b.group
+        && grid
+            .objective
+            .facility
+            .is_some_and(|f| f.kind == crate::Service::Overpass)
+}
+
 pub fn overlap(grid: &Grid, a: &Agent, b: &Agent) -> f32 {
+    if !a.active() || !b.active() || separate_decks(grid, a, b) {
+        return 0.;
+    }
     Hull::of(grid, a)
         .separate(Hull::of(grid, b), b.pos - a.pos)
         .length()
 }
 
 pub fn hits_wall(grid: &Grid, a: &Agent) -> bool {
-    Hull::of(grid, a).blocked(grid, a.pos, Vec2::ZERO)
+    a.active() && Hull::of(grid, a).blocked(grid, a.pos, Vec2::ZERO)
+}
+
+/// Retain the occupied part of a casualty's final footprint. Rasterize against
+/// the collision model itself, including rotated corners and the contact slop.
+pub(crate) fn wreck_cells(grid: &Grid, a: &Agent) -> Vec<usize> {
+    let hull = Hull::of(grid, a);
+    let (x0, y0) = grid.tile(a.pos - hull.bounds());
+    let (x1, y1) = grid.tile(a.pos + hull.bounds());
+    let mut cells = Vec::new();
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let d = a.pos - grid.center(x, y);
+            if !grid.solid(x, y) && hull.sweeps_tile(d, d, grid.cell * 0.5) {
+                cells.push(y as usize * grid.width + x as usize);
+            }
+        }
+    }
+    cells
 }
 
 fn drive(grid: &Grid, a: &mut Agent, cmd: Command) -> Hull {
@@ -309,6 +341,10 @@ impl Physics {
         self.hulls.clear();
         self.diameter = 2. * grid.half(Kind::Infantry).x;
         for (a, &cmd) in agents.iter_mut().zip(commands) {
+            if !a.active() {
+                self.hulls.push(Hull::of(grid, a));
+                continue;
+            }
             let hull = drive(terrain(a), a, cmd);
             if !hull.disc {
                 self.diameter = self.diameter.max(2. * hull.half.length());
@@ -349,6 +385,9 @@ impl Physics {
         self.heads.fill(EMPTY);
         let mut count = 0;
         for (i, a) in agents.iter().enumerate() {
+            if !a.active() {
+                continue;
+            }
             let x = ((a.pos.x / diameter) as usize).min(width - 3) + 1;
             let y = ((a.pos.y / diameter) as usize).min(height - 3) + 1;
             let here = y * width + x;
@@ -362,6 +401,9 @@ impl Physics {
                         let b = &agents[j];
                         let d = b.pos - a.pos;
                         if d.length_squared() >= diameter * diameter {
+                            continue;
+                        }
+                        if separate_decks(grid, a, b) {
                             continue;
                         }
                         let other = self.hulls[j];

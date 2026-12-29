@@ -13,14 +13,41 @@ const seconds = tick => (tick / hz).toFixed(1) + " s";
 const palette = ["#8dcfff","#ffad67","#d4a6ff","#eddd80","#5ce2b7","#ff92aa","#a4b5ff"];
 const accents = ["#c8f592","#8fcaff"];
 const color = group => palette[group % palette.length];
+// x = i32::MIN marks an empty stable slot, including passengers in transit.
+const vacant = -2147483648;
+const present = (poses,id) => poses[3*id] !== vacant;
+const lifetimes = new Map((scene.rules.lifetimes || []).map(life=>[life.group,life]));
 const initial = new Int32Array(count * 3);
 const groups = new Map();
 for (const [id,a] of agents.entries()) {
-  initial[3*id] = Math.round(a.pos[0]*10);
+  const life = lifetimes.get(a.group);
+  initial[3*id] = life && (life.spawn>0 || !life.remove) ? vacant : Math.round(a.pos[0]*10);
   initial[3*id+1] = Math.round(a.pos[1]*10);
   initial[3*id+2] = Math.round(a.heading*1000);
   if (!groups.has(a.group)) groups.set(a.group, []);
   groups.get(a.group).push(id);
+}
+
+// Ground events are scheduled before planning tick n and first appear in
+// snapshot n+1. A rewind resets this cursor without touching another pane.
+const groundEvents = (scene.rules.ground_changes || []).slice().sort((a,b)=>a.tick-b.tick);
+class GroundTimeline {
+  cells = grid.ground.slice();
+  next = 0;
+  seek(tick) {
+    let changed = false;
+    if (this.next && groundEvents[this.next-1].tick >= Math.max(1,tick)) {
+      this.cells = grid.ground.slice();
+      this.next = 0;
+      changed = true;
+    }
+    while (this.next < groundEvents.length && groundEvents[this.next].tick < Math.max(1,tick)) {
+      const e = groundEvents[this.next++];
+      for (const i of e.cells) this.cells[i] = e.ground;
+      changed = true;
+    }
+    return changed;
+  }
 }
 
 const ids = Array.from({length: count}, (_,i) => i);
@@ -43,6 +70,31 @@ function text(parent, label, ink, tag="span") {
 
 function readableName(path) {
   return path.split("/").pop().replace(/(\.replay)?\.html$/i, "") || "Recorded run";
+}
+
+// Display fields and the comparison validator share this one schema.
+const qualityFields = [
+  ["stuck_units","Stranded"],["response_s","Response","s"],
+  ["worst_stall_s","Longest stall","s"],["worst_no_progress_s","Without progress","s"],
+  ["p95_delay_s","p95 delay","s"],["p99_delay_s","p99 delay","s"],
+  ["formation_recovery_s","Formation spread","s"],["detached_fraction","Detached","%"],
+  ["stop_starts","Restarts"],["queue_restarts","Queue restarts"],
+  ["heading_reversals","Steering reversals"],["route_reversals","Route reversals"],
+  ["overshoots","Overshoots"],["idle_drift","Idle drift","units"],
+  ["blocked_spawns","Blocked spawns"],["worst_spawn_delay_s","Spawn delay","s"]
+];
+function showQuality(root, q) {
+  root.querySelector("summary").textContent = "Movement quality  ·  " + q.score.toFixed(1) + "/100  ·  " +
+    (q.clean_finish ? "Clean finish" : format(q.stuck_units)+" stranded");
+  const table = root.querySelector("dl");
+  for (const [key,label,unit] of qualityFields) {
+    const row = document.createElement("div");
+    text(row,label,null,"dt");
+    const value = unit==="%" ? (q[key]*100).toFixed(1)+"%" :
+      unit ? q[key].toFixed(2)+" "+unit : format(q[key]);
+    text(row,value,null,"dd");
+    table.append(row);
+  }
 }
 
 // Read only inert JSON. Never load a candidate document, evaluate source, or
@@ -70,6 +122,11 @@ function readComparison(source) {
         o.jam_s_per_unit,o.turn_deg_per_unit,o.jobs_completed,o.jobs_per_minute,
         o.on_time_fraction,o.escort_fraction,o.priority_fraction,
         data.report.resources?.peak_memory_bytes,data.report.resources?.peak_tick_fuel].every(Number.isFinite)
+      || (recording.report.outcome.control && (!Number.isFinite(o.control?.score)
+          || !qualityFields.every(([key])=>Number.isFinite(o.control[key]))
+          || typeof o.control.clean_finish !== "boolean"))
+      || (o.field.service_fraction!=null && !Number.isFinite(o.field.service_fraction))
+      || !valid(o.field.order_credits, Number.isFinite)
       || (o.field.capture_at_s!=null && (!scene.rules.capture || !Number.isFinite(o.field.capture_at_s)))
       || !valid(o.formations, f => groups.has(f.group) && [f.ordered,f.settled].every(Number.isFinite))
       || !valid(o.incidents, e => typeof e.event === "string" && groups.has(e.formation) &&
@@ -98,6 +155,8 @@ function makePane(data, label, slot) {
   const out = data.report.outcome;
   find(".score").textContent = out.score.toFixed(2);
   find(".settled").textContent = format(out.settled) + " / " + format(out.ordered);
+  if (out.control) showQuality(find(".quality"),out.control);
+  else find(".quality").hidden=true;
   const p95=data.report.tick.p95_ms;
   find(".cost").textContent = p95<0.1 ? (p95*1000).toFixed(1)+" µs" : p95.toFixed(2)+" ms";
   const canvas = find(".map");
@@ -107,7 +166,7 @@ function makePane(data, label, slot) {
   const pane = {
     root, data, frames, out, canvas, letter, accent:accents[slot],
     inspection:find(".inspection"), overlaps:find(".overlaps"),
-    terrain:document.createElement("canvas"), tileIndex:-1, orderIndex:-1
+    ground:new GroundTimeline(), terrain:document.createElement("canvas"), tileIndex:-1, orderIndex:-1
   };
   el("panes").append(root);
   return pane;
@@ -138,7 +197,7 @@ function syncState(pane, tick) {
     for (const i of toggles) pane.blocked[i] = !pane.blocked[i];
     changed = true;
   }
-  if (changed) paintTerrain(pane);
+  if (pane.ground.seek(tick) || changed) paintTerrain(pane);
 }
 
 function peak(pane, metric) {

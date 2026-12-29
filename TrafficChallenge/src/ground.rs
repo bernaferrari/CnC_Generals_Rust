@@ -4,7 +4,7 @@ use crate::{Grid, Kind};
 use glam::Vec2;
 use serde::Serialize;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Ground {
     #[default]

@@ -10,20 +10,47 @@ const titles = {
   scatter: "Scatter & regroup",
   crossfire: "Crossfire",
   airdrop: "Supply drop",
-}
+  artillery: "Artillery escape",
+  transport: "Transport pickup",
+} satisfies Record<Name, string>
 const colors = ["#ff885a", "#55baff", "#85e1bf", "#e4b0ff"]
 
 function Preview({ replay }: { replay: Replay }) {
-  const { width, height, walls, danger, pickup, tracks } = replay
+  const { width, height, walls, danger, pickup, facility, tracks } = replay
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
       aria-hidden="true"
       className="h-full w-full"
-      preserveAspectRatio="xMidYMid slice"
+      preserveAspectRatio={width / height < 1.15 ? "xMidYMid meet" : "xMidYMid slice"}
     >
       <path d={walls} fill="#454e5b" />
-      <path d={danger} fill="#742d27" opacity=".68" />
+      <path d={danger} fill="#a93f28" opacity=".59" />
+      {facility && (
+        <g strokeWidth={4}>
+          <line
+            x1={facility.entry[0]}
+            y1={facility.entry[1]}
+            x2={facility.exit[0]}
+            y2={facility.exit[1]}
+            stroke="#b9c3cf"
+            strokeDasharray="9 14"
+            opacity=".62"
+          />
+          {([facility.entry, facility.exit] as const).map(([x, y], index) => (
+            <circle
+              key={index}
+              cx={x}
+              cy={y}
+              r={facility.radius}
+              fillOpacity=".18"
+              stroke="currentColor"
+              fill="currentColor"
+              color={index === 0 ? "#ffc26b" : "#85e1bf"}
+            />
+          ))}
+        </g>
+      )}
       {pickup && (
         <circle
           cx={pickup[0]}
@@ -66,7 +93,8 @@ export function Gallery({ replays, select }: { replays: Replay[]; select: (id: N
         Replay lab
       </h2>
       <p className="text-muted-foreground mt-2.5 max-w-2xl text-[15px] leading-6">
-        Trace a unit’s route, inspect a stall, or compare the same parking course with two planners.
+        Track a squad escaping artillery fire, watch a transport fill up, or compare two parking
+        runs.
       </p>
       <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {replays.map((replay) => (

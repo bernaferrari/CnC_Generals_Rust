@@ -1,4 +1,4 @@
-//! ABI 3 uses little-endian 32-bit words, never a Rust struct layout.
+//! ABI 4 uses little-endian 32-bit words, never a Rust struct layout.
 use crate::{Agent, Kind};
 #[cfg(any(target_arch = "wasm32", test))]
 use glam::Vec2;
@@ -61,13 +61,14 @@ fn all_fields_round_trip() {
     }
 }
 
-pub const METADATA: usize = 20 * 4;
+pub const METADATA: usize = 44 * 4;
 #[cfg(any(feature = "judge", test))]
 pub fn terrain(grid: &crate::Grid) -> Vec<u8> {
     let d = grid.dynamics;
     let o = grid.objective;
     let group = |v: Option<u16>| v.map_or(u32::MAX, u32::from);
     let cap = o.capture;
+    let link = o.facility;
     let words = [
         grid.revision,
         d.size.to_bits(),
@@ -89,6 +90,15 @@ pub fn terrain(grid: &crate::Grid) -> Vec<u8> {
         cap.map_or(0, |c| u32::from(c.quorum)),
         cap.map_or(0, |c| c.hold_ticks),
         cap.map_or(0, |c| c.closes),
+        o.rally_radius.unwrap_or_default().to_bits(),
+        link.map_or(0, |l| l.kind as u32),
+        link.map_or(0, |l| l.entry.x.to_bits()),
+        link.map_or(0, |l| l.entry.y.to_bits()),
+        link.map_or(0, |l| l.exit.x.to_bits()),
+        link.map_or(0, |l| l.exit.y.to_bits()),
+        link.map_or(0, |l| l.radius.to_bits()),
+        link.map_or(0, |l| l.dwell),
+        link.map_or(0, |l| l.capacity),
     ];
     let mut bytes = Vec::with_capacity(grid.blocked.len() + METADATA);
     bytes.extend(
@@ -98,6 +108,12 @@ pub fn terrain(grid: &crate::Grid) -> Vec<u8> {
             .map(|(&b, &g)| if b { 1 } else { g as u8 }),
     );
     bytes.extend(words.into_iter().flat_map(u32::to_le_bytes));
+    for profile in o.profiles {
+        let values = profile.map_or([0.; 5], |p| {
+            [p.half.x, p.half.y, p.speed, p.acceleration, p.turn_rate]
+        });
+        bytes.extend(values.into_iter().flat_map(f32::to_le_bytes));
+    }
     bytes
 }
 
@@ -124,6 +140,30 @@ pub fn read_terrain(grid: &mut crate::Grid, bytes: &[u8]) {
         grip: f(5),
     };
     grid.objective = crate::Objective {
+        profiles: std::array::from_fn(|k| {
+            let i = 29 + 5 * k;
+            (f(i) > 0.).then(|| crate::Profile {
+                half: Vec2::new(f(i), f(i + 1)),
+                speed: f(i + 2),
+                acceleration: f(i + 3),
+                turn_rate: f(i + 4),
+            })
+        }),
+        rally_radius: (f(20) > 0.).then(|| f(20)),
+        facility: (word(21) != 0).then(|| crate::Facility {
+            kind: match word(21) {
+                1 => crate::Service::Supply,
+                2 => crate::Service::Repair,
+                3 => crate::Service::Transport,
+                4 => crate::Service::Tunnel,
+                _ => crate::Service::Overpass,
+            },
+            entry: Vec2::new(f(22), f(23)),
+            exit: Vec2::new(f(24), f(25)),
+            radius: f(26),
+            dwell: word(27),
+            capacity: word(28),
+        }),
         independent: u16::try_from(word(12)).ok(),
         capture: u16::try_from(word(13)).ok().map(|group| crate::Capture {
             group,
@@ -145,7 +185,12 @@ pub fn read_terrain(grid: &mut crate::Grid, bytes: &[u8]) {
 
 #[test]
 fn terrain_metadata_round_trip() {
-    for name in crate::scenarios::all() {
+    for name in crate::scenarios::all().chain(
+        crate::scenarios::GROUPS
+            .iter()
+            .chain(crate::scenarios::LOGISTICS)
+            .copied(),
+    ) {
         let mut grid = crate::scenarios::build(name, 123).unwrap().grid;
         grid.revision = 7;
         let mut copy = crate::Grid::new(grid.width, grid.height, grid.cell);

@@ -24,6 +24,8 @@ use std::time::Instant;
 
 mod arsenal;
 mod battle;
+mod capture;
+pub use capture::export as export_trace;
 mod diagnostics;
 mod falls;
 mod metrics;
@@ -424,6 +426,7 @@ fn simulate(
     scene: &Scene,
     actors: &mut [Actor],
     diagnostics: &Diagnostics,
+    mut capture: Option<&mut capture::Capture>,
 ) -> Result<Samples, String> {
     let mut samples = Samples {
         tick_ms: Vec::with_capacity(scene.ticks as usize),
@@ -432,6 +435,9 @@ fn simulate(
     for tick in 0..scene.ticks {
         for order in scene.orders.iter().filter(|order| order.0 == tick) {
             samples.orders_ms += issue_order(world, player, actors, order, diagnostics)?;
+        }
+        if let Some(trace) = &mut capture {
+            trace.observe(tick, world, scene, actors);
         }
         let before = Instant::now();
         world.with_own_services_mut(GameLogic::update);
@@ -460,7 +466,7 @@ fn measure(
     }
     let mut actors = spawn_squads(&mut world, scene, player, foe)?;
     let diagnostics = Diagnostics::from_env();
-    let samples = simulate(&mut world, player, scene, &mut actors, &diagnostics)?;
+    let samples = simulate(&mut world, player, scene, &mut actors, &diagnostics, None)?;
 
     // Casualties have no parking order. Keep opponents in the drawing,
     // but score only the friendly formation through the final tick.

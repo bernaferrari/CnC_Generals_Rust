@@ -69,6 +69,7 @@ impl Mission {
         let order_credits = self
             .tracking
             .iter()
+            .filter(|&&(_, count)| count > 0)
             .map(|&(sum, count)| (sum / f64::from(count.max(1))) as f32)
             .collect();
         let mut r = FieldResult {
@@ -79,6 +80,14 @@ impl Mission {
         let mut movers = 0;
         let mut exposure = 0u64;
         for (a, t) in scene.agents.iter().zip(tracks) {
+            if scene
+                .rules
+                .lifetimes
+                .iter()
+                .any(|l| l.group == a.group && l.remove < scene.ticks)
+            {
+                continue;
+            }
             if scene.rules.independent == Some(a.group) {
                 r.independent += 1;
                 r.independent_settled += usize::from(t.still >= HOLD);
@@ -107,6 +116,8 @@ impl Mission {
 
 #[derive(Default, Debug, Clone, PartialEq, Serialize)]
 pub struct FieldResult {
+    pub service_fraction: Option<f32>,
+    pub services_completed: u32,
     pub order_credits: Vec<f32>,
     pub independent: usize,
     pub independent_settled: usize,
@@ -136,7 +147,8 @@ impl FieldResult {
         } else {
             self.order_credits.iter().sum::<f32>() / self.order_credits.len() as f32
         };
-        pickup
+        self.service_fraction.unwrap_or(1.)
+            * pickup
             * (0.20 + 0.80 * response)
             * (0.70 + 0.30 * neutral)
             * (0.55 + 0.45 * self.first_order_fraction)

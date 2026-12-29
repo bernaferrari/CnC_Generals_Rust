@@ -104,7 +104,7 @@ impl Session {
         let create = instance.get_typed_func::<(u32, u32, u32, f32), u32>(&mut store, "create")?;
         let buffer = instance.get_typed_func::<u32, u32>(&mut store, "buffer")?;
         let terrain = instance.get_typed_func::<u32, ()>(&mut store, "terrain")?;
-        let plan = instance.get_typed_func::<(u32, u32), ()>(&mut store, "plan_v3")?;
+        let plan = instance.get_typed_func::<(u32, u32), ()>(&mut store, "plan_v4")?;
         let memory = instance
             .get_memory(&mut store, "memory")
             .ok_or_else(|| wasmtime::Error::msg("missing memory"))?;
@@ -172,9 +172,11 @@ impl Session {
         let fuel = init + budget - self.store.get_fuel().map_err(|e| e.to_string())?;
         resources.fuel += fuel;
         resources.peak_tick_fuel = resources.peak_tick_fuel.max(fuel);
-        resources.peak_memory_bytes = resources
-            .peak_memory_bytes
-            .max(self.memory.data_size(&self.store));
+        let bytes = self.memory.data_size(&self.store);
+        if tick == 0 {
+            resources.first_tick_memory_bytes = bytes;
+        }
+        resources.peak_memory_bytes = resources.peak_memory_bytes.max(bytes);
         let reply = &mut self.io[..out.len() * wire::COMMAND];
         self.memory
             .read(&self.store, self.offset, reply)
@@ -207,7 +209,7 @@ mod tests {
           (func (export "create") (param i32 i32 i32 f32) (result i32) i32.const 1)
           (func (export "buffer") (param i32) (result i32) i32.const {offset})
           (func (export "terrain") (param i32))
-          (func (export "plan_v3") (param i32 i32) i32.const 0 i32.const 0 i32.const 240 memory.fill {body})
+          (func (export "plan_v4") (param i32 i32) i32.const 0 i32.const 0 i32.const 240 memory.fill {body})
         )"#
         ))
         .unwrap();
@@ -237,7 +239,7 @@ mod tests {
                 global.get $revision i32.const 1 i32.add global.set $revision
                 i32.const {size} i32.load global.get $revision i32.ne if unreachable end
                 i32.const 0 i32.load8_u global.get $revision i32.const 1 i32.and i32.ne if unreachable end)
-            (func (export "plan_v3") (param i32) (param $t i32)
+            (func (export "plan_v4") (param i32) (param $t i32)
                 local.get $t i32.const 3 i32.ge_u
                 local.get $t i32.const 8 i32.ge_u
                 i32.add global.get $revision i32.ne if unreachable end
@@ -248,6 +250,7 @@ mod tests {
         let second = judge.run(&scene, 137, None).unwrap();
         assert_eq!(first.outcome, second.outcome);
         assert_eq!(first.resources.peak_memory_bytes, 65536);
+        assert_eq!(first.resources.first_tick_memory_bytes, 65536);
         assert!(first.resources.peak_tick_fuel > 0);
         assert!(first.resources.fuel > first.resources.peak_tick_fuel);
         assert_eq!(first.resources.fuel, second.resources.fuel);

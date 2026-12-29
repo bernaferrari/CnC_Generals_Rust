@@ -4,7 +4,7 @@ use super::{generated::Layout, *};
 
 pub const NAMES: &[&str] = &["screen", "waypoints", "scatter", "peel", "hull-down"];
 
-fn leg(s: &mut Scene, group: u16, interval: Range<u32>, from: Vec2, to: Vec2) {
+pub(super) fn leg(s: &mut Scene, group: u16, interval: Range<u32>, from: Vec2, to: Vec2) {
     s.rules.orders.push(OrderLeg {
         group,
         start: interval.start * HZ,
@@ -14,7 +14,7 @@ fn leg(s: &mut Scene, group: u16, interval: Range<u32>, from: Vec2, to: Vec2) {
     });
 }
 
-fn post(s: &mut Scene, group: u16, interval: Range<u32>, at: Vec2) {
+pub(super) fn post(s: &mut Scene, group: u16, interval: Range<u32>, at: Vec2) {
     leg(s, group, interval, at, at);
 }
 

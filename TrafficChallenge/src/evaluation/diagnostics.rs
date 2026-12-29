@@ -28,12 +28,13 @@ pub(super) struct Diagnostics {
 }
 
 impl Diagnostics {
-    pub fn sample(&mut self, tick: u32, agents: &[Agent], tracks: &[Track]) {
+    pub fn sample(&mut self, tick: u32, grid: &Grid, agents: &[Agent], tracks: &mut [Track]) {
         if !tick.is_multiple_of(HOLD) {
             return;
         }
+        quality::sample_neighbors(grid, agents, tracks);
         for (a, t) in agents.iter().zip(tracks) {
-            if t.current_stall == 0 {
+            if !a.active() || a.goal.is_none() || t.current_stall == 0 {
                 continue;
             }
             let cell = (a.pos / 100.).floor();

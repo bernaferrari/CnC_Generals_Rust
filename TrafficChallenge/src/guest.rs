@@ -42,7 +42,7 @@ pub unsafe extern "C" fn terrain(handle: usize) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn plan_v3(handle: usize, tick: u32) {
+pub unsafe extern "C" fn plan_v4(handle: usize, tick: u32) {
     // SAFETY: see the instance contract above.
     let state = unsafe { &mut *(handle as *mut Guest) };
     state.agents.clear();

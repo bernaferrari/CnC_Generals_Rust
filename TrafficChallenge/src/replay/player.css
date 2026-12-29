@@ -84,3 +84,10 @@ canvas {display:block;width:100%;touch-action:none;cursor:crosshair}
   .tools {gap:8px}
   #fit {margin-left:auto}
 }
+.quality {border-top:1px solid var(--line);font-size:13px}
+.quality summary {cursor:pointer;padding:9px 16px;color:#e2e6ec;font-weight:600}
+.quality summary:hover {background:#22262e}
+.quality dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px;margin:0;padding:10px 16px 16px}
+.quality dt {color:var(--dim);font-size:12px}
+.quality dd {margin:2px 0 0;font-weight:600}
+#legend {max-height:120px;overflow:auto}

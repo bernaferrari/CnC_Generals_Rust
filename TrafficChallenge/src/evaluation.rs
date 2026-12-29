@@ -10,9 +10,13 @@ use std::{collections::BTreeMap, time::Instant};
 mod diagnostics;
 mod mission;
 pub use mission::FieldResult;
+mod quality;
+mod roster;
 mod schedule;
 mod scoring;
+pub use quality::Control;
 mod track;
+mod transit;
 use diagnostics::Diagnostics;
 pub use diagnostics::Incident;
 use schedule::Schedule;
@@ -31,6 +35,7 @@ pub struct Formation {
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Outcome {
     pub field: FieldResult,
+    pub control: Control,
     pub formations: Vec<Formation>,
     pub safe_arrivals: f32,
     pub worst_formation: f32,
@@ -61,27 +66,12 @@ pub struct Outcome {
     pub score: f32,
 }
 
-#[derive(Serialize, Debug)]
-pub struct Cost {
-    pub mean_ms: f64,
-    pub p95_ms: f64,
-    pub peak_ms: f64,
-}
-
-impl Cost {
-    fn new(mut samples: Vec<f64>) -> Self {
-        samples.sort_unstable_by(f64::total_cmp);
-        let n = samples.len();
-        Self {
-            mean_ms: samples.iter().sum::<f64>() / n as f64,
-            p95_ms: samples[(n * 95).div_ceil(100) - 1],
-            peak_ms: samples[n - 1],
-        }
-    }
-}
+mod cost;
+pub use cost::Cost;
 
 #[derive(Serialize, Debug, Default)]
 pub struct Resources {
+    pub first_tick_memory_bytes: usize,
     pub peak_memory_bytes: usize,
     pub fuel: u64,
     pub peak_tick_fuel: u64,
@@ -142,6 +132,7 @@ pub fn try_run(
     }
     let mut world = Schedule::new(scene);
     let mut mission = mission::Mission::default();
+    let mut transit = transit::Transit::new(scene);
     let mut diagnostics = Diagnostics::default();
     let mut physics = Physics::default();
     let mut tracks: Vec<_> = scene.agents.iter().map(Track::new).collect();
@@ -151,6 +142,7 @@ pub fn try_run(
     let mut ticks = Vec::with_capacity(scene.ticks as usize);
     for tick in 0..scene.ticks {
         world.advance(scene, tick);
+        transit.prepare(scene, &mut world);
         commands.fill(Command::default());
         let before = Instant::now();
         plan(tick, &world.grid, &world.agents, &mut commands)?;
@@ -175,6 +167,9 @@ pub fn try_run(
         contacts.correction_distance += physics.correction_distance();
         contacts.accumulated += contacts.residual as u64;
         for (id, a) in world.agents.iter().enumerate() {
+            if !a.active() {
+                continue;
+            }
             if !a.pos.is_finite() || !a.heading.is_finite() || !a.velocity.is_finite() {
                 return Err(format!("non-finite pose at tick {tick}, actor {id}"));
             }
@@ -185,8 +180,9 @@ pub fn try_run(
             });
             tracks[id].sample(tick + 1, &scene.agents[id], a, &world.grid, moving);
         }
+        transit.observe(scene, &mut world, &mut tracks);
         mission.observe(tick + 1, scene, &world.agents);
-        diagnostics.sample(tick + 1, &world.agents, &tracks);
+        diagnostics.sample(tick + 1, &world.grid, &world.agents, &mut tracks);
         if let Some((guards, leaders, radius)) = scene.rules.escort {
             let done = |group| {
                 world
@@ -231,7 +227,12 @@ pub fn try_run(
     Ok(Report {
         objective: scene.grid.objective,
         redirected: scene.redirect.is_some(),
-        exposure_zone: scene.grid.ground.contains(&crate::Ground::Exposed),
+        exposure_zone: scene.grid.ground.contains(&crate::Ground::Exposed)
+            || scene
+                .rules
+                .ground_changes
+                .iter()
+                .any(|e| e.ground == crate::Ground::Exposed),
         benchmark: crate::RELEASE,
         resources: Resources::default(),
         order: 0,
@@ -243,7 +244,7 @@ pub fn try_run(
             &tracks,
             contacts,
             diagnostics.finish(scene.ticks),
-            mission.result(scene, &tracks),
+            transit.finish(mission.result(scene, &tracks)),
         ),
         planner: Cost::new(planner),
         tick: Cost::new(ticks),

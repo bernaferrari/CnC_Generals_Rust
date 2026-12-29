@@ -10,7 +10,7 @@ pub mod judge;
 #[cfg(any(target_arch = "wasm32", feature = "judge"))]
 mod wire;
 
-pub const RELEASE: &str = "traffic-0.4";
+pub const RELEASE: &str = "traffic-0.5";
 #[cfg(any(feature = "flow", feature = "direct", feature = "hybrid"))]
 pub mod baselines;
 pub mod evaluation;
@@ -21,7 +21,38 @@ pub mod physics;
 pub mod replay;
 pub mod scenarios;
 pub mod solver;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trace;
 pub use ground::{Ground, Limits};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Profile {
+    pub half: Vec2,
+    pub speed: f32,
+    pub acceleration: f32,
+    pub turn_rate: f32,
+}
+
+/// Public facilities are observable. Service admission and occupancy belong to the referee.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[repr(u32)]
+pub enum Service {
+    Supply = 1,
+    Repair,
+    Transport,
+    Tunnel,
+    Overpass,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Facility {
+    pub kind: Service,
+    pub entry: Vec2,
+    pub exit: Vec2,
+    pub radius: f32,
+    pub dwell: u32,
+    pub capacity: u32,
+}
 
 /// Keep at least this many members in range for an uninterrupted interval.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -37,7 +68,7 @@ pub struct Capture {
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1.0 / HZ as f32;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, serde::Deserialize)]
 pub enum Kind {
     Tank,
     Car,
@@ -91,6 +122,11 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// Reserved wire identity for a vacant slot. No hull, no goal, no collision.
+    pub fn active(&self) -> bool {
+        self.group != u16::MAX
+    }
+
     pub fn tolerance(&self) -> f32 {
         match self.kind {
             Kind::Infantry => 5.,
@@ -153,6 +189,9 @@ impl Dynamics {
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
 pub struct Objective {
+    pub profiles: [Option<Profile>; 3],
+    pub rally_radius: Option<f32>,
+    pub facility: Option<Facility>,
     pub capture: Option<Capture>,
     /// This formation follows its orders under referee control.
     pub independent: Option<u16>,
@@ -190,16 +229,22 @@ impl Grid {
     }
 
     pub fn speed(&self, kind: Kind) -> f32 {
-        kind.speed() * self.dynamics.speed
+        self.objective.profiles[kind as usize].map_or_else(|| kind.speed(), |p| p.speed)
+            * self.dynamics.speed
     }
     pub fn accel(&self, kind: Kind) -> f32 {
-        kind.accel() * self.dynamics.acceleration * self.dynamics.grip
+        self.objective.profiles[kind as usize].map_or_else(|| kind.accel(), |p| p.acceleration)
+            * self.dynamics.acceleration
+            * self.dynamics.grip
     }
     pub fn turn_rate(&self, kind: Kind) -> f32 {
-        kind.turn_rate() * self.dynamics.steering * self.dynamics.grip.sqrt()
+        self.objective.profiles[kind as usize].map_or_else(|| kind.turn_rate(), |p| p.turn_rate)
+            * self.dynamics.steering
+            * self.dynamics.grip.sqrt()
     }
     pub fn half(&self, kind: Kind) -> Vec2 {
-        kind.half() * self.dynamics.size
+        self.objective.profiles[kind as usize].map_or_else(|| kind.half(), |p| p.half)
+            * self.dynamics.size
     }
 
     pub fn block(&mut self, x: usize, y: usize) {
@@ -216,6 +261,25 @@ impl Grid {
     pub fn tile(&self, pos: Vec2) -> (i32, i32) {
         let p = (pos / self.cell).floor();
         (p.x as i32, p.y as i32)
+    }
+
+    /// Walkable terrain depends on the occupied deck. At a grade-separated
+    /// junction, the entry-to-exit vector is parallel to group zero's road.
+    pub fn solid_for(&self, group: u16, x: i32, y: i32) -> bool {
+        if self.solid(x, y) {
+            return true;
+        }
+        let Some(link) = self
+            .objective
+            .facility
+            .filter(|f| f.kind == Service::Overpass)
+        else {
+            return false;
+        };
+        let axis = link.exit - link.entry;
+        let across = (self.center(x, y) - link.entry).abs();
+        let horizontal = (axis.x != 0.) == (group == 0);
+        (if horizontal { across.y } else { across.x }) > axis.abs().max_element()
     }
 
     pub fn center(&self, x: i32, y: i32) -> Vec2 {
@@ -314,6 +378,9 @@ impl Scene {
         }
         self.grid.dynamics = Dynamics::sample(seed);
         self.grid.objective = Objective {
+            profiles: [None; 3],
+            rally_radius: self.rules.rally_radius,
+            facility: self.rules.facility,
             capture: self.rules.capture,
             independent: self.rules.independent,
             priority: self.rules.priority,

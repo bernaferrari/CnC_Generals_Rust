@@ -49,8 +49,10 @@ class Benchmark(unittest.TestCase):
         outcome = dict(score=55, settled=12, ordered=20, worst_formation=.3,
                        final_overlaps=2, wall_ticks=0)
         def case(times):
-            return dict(result=dict(outcome=outcome),
-                        timings=[{"tick": {"p95_ms": t, "peak_ms": t}} for t in times])
+            row = sample()
+            row["result"]["outcome"] = outcome
+            row["timings"] = [sample(p95=t)["timings"][0] for t in times]
+            return row
         good = case([5, 5, 55])
         bad = case([2, 45, 45])
         self.assertTrue(bench.summarize([good])["within_budget"])
@@ -90,10 +92,18 @@ class Benchmark(unittest.TestCase):
 def sample(score=70, *, name="open", seed=0, order=0, p95=1):
     outcome = dict(score=score, settled=8, ordered=10, worst_formation=.25, final_overlaps=0,
                    wall_ticks=0, jobs_completed=3, jobs_per_minute=12)
-    resources = dict(peak_memory_bytes=1048576, fuel=4567, peak_tick_fuel=234)
+    resources = dict(first_tick_memory_bytes=1048576, peak_memory_bytes=1048576,
+                     fuel=4567, peak_tick_fuel=234)
     result = dict(benchmark=bench.VERSION, scene=name, seed=seed, order=order,
-                  outcome=outcome, resources=resources)
-    timings = [dict(tick=dict(p95_ms=p95, peak_ms=p95 * 2), planner=dict(p95_ms=p95 / 2))]
+                  outcome=outcome, resources=resources, ticks=100)
+
+    def timing(t):
+        # Six slow samples scattered across 100 ticks, the rest at half cost.
+        late = 100 if t / 2 > 1000 / 30 else 6 if t > 1000 / 30 else 0
+        return dict(p50_ms=t / 2, p95_ms=t, p99_ms=t, peak_ms=t,
+                    mean_ms=.53 * t, first_decile_p95_ms=t, last_decile_p95_ms=t,
+                    late_ticks=late, longest_late_streak=late if late == 100 else int(late > 0))
+    timings = [dict(tick=timing(p95), planner=timing(p95 / 2))]
     return dict(result=result, timings=timings)
 
 

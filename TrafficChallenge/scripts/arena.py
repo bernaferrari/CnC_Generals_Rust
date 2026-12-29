@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ("Cargo.toml", "Cargo.lock", "src")
-EXTRAS = ("tests", "README.md", "AGENTS.md", ".gitignore", "scripts", "PROTOCOL.md", "isolation")
+EXTRAS = ("tests", "README.md", "AGENTS.md", ".gitignore", "scripts", "PROTOCOL.md", "CONTROL.md", "PERFORMANCE.md", "isolation")
 
 
 def copy_source(src, dst):
@@ -65,6 +65,17 @@ pub(super) fn build_field(_: &str, _: &mut generated::Layout) -> Option<Scene> {
     None
 }
 """)
+    shutil.rmtree(snapshot / "src/scenarios/battlefield", ignore_errors=True)
+    for module, names in (("battlefield", ("NAMES", "DYNAMICS")), ("logistics", ("LOGISTICS", "GROUPS")),
+                          ("workloads", ("SCALE", "ENDURANCE"))):
+        constants = "".join(f"pub const {n}: &[&str] = &[];\n" for n in names)
+        replace(f"src/scenarios/{module}.rs", "use super::*;\n" + constants + """
+pub(super) fn build(_: &str, _: &mut generated::Layout) -> Option<Scene> {
+    None
+}
+""")
+    for test in ("logistics.rs", "trace.rs"):
+        (snapshot / "tests" / test).unlink(missing_ok=True)
     for path in ["scripts/publish.py", "scripts/test_publish.py"]:
         (snapshot / path).unlink()
     replace("README.md", """# Traffic Challenge practice checkout
@@ -108,7 +119,7 @@ def split(paths, *, blind=False):
         if blind:
             make_blind(snapshot)
         else:
-            for extra in ("PILOT.md", "web"):
+            for extra in ("PILOT.md", "BATTLEFIELD.md", "LOGISTICS.md", "TRACES.md", "web"):
                 if (ROOT / extra).exists():
                     copy_source(ROOT / extra, snapshot / extra)
         for path in paths:

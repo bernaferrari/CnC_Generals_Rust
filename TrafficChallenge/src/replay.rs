@@ -11,6 +11,9 @@ use std::{
 /// Cap samples on large populations and long workloads. Positions are sampled
 /// at up to 10 Hz, timing and overlaps are retained for every simulation tick.
 const POSE_BUDGET: usize = 1_200_000;
+// A stable slot can be vacant before spawning, during transport or after
+// removal. Keep the flat pose array and never join paths across absences.
+const VACANT: i32 = i32::MIN;
 
 fn stride(actors: usize, ticks: u32) -> u32 {
     let samples = (POSE_BUDGET / actors.max(1)).max(1) as u32;
@@ -102,6 +105,9 @@ impl Replay {
                 poses: agents
                     .iter()
                     .flat_map(|a| {
+                        if !a.active() {
+                            return [VACANT, 0, 0];
+                        }
                         [
                             (a.pos.x * 10.).round() as i32,
                             (a.pos.y * 10.).round() as i32,
@@ -149,7 +155,7 @@ impl Replay {
             actors: Vec<[f32; 4]>,
         }
         let data = Data {
-            version: 2,
+            version: 3,
             seed: report.seed.to_string(),
             order: report.order.to_string(),
             hz: HZ,
@@ -236,6 +242,29 @@ mod tests {
             let interval = stride(n, ticks);
             assert!(ticks.div_ceil(interval) as usize * n <= POSE_BUDGET);
         }
+    }
+
+    #[test]
+    fn a_passenger_keeps_its_index_without_drawing_at_the_origin() {
+        let mut s = crate::scenarios::build_ordered("gate", 0, 0).unwrap();
+        let mut replay = Replay::default();
+        let original = s.agents[1];
+        for tick in 1..=9 {
+            s.agents[1] = if (4..=6).contains(&tick) {
+                Agent {
+                    group: u16::MAX,
+                    goal: None,
+                    ..original
+                }
+            } else {
+                original
+            };
+            replay.record(tick, &s.agents, 0, 9, &s.grid, 0., 0.);
+        }
+        let frames = &replay.frames;
+        assert_eq!(&frames[1].poses[3..6], &[VACANT, 0, 0]);
+        assert_eq!(frames[0].poses, frames[2].poses);
+        assert_eq!(frames[0].poses[6..], frames[1].poses[6..]);
     }
 
     #[test]

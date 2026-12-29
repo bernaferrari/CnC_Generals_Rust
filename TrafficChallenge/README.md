@@ -2,9 +2,11 @@
 
 **Can your planner get everyone through a bottleneck in real time?** Route tanks, cars and pedestrians through a changing road network. A Rust simulator owns motion, collisions and scoring. Your solver sees the same snapshot as every other entrant and chooses one velocity per controlled actor, 30 times a second.
 
-Version **0.4** runs offline after setup. It needs no game, assets, GPU, account or server. Start with six quick courses, compare four reference policies on 30 standard courses, then measure the cost of scaling to 100,000 actors.
+Version **0.5** runs offline after setup. It needs no game, assets, GPU, account or server. Start with six quick courses, compare four reference policies on 30 standard courses, then measure the cost of scaling to 100,000 actors.
 
-[Read the blind pilot](PILOT.md) to see how three coding agents performed when the roads and objectives changed. Version 0.4 changes both scoring and the observation format. Rebuild solver sources for this release.
+[Read the blind pilot](PILOT.md) to see how three coding agents performed when the roads and objectives changed. Version 0.5 adds 28 courses, new movement penalties and Wasm ABI 4. Rebuild solver sources for this release. Keep scores separate from the frozen [0.4 reference](https://github.com/bernaferrari/CnC_Generals_Rust/tree/786e737d4d/TrafficChallenge).
+
+**Start with the player experience.** Compare [control quality](CONTROL.md), [battlefield orders](BATTLEFIELD.md), [group orders and logistics](LOGISTICS.md), [scaling and endurance](PERFORMANCE.md) or a [recorded game case](TRACES.md). The standard 30-course layout remains the common comparison. Harder tasks have separate standings so that a good highway result cannot hide a broken factory.
 
 ## See a run
 
@@ -43,6 +45,13 @@ On this layout the starter drives into the dividers. The hybrid planner traces e
 | `--suite quick` | 6 cases | Open ground, gate, intersection, dispatch, collapse and warehouse |
 | `--suite standard` or omit | 30 courses × 2 seeds × 2 actor orders | Main score over 120 cases per solver |
 | `--suite tactics` | 5 courses | Live formation orders and changes of direction, scored separately |
+| `--suite control` | 6 courses | Order interruptions, rapid clicks, yielding, kiting, formation changes and fallback |
+| `--suite dynamics` | 5 courses | Artillery, reinforcements, wrecks, production and changing grip |
+| `--suite battlefield` | 11 courses | Control and dynamics together |
+| `--suite groups` | 3 courses | Assign a hundred units to positions around one click |
+| `--suite logistics` | 5 courses | Supply, repair, boarding, tunnel capacity and separate road decks |
+| `--suite scale` | 8 courses | Sleeping units, route reuse, sparse changes, bursts and churn |
+| `--suite endurance` | 2 courses | Ten and thirty simulated minutes |
 | `--suite field` | 7 courses | Orders under changing conditions, also in standard |
 | `--scene surge` | 50,000 pedestrians | Opposed flows and constrained crossings at scale |
 | `--suite extreme` | 7 cases, 100 to 100,000 pedestrians | Population cost at fixed density on open ground |
@@ -62,10 +71,10 @@ python3 scripts/bench.py judge runs/direct.wasm runs/hybrid.wasm --suite extreme
 
 | Policy | Strategy | Standard score | Settled |
 |---|---|---:|---:|
-| Starter | Reserve lanes, schedule convoys and steer locally | 50.95 | 11,623 / 19,808 |
-| Direct | Aim at the post and brake | 22.20 | 11,662 / 19,808 |
-| Flow | Follow one reverse breadth-first field per formation | 30.24 | 9,999 / 19,808 |
-| Hybrid | Choose between reservations, crowd flow, crossing phases and parking approaches | 54.88 | 12,945 / 19,808 |
+| Starter | Reserve lanes, schedule convoys and steer locally | 45.95 | 11,623 / 19,808 |
+| Direct | Aim at the post and brake | 18.77 | 11,662 / 19,808 |
+| Flow | Follow one reverse breadth-first field per formation | 25.66 | 9,999 / 19,808 |
+| Hybrid | Choose between reservations, crowd flow, crossing phases and parking approaches | 49.58 | 12,945 / 19,808 |
 
 These are quality scores measured during development on a shared Apple silicon machine. The timing column in the generated report determines eligibility for that run. Courses have equal weight. Pooled arrivals give more influence to crowded maps. Neither the public seeds nor one machine establish a universal ranking. Performance limits apply to the slowest case. Use the same runner for every entry in a match.
 
@@ -77,7 +86,7 @@ From a clean judge checkout, create a new repository per attempt. No private pac
 python3 scripts/bench.py split --blind ../agent-a ../agent-b ../agent-c
 ```
 
-With `--blind`, each repository includes the starter, 23 practice courses and the full planner interface. The seven field generators, five tactics generators and three alternative policies stay with the organizer. Omit the flag for an open round. Only use fresh, isolated workspaces for a blind round. Removing files cannot prevent a contestant from reading a shared parent directory or fetching the public release.
+With `--blind`, each repository includes the starter, 23 practice courses and the full planner interface. The organizer keeps the field, tactics, battlefield, groups, logistics, scale and endurance generators and three alternative policies. Omit the flag for an open round. Only use fresh, isolated workspaces for a blind round. Removing files cannot prevent a contestant from reading a shared parent directory or fetching the public release.
 
 Give each agent the same environment, time and spend budget. A sample prompt follows. Give each attempt a different module filename.
 
@@ -152,7 +161,7 @@ Replace [src/solver.rs](src/solver.rs) and its submodules. Implement `Default` a
 pub fn plan(&mut self, tick: u32, grid: &Grid, agents: &[Agent], commands: &mut [Command])
 ```
 
-A fresh solver starts at tick zero. Actor indices remain stable within a case. Write desired velocities in world units per second. Commands start at zero, which requests braking. A tank can set `commands[id].reverse = true` to back toward its desired velocity at up to 60% of local top speed. Use the same world-space velocity convention in either gear. Cars and infantry ignore the flag. No goal means a bystander or a group awaiting release. Leave them in place. Check for new goals every tick and invalidate cached paths when `grid.revision` changes. Read `grid.objective` for priorities, escort range, deadlines, shuttle work, pickup conditions and the independent group. The judge drives that group. The planner receives no seed or future event list.
+A fresh solver starts at tick zero. Actor indices remain stable within a case. Skip vacant slots with `!agent.active()`. Use the current goal, any shared rally radius and the live facility to choose a destination. Write desired velocities in world units per second. Commands start at zero, which requests braking. A tank can set `commands[id].reverse = true` to back toward its desired velocity at up to 60% of local top speed. Use the same world-space velocity convention in either gear. Cars and infantry ignore the flag. No goal means a bystander or a group awaiting release. Leave them in place. Check for new goals every tick and invalidate cached paths when `grid.revision` changes. Read `grid.objective` for priorities, escort range, deadlines, shuttle work, pickup conditions and the independent group. The judge drives that group. The planner receives no seed or future event list.
 
 Time advances at 30 Hz with 10-unit cells. Heading is radians from +X, with +Y down. Vehicles pivot and accelerate along their heading. Pedestrians accelerate in any direction. [Physics](src/physics.rs) sweeps hulls against terrain and resolves simultaneous contacts in two passes. Plan for unresolved overlap and the cost of pushing neighbors.
 
@@ -182,14 +191,17 @@ Building the site requires Node.js 24 and npm. The publisher type-checks the Rea
 
 ```sh
 npm ci --prefix web
-for scene in screen scatter; do
+for suite in control dynamics groups logistics scale endurance; do
+  python3 scripts/bench.py judge runs/starter.wasm runs/hybrid.wasm --suite "$suite" --out "runs/$suite.json"
+done
+for scene in screen scatter artillery transport; do
   cargo run --release --locked --features judge -- "$scene" --wasm runs/starter.wasm --replay "runs/$scene.replay.html"
 done
 for scene in intersection airdrop crossfire; do
   cargo run --release --locked --features judge -- "$scene" --seed 137 --wasm runs/starter.wasm --replay "runs/$scene.replay.html"
 done
-git archive --prefix=TrafficChallenge/ -o ../TrafficChallenge-0.4.zip HEAD
-python3 scripts/publish.py runs ../TrafficChallenge-site-0.4 --zip ../TrafficChallenge-0.4.zip
+git archive --prefix=TrafficChallenge/ -o ../TrafficChallenge-0.5.zip HEAD
+python3 scripts/publish.py runs ../TrafficChallenge-site-0.5 --zip ../TrafficChallenge-0.5.zip
 ```
 
 Open `index.html` locally or serve the directory as static files. Only use public development data here. Keep organizer reports and packs private until the competition closes.

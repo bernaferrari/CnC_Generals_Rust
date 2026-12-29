@@ -6,6 +6,7 @@ pub(super) struct Schedule {
     pub grid: Grid,
     pub agents: Vec<Agent>,
     pending: Vec<Vec<usize>>,
+    roster: super::roster::Roster,
     pub barriers: Option<Grid>,
 }
 
@@ -26,6 +27,7 @@ impl Schedule {
             }
         }
         Self {
+            roster: super::roster::Roster::new(scene, &mut agents),
             grid: scene.grid.clone(),
             agents,
             pending: Vec::new(),
@@ -34,9 +36,24 @@ impl Schedule {
     }
 
     pub fn advance(&mut self, scene: &Scene, tick: u32) {
+        let mut changed = false;
+        let pending = self.pending.len();
+        self.roster
+            .advance(scene, tick, &self.grid, &mut self.agents, &mut self.pending);
+        changed |= self.pending.len() != pending;
+        for e in &scene.rules.ground_changes {
+            if e.tick == tick {
+                for &i in &e.cells {
+                    self.grid.ground[i] = e.ground;
+                }
+                changed = true;
+            }
+        }
         if scene.redirect.is_some_and(|event| event.tick == tick) {
             for (a, target) in self.agents.iter_mut().zip(&scene.agents) {
-                a.goal = target.goal;
+                if a.active() {
+                    a.goal = target.goal;
+                }
             }
         }
         for &(group, release) in &scene.rules.releases {
@@ -46,6 +63,13 @@ impl Schedule {
                         a.goal = target.goal;
                     }
                 }
+            }
+        }
+        let events = &scene.rules.trace_orders;
+        let first = events.partition_point(|e| e.0 < tick);
+        for &(_, id, goal) in events[first..].iter().take_while(|e| e.0 == tick) {
+            if self.agents[id].active() {
+                self.agents[id].goal = Some(goal);
             }
         }
         // A completed leg releases its group to the final posts. A new
@@ -65,7 +89,6 @@ impl Schedule {
                 }
             }
         }
-        let mut changed = false;
         for e in &scene.rules.changes {
             if e.tick != tick {
                 continue;
@@ -93,7 +116,7 @@ impl Schedule {
             for &i in zone.iter() {
                 g.blocked[i] = true;
             }
-            if self.agents.iter().any(|a| hits_wall(g, a)) {
+            if self.agents.iter().any(|a| a.active() && hits_wall(g, a)) {
                 for &i in zone.iter() {
                     g.blocked[i] = false;
                     g.ground[i] = crate::Ground::Draining;
@@ -122,7 +145,10 @@ impl Schedule {
     }
 
     pub fn apply_authority(&self, scene: &Scene, commands: &mut [Command]) {
-        if scene.rules.releases.is_empty() && scene.rules.independent.is_none() {
+        if scene.rules.releases.is_empty()
+            && scene.rules.independent.is_none()
+            && scene.rules.facility.is_none()
+        {
             return;
         }
         for ((a, original), c) in self.agents.iter().zip(&scene.agents).zip(commands) {

@@ -28,6 +28,9 @@ impl OrderLeg {
     }
 
     pub fn sampled(&self, tick: u32) -> bool {
+        if self.end - self.start < HZ {
+            return false;
+        }
         if self.from == self.to {
             tick + 2 * HZ >= self.end
         } else {
@@ -38,6 +41,12 @@ impl OrderLeg {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Rules {
+    pub trace_orders: Vec<(u32, usize, Vec2)>,
+    pub lifetimes: Vec<Lifetime>,
+    pub leave_wrecks: bool,
+    pub ground_changes: Vec<GroundChange>,
+    pub rally_radius: Option<f32>,
+    pub facility: Option<crate::Facility>,
     pub orders: Vec<OrderLeg>,
     pub capture: Option<crate::Capture>,
     pub independent: Option<u16>,
@@ -50,6 +59,20 @@ pub struct Rules {
     /// Escort group, protected group and maximum acceptable separation.
     pub escort: Option<(u16, u16, f32)>,
     pub deadline: Option<u32>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Lifetime {
+    pub group: u16,
+    pub spawn: u32,
+    pub remove: u32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct GroundChange {
+    pub tick: u32,
+    pub cells: Vec<usize>,
+    pub ground: crate::Ground,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -76,8 +99,26 @@ impl Rules {
                 }
             }
         }
-        for event in &mut self.changes {
-            for index in &mut event.cells {
+        if let Some(link) = &mut self.facility {
+            for p in [&mut link.entry, &mut link.exit] {
+                if seed & 1 != 0 {
+                    p.x = grid.width as f32 * grid.cell - p.x;
+                }
+                if seed & 2 != 0 {
+                    p.y = grid.height as f32 * grid.cell - p.y;
+                }
+                if seed & 4 != 0 {
+                    *p = vec2(p.y, p.x);
+                }
+            }
+        }
+        for cells in self
+            .changes
+            .iter_mut()
+            .map(|e| &mut e.cells)
+            .chain(self.ground_changes.iter_mut().map(|e| &mut e.cells))
+        {
+            for index in cells {
                 let mut x = *index % grid.width;
                 let mut y = *index / grid.width;
                 if seed & 1 != 0 {

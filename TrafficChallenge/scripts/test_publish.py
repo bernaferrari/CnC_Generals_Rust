@@ -27,7 +27,8 @@ class Publication(unittest.TestCase):
                           "web/private.json", "web/dist/site/app.js", "web/node_modules/test.ts"):
                 with zipfile.ZipFile(archive, "w") as z:
                     for name in ("Cargo.toml", "src/solver.rs", "README.md", "PROTOCOL.md",
-                                 "web/package-lock.json", "web/src/App.tsx", extra):
+                                 "CONTROL.md", "BATTLEFIELD.md", "LOGISTICS.md", "TRACES.md",
+                                 "PERFORMANCE.md", "web/package-lock.json", "web/src/App.tsx", extra):
                         if name:
                             z.writestr("TrafficChallenge/" + name, "")
                 if extra:
@@ -49,6 +50,20 @@ class Publication(unittest.TestCase):
         track, = thumbnail["tracks"]
         self.assertEqual(track["points"], "0,5 1,5 2,5 3,5 4,5")
         self.assertEqual((track["x"], track["y"], track["angle"]), (4, 5, 90))
+
+    def test_preview_keeps_dynamic_cell_scale_and_respects_unsampled_boarding(self):
+        grid = dict(width=3, height=1, cell=10, blocked=[False]*3, ground=["Firm"]*3)
+        rules = dict(capture=None, ground_changes=[dict(tick=39, cells=[2], ground="Exposed")])
+        scene = dict(grid=grid, agents=[dict(group=2), dict(group=3)], rules=rules, ticks=60)
+        hidden = -(2**31)
+        frames = [dict(tick=t, poses=[hidden if t == 37 else 10*t, 50, 0, hidden, 0, 0])
+                  for t in range(60)]
+        recording = dict(scene=scene, hz=30, actors=[[6, 3]]*2, frames=frames)
+        thumbnail = publish.preview("artillery", recording)
+        self.assertEqual(thumbnail["danger"], "M20 0h10v10h-10Z")
+        track, = thumbnail["tracks"]
+        self.assertEqual(track["points"], "38,5 40,5")
+        self.assertEqual(grid["ground"], ["Firm"]*3)
 
     def test_replays_must_match_reference_and_use_the_local_viewer(self):
         case = dict(benchmark=bench.VERSION, scene="parking", seed=137, order=0,
@@ -84,12 +99,14 @@ class PracticeCheckout(unittest.TestCase):
             files = subprocess.check_output(
                 ["git", "-C", str(practice), "ls-tree", "-r", "--name-only", "HEAD"],
                 text=True).splitlines()
-            for private in ("PILOT.md", "scripts/publish.py", "scripts/test_publish.py"):
+            for private in ("PILOT.md", "scripts/publish.py", "scripts/test_publish.py",
+                            "tests/logistics.rs", "tests/trace.rs"):
                 self.assertNotIn(private, files)
-            self.assertFalse(any(name.startswith(("src/hybrid/", "runs/", "web/")) for name in files))
+            self.assertFalse(any(name.startswith(("src/hybrid/", "src/scenarios/battlefield/",
+                                                 "runs/", "web/")) for name in files))
             for name in ("baselines", "hybrid"):
                 self.assertTrue((practice / f"src/{name}.rs").read_text().startswith("compile_error!"))
-            for name in ("field", "tactics"):
+            for name in ("field", "tactics", "battlefield", "logistics", "workloads"):
                 path = f"src/scenarios/{name}.rs"
                 self.assertIn(path, files)
                 self.assertIn("= &[]", (practice / path).read_text())

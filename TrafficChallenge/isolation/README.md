@@ -11,8 +11,8 @@ From the Traffic Challenge root, build the judge once, ahead of accepting submis
 The build needs the base images and Cargo dependencies. The round runs offline.
 
 ```sh
-docker build --pull -f isolation/Dockerfile -t traffic-judge:0.4 .
-image=$(docker image inspect --format '{{.Id}}' traffic-judge:0.4)
+docker build --pull -f isolation/Dockerfile -t traffic-judge:0.5 .
+image=$(docker image inspect --format '{{.Id}}' traffic-judge:0.5)
 printf '%s\n' "$image"
 python3 -m unittest isolation.test_run
 python3 scripts/bench.py build runs/starter.wasm
@@ -43,7 +43,7 @@ python3 scripts/bench.py report runs/round.json --out runs/round.html
 
 The runner requires a new JSON path. It accepts up to 32 regular files of at most
 4 MiB each, with unique names such as `team-1.wasm`, and an optional pack up to
-1 MiB. The local image defaults to `traffic-judge:0.4`. Set `--image` to the inspected
+1 MiB. The local image defaults to `traffic-judge:0.5`. Set `--image` to the inspected
 image ID to guard against retagging. Use `--scene quick`, `--scene all` (default),
 `--scene extreme` or an individual course. The judge's `--timeout` applies per seed,
 order and repeat. The separate `--round-timeout` defaults to 3,600 seconds for the

@@ -1,12 +1,14 @@
 """Rank complete, matched case matrices. Python standard library only."""
 from collections import defaultdict
 from itertools import groupby
-from math import fsum, log
+from math import fsum, isfinite, log
 from random import Random
 from statistics import mean, median, pstdev
 
 TICK_LIMIT = 1000 / 30
+P99_LIMIT = 2 * TICK_LIMIT
 PEAK_LIMIT = 250
+STREAK_LIMIT = 3
 RESAMPLES = 2000
 MIN_LAYOUTS = 4
 
@@ -32,6 +34,83 @@ def med(row, stage, metric):
     return median(t[stage][metric] for t in row["timings"])
 
 
+def validate_cost(cost, ticks):
+    """A histogram alone cannot recover streaks. Require the referee's ordered counters."""
+    times = ("p50_ms", "p95_ms", "p99_ms", "peak_ms")
+    samples = (*times, "mean_ms", "first_decile_p95_ms", "last_decile_p95_ms")
+    if any(type(cost.get(k)) not in (int, float) or not isfinite(cost[k])
+           or cost[k] < 0 for k in samples):
+        raise ValueError("missing or invalid timing sample")
+    values = [cost[k] for k in times]
+    if values != sorted(values) or any(cost[k] > cost["peak_ms"] for k in samples):
+        raise ValueError("inconsistent timing percentiles")
+    late, streak = cost.get("late_ticks"), cost.get("longest_late_streak")
+    if (type(late) is not int or type(streak) is not int or not 0 <= streak <= late <= ticks
+            or late > streak * (ticks - late + 1)):
+        raise ValueError("inconsistent late tick count or streak")
+    for rank, value in zip((50, 95, 99, 100), values):
+        on_time = (rank * ticks + 99) // 100 <= ticks - late
+        if on_time != (value <= TICK_LIMIT):
+            raise ValueError("timing percentile contradicts late tick count")
+
+
+def validate_resources(row):
+    result = row["result"]
+    ticks = result.get("ticks")
+    if type(ticks) is not int or ticks <= 0 or not row["timings"]:
+        raise ValueError("missing measured ticks")
+    for sample in row["timings"]:
+        for stage in ("planner", "tick"):
+            validate_cost(sample.get(stage, {}), ticks)
+        if any(sample["planner"][k] > sample["tick"][k] for k in sample["planner"]):
+            raise ValueError("planner timing exceeds tick timing")
+    usage = result.get("resources", {})
+    keys = ("first_tick_memory_bytes", "peak_memory_bytes", "peak_tick_fuel", "fuel")
+    if (any(type(usage.get(k)) is not int or usage[k] < 0 for k in keys)
+            or usage["first_tick_memory_bytes"] > usage["peak_memory_bytes"]
+            or not usage["peak_tick_fuel"] <= usage["fuel"] <= ticks * usage["peak_tick_fuel"]):
+        raise ValueError("inconsistent Wasm resources")
+
+
+def control_metrics(outcomes):
+    eligible = [o for o in outcomes if o["ordered"]]
+    controls = [o["control"] for o in eligible if "control" in o]
+    if not controls:
+        return None
+    if len(controls) != len(eligible):
+        raise ValueError("incomplete control measurements")
+    return {
+        "clean_finishes": sum(c["clean_finish"] for c in controls),
+        "cases": len(controls),
+        **{k: mean(c[k] for c in controls) for k in ("score", "response_s", "idle_drift")},
+        **{k: sum(c[k] for c in controls) for k in ("stuck_units", "stop_starts",
+            "heading_reversals", "route_reversals", "overshoots")},
+        **{k: max(c[k] for c in controls) for k in ("worst_stall_s", "worst_no_progress_s",
+            "p95_delay_s", "p99_delay_s", "formation_recovery_s")},
+    }
+
+
+def timing_metrics(rows):
+    # Take the median within each case first. Pooling ticks or taking the
+    # median across cases would let cheap courses mask one unplayable map.
+    def worst(key, stage="tick"):
+        return max(med(r, stage, key) for r in rows)
+
+    return {
+        "worst_p50_ms": worst("p50_ms"),
+        "worst_p95_ms": worst("p95_ms"),
+        "worst_p99_ms": worst("p99_ms"),
+        "worst_peak_ms": worst("peak_ms"),
+        "worst_planner_p95_ms": worst("p95_ms", "planner"),
+        "worst_planner_p99_ms": worst("p99_ms", "planner"),
+        "worst_late_streak": worst("longest_late_streak"),
+        "late_ticks": sum(med(r, "tick", "late_ticks") for r in rows),
+        "ticks": sum(r["result"]["ticks"] for r in rows),
+        "first_decile_p95_ms": worst("first_decile_p95_ms"),
+        "last_decile_p95_ms": worst("last_decile_p95_ms"),
+    }
+
+
 def summarize(rows):
     """Equally weighted courses × seeds × permutations. Repeats only affect cost."""
     outcomes = [r["result"]["outcome"] for r in rows]
@@ -53,45 +132,47 @@ def summarize(rows):
         return mean(active) if active else None
 
     orders = [mean(f["order_credits"]) for f in field if f.get("order_credits")]
-    p95 = max(med(r, "tick", "p95_ms") for r in rows)
-    peak = max(med(r, "tick", "peak_ms") for r in rows)
+    timing = timing_metrics(rows)
     walls = sum(o["wall_ticks"] for o in outcomes)
     reasons = []
     if walls:
         reasons.append("terrain")
-    if p95 > TICK_LIMIT:
+    if timing["worst_p95_ms"] > TICK_LIMIT:
         reasons.append("p95")
-    if peak > PEAK_LIMIT:
+    if timing["worst_p99_ms"] > P99_LIMIT:
+        reasons.append("p99")
+    if timing["worst_late_streak"] > STREAK_LIMIT:
+        reasons.append("streak")
+    if timing["worst_peak_ms"] > PEAK_LIMIT:
         reasons.append("peak")
     by_order = defaultdict(list)
     for r in rows:
         case = r["result"]
         by_order[case.get("scene"), case.get("seed")].append(case["outcome"]["score"])
     spreads = [max(scores) - min(scores) for scores in by_order.values() if len(scores) > 1]
-    resources = [r["result"].get("resources") or {} for r in rows]
+    resources = [r["result"]["resources"] for r in rows]
+    weakest = [o["worst_formation"] for o in outcomes if o["ordered"]]
     return {
         "score": mean(o["score"] for o in outcomes),
         "worst_score": min(o["score"] for o in outcomes),
         "settled": sum(o["settled"] for o in outcomes),
         "ordered": sum(o["ordered"] for o in outcomes),
-        "mean_worst_formation": mean(o["worst_formation"] for o in outcomes),
-        "min_formation": min(o["worst_formation"] for o in outcomes),
-        "starved_cases": sum(o["worst_formation"] == 0 for o in outcomes),
+        "mean_worst_formation": mean(weakest) if weakest else None,
+        "min_formation": min(weakest, default=None),
+        "starved_cases": weakest.count(0),
         "final_overlaps": sum(o["final_overlaps"] for o in outcomes),
         "wall_ticks": walls,
-        "worst_p95_ms": p95,
-        "worst_planner_p95_ms": max((med(r, "planner", "p95_ms") for r in rows
-                                     if "planner" in r["timings"][0]), default=None),
-        "worst_peak_ms": peak,
+        **timing,
+        "control": control_metrics(outcomes),
+        "memory_growth_bytes": max(r["peak_memory_bytes"] - r["first_tick_memory_bytes"]
+                                   for r in resources),
         "within_budget": not reasons,
         "budget_failures": reasons,
         "mean_order_spread": mean(spreads) if spreads else None,
         "max_order_spread": max(spreads, default=None),
-        "peak_memory_bytes": max((r["peak_memory_bytes"] for r in resources
-                                  if "peak_memory_bytes" in r), default=None),
-        "peak_tick_fuel": max((r["peak_tick_fuel"] for r in resources
-                               if "peak_tick_fuel" in r), default=None),
-        "fuel": sum(r.get("fuel", 0) for r in resources),
+        "peak_memory_bytes": max(r["peak_memory_bytes"] for r in resources),
+        "peak_tick_fuel": max(r["peak_tick_fuel"] for r in resources),
+        "fuel": sum(r["fuel"] for r in resources),
         "jobs_completed": sum(o.get("jobs_completed", 0) for o in outcomes),
         **{k: mean(o.get(k, 0) for o in outcomes)
            for k in ("jam_s_per_unit", "turn_deg_per_unit", "jerk_per_unit",
@@ -165,6 +246,7 @@ def rank(report, reference=None):
     for entry in entries:
         by_course = defaultdict(list)
         for row in entry["cases"]:
+            validate_resources(row)
             by_course[row["result"]["scene"]].append(row)
         entry["courses"] = {n: summarize(rows) for n, rows in by_course.items()}
         entry["summary"] = s = summarize(entry["cases"])

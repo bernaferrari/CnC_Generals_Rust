@@ -13,7 +13,7 @@ import zipfile
 import bench
 from report import write_html
 
-ARCHIVE = "TrafficChallenge-0.4.zip"
+ARCHIVE = "TrafficChallenge-0.5.zip"
 STANDARD = ("open gate through intersection warehouse chicane bypass merge evacuation "
             "redirect thousand legion dispatch collapse manhattan emergency reversal "
             "escort gridlock parking rush construction deadline "
@@ -22,6 +22,14 @@ EXTREME = [f"stress-{n}" for n in (100, 1000, 5000, 10000, 25000, 50000, 100000)
 PUBLIC = {
     "reference": ("all", STANDARD, [0, 137], [0, 1], {"starter", "direct", "flow", "hybrid"}),
     "orders": ("tactics", ["screen", "waypoints", "scatter", "peel", "hull-down"], [0], [0], {"starter", "hybrid"}),
+    "control": ("control", ["attack-move","command-spam","make-room","kite","squeeze","unreachable"], [0], [0], {"starter","hybrid"}),
+    "dynamics": ("dynamics", ["artillery","reinforcements","wreck","factory-rush","slick"], [0], [0], {"starter","hybrid"}),
+    "groups": ("groups", ["rally","occupied-rally","split-front"], [0], [0], {"starter","hybrid"}),
+    "logistics": ("logistics", ["supply","repair","transport","tunnel","overpass"], [0], [0], {"starter","hybrid"}),
+    "scale": ("scale", ["idle-city", "shared-front", "independent-posts", "local-closure",
+                        "order-burst", "nearby-orders", "clusters", "attrition"],
+              [0], [0], {"starter", "hybrid"}),
+    "endurance": ("endurance", ["marathon", "long-haul"], [0], [0], {"starter", "hybrid"}),
     "scaling": ("extreme", EXTREME, [0], [0], {"direct", "hybrid"}),
 }
 SAMPLE = ("parking", 137, 0)
@@ -55,6 +63,7 @@ def check_archive(path):
     """Reject work trees and packs accidentally bundled with the source."""
     roots = {"src", "tests", "scripts", "isolation"}
     files = {"Cargo.toml", "Cargo.lock", "AGENTS.md", "README.md", "PROTOCOL.md", "PILOT.md",
+             "CONTROL.md", "BATTLEFIELD.md", "PERFORMANCE.md", "TRACES.md", "LOGISTICS.md",
              ".gitignore", "LICENSE", "LICENSE.md"}
     with zipfile.ZipFile(path) as archive:
         names = [PurePosixPath(i.filename) for i in archive.infolist() if not i.is_dir()]
@@ -107,7 +116,17 @@ def preview(name, recording):
     cell, width = grid["cell"], grid["width"]
     frames = recording["frames"]
     end = len(frames) * 2 // 3
-    trail = frames[:end:max(1, end // 18)] + [frames[end]]
+    changes = scene["rules"].get("ground_changes", [])
+    if name == "artillery" and changes:
+        # Show the evacuation while the blast area is still active.
+        tick = changes[len(changes)//2]["tick"]
+        end = next((i for i, f in enumerate(frames) if f["tick"] > tick), end)
+    ground = grid["ground"].copy()
+    for change in changes:
+        if change["tick"] < frames[end]["tick"]:
+            for index in change["cells"]:
+                ground[index] = change["ground"]
+    stride = max(1, end // 18)
 
     def cells(mask, value):
         # Draw contiguous tiles as one rectangle per run, keeping rows separate.
@@ -124,6 +143,12 @@ def preview(name, recording):
     tracks = []
     for i, actor in enumerate(scene["agents"]):
         k = i * 3
+        # Never draw a false trajectory across a boarding or spawn gap.
+        start = next((j + 1 for j in range(end, -1, -1)
+                      if frames[j]["poses"][k] == -(2**31)), 0)
+        if start > end:
+            continue
+        trail = frames[start:end:stride] + [frames[end]]
         points = " ".join(f"{round(f['poses'][k]/10)},{round(f['poses'][k+1]/10)}"
                           for f in trail)
         x, y, angle = trail[-1]["poses"][k:k+3]
@@ -132,15 +157,16 @@ def preview(name, recording):
                            angle=round(degrees(angle / 1000)), width=max(13, 3*length),
                            height=max(13, 3*radius)))
     zone = scene["rules"]["capture"]
-    return dict(name=name, count=len(tracks), seconds=scene["ticks"] / recording["hz"],
+    return dict(name=name, count=len(scene["agents"]), facility=scene["rules"].get("facility"), seconds=scene["ticks"] / recording["hz"],
                 width=width*cell, height=grid["height"]*cell, tracks=tracks,
-                walls=cells(grid["blocked"], True), danger=cells(grid["ground"], "Exposed"),
+                walls=cells(grid["blocked"], True), danger=cells(ground, "Exposed"),
                 pickup=[*zone["center"], zone["radius"]] if zone else None)
 
 
 def summarize(entries):
-    fields = ("score", "settled", "ordered", "worst_p95_ms", "worst_peak_ms",
-              "within_budget", "rank", "starved_cases")
+    fields = ("score", "settled", "ordered", "control", "worst_p50_ms", "worst_p95_ms",
+              "worst_p99_ms", "worst_peak_ms", "worst_late_streak", "late_ticks", "ticks",
+              "within_budget", "budget_failures", "rank", "starved_cases")
     ranked = sorted(entries.items(), key=lambda pair: (pair[1]["summary"]["rank"] or 99,
                                                        -pair[1]["summary"]["score"]))
     rows = [dict(planner=name, scaling=e["scaling"], **{k: e["summary"][k] for k in fields})
@@ -155,11 +181,11 @@ def website(site, entries, samples, blob):
     subprocess.run(["npm", "run", "build"], cwd=web, check=True)
     data = dict(archive=ARCHIVE, digest=bench.digest(blob), version=bench.VERSION.removeprefix("traffic-"),
                 suites={name: summarize(rows) for name, rows in entries.items()},
-                replays=[preview(name, d) for name, d in samples.items() if name != "intersection"])
+                replays=[preview(name, d) for name, d in samples.items()])
     page = subprocess.run(["node", "dist/render.cjs"], cwd=web, check=True,
                           input=json.dumps(data, allow_nan=False), text=True, stdout=subprocess.PIPE)
     shutil.copytree(web / "dist/site", site, dirs_exist_ok=True)
-    for name in ("README.md", "PROTOCOL.md"):
+    for name in ("README.md", "PROTOCOL.md", "CONTROL.md", "BATTLEFIELD.md", "PERFORMANCE.md", "TRACES.md", "LOGISTICS.md"):
         shutil.copyfile(bench.ROOT / name, site / name)
     (site / "index.html").write_text(page.stdout, encoding="utf-8")
 
@@ -197,6 +223,7 @@ def publish(runs, destination, archive):
         if samples["starter"]["scene"] != samples["hybrid"]["scene"]:
             raise ValueError("replays must share the same initial scene")
         for name, report, seed in (("intersection", "reference", 137),
+                                   ("artillery", "dynamics", 0), ("transport", "logistics", 0),
                                    ("screen", "orders", 0), ("scatter", "orders", 0),
                                    ("airdrop", "reference", 137), ("crossfire", "reference", 137)):
             filename = f"{name}.replay.html"
