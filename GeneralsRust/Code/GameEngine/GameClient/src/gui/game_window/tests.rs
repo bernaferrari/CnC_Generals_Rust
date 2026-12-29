@@ -584,3 +584,35 @@ fn dispatch_focus_response(
     window.set_system_callback(move |_, _, d1, d2| write_input_focus_response(d1, d2, wants_focus));
     window.send_system_message(WindowMessage::InputFocus, data1, data2, effects)
 }
+
+#[test]
+fn nested_window_dispatch_restores_loans_and_payloads_after_unwind() {
+    crate::test_support::ensure_ambient_host();
+    let target = std::rc::Rc::new(std::cell::RefCell::new(GameWindow::new()));
+    let mut sibling = GameWindow::new();
+    let mut messages = Vec::new();
+    let mut effects = WindowEventEffects::new(&mut messages);
+    let token = push_payload(&mut effects, WindowMsgPayload::Bool(false));
+    let mut borrowed = target.borrow_mut();
+    effects.with_lent_window(&mut borrowed, |effects| {
+        effects.with_lent_window(&mut sibling, |effects| {
+            let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                effects.with_window_mut_and_effects(&target, |window, nested| {
+                    assert!(std::ptr::eq(window, target.as_ptr()));
+                    assert_eq!(nested.lent_windows.len(), 1);
+                    assert!(replace_payload(nested, token, WindowMsgPayload::Bool(true)));
+                    nested.queue_window_callback(PendingWindowCallback::ToggleDiplomacy);
+                    panic!("interrupt nested dispatch");
+                });
+            }));
+            assert!(panic.is_err());
+            assert_eq!(effects.lent_windows.len(), 2);
+            effects.with_window_mut(&target, |window| {
+                assert!(std::ptr::eq(window, target.as_ptr()));
+            });
+        });
+    });
+    assert!(effects.lent_windows.is_empty());
+    assert!(effects.has_pending_window_callbacks());
+    assert!(matches!(pop_payload(&mut effects, token), Some(WindowMsgPayload::Bool(true))));
+}

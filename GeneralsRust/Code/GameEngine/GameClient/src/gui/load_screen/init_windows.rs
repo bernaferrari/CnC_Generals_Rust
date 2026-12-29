@@ -143,20 +143,17 @@ fn run_shell_game_legal_hold_with_pump(
     let windows = runtime.windows;
     #[cfg(not(target_arch = "wasm32"))]
     let deadline = Instant::now() + shell_game_legal_hold_duration();
-    loop {
+    let mut present = || {
         windows.with_manager(|wm| wm.update(&mut runtime.effects));
         let result = pump_load_screen_presentation(presentation_pump.as_deref_mut(), runtime);
         gamelogic::system::game_logic::set_fp_mode();
-        result?;
-        #[cfg(target_arch = "wasm32")]
-        break;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if Instant::now() >= deadline {
-                break;
-            }
-            std::thread::sleep(SHELL_GAME_LEGAL_UPDATE_INTERVAL);
-        }
+        result
+    };
+    present()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    while Instant::now() < deadline {
+        std::thread::sleep(SHELL_GAME_LEGAL_UPDATE_INTERVAL);
+        present()?;
     }
     Ok(())
 }
