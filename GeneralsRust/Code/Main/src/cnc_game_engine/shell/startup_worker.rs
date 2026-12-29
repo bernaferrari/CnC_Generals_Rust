@@ -1,673 +1,125 @@
-impl CnCGameEngine {
-    pub(super) fn emit_startup_load_progress(
-        sender: &mpsc::Sender<StartupLoadMessage>,
-        progress: f32,
-        phase: &str,
-    ) {
-        let _ = sender.send(StartupLoadMessage::Progress {
-            progress: progress.clamp(0.0, 0.995),
-            phase: phase.to_string(),
-        });
+use super::boot::BootStageTimer;
+use super::object_ini_boot::ObjectSourceSnapshot;
+use super::startup_definition_source::StartupSimulationRules;
+use super::startup_ini_inputs as sources;
+use game_engine::common::rts::science::ScienceNameFacts;
+use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+
+type StartupResult<T> = std::result::Result<T, String>;
+
+fn catch_startup_failure<T>(work: impl FnOnce() -> StartupResult<T>) -> StartupResult<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|panic| {
+        let detail = panic
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("non-string payload");
+        format!("startup map load panicked: {detail}")
+    })?
+}
+
+// TLS bindings do not cross threads. All parsers must see the same application
+// and world even when the caller has already resumed its event loop.
+struct StartupServices {
+    common: Option<Arc<game_engine::common::common_services::CommonServices>>,
+    world: Arc<gamelogic::system::engine_stores::WorldServices>,
+    main: Option<Arc<crate::main_services::MainServices>>,
+}
+
+impl StartupServices {
+    fn capture() -> Self {
+        use gamelogic::system::engine_stores;
+        Self {
+            common: game_engine::common::common_services::try_common_services(),
+            world: engine_stores::try_active_services()
+                .unwrap_or_else(engine_stores::new_world_services),
+            main: crate::main_services::try_main_services(),
+        }
     }
 
+    fn run<T>(&self, work: impl FnOnce() -> T) -> T {
+        let _common = self
+            .common
+            .clone()
+            .map(game_engine::common::common_services::CommonServicesScope::from_services);
+        gamelogic::system::engine_stores::with_world_services(&self.world, || match &self.main {
+            Some(main) => crate::main_services::with_main_services(main, work),
+            None => work(),
+        })
+    }
+}
+
+// Native lanes borrow the frozen inputs until the scope ends, including on
+// early errors. On wasm the same work runs inline at its commit point.
+#[cfg(not(target_arch = "wasm32"))]
+fn startup_lane<'s, T: Send + 's>(
+    scope: &'s std::thread::Scope<'s, '_>,
+    work: impl FnOnce() -> T + Send + 's,
+) -> impl FnOnce() -> T + 's {
+    let handle = scope.spawn(work);
+    move || {
+        handle
+            .join()
+            .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn startup_lane<'s, T: 's>(
+    _: &'s std::thread::Scope<'s, '_>,
+    work: impl FnOnce() -> T + 's,
+) -> impl FnOnce() -> T + 's {
+    work
+}
+
+struct StartupWorker {
+    assets: Arc<std::sync::Mutex<crate::assets::manager::AssetManager>>,
+    services: StartupServices,
+    sender: mpsc::Sender<StartupLoadMessage>,
+    signal: super::startup_worker_owner::StartupWorkerSignal,
+}
+
+struct StartupCatalogs {
+    objects: crate::assets::ReceivingObjectContent,
+    compatibility_view: game_engine::common::thing::thing_factory::ThingFactory,
+    ai: game_engine::common::ini::AIData,
+    command_map_sources: Vec<String>,
+    ini_crc: u32,
+}
+
+impl CnCGameEngine {
     pub(super) fn spawn_startup_map_load(
         application_assets: Arc<std::sync::Mutex<crate::assets::manager::AssetManager>>,
         definitions: StartupDefinitions,
         target: StartupTarget,
         player_name: Option<String>,
-        mut recorder_inputs: game_engine::common::recorder::RecorderOwnerInputs,
+        recorder_inputs: game_engine::common::recorder::RecorderOwnerInputs,
     ) -> StartupLoadState {
-        let StartupDefinitions {
-            simulation: mut simulation_rules,
-            objects: receiving_object_sources,
-            camera,
-            creation_lists: ocl_application_base,
-            terrain: terrain_definition_seed,
-            armor: armor_definition_seed,
-        } = definitions;
         let (sender, receiver) = mpsc::channel();
         let (worker_owner, worker_signal) = super::startup_worker_owner::worker_pair();
-        // Re-bind Common / World / Main services on the worker. TLS does not
-        // cross threads; INI registration and asset lookups panic without them.
-        let worker_common = game_engine::common::common_services::try_common_services();
-        let worker_world = gamelogic::system::engine_stores::try_active_services()
-            .unwrap_or_else(gamelogic::system::engine_stores::new_world_services);
-        let worker_main = crate::main_services::try_main_services();
-        // The driving application already admitted these immutable paths before
-        // Options IO. Carry that same Recorder input into the worker; later
-        // match resets retain the directory and update only map/seed.
-        let prepare_world = Arc::clone(&worker_world);
-        let prepare = move || {
-            Self::emit_startup_load_progress(&sender, 0.03, "Preparing startup archive access");
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                || -> std::result::Result<StartupPreparedLoadResult, String> {
-                    let worker_stop_if_abandoned = || worker_signal.validate();
-                    worker_stop_if_abandoned()?;
-                    let mut start_in_menu = matches!(target, StartupTarget::Menu(_));
-                    let map_requested_from_initial_file = matches!(target, StartupTarget::Map(_));
-                    let (mut map_to_load, replay_to_load) = match target {
-                        StartupTarget::Menu(shell) => (shell, None),
-                        StartupTarget::Map(map) => (Some(map), None),
-                        StartupTarget::Replay(replay) => (None, Some(replay)),
-                    };
-                    let replay_startup_requested = replay_to_load.is_some();
-                    Self::emit_startup_load_progress(&sender, 0.14, "Startup archives ready");
 
-                    let extract_uncaptured_ini_text = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
-                        if let Some(text) = Self::read_startup_ini_from_disk(virtual_path) {
-                            return Ok(Some(text));
-                        }
-                        super::startup_definition_source::read_optional_text(
-                            &application_assets,
-                            virtual_path,
-                        )
-                    };
-
-                    // Capture every startup catalog and CRC input once. The serial
-                    // chain used to extract each text lazily and then re-extract it
-                    // for the init-table CRC; the immutable bundle serves both.
-                    let input_capture_timer = super::boot::BootStageTimer::start("worker.input_capture");
-                    let startup_input_paths = super::startup_ini_inputs::startup_ini_input_paths({
-                        let language = game_engine::common::ini::ini_webpage_url::get_registry_language();
-                        format!("Data/{}/CommandMap.ini", language.as_str())
-                    });
-                    let startup_inputs = Arc::new(
-                        super::startup_ini_inputs::StartupIniInputs::capture(
-                            &startup_input_paths,
-                            &extract_uncaptured_ini_text,
-                        ),
-                    );
-                    input_capture_timer.finish();
-
-                    // The init-table CRC consumes only immutable texts: overlap it
-                    // with the catalog chain and join at the original publish point.
-                    // The lane keeps the crate-source preference and the exact
-                    // loose-file-first then archive fallback for uncaptured paths.
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let ini_crc_lane = {
-                        let crc_inputs = Arc::clone(&startup_inputs);
-                        let crc_object_sources = Arc::clone(&receiving_object_sources);
-                        let crc_assets = Arc::clone(&application_assets);
-                        std::thread::spawn(move || {
-                            let mut read_error = None;
-                            let crc = super::ini_crc_boot::calculate_game_engine_ini_crc_with_object_sources(
-                                |path| {
-                                    if let Some((_, text)) = crc_object_sources
-                                        .crate_sources()
-                                        .iter()
-                                        .find(|(source, _)| source == path)
-                                    {
-                                        return Some(text.clone());
-                                    }
-                                    let extracted = if let Some(entry) = crc_inputs.lookup(path) {
-                                        entry
-                                    } else if let Some(text) = Self::read_startup_ini_from_disk(path) {
-                                        Ok(Some(text))
-                                    } else {
-                                        super::startup_definition_source::read_optional_text(
-                                            &crc_assets,
-                                            path,
-                                        )
-                                    };
-                                    match extracted {
-                                        Ok(text) => text,
-                                        Err(error) => {
-                                            read_error.get_or_insert(error);
-                                            None
-                                        }
-                                    }
-                                },
-                                crc_object_sources.sources(),
-                            );
-                            (crc, read_error)
-                        })
-                    };
-
-                    let extract_ini_text_from_archives = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
-                        if let Some(entry) = startup_inputs.lookup(virtual_path) {
-                            return entry;
-                        }
-                        extract_uncaptured_ini_text(virtual_path)
-                    };
-
-                    // C++ parity: force eager initialization of the lazy stores/managers that
-                    // the original boot path expects to exist before game-session setup.
-                    worker_stop_if_abandoned()?;
-                    Self::bootstrap_startup_stores(&sender, &extract_ini_text_from_archives)?;
-
-                    // Multiplayer definitions were admitted once by boot before
-                    // spawning this worker. Re-parsing appends StartingMoney choices.
-
-                    // Boot has also admitted Terrain.ini and Roads.ini for this session.
-
-                    let science_names = Self::admit_startup_player_templates(
-                        &application_assets,
-                        &mut simulation_rules,
-                        &extract_ini_text_from_archives,
-                    )?;
-                    let startup_actions = Self::admit_startup_combat_catalogs(
-                        &mut simulation_rules,
-                        &science_names,
-                        &extract_ini_text_from_archives,
-                        &worker_stop_if_abandoned,
-                    )?;
-
-                    Self::admit_startup_locomotors_and_upgrades(
-                        &application_assets,
-                        &mut simulation_rules,
-                        &extract_ini_text_from_archives,
-                    )?;
-
-                    let startup_ai_baseline = Self::load_startup_ai_baseline(
-                        &science_names,
-                        &extract_ini_text_from_archives,
-                    )?;
-
-                    // GameEngine.cpp:483 admits the CrateData rows from
-                    // these mixed files in the receiving match, after Default.
-                    let crate_timer = super::boot::BootStageTimer::start("worker.crate_parse");
-                    let mut crates = game_engine::common::ini::ParsedCrateSystem::new();
-                    for (path, content) in receiving_object_sources.crate_sources() {
-                        crates.apply_mixed_source(content).map_err(|error| format!("{path}: {error}"))?;
-                    }
-                    prepare_world.common().ini.gameplay_defs.write().crate_system = crates;
-                    crate_timer.finish();
-
-                    // Parse each actual Object declaration once, preserving the existing
-                    // Default/Object + current-directory + nested archive source order.
-                    // System.ini is already in this list; no synthetic tracer replay.
-                    // SpecialPower is admitted before Objects (GameEngine.cpp443),
-                    // while command buttons/sets are admitted later below.
-                    // The command catalog lane clones the post-SpecialPower action
-                    // definitions and applies the same Default/retail CommandButton
-                    // then CommandSet order the serial chain admits after Object
-                    // admission. Neither the typed nor the legacy command parses
-                    // allocate shared name keys nor touch Object-admission stores,
-                    // so the lane safely overlaps Object admission; its catalog is
-                    // only committed at the original sequence point below. The
-                    // CommandMap lane writes only the disjoint meta-map store.
-                    // Both lanes rebind the exact worker service owners: TLS does
-                    // not cross threads, and generic INI parsing reads ambient
-                    // registries. wasm32 keeps the original serial path below.
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let command_catalog_lane = {
-                        let lane_inputs = Arc::clone(&startup_inputs);
-                        let lane_assets = Arc::clone(&application_assets);
-                        let lane_sciences = std::sync::Arc::clone(&science_names);
-                        let lane_common = game_engine::common::common_services::try_common_services();
-                        let lane_world = Arc::clone(&prepare_world);
-                        let lane_main = crate::main_services::try_main_services();
-                        let mut lane_actions = startup_actions.clone();
-                        std::thread::spawn(move || {
-                            let lane_work = move || -> std::result::Result<(
-                                game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
-                                bool,
-                                bool,
-                            ), String> {
-                                let extract = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
-                                    if let Some(entry) = lane_inputs.lookup(virtual_path) {
-                                        return entry;
-                                    }
-                                    if let Some(text) = Self::read_startup_ini_from_disk(virtual_path) {
-                                        return Ok(Some(text));
-                                    }
-                                    super::startup_definition_source::read_optional_text(
-                                        &lane_assets,
-                                        virtual_path,
-                                    )
-                                };
-                                let button_timer = super::boot::BootStageTimer::start("worker.command_button_lane_parse");
-                                let mut command_buttons_parsed = false;
-                                for button_path in [
-                                    "Data/INI/Default/CommandButton.ini",
-                                    "Data/INI/CommandButton.ini",
-                                ] {
-                                    if let Some(content) = extract(button_path)? {
-                                        if let Err(err) = lane_actions.apply_source_with_load_type(
-                                            &content,
-                                            &lane_sciences,
-                                            game_engine::common::ini::INILoadType::Overwrite,
-                                        ) {
-                                            return Err(format!("Failed admitting receiving CommandButton.ini '{button_path}': {err}"));
-                                        }
-                                        let mut ini = game_engine::common::ini::INI::new();
-                                        ini.set_receiving_science_names(std::sync::Arc::clone(&lane_sciences));
-                                        match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                            Ok(()) => {
-                                                command_buttons_parsed = true;
-                                                info!("Loaded command button definitions from {}", button_path);
-                                            }
-                                            Err(err) => {
-                                                return Err(format!("Failed parsing CommandButton.ini '{button_path}': {err}"));
-                                            }
-                                        }
-                                    }
-                                }
-                                button_timer.finish();
-                                let set_timer = super::boot::BootStageTimer::start("worker.command_set_lane_parse");
-                                let mut command_sets_parsed = false;
-                                if command_buttons_parsed {
-                                    for set_path in ["Data/INI/Default/CommandSet.ini", "Data/INI/CommandSet.ini"] {
-                                        if let Some(content) = extract(set_path)? {
-                                            if let Err(err) = lane_actions.apply_source_with_load_type(
-                                                &content,
-                                                &lane_sciences,
-                                                game_engine::common::ini::INILoadType::Overwrite,
-                                            ) {
-                                                return Err(format!("Failed admitting receiving CommandSet.ini '{set_path}': {err}"));
-                                            }
-                                            let mut ini = game_engine::common::ini::INI::new();
-                                            match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                                Ok(()) => {
-                                                    command_sets_parsed = true;
-                                                    info!("Loaded command set definitions from {}", set_path);
-                                                }
-                                                Err(err) => {
-                                                    return Err(format!("Failed parsing CommandSet.ini '{set_path}': {err}"));
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                set_timer.finish();
-                                Ok((lane_actions, command_buttons_parsed, command_sets_parsed))
-                            };
-                            let _common_scope = lane_common.map(
-                                game_engine::common::common_services::CommonServicesScope::from_services,
-                            );
-                            gamelogic::system::engine_stores::with_world_services(&lane_world, || {
-                                if let Some(services) = lane_main.as_ref() {
-                                    crate::main_services::with_main_services(services, lane_work)
-                                } else {
-                                    lane_work()
-                                }
-                            })
-                        })
-                    };
-
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let command_map_lane = {
-                        let lane_inputs = Arc::clone(&startup_inputs);
-                        let lane_assets = Arc::clone(&application_assets);
-                        let lane_common = game_engine::common::common_services::try_common_services();
-                        let lane_world = Arc::clone(&prepare_world);
-                        let lane_main = crate::main_services::try_main_services();
-                        std::thread::spawn(move || {
-                            let lane_work = move || -> std::result::Result<Vec<String>, String> {
-                                let extract = |virtual_path: &str| -> std::result::Result<Option<String>, String> {
-                                    if let Some(entry) = lane_inputs.lookup(virtual_path) {
-                                        return entry;
-                                    }
-                                    if let Some(text) = Self::read_startup_ini_from_disk(virtual_path) {
-                                        return Ok(Some(text));
-                                    }
-                                    super::startup_definition_source::read_optional_text(
-                                        &lane_assets,
-                                        virtual_path,
-                                    )
-                                };
-                                let map_timer = super::boot::BootStageTimer::start("worker.command_map_lane_parse");
-                                // C++ loads "Data\{language}\CommandMap.ini" then
-                                // "Data\INI\CommandMap.ini" in this exact order.
-                                let mut command_map_sources = Vec::new();
-                                game_engine::common::ini::ini_command_map::init_meta_map();
-                                let language = game_engine::common::ini::ini_webpage_url::get_registry_language();
-                                let lang_path = format!("Data/{}/CommandMap.ini", language.as_str());
-                                for cmd_path in &[lang_path.as_str(), "Data/INI/CommandMap.ini", "Data/INI/CommandMapDebug.ini", "Data/INI/CommandMapDemo.ini"] {
-                                    if let Some(content) = extract(cmd_path)? {
-                                        let mut ini = game_engine::common::ini::INI::new();
-                                        match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                            Ok(()) => info!("Loaded command map from {}", cmd_path),
-                                            Err(err) => warn!("Failed parsing CommandMap.ini '{}': {}", cmd_path, err),
-                                        }
-                                        command_map_sources.push(content);
-                                    }
-                                }
-                                map_timer.finish();
-                                Ok(command_map_sources)
-                            };
-                            let _common_scope = lane_common.map(
-                                game_engine::common::common_services::CommonServicesScope::from_services,
-                            );
-                            gamelogic::system::engine_stores::with_world_services(&lane_world, || {
-                                if let Some(services) = lane_main.as_ref() {
-                                    crate::main_services::with_main_services(services, lane_work)
-                                } else {
-                                    lane_work()
-                                }
-                            })
-                        })
-                    };
-
-                    let object_admission_timer = super::boot::BootStageTimer::start("worker.object_admission");
-                    let mut receiving_module_content=receiving_object_sources.admit_with_catalogs(science_names,std::sync::Arc::new(startup_actions))?;
-                    let total_loaded = receiving_module_content.module_content().admitted_templates().count();
-                    let compatibility_view = receiving_module_content.module_content().compatibility_template_view();
-                    info!("Bootstrapped {} receiving object templates from ordered archive sources", total_loaded);
-                    object_admission_timer.finish();
-
-                    {
-                        let crc_timer = super::boot::BootStageTimer::start("worker.ini_crc");
-                        // The lane started right after input capture; the join
-                        // preserves the original publish sequence point and fatal
-                        // extraction-error propagation. wasm32 keeps the original
-                        // serial computation at this point.
-                        #[cfg(not(target_arch = "wasm32"))]
-                        let (crc, read_error) = match ini_crc_lane.join() {
-                            Ok(joined) => joined,
-                            Err(payload) => std::panic::resume_unwind(payload),
-                        };
-                        #[cfg(target_arch = "wasm32")]
-                        let (crc, read_error) = {
-                            let mut read_error = None;
-                            let crc = super::ini_crc_boot::calculate_game_engine_ini_crc_with_object_sources(
-                                |path| {
-                                    if let Some((_, text)) = receiving_object_sources
-                                        .crate_sources()
-                                        .iter()
-                                        .find(|(source, _)| source == path)
-                                    {
-                                        return Some(text.clone());
-                                    }
-                                    match extract_ini_text_from_archives(path) {
-                                        Ok(text) => text,
-                                        Err(error) => {
-                                            read_error.get_or_insert(error);
-                                            None
-                                        }
-                                    }
-                                },
-                                receiving_object_sources.sources(),
-                            );
-                            (crc, read_error)
-                        };
-                        if let Some(error) = read_error {
-                            return Err(error);
-                        }
-                        recorder_inputs.ini_crc = crc;
-                        super::ini_crc_boot::publish_ini_crc(crc);
-                        info!("GameEngine init-table INI CRC: {crc:08X}");
-                        crc_timer.finish();
-                    }
-
-                    // C++ ControlBar data is a paired catalog: CommandSet entries
-                    // refer to CommandButton entries, whose UNIT_BUILD `Object =`
-                    // field is the authoritative producible template identity.
-                    // Load it after Object INI so the GameLogic bridge can retain
-                    // typed thing-template references instead of name heuristics.
-                    // The lane did the parse work beside Object admission; this join
-                    // is the original post-Object sequence point. Committing the
-                    // lane-built catalog reproduces the exact final state of the
-                    // per-source serial admissions, and lane errors surface exactly
-                    // where the serial chain raised them. wasm32 keeps the serial
-                    // admission path inline.
-                    let command_commit_timer = super::boot::BootStageTimer::start("worker.command_catalog_commit");
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let (command_buttons_parsed, command_sets_parsed) = {
-                        let (action_catalog, buttons_parsed, sets_parsed) = match command_catalog_lane.join() {
-                            Ok(joined) => joined?,
-                            Err(payload) => std::panic::resume_unwind(payload),
-                        };
-                        receiving_module_content.admit_action_catalog(action_catalog);
-                        (buttons_parsed, sets_parsed)
-                    };
-                    #[cfg(target_arch = "wasm32")]
-                    let (command_buttons_parsed, command_sets_parsed) = {
-                        let mut command_buttons_parsed = false;
-                        for button_path in [
-                            "Data/INI/Default/CommandButton.ini",
-                            "Data/INI/CommandButton.ini",
-                        ] {
-                            if let Some(content) = extract_ini_text_from_archives(button_path)? {
-                                if let Err(err) = receiving_module_content.admit_command_source(&content) {
-                                    return Err(format!("Failed admitting receiving CommandButton.ini '{button_path}': {err}"));
-                                }
-                                let mut ini = game_engine::common::ini::INI::new();
-                                ini.set_receiving_science_names(receiving_module_content.module_content().science_facts());
-                                match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                    Ok(()) => {
-                                        command_buttons_parsed = true;
-                                        info!("Loaded command button definitions from {}", button_path);
-                                    }
-                                    Err(err) => {
-                                        return Err(format!("Failed parsing CommandButton.ini '{button_path}': {err}"));
-                                    }
-                                }
-                            }
-                        }
-                        let mut command_sets_parsed = false;
-                        if command_buttons_parsed {
-                            for set_path in ["Data/INI/Default/CommandSet.ini", "Data/INI/CommandSet.ini"] {
-                                if let Some(content) = extract_ini_text_from_archives(set_path)? {
-                                    if let Err(err) = receiving_module_content.admit_command_source(&content) {
-                                        return Err(format!("Failed admitting receiving CommandSet.ini '{set_path}': {err}"));
-                                    }
-                                    let mut ini = game_engine::common::ini::INI::new();
-                                    match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                        Ok(()) => {
-                                            command_sets_parsed = true;
-                                            info!("Loaded command set definitions from {}", set_path);
-                                        }
-                                        Err(err) => {
-                                            return Err(format!("Failed parsing CommandSet.ini '{set_path}': {err}"));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        (command_buttons_parsed, command_sets_parsed)
-                    };
-                    command_commit_timer.finish();
-
-                    let control_bar_bridge_timer = super::boot::BootStageTimer::start("worker.control_bar_bridge_refresh");
-                    if command_buttons_parsed && command_sets_parsed {
-                        // GameClient reads this bridge for the same live
-                        // CommandSet buttons shown to the player; Main's
-                        // production authorization reads its typed UNIT_BUILD
-                        // identities through the bridge as well.
-                        if let Err(err) = gamelogic::control_bar::refresh_control_bar_bridge_for_world(
-                            &prepare_world,
-                            Some(simulation_rules.upgrade_definitions()),
-                        ) {
-                            warn!(
-                                "Failed to refresh parsed ControlBar bridge; production catalog unavailable: {}",
-                                err
-                            );
-                        }
-                    } else {
-                        return Err("Required CommandButton/CommandSet sources are missing".into());
-                    }
-                    control_bar_bridge_timer.finish();
-
-                    // C++ parity: GameEngine.cpp:500-501 — load CommandMap.ini (language-specific + fallback).
-                    // C++ loads "Data\{language}\CommandMap.ini" then "Data\INI\CommandMap.ini".
-                    let command_map_timer = super::boot::BootStageTimer::start("worker.command_map_parse");
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let command_map_sources = match command_map_lane.join() {
-                        Ok(joined) => joined?,
-                        Err(payload) => std::panic::resume_unwind(payload),
-                    };
-                    #[cfg(target_arch = "wasm32")]
-                    let command_map_sources = {
-                        let mut command_map_sources = Vec::new();
-                        game_engine::common::ini::ini_command_map::init_meta_map();
-                        {
-                            let language = game_engine::common::ini::ini_webpage_url::get_registry_language();
-                            let lang_path = format!("Data/{}/CommandMap.ini", language.as_str());
-                            for cmd_path in &[lang_path.as_str(), "Data/INI/CommandMap.ini", "Data/INI/CommandMapDebug.ini", "Data/INI/CommandMapDemo.ini"] {
-                                if let Some(content) = extract_ini_text_from_archives(cmd_path)? {
-                                    let mut ini = game_engine::common::ini::INI::new();
-                                    match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                        Ok(()) => info!("Loaded command map from {}", cmd_path),
-                                        Err(err) => warn!("Failed parsing CommandMap.ini '{}': {}", cmd_path, err),
-                                    }
-                                    command_map_sources.push(content);
-                                }
-                            }
-                        }
-                        command_map_sources
-                    };
-                    command_map_timer.finish();
-
-                    worker_stop_if_abandoned()?;
-                    let game_logic_new_game_timer = super::boot::BootStageTimer::start("worker.game_logic_new_game");
-                    Self::emit_startup_load_progress(&sender, 0.18, "Creating game session");
-                    let weapons = application_assets
-                        .lock()
-                        .map_err(|_| "Cannot admit initial weapon definitions: asset manager poisoned")?
-                        .weapon_definitions_snapshot();
-                    // Rank.ini was parsed on the startup worker's Common owner.
-                    // Admit its effective authored rows into the newly created
-                    // match; that match must not consult the worker's active TLS.
-                    let startup_ranks = prepare_world.common().ini.gameplay_defs.read().rank.clone();
-                    let mut game_logic = GameLogic::in_application(&prepare_world.common().application);
-                    game_logic.services.world_services.common().ini.gameplay_defs.write().rank = startup_ranks;
-                    game_logic.bind_application_assets(Arc::clone(&application_assets));
-                    simulation_rules.admit_locomotors_before_objects(&mut game_logic)?;
-                    game_logic.admit_startup_content(
-                        crate::assets::ReceivingStartupContent::from_admitted(receiving_module_content, weapons)
-                    )?;
-                    // Remaining legacy prerequisite/build-variation readers observe only
-                    // an accepted detached view. Native plans move with their exact owner.
-                    *game_engine::common::thing::thing_factory::get_thing_factory()
-                        .map_err(|_| "Thing factory compatibility publication lock poisoned".to_owned())? =
-                        Some(compatibility_view);
-                    game_logic.admit_terrain_definitions(terrain_definition_seed)?;
-                    game_logic.admit_armor_definitions(armor_definition_seed);
-                    recorder_inputs.seed = game_logic.timing.logic_base_seed;
-                    game_logic.timing.replay_pending.reset_recorder_owned(recorder_inputs);
-                    game_logic.seed_ocl_application_definitions(ocl_application_base);
-                    camera.admit(&mut game_logic)?;
-                    simulation_rules.admit(&mut game_logic)?;
-                    // Explicit engine-content admission before this session loads a map.
-                    game_logic.set_ai_definition_base(startup_ai_baseline);
-                    Self::emit_startup_load_progress(&sender, 0.22, "Priming object templates");
-
-                    // The original initial-file message and receiving Recorder messages
-                    // belong to this startup request, never the live application stream.
-                    let mut startup_messages = Vec::new();
-                    if map_requested_from_initial_file {
-                        startup_messages.push(super::startup_worker_owner::initial_file_message());
-                        #[cfg(feature="game_client")]
-                        game_logic.seed_fx_random(0);
-                        game_logic.set_logic_random_seed(0);
-                    }
-
-                    if let Some(replay_to_load) = replay_to_load.as_ref() {
-                        Self::emit_startup_load_progress(
-                            &sender,
-                            0.24,
-                            "Starting replay playback",
-                        );
-
-                        // The actual admitted file belongs to this candidate and
-                        // moves with it through StartupLoadResult, without re-open.
-                        let replay_to_play = replay_to_load.to_ascii_lowercase();
-                        match game_logic.playback_replay_owned(replay_to_play) {
-                            Ok((true, _)) => {
-                                map_to_load = Some(game_logic.timing.replay_pending.recorder_owned().get_game_info().map.clone());
-                            }
-                            Ok((false, _)) => warn!("Receiving Recorder rejected startup replay '{}'", replay_to_load),
-                            Err(error) => warn!("Receiving replay bootstrap failed for '{}': {}", replay_to_load, error),
-                        }
-                    }
-
-                    worker_stop_if_abandoned()?;
-                    startup_messages.extend(game_logic.timing.replay_pending.take_lifecycle_messages_owned());
-                    let mut startup_new_game =
-                        Self::startup_new_game_dispatch_from_messages(&startup_messages);
-                    if let Some(dispatch) = startup_new_game.as_mut() {
-                        if let Some(requested) = dispatch.max_fps {
-                            // Dispatch.cpp applies the engine rate before prepareNewGame.
-                            // Ask the receiving engine to update its owned limiter at
-                            // that exact point; the reply supplies the same resolved
-                            // value to candidate GameLogic construction.
-                            let (reply, resolved) = mpsc::sync_channel(0);
-                            sender.send(StartupLoadMessage::ApplyFpsLimit(
-                                super::fps_limiter::StartupFpsLimitRequest { requested, reply },
-                            ))
-                                .map_err(|_| "receiving engine dropped startup FPS request".to_owned())?;
-                            let resolved_rate = loop {
-                                match resolved.recv_timeout(Duration::from_millis(50)) {
-                                    Ok(rate) => break rate,
-                                    Err(mpsc::RecvTimeoutError::Timeout) => worker_stop_if_abandoned()?,
-                                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                                        return Err("receiving engine did not resolve startup FPS request".to_owned());
-                                    }
-                                }
-                            };
-                            dispatch.max_fps = Some(resolved_rate);
-                        }
-                    }
-
-                    if replay_startup_requested && startup_new_game.is_none() {
-                        warn!(
-                            "Startup replay did not emit a queued NewGame message; falling back to menu startup"
-                        );
-                        start_in_menu = true;
-                        map_to_load = None;
-                    }
-
-                    let startup_mode = Self::resolve_startup_mode_from_dispatch(
-                        &mut start_in_menu,
-                        &mut map_to_load,
-                        startup_new_game,
-                        replay_startup_requested,
-                    );
-
-                    if replay_startup_requested && !start_in_menu && map_to_load.is_none() {
-                        warn!(
-                            "Startup replay did not resolve a playable map; falling back to menu startup"
-                        );
-                        start_in_menu = true;
-                    }
-
-                    worker_stop_if_abandoned()?;
-                    let default_starting_cash = Self::start_prepared_game(
-                        &mut game_logic,
-                        startup_new_game,
-                        startup_mode,
-                        replay_startup_requested && !start_in_menu,
-                    )?;
-
-                    game_logic_new_game_timer.finish();
-                    Self::emit_startup_load_progress(&sender, 0.24, "Startup catalogs ready");
-                    Ok(StartupPreparedLoadResult {
-                        default_starting_cash,
-                        game_logic,
-                        command_map_sources,
-                        request: StartupMapAdmissionRequest { map_to_load, player_name },
-                        start_in_menu,
-                        // An initial file is distinct from a direct -map request.
-                        map_requested_from_cli: false,
-                        replay_requested: replay_startup_requested,
-                    })
-                },
-            ))
-            .map_err(|panic_payload| {
-                if let Some(message) = panic_payload.downcast_ref::<&str>() {
-                    format!("startup map load panicked: {message}")
-                } else if let Some(message) = panic_payload.downcast_ref::<String>() {
-                    format!("startup map load panicked: {message}")
-                } else {
-                    "startup map load panicked with non-string payload".to_string()
-                }
-            })
-            .and_then(|inner| inner);
-
-            let _ = sender.send(StartupLoadMessage::Prepared(result));
+        let worker = StartupWorker {
+            assets: application_assets,
+            services: StartupServices::capture(),
+            sender,
+            signal: worker_signal,
         };
         let run = move || {
-            let _common_scope = worker_common.map(
-                game_engine::common::common_services::CommonServicesScope::from_services,
-            );
-            gamelogic::system::engine_stores::with_world_services(&worker_world, || {
-                if let Some(services) = worker_main.as_ref() {
-                    crate::main_services::with_main_services(services, prepare);
-                } else {
-                    prepare();
+            worker.services.run(|| {
+                worker.progress(0.03, "Preparing startup archive access");
+
+                let result = catch_startup_failure(|| {
+                    worker.prepare(definitions, target, player_name, recorder_inputs)
+                });
+
+                if worker
+                    .sender
+                    .send(StartupLoadMessage::Prepared(result))
+                    .is_err()
+                {
+                    debug!("Startup result discarded after the engine dropped the receiver");
                 }
-            });
+            })
         };
         #[cfg(not(target_arch = "wasm32"))]
         thread::spawn(run);
@@ -687,17 +139,316 @@ impl CnCGameEngine {
     }
 }
 
-impl CnCGameEngine {
+impl StartupWorker {
+    fn progress(&self, progress: f32, phase: &str) {
+        let _ = self.sender.send(StartupLoadMessage::Progress {
+            progress: progress.clamp(0.0, 0.995),
+            phase: phase.to_owned(),
+        });
+    }
+
+    fn prepare(
+        &self,
+        mut definitions: StartupDefinitions,
+        target: StartupTarget,
+        player_name: Option<String>,
+        recorder_inputs: game_engine::common::recorder::RecorderOwnerInputs,
+    ) -> StartupResult<StartupPreparedLoadResult> {
+        self.signal.validate()?;
+        self.progress(0.14, "Startup archives ready");
+        let catalogs = self.load_catalogs(&mut definitions.simulation, &definitions.objects)?;
+        self.signal.validate()?;
+        let timer = BootStageTimer::start("worker.game_logic_new_game");
+        self.progress(0.18, "Creating game session");
+        let (game_logic, command_map_sources) =
+            self.create_session(definitions, catalogs, recorder_inputs)?;
+        self.progress(0.22, "Priming object templates");
+        let prepared = self.start_target(game_logic, target, player_name, command_map_sources)?;
+        timer.finish();
+        self.progress(0.24, "Startup catalogs ready");
+        Ok(prepared)
+    }
+
+    fn read_ini(&self, path: &str) -> StartupResult<Option<String>> {
+        if let Some(text) = CnCGameEngine::read_startup_ini_from_disk(path) {
+            return Ok(Some(text));
+        }
+        super::startup_definition_source::read_optional_text(&self.assets, path)
+    }
+
+    fn load_catalogs(
+        &self,
+        rules: &mut StartupSimulationRules,
+        objects: &ObjectSourceSnapshot,
+    ) -> StartupResult<StartupCatalogs> {
+        let timer = BootStageTimer::start("worker.input_capture");
+        let language = game_engine::common::ini::ini_webpage_url::get_registry_language();
+        let lang_path = format!("Data/{}/CommandMap.ini", language.as_str());
+        let inputs = sources::StartupIniInputs::capture(&lang_path, |path| self.read_ini(path));
+        timer.finish();
+        let read = |path: &str| inputs.lookup(path).unwrap_or_else(|| self.read_ini(path));
+
+        std::thread::scope(|scope| {
+            let crc = startup_lane(scope, || startup_ini_crc(objects, &read));
+            self.signal.validate()?;
+            self.bootstrap_startup_stores(&read)?;
+            // Multiplayer, terrain and roads were already admitted by boot.
+            let sciences = self.admit_player_templates(rules, &read)?;
+            let actions = self.admit_combat_catalogs(rules, &sciences, &read)?;
+            self.admit_locomotors_and_upgrades(rules, &read)?;
+            let ai = Self::load_ai_baseline(&sciences, &read)?;
+            self.load_crates(objects)?;
+
+            // Command parsing uses a private copy of SpecialPower and a disjoint
+            // meta-map store. Only publish commands after objects and CRC succeed.
+            let command_sciences = Arc::clone(&sciences);
+            let command_actions = actions.clone();
+            let commands = startup_lane(scope, move || {
+                self.services
+                    .run(|| parse_startup_commands(command_actions, &command_sciences, &read))
+            });
+            let command_map = startup_lane(scope, || {
+                self.services
+                    .run(|| parse_startup_command_map(&lang_path, &read))
+            });
+
+            let timer = BootStageTimer::start("worker.object_admission");
+            let mut objects = objects.admit_with_catalogs(sciences, Arc::new(actions))?;
+            let total_loaded = objects.module_content().admitted_templates().count();
+            let compatibility_view = objects.module_content().compatibility_template_view();
+            info!(
+                "Bootstrapped {total_loaded} receiving object templates from ordered archive sources"
+            );
+            timer.finish();
+
+            let timer = BootStageTimer::start("worker.ini_crc");
+            let ini_crc = crc()?;
+            super::ini_crc_boot::publish_ini_crc(ini_crc);
+            info!("GameEngine init-table INI CRC: {ini_crc:08X}");
+            timer.finish();
+
+            let timer = BootStageTimer::start("worker.command_catalog_commit");
+            objects.admit_action_catalog(commands()?);
+            timer.finish();
+            let timer = BootStageTimer::start("worker.control_bar_bridge_refresh");
+            if let Err(err) = gamelogic::control_bar::refresh_control_bar_bridge_for_world(
+                &self.services.world,
+                Some(rules.upgrade_definitions()),
+            ) {
+                warn!(
+                    "Failed to refresh parsed ControlBar bridge; production catalog unavailable: {}",
+                    err
+                );
+            }
+
+            timer.finish();
+            let timer = BootStageTimer::start("worker.command_map_parse");
+            let command_map_sources = command_map()?;
+            timer.finish();
+            Ok(StartupCatalogs {
+                objects,
+                compatibility_view,
+                ai,
+                command_map_sources,
+                ini_crc,
+            })
+        })
+    }
+
+    fn load_crates(&self, objects: &ObjectSourceSnapshot) -> StartupResult<()> {
+        // GameEngine.cpp:483 admits the CrateData rows from
+        // these mixed files in the receiving match, after Default.
+        let crate_timer = BootStageTimer::start("worker.crate_parse");
+        let mut crates = game_engine::common::ini::ParsedCrateSystem::new();
+        for (path, content) in objects.crate_sources() {
+            crates
+                .apply_mixed_source(content)
+                .map_err(|error| format!("{path}: {error}"))?;
+        }
+        self.services
+            .world
+            .common()
+            .ini
+            .gameplay_defs
+            .write()
+            .crate_system = crates;
+        crate_timer.finish();
+
+        Ok(())
+    }
+
+    fn create_session(
+        &self,
+        definitions: StartupDefinitions,
+        catalogs: StartupCatalogs,
+        mut recorder_inputs: game_engine::common::recorder::RecorderOwnerInputs,
+    ) -> StartupResult<(GameLogic, Vec<String>)> {
+        let StartupDefinitions {
+            simulation: mut simulation_rules,
+            camera,
+            creation_lists,
+            armor,
+            terrain,
+            ..
+        } = definitions;
+        let world = &self.services.world;
+        recorder_inputs.ini_crc = catalogs.ini_crc;
+        let weapons = self
+            .assets
+            .lock()
+            .map_err(|_| "Cannot admit initial weapon definitions: asset manager poisoned")?
+            .weapon_definitions_snapshot();
+        // Rank.ini was parsed on the startup worker's Common owner.
+        // Admit its effective authored rows into the newly created
+        // match; that match must not consult the worker's active TLS.
+        let startup_ranks = world.common().ini.gameplay_defs.read().rank.clone();
+        let mut game_logic = GameLogic::in_application(&world.common().application);
+        game_logic
+            .services
+            .world_services
+            .common()
+            .ini
+            .gameplay_defs
+            .write()
+            .rank = startup_ranks;
+        game_logic.bind_application_assets(Arc::clone(&self.assets));
+        simulation_rules.admit_locomotors_before_objects(&mut game_logic)?;
+        game_logic.admit_startup_content(crate::assets::ReceivingStartupContent::from_admitted(
+            catalogs.objects,
+            weapons,
+        ))?;
+        // Remaining legacy prerequisite/build-variation readers observe only
+        // an accepted detached view. Native plans move with their exact owner.
+        *game_engine::common::thing::thing_factory::get_thing_factory()
+            .map_err(|_| "Thing factory compatibility publication lock poisoned".to_owned())? =
+            Some(catalogs.compatibility_view);
+        game_logic.admit_terrain_definitions(terrain)?;
+        game_logic.admit_armor_definitions(armor);
+        recorder_inputs.seed = game_logic.timing.logic_base_seed;
+        game_logic
+            .timing
+            .replay_pending
+            .reset_recorder_owned(recorder_inputs);
+        game_logic.seed_ocl_application_definitions(creation_lists);
+        camera.admit(&mut game_logic)?;
+        simulation_rules.admit(&mut game_logic)?;
+        // Explicit engine-content admission before this session loads a map.
+        game_logic.set_ai_definition_base(catalogs.ai);
+
+        Ok((game_logic, catalogs.command_map_sources))
+    }
+
+    fn start_target(
+        &self,
+        mut game_logic: GameLogic,
+        target: StartupTarget,
+        player_name: Option<String>,
+        command_map_sources: Vec<String>,
+    ) -> StartupResult<StartupPreparedLoadResult> {
+        let mut start_in_menu = matches!(target, StartupTarget::Menu(_));
+        let replay_startup_requested = matches!(target, StartupTarget::Replay(_));
+        let mut startup_messages = Vec::new();
+        let mut map_to_load = match target {
+            StartupTarget::Menu(shell) => shell,
+            StartupTarget::Map(map) => {
+                startup_messages.push(super::startup_worker_owner::initial_file_message());
+                #[cfg(feature = "game_client")]
+                game_logic.seed_fx_random(0);
+                game_logic.set_logic_random_seed(0);
+
+                Some(map)
+            }
+            StartupTarget::Replay(replay) => {
+                self.progress(0.24, "Starting replay playback");
+                startup_replay_map(&mut game_logic, &replay)
+            }
+        };
+        self.signal.validate()?;
+        startup_messages.extend(
+            game_logic
+                .timing
+                .replay_pending
+                .take_lifecycle_messages_owned(),
+        );
+        let mut startup_new_game =
+            CnCGameEngine::startup_new_game_dispatch_from_messages(&startup_messages);
+
+        if let Some(dispatch) = startup_new_game.as_mut()
+            && let Some(requested) = dispatch.max_fps
+        {
+            dispatch.max_fps = Some(self.resolve_fps_limit(requested)?);
+        }
+        if replay_startup_requested && startup_new_game.is_none() {
+            warn!(
+                "Startup replay did not emit a queued NewGame message; falling back to menu startup"
+            );
+            start_in_menu = true;
+            map_to_load = None;
+        }
+
+        let startup_mode = CnCGameEngine::resolve_startup_mode_from_dispatch(
+            &mut start_in_menu,
+            &mut map_to_load,
+            startup_new_game,
+            replay_startup_requested,
+        );
+
+        if replay_startup_requested && !start_in_menu && map_to_load.is_none() {
+            warn!("Startup replay did not resolve a playable map; falling back to menu startup");
+            start_in_menu = true;
+        }
+
+        self.signal.validate()?;
+        let default_starting_cash = CnCGameEngine::start_prepared_game(
+            &mut game_logic,
+            startup_new_game,
+            startup_mode,
+            replay_startup_requested && !start_in_menu,
+        )?;
+
+        Ok(StartupPreparedLoadResult {
+            default_starting_cash,
+            game_logic,
+            command_map_sources,
+            request: StartupMapAdmissionRequest {
+                map_to_load,
+                player_name,
+            },
+            start_in_menu,
+            // An initial file is distinct from a direct -map request.
+            map_requested_from_cli: false,
+            replay_requested: replay_startup_requested,
+        })
+    }
+
+    // Dispatch.cpp applies the engine's resolved rate before prepareNewGame.
+    fn resolve_fps_limit(&self, requested: i32) -> StartupResult<i32> {
+        let (reply, resolved) = mpsc::sync_channel(0);
+        self.sender
+            .send(StartupLoadMessage::ApplyFpsLimit(
+                super::fps_limiter::StartupFpsLimitRequest { requested, reply },
+            ))
+            .map_err(|_| "receiving engine dropped startup FPS request".to_owned())?;
+        loop {
+            match resolved.recv_timeout(Duration::from_millis(50)) {
+                Ok(rate) => return Ok(rate),
+                Err(mpsc::RecvTimeoutError::Timeout) => self.signal.validate()?,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("receiving engine did not resolve startup FPS request".to_owned());
+                }
+            }
+        }
+    }
     fn bootstrap_startup_stores(
-        sender: &mpsc::Sender<StartupLoadMessage>,
-        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
-    ) -> std::result::Result<(), String> {
-        let bootstrap_timer = super::boot::BootStageTimer::start("worker.bootstrap");
+        &self,
+        read_ini: &impl Fn(&str) -> StartupResult<Option<String>>,
+    ) -> StartupResult<()> {
+        let bootstrap_timer = BootStageTimer::start("worker.bootstrap");
         game_engine::common::ini::initialize_ini_systems();
 
-        Self::emit_startup_load_progress(sender, 0.145, "Preloading weather settings");
-        Self::preload_startup_weather_inis();
-        Self::emit_startup_load_progress(sender, 0.15, "Water and weather settings ready");
+        self.progress(0.145, "Preloading weather settings");
+        CnCGameEngine::preload_startup_weather_inis();
+        self.progress(0.15, "Water and weather settings ready");
 
         {
             // C++ TheFunctionLexicon->init() validates the callback
@@ -719,8 +470,8 @@ impl CnCGameEngine {
         // C++ parity: GameEngine.cpp:398 — load Science.ini (Default + override)
         // into the global ScienceStore via the general INI block parser.
         {
-            let science_timer = super::boot::BootStageTimer::start("worker.science_parse");
-            for sci_path in ["Data/INI/Default/Science.ini", "Data/INI/Science.ini"] {
+            let science_timer = BootStageTimer::start("worker.science_parse");
+            for sci_path in sources::SCIENCE {
                 if let Some(content) = read_ini(sci_path)? {
                     let mut ini = game_engine::common::ini::INI::new();
                     match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
@@ -732,7 +483,7 @@ impl CnCGameEngine {
             science_timer.finish();
         }
 
-        let rank_timer = super::boot::BootStageTimer::start("worker.rank_parse");
+        let rank_timer = BootStageTimer::start("worker.rank_parse");
 
         // C++ parity: GameEngine.cpp:427 — load Rank.ini into TheRankInfoStore.
         // No Default/ prefix variant exists for Rank.ini.
@@ -764,11 +515,8 @@ impl CnCGameEngine {
         // C++ parity: GameEngine.cpp:428 — load PlayerTemplate.ini (Default + override)
         {
             let player_template_legacy_timer =
-                super::boot::BootStageTimer::start("worker.player_template_legacy_parse");
-            for pt_path in [
-                "Data/INI/Default/PlayerTemplate.ini",
-                "Data/INI/PlayerTemplate.ini",
-            ] {
+                BootStageTimer::start("worker.player_template_legacy_parse");
+            for pt_path in sources::PLAYER_TEMPLATES {
                 if let Some(content) = read_ini(pt_path)? {
                     let mut ini = game_engine::common::ini::INI::new();
                     match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
@@ -783,31 +531,143 @@ impl CnCGameEngine {
         }
         Ok(())
     }
+}
 
-    fn admit_startup_player_templates(
-        application_assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
-        simulation_rules: &mut super::startup_definition_source::StartupSimulationRules,
-        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
-    ) -> std::result::Result<Arc<game_engine::common::rts::science::ScienceNameFacts>, String> {
-        let player_template_owned_timer =
-            super::boot::BootStageTimer::start("worker.player_template_owned");
-        let science_names = {
-            let facts = application_assets
-        .lock()
-        .map_err(|_| "Cannot admit science definitions: asset manager poisoned")?
-        .science_facts_snapshot()
-        .ok_or("Receiving Object admission requires initialized application Science definitions")?;
-            std::sync::Arc::new(facts)
-        };
+fn startup_replay_map(game_logic: &mut GameLogic, replay: &str) -> Option<String> {
+    match game_logic.playback_replay_owned(replay.to_ascii_lowercase()) {
+        Ok((true, _)) => {
+            return Some(
+                game_logic
+                    .timing
+                    .replay_pending
+                    .recorder_owned()
+                    .get_game_info()
+                    .map
+                    .clone(),
+            );
+        }
+        Ok((false, _)) => warn!("Receiving Recorder rejected startup replay '{replay}'"),
+        Err(error) => warn!("Receiving replay bootstrap failed for '{replay}': {error}"),
+    }
+    None
+}
+
+fn startup_ini_crc(
+    objects: &ObjectSourceSnapshot,
+    read: &impl Fn(&str) -> StartupResult<Option<String>>,
+) -> StartupResult<u32> {
+    let mut read_error = None;
+    let crc = super::ini_crc_boot::calculate_game_engine_ini_crc_with_object_sources(
+        |path| {
+            if let Some((_, text)) = objects
+                .crate_sources()
+                .iter()
+                .find(|(source, _)| source == path)
+            {
+                return Some(text.clone());
+            }
+            match read(path) {
+                Ok(text) => text,
+                Err(error) => {
+                    read_error.get_or_insert(error);
+                    None
+                }
+            }
+        },
+        objects.sources(),
+    );
+
+    read_error.map_or(Ok(crc), Err)
+}
+
+fn parse_startup_commands(
+    mut actions: ReceivingActionDefinitions,
+    sciences: &Arc<ScienceNameFacts>,
+    read: &impl Fn(&str) -> StartupResult<Option<String>>,
+) -> StartupResult<ReceivingActionDefinitions> {
+    use game_engine::common::ini::{INI, INILoadType};
+    for (name, paths, stage, science_names) in [
+        (
+            "CommandButton",
+            sources::COMMAND_BUTTONS,
+            "worker.command_button_lane_parse",
+            Some(sciences),
+        ),
+        (
+            "CommandSet",
+            sources::COMMAND_SETS,
+            "worker.command_set_lane_parse",
+            None,
+        ),
+    ] {
+        let timer = BootStageTimer::start(stage);
+        let mut loaded = false;
+        for path in paths {
+            let Some(content) = read(path)? else { continue };
+            actions
+                .apply_source_with_load_type(&content, sciences, INILoadType::Overwrite)
+                .map_err(|err| format!("Failed admitting receiving {name}.ini '{path}': {err}"))?;
+            let mut ini = INI::new();
+            if let Some(sciences) = science_names {
+                ini.set_receiving_science_names(Arc::clone(sciences));
+            }
+            ini.with_inline_source(&content, |ini| ini.parse_current_file())
+                .map_err(|err| format!("Failed parsing {name}.ini '{path}': {err}"))?;
+            loaded = true;
+            info!("Loaded {name} definitions from {path}");
+        }
+        timer.finish();
+        if !loaded {
+            return Err("Required CommandButton/CommandSet sources are missing".into());
+        }
+    }
+    Ok(actions)
+}
+
+fn parse_startup_command_map(
+    lang_path: &str,
+    extract: &impl Fn(&str) -> StartupResult<Option<String>>,
+) -> StartupResult<Vec<String>> {
+    let map_timer = BootStageTimer::start("worker.command_map_lane_parse");
+    // C++ loads "Data\{language}\CommandMap.ini" then
+    // "Data\INI\CommandMap.ini" in this exact order.
+    let mut command_map_sources = Vec::new();
+    game_engine::common::ini::ini_command_map::init_meta_map();
+    for cmd_path in sources::command_map_paths(lang_path) {
+        if let Some(content) = extract(cmd_path)? {
+            let mut ini = game_engine::common::ini::INI::new();
+            match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                Ok(()) => info!("Loaded command map from {}", cmd_path),
+                Err(err) => warn!("Failed parsing CommandMap.ini '{}': {}", cmd_path, err),
+            }
+            command_map_sources.push(content);
+        }
+    }
+    map_timer.finish();
+    Ok(command_map_sources)
+}
+
+impl StartupWorker {
+    fn admit_player_templates(
+        &self,
+        simulation_rules: &mut StartupSimulationRules,
+        read_ini: &impl Fn(&str) -> StartupResult<Option<String>>,
+    ) -> StartupResult<Arc<ScienceNameFacts>> {
+        let player_template_owned_timer = BootStageTimer::start("worker.player_template_owned");
+        let science_names = self
+            .assets
+            .lock()
+            .map_err(|_| "Cannot admit science definitions: asset manager poisoned")?
+            .science_facts_snapshot()
+            .ok_or(
+                "Receiving Object admission requires initialized application Science definitions",
+            )?;
         // C++ GameEngine.cpp:428 loads Default then retail PlayerTemplate.
         // The catalog and its name identities belong to this startup.
         let mut player_templates =
             game_engine::common::rts::player_template::PlayerTemplateStore::new_owned();
         let mut loaded_player_templates = false;
-        for path in [
-            "Data/INI/Default/PlayerTemplate.ini",
-            "Data/INI/PlayerTemplate.ini",
-        ] {
+        for path in sources::PLAYER_TEMPLATES {
             if let Some(content) = read_ini(path)? {
                 player_templates
                     .apply_source(&content, game_engine::common::ini::INILoadType::Overwrite)
@@ -821,25 +681,21 @@ impl CnCGameEngine {
             simulation_rules.admit_player_template_definitions(player_templates);
         }
         player_template_owned_timer.finish();
-        Ok(science_names)
+        Ok(Arc::new(science_names))
     }
 
-    fn admit_startup_combat_catalogs(
-        simulation_rules: &mut super::startup_definition_source::StartupSimulationRules,
-        science_names: &Arc<game_engine::common::rts::science::ScienceNameFacts>,
-        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
-        worker_stop_if_abandoned: &impl Fn() -> std::result::Result<(), String>,
-    ) -> std::result::Result<
-        game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
-        String,
-    > {
-        use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+    fn admit_combat_catalogs(
+        &self,
+        simulation_rules: &mut StartupSimulationRules,
+        science_names: &Arc<ScienceNameFacts>,
+        read_ini: &impl Fn(&str) -> StartupResult<Option<String>>,
+    ) -> StartupResult<ReceivingActionDefinitions> {
         let mut startup_actions = ReceivingActionDefinitions::default();
 
         // C++ parity: GameEngine.cpp:439 — load FXList.ini (Default + override)
         {
-            let fxlist_timer = super::boot::BootStageTimer::start("worker.fxlist_parse");
-            for fxl_path in ["Data/INI/Default/FXList.ini", "Data/INI/FXList.ini"] {
+            let fxlist_timer = BootStageTimer::start("worker.fxlist_parse");
+            for fxl_path in sources::FX_LISTS {
                 if let Some(content) = read_ini(fxl_path)? {
                     #[cfg(feature = "game_client")]
                     simulation_rules
@@ -859,8 +715,8 @@ impl CnCGameEngine {
 
         // C++ parity: GameEngine.cpp:440 — load Weapon.ini into TheWeaponStore.
         // No Default/ prefix variant exists for Weapon.ini.
-        worker_stop_if_abandoned()?;
-        let weapon_timer = super::boot::BootStageTimer::start("worker.weapon_parse");
+        self.signal.validate()?;
+        let weapon_timer = BootStageTimer::start("worker.weapon_parse");
         game_engine::common::ini::ini_weapon::initialize_weapon_store();
         {
             if let Some(content) = read_ini("Data/INI/Weapon.ini")? {
@@ -878,13 +734,9 @@ impl CnCGameEngine {
         // C++ GameEngine.cpp:443 loads Default then retail SpecialPower.
         // Build this application's catalog before admitting Objects.
         {
-            let special_power_timer =
-                super::boot::BootStageTimer::start("worker.special_power_actions");
+            let special_power_timer = BootStageTimer::start("worker.special_power_actions");
             let mut loaded_any_special_power = false;
-            for sp_path in [
-                "Data/INI/Default/SpecialPower.ini",
-                "Data/INI/SpecialPower.ini",
-            ] {
+            for sp_path in sources::SPECIAL_POWERS {
                 if let Some(content) = read_ini(sp_path)? {
                     match startup_actions.apply_source_with_load_type(
                         &content,
@@ -908,7 +760,7 @@ impl CnCGameEngine {
             special_power_timer.finish();
         }
 
-        let damage_fx_timer = super::boot::BootStageTimer::start("worker.damage_fx_parse");
+        let damage_fx_timer = BootStageTimer::start("worker.damage_fx_parse");
         game_engine::common::ini::ini_damage_fx::init_global_damage_fx_store();
         game_engine::common::damage_fx::initialize_damage_fx_store();
 
@@ -925,12 +777,11 @@ impl CnCGameEngine {
                     Ok(()) => {
                         if let Some(store) =
                             game_engine::common::ini::ini_damage_fx::get_damage_fx_store()
+                            && store.get_damage_fx_names().is_empty()
                         {
-                            if store.get_damage_fx_names().is_empty() {
-                                warn!(
-                                    "DamageFX.ini loaded 0 definitions — continuing without damage FX data"
-                                );
-                            }
+                            warn!(
+                                "DamageFX.ini loaded 0 definitions — continuing without damage FX data"
+                            );
                         }
                     }
                     Err(err) => {
@@ -945,11 +796,11 @@ impl CnCGameEngine {
         Ok(startup_actions)
     }
 
-    fn admit_startup_locomotors_and_upgrades(
-        application_assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
-        simulation_rules: &mut super::startup_definition_source::StartupSimulationRules,
-        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
-    ) -> std::result::Result<(), String> {
+    fn admit_locomotors_and_upgrades(
+        &self,
+        simulation_rules: &mut StartupSimulationRules,
+        read_ini: &impl Fn(&str) -> StartupResult<Option<String>>,
+    ) -> StartupResult<()> {
         game_engine::common::system::build_assistant::init_build_assistant();
 
         // Armor.ini was parsed into the driving application's immutable
@@ -958,11 +809,11 @@ impl CnCGameEngine {
         // C++ parity: GameEngine.cpp:442 — TheLocomotorStore loads
         // Default/Locomotor.ini then Locomotor.ini from archives.
         {
-            let locomotor_timer = super::boot::BootStageTimer::start("worker.locomotor_parse");
+            let locomotor_timer = BootStageTimer::start("worker.locomotor_parse");
             let mut loaded_any_locomotor = false;
             let mut locomotors =
                 game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
-            for loco_path in ["Data/INI/Default/Locomotor.ini", "Data/INI/Locomotor.ini"] {
+            for loco_path in sources::LOCOMOTORS {
                 if let Some(content) = read_ini(loco_path)? {
                     match locomotors.apply_source(&content) {
                         Ok(count) => {
@@ -996,8 +847,9 @@ impl CnCGameEngine {
         // Admit exactly the catalog loaded by this application. If
         // no archive supplied definitions, use its extracted sources
         // in the same order without reparsing an already loaded set.
-        let upgrade_timer = super::boot::BootStageTimer::start("worker.upgrade_admission");
-        let upgrades = application_assets
+        let upgrade_timer = BootStageTimer::start("worker.upgrade_admission");
+        let upgrades = self
+            .assets
             .lock()
             .map_err(|_| "Cannot admit upgrade definitions: asset manager poisoned")?
             .upgrade_definitions_snapshot();
@@ -1006,7 +858,7 @@ impl CnCGameEngine {
         }
         let upgrade_ini_loaded = simulation_rules.upgrade_definitions().count() > 3;
         if !upgrade_ini_loaded {
-            for upgrade_path in ["Data/INI/Default/Upgrade.ini", "Data/INI/Upgrade.ini"] {
+            for upgrade_path in sources::UPGRADES {
                 if let Some(content) = read_ini(upgrade_path)? {
                     match simulation_rules.admit_upgrade_ini_text(&content) {
                         Ok(()) => info!("Loaded upgrade definitions from {}", upgrade_path),
@@ -1019,47 +871,49 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    fn load_startup_ai_baseline(
-        science_names: &Arc<game_engine::common::rts::science::ScienceNameFacts>,
-        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
+    fn load_ai_baseline(
+        science_names: &Arc<ScienceNameFacts>,
+        read_ini: &impl Fn(&str) -> StartupResult<Option<String>>,
     ) -> std::result::Result<game_engine::common::ini::AIData, String> {
         // C++ parity: GameEngine.cpp:480 — AIData.ini after Upgrade, before Crate.
-        let aidata_timer = super::boot::BootStageTimer::start("worker.aidata_parse");
+        let aidata_timer = BootStageTimer::start("worker.aidata_parse");
         let startup_ai_baseline = {
             let mut draft = game_engine::common::ini::ini_ai_data::AIDataStore::default();
-            let mut loaded_any = false;
-            for ai_path in Self::startup_ai_data_ini_paths() {
-                if let Some(content) = read_ini(ai_path)? {
+
+            // Fall back to file loading only if none of the captured sources parsed.
+            for from_disk in [false, true] {
+                let mut loaded_any = false;
+                for path in CnCGameEngine::startup_ai_data_ini_paths() {
+                    let content = if from_disk {
+                        None
+                    } else {
+                        let Some(content) = read_ini(path)? else {
+                            continue;
+                        };
+                        Some(content)
+                    };
                     let mut ini = game_engine::common::ini::INI::new();
                     ini.set_owned_ai_data_store_target(draft);
-                    ini.set_receiving_science_names(std::sync::Arc::clone(science_names));
-                    let result = ini.with_inline_source(&content, |ini| ini.parse_current_file());
+                    ini.set_receiving_science_names(Arc::clone(science_names));
+                    let result = match content {
+                        Some(content) => {
+                            ini.with_inline_source(&content, |ini| ini.parse_current_file())
+                        }
+                        None => ini.load(path, game_engine::common::ini::INILoadType::Overwrite),
+                    };
                     draft = ini
                         .take_owned_ai_data_store_target()
-                        .expect("startup owns its AIData draft");
+                        .ok_or_else(|| format!("AIData parser lost its draft loading {path}"))?;
                     match result {
                         Ok(()) => {
-                            info!("Loaded AIData from {}", ai_path);
+                            info!("Loaded AIData from {path}");
                             loaded_any = true;
                         }
-                        Err(err) => warn!("Failed parsing AIData.ini '{}': {}", ai_path, err),
+                        Err(err) => warn!("Failed parsing AIData.ini '{path}': {err}"),
                     }
                 }
-            }
-            if !loaded_any {
-                for ai_path in Self::startup_ai_data_ini_paths() {
-                    let mut ini = game_engine::common::ini::INI::new();
-                    ini.set_owned_ai_data_store_target(draft);
-                    ini.set_receiving_science_names(std::sync::Arc::clone(science_names));
-                    let result =
-                        ini.load(ai_path, game_engine::common::ini::INILoadType::Overwrite);
-                    draft = ini
-                        .take_owned_ai_data_store_target()
-                        .expect("startup owns its AIData draft");
-                    match result {
-                        Ok(()) => info!("Preloaded AIData INI: {}", ai_path),
-                        Err(err) => warn!("Failed to preload AIData INI '{}': {}", ai_path, err),
-                    }
+                if loaded_any {
+                    break;
                 }
             }
             let baseline = draft.get_active().cloned().unwrap_or_default();
@@ -1072,20 +926,24 @@ impl CnCGameEngine {
         aidata_timer.finish();
         Ok(startup_ai_baseline)
     }
+}
 
+impl CnCGameEngine {
     fn start_prepared_game(
         game_logic: &mut GameLogic,
         startup_new_game: Option<StartupNewGameDispatch>,
         startup_mode: GameMode,
         use_replay_cash: bool,
     ) -> std::result::Result<u32, String> {
-        let default_starting_cash =
-            game_engine::common::global_data::read().balance.default_starting_cash as u32;
+        let default_starting_cash = game_engine::common::global_data::read()
+            .balance
+            .default_starting_cash as u32;
         // playbackFile already admitted the seed. Only the recorded cash
         // is needed here, without restarting either random stream.
         let game_info_starting_cash = use_replay_cash.then(|| {
             game_logic
-                .timing.replay_pending
+                .timing
+                .replay_pending
                 .recorder_owned()
                 .get_game_info()
                 .starting_cash
@@ -1107,8 +965,16 @@ impl CnCGameEngine {
             let original_mode = recorder.get_game_mode();
             match crate::skirmish_config::replay_admission::config_from_recorded_info(
                 recorded,
-                game_logic.definitions.player_setup.player_template_definitions.as_ref(),
-                game_logic.definitions.player_setup.multiplayer_definitions.as_deref(),
+                game_logic
+                    .definitions
+                    .player_setup
+                    .player_template_definitions
+                    .as_ref(),
+                game_logic
+                    .definitions
+                    .player_setup
+                    .multiplayer_definitions
+                    .as_deref(),
             )? {
                 Some(config) => {
                     crate::skirmish_config::apply_skirmish_config_for_mode(
@@ -1144,5 +1010,60 @@ impl CnCGameEngine {
         Self::admit_startup_simulation_inputs(game_logic, startup_new_game);
         game_logic.admit_new_game_starting_cash(game_info_starting_cash, default_starting_cash);
         Ok(default_starting_cash)
+    }
+}
+
+#[cfg(test)]
+mod startup_worker_tests {
+    use super::*;
+
+    #[test]
+    fn missing_buttons_stop_before_command_sets() {
+        use game_engine::common::rts::science::ScienceStore;
+        let sciences = Arc::new(ScienceNameFacts::from_store(&ScienceStore::new()));
+        let paths = std::cell::RefCell::new(Vec::new());
+        let result =
+            parse_startup_commands(ReceivingActionDefinitions::default(), &sciences, &|path| {
+                paths.borrow_mut().push(path.to_owned());
+                Ok(None)
+            });
+        assert_eq!(paths.into_inner(), sources::COMMAND_BUTTONS);
+        assert_eq!(
+            result.err().as_deref(),
+            Some("Required CommandButton/CommandSet sources are missing")
+        );
+    }
+
+    #[test]
+    fn startup_command_lane_reports_captured_read_error_at_commit() {
+        use game_engine::common::rts::science::ScienceStore;
+        let sciences = Arc::new(ScienceNameFacts::from_store(&ScienceStore::new()));
+        let inputs = sources::StartupIniInputs::capture("Data/English/CommandMap.ini", |path| {
+            if path == sources::COMMAND_BUTTONS[1] {
+                Err(format!("unreadable: {path}"))
+            } else {
+                Ok(None)
+            }
+        });
+        let result = catch_startup_failure(|| {
+            std::thread::scope(|scope| {
+                let commands = startup_lane(scope, || {
+                    parse_startup_commands(
+                        ReceivingActionDefinitions::default(),
+                        &sciences,
+                        &|path| {
+                            inputs
+                                .lookup(path)
+                                .ok_or_else(|| format!("uncaptured: {path}"))?
+                        },
+                    )
+                });
+                commands()
+            })
+        });
+        assert_eq!(
+            result.err(),
+            Some("unreadable: Data/INI/CommandButton.ini".to_owned())
+        );
     }
 }

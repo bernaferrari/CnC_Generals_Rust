@@ -51,7 +51,8 @@ impl CnCGameEngine {
                 game_logic.require_native_drawable_owner();
                 let window = &self.application.window;
                 let load_kind = self.startup.active_load_screen;
-                self.sound.menu_audio
+                self.sound
+                    .menu_audio
                     .require_bound()
                     .map_err(anyhow::Error::msg)?;
                 let audio_locality = game_logic.receiving_audio_locality_for_player(-1);
@@ -61,17 +62,25 @@ impl CnCGameEngine {
                 let game_client = std::cell::RefCell::new(&mut self.control.game_client);
                 let control_bar = &mut self.control.control_bar;
                 let mut rank_ui = |event| {
-                    super::map_native_admission::deliver_map_rank_ui(&game_client, control_bar, event)
+                    super::map_native_admission::deliver_map_rank_ui(
+                        &game_client,
+                        control_bar,
+                        event,
+                    )
                 };
                 if game_client.borrow().ui_renderer().is_none() {
                     return Err(anyhow::anyhow!("startup loading UI renderer unavailable"));
                 }
                 let (draw_services, mut surface) = self
-                    .render.render_pipeline
+                    .render
+                    .render_pipeline
                     .borrow_native_draw_services_and_load_surface();
                 let mut present =
                     |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
-                        let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::for_load_screen(services, None)?;
+                        let mut draw =
+                            crate::graphics::ui_render_pass::NativeUiDraw::for_load_screen(
+                                services, None,
+                            )?;
                         surface.present(&mut |frame, radar| draw.flush(frame, radar))
                     };
                 let mut pump =
@@ -102,7 +111,7 @@ impl CnCGameEngine {
                     .checked_sub(std::time::Duration::from_secs(1))
                     .unwrap_or_else(Instant::now);
                 let mut last_load_progress = -1.0f32;
-                let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                catch_startup_failure(|| {
                     game_logic.load_map_with_progress_and_native_checked(
                         &map_to_load,
                         |audio_random, audio_policy, progress, phase| {
@@ -114,46 +123,33 @@ impl CnCGameEngine {
                             let progress_jumped = (progress - last_load_progress).abs() >= 0.02;
                             let present_due = last_load_present.elapsed()
                                 >= std::time::Duration::from_millis(100);
-                            if let Some(kind) = load_kind {
-                                if progress_jumped || present_due {
-                                    let mut audio = menu_audio.lend(
-                                        audio_random,
-                                        audio_policy,
-                                        audio_locality,
-                                        audio_view,
-                                    );
-                                    let mut client = game_client.borrow_mut();
-                                    let (mut load_owner, _default_pump) =
-                                        client.split_load_screen_services(&mut audio);
-                                    Self::pump_cpp_load_screen_progress(
-                                        &mut pump,
-                                        kind,
-                                        progress,
-                                        load_owner.runtime_mut(),
-                                    )?;
-                                    last_load_present = Instant::now();
-                                    last_load_progress = progress;
-                                    window.request_redraw();
-                                }
+                            if let Some(kind) = load_kind
+                                && (progress_jumped || present_due)
+                            {
+                                let mut audio = menu_audio.lend(
+                                    audio_random,
+                                    audio_policy,
+                                    audio_locality,
+                                    audio_view,
+                                );
+                                let mut client = game_client.borrow_mut();
+                                let (mut load_owner, _default_pump) =
+                                    client.split_load_screen_services(&mut audio);
+                                Self::pump_cpp_load_screen_progress(
+                                    &mut pump,
+                                    kind,
+                                    progress,
+                                    load_owner.runtime_mut(),
+                                )?;
+                                last_load_present = Instant::now();
+                                last_load_progress = progress;
+                                window.request_redraw();
                             }
                             Ok(())
                         },
                         Some(&mut attempt),
                     )
-                }));
-                match loaded {
-                    Ok(Ok(true)) => Ok(true),
-                    Ok(Ok(false)) => Ok(false),
-                    Ok(Err(error)) => Err(error),
-                    Err(panic) => {
-                        let detail = panic
-                            .downcast_ref::<&str>()
-                            .copied()
-                            .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-                            .unwrap_or("non-string payload");
-                        Err(format!("startup map load panicked: {detail}"))
-                    }
-                }
+                })
             };
             #[cfg(not(feature = "game_client"))]
             let map_loaded: bool = return Err(anyhow::anyhow!(
@@ -182,10 +178,14 @@ impl CnCGameEngine {
                     // actual file before admitting the shell fallback; no old
                     // running session or native GUI is touched by candidate IO.
                     game_logic.timing.replay_pending.stop_playback_owned();
-                    game_logic.timing.replay_pending.take_lifecycle_messages_owned();
+                    game_logic
+                        .timing
+                        .replay_pending
+                        .take_lifecycle_messages_owned();
                     let seed = game_logic.timing.logic_base_seed;
                     game_logic
-                        .timing.replay_pending
+                        .timing
+                        .replay_pending
                         .reset_recorder_for_match_owned(String::new(), seed);
                 }
                 if start_in_menu {
@@ -199,7 +199,9 @@ impl CnCGameEngine {
                         "Failed to load startup map '{}'; falling back to menu startup",
                         map_to_load
                     );
-                    game_logic.start_new_game(GameMode::Shell).map_err(anyhow::Error::msg)?;
+                    game_logic
+                        .start_new_game(GameMode::Shell)
+                        .map_err(anyhow::Error::msg)?;
                     game_logic.admit_new_game_starting_cash(None, default_starting_cash);
                     start_in_menu = true;
                 } else {
@@ -207,7 +209,9 @@ impl CnCGameEngine {
                         "Failed to load startup map '{}'; falling back to menu startup with empty scene",
                         map_to_load
                     );
-                    game_logic.start_new_game(GameMode::Shell).map_err(anyhow::Error::msg)?;
+                    game_logic
+                        .start_new_game(GameMode::Shell)
+                        .map_err(anyhow::Error::msg)?;
                     game_logic.admit_new_game_starting_cash(None, default_starting_cash);
                     start_in_menu = true;
                 }
@@ -316,24 +320,32 @@ impl CnCGameEngine {
         self.update_shell_loading_progress(0.995, Some("Finalizing startup"))
             .map_err(anyhow::Error::msg)?;
         self.transition.default_starting_cash = result.default_starting_cash;
-        if !result.start_in_menu {
-            if let Some(map) = result
+        if !result.start_in_menu
+            && let Some(map) = result
                 .loaded_map_name
                 .as_deref()
                 .map(str::trim)
                 .filter(|map| !map.is_empty())
-            {
-                // A real startup match consumed its request-local map. Keep
-                // the legacy later-NewGame fallback on this receiving Main;
-                // a shell background is not a selected match map here.
-                self.transition.application_map_fallback = Some(map.to_string());
-            }
+        {
+            // A real startup match consumed its request-local map. Keep
+            // the legacy later-NewGame fallback on this receiving Main;
+            // a shell background is not a selected match map here.
+            self.transition.application_map_fallback = Some(map.to_string());
         }
         #[cfg(feature = "game_client")]
         if result.replay_requested && !result.start_in_menu && result.loaded_map_name.is_some() {
-            let seed = result.game_logic.timing.replay_pending.recorder_owned().get_game_info().seed;
+            let seed = result
+                .game_logic
+                .timing
+                .replay_pending
+                .recorder_owned()
+                .get_game_info()
+                .seed;
             self.control.game_client.seed_presentation_random(seed);
-            self.control.game_client.particle_systems_mut().seed_presentation_random(seed);
+            self.control
+                .game_client
+                .particle_systems_mut()
+                .seed_presentation_random(seed);
         }
         #[cfg(feature = "game_client")]
         let command_map = {
@@ -349,7 +361,9 @@ impl CnCGameEngine {
         self.host_replace_game_logic(result.game_logic, result.native_map)
             .map_err(anyhow::Error::msg)?;
         #[cfg(feature = "game_client")]
-        { *self.control.game_client.meta_map_mut() = command_map; }
+        {
+            *self.control.game_client.meta_map_mut() = command_map;
+        }
         // The worker has finished PlayerTemplate/Multiplayer definitions and
         // its actual INI CRC. Admit these application observations on the UI
         // thread, not lazily on the first mouse move.
@@ -397,16 +411,24 @@ impl CnCGameEngine {
             }
             self.ensure_presentation_env_seeded()
                 .map_err(anyhow::Error::msg)?;
-            Self::apply_map_lighting(&mut self.render.graphics_system, &mut self.render.render_pipeline);
+            Self::apply_map_lighting(
+                &mut self.render.graphics_system,
+                &mut self.render.render_pipeline,
+            );
             let startup_camera_defaults = Self::startup_camera_defaults_for(&self.game_logic);
             // Prefer pipeline presentation freeze; live GameLogic only if missing.
             let startup_camera_presentation = self
-                .render.render_pipeline
+                .render
+                .render_pipeline
                 .presentation_frame()
                 .or(self.last_presentation_frame.as_deref());
             // Prefer presentation fow_shell_bypass when freeze present.
             let in_shell_camera = self.shell_bypass_from_presentation(startup_camera_presentation);
-            self.game_logic.view.session_view.camera.invalidate_constraints();
+            self.game_logic
+                .view
+                .session_view
+                .camera
+                .invalidate_constraints();
             (
                 self.game_logic.view.session_view.target,
                 self.game_logic.view.session_view.camera.camera_position,
@@ -418,13 +440,18 @@ impl CnCGameEngine {
                 startup_camera_defaults,
                 startup_camera_presentation,
             );
-            self.game_logic.view.session_view.camera.camera_pitch_radians = 0.0;
+            self.game_logic
+                .view
+                .session_view
+                .camera
+                .camera_pitch_radians = 0.0;
             self.game_logic.view.session_view.camera.camera_yaw_radians = 0.0;
             #[cfg(feature = "game_client")]
             self.initialize_receiving_replay_controls();
             let (_, render_look) = self
                 .game_logic
-                .view.session_view
+                .view
+                .session_view
                 .camera
                 .native_camera
                 .basis()
@@ -530,7 +557,8 @@ impl CnCGameEngine {
             let _ = self.startup.target_state.take();
         }
         if self
-            .clock.fps_limiter
+            .clock
+            .fps_limiter
             .rollback_startup(self.startup.fps_rollback.take())
         {
             self.clock.fps_limiter_last_tick = None;
@@ -570,10 +598,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn update_startup_loading(&mut self) -> Result<()> {
-        let mut result: Option<std::result::Result<StartupPreparedLoadResult, String>> = None;
-        let mut visual_phase = None::<String>;
-        let mut visual_progress = None::<f32>;
-        match &mut self.startup.load_state {
+        let result = match &mut self.startup.load_state {
             StartupLoadState::Complete => return Ok(()),
             StartupLoadState::InProgress {
                 receiver,
@@ -582,123 +607,97 @@ impl CnCGameEngine {
                 last_worker_phase,
                 last_worker_logged_bucket,
                 ..
-            } => {
-                loop {
-                    match receiver.try_recv() {
-                        Ok(StartupLoadMessage::Progress { progress, phase }) => {
-                            let clamped = progress.clamp(0.0, 0.995);
-                            if clamped > *last_worker_progress {
-                                *last_worker_progress = clamped;
-                            }
-                            if last_worker_phase.as_deref() != Some(phase.as_str()) {
-                                info!(
-                                    "Startup worker phase: {} ({:.0}%)",
-                                    phase,
-                                    (*last_worker_progress) * 100.0
-                                );
-                            }
-                            let bucket = ((*last_worker_progress * 100.0).floor() as i32)
-                                .div_euclid(10)
-                                .clamp(0, 10) as u8;
-                            if bucket > *last_worker_logged_bucket {
-                                debug!(
-                                    "Startup worker progress: {:.0}% ({})",
-                                    (*last_worker_progress) * 100.0,
-                                    phase
-                                );
-                                *last_worker_logged_bucket = bucket;
-                            }
-                            *last_worker_phase = Some(phase);
+            } => loop {
+                match receiver.try_recv() {
+                    Ok(StartupLoadMessage::Progress { progress, phase }) => {
+                        let clamped = progress.clamp(0.0, 0.995);
+                        if clamped > *last_worker_progress {
+                            *last_worker_progress = clamped;
                         }
-                        Ok(StartupLoadMessage::ApplyFpsLimit(request)) => {
-                            if self.startup.fps_rollback.is_none() {
-                                self.startup.fps_rollback = Some(self.clock.fps_limiter);
-                            }
-                            let resolved = self.clock.fps_limiter.apply_new_game(request.requested);
-                            let _ = request.reply.send(resolved);
-                        }
-                        Ok(StartupLoadMessage::Prepared(complete)) => {
+                        if last_worker_phase.as_deref() != Some(phase.as_str()) {
                             info!(
-                                "Startup catalogs prepared in {:.2}s; admitting native map",
-                                started_at.elapsed().as_secs_f32()
+                                "Startup worker phase: {} ({:.0}%)",
+                                phase,
+                                (*last_worker_progress) * 100.0
                             );
-                            result = Some(complete);
-                            break;
                         }
-                        Err(TryRecvError::Empty) => break,
-                        Err(TryRecvError::Disconnected) => {
-                            return Err(anyhow::anyhow!("startup load worker disconnected"));
+                        let bucket = ((*last_worker_progress * 100.0).floor() as i32)
+                            .div_euclid(10)
+                            .clamp(0, 10) as u8;
+                        if bucket > *last_worker_logged_bucket {
+                            debug!(
+                                "Startup worker progress: {:.0}% ({})",
+                                (*last_worker_progress) * 100.0,
+                                phase
+                            );
+                            *last_worker_logged_bucket = bucket;
                         }
+                        *last_worker_phase = Some(phase);
+                    }
+                    Ok(StartupLoadMessage::ApplyFpsLimit(request)) => {
+                        if self.startup.fps_rollback.is_none() {
+                            self.startup.fps_rollback = Some(self.clock.fps_limiter);
+                        }
+                        let resolved = self.clock.fps_limiter.apply_new_game(request.requested);
+                        let _ = request.reply.send(resolved);
+                    }
+                    Ok(StartupLoadMessage::Prepared(complete)) => {
+                        info!(
+                            "Startup catalogs prepared in {:.2}s; admitting native map",
+                            started_at.elapsed().as_secs_f32()
+                        );
+                        break complete;
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        break Err("startup load worker disconnected".to_owned());
+                    }
+                    Err(TryRecvError::Empty) => {
+                        let (fallback_phase, fallback_progress) =
+                            Self::loading_visual_phase(started_at.elapsed().as_secs_f32());
+                        let progress = (*last_worker_progress).max(fallback_progress);
+                        let phase = last_worker_phase
+                            .as_deref()
+                            .unwrap_or(fallback_phase)
+                            .to_owned();
+                        return self.show_startup_progress(progress, &phase);
                     }
                 }
+            },
+        };
 
-                if result.is_none() {
-                    let elapsed = started_at.elapsed().as_secs_f32();
-                    let (fallback_phase, fallback_progress) = Self::loading_visual_phase(elapsed);
-                    let chosen_progress = (*last_worker_progress).max(fallback_progress);
-                    let chosen_phase = last_worker_phase
-                        .as_deref()
-                        .unwrap_or(fallback_phase)
-                        .to_string();
-                    visual_phase = Some(chosen_phase);
-                    visual_progress = Some(chosen_progress);
-                }
-            }
+        let admission = result
+            .map_err(anyhow::Error::msg)
+            .and_then(|prepared| self.admit_prepared_startup_map_load(prepared))
+            .and_then(|result| self.finalize_startup_map_load(result));
+        let previous_fps = self.startup.fps_rollback.take();
+        if admission.is_ok() {
+            info!("Startup shell/game load completed");
+        } else if self.clock.fps_limiter.rollback_startup(previous_fps) {
+            self.clock.fps_limiter_last_tick = None;
         }
+        admission
+    }
 
-        if let (Some(phase), Some(progress)) = (visual_phase, visual_progress) {
-            self.update_shell_loading_progress(progress, Some(&phase))
-                .map_err(anyhow::Error::msg)?;
-            self.observe_startup_progress(progress, &phase)
-                .map_err(anyhow::Error::msg)?;
-            if self
-                .startup.last_loading_title_update
-                // Avoid hammering native window-title updates during startup; on macOS these
-                // updates can become expensive when issued every frame.
-                .map(|last| last.elapsed() >= Duration::from_millis(350))
-                .unwrap_or(true)
-            {
-                self.application.window.set_title(&format!(
-                    "Command & Conquer Generals Zero Hour - Loading {phase} ({:.0}%)",
-                    progress * 100.0
-                ));
-                self.startup.last_loading_title_update = Some(Instant::now());
-            }
-            self.application.window.request_redraw();
-            return Ok(());
+    fn show_startup_progress(&mut self, progress: f32, phase: &str) -> Result<()> {
+        self.update_shell_loading_progress(progress, Some(phase))
+            .map_err(anyhow::Error::msg)?;
+        self.observe_startup_progress(progress, phase)
+            .map_err(anyhow::Error::msg)?;
+        if self
+            .startup
+            .last_loading_title_update
+            // Avoid hammering native window-title updates during startup; on macOS these
+            // updates can become expensive when issued every frame.
+            .map(|last| last.elapsed() >= Duration::from_millis(350))
+            .unwrap_or(true)
+        {
+            self.application.window.set_title(&format!(
+                "Command & Conquer Generals Zero Hour - Loading {phase} ({:.0}%)",
+                progress * 100.0
+            ));
+            self.startup.last_loading_title_update = Some(Instant::now());
         }
-
-        match result.expect("startup completion result missing") {
-            Ok(prepared) => {
-                let admitted = self
-                    .admit_prepared_startup_map_load(prepared)
-                    .and_then(|result| self.finalize_startup_map_load(result));
-                match admitted {
-                    Ok(()) => {
-                        self.startup.fps_rollback = None;
-                        info!("Startup shell/game load completed");
-                        Ok(())
-                    }
-                    Err(error) => {
-                        if self
-                            .clock.fps_limiter
-                            .rollback_startup(self.startup.fps_rollback.take())
-                        {
-                            self.clock.fps_limiter_last_tick = None;
-                        }
-                        Err(error)
-                    }
-                }
-            }
-            Err(err) => {
-                if self
-                    .clock.fps_limiter
-                    .rollback_startup(self.startup.fps_rollback.take())
-                {
-                    self.clock.fps_limiter_last_tick = None;
-                }
-                Err(anyhow::anyhow!(err))
-            }
-        }
+        self.application.window.request_redraw();
+        Ok(())
     }
 }
