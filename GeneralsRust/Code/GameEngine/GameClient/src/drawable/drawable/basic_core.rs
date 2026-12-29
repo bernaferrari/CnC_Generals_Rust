@@ -471,88 +471,62 @@ impl BasicDrawable {
         &self.model_condition_flags
     }
 
-    /// Wave 965: stamp host presentation residual (no OBJECT_REGISTRY dual-world).
-    pub fn set_presentation_host_residual(
+    /// Refresh the visible and hidden states together from this viewer's snapshot.
+    pub fn apply_presentation_overlay(
         &mut self,
-        kind_names: std::sync::Arc<Vec<String>>,
+        overlay: &crate::core::PresentationDrawableSync,
         indicator_color: Option<(u8, u8, u8)>,
-        effectively_stealthed: bool,
-        scene_hidden_by_stealth: bool,
-        health_pct: f32,
-        selected: bool,
-        veterancy_level: u8,
-        under_construction: bool,
-        construction_percent: f32,
-        ammo_pip_total: u8,
-        ammo_pip_full: u8,
-        occupant_count: u8,
-        max_garrison: u8,
-        disabled: bool,
-        is_carbomb: bool,
-        bomb_type: u8,
-        bomb_timer_seconds: u32,
-        weapon_bonus_enthusiastic: bool,
-        orientation: f32,
-        show_healing: bool,
-        healing_icon_type: u8,
-        garrisoned_ids: Vec<u32>,
-        emoticon_name: String,
-        emoticon_frames_left: i32,
-        formation_id: u32,
-        caption: String,
     ) {
-        self.presentation_kind_names = kind_names;
+        let health_pct = if overlay.health_max > 0.0 {
+            overlay.health_current / overlay.health_max
+        } else {
+            0.0
+        };
+        self.presentation_kind_names = Arc::clone(&overlay.kind_names);
         self.presentation_indicator_color = indicator_color;
-        self.presentation_effectively_stealthed = effectively_stealthed;
-        // Wave 1055 default unless stamped via catalog apply.
-        // (hotkey_group applied separately by apply_presentation_unit_catalog)
+        self.presentation_effectively_stealthed = overlay.effectively_stealthed;
         self.presentation_health_pct = health_pct.clamp(0.0, 1.0);
-        self.presentation_selected = selected;
-        self.presentation_orientation = orientation;
-        self.selected = selected;
-        self.presentation_veterancy_level = veterancy_level;
-        self.presentation_under_construction = under_construction;
-        self.presentation_construction_percent = construction_percent.clamp(0.0, 1.0);
-        self.presentation_ammo_pip_total = ammo_pip_total;
-        self.presentation_ammo_pip_full = ammo_pip_full;
-        self.presentation_occupant_count = occupant_count;
-        self.presentation_max_garrison = max_garrison;
-        self.presentation_disabled = disabled;
-        self.presentation_is_carbomb = is_carbomb;
-        self.presentation_bomb_type = bomb_type;
-        self.presentation_bomb_timer_seconds = bomb_timer_seconds;
-        self.presentation_weapon_bonus_enthusiastic = weapon_bonus_enthusiastic;
-        self.presentation_show_healing = show_healing;
-        self.presentation_healing_icon_type = healing_icon_type;
-        self.presentation_garrisoned_ids = garrisoned_ids;
-        // Wave 1057: emoticon residual for dual icon UI.
-        if !emoticon_name.is_empty() && emoticon_frames_left > 0 {
-            let _ = self.set_emoticon(&emoticon_name, emoticon_frames_left as u32);
+        self.presentation_selected = overlay.selected;
+        self.presentation_orientation = overlay.orientation;
+        self.selected = overlay.selected;
+        self.presentation_veterancy_level = overlay.veterancy_level;
+        self.presentation_under_construction = overlay.under_construction;
+        self.presentation_construction_percent = overlay.construction_percent.clamp(0.0, 1.0);
+        self.presentation_ammo_pip_total = overlay.ammo_pip_total;
+        self.presentation_ammo_pip_full = overlay.ammo_pip_full;
+        self.presentation_occupant_count = overlay.occupant_count;
+        self.presentation_max_garrison = overlay.max_garrison;
+        self.presentation_disabled = overlay.disabled;
+        self.presentation_is_carbomb = overlay.is_carbomb;
+        self.presentation_bomb_type = overlay.bomb_type;
+        self.presentation_bomb_timer_seconds = overlay.bomb_timer_seconds;
+        self.presentation_weapon_bonus_enthusiastic = overlay.weapon_bonus_enthusiastic;
+        self.presentation_show_healing = overlay.show_healing;
+        self.presentation_healing_icon_type = overlay.healing_icon_type;
+        self.presentation_garrisoned_ids.clone_from(&overlay.garrisoned_ids);
+        if !overlay.emoticon_name.is_empty() && overlay.emoticon_frames_left > 0 {
+            let _ = self.set_emoticon(&overlay.emoticon_name, overlay.emoticon_frames_left as u32);
         } else {
             self.clear_emoticon();
         }
-        self.presentation_formation_id = formation_id;
-        // Wave 1059: caption residual for dual draw_ui_text.
-        if caption.is_empty() {
-            self.clear_caption_text();
-        } else {
-            self.set_caption_text(&caption);
-        }
+        self.presentation_formation_id = overlay.formation_id;
+        self.set_caption_text(&overlay.caption);
+
         // C++ `m_hiddenByStealth` is viewer-relative. Do not derive it from
         // generic `isEffectivelyStealthed`: friendly stealthed units use a
         // translucent visible look and must still reach the scene path.
-        self.hidden_by_stealth = scene_hidden_by_stealth;
+        self.hidden_by_stealth = overlay.scene_hidden_by_stealth;
         self.update_hidden_status();
 
         if let Some(color) = indicator_color {
             self.set_indicator_color(Some(color));
         }
-        // Wave 970/972: keep overlay residual coherent for host draw path.
+        // The HUD and the immediate icon pass consume the same normalized values.
         self.overlay_data.health_ratio = self.presentation_health_pct;
         self.overlay_data.veterancy_level = self.presentation_veterancy_level;
         self.overlay_data.is_under_construction = self.presentation_under_construction;
         self.overlay_data.construction_percent = self.presentation_construction_percent;
-        if selected {
+        if overlay.selected {
             self.overlay_data.visible = true;
         }
     }

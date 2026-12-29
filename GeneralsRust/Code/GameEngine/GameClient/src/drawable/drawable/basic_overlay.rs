@@ -1003,6 +1003,7 @@ impl BasicDrawable {
 
 #[cfg(test)]
 mod hud_stealth_veterancy_tests {
+    use crate::core::game_client::presentation_fixture::overlay_subject;
     use super::super::{BasicDrawable, Drawable, DrawableId, StealthLook};
 
     #[test]
@@ -1015,38 +1016,51 @@ mod hud_stealth_veterancy_tests {
     }
 
     #[test]
+    fn overlay_refresh_replaces_health_caption_and_selection_for_one_viewer() {
+        crate::test_support::ensure_ambient_host();
+        let mut local = BasicDrawable::new(DrawableId(42));
+        let mut peer = BasicDrawable::new(DrawableId(42));
+        let overlay = crate::core::PresentationDrawableSync {
+            health_current: 15.0,
+            health_max: 60.0,
+            selected: true,
+            under_construction: true,
+            construction_percent: 1.5,
+            caption: "Beacon Alpha".into(),
+            ..overlay_subject()
+        };
+        local.apply_presentation_overlay(&overlay, None);
+        peer.apply_presentation_overlay(&overlay, None);
+        let empty = crate::core::PresentationDrawableSync {
+            health_max: 0.0,
+            ..overlay_subject()
+        };
+        local.apply_presentation_overlay(&empty, None);
+        local.draw_caption();
+        peer.draw_caption();
+        assert!(!local.is_selected());
+        assert_eq!(local.overlay_data.caption, None);
+        assert_eq!(local.overlay_data.health_ratio, 0.0);
+        assert!(!local.overlay_data.is_under_construction);
+        assert!(peer.is_selected());
+        assert_eq!(peer.overlay_data.caption.as_deref(), Some("Beacon Alpha"));
+        assert_eq!(peer.overlay_data.health_ratio, 0.25);
+        assert!(peer.overlay_data.is_under_construction);
+        assert_eq!(peer.overlay_data.construction_percent, 1.0);
+    }
+
+    #[test]
     fn friendly_stealth_look_is_translucent_not_hidden() {
         crate::test_support::ensure_ambient_host();
         game_engine::common::ini::init_global_data();
         let mut drawable = BasicDrawable::new(DrawableId(42));
-        drawable.set_presentation_host_residual(
-            std::sync::Arc::new(Vec::new()),
-            None,
-            true,
-            false,
-            1.0,
-            true,
-            2,
-            false,
-            0.0,
-            0,
-            0,
-            0,
-            0,
-            false,
-            false,
-            0,
-            0,
-            false,
-            0.0,
-            false,
-            0,
-            Vec::new(),
-            String::new(),
-            0,
-            0,
-            String::new(),
-        );
+        let overlay = crate::core::PresentationDrawableSync {
+            effectively_stealthed: true,
+            selected: true,
+            veterancy_level: 2,
+            ..overlay_subject()
+        };
+        drawable.apply_presentation_overlay(&overlay, None);
         drawable.draw_icon_ui();
         assert_eq!(drawable.get_stealth_look(), StealthLook::VisibleFriendly);
         assert!(!drawable.is_effectively_hidden());

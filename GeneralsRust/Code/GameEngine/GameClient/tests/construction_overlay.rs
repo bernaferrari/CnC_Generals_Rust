@@ -1,7 +1,10 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use game_client_rust::{
-    core::game_client::{ClientInputAuthority, GameClient, ReceivingDrawablePolicy},
+    core::game_client::{
+        ClientInputAuthority, GameClient, PresentationDrawPhysics, PresentationDrawableSync,
+        PresentationModuleAdmission, ReceivingDrawablePolicy,
+    },
     display::image::{Image, Region2D, get_mapped_image_collection},
     drawable::{
         DrawableExt,
@@ -42,6 +45,9 @@ use std::{
     path::PathBuf,
     sync::{Arc, mpsc},
 };
+
+#[path = "../src/core/game_client/presentation_fixture.rs"]
+mod presentation_fixture;
 
 const WIDTH: u32 = 192;
 const HEIGHT: u32 = 96;
@@ -389,34 +395,11 @@ fn mount_stock_disabled_animation() {
 fn admit_disabled_state(client: &mut GameClient, id: DrawableId, disabled: bool) {
     let drawable = client.find_drawable_by_id_mut(id).unwrap();
     let basic = drawable.downcast_mut::<BasicDrawable>().unwrap();
-    basic.set_presentation_host_residual(
-        Arc::default(),
-        None,
-        false,
-        false,
-        1.0,
-        false,
-        0,
-        false,
-        0.0,
-        0,
-        0,
-        0,
-        0,
+    let overlay = PresentationDrawableSync {
         disabled,
-        false,
-        0,
-        0,
-        false,
-        0.0,
-        false,
-        0,
-        Vec::new(),
-        String::new(),
-        0,
-        0,
-        String::new(),
-    );
+        ..presentation_fixture::overlay_subject()
+    };
+    basic.apply_presentation_overlay(&overlay, None);
     let region = IRegion2D::new(ICoord2D::new(32, 48), ICoord2D::new(152, 54));
     basic.overlay_data.visible = true;
     basic.overlay_data.health_region = Some(region);

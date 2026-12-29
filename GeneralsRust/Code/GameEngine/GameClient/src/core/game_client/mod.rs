@@ -125,6 +125,9 @@ use ww3d_core::w3d_io::{W3DChunk, W3DReader};
 // stay identical to the former `core/game_client.rs` god-file.
 
 include!("ids.rs");
+
+#[cfg(test)]
+pub(crate) mod presentation_fixture;
 mod archive;
 mod drawable_world;
 mod native_projected_resources;

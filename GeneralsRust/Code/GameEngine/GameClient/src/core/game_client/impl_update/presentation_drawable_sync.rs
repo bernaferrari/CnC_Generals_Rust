@@ -707,39 +707,7 @@ impl GameClient {
         let r = (e.team_color[0].clamp(0.0, 1.0) * 255.0) as u8;
         let g = (e.team_color[1].clamp(0.0, 1.0) * 255.0) as u8;
         let b = (e.team_color[2].clamp(0.0, 1.0) * 255.0) as u8;
-        let health_pct = if e.health_max > 0.0 {
-            (e.health_current / e.health_max).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        drawable.set_presentation_host_residual(
-            std::sync::Arc::clone(&e.kind_names),
-            Some((r, g, b)),
-            e.effectively_stealthed,
-            e.scene_hidden_by_stealth,
-            health_pct,
-            e.selected,
-            e.veterancy_level,
-            e.under_construction,
-            e.construction_percent,
-            e.ammo_pip_total,
-            e.ammo_pip_full,
-            e.occupant_count,
-            e.max_garrison,
-            e.disabled,
-            e.is_carbomb,
-            e.bomb_type,
-            e.bomb_timer_seconds,
-            e.weapon_bonus_enthusiastic,
-            e.orientation,
-            e.show_healing,
-            e.healing_icon_type,
-            e.garrisoned_ids.clone(),
-            e.emoticon_name.clone(),
-            e.emoticon_frames_left,
-            e.formation_id,
-            e.caption.clone(),
-        );
+        drawable.apply_presentation_overlay(e, Some((r, g, b)));
         drawable.set_presentation_health_box(e.health_box_width, e.health_box_z_offset);
         // Wave 1115: sold residual after host overlay stamp (C++ OBJECT_STATUS_SOLD).
         drawable.set_presentation_sold(e.sold);
