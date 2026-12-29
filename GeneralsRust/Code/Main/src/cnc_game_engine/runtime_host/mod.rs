@@ -266,7 +266,7 @@ impl CnCGameEngine {
             "inspect_fx" if std::env::var_os("GENERALS_FX_REVIEW").is_some() => {
                 let point = |axis: &str| args.get(axis)?.parse::<f32>().ok().filter(|v| v.is_finite());
                 let name = args.get("name").map(String::as_str).unwrap_or_default();
-                self.runtime_host_last_gameplay_cmd = match (self.current_state, point("x"), point("z")) {
+                self.host.last_gameplay_cmd = match (self.transition.current_state, point("x"), point("z")) {
                     (GameState::InGame, Some(x), Some(z))
                         if matches!(name, "FX_StructureCollapseFinal" | "FX_Nuke") => {
                         let result = self.with_native_camera_effects(|world, effects| {
