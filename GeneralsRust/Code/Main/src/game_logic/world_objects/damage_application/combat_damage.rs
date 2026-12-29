@@ -115,7 +115,7 @@ impl GameLogic {
         beam: bool,
         contact: Option<(&crate::game_logic::game_logic::FrameTravel, f32)>,
     ) -> generals_sim::GameLogicResult<AppliedCombatDamage> {
-        use crate::game_logic::combat::{AreaDamage, DamageEvent};
+        use crate::game_logic::combat::{AreaContact, AreaDamage, DamageEvent};
         let DamageEvent::Area {
             shooter_id,
             radius,
@@ -178,8 +178,15 @@ impl GameLogic {
         if self.harms_through_ground(*damage_type, *shooter_id) {
             return Ok(applied);
         }
-        for (victim_id, distance_squared, contact_pos, exposure) in contacts.hits {
-            let Some(victim) = self.objects.get(&victim_id) else {
+        for AreaContact {
+            actor,
+            distance_squared,
+            position: contact_pos,
+            exposure,
+        } in contacts.hits
+        {
+            let victim_id = actor.id();
+            let Some(victim) = self.objects.resolve(&actor) else {
                 continue;
             };
             if let Some(reach) = pressure
@@ -210,15 +217,9 @@ impl GameLogic {
                 }
                 continue;
             }
-            let Some((mut damage, mut shock)) = area.impact(
-                victim_id,
-                victim,
-                distance_squared,
-                contact_pos,
-                &self.roster.players,
-                &self.team_factory,
-                &self.definitions.templates,
-            ) else {
+            let Some((mut damage, mut shock)) =
+                area.impact(self, victim, distance_squared, contact_pos)
+            else {
                 continue;
             };
             if exposure < 1. {
@@ -247,7 +248,7 @@ impl GameLogic {
             )?;
             // C++ Object.cpp:1794–1860: body (including XP/onDie/FX), shock,
             // then under-attack accounting. No victim borrow crosses completion.
-            if let Some(victim) = self.objects.get_mut(&victim_id) {
+            if let Some(victim) = self.objects.resolve_mut(&actor) {
                 if let Some(result) = &result {
                     self.weapons.combat_system.note_kill_for_on_die(
                         victim_id,
@@ -279,8 +280,8 @@ impl GameLogic {
             }
         }
         if self.rules.motion_rules.enhanced() {
-            for (id, force) in contacts.near_misses {
-                if let Some(victim) = self.objects.get_mut(&id)
+            for (actor, force) in contacts.near_misses {
+                if let Some(victim) = self.objects.resolve_mut(&actor)
                     && victim.is_alive()
                     && victim.transit.contained_by.is_none()
                     && !victim.status.airborne_target

@@ -252,6 +252,14 @@ impl HostTunnelNetworkRegistry {
         None
     }
 
+    /// Membership snapshot for area effects. Iteration order never drives hits.
+    pub(crate) fn occupant_set(&self) -> std::collections::HashSet<ObjectId> {
+        self.networks
+            .values()
+            .flat_map(|net| net.contained.iter().copied())
+            .collect()
+    }
+
     /// Player ids whose communal pool is non-empty.
     pub fn occupant_player_ids(&self) -> Vec<u32> {
         let mut ids: Vec<u32> = self

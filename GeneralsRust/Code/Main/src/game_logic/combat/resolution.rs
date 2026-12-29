@@ -733,47 +733,30 @@ impl CombatSystem {
                 }
                 DamageEvent::Area {
                     position,
-                    damage,
                     damage_type,
                     death_type,
                     damage_status_type,
                     radius,
-                    secondary_damage,
                     secondary_radius,
-                    shock_wave_amount,
-                    shock_wave_radius,
-                    shock_wave_taper_off,
                     shooter_id,
-                    radius_damage_affects,
-                    radius_source_present,
-                    radius_source_id,
-                    radius_source_producer,
                     radius_source_team_id,
-                    radius_source_pose,
                     shooter_owner_player_id,
                     shooter_team_instance_name,
                     shooter_template,
                     primary_victim,
-                    radius_damage_angle,
-                    damage_at_self: _,
                     shooter_team,
+                    ..
                 } => {
+                    let Some(area) = AreaDamage::new(hit, objects.read()) else {
+                        continue;
+                    };
                     let context = crate::game_logic::object::DamageHitContext::new(
                         objects.get(shooter_id),
                         None,
                         *damage_type,
                     )
                     .with_damage_status(*damage_status_type);
-                    let primary_r = *radius;
-                    let secondary_r = (*secondary_radius).max(0.0);
-                    let outer = primary_r.max(secondary_r);
-                    let shooter_pos = radius_source_pose
-                        .map(|(position, _)| position)
-                        .or_else(|| objects.get(shooter_id).map(|s| s.get_position()));
-                    let shooter_producer = *radius_source_producer;
-                    let shooter_dir_xz = radius_source_pose
-                        .map(|(_, direction)| direction)
-                        .or_else(|| objects.get(shooter_id).map(|s| s.unit_direction_xz()));
+                    let outer = radius.max(secondary_radius.max(0.));
                     for (vid, obj) in objects.registered_mut() {
                         let op = obj.get_position();
                         let distance_squared = splash_distance_squared(*position, obj);
@@ -781,10 +764,12 @@ impl CombatSystem {
                             continue;
                         }
                         let is_primary = *primary_victim == Some(*vid);
-                        let victim_relationship = match players {
-                            Some(map) if team_factory.is_some() => {
-                                crate::game_logic::GameLogic::object_relationship_from_identities(
-                                    team_factory.expect("guarded Some"),
+                        // Standalone fixtures may omit the team factory. They
+                        // still use the same weapon gates, cone and shock math.
+                        let relationship = || match (players, team_factory) {
+                            (Some(map), Some(factory)) => {
+                                GameLogic::object_relationship_from_identities(
+                                    factory,
                                     map,
                                     obj.owner_player_id,
                                     obj.identity.team_instance_id,
@@ -794,100 +779,33 @@ impl CombatSystem {
                                     shooter_team_instance_name,
                                 )
                             }
-                            // C++ curVictim->getRelationship(source) is
-                            // ownership-driven; the live host falls back to
-                            // the frozen launch teams when no player registry
-                            // is wired into this combat pass.
-                            Some(_map) if obj.owner_player_id == *shooter_owner_player_id => {
-                                game_engine::common::game_common::Relationship::Allies
+                            _ if obj.team == *shooter_team
+                                || (players.is_some()
+                                    && obj.owner_player_id == *shooter_owner_player_id) =>
+                            {
+                                SplashRelationship::Allies
                             }
-                            Some(map) => {
-                                let _ = map;
-                                if obj.team == *shooter_team {
-                                    game_engine::common::game_common::Relationship::Allies
-                                } else {
-                                    game_engine::common::game_common::Relationship::Neutral
-                                }
-                            }
-                            None if obj.team == *shooter_team => {
-                                game_engine::common::game_common::Relationship::Allies
-                            }
-                            None => game_engine::common::game_common::Relationship::Neutral,
+                            _ => SplashRelationship::Neutral,
                         };
-                        // Weapon.cpp:1313-1376. Sim owns primary-victim
-                        // exemption, KILLS_SELF precedence, self/producer,
-                        // similar/airborne gates, and relationship-mask order.
-                        let admission = generals_sim::combat::damage_admission::evaluate_radius_victim_admission(
-                            *radius_damage_affects,
-                            *radius_source_present,
-                            *radius_source_id,
-                            *vid,
+                        let Some(hit) = area.blast().hit(
+                            obj,
+                            op,
+                            distance_squared,
                             is_primary,
-                            shooter_producer,
                             || {
                                 crate::game_logic::weapon_bootstrap::splash_templates_equivalent(
                                     shooter_template,
                                     &obj.identity.template_name,
                                 )
                             },
-                            || victim_relationship,
-                            || obj.is_significantly_above_terrain(),
-                            || victim_relationship,
-                        );
-                        let kills_self = match admission {
-                            generals_sim::combat::damage_admission::RadiusVictimAdmission::Admit => false,
-                            generals_sim::combat::damage_admission::RadiusVictimAdmission::KillSelf => true,
-                            generals_sim::combat::damage_admission::RadiusVictimAdmission::Skip => continue,
-                        };
-                        let host_to_cpp = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-                        let cpp_to_host = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-                        let source_position = shooter_pos.map(host_to_cpp);
-                        let source_x_axis =
-                            shooter_dir_xz.map(|(x, z)| host_to_cpp(Vec3::new(x, 0.0, z)));
-                        if !generals_sim::combat::damage_admission::radius_damage_cone_allows(
-                            *radius_damage_angle,
-                            source_position,
-                            source_x_axis,
-                            host_to_cpp(op),
-                        ) {
+                            |_| relationship(),
+                        ) else {
                             continue;
-                        }
-                        // Weapon.cpp:1378-1468 amount/shock/attribution input
-                        // construction is sim-owned. This legacy resolver already
-                        // transports launcher attribution as shooter_id.
-                        let hit = generals_sim::combat::damage_admission::build_damage_victim_hit(
-                            *vid,
-                            host_to_cpp(op),
-                            distance_squared,
-                            kills_self,
-                            if *radius_source_present {
-                                source_position.map(|position| {
-                                    generals_sim::combat::damage_admission::DamageSourceFacts {
-                                        position,
-                                        x_axis: source_x_axis.unwrap_or(Vec3::ZERO),
-                                        producer_id: shooter_producer,
-                                        controlling_player_mask: 0,
-                                        projectile_launcher_id: (*shooter_id != *radius_source_id)
-                                            .then_some(*shooter_id),
-                                    }
-                                })
-                            } else {
-                                None
-                            },
-                            generals_sim::combat::damage_admission::DamageHitWeaponFacts {
-                                source_id: *radius_source_id,
-                                primary_damage: *damage,
-                                secondary_damage: *secondary_damage,
-                                primary_radius: primary_r,
-                                shock_wave_amount: *shock_wave_amount,
-                                shock_wave_radius: *shock_wave_radius,
-                                shock_wave_taper_off: *shock_wave_taper_off,
-                            },
-                        );
+                        };
                         let before = obj.active_body_ledger.health.current;
                         let (destroyed, actual_damage_dealt) = obj
                             .take_damage_with_context_and_actual_damage(
-                                hit.amount,
+                                hit.plan.amount,
                                 Some(*shooter_id),
                                 *damage_type,
                                 *death_type,
@@ -905,15 +823,7 @@ impl CombatSystem {
                             obj.status.death.started,
                         );
                         self.queue_under_attack_if_dealt(*vid, *damage_type, actual_damage_dealt);
-                        if let Some(force) =
-                            generals_sim::combat::damage_admission::evaluate_shockwave_force(
-                                hit.shock_wave_vector,
-                                *shock_wave_amount,
-                                *shock_wave_radius,
-                                *shock_wave_taper_off,
-                            )
-                            .map(cpp_to_host)
-                        {
+                        if let Some(force) = hit.shock {
                             let _ = obj.apply_shock_wave_impulse(force);
                         }
                     }

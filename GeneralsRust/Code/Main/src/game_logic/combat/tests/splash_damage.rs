@@ -756,7 +756,14 @@ fn dense_battle_splash_refreshes_movers_and_preserves_registration_order() {
     let area = AreaDamage::new(&event, world.objects.read()).unwrap();
     let check = |world: &mut GameLogic, expected: &[ObjectId]| {
         let contacts = area.contacts(world, None);
-        assert_eq!(contacts.hits.iter().map(|hit| hit.0).collect::<Vec<_>>(), expected);
+        assert_eq!(
+            contacts
+                .hits
+                .iter()
+                .map(|hit| hit.actor.id())
+                .collect::<Vec<_>>(),
+            expected
+        );
         assert_eq!(world.objects.splash_candidates(origin, 12., None), expected);
     };
     check(&mut world, &[hull]);
@@ -794,10 +801,17 @@ fn dense_battle_swept_blast_keeps_movers_displaced_again_after_the_tick() {
     assert!(area.contacts(&mut world, None).hits.is_empty());
     let hits = area.contacts(&mut world, Some((&travel, 0.5))).hits;
     assert_eq!(hits.len(), 1);
-    assert_eq!((hits[0].0, hits[0].2), (mover, origin));
+    assert_eq!((hits[0].actor.id(), hits[0].position), (mover, origin));
     world.objects[&mover].set_position(origin + Vec3::X * 270.);
     assert!(area.contacts(&mut world, None).hits.is_empty());
     let hits = area.contacts(&mut world, Some((&travel, 0.1))).hits;
     assert_eq!(hits.len(), 1);
-    assert_eq!((hits[0].0, hits[0].2), (mover, origin));
+    assert_eq!((hits[0].actor.id(), hits[0].position), (mover, origin));
+
+    // A preceding hit can kill this unit and install another at the same ID.
+    // The new actor must not inherit either the old hit or its post-body impulse.
+    let original = world.objects.remove(&mover).unwrap();
+    world.objects.insert(mover, original);
+    assert!(world.objects.resolve(&hits[0].actor).is_none());
+    assert!(world.objects.get(&mover).is_some());
 }

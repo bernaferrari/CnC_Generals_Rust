@@ -1,19 +1,297 @@
-// Immutable admission data for the queued Area owner. The legacy standalone
-// resolver stays unchanged. Keep these calculations aligned with its Area arm.
-// C++ Weapon.cpp:1283; PartitionManager.cpp:3585–3602; SimpleObjectIterator.cpp:51–80.
+// Weapon.cpp:1283–1470. The caller owns the candidate order and decides when
+// to sample a pose. Every blast uses the same admission, damage and shock math.
+use game_engine::common::game_common::Relationship as SplashRelationship;
+use generals_sim::combat::damage_admission::{
+    self as admission, DamageHitWeaponFacts, DamageSourceFacts, DamageVictimHitPlan,
+    RadiusVictimAdmission,
+};
+use std::borrow::Cow;
+
+#[derive(Clone, Copy)]
+struct SplashPose {
+    position: Vec3,
+    axis: Vec3,
+}
+
+fn swap_height(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, v.z, v.y)
+}
+
+#[derive(Clone, Copy)]
+struct Affiliation<'a> {
+    owner: Option<u32>,
+    team: Option<u32>,
+    name: &'a str,
+    defector: bool,
+}
+
+impl<'a> From<&'a Object> for Affiliation<'a> {
+    fn from(actor: &'a Object) -> Self {
+        Self {
+            owner: actor.owner_player_id,
+            team: actor.identity.team_instance_id,
+            name: &actor.identity.team_instance_name,
+            defector: actor.is_undetected_defector(),
+        }
+    }
+}
+
+impl Affiliation<'_> {
+    fn towards(self, world: &GameLogic, other: Self) -> SplashRelationship {
+        if self.defector {
+            SplashRelationship::Neutral
+        } else if other.defector {
+            SplashRelationship::Allies
+        } else {
+            GameLogic::object_relationship_from_identities(
+                &world.team_factory,
+                world.get_players(),
+                self.owner,
+                self.team,
+                self.name,
+                other.owner,
+                other.team,
+                other.name,
+            )
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum RelationQuery {
+    Similarity,
+    DamageMask,
+}
+
+pub(in crate::game_logic) struct Splash {
+    pub(in crate::game_logic) weapon: DamageHitWeaponFacts<ObjectId>,
+    pub(in crate::game_logic) angle: f32,
+    pub(in crate::game_logic) affects: u32,
+}
+
+pub(in crate::game_logic) struct SplashSource<'a> {
+    template: Cow<'a, str>,
+    team_name: Cow<'a, str>,
+    owner: Option<u32>,
+    team_id: Option<u32>,
+    defector: bool,
+    producer: Option<ObjectId>,
+    launcher: Option<ObjectId>,
+    mask: u32,
+}
+
+impl SplashSource<'static> {
+    pub(in crate::game_logic) fn capture(actor: Option<&Object>) -> Self {
+        let owner = actor.and_then(|o| o.owner_player_id);
+        Self {
+            template: actor
+                .map(|o| Cow::Owned(o.identity.template_name.clone()))
+                .unwrap_or_default(),
+            team_name: actor
+                .map(|o| Cow::Owned(o.identity.team_instance_name.clone()))
+                .unwrap_or_default(),
+            owner,
+            team_id: actor.and_then(|o| o.identity.team_instance_id),
+            defector: actor.is_some_and(Object::is_undetected_defector),
+            producer: actor.and_then(|o| o.work.producer_id),
+            launcher: None,
+            mask: owner.map_or(0, |pid| 1u32 << pid.min(31)),
+        }
+    }
+}
+
+pub(in crate::game_logic) struct SplashHit {
+    pub(in crate::game_logic) plan: DamageVictimHitPlan<ObjectId>,
+    pub(in crate::game_logic) shock: Option<Vec3>,
+}
+
+struct Blast<'a> {
+    splash: &'a Splash,
+    source: &'a SplashSource<'a>,
+    present: bool,
+    pose: Option<SplashPose>,
+}
+
+impl Blast<'_> {
+    fn cone_allows(&self, position: Vec3) -> bool {
+        admission::radius_damage_cone_allows(
+            self.splash.angle,
+            self.pose.map(|p| swap_height(p.position)),
+            self.pose.map(|p| swap_height(p.axis)),
+            swap_height(position),
+        )
+    }
+
+    fn hit(
+        &self,
+        victim: &Object,
+        position: Vec3,
+        distance_squared: f32,
+        primary: bool,
+        equivalent: impl FnOnce() -> bool,
+        relationship: impl Fn(RelationQuery) -> SplashRelationship,
+    ) -> Option<SplashHit> {
+        let weapon = self.splash.weapon;
+        // Keep relationship and template lookups lazy. A primary hit or
+        // KILLS_SELF may bypass those filters entirely.
+        let admission = admission::evaluate_radius_victim_admission(
+            self.splash.affects,
+            self.present,
+            weapon.source_id,
+            victim.id,
+            primary,
+            self.source.producer,
+            equivalent,
+            || relationship(RelationQuery::Similarity),
+            || victim.is_significantly_above_terrain(),
+            || relationship(RelationQuery::DamageMask),
+        );
+        let kill_self = match admission {
+            RadiusVictimAdmission::Admit => false,
+            RadiusVictimAdmission::KillSelf => true,
+            RadiusVictimAdmission::Skip => return None,
+        };
+        if !self.cone_allows(position) {
+            return None;
+        }
+        let source = self
+            .pose
+            .filter(|_| self.present)
+            .map(|pose| DamageSourceFacts {
+                position: swap_height(pose.position),
+                x_axis: swap_height(pose.axis),
+                producer_id: self.source.producer,
+                controlling_player_mask: self.source.mask,
+                projectile_launcher_id: self.source.launcher,
+            });
+        let plan = admission::build_damage_victim_hit(
+            victim.id,
+            swap_height(position),
+            distance_squared,
+            kill_self,
+            source,
+            weapon,
+        );
+        let shock = admission::evaluate_shockwave_force(
+            plan.shock_wave_vector,
+            weapon.shock_wave_amount,
+            plan.shock_wave_radius,
+            plan.shock_wave_taper_off,
+        )
+        .map(swap_height);
+        Some(SplashHit { plan, shock })
+    }
+
+    fn impact(
+        &self,
+        world: &GameLogic,
+        victim: &Object,
+        position: Vec3,
+        distance_squared: f32,
+        primary: bool,
+        fallback_team: Option<Team>,
+    ) -> Option<SplashHit> {
+        let equivalent = || {
+            crate::game_logic::weapon_bootstrap::receiving_splash_templates_equivalent(
+                world.get_templates(),
+                &self.source.template,
+                &victim.identity.template_name,
+            )
+        };
+        self.hit(
+            victim,
+            position,
+            distance_squared,
+            primary,
+            equivalent,
+            |query| {
+                let from = Affiliation {
+                    owner: self.source.owner,
+                    team: self.source.team_id,
+                    name: &self.source.team_name,
+                    defector: self.source.defector,
+                };
+                let to = Affiliation::from(victim);
+                let relation = match query {
+                    RelationQuery::Similarity => from.towards(world, to),
+                    RelationQuery::DamageMask => to.towards(world, from),
+                };
+                // Only standalone scatter fixtures lack both player identities.
+                let Some(team) = fallback_team.filter(|_| {
+                    from.owner.is_none()
+                        && to.owner.is_none()
+                        && relation == SplashRelationship::Neutral
+                }) else {
+                    return relation;
+                };
+                if team == victim.team {
+                    SplashRelationship::Allies
+                } else if victim.team != Team::Neutral
+                    && (team != Team::Neutral || matches!(query, RelationQuery::DamageMask))
+                {
+                    SplashRelationship::Enemies
+                } else {
+                    SplashRelationship::Neutral
+                }
+            },
+        )
+    }
+}
+
+impl Splash {
+    pub(in crate::game_logic) fn instant_hit(
+        &self,
+        world: &GameLogic,
+        source: &SplashSource<'_>,
+        victim: &Object,
+        distance_squared: f32,
+        fallback_team: Option<Team>,
+    ) -> Option<SplashHit> {
+        let pose = world
+            .objects
+            .lookup(&self.weapon.source_id)
+            .map(|actor| SplashPose {
+                position: actor.get_position(),
+                axis: actor.get_transform_matrix().x_axis.truncate(),
+            });
+        Blast {
+            splash: self,
+            source,
+            present: pose.is_some(),
+            pose,
+        }
+        .impact(
+            world,
+            victim,
+            victim.get_position(),
+            distance_squared,
+            false,
+            fallback_team,
+        )
+    }
+}
+
 pub(in crate::game_logic) struct AreaDamage<'a> {
-    event: &'a DamageEvent,
-    shooter_pos: Option<Vec3>,
-    shooter_producer: Option<ObjectId>,
-    shooter_dir_xz: Option<(f32, f32)>,
-    source_is_defector: bool,
+    secondary_radius: f32,
+    splash: Splash,
+    source: SplashSource<'a>,
+    present: bool,
+    pose: Option<SplashPose>,
     position: Vec3,
     primary_victim: Option<ObjectId>,
 }
+
+pub(in crate::game_logic) struct AreaContact {
+    pub(in crate::game_logic) actor: crate::game_logic::ActorHandle,
+    pub(in crate::game_logic) distance_squared: f32,
+    pub(in crate::game_logic) position: Vec3,
+    pub(in crate::game_logic) exposure: f32,
+}
+
 #[derive(Default)]
 pub(in crate::game_logic) struct AreaContacts {
-    pub(in crate::game_logic) hits: Vec<(ObjectId, f32, Vec3, f32)>,
-    pub(in crate::game_logic) near_misses: Vec<(ObjectId, Vec3)>,
+    pub(in crate::game_logic) hits: Vec<AreaContact>,
+    pub(in crate::game_logic) near_misses: Vec<(crate::game_logic::ActorHandle, Vec3)>,
 }
 
 impl<'a> AreaDamage<'a> {
@@ -30,50 +308,85 @@ impl<'a> AreaDamage<'a> {
             radius_source_producer,
             radius_source_pose,
             damage_at_self,
+            radius_source_team_id,
+            shooter_owner_player_id,
+            shooter_team_instance_name,
+            shooter_template,
+            damage,
+            secondary_damage,
+            radius,
+            secondary_radius,
+            shock_wave_amount,
+            shock_wave_radius,
+            shock_wave_taper_off,
+            radius_damage_affects,
+            radius_damage_angle,
             ..
         } = event
         else {
             return None;
         };
-        let source = objects.lookup(shooter_id);
+        let shooter = objects.lookup(shooter_id);
+        let pose = radius_source_pose
+            .or_else(|| shooter.map(|o| (o.get_position(), o.unit_direction_xz())))
+            .map(|(position, (x, z))| SplashPose {
+                position,
+                axis: Vec3::new(x, 0., z),
+            });
+        let detonation = radius_source_pose.filter(|_| *damage_at_self);
         Some(Self {
-            event,
-            shooter_pos: radius_source_pose
-                .map(|(position, _)| position)
-                .or_else(|| source.map(|o| o.get_position())),
-            shooter_producer: *radius_source_producer,
-            shooter_dir_xz: radius_source_pose
-                .map(|(_, direction)| direction)
-                .or_else(|| source.map(|o| o.unit_direction_xz())),
-            // Moving projectiles are distinct from their launcher. Only a
-            // projectileless source uses the launcher's current Object state.
-            source_is_defector: *radius_source_present
-                && radius_source_id == shooter_id
-                && source.is_some_and(Object::is_undetected_defector),
-            // A projectile detonation is itself the source. Projectileless
-            // shots already carry the fire-time damage position and ID.
-            position: if *damage_at_self {
-                radius_source_pose.map_or(*position, |(position, _)| position)
-            } else {
-                *position
+            secondary_radius: *secondary_radius,
+            splash: Splash {
+                weapon: DamageHitWeaponFacts {
+                    source_id: *radius_source_id,
+                    primary_damage: *damage,
+                    secondary_damage: *secondary_damage,
+                    primary_radius: *radius,
+                    shock_wave_amount: *shock_wave_amount,
+                    shock_wave_radius: *shock_wave_radius,
+                    shock_wave_taper_off: *shock_wave_taper_off,
+                },
+                affects: *radius_damage_affects,
+                angle: *radius_damage_angle,
             },
-            primary_victim: if *damage_at_self && radius_source_pose.is_some() {
+            source: SplashSource {
+                template: Cow::Borrowed(shooter_template),
+                team_name: Cow::Borrowed(shooter_team_instance_name),
+                owner: *shooter_owner_player_id,
+                team_id: *radius_source_team_id,
+                defector: *radius_source_present
+                    && radius_source_id == shooter_id
+                    && shooter.is_some_and(Object::is_undetected_defector),
+                producer: *radius_source_producer,
+                launcher: (shooter_id != radius_source_id).then_some(*shooter_id),
+                mask: 0,
+            },
+            present: *radius_source_present,
+            pose,
+            position: detonation.map_or(*position, |(at, _)| at),
+            primary_victim: if detonation.is_some() {
                 None
             } else {
                 *primary_victim
             },
         })
     }
-    pub(in crate::game_logic) fn origin(&self) -> Vec3 {
-        self.position
+
+    fn shooter_id(&self) -> ObjectId {
+        self.source.launcher.unwrap_or(self.splash.weapon.source_id)
     }
 
-    fn cone_allows(&self, point: Vec3, angle: f32) -> bool {
-        let cpp = |p: Vec3| Vec3::new(p.x, p.z, p.y);
-        generals_sim::combat::damage_admission::radius_damage_cone_allows(
-            angle, self.shooter_pos.map(cpp),
-            self.shooter_dir_xz.map(|(x, z)| Vec3::new(x, z, 0.)), cpp(point),
-        )
+    fn blast(&self) -> Blast<'_> {
+        Blast {
+            splash: &self.splash,
+            source: &self.source,
+            present: self.present,
+            pose: self.pose,
+        }
+    }
+
+    pub(in crate::game_logic) fn origin(&self) -> Vec3 {
+        self.position
     }
 
     /// Both terrain-buffer trees and gameplay props use the same damage
@@ -82,23 +395,34 @@ impl<'a> AreaDamage<'a> {
         &self, world: &GameLogic, root: Vec3, id: Option<ObjectId>,
         body: &generals_sim::material::PhysicalProfile, distance: f32, reach: f32,
     ) -> Option<f32> {
-        let DamageEvent::Area {
-            damage, secondary_damage, radius, radius_damage_angle, shooter_id,
-            shock_wave_amount, shock_wave_radius, shock_wave_taper_off, ..
-        } = self.event else { return None };
-        if distance >= reach || !self.cone_allows(root, *radius_damage_angle) {
+        if distance >= reach || !self.blast().cone_allows(root) {
             return None;
         }
-        let band = if distance < *radius { *damage } else { *secondary_damage };
-        let away = root - self.position;
-        let shock = generals_sim::combat::damage_admission::evaluate_shockwave_force(
-            Vec3::new(away.x, away.z, away.y), *shock_wave_amount,
-            *shock_wave_radius, *shock_wave_taper_off,
-        ).map_or(0., |f| f.length());
+        let weapon = self.splash.weapon;
+        let band = if distance < weapon.primary_radius {
+            weapon.primary_damage
+        } else {
+            weapon.secondary_damage
+        };
+        let shock = admission::evaluate_shockwave_force(
+            swap_height(root - self.position),
+            weapon.shock_wave_amount,
+            weapon.shock_wave_radius,
+            weapon.shock_wave_taper_off,
+        )
+        .map_or(0., |f| f.length());
         // Shock already includes its authored taper. Don't count the same
         // explosion twice when it supplies both damage and impulse.
         let energy = (band * (1. - distance / reach)).max(shock);
-        world.tree_pressure_load(self.position, *radius, *shooter_id, root, id, body, energy)
+        world.tree_pressure_load(
+            self.position,
+            weapon.primary_radius,
+            self.shooter_id(),
+            root,
+            id,
+            body,
+            energy,
+        )
     }
 
     /// Freeze hits and the non-damaging fringe together, before excavation or
@@ -108,15 +432,14 @@ impl<'a> AreaDamage<'a> {
         world: &mut GameLogic,
         contact: Option<(&crate::game_logic::game_logic::FrameTravel, f32)>,
     ) -> AreaContacts {
-        let DamageEvent::Area {
-            shooter_id,
-            radius,
-            secondary_radius,
+        let DamageHitWeaponFacts {
+            primary_radius: radius,
             shock_wave_radius,
             shock_wave_amount,
             ..
-        } = *self.event else { unreachable!() };
-        let outer = radius.max(secondary_radius).max(0.);
+        } = self.splash.weapon;
+        let shooter_id = self.shooter_id();
+        let outer = radius.max(self.secondary_radius).max(0.);
         let outer_squared = outer * outer;
         let inner = outer.max(shock_wave_radius);
         let ring = inner * 1.75;
@@ -153,17 +476,25 @@ impl<'a> AreaDamage<'a> {
             } else {
                 continue;
             };
+            let Some(actor) = world.objects.handle(id) else {
+                continue;
+            };
             if !world.rules.motion_rules.enhanced() {
-                contacts.hits.push((id, distance_squared, pose, 1.));
+                contacts.hits.push(AreaContact {
+                    actor,
+                    distance_squared,
+                    position: pose,
+                    exposure: 1.,
+                });
                 continue;
             }
             lo = lo.min(pose);
             hi = hi.max(pose);
-            candidates.push((id, obj, distance_squared, pose, strength));
+            candidates.push((actor, obj, distance_squared, pose, strength));
         }
         if !candidates.is_empty() {
             let air = world.blast_air_cache(lo, hi);
-            for (id, obj, distance_squared, pose, strength) in candidates {
+            for (actor, obj, distance_squared, pose, strength) in candidates {
                 let reach = if strength.is_some() { ring } else { radius };
                 let exposure = world.blast_exposure_with_cache(
                     self.position, reach, obj, pose, shooter_id, Some(&air),
@@ -172,180 +503,40 @@ impl<'a> AreaDamage<'a> {
                     // Object.cpp:1811-1822 outward impulse plus equal lift.
                     let away = (pose - self.position).with_y(0.);
                     let push = away / away.length() * (strength * exposure);
-                    contacts.near_misses.push((id, push.with_y(push.length())));
+                    contacts
+                        .near_misses
+                        .push((actor, push.with_y(push.length())));
                 } else {
-                    contacts.hits.push((id, distance_squared, pose, exposure));
+                    contacts.hits.push(AreaContact {
+                        actor,
+                        distance_squared,
+                        position: pose,
+                        exposure,
+                    });
                 }
             }
         }
-        contacts.near_misses.sort_unstable_by_key(|&(id, _)| id);
+        contacts
+            .near_misses
+            .sort_unstable_by_key(|(actor, _)| actor.id());
         contacts
     }
-    /// Remaining admission is live per victim; source pose/producer and event
-    /// ownership/template metadata retain the existing event-entry semantics.
-    /// This deliberately does not redesign the residual C++ live-source mismatch.
+
     pub(in crate::game_logic) fn impact(
         &self,
-        vid: ObjectId,
-        obj: &Object,
+        world: &GameLogic,
+        victim: &Object,
         distance_squared: f32,
-        op: Vec3,
-        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-        templates: &HashMap<String, crate::game_logic::ThingTemplate>,
+        position: Vec3,
     ) -> Option<(f32, Option<Vec3>)> {
-        let DamageEvent::Area {
-            position: _,
-            damage,
-            damage_type: _,
-            death_type: _,
-            damage_status_type: _,
-            radius,
-            secondary_damage,
-            secondary_radius: _,
-            shock_wave_amount,
-            shock_wave_radius,
-            shock_wave_taper_off,
-            shooter_id,
-            radius_damage_affects,
-            radius_source_present,
-            radius_source_id,
-            radius_source_producer: _,
-            radius_source_team_id,
-            radius_source_pose: _,
-            shooter_owner_player_id,
-            shooter_team_instance_name,
-            shooter_template,
-            primary_victim: _,
-            radius_damage_angle,
-            damage_at_self: _,
-            shooter_team: _,
-        } = self.event
-        else {
-            unreachable!()
-        };
-        let shooter_pos = self.shooter_pos;
-        let shooter_producer = self.shooter_producer;
-        let shooter_dir_xz = self.shooter_dir_xz;
-        let is_primary = self.primary_victim == Some(vid);
-        use game_engine::common::game_common::Relationship;
-        // Weapon.cpp:1313-1376. Sim owns the exact short-circuit order. The
-        // closures retain this host's residual player/team identity lookup but
-        // are evaluated only at the same point as the C++ gate.
-        let victim_to_source = || {
-            if obj.is_undetected_defector() {
-                Relationship::Neutral
-            } else if self.source_is_defector {
-                Relationship::Allies
-            } else {
-                crate::game_logic::GameLogic::object_relationship_from_identities(
-                    team_factory,
-                    players,
-                    obj.owner_player_id,
-                    obj.identity.team_instance_id,
-                    &obj.identity.team_instance_name,
-                    *shooter_owner_player_id,
-                    *radius_source_team_id,
-                    shooter_team_instance_name,
-                )
-            }
-        };
-        let source_to_victim = || {
-            // Weapon.cpp checks source->getRelationship(victim) here; the
-            // ALLIES/ENEMIES mask below uses the reverse direction.
-            if self.source_is_defector {
-                Relationship::Neutral
-            } else if obj.is_undetected_defector() {
-                Relationship::Allies
-            } else {
-                crate::game_logic::GameLogic::object_relationship_from_identities(
-                    team_factory,
-                    players,
-                    *shooter_owner_player_id,
-                    *radius_source_team_id,
-                    shooter_team_instance_name,
-                    obj.owner_player_id,
-                    obj.identity.team_instance_id,
-                    &obj.identity.team_instance_name,
-                )
-            }
-        };
-        let admission = generals_sim::combat::damage_admission::evaluate_radius_victim_admission(
-            *radius_damage_affects,
-            *radius_source_present,
-            *radius_source_id,
-            vid,
-            is_primary,
-            shooter_producer,
-            || {
-                crate::game_logic::weapon_bootstrap::receiving_splash_templates_equivalent(
-                    templates,
-                    shooter_template,
-                    &obj.identity.template_name,
-                )
-            },
-            source_to_victim,
-            || obj.is_significantly_above_terrain(),
-            victim_to_source,
-        );
-        let kills_self = match admission {
-            generals_sim::combat::damage_admission::RadiusVictimAdmission::Admit => false,
-            generals_sim::combat::damage_admission::RadiusVictimAdmission::KillSelf => true,
-            generals_sim::combat::damage_admission::RadiusVictimAdmission::Skip => return None,
-        };
-        let host_to_cpp = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-        let cpp_to_host = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-        let source_position = shooter_pos.map(host_to_cpp);
-        let source_x_axis = shooter_dir_xz.map(|(x, z)| host_to_cpp(Vec3::new(x, 0.0, z)));
-        // Weapon.cpp:1393-1408. Missing source facts reject directional damage
-        // instead of silently falling back to a full circle.
-        if !self.cone_allows(op, *radius_damage_angle) {
-            return None;
-        }
-        // Weapon.cpp:1378-1468. Sim owns amount-band selection, KILLS_SELF,
-        // shock-vector input construction, launcher attribution, and mask
-        // population. Main already carries launcher attribution in shooter_id;
-        // player-mask object effects remain a host residual.
-        let hit = generals_sim::combat::damage_admission::build_damage_victim_hit(
-            vid,
-            host_to_cpp(op),
+        let hit = self.blast().impact(
+            world,
+            victim,
+            position,
             distance_squared,
-            kills_self,
-            if *radius_source_present {
-                source_position.map(|position| {
-                    generals_sim::combat::damage_admission::DamageSourceFacts {
-                        position,
-                        x_axis: source_x_axis.unwrap_or(Vec3::ZERO),
-                        producer_id: shooter_producer,
-                        controlling_player_mask: 0,
-                        projectile_launcher_id: (*shooter_id != *radius_source_id)
-                            .then_some(*shooter_id),
-                    }
-                })
-            } else {
-                None
-            },
-            generals_sim::combat::damage_admission::DamageHitWeaponFacts {
-                source_id: *radius_source_id,
-                primary_damage: *damage,
-                secondary_damage: *secondary_damage,
-                primary_radius: *radius,
-                shock_wave_amount: *shock_wave_amount,
-                shock_wave_radius: *shock_wave_radius,
-                shock_wave_taper_off: *shock_wave_taper_off,
-            },
-        );
-        // Capture the force before body callbacks; apply after owned completion.
-        // Object.cpp:1811-1822 arithmetic is sim-owned and intentionally uses
-        // the authored taper without host clamping.
-        let shock = generals_sim::combat::damage_admission::evaluate_shockwave_force(
-            hit.shock_wave_vector,
-            *shock_wave_amount,
-            *shock_wave_radius,
-            *shock_wave_taper_off,
-        )
-        .map(cpp_to_host);
-        let area_damage = hit.amount;
-        Some((area_damage, shock))
+            self.primary_victim == Some(victim.id),
+            None,
+        )?;
+        Some((hit.plan.amount, hit.shock))
     }
 }
