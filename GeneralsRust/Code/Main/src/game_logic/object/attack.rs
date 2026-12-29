@@ -881,14 +881,14 @@ impl Object {
         };
         // Read peels before optional ammo commit. GameLogic-owned paths defer
         // C++ Weapon.cpp2617–2669 mutations until after FireFX/FireOCL.
-        let (weapon_speed, weapon_splash, weapon_homing) = match self.armament.slot(slot) {
-            Some(weapon) => (
+        let (weapon_speed, weapon_splash, weapon_homing) = {
+            let weapon = self.armament.slot(slot)?;
+            (
                 weapon.projectile_speed,
                 weapon.splash_radius,
                 // AA residual: air-only weapons home on the live target.
                 weapon.can_target_air && !weapon.can_target_ground,
-            ),
-            None => return None,
+            )
         };
         let mut auto_reloaded_clip = false;
         if defer_post_fire_commit {
@@ -1569,14 +1569,13 @@ impl Object {
         if waiting_clip {
             return (weapon.clip_reload_time / rof.max(0.01)).max(0.0);
         }
-        if let Some(name) = weapon_name {
-            if let Some(secs) =
+        if let Some(name) = weapon_name
+            && let Some(secs) =
                 crate::game_logic::weapon_bootstrap::host_delay_between_shots_secs_nominal_with_rof(
                     name, rof,
                 )
-            {
-                return secs;
-            }
+        {
+            return secs;
         }
         // Fallback: leftover ROF floor on the baked yardstick (seconds → frames).
         let frames = (weapon.reload_time * 30.0).round();

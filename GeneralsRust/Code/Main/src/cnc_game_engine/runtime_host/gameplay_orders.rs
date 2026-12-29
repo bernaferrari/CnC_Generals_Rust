@@ -230,73 +230,74 @@ impl CnCGameEngine {
                     }
                 })
                 .collect();
-            if mobile_sel.len() < 2 {
-                if let Some(team) = team {
-                    mobile_sel = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        let mut ids = frame.alive_selectable_friendly_mobile_ids(team);
-                        ids.truncate(8);
-                        ids
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        Vec::new()
-                    };
-                }
+            if mobile_sel.len() < 2
+                && let Some(team) = team
+            {
+                mobile_sel = if let Some(frame) = self.last_presentation_frame.as_ref() {
+                    let mut ids = frame.alive_selectable_friendly_mobile_ids(team);
+                    ids.truncate(8);
+                    ids
+                } else {
+                    // Presentation required (no live get_objects dual-read).
+                    Vec::new()
+                };
             }
             let allow_spawn_buddy = opted_in(
                 args,
                 &["spawn_buddy", "force_spawn_buddy"],
                 "GENERALS_RUNTIME_HOST_FORMATION_SPAWN_BUDDY",
             );
-            if mobile_sel.len() < 2 && allow_spawn_buddy {
-                if let Some(team) = team {
-                    let frame = self.last_presentation_frame.as_ref();
-                    let anchor = mobile_sel
-                        .first()
-                        .and_then(|id| {
-                            frame.and_then(|f| {
-                                f.objects
-                                    .iter()
-                                    .find(|o| o.id == *id && !o.destroyed)
-                                    .map(|o| o.position)
+            if mobile_sel.len() < 2
+                && allow_spawn_buddy
+                && let Some(team) = team
+            {
+                let frame = self.last_presentation_frame.as_ref();
+                let anchor = mobile_sel
+                    .first()
+                    .and_then(|id| {
+                        frame.and_then(|f| {
+                            f.objects
+                                .iter()
+                                .find(|o| o.id == *id && !o.destroyed)
+                                .map(|o| o.position)
+                        })
+                    })
+                    .or_else(|| {
+                        frame.and_then(|f| {
+                            f.objects.iter().find_map(|o| {
+                                if o.team == team && !o.destroyed {
+                                    Some(o.position)
+                                } else {
+                                    None
+                                }
                             })
                         })
-                        .or_else(|| {
-                            frame.and_then(|f| {
-                                f.objects.iter().find_map(|o| {
-                                    if o.team == team && !o.destroyed {
-                                        Some(o.position)
-                                    } else {
-                                        None
-                                    }
-                                })
-                            })
+                    })
+                    .unwrap_or(glam::Vec3::ZERO);
+                let template = mobile_sel
+                    .first()
+                    .and_then(|id| {
+                        frame.and_then(|f| {
+                            f.objects
+                                .iter()
+                                .find(|o| o.id == *id)
+                                .map(|o| o.template_name.clone())
                         })
-                        .unwrap_or(glam::Vec3::ZERO);
-                    let template = mobile_sel
-                        .first()
-                        .and_then(|id| {
-                            frame.and_then(|f| {
-                                f.objects
-                                    .iter()
-                                    .find(|o| o.id == *id)
-                                    .map(|o| o.template_name.clone())
-                            })
-                        })
-                        .filter(|n| !n.is_empty())
-                        // No free AmericaInfantryRanger buddy template.
-                        // Buddy spawn already opt-in; template comes from
-                        // selected mobile only.
-                        .unwrap_or_default();
-                    if !template.is_empty() {
-                        while mobile_sel.len() < 2 {
-                            let n = mobile_sel.len() as f32 + 1.0;
-                            let pos = anchor + glam::Vec3::new(24.0 * n, 0.0, 0.0);
-                            // No free AmericaInfantryRanger fallback template.
-                            let spawned = self.host_create_object(&template, team, pos);
-                            match spawned {
-                                Some(id) => mobile_sel.push(id),
-                                None => break,
-                            }
+                    })
+                    .filter(|n| !n.is_empty())
+                    // No free AmericaInfantryRanger buddy template.
+                    // Buddy spawn already opt-in; template comes from
+                    // selected mobile only.
+                    .unwrap_or_default();
+                if !template.is_empty() {
+                    while mobile_sel.len() < 2 {
+                        let n = mobile_sel.len() as f32 + 1.0;
+                        let pos = anchor + glam::Vec3::new(24.0 * n, 0.0, 0.0);
+                        // No free AmericaInfantryRanger fallback template.
+                        let spawned = self.host_create_object(&template, team, pos);
+                        match spawned {
+                            Some(id) => mobile_sel.push(id),
+                            None => break,
                         }
                     }
                 }

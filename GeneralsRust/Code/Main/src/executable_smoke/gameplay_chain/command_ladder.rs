@@ -410,11 +410,11 @@ fn drive_unit_production(
                 })
                 .unwrap_or(false))
     {
-        if snap.last_gameplay_cmd.starts_with("construct_ok") {
-            if let Some(status) = snap.construction {
-                st.accepted.insert(SmokeCommand::Construct);
-                st.construction_target.get_or_insert(status.id);
-            }
+        if snap.last_gameplay_cmd.starts_with("construct_ok")
+            && let Some(status) = snap.construction
+        {
+            st.accepted.insert(SmokeCommand::Construct);
+            st.construction_target.get_or_insert(status.id);
         }
         if snap.last_gameplay_cmd.starts_with("construct_") {
             st.detail_mut(SmokeCommand::Construct).clone_from(&snap.last_gameplay_cmd);
@@ -1070,7 +1070,7 @@ fn finish_gameplay_chain(
             .map(|t| t.elapsed() > Duration::from_secs(2))
             .unwrap_or(true)
     {
-        if st.windowed_inject_step % 2 == 0 {
+        if st.windowed_inject_step.is_multiple_of(2) {
             send_smoke_control(control_path, &["select_local_unit"]);
         } else {
             send_smoke_control(control_path, &["winit_gameplay_order"]);

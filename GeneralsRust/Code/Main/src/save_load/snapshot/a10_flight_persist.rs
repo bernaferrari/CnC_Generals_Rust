@@ -119,8 +119,8 @@ pub(super) fn decode_and_validate(
     validate_registry(registry, live_transport_bindings, objects, strikes)?;
     let live_strike_ids = registry
         .deliveries
-        .iter()
-        .filter_map(|(_, row)| {
+        .values()
+        .filter_map(|row| {
             row.strike_id.filter(|strike_id| {
                 !row.completed
                     && strikes.iter().any(|strike| {

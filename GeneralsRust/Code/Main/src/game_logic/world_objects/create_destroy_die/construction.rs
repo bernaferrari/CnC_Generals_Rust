@@ -32,7 +32,7 @@ impl GameLogic {
             if team == Team::Neutral {
                 return Ok(None);
             }
-            Ok(this.create_scaffold(
+            this.create_scaffold(
                 template_name,
                 team,
                 Some(owner_player_id),
@@ -40,7 +40,7 @@ impl GameLogic {
                 orientation,
                 None,
                 None,
-            )?)
+            )
         })
     }
 
@@ -97,7 +97,7 @@ impl GameLogic {
         {
             return Ok(None);
         }
-        Ok(self.create_scaffold_with_factory_observer_and_ui(
+        self.create_scaffold_with_factory_observer_and_ui(
             template_name,
             team,
             Some(owner),
@@ -107,7 +107,7 @@ impl GameLogic {
             Some(cost),
             |_, _| {},
             ui,
-        )?)
+        )
     }
 
     fn create_scaffold(
@@ -120,7 +120,7 @@ impl GameLogic {
         constructor: Option<ObjectId>,
         cost: Option<Resources>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        Ok(self.create_scaffold_with_factory_observer(
+        self.create_scaffold_with_factory_observer(
             template_name,
             team,
             owner_player_id,
@@ -129,7 +129,7 @@ impl GameLogic {
             constructor,
             cost,
             |_, _| {},
-        )?)
+        )
     }
 
     // A synchronous borrowed observation of the real factory return seam.
@@ -145,7 +145,7 @@ impl GameLogic {
         cost: Option<Resources>,
         observe_factory: impl FnMut(&GameLogic, ObjectId),
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        Ok(self.create_scaffold_with_factory_observer_and_ui(
+        self.create_scaffold_with_factory_observer_and_ui(
             template_name,
             team,
             owner_player_id,
@@ -155,7 +155,7 @@ impl GameLogic {
             cost,
             observe_factory,
             &mut Default::default(),
-        )?)
+        )
     }
 
     fn create_scaffold_with_factory_observer_and_ui(
@@ -354,12 +354,12 @@ impl GameLogic {
         // DozerAIUpdate.cpp:1692-1702: flatten, snap, then path admission.
         self.flatten_and_snap_construction(id, ui);
         self.block_structure_object_path(id);
-        if let Some(object) = self.objects.get(&id) {
-            if object.is_kind_of(KindOf::WalkOnTopOfWall) {
-                let height = self.pathfind_ai_rules().wall_height;
-                self.pathfinding_system
-                    .add_wall_piece_from_object(object, height);
-            }
+        if let Some(object) = self.objects.get(&id)
+            && object.is_kind_of(KindOf::WalkOnTopOfWall)
+        {
+            let height = self.pathfind_ai_rules().wall_height;
+            self.pathfinding_system
+                .add_wall_piece_from_object(object, height);
         }
         // Player::onStructureCreated is intentionally empty in C++ (1628).
         // This is not the completion callback and must not activate power/score.

@@ -141,12 +141,11 @@ impl GameLogic {
     pub(crate) fn clip_player_goal(&self, id: ObjectId, mut pos: glam::Vec3) -> glam::Vec3 {
         use crate::game_logic::partition_manager::PARTITION_CELL_SIZE_RESIDUAL;
         let mut fudge = PARTITION_CELL_SIZE_RESIDUAL * 0.5;
-        if let Some(unit) = self.objects.get(&id) {
-            if unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
-                && unit.is_significantly_above_terrain()
-            {
-                fudge = fudge.max(unit.motion.locomotor.loco_preferred_height);
-            }
+        if let Some(unit) = self.objects.get(&id)
+            && unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
+            && unit.is_significantly_above_terrain()
+        {
+            fudge = fudge.max(unit.motion.locomotor.loco_preferred_height);
         }
         let (min, max) = self.world_bounds();
         if max.x <= min.x + fudge * 2.0 || max.z <= min.z + fudge * 2.0 {
@@ -194,12 +193,10 @@ impl GameLogic {
         let _ = self.note_move_to_request_path(id);
         let destination = self.clip_player_goal(id, destination);
         let ok = self.assign_player_move_path(id, destination, waypoints);
-        if ok {
-            if let Some(unit) = self.objects.get_mut(&id) {
-                unit.clear_persistent_attack_order();
-                unit.unit_ai_runtime.cancel_tighten_path_check();
-                unit.motion.blocking.ignored_obstacle_id = None;
-            }
+        if ok && let Some(unit) = self.objects.get_mut(&id) {
+            unit.clear_persistent_attack_order();
+            unit.unit_ai_runtime.cancel_tighten_path_check();
+            unit.motion.blocking.ignored_obstacle_id = None;
         }
         ok
     }
@@ -645,10 +642,14 @@ impl GameLogic {
         );
         unit.set_force_attack(true);
         let _ = unit;
-        if let Some(unit) = self.objects.get_mut(&id) {
-            if unit.motion.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
-                unit.motion.blocking.ignored_obstacle_id = None;
-            }
+        if let Some(unit) = self.objects.get_mut(&id)
+            && unit
+                .motion
+                .blocking
+                .ignored_obstacle_id
+                .is_some_and(|old| old != target_id)
+        {
+            unit.motion.blocking.ignored_obstacle_id = None;
         }
         self.clear_unit_hunt_scan(id);
         self.admit_jet_targeter_with_effects(target_id, id, true, effects)?;
@@ -911,10 +912,7 @@ impl GameLogic {
             unit.work.supply.force_pending = false;
         }
         let _ = unit;
-        if needs_idle_entry && !self.enter_base_ai_idle_owned(id, effects)? {
-            return Ok(false);
-        }
-        Ok(true)
+        Ok(!(needs_idle_entry && !self.enter_base_ai_idle_owned(id, effects)?))
     }
 
     pub fn unit_command_guard_position(&mut self, id: ObjectId, pos: glam::Vec3) -> bool {
@@ -961,10 +959,8 @@ impl GameLogic {
             .objects
             .get(&id)
             .is_some_and(|unit| unit.ai_state() == AIState::GuardRetaliating);
-        if was_retaliating {
-            if !matches!(self.clear_base_ai_machine_owned(id, effects), Ok(true)) {
-                return false;
-            }
+        if was_retaliating && !matches!(self.clear_base_ai_machine_owned(id, effects), Ok(true)) {
+            return false;
         }
         if !self.objects.get(&id).is_some_and(|unit| {
             unit.is_mobile_for_ai_command() && !unit.is_kind_of(KindOf::Projectile)
@@ -1031,7 +1027,7 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.scenario.map_load.map_loaded,
                 self.battle.terrain.as_ref(),
-                &*grid,
+                grid,
             );
             grid.adjust_destination_on_layer(
                 cell,
@@ -1053,7 +1049,7 @@ impl GameLogic {
                 ground_loan.geometry(),
                 self.scenario.map_load.map_loaded,
                 self.battle.terrain.as_ref(),
-                &*grid,
+                grid,
             );
             grid.grid_to_world(adjusted, &ground_source)
         });

@@ -582,10 +582,10 @@ impl GameLogic {
             }
 
             let _ = obj.replace_weapon_set_slot(0, weapon);
-            if let Some(fire) = occupant_fire {
-                if let Some(sec) = obj.armament.secondary_weapon.as_deref_mut() {
-                    transfer_next_shot_last_fire_time(fire, sec);
-                }
+            if let Some(fire) = occupant_fire
+                && let Some(sec) = obj.armament.secondary_weapon.as_deref_mut()
+            {
+                transfer_next_shot_last_fire_time(fire, sec);
             }
         } else {
             let _ = obj.replace_weapon_set_slot(0, None);
@@ -1039,10 +1039,10 @@ impl GameLogic {
             Ok(Some(created)) => created,
             Ok(None) => return Ok(None),
             Err(error) => {
-                if let Some((child_id, (generation, epoch))) = error.committed {
-                    if self.spawn_identity_matches(child_id, generation, epoch) {
-                        self.destroy_object_with_effects(child_id, presentation_effects)?;
-                    }
+                if let Some((child_id, (generation, epoch))) = error.committed
+                    && self.spawn_identity_matches(child_id, generation, epoch)
+                {
+                    self.destroy_object_with_effects(child_id, presentation_effects)?;
                 }
                 return Err(error.error);
             }
@@ -1559,10 +1559,10 @@ impl GameLogic {
             if !dead {
                 continue;
             }
-            if let Some(pid) = owner_pid {
-                if let Some(player) = self.roster.players.get_mut(&pid) {
-                    player.academy_stats.record_cleared_garrisoned_building();
-                }
+            if let Some(pid) = owner_pid
+                && let Some(player) = self.roster.players.get_mut(&pid)
+            {
+                player.academy_stats.record_cleared_garrisoned_building();
             }
             self.remove_owned_occupant_with_bonus_callback(target_id, occ_id, presentation_effects);
             let containment_actor_id = occ_id;

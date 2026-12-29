@@ -7,7 +7,7 @@
 // W3D model loading system for real C&C 3D assets
 
 mod prelude;
-pub(self) use prelude::*;
+use prelude::*;
 
 mod hlod_bounding_box;
 mod hlod_dazzle_child;

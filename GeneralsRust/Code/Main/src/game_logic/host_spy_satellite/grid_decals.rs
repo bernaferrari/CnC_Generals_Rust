@@ -141,13 +141,13 @@ impl GameLogic {
                 return true;
             }
 
-            if grid.last_frame.is_none() {
-                if let Some(allocator) = allocator.as_deref_mut() {
-                    for mark in &mut grid.marks {
-                        *mark = allocator.allocate_authored_radius(&grid.info);
-                        if let Some(mark) = mark {
-                            mark.set_color(grid.color);
-                        }
+            if grid.last_frame.is_none()
+                && let Some(allocator) = allocator.as_deref_mut()
+            {
+                for mark in &mut grid.marks {
+                    *mark = allocator.allocate_authored_radius(&grid.info);
+                    if let Some(mark) = mark {
+                        mark.set_color(grid.color);
                     }
                 }
             }

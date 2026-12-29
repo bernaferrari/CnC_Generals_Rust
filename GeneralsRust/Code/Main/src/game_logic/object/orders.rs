@@ -446,8 +446,8 @@ impl Object {
         use crate::game_logic::host_battlemaster::{
             CRATE_DECAL_FADE_IN_RATE, CRATE_DECAL_SIZE_MULT, TERRAIN_DECAL_CRATE,
         };
-        let major = if (*self.geometry_info()).authored {
-            (*self.geometry_info()).major_radius
+        let major = if self.geometry_info().authored {
+            self.geometry_info().major_radius
         } else {
             self.display.selection_radius.max(4.0)
         };
@@ -467,8 +467,8 @@ impl Object {
         }
         self.set_terrain_decal(TERRAIN_DECAL_SHADOW_TEXTURE);
         if self.display.appearance.terrain_decal.size <= 0.0 {
-            let major = if (*self.geometry_info()).authored {
-                (*self.geometry_info()).major_radius
+            let major = if self.geometry_info().authored {
+                self.geometry_info().major_radius
             } else {
                 self.display.selection_radius.max(20.0)
             };
@@ -511,7 +511,7 @@ impl Object {
                         self.thing.template.draw.shadow_size_x,
                         self.thing.template.draw.shadow_size_y,
                     );
-                    let geom = &(*self.geometry_info());
+                    let geom = self.geometry_info();
                     let major = horde_major_radius(
                         geom.authored,
                         geom.major_radius,
@@ -525,7 +525,7 @@ impl Object {
                     let size = infantry_horde_decal_size_or_bbox(sx, sy, major, minor);
                     self.set_terrain_decal_size(size, size);
                 } else {
-                    let geom = &(*self.geometry_info());
+                    let geom = self.geometry_info();
                     let major = horde_major_radius(
                         geom.authored,
                         geom.major_radius,
@@ -720,12 +720,10 @@ impl Object {
             // the legacy Upgrade_AmericaAdvancedTraining name peel.
             if self.get_template().draw.receiving_client_template.is_none()
                 && !self.is_kind_of(KindOf::Structure)
-            {
-                if let Some(add) =
+                && let Some(add) =
                     crate::game_logic::host_unit_training::add_xp_scalar_for_upgrade(upgrade)
-                {
-                    self.add_experience_scalar(add);
-                }
+            {
+                self.add_experience_scalar(add);
             }
         }
     }
@@ -956,11 +954,11 @@ impl Object {
             return Some(self.end_guard_retaliate_state());
         }
         // Keep target locked on victim.
-        if let Some(vid) = self.guard_retaliate_victim() {
-            if self.targeting.target != Some(vid) {
-                self.targeting.target = Some(vid);
-                self.status.attacking = true;
-            }
+        if let Some(vid) = self.guard_retaliate_victim()
+            && self.targeting.target != Some(vid)
+        {
+            self.targeting.target = Some(vid);
+            self.status.attacking = true;
         }
         let _ = victim_pos;
         None

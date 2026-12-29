@@ -16,7 +16,7 @@ impl GameLogic {
         let gameplay = common.ini.gameplay_defs.read();
         let rts = &gameplay.rts_science;
         let names = crate::lock_or_recover(&common.name_key_namespace);
-        read(FallbackScienceCatalog::new(&ini, &rts, &names))
+        read(FallbackScienceCatalog::new(&ini, rts, &names))
     }
 
     pub(super) fn fallback_science_grantable(&self, name: &str) -> bool {

@@ -322,14 +322,14 @@ impl IniParser {
         // Preserve every field under the active Behavior module
         // before the generic object-level parser potentially
         // overwrites a repeated raw key.
-        if lower_key != "behavior" && lower_key != "body" {
-            if let Some(module) = blocks
+        if lower_key != "behavior"
+            && lower_key != "body"
+            && let Some(module) = blocks
                 .behavior
                 .index
                 .and_then(|index| obj.behavior_modules.get_mut(index))
-            {
-                module.insert_attribute(key.to_string(), value.to_string());
-            }
+        {
+            module.insert_attribute(key.to_string(), value.to_string());
         }
 
         match lower_key.as_str() {
@@ -744,17 +744,16 @@ impl IniParser {
             // different slot's declaration.
             "weapon" => {
                 let mut parts = value.split_whitespace();
-                if let Some(slot) = parts.next() {
-                    if let Some(wname) = parts.next() {
-                        if !wname.eq_ignore_ascii_case("None") {
-                            if slot.eq_ignore_ascii_case("PRIMARY") {
-                                obj.primary_weapon = Some(wname.to_string());
-                            } else if slot.eq_ignore_ascii_case("SECONDARY") {
-                                obj.secondary_weapon = Some(wname.to_string());
-                            } else if slot.eq_ignore_ascii_case("TERTIARY") {
-                                obj.tertiary_weapon = Some(wname.to_string());
-                            }
-                        }
+                if let Some(slot) = parts.next()
+                    && let Some(wname) = parts.next()
+                    && !wname.eq_ignore_ascii_case("None")
+                {
+                    if slot.eq_ignore_ascii_case("PRIMARY") {
+                        obj.primary_weapon = Some(wname.to_string());
+                    } else if slot.eq_ignore_ascii_case("SECONDARY") {
+                        obj.secondary_weapon = Some(wname.to_string());
+                    } else if slot.eq_ignore_ascii_case("TERTIARY") {
+                        obj.tertiary_weapon = Some(wname.to_string());
                     }
                 }
                 // Keep raw attribute for diagnostics; last "Weapon =" wins in attributes map.
@@ -970,30 +969,29 @@ impl IniParser {
         // reads the new block.  Keep that source-authored inherited Model so
         // a valid ConditionState which changes only animation/bones still
         // resolves to its default mesh rather than disappearing.
-        if !state.is_default {
-            if let Some(default) = module
+        if !state.is_default
+            && let Some(default) = module
                 .condition_states
                 .iter()
                 .find(|candidate| candidate.is_default)
-            {
-                state.model = default.model.clone();
-                state.animations = default.animations.clone();
-                state.animation_mode = default.animation_mode.clone();
-                state.animation_speed_range_bits = default.animation_speed_range_bits;
-                state.subobject_visibility = default.subobject_visibility.clone();
-                state.primary_turret = default.primary_turret.clone();
-                state.weapon_bone_bindings = default.weapon_bone_bindings.clone();
-                state.particle_sys_bones = default.particle_sys_bones.clone();
-                state.transition_key = default.transition_key.clone();
-                state.allow_to_finish_key = default.allow_to_finish_key.clone();
-                state.flags = default.flags;
-                if state.is_transition {
-                    // C++ PARSE_TRANSITION copies Default then clears keys.
-                    state.transition_key.clear();
-                    state.allow_to_finish_key.clear();
-                }
-                state.animations_copied_from_default = true;
+        {
+            state.model = default.model.clone();
+            state.animations = default.animations.clone();
+            state.animation_mode = default.animation_mode.clone();
+            state.animation_speed_range_bits = default.animation_speed_range_bits;
+            state.subobject_visibility = default.subobject_visibility.clone();
+            state.primary_turret = default.primary_turret.clone();
+            state.weapon_bone_bindings = default.weapon_bone_bindings.clone();
+            state.particle_sys_bones = default.particle_sys_bones.clone();
+            state.transition_key = default.transition_key.clone();
+            state.allow_to_finish_key = default.allow_to_finish_key.clone();
+            state.flags = default.flags;
+            if state.is_transition {
+                // C++ PARSE_TRANSITION copies Default then clears keys.
+                state.transition_key.clear();
+                state.allow_to_finish_key.clear();
             }
+            state.animations_copied_from_default = true;
         }
         module.condition_states.push(state);
         module.condition_states.len().checked_sub(1)
@@ -1102,7 +1100,7 @@ impl IniParser {
         };
         state
             .animations
-            .extend(std::iter::repeat(animation).take(times_to_repeat));
+            .extend(std::iter::repeat_n(animation, times_to_repeat));
     }
 
     fn assign_draw_condition_animation_mode(

@@ -146,31 +146,29 @@ impl GameLogic {
             }
         };
 
-        if let Some(name) = get_ascii(well_known_keys::key_object_name()) {
-            if !name.is_empty() {
-                if let Some(created) = self.objects.get_mut(&id) {
-                    created.identity.name = name;
-                }
-            }
+        if let Some(name) = get_ascii(well_known_keys::key_object_name())
+            && !name.is_empty()
+            && let Some(created) = self.objects.get_mut(&id)
+        {
+            created.identity.name = name;
         }
 
-        if let Some(max_hps) = get_int(well_known_keys::key_object_max_hps()) {
-            if max_hps >= 0 {
-                if let Some(created) = self.objects.get_mut(&id) {
-                    let new_max = max_hps as f32;
-                    created.set_body_max_health_with_mode(
-                        new_max,
-                        crate::game_logic::object::MaxHealthChange::PreserveRatio,
-                    );
-                }
-            }
+        if let Some(max_hps) = get_int(well_known_keys::key_object_max_hps())
+            && max_hps >= 0
+            && let Some(created) = self.objects.get_mut(&id)
+        {
+            let new_max = max_hps as f32;
+            created.set_body_max_health_with_mode(
+                new_max,
+                crate::game_logic::object::MaxHealthChange::PreserveRatio,
+            );
         }
 
-        if let Some(initial_health) = get_int(well_known_keys::key_object_initial_health()) {
-            if let Some(created) = self.objects.get_mut(&id) {
-                // C++ setInitialHealth: percent of stored InitialHealth, current HP only.
-                created.set_initial_health_percent(initial_health);
-            }
+        if let Some(initial_health) = get_int(well_known_keys::key_object_initial_health())
+            && let Some(created) = self.objects.get_mut(&id)
+        {
+            // C++ setInitialHealth: percent of stored InitialHealth, current HP only.
+            created.set_initial_health_percent(initial_health);
         }
 
         if let Some(veterancy) = get_int(well_known_keys::key_object_veterancy()) {
@@ -197,18 +195,17 @@ impl GameLogic {
             );
         }
 
-        if let Some(attitude) = get_int(well_known_keys::key_object_aggressiveness()) {
-            if let Some(created) = self.objects.get_mut(&id) {
-                created.set_ai_attitude_i8(attitude as i8);
-            }
+        if let Some(attitude) = get_int(well_known_keys::key_object_aggressiveness())
+            && let Some(created) = self.objects.get_mut(&id)
+        {
+            created.set_ai_attitude_i8(attitude as i8);
         }
 
-        if let Some(selectable) = get_bool(well_known_keys::key_object_selectable()) {
-            if let Some(created) = self.objects.get_mut(&id) {
-                if selectable != created.is_selectable() {
-                    created.set_status_unselectable(!selectable);
-                }
-            }
+        if let Some(selectable) = get_bool(well_known_keys::key_object_selectable())
+            && let Some(created) = self.objects.get_mut(&id)
+            && selectable != created.is_selectable()
+        {
+            created.set_status_unselectable(!selectable);
         }
 
         use crate::game_logic::object::ScriptDisable;
@@ -231,32 +228,31 @@ impl GameLogic {
             self.set_object_indestructible(id, indestructible);
         }
 
-        if let Some(unsellable) = get_bool(well_known_keys::key_object_unsellable()) {
-            if let Some(created) = self.objects.get_mut(&id) {
-                created.set_script_unsellable(unsellable);
-            }
+        if let Some(unsellable) = get_bool(well_known_keys::key_object_unsellable())
+            && let Some(created) = self.objects.get_mut(&id)
+        {
+            created.set_script_unsellable(unsellable);
         }
 
-        if let Some(targetable) = get_bool(well_known_keys::key_object_targetable()) {
-            if let Some(created) = self.objects.get_mut(&id) {
-                created.set_script_targetable(targetable);
-            }
+        if let Some(targetable) = get_bool(well_known_keys::key_object_targetable())
+            && let Some(created) = self.objects.get_mut(&id)
+        {
+            created.set_script_targetable(targetable);
         }
 
-        if let Some(visual_range) = get_int(well_known_keys::key_object_visual_range()) {
-            if let Some(created) = self.objects.get_mut(&id) {
-                created.sensors.vision.vision_range = (visual_range as f32).max(0.0);
-            }
+        if let Some(visual_range) = get_int(well_known_keys::key_object_visual_range())
+            && let Some(created) = self.objects.get_mut(&id)
+        {
+            created.sensors.vision.vision_range = (visual_range as f32).max(0.0);
         }
 
         if let Some(shroud_range) = get_int(well_known_keys::key_object_shroud_clearing_distance())
+            && let Some(created) = self.objects.get_mut(&id)
         {
-            if let Some(created) = self.objects.get_mut(&id) {
-                created.set_shroud_clearing_range_with_partition_owner(
-                    (shroud_range as f32).max(0.0),
-                    &mut self.partition_manager,
-                );
-            }
+            created.set_shroud_clearing_range_with_partition_owner(
+                (shroud_range as f32).max(0.0),
+                &mut self.partition_manager,
+            );
         }
 
         let mut grant_upgrades = Vec::new();
@@ -564,10 +560,10 @@ if let Ok(mut list) = __arc_bind.write() {
         self.select_local_player(Some(observer_id));
         // Temporary native consumer adapter; Main selected the identity above.
         let __arc_bind = std::sync::Arc::clone(self.services.world_services.players());
-if let Ok(mut list) = __arc_bind.write() {
-            if list.get_player(observer_id as i32).is_some() {
-                list.set_local_player_index(observer_id as i32);
-            }
+        if let Ok(mut list) = __arc_bind.write()
+            && list.get_player(observer_id as i32).is_some()
+        {
+            list.set_local_player_index(observer_id as i32);
         }
         self.set_radar_forced(true);
         {
@@ -830,7 +826,7 @@ if let Ok(mut list) = __arc_bind.write() {
             let dx = op.x - world_pos.x;
             let dz = op.z - world_pos.z;
             let dist = (dx * dx + dz * dz).sqrt();
-            let geom = &(*other.geometry_info());
+            let geom = other.geometry_info();
             let radius = if geom.authored {
                 // C++ FROM_BOUNDINGSPHERE_2D subtracts bounding-circle
                 // (sqrt(major^2+minor^2) for boxes).
@@ -860,10 +856,10 @@ if let Ok(mut list) = __arc_bind.write() {
             }
         } else {
             for id in neighbors {
-                if let Some(other) = self.objects.get(&ObjectId(id)) {
-                    if let Some(h) = structure_height(other) {
-                        tallest = tallest.max(h);
-                    }
+                if let Some(other) = self.objects.get(&ObjectId(id))
+                    && let Some(h) = structure_height(other)
+                {
+                    tallest = tallest.max(h);
                 }
             }
         }

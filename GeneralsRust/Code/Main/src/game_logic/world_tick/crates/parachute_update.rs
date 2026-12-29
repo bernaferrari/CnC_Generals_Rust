@@ -150,10 +150,8 @@ impl GameLogic {
                     let target = if let Some(target) = landing_override {
                         // Source modifies the currently selected FreeFall locomotor,
                         // then NORMAL is selected later in this same update.
-                        if has_locomotor {
-                            if let Some(object) = self.objects.get_mut(&id) {
-                                object.set_ultra_accurate(true);
-                            }
+                        if has_locomotor && let Some(object) = self.objects.get_mut(&id) {
+                            object.set_ultra_accurate(true);
                         }
                         target
                     } else {
@@ -177,10 +175,10 @@ impl GameLogic {
             object.set_drawable_hidden(!opened);
             object.set_status_no_collisions(no_collisions);
         }
-        if let Some(rider) = original_rider(self) {
-            if let Some(rider_obj) = self.objects.get_mut(&rider) {
-                rider_obj.set_status_no_collisions(no_collisions);
-            }
+        if let Some(rider) = original_rider(self)
+            && let Some(rider_obj) = self.objects.get_mut(&rider)
+        {
+            rider_obj.set_status_no_collisions(no_collisions);
         }
         let Some(object) = self.objects.get(&id) else {
             return Ok(true);
@@ -241,20 +239,18 @@ impl GameLogic {
                         }
                     })
                     .unwrap_or(0.);
-                if opened {
-                    if let Some(object) = self.objects.get_mut(&id) {
-                        let visual = definition.visual_physics;
-                        let state = object.status.parachute_mut();
-                        state.pitch_rate += -visual.pitch_stiffness * state.pitch
-                            - (visual.pitch_damping + altitude_damping) * state.pitch_rate;
-                        state.roll_rate += -visual.roll_stiffness * state.roll
-                            - (visual.roll_damping + altitude_damping) * state.roll_rate;
-                        state.pitch += state.pitch_rate;
-                        state.roll += state.roll_rate;
-                        if object.has_parachute_landing_override() {
-                            object.motion.navigation.close_enough_dist = Some(10.);
-                            object.motion.navigation.close_enough_dist_3d = false;
-                        }
+                if opened && let Some(object) = self.objects.get_mut(&id) {
+                    let visual = definition.visual_physics;
+                    let state = object.status.parachute_mut();
+                    state.pitch_rate += -visual.pitch_stiffness * state.pitch
+                        - (visual.pitch_damping + altitude_damping) * state.pitch_rate;
+                    state.roll_rate += -visual.roll_stiffness * state.roll
+                        - (visual.roll_damping + altitude_damping) * state.roll_rate;
+                    state.pitch += state.pitch_rate;
+                    state.roll += state.roll_rate;
+                    if object.has_parachute_landing_override() {
+                        object.motion.navigation.close_enough_dist = Some(10.);
+                        object.motion.navigation.close_enough_dist_3d = false;
                     }
                 }
                 if effects.view.is_some() {
@@ -296,11 +292,10 @@ impl GameLogic {
                     .objects
                     .get(&id)
                     .and_then(|object| object.transit.occupants.first().copied())
+                    && (!self.position_parachute_rider_owned(id, rider, effects)?
+                        || !original(self))
                 {
-                    if !self.position_parachute_rider_owned(id, rider, effects)? || !original(self)
-                    {
-                        return Ok(true);
-                    }
+                    return Ok(true);
                 }
             }
         }

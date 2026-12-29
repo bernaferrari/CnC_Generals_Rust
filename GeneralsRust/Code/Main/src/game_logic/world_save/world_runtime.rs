@@ -421,13 +421,18 @@ impl GameLogic {
             .ok_or_else(|| "Receiving NewGame has no accepted host template baseline".to_owned())?;
         if let crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(snapshot) =
             baseline
+            && (self
+                .definitions
+                .object_content
+                .receiving_map_overrides_applied
+                || self.definitions.templates.len() != snapshot.len())
         {
-            if self.definitions.object_content.receiving_map_overrides_applied || self.definitions.templates.len() != snapshot.len() {
-                self.definitions.templates = (**snapshot).clone();
-                self.invalidate_build_facility_template_names_cache();
-                self.refresh_receiving_client_templates();
-                self.definitions.object_content.receiving_map_overrides_applied = false;
-            }
+            self.definitions.templates = (**snapshot).clone();
+            self.invalidate_build_facility_template_names_cache();
+            self.refresh_receiving_client_templates();
+            self.definitions
+                .object_content
+                .receiving_map_overrides_applied = false;
         }
         if matches!(admission, NewGamePlayerAdmission::Bootstrap) {
             self.create_default_players();

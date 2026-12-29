@@ -409,11 +409,11 @@ impl AssetManager {
         if let Some(model) = self.model_cache.get(&model_key) {
             return Ok(model.clone());
         }
-        if resolved_key != model_key {
-            if let Some(model) = self.model_cache.get(&resolved_key).cloned() {
-                self.model_cache.insert(model_key.clone(), model.clone());
-                return Ok(model);
-            }
+        if resolved_key != model_key
+            && let Some(model) = self.model_cache.get(&resolved_key).cloned()
+        {
+            self.model_cache.insert(model_key.clone(), model.clone());
+            return Ok(model);
         }
 
         if self.missing_model_keys.contains_key(&model_key)
@@ -477,11 +477,11 @@ impl AssetManager {
         if let Some(model) = self.model_cache.get(&model_key) {
             return Ok(model.clone());
         }
-        if resolved_key != model_key {
-            if let Some(model) = self.model_cache.get(&resolved_key).cloned() {
-                self.model_cache.insert(model_key.clone(), model.clone());
-                return Ok(model);
-            }
+        if resolved_key != model_key
+            && let Some(model) = self.model_cache.get(&resolved_key).cloned()
+        {
+            self.model_cache.insert(model_key.clone(), model.clone());
+            return Ok(model);
         }
 
         if self.missing_model_keys.contains_key(&model_key)

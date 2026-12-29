@@ -208,14 +208,14 @@ impl ArchiveReadSnapshot {
     /// to the archive exactly as the serial path does; a read failure after a
     /// successful loose open remains an error.
     pub fn read_file(&self, filename: &str) -> Result<Option<Vec<u8>>> {
-        if let Some(path) = resolve_local_file_uncached(&self.local_roots, filename) {
-            if let Ok(mut file) = std::fs::File::open(&path) {
-                let mut data = Vec::new();
-                file.read_to_end(&mut data).map_err(|e| {
-                    anyhow!("Failed to read local asset file '{}': {e}", path.display())
-                })?;
-                return Ok(Some(data));
-            }
+        if let Some(path) = resolve_local_file_uncached(&self.local_roots, filename)
+            && let Ok(mut file) = std::fs::File::open(&path)
+        {
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).map_err(|e| {
+                anyhow!("Failed to read local asset file '{}': {e}", path.display())
+            })?;
+            return Ok(Some(data));
         }
         self.archive.read_file(filename).map_err(anyhow::Error::from)
     }
@@ -346,10 +346,10 @@ impl ArchiveFileSystem {
         if let Ok(cwd) = std::env::current_dir() {
             root_candidates.push(cwd);
         }
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(parent) = exe.parent() {
-                root_candidates.push(parent.to_path_buf());
-            }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(parent) = exe.parent()
+        {
+            root_candidates.push(parent.to_path_buf());
         }
         root_candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
 
@@ -696,14 +696,14 @@ impl ArchiveFileSystem {
     }
 
     fn open_with_local(&mut self, filename: &str, local: Option<PathBuf>) -> Result<Vec<u8>> {
-        if let Some(path) = local {
-            if let Ok(mut file) = std::fs::File::open(&path) {
-                let mut data = Vec::new();
-                file.read_to_end(&mut data).map_err(|e| {
-                    anyhow!("Failed to read local asset file '{}': {e}", path.display())
-                })?;
-                return Ok(data);
-            }
+        if let Some(path) = local
+            && let Ok(mut file) = std::fs::File::open(&path)
+        {
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).map_err(|e| {
+                anyhow!("Failed to read local asset file '{}': {e}", path.display())
+            })?;
+            return Ok(data);
         }
         self.read_big_member(filename)
     }
@@ -774,10 +774,10 @@ impl ArchiveFileSystem {
 
     /// Borrow a streaming reader for the specified archive entry.
     pub fn open_reader(&mut self, filename: &str) -> Result<Box<dyn Read + Send>> {
-        if let Some(path) = self.resolve_local_file(filename) {
-            if let Ok(file) = std::fs::File::open(&path) {
-                return Ok(Box::new(file));
-            }
+        if let Some(path) = self.resolve_local_file(filename)
+            && let Ok(file) = std::fs::File::open(&path)
+        {
+            return Ok(Box::new(file));
         }
         self.core
             .open_file(filename, 0)
@@ -835,10 +835,10 @@ impl ArchiveFileSystem {
     /// Find an archive by name across registered search paths.
     pub fn find_archive(&self, name: &str) -> Option<PathBuf> {
         let requested = PathBuf::from(name);
-        if let Some(path) = resolve_existing_path_case_insensitive(&requested) {
-            if path.is_file() {
-                return Some(path);
-            }
+        if let Some(path) = resolve_existing_path_case_insensitive(&requested)
+            && path.is_file()
+        {
+            return Some(path);
         }
         if requested.is_file() {
             return Some(requested);
@@ -848,10 +848,10 @@ impl ArchiveFileSystem {
         for base in &search_paths {
             // Fast path: exact join with caller-provided casing.
             let direct = base.join(name);
-            if let Some(path) = resolve_existing_path_case_insensitive(&direct) {
-                if path.is_file() {
-                    return Some(path);
-                }
+            if let Some(path) = resolve_existing_path_case_insensitive(&direct)
+                && path.is_file()
+            {
+                return Some(path);
             }
             if direct.is_file() {
                 return Some(direct);
@@ -984,10 +984,10 @@ fn discovery_seed_dirs() -> Vec<PathBuf> {
     if let Ok(cwd) = std::env::current_dir() {
         seeds.push(cwd);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            seeds.push(parent.to_path_buf());
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        seeds.push(parent.to_path_buf());
     }
     seeds.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
     // Linked worktrees never contain the primary checkout's windows_game
@@ -1012,12 +1012,12 @@ fn steam_library_common_dirs() -> Vec<PathBuf> {
     };
 
     for key in ["STEAM_DIR", "STEAM_PATH", "STEAMROOT"] {
-        if let Ok(value) = std::env::var(key) {
-            if !value.is_empty() {
-                let root = PathBuf::from(value);
-                push(root.join("steamapps").join("common"));
-                push(root.join("Steam").join("steamapps").join("common"));
-            }
+        if let Ok(value) = std::env::var(key)
+            && !value.is_empty()
+        {
+            let root = PathBuf::from(value);
+            push(root.join("steamapps").join("common"));
+            push(root.join("Steam").join("steamapps").join("common"));
         }
     }
 
@@ -1125,12 +1125,12 @@ fn base_generals_search_candidates() -> Vec<PathBuf> {
     };
 
     for key in ["GENERALS_BASE_DIR", "GENERALS_BASE_INSTALL_PATH"] {
-        if let Ok(value) = std::env::var(key) {
-            if !value.is_empty() {
-                let path = PathBuf::from(value);
-                push(path.clone());
-                push(path.join("Data"));
-            }
+        if let Ok(value) = std::env::var(key)
+            && !value.is_empty()
+        {
+            let path = PathBuf::from(value);
+            push(path.clone());
+            push(path.join("Data"));
         }
     }
 

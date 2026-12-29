@@ -16,10 +16,10 @@
 
 /// InGame with a presentation freeze → None (no GameLogic dual-read).
 /// Boot/no-frame → Some(game_logic) so classify still has a live residual.
-pub fn mouse_game_logic_for_process_mouse_input<'a>(
+pub fn mouse_game_logic_for_process_mouse_input(
     presentation_installed: bool,
-    game_logic: &'a crate::game_logic::GameLogic,
-) -> Option<&'a crate::game_logic::GameLogic> {
+    game_logic: &crate::game_logic::GameLogic,
+) -> Option<&crate::game_logic::GameLogic> {
     if presentation_installed {
         None
     } else {

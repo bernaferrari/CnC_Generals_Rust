@@ -128,6 +128,7 @@ struct ProjectedShroudGpuTexture {
 /// with no mip levels.  Min/mag filtering follows the named frozen
 /// [`PROJECTED_SHROUD_SAMPLER_POLICY`], rather than asserting an unconditional
 /// exact linear equivalence for every legacy D3D driver.
+#[derive(Default)]
 pub struct ProjectedShroudGpuUploader {
     texture: Option<ProjectedShroudGpuTexture>,
     resident: Option<ProjectedShroudTextureState>,
@@ -136,18 +137,6 @@ pub struct ProjectedShroudGpuUploader {
     fingerprinted_texels: Option<(Arc<[u8]>, ProjectedShroudTextureState)>,
     allocation_count: u64,
     upload_count: u64,
-}
-
-impl Default for ProjectedShroudGpuUploader {
-    fn default() -> Self {
-        Self {
-            texture: None,
-            resident: None,
-            fingerprinted_texels: None,
-            allocation_count: 0,
-            upload_count: 0,
-        }
-    }
 }
 
 impl ProjectedShroudGpuUploader {
@@ -192,10 +181,11 @@ impl ProjectedShroudGpuUploader {
         snapshot: &ProjectedShroudSnapshot,
     ) -> Option<ProjectedShroudTextureState> {
         let extent = snapshot.texture_extent()?;
-        if let Some((texels, state)) = &self.fingerprinted_texels {
-            if state.extent == extent && Arc::ptr_eq(texels, &snapshot.texels) {
-                return Some(*state);
-            }
+        if let Some((texels, state)) = &self.fingerprinted_texels
+            && state.extent == extent
+            && Arc::ptr_eq(texels, &snapshot.texels)
+        {
+            return Some(*state);
         }
         let state = ProjectedShroudTextureState {
             extent,

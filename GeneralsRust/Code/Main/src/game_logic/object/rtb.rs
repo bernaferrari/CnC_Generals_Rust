@@ -147,10 +147,10 @@ impl Object {
         let rt = Self::selected_reload_policy(weapon_name, rule);
 
         if weapon.clip_size == 0 {
-            if let Some(a) = weapon.ammo.as_mut() {
-                if *a > 0 {
-                    *a -= 1;
-                }
+            if let Some(a) = weapon.ammo.as_mut()
+                && *a > 0
+            {
+                *a -= 1;
             }
             return;
         }
@@ -174,10 +174,10 @@ impl Object {
                 if weapon.ammo.is_none() {
                     weapon.ammo = Some(weapon.clip_size);
                 }
-                if let Some(a) = weapon.ammo.as_mut() {
-                    if *a > 0 {
-                        *a = a.saturating_sub(1);
-                    }
+                if let Some(a) = weapon.ammo.as_mut()
+                    && *a > 0
+                {
+                    *a = a.saturating_sub(1);
                 }
             }
         }
@@ -355,10 +355,10 @@ impl Object {
         ];
         // C++ Weapon.cpp:1859: setClipPercentFull rebuilds scatter targets whenever ammo changes.
         for (slot, did_change) in changed.into_iter().enumerate() {
-            if did_change {
-                if let Some(rule) = self.borrow_selected_native_weapon_rule(slot as u8).cloned() {
-                    self.armament.firing.weapon_instances[slot].rebuild_scatter_targets(&rule);
-                }
+            if did_change
+                && let Some(rule) = self.borrow_selected_native_weapon_rule(slot as u8).cloned()
+            {
+                self.armament.firing.weapon_instances[slot].rebuild_scatter_targets(&rule);
             }
         }
         if self.weapons_need_clip_fill() {
@@ -628,8 +628,8 @@ impl Object {
         use generals_sim::object::collision_geometry::{
             CollideInfo, CollideLocAndNormal, Coord3D, collide_test_dispatch,
         };
-        let src_info = &(*self.geometry_info());
-        let tgt_info = &(*other.geometry_info());
+        let src_info = self.geometry_info();
+        let tgt_info = other.geometry_info();
         let g1 = authored_crusher_geometry(
             src_info,
             src_info.bounding_circle_radius().max(1.0),

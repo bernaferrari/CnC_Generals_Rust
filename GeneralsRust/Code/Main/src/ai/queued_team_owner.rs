@@ -603,17 +603,16 @@ impl GameLogic {
                 .instances()
                 .find_by_id(team_id)
                 .filter(|current| std::sync::Arc::ptr_eq(current, &created));
-            if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
-                if let Some(index) = ai
+            if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player)
+                && let Some(index) = ai
                     .team_queue
                     .iter()
                     .position(|node| node.visit_token == token)
-                {
-                    if still_admitted.is_some() {
-                        ai.team_queue[index].team_id = Some(team_id);
-                    } else {
-                        ai.team_queue.retain(|node| node.visit_token != token);
-                    }
+            {
+                if still_admitted.is_some() {
+                    ai.team_queue[index].team_id = Some(team_id);
+                } else {
+                    ai.team_queue.retain(|node| node.visit_token != token);
                 }
             }
             log::error!("AI queued Team creation failed: {error}");
@@ -897,13 +896,11 @@ impl GameLogic {
                 self.delete_canonical_ai_team(source);
             }
         }
-        if skirmish {
-            if let Some(engine) = self.script_interpreter() {
-                engine
-                    .frame_mut()
-                    .variables
-                    .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
-            }
+        if skirmish && let Some(engine) = self.script_interpreter() {
+            engine
+                .frame_mut()
+                .variables
+                .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
         }
     }
 }

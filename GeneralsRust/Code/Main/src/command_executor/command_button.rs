@@ -293,24 +293,20 @@ impl<'a> CommandExecutor<'a> {
             .game_logic
             .command_definitions()
             .find_command_button(button);
-        if let Some(definition) = definition {
-            if Self::authored_command_is_cpp_do_command_button(&definition.command) {
-                let result = self.execute_authored_command_button(
-                    units,
-                    &definition,
-                    location,
-                    target,
-                )?;
-                let is_special_power = matches!(
-                    definition.command.trim().to_ascii_uppercase().as_str(),
-                    "SPECIAL_POWER"
-                        | "SPECIAL_POWER_FROM_SHORTCUT"
-                        | "SPECIAL_POWER_CONSTRUCT"
-                        | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT"
-                );
-                if !(is_special_power && result == CommandResult::InvalidCommand) {
-                    return Ok(result);
-                }
+        if let Some(definition) = definition
+            && Self::authored_command_is_cpp_do_command_button(&definition.command)
+        {
+            let result =
+                self.execute_authored_command_button(units, &definition, location, target)?;
+            let is_special_power = matches!(
+                definition.command.trim().to_ascii_uppercase().as_str(),
+                "SPECIAL_POWER"
+                    | "SPECIAL_POWER_FROM_SHORTCUT"
+                    | "SPECIAL_POWER_CONSTRUCT"
+                    | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT"
+            );
+            if !(is_special_power && result == CommandResult::InvalidCommand) {
+                return Ok(result);
             }
         }
         let Some(mut ct) = command_type_from_button_name(button) else {
@@ -375,10 +371,10 @@ impl<'a> CommandExecutor<'a> {
                 }
             }
             CommandType::FollowWaypointPath { waypoints, .. } => {
-                if let Some(loc) = location {
-                    if waypoints.is_empty() {
-                        waypoints.push(loc);
-                    }
+                if let Some(loc) = location
+                    && waypoints.is_empty()
+                {
+                    waypoints.push(loc);
                 }
             }
             CommandType::AttackArea { center, .. } => {

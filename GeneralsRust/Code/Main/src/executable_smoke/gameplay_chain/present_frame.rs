@@ -110,7 +110,7 @@ pub(super) fn smoke_drive_present_frame_chain(
                     control_path,
                     &["view_command_center", "select_local_unit"],
                 );
-            } else if sit.as_secs() % 15 == 0 {
+            } else if sit.as_secs().is_multiple_of(15) {
                 let _ = write_control(control_path, &["view_command_center"]);
             }
             st.commanded_at = Some(Instant::now());

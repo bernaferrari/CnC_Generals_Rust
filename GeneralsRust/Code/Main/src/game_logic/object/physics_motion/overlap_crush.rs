@@ -102,7 +102,7 @@ impl Object {
         // C++ PhysicsUpdate.cpp:1488 — crush ray is unit facing, not velocity.
         let (dx_f, dz_f) = self.unit_direction_xz();
         // C++ getGeometryInfo().getMajorRadius() / 2 (PhysicsUpdate.cpp:1490).
-        let geom = &(*other.geometry_info());
+        let geom = other.geometry_info();
         let major = if geom.authored {
             geom.major_radius
         } else {

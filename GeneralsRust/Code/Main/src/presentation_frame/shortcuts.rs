@@ -124,46 +124,47 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnap
             } else {
                 CommandAvailability::Available
             };
-            if needs_science && power.required_science != SCIENCE_INVALID {
-                if let Some(science) = button
+            if needs_science
+                && power.required_science != SCIENCE_INVALID
+                && let Some(science) = button
                     .parsed_science_required
                     .iter()
                     .copied()
                     .take_while(|science| has_science(*science))
                     .last()
-                {
-                    let rank_names = [
-                        template.get_purchase_science_command_set_rank1(),
-                        template.get_purchase_science_command_set_rank3(),
-                        template.get_purchase_science_command_set_rank8(),
-                    ];
-                    if rank_names.iter().any(|name| name.is_empty()) {
-                        continue;
-                    }
-                    let sets: Option<Vec<_>> = rank_names
-                        .iter()
-                        .map(|name| actions.sets.find_command_set_resolved(name))
-                        .collect();
-                    let Some(sets) = sets else { continue };
-                    for (rank_set, limit) in sets.into_iter().zip([
-                        game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_1,
-                        game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_3,
-                        game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_8,
-                    ]) {
-                        for rank_slot in 0..limit {
-                            let name = logic
-                                .find_control_bar_override(&rank_set.name, rank_slot as i32)
-                                .unwrap_or_else(|| {
-                                    rank_set
-                                        .get_button_at_position(rank_slot)
-                                        .map(String::as_str)
-                                });
-                            let Some(purchase) = name.and_then(|name| {
-                                actions.buttons.find_command_button_resolved(name)
-                            }) else {
-                                continue;
-                            };
-                            if game_engine::common::ini::ini_command_button::map_gui_command_to_command_type(
+            {
+                let rank_names = [
+                    template.get_purchase_science_command_set_rank1(),
+                    template.get_purchase_science_command_set_rank3(),
+                    template.get_purchase_science_command_set_rank8(),
+                ];
+                if rank_names.iter().any(|name| name.is_empty()) {
+                    continue;
+                }
+                let sets: Option<Vec<_>> = rank_names
+                    .iter()
+                    .map(|name| actions.sets.find_command_set_resolved(name))
+                    .collect();
+                let Some(sets) = sets else { continue };
+                for (rank_set, limit) in sets.into_iter().zip([
+                    game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_1,
+                    game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_3,
+                    game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_8,
+                ]) {
+                    for rank_slot in 0..limit {
+                        let name = logic
+                            .find_control_bar_override(&rank_set.name, rank_slot as i32)
+                            .unwrap_or_else(|| {
+                                rank_set
+                                    .get_button_at_position(rank_slot)
+                                    .map(String::as_str)
+                            });
+                        let Some(purchase) = name
+                            .and_then(|name| actions.buttons.find_command_button_resolved(name))
+                        else {
+                            continue;
+                        };
+                        if game_engine::common::ini::ini_command_button::map_gui_command_to_command_type(
                                 &purchase.command,
                             ) == CommandType::PurchaseScience
                                 && purchase.parsed_science_required.first().copied()
@@ -172,10 +173,9 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnap
                                 entry.ranked_purchase_command = Some(purchase.name.clone());
                                 break;
                             }
-                        }
-                        if entry.ranked_purchase_command.is_some() {
-                            break;
-                        }
+                    }
+                    if entry.ranked_purchase_command.is_some() {
+                        break;
                     }
                 }
             }

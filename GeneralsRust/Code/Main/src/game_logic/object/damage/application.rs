@@ -261,14 +261,15 @@ impl DamageApplication {
             body_fx,
             true,
         );
-        if transition.is_none() && fear {
-            if let Some(request) = victim.voice_fear_request(|| {
+        if transition.is_none()
+            && fear
+            && let Some(request) = victim.voice_fear_request(|| {
                 crate::game_logic::host_transition_damage_fx::take_voice_fear_roll_from_session(
                     random,
                 )
-            }) {
-                body_fx(victim, BodyStateFx::VoiceFear(request), source);
-            }
+            })
+        {
+            body_fx(victim, BodyStateFx::VoiceFear(request), source);
         }
         transition
     }
@@ -281,14 +282,14 @@ impl DamageApplication {
         body_fx: &mut BodyStateFxReceiver<'_>,
     ) {
         victim.rebuild_model_condition_bits();
-        if matches!(self, Self::Active(_)) {
-            if let Some(request) = victim.voice_fear_request(|| {
+        if matches!(self, Self::Active(_))
+            && let Some(request) = victim.voice_fear_request(|| {
                 crate::game_logic::host_transition_damage_fx::take_voice_fear_roll_from_session(
                     random,
                 )
-            }) {
-                body_fx(victim, BodyStateFx::VoiceFear(request), source);
-            }
+            })
+        {
+            body_fx(victim, BodyStateFx::VoiceFear(request), source);
         }
     }
 
@@ -323,10 +324,8 @@ impl DamageApplication {
             frame,
             body_fx,
         );
-        if fear {
-            if let Some(request) = victim.voice_fear_request(take_fear_roll) {
-                body_fx(victim, BodyStateFx::VoiceFear(request), source);
-            }
+        if fear && let Some(request) = victim.voice_fear_request(take_fear_roll) {
+            body_fx(victim, BodyStateFx::VoiceFear(request), source);
         }
     }
 
@@ -491,15 +490,13 @@ impl ActiveDamageContinuation {
             );
         }
 
-        if victim.is_host_bridge_member() {
-            if self.lethal {
-                // World onDie already converted the bridge. Standalone Object
-                // calls retain their immediate repairable-husk adapter.
-                if !victim.status.death.keep_as_rubble {
-                    victim.convert_bridge_to_rubble_husk(self.frame);
-                }
-                return false;
+        if victim.is_host_bridge_member() && self.lethal {
+            // World onDie already converted the bridge. Standalone Object
+            // calls retain their immediate repairable-husk adapter.
+            if !victim.status.death.keep_as_rubble {
+                victim.convert_bridge_to_rubble_husk(self.frame);
             }
+            return false;
         }
         self.lethal && !self.start_second_life
     }

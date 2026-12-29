@@ -100,7 +100,7 @@ impl super::GameLogic {
         self.rules.combat_rules.lighting_definitions = LightingDefinitions {
             base: rules.clone(),
             effective: rules,
-            static_lod_level: self.rules.combat_rules.lighting_definitions.static_lod_level.clone(),
+            static_lod_level: self.rules.combat_rules.lighting_definitions.static_lod_level,
             use_trees: self.rules.combat_rules.lighting_definitions.use_trees,
         };
     }

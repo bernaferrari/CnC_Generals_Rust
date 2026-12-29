@@ -348,7 +348,7 @@ pub fn template_locomotor_set_upgrade_triggered(
         .get_object_definition(template_name)
         .or_else(|| mgr.resolve_object_definition(template_name, None))?;
     Some(definition_locomotor_set_upgrade_triggered(
-        &def,
+        def,
         upgrade_name,
     ))
 }
@@ -664,20 +664,21 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
         // member in declaration order (3 logic-stream draws each) before the
         // active pick; seed the full set, not just the active member.
         let mut active_wander = None;
-        if let Some(name) = selected {
-            if let Some(binding) =
+        if let Some(name) = selected
+            && let Some(binding) =
                 crate::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_in(
                     store, &name,
                 )
-            {
-                crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(obj, &binding);
-                let index = obj
-                    .motion.locomotor.locomotor_set_names
-                    .iter()
-                    .position(|member| *member == name)
-                    .unwrap_or(0);
-                active_wander = Some((index, binding.wander_length_factor));
-            }
+        {
+            crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(obj, &binding);
+            let index = obj
+                .motion
+                .locomotor
+                .locomotor_set_names
+                .iter()
+                .position(|member| *member == name)
+                .unwrap_or(0);
+            active_wander = Some((index, binding.wander_length_factor));
         }
         crate::game_logic::locomotor_bootstrap::seed_locomotor_set_wander_phase(
             obj,
@@ -810,18 +811,19 @@ fn apply_locomotor_set_for_cell_change(
     // in declaration order (3 logic-stream draws each) before the active
     // pick; seed the full set, not just the active member.
     let mut active_wander = None;
-    if let Some(name) = selected {
-        if let Some(binding) =
+    if let Some(name) = selected
+        && let Some(binding) =
             crate::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_in(store, &name)
-        {
-            crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(obj, &binding);
-            let index = obj
-                .motion.locomotor.locomotor_set_names
-                .iter()
-                .position(|member| *member == name)
-                .unwrap_or(0);
-            active_wander = Some((index, binding.wander_length_factor));
-        }
+    {
+        crate::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(obj, &binding);
+        let index = obj
+            .motion
+            .locomotor
+            .locomotor_set_names
+            .iter()
+            .position(|member| *member == name)
+            .unwrap_or(0);
+        active_wander = Some((index, binding.wander_length_factor));
     }
     crate::game_logic::locomotor_bootstrap::seed_locomotor_set_wander_phase(
         obj,

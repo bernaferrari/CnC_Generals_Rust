@@ -890,34 +890,48 @@ impl GameLogic {
         // SpecialPowerCreate module never run this residual, so hand-built /
         // map-spawned fixtures stay ready instead of silently arming a reload.
         let mut shared_ready = Vec::new();
-        if obj.thing().template.modules.has_special_power_create {
-            if let Some(obj) = self.objects.get_mut(&structure_id) {
-                let register_public = owner_id.is_some() && obj.is_kind_of(KindOf::Structure);
-                for module in modules.iter() {
-                    let state = obj.abilities.special_powers.authored_special_power_timers.entry(module.source_index).or_default();
-                    if module.shared_n_sync {
-                        shared_ready.push(module.special_power_template.to_ascii_lowercase());
-                        state.0 = 0.0;
-                    } else {
-                        state.0 = module.reload_time_frames as f32 / 30.0;
-                    }
-                    if module.starts_paused {
-                        state.1 = state.1.saturating_add(1);
-                    }
-                    if module.public_timer && register_public
-                        && obj.abilities.special_powers.authored_public_timer_registered.insert(module.source_index)
-                        && hidden_indices.contains(&module.source_index) {
-                        obj.abilities.special_powers.authored_public_timer_hidden_by_science.insert(module.source_index);
-                    }
+        if obj.thing().template.modules.has_special_power_create
+            && let Some(obj) = self.objects.get_mut(&structure_id)
+        {
+            let register_public = owner_id.is_some() && obj.is_kind_of(KindOf::Structure);
+            for module in modules.iter() {
+                let state = obj
+                    .abilities
+                    .special_powers
+                    .authored_special_power_timers
+                    .entry(module.source_index)
+                    .or_default();
+                if module.shared_n_sync {
+                    shared_ready.push(module.special_power_template.to_ascii_lowercase());
+                    state.0 = 0.0;
+                } else {
+                    state.0 = module.reload_time_frames as f32 / 30.0;
                 }
-                obj.refresh_special_power_aggregate_cooldown();
+                if module.starts_paused {
+                    state.1 = state.1.saturating_add(1);
+                }
+                if module.public_timer
+                    && register_public
+                    && obj
+                        .abilities
+                        .special_powers
+                        .authored_public_timer_registered
+                        .insert(module.source_index)
+                    && hidden_indices.contains(&module.source_index)
+                {
+                    obj.abilities
+                        .special_powers
+                        .authored_public_timer_hidden_by_science
+                        .insert(module.source_index);
+                }
             }
+            obj.refresh_special_power_aggregate_cooldown();
         }
-        if let Some(player_id) = owner_id {
-            if let Some(player) = self.roster.players.get_mut(&player_id) {
-                for template in shared_ready {
-                    player.authored_special_power_timers.insert(template, 0.0);
-                }
+        if let Some(player_id) = owner_id
+            && let Some(player) = self.roster.players.get_mut(&player_id)
+        {
+            for template in shared_ready {
+                player.authored_special_power_timers.insert(template, 0.0);
             }
         }
         let _ = self
@@ -1249,14 +1263,14 @@ impl GameLogic {
         if !dead_man {
             return Ok(false);
         }
-        if let Some(object) = self.objects.get_mut(&vehicle_id) {
-            if !object.status.disabled.unmanned {
-                object.apply_kill_pilot_unmanned_at_frame(
-                    &mut self.feedback.health_events,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.timing.frame,
-                );
-            }
+        if let Some(object) = self.objects.get_mut(&vehicle_id)
+            && !object.status.disabled.unmanned
+        {
+            object.apply_kill_pilot_unmanned_at_frame(
+                &mut self.feedback.health_events,
+                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                self.timing.frame,
+            );
         }
         self.admit_host_radar_disabled_edges(vehicle_id);
         self.detonate_unmanned_carbomb_with_effects(vehicle_id, effects)
@@ -1334,7 +1348,7 @@ impl GameLogic {
             return false;
         };
 
-        let changed = if was_active {
+        if was_active {
             self.disable_overcharge_object(object_id, energy_bonus, has_power_plant_update)
         } else {
             // C++ walks every PowerPlantUpdate interface before it adds the
@@ -1350,8 +1364,7 @@ impl GameLogic {
             };
             object.set_overcharge_enabled(true);
             true
-        };
-        changed
+        }
     }
 
     /// C++ OverchargeBehavior::update residual — drain HP while the typed
@@ -1560,18 +1573,17 @@ impl GameLogic {
         }
         // DozerAIUpdate: owning Academy observes completed Player/AI effects
         // before any CreateModule callback. Re-resolve after synchronous scripts.
-        if let Some((owner, _)) = owner_and_rebuild {
-            if let Some(object) = self.objects.get(&structure_id) {
-                let mask =
-                    crate::game_logic::host_radar_stealth_vision::live_object_kind_of_cpp_mask(
-                        object.thing().template.kind_of.iter(),
-                    );
-                let tunnel = object.transit.passengers.is_tunnel_network;
-                if let Some(player) = self.roster.players.get_mut(&owner) {
-                    player
-                        .academy_stats
-                        .record_production_at(mask, tunnel, self.timing.frame);
-                }
+        if let Some((owner, _)) = owner_and_rebuild
+            && let Some(object) = self.objects.get(&structure_id)
+        {
+            let mask = crate::game_logic::host_radar_stealth_vision::live_object_kind_of_cpp_mask(
+                object.thing().template.kind_of.iter(),
+            );
+            let tunnel = object.transit.passengers.is_tunnel_network;
+            if let Some(player) = self.roster.players.get_mut(&owner) {
+                player
+                    .academy_stats
+                    .record_production_at(mask, tunnel, self.timing.frame);
             }
         }
         if owner_and_rebuild.is_some() {

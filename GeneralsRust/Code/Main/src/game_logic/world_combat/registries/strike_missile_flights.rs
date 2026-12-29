@@ -47,13 +47,15 @@ impl GameLogic {
             .map(|(id, _)| *id)
             .collect();
         for id in dead_neutron {
-            if let Some(o) = self.objects.get_mut(&id) {
-                if let Some(rd) = o.display.appearance.radius_decal_update.as_mut() {
-                    if !rd.delivery_decal.is_empty() {
-                        rd.kill_radius_decal();
-                        self.behavior.behavior_modules.radius_decal_update_reg.record_kill(false);
-                    }
-                }
+            if let Some(o) = self.objects.get_mut(&id)
+                && let Some(rd) = o.display.appearance.radius_decal_update.as_mut()
+                && !rd.delivery_decal.is_empty()
+            {
+                rd.kill_radius_decal();
+                self.behavior
+                    .behavior_modules
+                    .radius_decal_update_reg
+                    .record_kill(false);
             }
         }
 
@@ -229,35 +231,38 @@ impl GameLogic {
                     phase = NeutronMissileFlightPhase::Dead;
                 }
             }
-            if clear_instance_jitter || instance_jitter.is_some() {
-                if let Some(view) = presentation_effects.view.as_deref_mut() {
-                    let source = self
-                        .current_native_slave_source(id, view.local_player_id())
-                        .map_err(|error| {
-                            generals_sim::GameLogicError::Configuration(format!(
-                                "NeutronMissileUpdate receiving source: {error}"
-                            ))
-                        })?;
-                    if clear_instance_jitter {
-                        view.set_drawable_instance_transform(&source, None)
-                            .map_err(generals_sim::GameLogicError::Configuration)?;
-                    }
-                    if let Some(jitter) = instance_jitter {
-                        view.set_drawable_instance_transform(
-                            &source,
-                            Some(glam::Mat4::from_translation(jitter)),
-                        )
+            if (clear_instance_jitter || instance_jitter.is_some())
+                && let Some(view) = presentation_effects.view.as_deref_mut()
+            {
+                let source = self
+                    .current_native_slave_source(id, view.local_player_id())
+                    .map_err(|error| {
+                        generals_sim::GameLogicError::Configuration(format!(
+                            "NeutronMissileUpdate receiving source: {error}"
+                        ))
+                    })?;
+                if clear_instance_jitter {
+                    view.set_drawable_instance_transform(&source, None)
                         .map_err(generals_sim::GameLogicError::Configuration)?;
-                    }
+                }
+                if let Some(jitter) = instance_jitter {
+                    view.set_drawable_instance_transform(
+                        &source,
+                        Some(glam::Mat4::from_translation(jitter)),
+                    )
+                    .map_err(generals_sim::GameLogicError::Configuration)?;
                 }
             }
             if missing_launcher_destroy {
                 // C++ destroyObject on a missing launcher: no kill, no Die modules.
-                if let Some(o) = self.objects.get_mut(&id) {
-                    if let Some(rd) = o.display.appearance.radius_decal_update.as_mut() {
-                        rd.kill_radius_decal();
-                        self.behavior.behavior_modules.radius_decal_update_reg.record_kill(false);
-                    }
+                if let Some(o) = self.objects.get_mut(&id)
+                    && let Some(rd) = o.display.appearance.radius_decal_update.as_mut()
+                {
+                    rd.kill_radius_decal();
+                    self.behavior
+                        .behavior_modules
+                        .radius_decal_update_reg
+                        .record_kill(false);
                 }
                 destroy.push(id);
                 continue;
@@ -478,7 +483,7 @@ impl GameLogic {
                 self.weapons.warheads.scud_storm_missile_flight_reg.record_ignition();
             } else if !grounded {
                 // ScudMissileExhaust residual (trail honesty; sparse spawn).
-                if self.timing.frame % 5 == 0 {
+                if self.timing.frame.is_multiple_of(5) {
                     let p = self
                         .objects
                         .get(&id)
@@ -508,14 +513,14 @@ impl GameLogic {
                 use crate::game_logic::special_power_strikes::ScudStormAnthraxTier;
                 let anthrax = {
                     let mut names: Vec<String> = Vec::new();
-                    if let Some(pid) = producer {
-                        if let Some(o) = self.objects.get(&pid) {
-                            // C++ getControllingPlayer()->hasScience, not faction union.
-                            if let Some(owner) = self.player_owner_for_host_object(o) {
-                                if let Some(p) = self.get_player(owner) {
-                                    names.extend(p.unlocked_sciences.iter().cloned());
-                                }
-                            }
+                    if let Some(pid) = producer
+                        && let Some(o) = self.objects.get(&pid)
+                    {
+                        // C++ getControllingPlayer()->hasScience, not faction union.
+                        if let Some(owner) = self.player_owner_for_host_object(o)
+                            && let Some(p) = self.get_player(owner)
+                        {
+                            names.extend(p.unlocked_sciences.iter().cloned());
                         }
                     }
                     // Also accept Upgrade_ naming via sciences list.
@@ -920,10 +925,10 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            if let Some(delivery) = o.aircraft.flights.cargo_delivery.as_mut() {
-                if finished.contains(&id.0) {
-                    delivery.flight.finish_delivery();
-                }
+            if let Some(delivery) = o.aircraft.flights.cargo_delivery.as_mut()
+                && finished.contains(&id.0)
+            {
+                delivery.flight.finish_delivery();
             }
         }
 

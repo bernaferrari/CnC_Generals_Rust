@@ -154,7 +154,7 @@ impl LaserSegmentUpload {
                     end,
                     width,
                     tile_factor,
-                    scroll_offset: authored_scroll.unwrap_or_else(|| (i as f32) * 0.05),
+                    scroll_offset: authored_scroll.unwrap_or((i as f32) * 0.05),
                 };
                 push(&host, color, &stream.texture_name);
             }

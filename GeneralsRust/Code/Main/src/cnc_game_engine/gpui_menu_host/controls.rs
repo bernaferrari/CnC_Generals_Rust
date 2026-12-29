@@ -175,8 +175,10 @@ pub(super) fn capture_loading_window(briefing: &mut crate::gpui_menu::LoadingBri
     let text = window.get_text();
     match layout {
         "LegalPage.wnd" | "SinglePlayerLoadScreen.wnd" | "ShellGameLoadScreen.wnd" => {
-            if suffix.starts_with("Parent") || suffix.is_empty() {
-                if let Some(name) = image() { briefing.background.name.get_or_insert(name); }
+            if (suffix.starts_with("Parent") || suffix.is_empty())
+                && let Some(name) = image()
+            {
+                briefing.background.name.get_or_insert(name);
             }
         }
         "ChallengeLoadScreen.wnd" => {

@@ -32,14 +32,11 @@ impl<'a> CommandExecutor<'a> {
         let max_x = max.x.max(1000.0) + pad;
         let min_z = min.z.min(-1000.0) - pad;
         let max_z = max.z.max(1000.0) + pad;
-        let ok = location.x >= min_x
-            && location.x <= max_x
-            && location.z >= min_z
-            && location.z <= max_z;
-        ok
+
+        location.x >= min_x && location.x <= max_x && location.z >= min_z && location.z <= max_z
     }
 
-    /// C++ `canEnterObject` legality mirror.  Dock uses the distinct
+/// C++ `canEnterObject` legality mirror.  Dock uses the distinct
     /// `can_issue_dock` path below; a SupplyCenter/Warehouse is never treated
     /// as a generic container.
     pub(super) fn can_issue_enter(&self, unit_id: ObjectId, target_id: ObjectId) -> bool {

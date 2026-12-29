@@ -73,7 +73,7 @@ impl CosmicLabelRasterizer {
 
     fn rasterize_label(&mut self, lines: &[String], color: [u8; 4]) -> Vec<u8> {
         let mut rgba = vec![0u8; (LABEL_WIDTH * LABEL_HEIGHT * 4) as usize];
-        for px in rgba.chunks_exact_mut(4) {
+        for px in rgba.as_chunks_mut::<4>().0 {
             px.copy_from_slice(&[0, 0, 0, 170]);
         }
         let attrs = Attrs::new().family(Family::SansSerif);
@@ -595,7 +595,7 @@ impl GridCompositor {
         let mut rgba = Vec::with_capacity((row * h) as usize);
         for y in 0..h {
             let start = (y * padded) as usize;
-            for px in data[start..start + row as usize].chunks_exact(4) {
+            for px in data[start..start + row as usize].as_chunks::<4>().0 {
                 if bgra {
                     rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
                 } else {

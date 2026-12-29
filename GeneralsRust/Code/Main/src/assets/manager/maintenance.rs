@@ -133,11 +133,11 @@ impl AssetManager {
             roots.push(cwd.join("Art").join("Textures"));
         }
 
-        if let Ok(exe) = env::current_exe() {
-            if let Some(parent) = exe.parent() {
-                roots.push(parent.join("Art").join("Textures"));
-                roots.push(parent.join("../Art/Textures"));
-            }
+        if let Ok(exe) = env::current_exe()
+            && let Some(parent) = exe.parent()
+        {
+            roots.push(parent.join("Art").join("Textures"));
+            roots.push(parent.join("../Art/Textures"));
         }
 
         roots.push(

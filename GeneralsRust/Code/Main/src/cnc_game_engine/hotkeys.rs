@@ -1130,54 +1130,56 @@ impl CnCGameEngine {
     pub(super) fn route_key_to_chat_panel(&mut self, key: &Key) -> bool {
         use crate::ui::KeyCode;
         // Prefer UI key mapping then character text insert.
-        if let Some(ui_key) = Self::to_ui_key_code(key) {
-            if self.control.chat_panel.press_key(ui_key) {
-                // Drain sent messages into HUD log.
-                for ev in self.control.chat_panel.drain_events() {
-                    if let crate::ui::ChatEvent::MessageSent { text, target } = ev {
-                        let prefix = match target {
-                            crate::ui::ChatTarget::All => "[All]",
-                            crate::ui::ChatTarget::Allies => "[Allies]",
-                            crate::ui::ChatTarget::Player(_) => "[Whisper]",
-                        };
-                        let msg = format!("{prefix} {text}");
-                        self.host_push_info_message(&msg);
-                        if let Some(session) = self.live_multiplayer.as_ref() {
-                            let mask = match target {
-                                crate::ui::ChatTarget::All => 0xFF,
-                                crate::ui::ChatTarget::Allies => {
-                                    let local_id = self.local_player_id_for_ui();
-                                    let local_team = self
-                                        .game_logic
-                                        .get_player(local_id)
-                                        .map(|p| p.team);
-                                    let mut allied_mask = 0u8;
-                                    for pid in 0u32..8 {
-                                        if let Some(p) = self.game_logic.get_player(pid) {
-                                            if Some(p.team) == local_team {
-                                                allied_mask |= 1u8 << (pid as u8);
-                                            }
-                                        }
+        if let Some(ui_key) = Self::to_ui_key_code(key)
+            && self.control.chat_panel.press_key(ui_key)
+        {
+            // Drain sent messages into HUD log.
+            for ev in self.control.chat_panel.drain_events() {
+                if let crate::ui::ChatEvent::MessageSent { text, target } = ev {
+                    let prefix = match target {
+                        crate::ui::ChatTarget::All => "[All]",
+                        crate::ui::ChatTarget::Allies => "[Allies]",
+                        crate::ui::ChatTarget::Player(_) => "[Whisper]",
+                    };
+                    let msg = format!("{prefix} {text}");
+                    self.host_push_info_message(&msg);
+                    if let Some(session) = self.live_multiplayer.as_ref() {
+                        let mask = match target {
+                            crate::ui::ChatTarget::All => 0xFF,
+                            crate::ui::ChatTarget::Allies => {
+                                let local_id = self.local_player_id_for_ui();
+                                let local_team =
+                                    self.game_logic.get_player(local_id).map(|p| p.team);
+                                let mut allied_mask = 0u8;
+                                for pid in 0u32..8 {
+                                    if let Some(p) = self.game_logic.get_player(pid)
+                                        && Some(p.team) == local_team
+                                    {
+                                        allied_mask |= 1u8 << (pid as u8);
                                     }
-                                    if allied_mask == 0 { 0xFF } else { allied_mask }
                                 }
-                                crate::ui::ChatTarget::Player(pid) => {
-                                    if pid < 8 { 1u8 << (pid as u8) } else { 0xFF }
-                                }
-                            };
-                            if let Err(err) = session.send_chat(text, mask) {
-                                warn!("Failed to send live multiplayer chat: {err}");
+                                if allied_mask == 0 { 0xFF } else { allied_mask }
                             }
+                            crate::ui::ChatTarget::Player(pid) => {
+                                if pid < 8 {
+                                    1u8 << pid
+                                } else {
+                                    0xFF
+                                }
+                            }
+                        };
+                        if let Err(err) = session.send_chat(text, mask) {
+                            warn!("Failed to send live multiplayer chat: {err}");
                         }
                     }
                 }
-                return true;
             }
+            return true;
         }
-        if let Key::Character(s) = key {
-            if self.control.chat_panel.type_text(s) {
-                return true;
-            }
+        if let Key::Character(s) = key
+            && self.control.chat_panel.type_text(s)
+        {
+            return true;
         }
         false
     }

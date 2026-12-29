@@ -311,47 +311,67 @@ impl GameLogic {
                         AuthoredObjectCreationUpgrade { state_index, data }
                     ));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("ReplaceObjectUpgrade") {
-                    let data = upgrade_data_view::<ReplaceObjectUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("ReplaceObjectUpgrade")
+                {
+                    let data = upgrade_data_view::<ReplaceObjectUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::ReplaceObject(
                         AuthoredReplaceObjectUpgrade { source_index, data },
                     ));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("ModelConditionUpgrade") {
-                    let data = upgrade_data_view::<ModelConditionUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("ModelConditionUpgrade")
+                {
+                    let data = upgrade_data_view::<ModelConditionUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::Visual(AuthoredVisualUpgrade {
                         source_index,
                         effect: VisualUpgradeEffect::ModelCondition(data),
                     }));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("SubObjectsUpgrade") {
-                    let data = upgrade_data_view::<SubObjectsUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("SubObjectsUpgrade")
+                {
+                    let data = upgrade_data_view::<SubObjectsUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::Visual(AuthoredVisualUpgrade {
                         source_index,
                         effect: VisualUpgradeEffect::SubObjects(data),
                     }));
                 }
                 if module.name.as_str().eq_ignore_ascii_case("ArmorUpgrade") {
-                    let data = upgrade_data_view::<ArmorUpgradeModuleData>(&module.data)?;
+                    let data = upgrade_data_view::<ArmorUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::Armor(AuthoredArmorUpgrade {
                         source_index, data,
                     }));
                 }
                 if module.name.as_str().eq_ignore_ascii_case("StealthUpgrade") {
-                    let data = upgrade_data_view::<StealthUpgradeModuleData>(&module.data)?;
+                    let data = upgrade_data_view::<StealthUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::Stealth(AuthoredStealthUpgrade {
                         source_index,
                         data,
                     }));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("CommandSetUpgrade") {
-                    let data = upgrade_data_view::<CommandSetUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("CommandSetUpgrade")
+                {
+                    let data = upgrade_data_view::<CommandSetUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::CommandSet(
                         AuthoredCommandSetUpgrade { source_index, data },
                     ));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("StatusBitsUpgrade") {
-                    let data = upgrade_data_view::<StatusBitsUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("StatusBitsUpgrade")
+                {
+                    let data = upgrade_data_view::<StatusBitsUpgradeModuleData>(module.data)?;
                     let state_index = status_bits_index;
                     status_bits_index += 1;
                     return Some(AuthoredOrderedUpgrade::StatusBits(
@@ -364,8 +384,12 @@ impl GameLogic {
                     cost_modifier_index += 1;
                     return Some(AuthoredOrderedUpgrade::CostModifier(cost));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("PowerPlantUpgrade") {
-                    let data = upgrade_data_view::<PowerPlantUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("PowerPlantUpgrade")
+                {
+                    let data = upgrade_data_view::<PowerPlantUpgradeModuleData>(module.data)?;
                     let tag = module.module_tag.as_str();
                     let executed_key = super::super::authored_upgrade_modules::control_rods_upgrade_key(
                         power_plant_index,
@@ -378,7 +402,7 @@ impl GameLogic {
                     }));
                 }
                 if module.name.as_str().eq_ignore_ascii_case("RadarUpgrade") {
-                    let data = upgrade_data_view::<RadarUpgradeModuleData>(&module.data)?;
+                    let data = upgrade_data_view::<RadarUpgradeModuleData>(module.data)?;
                     let state_index = radar_index;
                     radar_index += 1;
                     return Some(AuthoredOrderedUpgrade::Radar(AuthoredRadarUpgrade {
@@ -386,32 +410,52 @@ impl GameLogic {
                         data,
                     }));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("PassengersFireUpgrade") {
-                    let data = upgrade_data_view::<PassengersFireUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("PassengersFireUpgrade")
+                {
+                    let data = upgrade_data_view::<PassengersFireUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::PassengersFire(
                         AuthoredPassengersFireUpgrade { source_index, data }
                     ));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("MaxHealthUpgrade") {
-                    let data = upgrade_data_view::<MaxHealthUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("MaxHealthUpgrade")
+                {
+                    let data = upgrade_data_view::<MaxHealthUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::MaxHealth(
                         AuthoredMaxHealthUpgrade { source_index, data }
                     ));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("GrantScienceUpgrade") {
-                    let data = upgrade_data_view::<GrantScienceUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("GrantScienceUpgrade")
+                {
+                    let data = upgrade_data_view::<GrantScienceUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::GrantScience(
                         AuthoredGrantScienceUpgrade { source_index, data }
                     ));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("ExperienceScalarUpgrade") {
-                    let data = upgrade_data_view::<ExperienceScalarUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("ExperienceScalarUpgrade")
+                {
+                    let data = upgrade_data_view::<ExperienceScalarUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::ExperienceScalar(
                         AuthoredExperienceScalarUpgrade { source_index, data }
                     ));
                 }
-                if module.name.as_str().eq_ignore_ascii_case("ActiveShroudUpgrade") {
-                    let data = upgrade_data_view::<ActiveShroudUpgradeModuleData>(&module.data)?;
+                if module
+                    .name
+                    .as_str()
+                    .eq_ignore_ascii_case("ActiveShroudUpgrade")
+                {
+                    let data = upgrade_data_view::<ActiveShroudUpgradeModuleData>(module.data)?;
                     return Some(AuthoredOrderedUpgrade::ActiveShroud(
                         AuthoredActiveShroudUpgrade { source_index, data }
                     ));
@@ -651,16 +695,18 @@ impl GameLogic {
                         .objects
                         .get(&object_id)
                         .and_then(|object| self.player_owner_for_host_object(object))
+                        && let Some(player) = self.roster.players.get_mut(&owner_id)
                     {
-                        if let Some(player) = self.roster.players.get_mut(&owner_id) {
-                            let data = module.data.read();
-                            player.add_authored_kind_of_production_cost_change(
-                                data.kind_of(),
-                                data.percentage(),
-                            );
-                            if let Some(upgrade) = pending_upgrade {
-                                self.behavior.upgrade_effects.upgrade_module_log.record_cost(upgrade);
-                            }
+                        let data = module.data.read();
+                        player.add_authored_kind_of_production_cost_change(
+                            data.kind_of(),
+                            data.percentage(),
+                        );
+                        if let Some(upgrade) = pending_upgrade {
+                            self.behavior
+                                .upgrade_effects
+                                .upgrade_module_log
+                                .record_cost(upgrade);
                         }
                     }
                     Ok(())
@@ -684,13 +730,15 @@ impl GameLogic {
                 }
                 AuthoredOrderedUpgrade::PassengersFire(_) => {
                     let owner = self.redirected_containment_owner(object_id);
-                    if let Some(contain) = self.objects.get_mut(&owner) {
-                        if contain.thing().template.transport.contain_module.kind
+                    if let Some(contain) = self.objects.get_mut(&owner)
+                        && contain.thing().template.transport.contain_module.kind
                             != crate::game_logic::ContainModuleKind::None
-                        {
-                            contain.transit.passengers.passengers_allowed_to_fire = true;
-                            self.behavior.behavior_modules.passengers_fire_upgrade_reg.record_apply(1);
-                        }
+                    {
+                        contain.transit.passengers.passengers_allowed_to_fire = true;
+                        self.behavior
+                            .behavior_modules
+                            .passengers_fire_upgrade_reg
+                            .record_apply(1);
                     }
                     Ok(())
                 }
@@ -727,11 +775,9 @@ impl GameLogic {
                                 &mut |event| {
                                     if event
                                         == game_engine::common::message_stream::ReceivingRankScienceUi::ScienceAdded
-                                    {
-                                        if let Some(ui) = ui.as_deref_mut() {
+                                        && let Some(ui) = ui.as_deref_mut() {
                                             ui.mark_control_bar_dirty();
                                         }
-                                    }
                                 },
                             );
                             if gained {
@@ -818,74 +864,135 @@ impl GameLogic {
                     }
                 }
             };
-            if self.object_birth_matches(object_id, &birth) {
-                if let Some(object) = self.objects.get_mut(&object_id) {
-                    match module {
-                        AuthoredOrderedUpgrade::ObjectCreation(module) => {
-                            if let Some(executed) = object
-                                .armament.upgrades.applied_modules.object_creation_upgrade_executed
-                                .get_mut(module.state_index)
-                            {
-                                *executed = true;
-                            }
+            if self.object_birth_matches(object_id, &birth)
+                && let Some(object) = self.objects.get_mut(&object_id)
+            {
+                match module {
+                    AuthoredOrderedUpgrade::ObjectCreation(module) => {
+                        if let Some(executed) = object
+                            .armament
+                            .upgrades
+                            .applied_modules
+                            .object_creation_upgrade_executed
+                            .get_mut(module.state_index)
+                        {
+                            *executed = true;
                         }
-                        AuthoredOrderedUpgrade::StatusBits(module) => {
-                            if let Some(executed) = object
-                                .armament.upgrades.applied_modules.status_bits_upgrade_executed
-                                .get_mut(module.state_index)
-                            {
-                                *executed = true;
-                            }
+                    }
+                    AuthoredOrderedUpgrade::StatusBits(module) => {
+                        if let Some(executed) = object
+                            .armament
+                            .upgrades
+                            .applied_modules
+                            .status_bits_upgrade_executed
+                            .get_mut(module.state_index)
+                        {
+                            *executed = true;
                         }
-                        AuthoredOrderedUpgrade::CostModifier(module) => {
-                            if let Some(executed) = object
-                                .armament.upgrades.applied_modules.cost_modifier_upgrade_executed
-                                .get_mut(module.state_index)
-                            {
-                                *executed = true;
-                            }
+                    }
+                    AuthoredOrderedUpgrade::CostModifier(module) => {
+                        if let Some(executed) = object
+                            .armament
+                            .upgrades
+                            .applied_modules
+                            .cost_modifier_upgrade_executed
+                            .get_mut(module.state_index)
+                        {
+                            *executed = true;
                         }
-                        AuthoredOrderedUpgrade::PowerPlant(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key);
-                        }
-                        AuthoredOrderedUpgrade::Radar(module) => {
-                            object.armament.upgrades.applied_modules.radar_upgrade_executed[module.state_index] = true;
-                        }
-                        AuthoredOrderedUpgrade::ReplaceObject(module) => {
-                            // UpgradeMux persists this per-module latch even
-                            // when the authored replacement template is absent.
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::Visual(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::Armor(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::Stealth(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::CommandSet(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::PassengersFire(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::MaxHealth(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::GrantScience(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::ExperienceScalar(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::ActiveShroud(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
-                        AuthoredOrderedUpgrade::Weapon(module) => {
-                            object.armament.upgrades.applied_upgrades.insert(module.executed_key());
-                        }
+                    }
+                    AuthoredOrderedUpgrade::PowerPlant(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key);
+                    }
+                    AuthoredOrderedUpgrade::Radar(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_modules
+                            .radar_upgrade_executed[module.state_index] = true;
+                    }
+                    AuthoredOrderedUpgrade::ReplaceObject(module) => {
+                        // UpgradeMux persists this per-module latch even
+                        // when the authored replacement template is absent.
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::Visual(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::Armor(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::Stealth(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::CommandSet(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::PassengersFire(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::MaxHealth(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::GrantScience(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::ExperienceScalar(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::ActiveShroud(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
+                    }
+                    AuthoredOrderedUpgrade::Weapon(module) => {
+                        object
+                            .armament
+                            .upgrades
+                            .applied_upgrades
+                            .insert(module.executed_key());
                     }
                 }
             }
@@ -930,21 +1037,21 @@ impl GameLogic {
             .fold(UpgradeMask::none(), |mask, template| {
                 mask | template.get_mask()
             });
-        if let Some(owner_id) = self.player_owner_for_host_object(object) {
-            if let Some(player) = self.roster.players.get(&owner_id) {
-                mask |= player
-                    .completed_upgrades
-                    .iter()
-                    .filter_map(|name| self.upgrade_template(name))
-                    .fold(UpgradeMask::none(), |mask, template| {
-                        mask | template.get_mask()
-                    });
-            }
+        if let Some(owner_id) = self.player_owner_for_host_object(object)
+            && let Some(player) = self.roster.players.get(&owner_id)
+        {
+            mask |= player
+                .completed_upgrades
+                .iter()
+                .filter_map(|name| self.upgrade_template(name))
+                .fold(UpgradeMask::none(), |mask, template| {
+                    mask | template.get_mask()
+                });
         }
-        if let Some(pending) = pending_upgrade {
-            if let Some(template) = self.upgrade_template(pending) {
-                mask |= template.get_mask();
-            }
+        if let Some(pending) = pending_upgrade
+            && let Some(template) = self.upgrade_template(pending)
+        {
+            mask |= template.get_mask();
         }
         mask
     }

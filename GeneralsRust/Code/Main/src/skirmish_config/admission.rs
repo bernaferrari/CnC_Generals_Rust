@@ -444,7 +444,7 @@ pub(super) fn admit_resolved_slots(
         let _ = logic.ensure_replay_observer_player();
     }
     logic.install_replay_observer_side();
-    logic.set_install_multiplayer_scripts(skirmish_num_teams(&assigned) > 1);
+    logic.set_install_multiplayer_scripts(skirmish_num_teams(assigned) > 1);
 
     let _ = human_id;
     Ok(())

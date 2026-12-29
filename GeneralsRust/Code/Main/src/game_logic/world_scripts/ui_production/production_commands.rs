@@ -355,7 +355,7 @@ impl GameLogic {
                 && !Self::template_is_produced_at_helipad(template)
             {
                 self.airfield_parking_capacity(producer_id)
-                    .map_or(true, |capacity| {
+                    .is_none_or(|capacity| {
                         let capacity = u32::try_from(capacity).unwrap_or(u32::MAX);
                         self.airfield_parking_occupied_or_queued(producer_id) >= capacity
                     })
@@ -579,9 +579,8 @@ impl GameLogic {
                         let is_local = self.is_local_player(pid);
                         self.try_eva_insufficient_funds(pid);
                         // C++ ControlBarCommandProcessing.cpp:388-389 — every
-                        if is_local {
-                            if let Some(ui) = effects.ui.as_deref_mut() { ui.hud_message("GUI:NotEnoughMoneyToBuild", self.get_frame()); }
-                        }
+                        if is_local
+                            && let Some(ui) = effects.ui.as_deref_mut() { ui.hud_message("GUI:NotEnoughMoneyToBuild", self.get_frame()); }
                     }
                 }
             } else if can_make

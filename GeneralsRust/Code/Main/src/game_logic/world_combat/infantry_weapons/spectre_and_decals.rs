@@ -16,7 +16,7 @@ impl GameLogic {
         target_pos: Vec3,
         radius: f32,
     ) -> bool {
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         let owner = self
             .objects
             .get(&host_id)
@@ -333,7 +333,7 @@ impl GameLogic {
     ) {
         use crate::game_logic::host_spectre_gunship_update::apply_spectre_door_and_afterburner;
         use crate::game_logic::host_upgrade_module::HostLocomotorSetKind;
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         let draw_icon_ui = self.get_draw_icon_ui();
         let ids: Vec<ObjectId> = self
             .objects

@@ -129,10 +129,10 @@ impl GameLogic {
                     if let Some(jet) = self.objects.get_mut(&id) {
                         jet.aircraft.flights.return_to_base_requested = true;
                     }
-                    if self.try_return_to_base_rearm_with_effects(id, effects) {
-                        if let Some(jet) = self.objects.get_mut(&id) {
-                            jet.leave_circling_dead_airfield();
-                        }
+                    if self.try_return_to_base_rearm_with_effects(id, effects)
+                        && let Some(jet) = self.objects.get_mut(&id)
+                    {
+                        jet.leave_circling_dead_airfield();
                     }
                 }
                 JetAiTickAction::ResumePending => {
@@ -273,10 +273,8 @@ impl GameLogic {
                 .objects
                 .get(&tid)
                 .is_some_and(|atk| atk.is_alive() && atk.targeting.target == Some(jet_id));
-            if !keep {
-                if let Some(jet) = self.objects.get_mut(&jet_id) {
-                    jet.add_jet_targeter(tid, false, now);
-                }
+            if !keep && let Some(jet) = self.objects.get_mut(&jet_id) {
+                jet.add_jet_targeter(tid, false, now);
             }
         }
     }
@@ -560,14 +558,11 @@ impl GameLogic {
                     );
                 }
             }
-            let need_path = self
-                .objects
-                .get(&jet_id)
-                .is_some_and(|jet| jet.movement.path.is_empty() && !jet.motion.navigation.waiting_for_path);
-            if need_path {
-                if let Some(goal) = goal {
-                    let _ = self.assign_unit_path(jet_id, goal, &[]);
-                }
+            let need_path = self.objects.get(&jet_id).is_some_and(|jet| {
+                jet.movement.path.is_empty() && !jet.motion.navigation.waiting_for_path
+            });
+            if need_path && let Some(goal) = goal {
+                let _ = self.assign_unit_path(jet_id, goal, &[]);
             }
             return Ok(());
         }

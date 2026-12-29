@@ -71,7 +71,7 @@ impl ClientDrawableStateSnapshot {
     pub fn has_finite_visual_values(&self) -> bool {
         self.animation
             .as_ref()
-            .map_or(true, ClientDrawableAnimationSnapshot::has_finite_values)
+            .is_none_or(ClientDrawableAnimationSnapshot::has_finite_values)
             && self
                 .recoil_slots
                 .iter()

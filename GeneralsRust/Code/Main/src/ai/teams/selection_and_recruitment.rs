@@ -236,13 +236,13 @@ impl AIPlayer {
         let ordinary = self.ordinary_timing.is_some();
         // AIPlayer.cpp:1618–1620 attempts ordinary reinforcement before
         // returning to queueUnits (which starts by checking supply trucks).
-        if ordinary && order.num_completed == 0 {
-            if let Some(factory) = self.find_factory_and_clear_captures(game_logic, &thing, false)
-                && game_logic.enqueue_production(factory, thing)
-            {
-                order.factory_id = Some(factory);
-                order.queued_count = 1;
-            }
+        if ordinary
+            && order.num_completed == 0
+            && let Some(factory) = self.find_factory_and_clear_captures(game_logic, &thing, false)
+            && game_logic.enqueue_production(factory, thing)
+        {
+            order.factory_id = Some(factory);
+            order.queued_count = 1;
         }
         let started = if ordinary {
             game_logic.timing.frame
@@ -299,13 +299,12 @@ impl AIPlayer {
         // Leftover Coord3D (X east, Y north, Z up) → host Vec3 (X, Y=up, Z=north).
         // Recruit rank uses leftover XY only in the sim-owned scan; leftover
         // Z/up must not flip nearest or push a default-team fallback past maxDist.
-        if let Ok(factory) = self.team_factory.lock() {
-            if let Some(proto) = factory.find_team_prototype(team_name) {
-                if proto.has_home_location() {
-                    let loc = proto.home_location();
-                    return (Vec3::new(loc.x, loc.z, loc.y), true);
-                }
-            }
+        if let Ok(factory) = self.team_factory.lock()
+            && let Some(proto) = factory.find_team_prototype(team_name)
+            && proto.has_home_location()
+        {
+            let loc = proto.home_location();
+            return (Vec3::new(loc.x, loc.z, loc.y), true);
         }
         (self.base_center, self.base_center_set)
     }
@@ -401,16 +400,16 @@ impl AIPlayer {
             .and_then(|id| factory.instances().find_by_id(id))
             .filter(|team| team.read().ok().is_some_and(|team| team.get_name() == name))
             .or_else(|| factory.instances().first_for_prototype(name));
-        if let Some(team) = team {
-            if let Ok(tg) = team.read() {
-                return (
-                    tg.is_active(),
-                    proto_ai,
-                    tg.is_recruitability_set(),
-                    priority,
-                    tg.is_recruitable(),
-                );
-            }
+        if let Some(team) = team
+            && let Ok(tg) = team.read()
+        {
+            return (
+                tg.is_active(),
+                proto_ai,
+                tg.is_recruitability_set(),
+                priority,
+                tg.is_recruitable(),
+            );
         }
         (true, proto_ai, false, priority, false)
     }

@@ -111,7 +111,7 @@ impl GameLogic {
         // Keep the current production visitation order and strict tie rule.
         for (&id, object) in self.objects.registered() {
             if object.status.off_map != source_off_map
-                || !names.iter().any(|name| object.identity.template_name == *name)
+                || !names.contains(&object.identity.template_name)
             {
                 continue;
             }

@@ -82,10 +82,10 @@ impl ThingTemplate {
             .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("none"))
             .map(|n| n.to_string())
             .collect();
-        if self.locomotion.locomotor_name.is_none() {
-            if let Some(first) = self.locomotion.locomotor_set_names.first() {
-                self.locomotion.locomotor_name = Some(first.clone());
-            }
+        if self.locomotion.locomotor_name.is_none()
+            && let Some(first) = self.locomotion.locomotor_set_names.first()
+        {
+            self.locomotion.locomotor_name = Some(first.clone());
         }
         self
     }
@@ -126,10 +126,10 @@ impl ThingTemplate {
         if let Some(w) = &self.weapons.secondary_weapon {
             return Some(w.clone());
         }
-        if let Some(name) = self.weapons.secondary_weapon_name.as_deref() {
-            if let Some(w) = Self::weapon_from_host_store_at(name, frame) {
-                return Some(w);
-            }
+        if let Some(name) = self.weapons.secondary_weapon_name.as_deref()
+            && let Some(w) = Self::weapon_from_host_store_at(name, frame)
+        {
+            return Some(w);
         }
         None
     }
@@ -223,21 +223,21 @@ impl ThingTemplate {
             }
             let lower = key.to_ascii_lowercase();
             if lower.starts_with("preferredagainst") {
-                if let Some((slot, kinds)) = parse_preferred_against_value(value) {
-                    if let Some(slot_kinds) = self.weapons.preferred_against.get_mut(slot as usize) {
-                        *slot_kinds = kinds;
-                    }
+                if let Some((slot, kinds)) = parse_preferred_against_value(value)
+                    && let Some(slot_kinds) = self.weapons.preferred_against.get_mut(slot as usize)
+                {
+                    *slot_kinds = kinds;
                 }
                 continue;
             }
-            if lower.starts_with("autochoosesources") {
-                if let Some((slot, mask)) = parse_auto_choose_value(value) {
-                    if let Some(slot_mask) = self.weapons.auto_choose_masks.get_mut(slot as usize) {
-                        *slot_mask = mask;
-                    }
-                    if slot == 0 && mask == 0 {
-                        self.weapons.primary_auto_choose_none = true;
-                    }
+            if lower.starts_with("autochoosesources")
+                && let Some((slot, mask)) = parse_auto_choose_value(value)
+            {
+                if let Some(slot_mask) = self.weapons.auto_choose_masks.get_mut(slot as usize) {
+                    *slot_mask = mask;
+                }
+                if slot == 0 && mask == 0 {
+                    self.weapons.primary_auto_choose_none = true;
                 }
             }
         }

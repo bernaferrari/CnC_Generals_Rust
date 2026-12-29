@@ -217,22 +217,23 @@ impl GameLogic {
         }
 
         // C++ AIUpdate.cpp:4520-4535 — team common victim before mood scan rate.
-        if called_by_ai && attitude >= 0 {
-            if let Some(team_victim) = self.host_team_common_target(unit_id) {
-                // C++ getNextMoodTarget: caller can-attack vetoes this member
-                // only. Team::getTeamTargetObject never clears on that check.
-                let can = matches!(
-                    self.get_able_to_attack_specific_object(
-                        unit_id,
-                        team_victim,
-                        AbleToAttackType::NewTarget,
-                        false,
-                    ),
-                    CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
-                );
-                if can {
-                    return Some(team_victim);
-                }
+        if called_by_ai
+            && attitude >= 0
+            && let Some(team_victim) = self.host_team_common_target(unit_id)
+        {
+            // C++ getNextMoodTarget: caller can-attack vetoes this member
+            // only. Team::getTeamTargetObject never clears on that check.
+            let can = matches!(
+                self.get_able_to_attack_specific_object(
+                    unit_id,
+                    team_victim,
+                    AbleToAttackType::NewTarget,
+                    false,
+                ),
+                CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
+            );
+            if can {
+                return Some(team_victim);
             }
         }
         if called_by_ai {
@@ -261,21 +262,23 @@ impl GameLogic {
         if attitude == -1 && controller_is_human == Some(false) && !last_dmg_healing {
             return last_dmg;
         }
-        if let Some(container_id) = self.objects.get(&unit_id).and_then(|o| o.transit.contained_by) {
-            if let Some(container) = self.objects.get(&container_id) {
-                range += container.display.selection_radius.max(0.0);
-            }
+        if let Some(container_id) = self
+            .objects
+            .get(&unit_id)
+            .and_then(|o| o.transit.contained_by)
+            && let Some(container) = self.objects.get(&container_id)
+        {
+            range += container.display.selection_radius.max(0.0);
         }
 
         // C++ findClosestEnemy flags.
         use find_enemy_flags::*;
         let mut flags = CAN_ATTACK;
-        if let Some(o) = self.objects.get(&unit_id) {
-            if self.aidata_attack_uses_line_of_sight()
-                && o.is_kind_of(crate::game_logic::KindOf::AttackNeedsLineOfSight)
-            {
-                flags |= CAN_SEE;
-            }
+        if let Some(o) = self.objects.get(&unit_id)
+            && self.aidata_attack_uses_line_of_sight()
+            && o.is_kind_of(crate::game_logic::KindOf::AttackNeedsLineOfSight)
+        {
+            flags |= CAN_SEE;
         }
         if called_by_ai && controller_is_human == Some(true) {
             flags |= WITHIN_ATTACK_RANGE | UNFOGGED;

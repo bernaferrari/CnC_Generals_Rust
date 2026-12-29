@@ -19,13 +19,12 @@ impl Object {
         self.set_status_moving(false);
         if self.motion.locomotor.ultra_accurate
             && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self)
+            && let Some(goal) = goal
         {
-            if let Some(goal) = goal {
-                let delta = goal - self.get_position();
-                let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-                if delta.x * delta.x + delta.z * delta.z < cell * cell {
-                    self.motion.navigation.final_position = FinalPosition::new(goal, false);
-                }
+            let delta = goal - self.get_position();
+            let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
+            if delta.x * delta.x + delta.z * delta.z < cell * cell {
+                self.motion.navigation.final_position = FinalPosition::new(goal, false);
             }
         }
     }

@@ -570,17 +570,17 @@ impl HostAuroraBombRegistry {
         objects_hit: u32,
         objects_destroyed: u32,
     ) {
-        if let Some(mission) = self.missions.get_mut(&mission_id) {
-            if mission.phase == HostAuroraBombPhase::Queued {
-                mission.phase = HostAuroraBombPhase::Completed;
-                mission.damage_dealt = damage_dealt.max(0.0);
-                mission.objects_hit = objects_hit;
-                mission.objects_destroyed = objects_destroyed;
-                self.completion_count = self.completion_count.saturating_add(1);
-                self.damage_dealt += damage_dealt.max(0.0);
-                self.objects_destroyed = self.objects_destroyed.saturating_add(objects_destroyed);
-                self.completed_this_frame.push(mission_id);
-            }
+        if let Some(mission) = self.missions.get_mut(&mission_id)
+            && mission.phase == HostAuroraBombPhase::Queued
+        {
+            mission.phase = HostAuroraBombPhase::Completed;
+            mission.damage_dealt = damage_dealt.max(0.0);
+            mission.objects_hit = objects_hit;
+            mission.objects_destroyed = objects_destroyed;
+            self.completion_count = self.completion_count.saturating_add(1);
+            self.damage_dealt += damage_dealt.max(0.0);
+            self.objects_destroyed = self.objects_destroyed.saturating_add(objects_destroyed);
+            self.completed_this_frame.push(mission_id);
         }
     }
 }

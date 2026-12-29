@@ -91,7 +91,7 @@ impl GameLogic {
                 .wrapping_mul(0x9e37_79b9_7f4a_7c15)
                 ^ t.height_map().revision()
         });
-        let surface = (water_rev, self.pathfinding_system.grid.terrain_gen as u64);
+        let surface = (water_rev, self.pathfinding_system.grid.terrain_gen);
         if self.battle.environment.rest_surface != Some(surface) {
             self.objects.wake_all();
             self.battle.environment.rest_surface = Some(surface);
@@ -293,10 +293,9 @@ impl GameLogic {
                     b_id,
                     presentation_effects,
                 )?
+                && let Some(a) = self.objects.get_mut(&a_id)
             {
-                if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.motion.collision.collision_interaction.last_collidee = Some(b_id);
-                }
+                a.motion.collision.collision_interaction.last_collidee = Some(b_id);
             }
             return Ok(true);
         }
@@ -318,10 +317,9 @@ impl GameLogic {
                     a_id,
                     presentation_effects,
                 )?
+                && let Some(a) = self.objects.get_mut(&a_id)
             {
-                if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.motion.collision.collision_interaction.last_collidee = Some(b_id);
-                }
+                a.motion.collision.collision_interaction.last_collidee = Some(b_id);
             }
             return Ok(true);
         }
@@ -404,10 +402,8 @@ impl GameLogic {
                 us_radius,
                 presentation_effects,
             )?;
-            if handled {
-                if let Some(a) = self.objects.get_mut(&a_id) {
-                    a.motion.collision.collision_interaction.last_collidee = Some(b_id);
-                }
+            if handled && let Some(a) = self.objects.get_mut(&a_id) {
+                a.motion.collision.collision_interaction.last_collidee = Some(b_id);
             }
             return Ok(handled);
         }
@@ -474,27 +470,26 @@ impl GameLogic {
                             (prev.movement.path.len() >= 2).then(|| prev.movement.path.coords())
                         })
                     });
-                if !a_path.is_empty() {
-                    if self.objects.get(&other_id).is_some() {
-                        let yield_path = self.find_move_away_path_with_retry(
-                            other_id,
-                            a_id,
-                            &a_path,
-                            prev_path.as_deref(),
-                        );
-                        if let Some(path) = yield_path {
-                            let mut installed = false;
-                            if let Some(other) = self.objects.get_mut(&other_id) {
-                                installed = other.apply_move_away_path(a_id, &path, self.timing.frame);
-                                if other.motion.collision.ignore_collisions_until_frame > 0
-                                    && other.motion.collision.ignore_collisions_until_frame < 100_000
-                                {
-                                    other.motion.collision.ignore_collisions_until_frame = frame.saturating_add(60);
-                                }
+                if !a_path.is_empty() && self.objects.get(&other_id).is_some() {
+                    let yield_path = self.find_move_away_path_with_retry(
+                        other_id,
+                        a_id,
+                        &a_path,
+                        prev_path.as_deref(),
+                    );
+                    if let Some(path) = yield_path {
+                        let mut installed = false;
+                        if let Some(other) = self.objects.get_mut(&other_id) {
+                            installed = other.apply_move_away_path(a_id, &path, self.timing.frame);
+                            if other.motion.collision.ignore_collisions_until_frame > 0
+                                && other.motion.collision.ignore_collisions_until_frame < 100_000
+                            {
+                                other.motion.collision.ignore_collisions_until_frame =
+                                    frame.saturating_add(60);
                             }
-                            if installed {
-                                self.scoot_allies_off_mover_path(other_id);
-                            }
+                        }
+                        if installed {
+                            self.scoot_allies_off_mover_path(other_id);
                         }
                     }
                 }
@@ -535,27 +530,26 @@ impl GameLogic {
                             (prev.movement.path.len() >= 2).then(|| prev.movement.path.coords())
                         })
                     });
-                if !other_path.is_empty() {
-                    if self.objects.get(&a_id).is_some() {
-                        let yield_path = self.find_move_away_path_with_retry(
-                            a_id,
-                            other_id,
-                            &other_path,
-                            prev_path.as_deref(),
-                        );
-                        if let Some(path) = yield_path {
-                            let mut installed = false;
-                            if let Some(me) = self.objects.get_mut(&a_id) {
-                                installed = me.apply_move_away_path(other_id, &path, self.timing.frame);
-                                if me.motion.collision.ignore_collisions_until_frame > 0
-                                    && me.motion.collision.ignore_collisions_until_frame < 100_000
-                                {
-                                    me.motion.collision.ignore_collisions_until_frame = frame.saturating_add(60);
-                                }
+                if !other_path.is_empty() && self.objects.get(&a_id).is_some() {
+                    let yield_path = self.find_move_away_path_with_retry(
+                        a_id,
+                        other_id,
+                        &other_path,
+                        prev_path.as_deref(),
+                    );
+                    if let Some(path) = yield_path {
+                        let mut installed = false;
+                        if let Some(me) = self.objects.get_mut(&a_id) {
+                            installed = me.apply_move_away_path(other_id, &path, self.timing.frame);
+                            if me.motion.collision.ignore_collisions_until_frame > 0
+                                && me.motion.collision.ignore_collisions_until_frame < 100_000
+                            {
+                                me.motion.collision.ignore_collisions_until_frame =
+                                    frame.saturating_add(60);
                             }
-                            if installed {
-                                self.scoot_allies_off_mover_path(a_id);
-                            }
+                        }
+                        if installed {
+                            self.scoot_allies_off_mover_path(a_id);
                         }
                     }
                 }
@@ -566,57 +560,57 @@ impl GameLogic {
             .get_mut(&a_id)
             .and_then(|a| a.motion.movement_yield.unstack_partner.take());
         if let Some(b_id) = unstack {
-            if let Some(a) = self.objects.get(&a_id) {
-                if a.ai_state() == crate::game_logic::AIState::Idle {
-                    let mut dest = a.get_position();
-                    ({
-                        let ground_owner = self.services.world_services.terrain();
-                        let ground_loan = read_or_recover(ground_owner);
-                        let ground_source =
-                            crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                ground_loan.geometry(),
-                                self.scenario.map_load.map_loaded,
-                                self.battle.terrain.as_ref(),
-                                &self.pathfinding_system.grid,
-                            );
-                        self.pathfinding_system.adjust_to_possible_destination_for(
-                            a,
-                            self.objects
-                                .read()
-                                .with_players(&self.roster.players)
-                                .with_team_factory(&self.team_factory),
-                            &mut dest,
-                            &ground_source,
-                        )
-                    });
-                    let _ = self.private_move_to_position(a_id, dest);
-                }
+            if let Some(a) = self.objects.get(&a_id)
+                && a.ai_state() == crate::game_logic::AIState::Idle
+            {
+                let mut dest = a.get_position();
+                ({
+                    let ground_owner = self.services.world_services.terrain();
+                    let ground_loan = read_or_recover(ground_owner);
+                    let ground_source =
+                        crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+                            ground_loan.geometry(),
+                            self.scenario.map_load.map_loaded,
+                            self.battle.terrain.as_ref(),
+                            &self.pathfinding_system.grid,
+                        );
+                    self.pathfinding_system.adjust_to_possible_destination_for(
+                        a,
+                        self.objects
+                            .read()
+                            .with_players(&self.roster.players)
+                            .with_team_factory(&self.team_factory),
+                        &mut dest,
+                        &ground_source,
+                    )
+                });
+                let _ = self.private_move_to_position(a_id, dest);
             }
-            if let Some(b) = self.objects.get(&b_id) {
-                if b.ai_state() == crate::game_logic::AIState::Idle {
-                    let mut dest = b.get_position();
-                    ({
-                        let ground_owner = self.services.world_services.terrain();
-                        let ground_loan = read_or_recover(ground_owner);
-                        let ground_source =
-                            crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                ground_loan.geometry(),
-                                self.scenario.map_load.map_loaded,
-                                self.battle.terrain.as_ref(),
-                                &self.pathfinding_system.grid,
-                            );
-                        self.pathfinding_system.adjust_to_possible_destination_for(
-                            b,
-                            self.objects
-                                .read()
-                                .with_players(&self.roster.players)
-                                .with_team_factory(&self.team_factory),
-                            &mut dest,
-                            &ground_source,
-                        )
-                    });
-                    let _ = self.private_move_to_position(b_id, dest);
-                }
+            if let Some(b) = self.objects.get(&b_id)
+                && b.ai_state() == crate::game_logic::AIState::Idle
+            {
+                let mut dest = b.get_position();
+                ({
+                    let ground_owner = self.services.world_services.terrain();
+                    let ground_loan = read_or_recover(ground_owner);
+                    let ground_source =
+                        crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+                            ground_loan.geometry(),
+                            self.scenario.map_load.map_loaded,
+                            self.battle.terrain.as_ref(),
+                            &self.pathfinding_system.grid,
+                        );
+                    self.pathfinding_system.adjust_to_possible_destination_for(
+                        b,
+                        self.objects
+                            .read()
+                            .with_players(&self.roster.players)
+                            .with_team_factory(&self.team_factory),
+                        &mut dest,
+                        &ground_source,
+                    )
+                });
+                let _ = self.private_move_to_position(b_id, dest);
             }
         }
         if let Some(obstacle) = obstacle_geometry
@@ -975,10 +969,9 @@ impl GameLogic {
                     position,
                     self.timing.frame,
                     presentation_effects,
-                ) {
-                    if let Some(bounce) = self.objects.get_mut(&bounce_id) {
-                        bounce.scrub_velocity_2d(0.0);
-                    }
+                ) && let Some(bounce) = self.objects.get_mut(&bounce_id)
+                {
+                    bounce.scrub_velocity_2d(0.0);
                 }
             }
             return Ok(true);

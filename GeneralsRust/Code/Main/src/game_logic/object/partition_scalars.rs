@@ -20,10 +20,10 @@ impl Object {
             return;
         }
         self.sensors.vision.shroud_clearing_range = range;
-        if self.get_position() != Vec3::ZERO {
-            if let Some(partition) = partition {
-                self.handle_partition_cell_maintenance_with_partition_owner(partition);
-            }
+        if self.get_position() != Vec3::ZERO
+            && let Some(partition) = partition
+        {
+            self.handle_partition_cell_maintenance_with_partition_owner(partition);
         }
     }
 
@@ -95,10 +95,10 @@ impl Object {
         partition: &mut crate::game_logic::partition_manager::PartitionManager,
     ) {
         self.require_partition_owner(Some(partition));
-        if let Some(stamp) = self.sensors.vision.partition_last_affect.take() {
-            if self.sensors.vision.partition_last_affect_applied {
-                partition.apply_scalar_stamp(&stamp, false);
-            }
+        if let Some(stamp) = self.sensors.vision.partition_last_affect.take()
+            && self.sensors.vision.partition_last_affect_applied
+        {
+            partition.apply_scalar_stamp(&stamp, false);
         }
         self.sensors.vision.partition_last_affect_applied = false;
     }

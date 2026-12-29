@@ -268,10 +268,10 @@ fn authored_fx_slots_for_state(
 ) -> (Vec<String>, Vec<HostTransitionLoc>) {
     let mut names = data.fx_lists_for_state[idx].clone();
     let mut locs = data.fx_locs_for_state[idx].clone();
-    if names.is_empty() {
-        if let Some(fx) = data.fx_for_state[idx].clone() {
-            names.push(fx);
-        }
+    if names.is_empty()
+        && let Some(fx) = data.fx_for_state[idx].clone()
+    {
+        names.push(fx);
     }
     if locs.len() < names.len() {
         locs.resize(names.len(), HostTransitionLoc::default());
@@ -507,11 +507,11 @@ fn overlay_authored_transition_module(
         let mut parsed = Vec::new();
         for slot in 1..=MAX_TRANSITION_EFFECT_SLOTS {
             let key = format!("{prefix}{slot}");
-            if let Some(raw) = module.attribute(&key) {
-                if let Some(p) = parse_transition_particle_attr(raw) {
-                    parsed.resize(slot, HostTransitionParticle::default());
-                    parsed[slot - 1] = p;
-                }
+            if let Some(raw) = module.attribute(&key)
+                && let Some(p) = parse_transition_particle_attr(raw)
+            {
+                parsed.resize(slot, HostTransitionParticle::default());
+                parsed[slot - 1] = p;
             }
         }
         if !parsed.is_empty() {
@@ -528,13 +528,13 @@ fn overlay_authored_transition_module(
         let mut parsed_locs = Vec::new();
         for slot in 1..=MAX_TRANSITION_EFFECT_SLOTS {
             let key = format!("{prefix}{slot}");
-            if let Some(raw) = module.attribute(&key) {
-                if let Some(name) = parse_transition_named_attr(raw, "fxlist") {
-                    parsed.resize(slot, String::new());
-                    parsed_locs.resize(slot, HostTransitionLoc::default());
-                    parsed[slot - 1] = name;
-                    parsed_locs[slot - 1] = parse_transition_loc_attr(raw);
-                }
+            if let Some(raw) = module.attribute(&key)
+                && let Some(name) = parse_transition_named_attr(raw, "fxlist")
+            {
+                parsed.resize(slot, String::new());
+                parsed_locs.resize(slot, HostTransitionLoc::default());
+                parsed[slot - 1] = name;
+                parsed_locs[slot - 1] = parse_transition_loc_attr(raw);
             }
         }
         if !parsed.is_empty() {
@@ -553,13 +553,13 @@ fn overlay_authored_transition_module(
         let mut parsed_locs = Vec::new();
         for slot in 1..=MAX_TRANSITION_EFFECT_SLOTS {
             let key = format!("{prefix}{slot}");
-            if let Some(raw) = module.attribute(&key) {
-                if let Some(name) = parse_transition_named_attr(raw, "ocl") {
-                    parsed.resize(slot, String::new());
-                    parsed_locs.resize(slot, HostTransitionLoc::default());
-                    parsed[slot - 1] = name;
-                    parsed_locs[slot - 1] = parse_transition_loc_attr(raw);
-                }
+            if let Some(raw) = module.attribute(&key)
+                && let Some(name) = parse_transition_named_attr(raw, "ocl")
+            {
+                parsed.resize(slot, String::new());
+                parsed_locs.resize(slot, HostTransitionLoc::default());
+                parsed[slot - 1] = name;
+                parsed_locs[slot - 1] = parse_transition_loc_attr(raw);
             }
         }
         if !parsed.is_empty() {
@@ -568,20 +568,20 @@ fn overlay_authored_transition_module(
         }
     }
 
-    if let Some(raw) = module.attribute("DamageFXTypes") {
-        if let Some(bits) = parse_leftover_damage_type_flags(raw) {
-            data.damage_fx_types = bits;
-        }
+    if let Some(raw) = module.attribute("DamageFXTypes")
+        && let Some(bits) = parse_leftover_damage_type_flags(raw)
+    {
+        data.damage_fx_types = bits;
     }
-    if let Some(raw) = module.attribute("DamageOCLTypes") {
-        if let Some(bits) = parse_leftover_damage_type_flags(raw) {
-            data.damage_ocl_types = bits;
-        }
+    if let Some(raw) = module.attribute("DamageOCLTypes")
+        && let Some(bits) = parse_leftover_damage_type_flags(raw)
+    {
+        data.damage_ocl_types = bits;
     }
-    if let Some(raw) = module.attribute("DamageParticleTypes") {
-        if let Some(bits) = parse_leftover_damage_type_flags(raw) {
-            data.damage_particle_types = bits;
-        }
+    if let Some(raw) = module.attribute("DamageParticleTypes")
+        && let Some(bits) = parse_leftover_damage_type_flags(raw)
+    {
+        data.damage_particle_types = bits;
     }
 }
 
@@ -694,14 +694,14 @@ pub fn parse_transition_particle_attr(raw: &str) -> Option<HostTransitionParticl
                 start = i + 1;
             }
             for t in tokens.iter().skip(start) {
-                if let Some((axis, num)) = t.split_once(':') {
-                    if let Ok(v) = num.parse::<f32>() {
-                        match axis.to_ascii_lowercase().as_str() {
-                            "x" => loc[0] = v,
-                            "y" => loc[1] = v,
-                            "z" => loc[2] = v,
-                            _ => {}
-                        }
+                if let Some((axis, num)) = t.split_once(':')
+                    && let Ok(v) = num.parse::<f32>()
+                {
+                    match axis.to_ascii_lowercase().as_str() {
+                        "x" => loc[0] = v,
+                        "y" => loc[1] = v,
+                        "z" => loc[2] = v,
+                        _ => {}
                     }
                 }
             }
@@ -899,7 +899,7 @@ fn armor_fx_pose(
         obj.get_orientation(),
         obj.owner_player_id.map(|player| player as i32).unwrap_or(-1),
         crate::game_logic::host_supply_gather::host_bounding_circle_radius(
-            (*obj.geometry_info()).authored,
+            obj.geometry_info().authored,
             (*obj.geometry_info()).bounding_circle_radius(),
             obj.thing().geometry.radius.max(obj.display.selection_radius),
         ),

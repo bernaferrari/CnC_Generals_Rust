@@ -69,16 +69,16 @@ impl GameLogic {
             if self.scenario.scripting.loaded_script_lists.len() <= id {
                 self.scenario.scripting.loaded_script_lists.resize_with(id + 1, ScriptList::new);
             }
-            if let Some(interpreter) = self.script_interpreter() {
-                if let Err(error) = interpreter.install_script_list(
+            if let Some(interpreter) = self.script_interpreter()
+                && let Err(error) = interpreter.install_script_list(
                     id,
                     Some(Box::new(list.clone())),
                     |lo, hi| self.timing.logic_random.next_int(lo, hi),
                     |name| self.team_factory.script_team_is_singleton(name),
-                ) {
-                    log::error!("Failed to admit skirmish script list {}: {:?}", id, error);
-                    continue;
-                }
+                )
+            {
+                log::error!("Failed to admit skirmish script list {}: {:?}", id, error);
+                continue;
             }
             self.scenario.scripting.loaded_script_lists[id] = list;
         }
@@ -456,11 +456,11 @@ impl GameLogic {
                 sync_started.elapsed().as_secs_f32()
             );
         }
-        if let Some(native) = native.as_mut() {
-            if let Err(error) = native.prepare(self, metadata, blend_tile_data.as_ref()) {
-                log::error!("Receiving native terrain admission failed: {error}");
-                return Ok(None);
-            }
+        if let Some(native) = native.as_mut()
+            && let Err(error) = native.prepare(self, metadata, blend_tile_data.as_ref())
+        {
+            log::error!("Receiving native terrain admission failed: {error}");
+            return Ok(None);
         }
         report_progress(
             &mut self.view.session_view.audio_random,
@@ -498,11 +498,11 @@ impl GameLogic {
         } else {
             None
         };
-        if self.uses_lobby_side_foundation() {
-            if let Some(name) = general_name.as_deref() {
-                for player in self.roster.players.values_mut() {
-                    player.general_name = name.to_owned();
-                }
+        if self.uses_lobby_side_foundation()
+            && let Some(name) = general_name.as_deref()
+        {
+            for player in self.roster.players.values_mut() {
+                player.general_name = name.to_owned();
             }
         }
         // Borrow via take — ScriptList deep-clone of Lone Eagle lists was multi-second.
@@ -822,29 +822,28 @@ impl GameLogic {
             sides.add_team(&team);
         }
         // C++ adds ReplayObserver after every occupied slot, independently of host IDs.
-        if self.replay_observer_player_id().is_some() {
-            if sides
+        if self.replay_observer_player_id().is_some()
+            && sides
                 .find_side_info(
                     "ReplayObserver",
                     game_engine::common::well_known_keys::key_player_name,
                 )
                 .is_none()
-            {
-                let mut dict = Dict::new();
-                dict.set_ascii_string(key_player_name(), "ReplayObserver");
-                dict.set_bool(key_player_is_human(), true);
-                dict.set_unicode_string(key_player_display_name(), "Observer");
-                dict.set_ascii_string(key_player_faction(), "FactionObserver");
-                dict.set_ascii_string(key_player_allies(), String::new());
-                dict.set_ascii_string(key_player_enemies(), String::new());
-                dict.set_int(key_multiplayer_start_index(), 0);
-                sides.add_side(&dict);
-                let mut team = Dict::new();
-                team.set_ascii_string(key_team_name(), "teamReplayObserver");
-                team.set_ascii_string(key_team_owner(), "ReplayObserver");
-                team.set_bool(key_team_is_singleton(), true);
-                sides.add_team(&team);
-            }
+        {
+            let mut dict = Dict::new();
+            dict.set_ascii_string(key_player_name(), "ReplayObserver");
+            dict.set_bool(key_player_is_human(), true);
+            dict.set_unicode_string(key_player_display_name(), "Observer");
+            dict.set_ascii_string(key_player_faction(), "FactionObserver");
+            dict.set_ascii_string(key_player_allies(), String::new());
+            dict.set_ascii_string(key_player_enemies(), String::new());
+            dict.set_int(key_multiplayer_start_index(), 0);
+            sides.add_side(&dict);
+            let mut team = Dict::new();
+            team.set_ascii_string(key_team_name(), "teamReplayObserver");
+            team.set_ascii_string(key_team_owner(), "ReplayObserver");
+            team.set_bool(key_team_is_singleton(), true);
+            sides.add_team(&team);
         }
     }
 
@@ -1258,10 +1257,10 @@ impl GameLogic {
                 };
                 (effects, admitted_default_id)
             };
-            if let (Some(player_id), Some(identity)) = (default_player_id, admitted_default_id) {
-                if let Some(player) = self.roster.players.get_mut(&player_id) {
-                    player.default_team_id = Some(identity);
-                }
+            if let (Some(player_id), Some(identity)) = (default_player_id, admitted_default_id)
+                && let Some(player) = self.roster.players.get_mut(&player_id)
+            {
+                player.default_team_id = Some(identity);
             }
             // createInactiveTeam executes with NULL team before initFromSides
             // advances to the next definition. The factory is available again

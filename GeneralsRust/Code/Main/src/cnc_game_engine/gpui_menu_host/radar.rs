@@ -72,7 +72,7 @@ fn chart_color(pixel: &[u8]) -> [u8; 4] {
 // The displayed light may lag a retreat. Cover any non-clear cell with
 // the frozen terrain itself so the fade can never uncover a stale blip.
 fn paint_chart(mask: &mut [u8], chart: &[[u8; 4]], light: &[u8]) {
-    for ((cell, terrain), &level) in mask.chunks_exact_mut(4).zip(chart).zip(light) {
+    for ((cell, terrain), &level) in mask.as_chunks_mut::<4>().0.iter_mut().zip(chart).zip(light) {
         let dark = chart_color(terrain);
         if cell[3] == 0 {
             cell.copy_from_slice(&dark);
@@ -201,7 +201,12 @@ impl Radar {
         Some(left.get_id())
     }
 
-    fn capture_rect(&mut self, frame: &NativeRadarFrame, Rect(x, y, w, h): Rect, use_chart: bool) -> Option<()> {
+    fn capture_rect(
+        &mut self,
+        frame: &NativeRadarFrame,
+        Rect(x, y, w, h): Rect,
+        use_chart: bool,
+    ) -> Option<()> {
         let radar = frame.presentation()?;
         if w <= 2 || h <= 2 {
             return None;
@@ -256,7 +261,7 @@ impl Radar {
             if use_chart {
                 // Freeze the background for this radar owner. Later terrain
                 // repaints (e.g. a destroyed bridge) cannot update unseen cells.
-                self.chart.extend(radar.get_terrain_texture().chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]));
+                self.chart.extend(radar.get_terrain_texture().as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2], p[3]]));
             }
         }
         let revised = changed || self.shroud_revision != radar.shroud_revision();
@@ -264,7 +269,7 @@ impl Radar {
         if use_chart {
             if revised {
                 self.sight.clear();
-                self.sight.extend(mask.chunks_exact(4).map(|p| 255 - p[3]));
+                self.sight.extend(mask.as_chunks::<4>().0.iter().map(|p| 255 - p[3]));
                 if self.sight.len() != (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize {
                     return None;
                 }

@@ -655,10 +655,10 @@ impl GameLogic {
                 .extend_from_slice(neutral_relationships);
         }
         shroud_mgr.mark_host_vision_ready();
-        if any_object_updated {
-            if let Err(error) = self.update_host_fog_ghosts_with_shroud(&shroud_mgr) {
-                log::error!("Cannot update this session's fog ghosts: {error}");
-            }
+        if any_object_updated
+            && let Err(error) = self.update_host_fog_ghosts_with_shroud(&shroud_mgr)
+        {
+            log::error!("Cannot update this session's fog ghosts: {error}");
         }
     }
 

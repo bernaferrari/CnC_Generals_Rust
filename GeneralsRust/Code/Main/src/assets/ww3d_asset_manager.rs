@@ -402,10 +402,10 @@ impl WW3DAssetManager {
             return Some(texture.clone());
         }
 
-        if let Some(def) = self.resolve_object_definition(object_name, model_hint) {
-            if let Some(texture) = def.get_primary_texture() {
-                return Some(texture.to_string());
-            }
+        if let Some(def) = self.resolve_object_definition(object_name, model_hint)
+            && let Some(texture) = def.get_primary_texture()
+        {
+            return Some(texture.to_string());
         }
 
         None

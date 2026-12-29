@@ -116,10 +116,10 @@ impl GameLogic {
                 &self.team_factory,
             ),
         );
-        if let Some(reaction) = step.reaction.take() {
-            if !self.complete_owned_position_reaction(id, reaction, effects) {
-                return false;
-            }
+        if let Some(reaction) = step.reaction.take()
+            && !self.complete_owned_position_reaction(id, reaction, effects)
+        {
+            return false;
         }
         let Some(object) = self.objects.get_mut(&id).filter(|object| {
             birth.ptr_eq(&std::sync::Arc::downgrade(

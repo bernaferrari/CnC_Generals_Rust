@@ -47,11 +47,12 @@ pub(crate) fn receiving_look_at_target(
             let direction = (far - near).try_normalize().unwrap_or(-Vec3::Y);
             let eye = camera.view_matrix.inverse().transform_point3(Vec3::ZERO);
             let depth = (far - eye).length();
-            if depth.is_finite() && depth > 0. {
-                if let Some(hit) = terrain_hit(requested, direction * depth, terrain)? {
-                    target.x = hit.x;
-                    target.z = hit.z;
-                }
+            if depth.is_finite()
+                && depth > 0.
+                && let Some(hit) = terrain_hit(requested, direction * depth, terrain)?
+            {
+                target.x = hit.x;
+                target.z = hit.z;
             }
         }
     }

@@ -150,12 +150,12 @@ impl AIManager {
                         (active, ordinary, needs_purge)
                     });
                 if let Some((active, ordinary, needs_purge)) = ai_state {
-                    if needs_purge {
-                        if let Some(mut ai) = game_logic.behavior.ai_manager.ai_players.remove(&id) {
-                            ai.last_update_time = current_time;
-                            ai.purge_destroyed_or_wiped_queued_teams(game_logic);
-                            game_logic.behavior.ai_manager.ai_players.insert(id, ai);
-                        }
+                    if needs_purge
+                        && let Some(mut ai) = game_logic.behavior.ai_manager.ai_players.remove(&id)
+                    {
+                        ai.last_update_time = current_time;
+                        ai.purge_destroyed_or_wiped_queued_teams(game_logic);
+                        game_logic.behavior.ai_manager.ai_players.insert(id, ai);
                     }
                     if active {
                         if ordinary {
@@ -703,10 +703,10 @@ impl AIManager {
         if t.is_empty() {
             return None;
         }
-        if let Ok(id) = t.parse::<u32>() {
-            if game_logic.get_player(id).is_some() {
-                return Some(id);
-            }
+        if let Ok(id) = t.parse::<u32>()
+            && game_logic.get_player(id).is_some()
+        {
+            return Some(id);
         }
         // C++ ScriptEngine::getPlayerFromAsciiString resolves the exact player
         // name key. Scan in slot order so the answer never depends on HashMap

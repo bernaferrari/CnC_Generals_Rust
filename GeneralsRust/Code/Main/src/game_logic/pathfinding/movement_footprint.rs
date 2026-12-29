@@ -66,10 +66,9 @@ impl MovementFootprint {
                 for y in ys.clone() {
                     if let Some((position, goal)) =
                         grid.occupancy_unit_ids(GridPos::new(x, y), layer)
+                        && self.check_occupant(grid, position, goal, &mut check)
                     {
-                        if self.check_occupant(grid, position, goal, &mut check) {
-                            return check;
-                        }
+                        return check;
                     }
                 }
             }

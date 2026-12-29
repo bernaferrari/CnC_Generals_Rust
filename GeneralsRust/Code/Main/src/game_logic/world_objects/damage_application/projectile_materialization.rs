@@ -435,7 +435,7 @@ impl GameLogic {
                     (Some(profile), Some(transform), Some(projectile), Some(actor)) => {
                         let launch_target = projectile.flight_runtime.original_target_pos;
                         let transform = if self.rules.motion_rules.enhanced() {
-                            crate::game_logic::gunnery::scatter_launch(transform, launch_target, id.0 as u32)
+                            crate::game_logic::gunnery::scatter_launch(transform, launch_target, id.0)
                         } else { transform };
                         crate::game_logic::combat::launch_missile_motion(
                             actor,

@@ -206,15 +206,18 @@ impl GameLogic {
                         let p = u.turn_turret_towards_pitch_rad(nat_p, 0.5);
                         (a, p, from)
                     };
-                    if self.admit_turret_turn(unit_id, from) && ang_ok && pitch_ok {
-                        if let Some(u) = self.objects.get_mut(&unit_id) {
-                            u.turrets.turret_ai.turret_substate = TurretSubState::Hold;
-                            u.turrets.turret_ai.turret_idle_scanning = false;
-                            u.turrets.turret_ai.turret_holding = true;
-                            u.turrets.turret_ai.turret_hold_until_frame =
-                                logic_frame.saturating_add(u.turrets.turret_ai.turret_recenter_frames.max(1));
-                            u.turrets.turret_ai.turret_idle_scan_index = u.turrets.turret_ai.turret_idle_scan_index.saturating_add(1);
-                        }
+                    if self.admit_turret_turn(unit_id, from)
+                        && ang_ok
+                        && pitch_ok
+                        && let Some(u) = self.objects.get_mut(&unit_id)
+                    {
+                        u.turrets.turret_ai.turret_substate = TurretSubState::Hold;
+                        u.turrets.turret_ai.turret_idle_scanning = false;
+                        u.turrets.turret_ai.turret_holding = true;
+                        u.turrets.turret_ai.turret_hold_until_frame = logic_frame
+                            .saturating_add(u.turrets.turret_ai.turret_recenter_frames.max(1));
+                        u.turrets.turret_ai.turret_idle_scan_index =
+                            u.turrets.turret_ai.turret_idle_scan_index.saturating_add(1);
                     }
                     AttackAimResult::Continue
                 }
@@ -380,13 +383,11 @@ impl GameLogic {
                         };
                         logic_frame >= u.turrets.turret_ai.turret_hold_until_frame && u.turrets.turret_ai.turret_hold_until_frame > 0
                     };
-                    if done {
-                        if let Some(u) = self.objects.get_mut(&unit_id) {
-                            u.turrets.turret_ai.turret_holding = false;
-                            u.turrets.turret_ai.turret_hold_until_frame = 0;
-                            u.turrets.turret_ai.turret_substate = TurretSubState::Recenter;
-                            u.turrets.turret_ai.turret_idle_recentering = true;
-                        }
+                    if done && let Some(u) = self.objects.get_mut(&unit_id) {
+                        u.turrets.turret_ai.turret_holding = false;
+                        u.turrets.turret_ai.turret_hold_until_frame = 0;
+                        u.turrets.turret_ai.turret_substate = TurretSubState::Recenter;
+                        u.turrets.turret_ai.turret_idle_recentering = true;
                     }
                     AttackAimResult::Continue
                 }

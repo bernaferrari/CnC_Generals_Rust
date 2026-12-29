@@ -44,7 +44,7 @@ impl GameLogic {
 
         let caster_team = caster_id
             .and_then(|cid| self.objects.get(&cid).map(|o| o.team))
-            .unwrap_or_else(|| match player_id {
+            .unwrap_or(match player_id {
                 0 => Team::USA,
                 1 => Team::China,
                 2 => Team::GLA,

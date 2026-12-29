@@ -45,16 +45,9 @@ impl Default for EvaDelivery {
         }
     }
 }
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct HostEvaAnnouncements {
     delivery: EvaDelivery,
-}
-impl Default for HostEvaAnnouncements {
-    fn default() -> Self {
-        Self {
-            delivery: EvaDelivery::default(),
-        }
-    }
 }
 impl HostEvaAnnouncements {
     pub fn request(&mut self, event: EvaEvent) {

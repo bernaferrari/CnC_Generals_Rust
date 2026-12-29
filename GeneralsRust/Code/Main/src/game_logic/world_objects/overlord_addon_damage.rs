@@ -123,16 +123,16 @@ impl GameLogic {
         let Some(occupant_id) = occupant_id else {
             return;
         };
-        if let (Some(occ), Some(state)) = (self.objects.get_mut(&occupant_id), maybe_state) {
-            if occ.active_body_ledger.body_damage_state != state {
-                occ.apply_overlord_addon_set_damage_state(state);
-            }
+        if let (Some(occ), Some(state)) = (self.objects.get_mut(&occupant_id), maybe_state)
+            && occ.active_body_ledger.body_damage_state != state
+        {
+            occ.apply_overlord_addon_set_damage_state(state);
         }
         self.set_owned_object_position_with_effects(occupant_id, pos, self.timing.frame, effects);
-        if let Some(orientation) = helix_orientation {
-            if let Some((occupant, partition)) = self.host_object_and_partition_mut(occupant_id) {
-                occupant.set_orientation_with_partition_owner(orientation, partition);
-            }
+        if let Some(orientation) = helix_orientation
+            && let Some((occupant, partition)) = self.host_object_and_partition_mut(occupant_id)
+        {
+            occupant.set_orientation_with_partition_owner(orientation, partition);
         }
     }
 

@@ -120,10 +120,10 @@ impl GameLogic {
             starting_supplies_for_template(&obj.identity.template_name)
         };
         let had_supplies = generic_supplies.is_some();
-        if let Some(supplies) = generic_supplies {
-            if obj.work.stored_resources.supplies == 0 {
-                obj.set_stored_supplies(supplies);
-            }
+        if let Some(supplies) = generic_supplies
+            && obj.work.stored_resources.supplies == 0
+        {
+            obj.set_stored_supplies(supplies);
         }
         if !has_warehouse_create && !had_supplies {
             return;
@@ -217,12 +217,11 @@ impl GameLogic {
         }
         obj.refresh_special_power_aggregate_cooldown();
 
-        if obj.thing().template.capture.starts_paused {
-            if let Some(power) = obj.thing().template.capture.power.special_power_type() {
-                if !already(&planned, &power) {
-                    planned.push((power, None, false, true));
-                }
-            }
+        if obj.thing().template.capture.starts_paused
+            && let Some(power) = obj.thing().template.capture.power.special_power_type()
+            && !already(&planned, &power)
+        {
+            planned.push((power, None, false, true));
         }
 
         for (power, frames, shared_n_sync, starts_paused) in planned {

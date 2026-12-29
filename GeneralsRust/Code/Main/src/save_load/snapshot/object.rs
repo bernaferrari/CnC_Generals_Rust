@@ -267,44 +267,44 @@ impl ObjectSnapshot {
                 return Err(SaveLoadError::Corrupted("invalid production-door phase".into()));
             }
         }
-        if let Some(saved) = self.stealth_detector {
-            if !saved.range.is_finite() || saved.range < 0.0 {
-                return Err(SaveLoadError::Corrupted("invalid stealth-detector range".into()));
-            }
+        if let Some(saved) = self.stealth_detector
+            && (!saved.range.is_finite() || saved.range < 0.0)
+        {
+            return Err(SaveLoadError::Corrupted(
+                "invalid stealth-detector range".into(),
+            ));
         }
-        if let Some(subdual) = self.subdual {
-            if !subdual.current_subdual_damage.is_finite() {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "non-finite subdual damage for object {}",
-                    self.id
-                )));
-            }
+        if let Some(subdual) = self.subdual
+            && !subdual.current_subdual_damage.is_finite()
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "non-finite subdual damage for object {}",
+                self.id
+            )));
         }
-        if let Some(hole) = &self.rebuild_hole {
-            if hole.spawner_id.is_some_and(|id| id.0 == 0)
+        if let Some(hole) = &self.rebuild_hole
+            && (hole.spawner_id.is_some_and(|id| id.0 == 0)
                 || hole.worker_id.is_some_and(|id| id.0 == 0)
-                || hole.reconstructing_id.is_some_and(|id| id.0 == 0)
-            {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "invalid rebuild-hole object reference for object {}",
-                    self.id
-                )));
-            }
+                || hole.reconstructing_id.is_some_and(|id| id.0 == 0))
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "invalid rebuild-hole object reference for object {}",
+                self.id
+            )));
         }
-        if let Some(mob) = &self.mob_member {
-            if !(0..=20).contains(&mob.state.frames_to_wait)
+        if let Some(mob) = &self.mob_member
+            && (!(0..=20).contains(&mob.state.frames_to_wait)
                 || !(0.0..=1.0).contains(&mob.state.squirrelliness_ratio())
                 || !mob
                     .state
                     .personal_color_bits
                     .iter()
-                    .all(|&channel| (0.0..=1.0).contains(&f32::from_bits(channel)))
-            {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "invalid mob member continuation for object {}",
-                    self.id
-                )));
-            }
+                    .all(|&channel| (0.0..=1.0).contains(&f32::from_bits(channel))))
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "invalid mob member continuation for object {}",
+                self.id
+            )));
         }
         Ok(())
     }
@@ -518,7 +518,7 @@ pub struct ObjectModulesSnapshot {
     pub contain: Option<ContainModuleSnapshot>,
 }
 
-/// Production module snapshot  
+/// Production module snapshot
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProductionModuleSnapshot {
     pub production_queue: Vec<ProductionQueueEntry>,

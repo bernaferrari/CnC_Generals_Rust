@@ -302,19 +302,19 @@ impl IniParser {
             value_str.split_whitespace().collect()
         };
 
-        if parts.len() == 3 || parts.len() == 4 {
-            if let (Ok(r), Ok(g), Ok(b)) = (
+        if (parts.len() == 3 || parts.len() == 4)
+            && let (Ok(r), Ok(g), Ok(b)) = (
                 parts[0].parse::<u8>(),
                 parts[1].parse::<u8>(),
                 parts[2].parse::<u8>(),
-            ) {
-                let a = if parts.len() == 4 {
-                    parts[3].parse::<u8>().unwrap_or(255)
-                } else {
-                    255
-                };
-                return Some(ConfigValue::Color(r, g, b, a));
-            }
+            )
+        {
+            let a = if parts.len() == 4 {
+                parts[3].parse::<u8>().unwrap_or(255)
+            } else {
+                255
+            };
+            return Some(ConfigValue::Color(r, g, b, a));
         }
 
         None
@@ -324,14 +324,14 @@ impl IniParser {
     fn parse_vector3(&self, value_str: &str) -> Option<ConfigValue> {
         let parts: Vec<&str> = value_str.split_whitespace().collect();
 
-        if parts.len() == 3 {
-            if let (Ok(x), Ok(y), Ok(z)) = (
+        if parts.len() == 3
+            && let (Ok(x), Ok(y), Ok(z)) = (
                 parts[0].parse::<f32>(),
                 parts[1].parse::<f32>(),
                 parts[2].parse::<f32>(),
-            ) {
-                return Some(ConfigValue::Vector3(x, y, z));
-            }
+            )
+        {
+            return Some(ConfigValue::Vector3(x, y, z));
         }
 
         None

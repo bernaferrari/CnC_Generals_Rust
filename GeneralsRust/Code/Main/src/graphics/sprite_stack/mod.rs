@@ -635,16 +635,15 @@ impl SpriteStackRenderer {
             if self.cache.is_manifest_dirty() || needs_web_init || self.frame_counter == 1 {
                 match self.cache.flush_manifest() {
                     Ok((manifest, did_write)) => {
-                        if let Some(out_dir) = self.config.web_export_dir.as_deref() {
-                            if did_write || needs_web_init {
-                                if let Err(err) = web_export::export_chrome_bundle(
-                                    self.cache.root(),
-                                    out_dir,
-                                    &manifest,
-                                ) {
-                                    warn!("SpriteStack web export failed: {err}");
-                                }
-                            }
+                        if let Some(out_dir) = self.config.web_export_dir.as_deref()
+                            && (did_write || needs_web_init)
+                            && let Err(err) = web_export::export_chrome_bundle(
+                                self.cache.root(),
+                                out_dir,
+                                &manifest,
+                            )
+                        {
+                            warn!("SpriteStack web export failed: {err}");
                         }
                     }
                     Err(err) => {

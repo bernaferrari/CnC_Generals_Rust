@@ -701,7 +701,7 @@ impl SaveFileManager {
         }
         #[cfg(feature = "game_client")]
         let (campaign_state, client_archive, particle_system_archive) =
-            if let Some(client) = client.as_deref_mut() {
+            if let Some(client) = client {
                 let campaign_state = client.campaign_manager().capture_logic_chunk_state();
                 if campaign_state_requires_owner(&campaign_state) != game_logic.has_campaign_session()
                 {

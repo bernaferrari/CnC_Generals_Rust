@@ -184,10 +184,10 @@ fn owned_source_team_override(
             return Some(rel);
         }
     }
-    if let Some(pid) = target_owner {
-        if let Some(rel) = source_guard.override_relationship_with_player(pid as i32) {
-            return Some(rel);
-        }
+    if let Some(pid) = target_owner
+        && let Some(rel) = source_guard.override_relationship_with_player(pid as i32)
+    {
+        return Some(rel);
     }
     None
 }

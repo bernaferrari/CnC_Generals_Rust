@@ -474,15 +474,15 @@ impl UnitControlSystem {
             }
             let object_position = o.position;
             let radius = self.selection_radius.max(o.bounds.selection_radius);
-            if let Some(distance) = ray.intersects_sphere(object_position, radius) {
-                if distance < closest_distance {
-                    closest_distance = distance;
-                    closest_result = Some(SelectionResult {
-                        object_id: o.id,
-                        distance,
-                        world_position: object_position,
-                    });
-                }
+            if let Some(distance) = ray.intersects_sphere(object_position, radius)
+                && distance < closest_distance
+            {
+                closest_distance = distance;
+                closest_result = Some(SelectionResult {
+                    object_id: o.id,
+                    distance,
+                    world_position: object_position,
+                });
             }
         }
         closest_result
@@ -541,7 +541,7 @@ impl UnitControlSystem {
         };
         self.last_click_time = Some(now);
 
-        if let Some(result) = self.pick_object_at_screen_pos(screen_pos, &logic) {
+        if let Some(result) = self.pick_object_at_screen_pos(screen_pos, logic) {
             let friendly = if let Some(frame) = self.presentation_frame.as_ref() {
                 frame
                     .objects
@@ -559,20 +559,20 @@ impl UnitControlSystem {
                 if logic.host_object(result.object_id).is_some() {
                     if is_double_click {
                         // Double-click: select all units of same type
-                        self.select_similar_units(result.object_id, &logic);
+                        self.select_similar_units(result.object_id, logic);
                     } else if ctrl_pressed {
                         // Ctrl+click: toggle selection state
-                        self.toggle_object_selection(result.object_id, &mut logic);
+                        self.toggle_object_selection(result.object_id, logic);
                     } else if shift_pressed {
                         // Shift+click: prefer-selection mode; click again to deselect.
                         if self.is_object_selected(result.object_id) {
-                            self.remove_from_selection(result.object_id, &mut logic);
+                            self.remove_from_selection(result.object_id, logic);
                         } else {
-                            self.add_to_selection(result.object_id, &mut logic);
+                            self.add_to_selection(result.object_id, logic);
                         }
                     } else {
                         // Regular click: select single unit
-                        self.select_single_object(result.object_id, &mut logic);
+                        self.select_single_object(result.object_id, logic);
                     }
 
                     println!(
@@ -584,7 +584,7 @@ impl UnitControlSystem {
         } else {
             // Clicked on empty space
             if !shift_pressed && !ctrl_pressed {
-                self.clear_selection(&mut logic);
+                self.clear_selection(logic);
                 println!("Cleared selection");
             }
         }
@@ -600,7 +600,7 @@ impl UnitControlSystem {
         }
 
         // Check if clicking on an enemy unit (attack command)
-        if let Some(result) = self.pick_object_at_screen_pos(screen_pos, &logic) {
+        if let Some(result) = self.pick_object_at_screen_pos(screen_pos, logic) {
             let attackable_enemy = if let Some(frame) = self.presentation_frame.as_ref() {
                 frame
                     .objects
@@ -695,16 +695,16 @@ impl UnitControlSystem {
         let mut logic = &mut *game_logic;
 
         let new_hovered = self
-            .pick_object_at_screen_pos(screen_pos, &logic)
+            .pick_object_at_screen_pos(screen_pos, logic)
             .map(|result| result.object_id);
 
         if self.hovered_object != new_hovered {
             self.hovered_object = new_hovered;
 
-            if let Some(obj_id) = self.hovered_object {
-                if self.debug_mode {
-                    println!("🖱️ Hovering over object {}", obj_id);
-                }
+            if let Some(obj_id) = self.hovered_object
+                && self.debug_mode
+            {
+                println!("🖱️ Hovering over object {}", obj_id);
             }
         }
     }
@@ -821,17 +821,17 @@ impl UnitControlSystem {
         let mut control_group = ControlGroup::new();
         for &object_id in &self.selected_objects {
             // Prefer presentation pose when dual-tick snapshot is installed.
-            if let Some(frame) = self.presentation_frame.as_ref() {
-                if let Some(o) = frame.objects.iter().find(|o| o.id == object_id) {
-                    // Assign residual fail-closed on full selectable
-                    // legality (sold/unselectable/masked/disabled), not only destroyed.
-                    // C++ CREATE_TEAM also requires isLocallyControlled().
-                    if !Self::presentation_is_selectable(o) || !frame.is_owned_by_local(o) {
-                        continue;
-                    }
-                    control_group.add_object(object_id, o.position);
+            if let Some(frame) = self.presentation_frame.as_ref()
+                && let Some(o) = frame.objects.iter().find(|o| o.id == object_id)
+            {
+                // Assign residual fail-closed on full selectable
+                // legality (sold/unselectable/masked/disabled), not only destroyed.
+                // C++ CREATE_TEAM also requires isLocallyControlled().
+                if !Self::presentation_is_selectable(o) || !frame.is_owned_by_local(o) {
                     continue;
                 }
+                control_group.add_object(object_id, o.position);
+                continue;
             }
             // Control-group assign is presentation-only (fail-closed live).
         }
@@ -878,11 +878,11 @@ impl UnitControlSystem {
             // Refresh cached positions for display/centering.
             control_group.positions.clear();
             for &obj_id in &self.selected_objects {
-                if let Some(frame) = self.presentation_frame.as_ref() {
-                    if let Some(o) = frame.objects.iter().find(|o| o.id == obj_id) {
-                        control_group.positions.insert(obj_id, o.position);
-                        continue;
-                    }
+                if let Some(frame) = self.presentation_frame.as_ref()
+                    && let Some(o) = frame.objects.iter().find(|o| o.id == obj_id)
+                {
+                    control_group.positions.insert(obj_id, o.position);
+                    continue;
                 }
                 // Positions from presentation only (fail-closed live).
             }
@@ -993,12 +993,12 @@ impl UnitControlSystem {
 
         for &object_id in &self.selected_objects {
             let _ = logic.host_object_mut(object_id);
-            if let Some(obj) = logic.objects.get_mut(&object_id) {
-                if obj.is_mobile() {
-                    obj.stop(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut logic.queued_audio_events,
-                    ));
-                }
+            if let Some(obj) = logic.objects.get_mut(&object_id)
+                && obj.is_mobile()
+            {
+                obj.stop(&mut crate::game_logic::ObjectAudio::queue(
+                    &mut logic.queued_audio_events,
+                ));
             }
         }
 

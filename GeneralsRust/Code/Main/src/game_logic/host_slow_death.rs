@@ -87,10 +87,8 @@ pub fn parse_slow_death_phase_fx(
                         midpoint = name;
                     }
                 }
-                "FINAL" => {
-                    if final_fx.is_none() {
-                        final_fx = name;
-                    }
+                "FINAL" if final_fx.is_none() => {
+                    final_fx = name;
                 }
                 _ => {}
             }
@@ -165,11 +163,9 @@ pub fn slow_death_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostSlowDea
                 generals_sim::damage::flag_parsing::parse_veterancy_level_flags_tokens(&tokens).ok()
             })
             .unwrap_or(defaults.veterancy_levels),
-        exempt_status: get("ExemptStatus")
-            .and_then(|raw| status_bits_from(raw))
-            .unwrap_or(0),
+        exempt_status: get("ExemptStatus").and_then(status_bits_from).unwrap_or(0),
         required_status: get("RequiredStatus")
-            .and_then(|raw| status_bits_from(raw))
+            .and_then(status_bits_from)
             .unwrap_or(0),
         modifier_bonus_per_overkill_percent: get("ModifierBonusPerOverkillPercent")
             .and_then(|raw| {

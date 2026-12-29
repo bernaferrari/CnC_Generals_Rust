@@ -158,10 +158,10 @@ impl GameLogic {
                 if !o.effects.payload.countermeasure_flare {
                     return None;
                 }
-                if let Some(exp) = o.effects.payload.countermeasure_flare_expires_frame {
-                    if exp <= frame {
-                        return Some((*id, o.work.producer_id));
-                    }
+                if let Some(exp) = o.effects.payload.countermeasure_flare_expires_frame
+                    && exp <= frame
+                {
+                    return Some((*id, o.work.producer_id));
                 }
                 None
             })

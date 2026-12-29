@@ -342,12 +342,11 @@ impl GameLogic {
                 }
                 // C++ DeliverPayloadAIUpdate: m_isParachuteDirectly →
                 // contain->setOverrideDestination(ai->getTargetPos()).
-                if crate::game_logic::host_deliver_payload::SUPPLY_DROP_PARACHUTE_DIRECTLY {
-                    if self.set_parachute_override_destination(id, plan.target_position) {
+                if crate::game_logic::host_deliver_payload::SUPPLY_DROP_PARACHUTE_DIRECTLY
+                    && self.set_parachute_override_destination(id, plan.target_position) {
                         self.economy.income.host_deliver_payloads
                             .record_parachute_directly_override();
                     }
-                }
                 } // else crate path
             }
             self.economy.income.host_deliver_payloads

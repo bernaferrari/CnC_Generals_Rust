@@ -19,10 +19,10 @@ pub(super) fn freeze_owned_scene(
         // C++ snapShot removes normal render objects for local snapshots
         // (:340-348) without setting FullyObscured. removeParentObject
         // (:375+) also obscures the Drawable; both hide the normal parent.
-        if ghost.has_snapshot(local_player as usize) || ghost.parent_fully_obscured() {
-            if let Some(parent) = ghost.parent_object_id() {
-                hidden_parent_object_ids.push(parent);
-            }
+        if (ghost.has_snapshot(local_player as usize) || ghost.parent_fully_obscured())
+            && let Some(parent) = ghost.parent_object_id()
+        {
+            hidden_parent_object_ids.push(parent);
         }
         for (snapshot_index, render_object) in
             ghost.snapshots(local_player as usize).iter().enumerate()

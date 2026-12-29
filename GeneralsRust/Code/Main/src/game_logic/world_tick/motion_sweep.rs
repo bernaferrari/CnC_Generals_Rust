@@ -977,11 +977,13 @@ impl GameLogic {
             }
         };
         partition.for_each_swept_segment_cell(from, to, capsule_radius, |x, z| {
-            let Some(mut rows) = partition.cell_slice(x, z) else { return };
-            if let Some((cells, mode)) = cache.as_mut() {
-                if rows.len() > 32 || (*mode == Exclusion::Walkers && rows.len() >= 4) {
-                    rows = cells.blockers(self, (x, z), rows, *mode);
-                }
+            let Some(mut rows) = partition.cell_slice(x, z) else {
+                return;
+            };
+            if let Some((cells, mode)) = cache.as_mut()
+                && (rows.len() > 32 || (*mode == Exclusion::Walkers && rows.len() >= 4))
+            {
+                rows = cells.blockers(self, (x, z), rows, *mode);
             }
             // Every remaining obstacle matters, even the 65th in a cell.
             // Reject by distance in groups of four before reading the objects.
@@ -1070,12 +1072,12 @@ impl GameLogic {
             steps.entry(id).or_default().push(velocity.x.p_hypot(velocity.z));
         }
         let step = pass.advance(self, o, to, velocity);
-        if step.blocked || to != requested || step.velocity != incoming {
-            if let Some(o) = self.objects.get_mut(&id) {
-                o.set_physical_velocity(step.velocity);
-                if step.blocked || to != requested {
-                    o.motion.blocking.is_blocked = true;
-                }
+        if (step.blocked || to != requested || step.velocity != incoming)
+            && let Some(o) = self.objects.get_mut(&id)
+        {
+            o.set_physical_velocity(step.velocity);
+            if step.blocked || to != requested {
+                o.motion.blocking.is_blocked = true;
             }
         }
         step.end
@@ -1176,10 +1178,10 @@ impl GameLogic {
         } else {
             floor
         };
-        if velocity != incoming {
-            if let Some(o) = self.objects.get_mut(&id) {
-                o.set_physical_velocity(velocity);
-            }
+        if velocity != incoming
+            && let Some(o) = self.objects.get_mut(&id)
+        {
+            o.set_physical_velocity(velocity);
         }
         if pos.y <= floor && from.y > floor {
             self.stamp_ground_rebound(id, pos);

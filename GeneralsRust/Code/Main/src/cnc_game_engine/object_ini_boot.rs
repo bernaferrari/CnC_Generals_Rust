@@ -464,10 +464,9 @@ fn walk_object_ini_dir(
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("ini"))
+            && let Some(name) = path.file_name().and_then(|n| n.to_str())
         {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                files.push(name.to_string());
-            }
+            files.push(name.to_string());
         }
     }
     files.sort_by_key(|n| n.to_ascii_lowercase());
@@ -500,10 +499,9 @@ fn walk_nested_object_ini_dir(dir: &Path, virtual_prefix: &str, nested: &mut BTr
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("ini"))
+            && let Some(name) = path.file_name().and_then(|n| n.to_str())
         {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                files.push(name.to_string());
-            }
+            files.push(name.to_string());
         }
     }
     files.sort_by_key(|n| n.to_ascii_lowercase());

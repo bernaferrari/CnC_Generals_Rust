@@ -209,12 +209,13 @@ impl Object {
         // pauses remain independent per-timer refcounts.
 
         let countdown_frozen = self.has_disabled_type_except_held();
-        if dt > 0.0 && !countdown_frozen {
-            if let Some(timers) = self.abilities.special_powers.present_mut() {
-                for (remaining, paused) in timers.authored_special_power_timers.values_mut() {
-                    if *paused == 0 {
-                        *remaining = (*remaining - dt).max(0.0);
-                    }
+        if dt > 0.0
+            && !countdown_frozen
+            && let Some(timers) = self.abilities.special_powers.present_mut()
+        {
+            for (remaining, paused) in timers.authored_special_power_timers.values_mut() {
+                if *paused == 0 {
+                    *remaining = (*remaining - dt).max(0.0);
                 }
             }
         }
@@ -328,10 +329,11 @@ impl Object {
             // pending_initiate is consumed inside update; bits still need apply.
         }
         self.apply_missile_launcher_door_bits();
-        if let Some(fx) = pending_fx {
-            if !fx.is_empty() && !fx.eq_ignore_ascii_case("None") {
-                dispatch(&fx, self, false);
-            }
+        if let Some(fx) = pending_fx
+            && !fx.is_empty()
+            && !fx.eq_ignore_ascii_case("None")
+        {
+            dispatch(&fx, self, false);
         }
         (pending_idle, stop_idle)
     }
@@ -810,11 +812,10 @@ impl Object {
             if let Some(wname) = crate::game_logic::host_car_bomb::crateupgrade_primary_weapon(
                 &self.identity.template_name,
                 self.weapon_crate_upgrade(),
-            ) {
-                if let Some(weapon) = crate::game_logic::thing::ThingTemplate::weapon_from_store(&wname)
-                {
-                    let _ = self.replace_weapon_set_slot(0, Some(weapon));
-                }
+            ) && let Some(weapon) =
+                crate::game_logic::thing::ThingTemplate::weapon_from_store(&wname)
+            {
+                let _ = self.replace_weapon_set_slot(0, Some(weapon));
             }
         }
     }
@@ -1354,19 +1355,17 @@ impl Object {
         // the rookie WeaponSet. Authored VETERAN/ELITE/HERO sets already
         // replace the Weapon instances; GameData WeaponBonus then stacks at
         // fire time from the exclusive condition flags.
-        if !rebound_authored {
-            if let Some(weapon) = &mut self.armament.weapon {
-                let dmg_scale = if old_damage_bonus > 0.0 {
-                    damage_bonus / old_damage_bonus
-                } else {
-                    1.0
-                };
-                weapon.damage *= dmg_scale;
-                // C++ parity: RoF bonus reduces reload time (faster firing).
-                // Scale relative to previous level so multi-level transitions work.
-                let rof_scale = rof_bonus / old_rof_bonus;
-                weapon.reload_time *= rof_scale;
-            }
+        if !rebound_authored && let Some(weapon) = &mut self.armament.weapon {
+            let dmg_scale = if old_damage_bonus > 0.0 {
+                damage_bonus / old_damage_bonus
+            } else {
+                1.0
+            };
+            weapon.damage *= dmg_scale;
+            // C++ parity: RoF bonus reduces reload time (faster firing).
+            // Scale relative to previous level so multi-level transitions work.
+            let rof_scale = rof_bonus / old_rof_bonus;
+            weapon.reload_time *= rof_scale;
         }
     }
 

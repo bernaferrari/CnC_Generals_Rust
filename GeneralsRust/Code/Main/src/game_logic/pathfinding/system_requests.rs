@@ -629,10 +629,10 @@ impl PathfindingSystem {
                     }
                 }
             }
-            if let Some((lo, hi)) = extremes {
-                if lo != hi {
-                    out.push((lo, hi));
-                }
+            if let Some((lo, hi)) = extremes
+                && lo != hi
+            {
+                out.push((lo, hi));
             }
         }
         *self.bridge_jumps_cache.borrow_mut() = Some((fp, out));

@@ -79,10 +79,10 @@ fn register_weapons_on_active(content: &str) -> usize {
     let sections = parse_ini_sections_ordered(content);
     let mut count = 0usize;
     for (block_type, block_name, properties) in &sections {
-        if block_type.eq_ignore_ascii_case("Weapon") {
-            if register_weapon_template_ordered(block_name, properties) {
-                count += 1;
-            }
+        if block_type.eq_ignore_ascii_case("Weapon")
+            && register_weapon_template_ordered(block_name, properties)
+        {
+            count += 1;
         }
     }
     count

@@ -285,8 +285,9 @@ impl GameLogic {
     ) -> Option<(glam::Vec3, glam::Vec3)> {
         let caster = self.objects.get(&caster_id)?;
         let target = self.objects.get(&target_id)?;
-        let geom = &(*target.geometry_info());
-        let start = self.optional_pristine_world_bone_position(caster, assets, attach_bone)
+        let geom = target.geometry_info();
+        let start = self
+            .optional_pristine_world_bone_position(caster, assets, attach_bone)
             .unwrap_or_else(|| caster.get_position());
         Some(
             crate::game_logic::host_weapon_laser::special_ability_laser_endpoints(
@@ -385,20 +386,24 @@ impl GameLogic {
             );
             found = true;
         }
-        if let Some(sid) = special_object_id {
-            if let Some(o) = self.objects.get_mut(&sid) {
-                let _ = o;
-                if !self.set_owned_object_position_with_effects(sid, from, tree_move_frame, effects) {
-                    return found;
-                }
-                if let Some(mut lifetime) = self.objects.laser_beam(sid) {
-                    let extra = match lifetime.kind {
-                        LaserBeamKind::MissileDefender => crate::game_logic::host_missile_defender::LASER_GUIDED_BEAM_LIFETIME_FRAMES,
-                        LaserBeamKind::Weapon => crate::game_logic::host_hero_abilities::LOTUS_DISABLE_PREP_FRAMES,
-                    };
-                    lifetime.expires_at = frame.saturating_add(extra.max(1));
-                    self.objects.replace_laser_beam(sid, Some(lifetime));
-                }
+        if let Some(sid) = special_object_id
+            && let Some(o) = self.objects.get_mut(&sid)
+        {
+            let _ = o;
+            if !self.set_owned_object_position_with_effects(sid, from, tree_move_frame, effects) {
+                return found;
+            }
+            if let Some(mut lifetime) = self.objects.laser_beam(sid) {
+                let extra = match lifetime.kind {
+                    LaserBeamKind::MissileDefender => {
+                        crate::game_logic::host_missile_defender::LASER_GUIDED_BEAM_LIFETIME_FRAMES
+                    }
+                    LaserBeamKind::Weapon => {
+                        crate::game_logic::host_hero_abilities::LOTUS_DISABLE_PREP_FRAMES
+                    }
+                };
+                lifetime.expires_at = frame.saturating_add(extra.max(1));
+                self.objects.replace_laser_beam(sid, Some(lifetime));
             }
         }
         found

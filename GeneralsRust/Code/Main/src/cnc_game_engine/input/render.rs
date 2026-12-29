@@ -881,7 +881,7 @@ impl CnCGameEngine {
                         &self.effects.gunfire.zones(draw_tick, lag),
                         seconds,
                         wind,
-                        |pos| contact(pos).pickup(|| Default::default()).0,
+                        |pos| contact(pos).pickup(Default::default).0,
                     );
                     frame.add_sky_beams(
                         &self.effects.gunfire.beams(draw_tick, lag),
@@ -968,16 +968,21 @@ impl CnCGameEngine {
                             let ground = self.effects.world_environment.ground();
                             let sample = |p: glam::Vec3| ground.sample_on(contact(p).receiver(), p.truncate());
                             frame.apply_ground_memory(
-                                &sample,
+                                sample,
                                 rain,
                                 &self.effects.collapse_dust.sources(draw_tick).into_iter().chain(self.render.render_pipeline.crumbling(draw_tick)).collect::<Vec<_>>(),
                                 &surfaces.spray,
                             );
                             let lag = interpolation_alpha.map_or(0., |a| 1. - a);
-                            frame.add_crash_breakup(&self.effects.crash_breakup.sources(draw_tick, lag), &sample);
+                            frame.add_crash_breakup(
+                                &self.effects.crash_breakup.sources(draw_tick, lag),
+                                sample,
+                            );
                             frame.add_gunfire(
-                                &self.effects.gunfire.sources(draw_tick, lag), &self.effects.gunfire.motors(lag),
-                                (draw_tick as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP, &sample,
+                                &self.effects.gunfire.sources(draw_tick, lag),
+                                &self.effects.gunfire.motors(lag),
+                                (draw_tick as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP,
+                                sample,
                             );
                         }
                     }
@@ -1035,15 +1040,14 @@ impl CnCGameEngine {
             .script_display_receiver()
             .fx_mut()
             .take_pending_screenshot()
-        {
-            if !self
-                .control.game_client
+            && !self
+                .control
+                .game_client
                 .script_display_receiver()
                 .fx_mut()
                 .write_backbuffer_screenshot(&path)
-            {
-                self.render.ww3d.lock().make_screenshot(&path);
-            }
+        {
+            self.render.ww3d.lock().make_screenshot(&path);
         }
         // C++ WW3D::Toggle_Movie_Capture("Movie", 30) dumps the presented framebuffer.
         if self

@@ -70,7 +70,9 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn update_last_bases(&mut self) {
-        if self.timing.frame % REVIEW != 0 { return; }
+        if !self.timing.frame.is_multiple_of(REVIEW) {
+            return;
+        }
         if !self.skirmish_rules().extras.reveal_last_bases || self.timing.frame < GRACE {
             if !self.logistics.field_operations.last_bases.cornered.is_empty() {
                 self.logistics.field_operations.last_bases.cornered.clear();
@@ -120,7 +122,7 @@ impl GameLogic {
         }
         if let Some(viewer) = self.local_player_id() {
             let watches = self.get_player(viewer).is_none_or(|p| p.is_observer);
-            if self.timing.frame % PULSE == 0 {
+            if self.timing.frame.is_multiple_of(PULSE) {
                 let seen: Vec<_> = exposed.iter()
                     .filter(|e| watches || self.player_relationship(viewer, e.1) == Relationship::Enemies)
                     .map(|e| e.2).take(PULSES).collect();

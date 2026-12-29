@@ -105,10 +105,9 @@ impl GameLogic {
             for (id, killer_team) in destroy_ids {
                 if let Err(error) =
                     self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects)
+                    && destruction_error.is_none()
                 {
-                    if destruction_error.is_none() {
-                        destruction_error = Some(error);
-                    }
+                    destruction_error = Some(error);
                 }
             }
 
@@ -369,11 +368,12 @@ impl GameLogic {
                 .apply_source_override_destination(id, destination, frame);
             // C++ SpectreGunshipUpdate owns the dest; live orbit fields are
             // sourced from the command-center caster that spawned the gunship.
-            if let Some(producer) = producer {
-                if producer != id {
-                    self.special_ops.special_power_strikes
-                        .apply_source_override_destination(producer, destination, frame);
-                }
+            if let Some(producer) = producer
+                && producer != id
+            {
+                self.special_ops
+                    .special_power_strikes
+                    .apply_source_override_destination(producer, destination, frame);
             }
         }
     }

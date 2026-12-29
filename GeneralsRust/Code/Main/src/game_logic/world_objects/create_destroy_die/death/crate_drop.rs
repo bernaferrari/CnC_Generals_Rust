@@ -137,8 +137,8 @@ impl GameLogic {
                 object.set_terrain_decal_size(decal_size, decal_size);
                 object.set_terrain_decal_fade_target(1., CRATE_DECAL_FADE_IN_RATE);
             }
-            if data.is_owned_by_maker {
-                if let Some(team) = self
+            if data.is_owned_by_maker
+                && let Some(team) = self
                     .objects
                     .get(&victim_id)
                     .filter(|object| {
@@ -146,9 +146,8 @@ impl GameLogic {
                     })
                     .and_then(|object| self.player_owner_for_host_object(object))
                     .and_then(|player| self.host_default_team_id(player))
-                {
-                    self.set_host_object_team_with_effects(id, team, effects)?;
-                }
+            {
+                self.set_host_object_team_with_effects(id, team, effects)?;
             }
             if !self.spawn_identity_matches(id, generation, epoch) {
                 continue;

@@ -116,7 +116,7 @@ pub(super) fn formatted_supplies(value: u64) -> String {
     let digits = value.to_string();
     let mut output = String::from("$");
     for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             output.push(',');
         }
         output.push(digit);

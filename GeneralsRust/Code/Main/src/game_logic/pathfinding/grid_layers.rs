@@ -282,12 +282,11 @@ impl PathfindingGrid {
                 ) else {
                     continue;
                 };
-                if connect == PathfindLayerEnum::Ground as u8 {
-                    if let Some(idx) = self.bit_index(pos) {
-                        if let Some(slot) = self.ground_connect.get_mut(idx) {
-                            *slot = layer_id;
-                        }
-                    }
+                if connect == PathfindLayerEnum::Ground as u8
+                    && let Some(idx) = self.bit_index(pos)
+                    && let Some(slot) = self.ground_connect.get_mut(idx)
+                {
+                    *slot = layer_id;
                 }
                 // C++ classifyLayerMapCell clearance (AIPathfind.cpp:3711-3721).
                 if connect != PathfindLayerEnum::Ground as u8 {
@@ -648,12 +647,11 @@ impl PathfindingGrid {
         pos: GridPos,
         requested: PathfindLayerEnum,
     ) -> (PathfindLayerEnum, PathfindCellType) {
-        if (requested as u8) > PathfindLayerEnum::Ground as u8 {
-            if let Some(ty) = self.layer_cell_type(requested as u8, pos) {
-                if ty != PathfindCellType::Impassable {
-                    return (requested, ty);
-                }
-            }
+        if (requested as u8) > PathfindLayerEnum::Ground as u8
+            && let Some(ty) = self.layer_cell_type(requested as u8, pos)
+            && ty != PathfindCellType::Impassable
+        {
+            return (requested, ty);
         }
         (PathfindLayerEnum::Ground, self.cell_type(pos))
     }
@@ -671,12 +669,11 @@ impl PathfindingGrid {
         if !self.is_valid_pos(cell) {
             return PathfindCellType::Clear;
         }
-        if layer > 1 {
-            if let Some(ty) = self.layer_cell_type(layer, cell) {
-                if ty != PathfindCellType::Impassable {
-                    return ty;
-                }
-            }
+        if layer > 1
+            && let Some(ty) = self.layer_cell_type(layer, cell)
+            && ty != PathfindCellType::Impassable
+        {
+            return ty;
         }
         self.cell_type(cell)
     }

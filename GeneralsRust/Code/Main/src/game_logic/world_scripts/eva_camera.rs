@@ -347,19 +347,15 @@ impl GameLogic {
                 if (obj.condition.damage.last_damage_source_player_mask & victim_mask) != 0 {
                     return false;
                 }
-            } else if let Some(src_id) = obj.condition.damage.last_damage_source {
-                if let Some(src) = self.objects.get(&src_id) {
-                    if self.player_owner_for_host_object(src) == Some(victim_pid) {
-                        return false;
-                    }
-                }
+            } else if let Some(src_id) = obj.condition.damage.last_damage_source
+                && let Some(src) = self.objects.get(&src_id)
+                && self.player_owner_for_host_object(src) == Some(victim_pid)
+            {
+                return false;
             }
         }
         // C++ m_radarData != NULL — live NotOnRadar never gets radar data.
-        if obj.thing().template.vision.radar_priority == 1 {
-            return false;
-        }
-        true
+        obj.thing().template.vision.radar_priority != 1
     }
 
     #[cfg(test)]
@@ -1285,7 +1281,7 @@ impl GameLogic {
         let accepted_gather_metadata = match &command.command_type {
             crate::command_system::CommandType::Gather { target_id } => Some((
                 command.command_id,
-                command.timestamp.clone(),
+                command.timestamp,
                 command.player_id,
                 *target_id,
             )),
@@ -1307,16 +1303,15 @@ impl GameLogic {
         if matches!(
             result.as_ref(),
             Ok(crate::command_system::CommandResult::Success)
-        ) {
-            if let Some((command_id, issued_at, player_id, target_id)) = accepted_gather_metadata {
-                self.record_accepted_gather_command(crate::game_logic::AcceptedGatherCommand {
-                    command_id,
-                    issued_at,
-                    player_id,
-                    target_id,
-                    carrier_ids: accepted_carrier_ids,
-                });
-            }
+        ) && let Some((command_id, issued_at, player_id, target_id)) = accepted_gather_metadata
+        {
+            self.record_accepted_gather_command(crate::game_logic::AcceptedGatherCommand {
+                command_id,
+                issued_at,
+                player_id,
+                target_id,
+                carrier_ids: accepted_carrier_ids,
+            });
         }
 
         match result {

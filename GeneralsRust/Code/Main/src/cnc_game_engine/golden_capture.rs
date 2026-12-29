@@ -77,7 +77,11 @@ fn parse_strikes(text: &str) -> Option<Vec<Strike>> {
 /// `x,z` or `x,z,zoom`.
 fn parse_view(text: &str) -> Option<[f32; 3]> {
     let mut parts = text.split(',').map(|part| part.trim().parse::<f32>().ok());
-    let view = [parts.next()??, parts.next()??, parts.next().map_or(Some(1.), |zoom| zoom)?];
+    let view = [
+        parts.next()??,
+        parts.next()??,
+        parts.next().unwrap_or(Some(1.))?,
+    ];
     (parts.next().is_none() && view.iter().all(|v| v.is_finite())).then_some(view)
 }
 

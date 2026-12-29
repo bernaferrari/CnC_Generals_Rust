@@ -30,10 +30,10 @@ pub fn resolve_retail_map_path(map_name: &str) -> Option<PathBuf> {
 
     // Detached checkouts and independent test worlds can use the same
     // explicitly supplied Maps directory as the native instance harness.
-    if let Some(root) = std::env::var_os("GENERALS_MAPS_DIR") {
-        if let Some(map) = find_map_in(&PathBuf::from(root).join("Maps"), map_name) {
-            return Some(map);
-        }
+    if let Some(root) = std::env::var_os("GENERALS_MAPS_DIR")
+        && let Some(map) = find_map_in(&PathBuf::from(root).join("Maps"), map_name)
+    {
+        return Some(map);
     }
 
     let mut bases: Vec<PathBuf> = vec![PathBuf::from(".")];

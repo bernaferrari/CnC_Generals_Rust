@@ -120,23 +120,23 @@ impl GameLogic {
             .economy.infrastructure.tunnel_network
             .record_exit(player_id, unit_id, exit_tunnel);
         // Remove from entry tunnel local list (and exit tunnel if mirrored).
-        if let Some(entry_id) = entry {
-            if let Some(container) = self.objects.get_mut(&entry_id) {
-                container.remove_occupant_with_partition_owner(
-                    unit_id,
-                    &mut self.events.ownership_events,
-                    &mut self.partition_manager,
-                );
-            }
+        if let Some(entry_id) = entry
+            && let Some(container) = self.objects.get_mut(&entry_id)
+        {
+            container.remove_occupant_with_partition_owner(
+                unit_id,
+                &mut self.events.ownership_events,
+                &mut self.partition_manager,
+            );
         }
-        if entry != Some(exit_tunnel) {
-            if let Some(container) = self.objects.get_mut(&exit_tunnel) {
-                container.remove_occupant_with_partition_owner(
-                    unit_id,
-                    &mut self.events.ownership_events,
-                    &mut self.partition_manager,
-                );
-            }
+        if entry != Some(exit_tunnel)
+            && let Some(container) = self.objects.get_mut(&exit_tunnel)
+        {
+            container.remove_occupant_with_partition_owner(
+                unit_id,
+                &mut self.events.ownership_events,
+                &mut self.partition_manager,
+            );
         }
         true
     }
@@ -243,13 +243,18 @@ impl GameLogic {
                     .objects
                     .get(&entrance)
                     .and_then(|cave| cave.work.building_data.as_ref()?.original_team_instance_id);
-                for cid in self.economy.infrastructure.cave_system.cave_ids_for_index(index) {
-                    if let Some(cave) = self.objects.get_mut(&cid) {
-                        if let Some(building) = cave.work.building_data.as_mut() {
-                            building.original_team = None;
-                            building.original_garrison_player_id = None;
-                            building.original_team_instance_id = None;
-                        }
+                for cid in self
+                    .economy
+                    .infrastructure
+                    .cave_system
+                    .cave_ids_for_index(index)
+                {
+                    if let Some(cave) = self.objects.get_mut(&cid)
+                        && let Some(building) = cave.work.building_data.as_mut()
+                    {
+                        building.original_team = None;
+                        building.original_garrison_player_id = None;
+                        building.original_team_instance_id = None;
                     }
                     if let Some(original) = original {
                         self.defect_host_object_with_effects(cid, original, 0, effects)?;
@@ -310,24 +315,28 @@ impl GameLogic {
         else {
             return Ok(false);
         };
-        let (entry, ev) = self.economy.infrastructure.cave_system.record_exit(index, unit_id, exit_cave);
-        if let Some(entry_id) = entry {
-            if let Some(container) = self.objects.get_mut(&entry_id) {
-                container.remove_occupant_with_partition_owner(
-                    unit_id,
-                    &mut self.events.ownership_events,
-                    &mut self.partition_manager,
-                );
-            }
+        let (entry, ev) = self
+            .economy
+            .infrastructure
+            .cave_system
+            .record_exit(index, unit_id, exit_cave);
+        if let Some(entry_id) = entry
+            && let Some(container) = self.objects.get_mut(&entry_id)
+        {
+            container.remove_occupant_with_partition_owner(
+                unit_id,
+                &mut self.events.ownership_events,
+                &mut self.partition_manager,
+            );
         }
-        if entry != Some(exit_cave) {
-            if let Some(container) = self.objects.get_mut(&exit_cave) {
-                container.remove_occupant_with_partition_owner(
-                    unit_id,
-                    &mut self.events.ownership_events,
-                    &mut self.partition_manager,
-                );
-            }
+        if entry != Some(exit_cave)
+            && let Some(container) = self.objects.get_mut(&exit_cave)
+        {
+            container.remove_occupant_with_partition_owner(
+                unit_id,
+                &mut self.events.ownership_events,
+                &mut self.partition_manager,
+            );
         }
         self.play_container_on_removing_template_sounds(exit_cave, unit_id, effects);
         self.set_owned_passenger_held(unit_id, false, effects);
@@ -435,10 +444,13 @@ impl GameLogic {
                 == generals_sim::object::BodyDamageType::Rubble
                 || o.active_body_ledger.health.current <= 0.0
         });
-        if !rubble {
-            if let Some(layer) = self.pathfinding_system.grid.bridge_layer_for_object(span_id.0) {
-                self.stamp_owned_bridge_layer(layer, false);
-            }
+        if !rubble
+            && let Some(layer) = self
+                .pathfinding_system
+                .grid
+                .bridge_layer_for_object(span_id.0)
+        {
+            self.stamp_owned_bridge_layer(layer, false);
         }
     }
 
@@ -456,11 +468,11 @@ impl GameLogic {
             pos,
             presentation_effects,
         );
-        if let Some(obj) = self.objects.get_mut(&span_id) {
-            if obj.life.death_effects.pending_death_fx.is_none() {
-                obj.life.death_effects.pending_death_fx =
-                    Some(generals_sim::bridge_behavior::BRIDGE_DIE_FX_NAME.to_string());
-            }
+        if let Some(obj) = self.objects.get_mut(&span_id)
+            && obj.life.death_effects.pending_death_fx.is_none()
+        {
+            obj.life.death_effects.pending_death_fx =
+                Some(generals_sim::bridge_behavior::BRIDGE_DIE_FX_NAME.to_string());
         }
         self.fire_owned_fx_list_die_with_effects(span_id, presentation_effects);
     }

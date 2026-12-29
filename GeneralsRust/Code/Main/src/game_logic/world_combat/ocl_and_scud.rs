@@ -832,7 +832,7 @@ impl GameLogic {
                             .transit
                             .passengers
                             .max_transport
-                            .max(data.slots.unwrap_or(0) as usize);
+                            .max(data.slots.unwrap_or(0));
                         capacity == 0 || container.transit.occupants.len() < capacity
                     });
                 if !valid {
@@ -1455,7 +1455,6 @@ impl GameLogic {
                     Some(source_pose),
                     effects,
                 );
-                return;
             }
             ProjectileDetonationSource::VirtualProjectile(projectile) => {
                 let Some(name) = name else { return };

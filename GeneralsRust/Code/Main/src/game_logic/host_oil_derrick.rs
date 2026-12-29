@@ -236,10 +236,7 @@ pub fn should_display_stealthed_floating_cash(
     is_detected: bool,
     is_locally_controlled: bool,
 ) -> bool {
-    if is_stealthed && !is_locally_controlled && !is_detected {
-        return false;
-    }
-    true
+    !(is_stealthed && !is_locally_controlled && !is_detected)
 }
 
 /// Host residual AutoDeposit floating cash text presentation.

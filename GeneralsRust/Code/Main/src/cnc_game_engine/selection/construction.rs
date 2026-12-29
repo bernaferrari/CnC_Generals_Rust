@@ -75,7 +75,7 @@ pub(super) fn modern(
     };
     let picked = || selected.iter().filter_map(|&id| frame.objects.by_id(id));
     let site = picked().find(|o| is_site(o));
-    let explicit = picked().any(|o| is_builder(o));
+    let explicit = picked().any(&is_builder);
     if !selected.is_empty() && site.is_none() && !explicit {
         return None;
     }

@@ -365,7 +365,7 @@ impl GameLogic {
                 );
             }
             unit.set_ai_state(
-                ai_state.clone(),
+                ai_state,
                 self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
@@ -375,25 +375,24 @@ impl GameLogic {
         // C++ AIGuardState::onEnter walks to the post before Idle. Turrets stay.
         if movable {
             if let Some(pos) = position {
-                if self.path_approach_with_state(id, pos, AIState::GuardingArea) {
-                    if let Some(unit) = self.objects.get_mut(&id) {
-                        unit.motion.blocking.ignored_obstacle_id = None;
-                    }
+                if self.path_approach_with_state(id, pos, AIState::GuardingArea)
+                    && let Some(unit) = self.objects.get_mut(&id)
+                {
+                    unit.motion.blocking.ignored_obstacle_id = None;
                 }
-            } else if let Some(tid) = target {
-                if let Some(mut tpos) = self
+            } else if let Some(tid) = target
+                && let Some(mut tpos) = self
                     .objects
                     .get(&tid)
                     .filter(|o| o.is_alive())
                     .map(|o| o.get_position())
+            {
+                // C++ AIGuardReturnState::onEnter: pathfinder->adjustDestination.
+                self.adjust_guard_goal(id, &mut tpos);
+                if self.path_approach_with_state(id, tpos, AIState::GuardingObject)
+                    && let Some(unit) = self.objects.get_mut(&id)
                 {
-                    // C++ AIGuardReturnState::onEnter: pathfinder->adjustDestination.
-                    self.adjust_guard_goal(id, &mut tpos);
-                    if self.path_approach_with_state(id, tpos, AIState::GuardingObject) {
-                        if let Some(unit) = self.objects.get_mut(&id) {
-                            unit.motion.blocking.ignored_obstacle_id = None;
-                        }
-                    }
+                    unit.motion.blocking.ignored_obstacle_id = None;
                 }
             }
         }

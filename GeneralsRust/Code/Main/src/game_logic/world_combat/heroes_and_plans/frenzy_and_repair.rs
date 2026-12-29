@@ -26,10 +26,10 @@ impl GameLogic {
                 }
                 self.notify_owned_weapon_bonus_change(id);
             }
-        } else if let Some(level) = level {
-            if let Some(object) = self.objects.get_mut(&id) {
-                object.apply_weapon_bonus_frenzy(level, until);
-            }
+        } else if let Some(level) = level
+            && let Some(object) = self.objects.get_mut(&id)
+        {
+            object.apply_weapon_bonus_frenzy(level, until);
         }
     }
 
@@ -92,7 +92,7 @@ impl GameLogic {
 
         let caster_team = caster_id
             .and_then(|cid| self.objects.get(&cid).map(|o| o.team))
-            .unwrap_or_else(|| match player_id {
+            .unwrap_or(match player_id {
                 0 => Team::USA,
                 1 => Team::China,
                 2 => Team::GLA,

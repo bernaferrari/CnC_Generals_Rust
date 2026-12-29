@@ -976,10 +976,9 @@ impl GameLogic {
             .objects
             .get(&source_id)
             .is_some_and(|source| source.drawable_is_effectively_hidden())
+            && let Some(child) = self.objects.get_mut(&child_id)
         {
-            if let Some(child) = self.objects.get_mut(&child_id) {
-                child.set_drawable_hidden(true);
-            }
+            child.set_drawable_hidden(true);
         }
         true
     }

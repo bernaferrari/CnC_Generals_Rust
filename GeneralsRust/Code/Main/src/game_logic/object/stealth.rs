@@ -348,10 +348,14 @@ impl Object {
         partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
     ) {
         self.require_partition_owner(partition.as_deref());
-        if self.sensors.concealment.vision_spies.update(player_id as usize, on) {
-            if let Some(partition) = partition {
-                self.handle_partition_cell_maintenance_with_partition_owner(partition);
-            }
+        if self
+            .sensors
+            .concealment
+            .vision_spies
+            .update(player_id as usize, on)
+            && let Some(partition) = partition
+        {
+            self.handle_partition_cell_maintenance_with_partition_owner(partition);
         }
     }
 
@@ -514,20 +518,20 @@ impl Object {
         {
             return false;
         }
-        if let Some(weapon) = self.armament.slot(0) {
-            if self.can_target_with_slot(target, weapon, Some(0)) {
-                return true;
-            }
+        if let Some(weapon) = self.armament.slot(0)
+            && self.can_target_with_slot(target, weapon, Some(0))
+        {
+            return true;
         }
-        if let Some(weapon) = &self.armament.secondary_weapon {
-            if self.can_target_with_slot(target, weapon, Some(1)) {
-                return true;
-            }
+        if let Some(weapon) = &self.armament.secondary_weapon
+            && self.can_target_with_slot(target, weapon, Some(1))
+        {
+            return true;
         }
-        if let Some(weapon) = &self.armament.tertiary_weapon {
-            if self.can_target_with_slot(target, weapon, Some(2)) {
-                return true;
-            }
+        if let Some(weapon) = &self.armament.tertiary_weapon
+            && self.can_target_with_slot(target, weapon, Some(2))
+        {
+            return true;
         }
         false
     }

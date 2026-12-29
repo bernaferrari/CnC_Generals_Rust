@@ -1060,17 +1060,16 @@ impl GameLogic {
         if check_queue_exit || check_spawn_behavior {
             for (&id, object) in self.objects.candidates(Self::BIT_QUEUE_EXIT | Self::BIT_SPAWN_BEHAVIOR) {
                 let tmpl = object.get_template();
-                if check_queue_exit {
-                    if let Some(metadata) = tmpl.construction.production_exit_metadata {
-                        if metadata.is_queue() {
-                            queue_exit_updates.push((
-                                id,
-                                object.display.visual_object_generation,
-                                metadata,
-                                tmpl.queue_exit_precedes_spawn_behavior(),
-                            ));
-                        }
-                    }
+                if check_queue_exit
+                    && let Some(metadata) = tmpl.construction.production_exit_metadata
+                    && metadata.is_queue()
+                {
+                    queue_exit_updates.push((
+                        id,
+                        object.display.visual_object_generation,
+                        metadata,
+                        tmpl.queue_exit_precedes_spawn_behavior(),
+                    ));
                 }
                 if check_spawn_behavior
                     && !object.status.destroyed
@@ -1434,17 +1433,20 @@ impl GameLogic {
                     frame,
                 );
             }
-            if let Some(owner) = self.objects.get(&shooter_id) {
-                if owner.is_kind_of(crate::game_logic::KindOf::Vehicle) {
-                    let geom = &(*owner.geometry_info());
-                    self.weapons.weapon_fire.projectile_streams.apply_vehicle_roof_skim(
+            if let Some(owner) = self.objects.get(&shooter_id)
+                && owner.is_kind_of(crate::game_logic::KindOf::Vehicle)
+            {
+                let geom = owner.geometry_info();
+                self.weapons
+                    .weapon_fire
+                    .projectile_streams
+                    .apply_vehicle_roof_skim(
                         shooter_id,
                         slot,
                         owner.get_position(),
                         geom.major_radius,
                         geom.max_height_above_position(),
                     );
-                }
             }
             idx = end;
         }
@@ -1522,18 +1524,18 @@ impl GameLogic {
             if has_radar_work {
                 radar_work_ids.push(id);
             }
-            if obj.is_kind_of(KindOf::Powered) {
-                if let Some(owner) = obj.owner_player_id {
-                    if owner >= 32 {
-                        any_high_powered_owner = true;
-                    } else {
-                        let bit = 1u32 << owner;
-                        if (brownout_mask & bit) != 0
-                            || obj.status.disabled.underpowered
-                            || obj.underpowered_disable_deadline() != 0
-                        {
-                            needs_power_member_mask |= bit;
-                        }
+            if obj.is_kind_of(KindOf::Powered)
+                && let Some(owner) = obj.owner_player_id
+            {
+                if owner >= 32 {
+                    any_high_powered_owner = true;
+                } else {
+                    let bit = 1u32 << owner;
+                    if (brownout_mask & bit) != 0
+                        || obj.status.disabled.underpowered
+                        || obj.underpowered_disable_deadline() != 0
+                    {
+                        needs_power_member_mask |= bit;
                     }
                 }
             }

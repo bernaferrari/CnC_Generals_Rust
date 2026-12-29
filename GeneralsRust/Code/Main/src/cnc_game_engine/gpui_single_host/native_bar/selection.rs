@@ -347,7 +347,7 @@ pub(super) fn render_multi_selection(
                 }));
         }
         row = row.child(card);
-        if (index - offset + 1) % layout.cols == 0 || index + 1 == offset + shown {
+        if (index - offset + 1).is_multiple_of(layout.cols) || index + 1 == offset + shown {
             detail = detail.child(row);
             row = fresh_row();
         }

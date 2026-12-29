@@ -112,7 +112,7 @@ impl Default for SessionCamera {
             camera_zoom_frame: 0,
             camera_zoom_ease_in: 0.,
             camera_zoom_ease_out: 0.,
-            native_camera: native_camera,
+            native_camera,
             #[cfg(feature = "game_client")]
             native_filter_scroll: glam::Vec2::ZERO,
             #[cfg(feature = "game_client")]

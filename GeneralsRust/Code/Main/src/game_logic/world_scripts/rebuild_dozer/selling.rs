@@ -44,11 +44,14 @@ impl GameLogic {
             if self.objects.get(&structure_id).is_some_and(|container| {
                 container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
             }) {
-                if self.objects.get(&uid).is_some_and(|rider| rider.has_ai_update_interface()) {
-                    if let Some(config) = self.railed_dock_config(structure_id) {
-                        self.railed_dock_unload(structure_id, config, false, effects)
-                            .expect("rail selling exit requires its receiving services");
-                    }
+                if self
+                    .objects
+                    .get(&uid)
+                    .is_some_and(|rider| rider.has_ai_update_interface())
+                    && let Some(config) = self.railed_dock_config(structure_id)
+                {
+                    self.railed_dock_unload(structure_id, config, false, effects)
+                        .expect("rail selling exit requires its receiving services");
                 }
                 #[cfg(test)] { self.observations.construction.sell_passengers_ejected = self.observations.construction.sell_passengers_ejected.saturating_add(1); }
                 continue;
@@ -202,9 +205,7 @@ impl GameLogic {
                 if !o.is_alive() {
                     return None;
                 }
-                if o.effects.mine_data.is_none() {
-                    return None;
-                }
+                o.effects.mine_data.as_ref()?;
                 let producer = o
                     .work.producer_id
                     .or_else(|| o.effects.mine_data.as_ref().and_then(|m| m.producer_id));
@@ -260,14 +261,12 @@ impl GameLogic {
             } else {
                 continue;
             };
-            if refund > 0 {
-                if let Some(player_id) = owner_player_id {
-                    if let Some((player, economy_events)) =
-                        self.player_and_economy_events_mut(player_id)
-                    {
-                        player.apply_supply_gain(refund, economy_events);
-                    }
-                }
+            if refund > 0
+                && let Some(player_id) = owner_player_id
+                && let Some((player, economy_events)) =
+                    self.player_and_economy_events_mut(player_id)
+            {
+                player.apply_supply_gain(refund, economy_events);
             }
             // Cancel any leftover production (C++ cancel again at finish).
             self.cancel_all_production(id);

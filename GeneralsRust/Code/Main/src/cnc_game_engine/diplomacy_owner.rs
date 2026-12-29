@@ -84,7 +84,7 @@ impl CnCGameEngine {
             input_enabled: self.gameplay_ui_active(),
             intro_movie: self.game_logic.scenario.scripting.intro_movie_playing,
             loading_map: self.game_logic.is_loading_map(),
-            multiplayer: multiplayer,
+            multiplayer,
             local_slot: chat.local_slot.map(i32::from),
             players,
         })

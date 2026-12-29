@@ -119,16 +119,18 @@ impl GameLogic {
                             payload.effects.payload.a10_strike_missile = true;
                             let _ = payload;
                             if self.set_owned_object_position_with_effects(
-                                payload_id, drop - velocity, self.timing.frame, presentation_effects,
-                            ) {
-                                if let Some(payload) = self.objects.get_mut(&payload_id) {
-                                    payload.set_orientation_with_partition_owner(
-                                        yaw,
-                                        &mut self.partition_manager,
-                                    );
-                                    payload.set_velocity_per_tick(velocity);
-                                    let _ = payload.set_smart_bomb_target(target);
-                                }
+                                payload_id,
+                                drop - velocity,
+                                self.timing.frame,
+                                presentation_effects,
+                            ) && let Some(payload) = self.objects.get_mut(&payload_id)
+                            {
+                                payload.set_orientation_with_partition_owner(
+                                    yaw,
+                                    &mut self.partition_manager,
+                                );
+                                payload.set_velocity_per_tick(velocity);
+                                let _ = payload.set_smart_bomb_target(target);
                             }
                         }
                     } else {
@@ -295,7 +297,7 @@ impl GameLogic {
             if !self.set_owned_object_position_with_effects(id, position, self.timing.frame, presentation_effects) {
                 continue;
             }
-            self.trace_rocket(id.0 as u32, position, A10_MISSILE_PRIMARY_DAMAGE);
+            self.trace_rocket(id.0, position, A10_MISSILE_PRIMARY_DAMAGE);
             if let Some(mut epicenter) = self.struck_ground(position) {
                 // Where it met the ground, not where the tick ended.
                 let step = self.objects.get(&id).map_or(Vec3::ZERO, |o| o.velocity_per_tick());
@@ -336,12 +338,12 @@ impl GameLogic {
                 }
                 // Impact callbacks may have retired the original missile.
                 // Never destroy another lifetime merely because its ID matches.
-                if self
-                    .objects
-                    .get(&id)
-                    .is_some_and(|object| same_actor(object))
-                {
-                    let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
+                if self.objects.get(&id).is_some_and(same_actor) {
+                    let _ = self.mark_object_for_destruction_with_effects(
+                        id,
+                        None,
+                        presentation_effects,
+                    );
                 }
             }
         }

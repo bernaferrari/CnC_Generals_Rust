@@ -380,10 +380,10 @@ impl HostTunnelNetworkRegistry {
         net.contained.remove(pos);
         let entry = net.entry_tunnel.remove(&unit_id.0);
         self.exits = self.exits.saturating_add(1);
-        if let Some(entry_id) = entry {
-            if entry_id != exit_tunnel {
-                self.cross_exits = self.cross_exits.saturating_add(1);
-            }
+        if let Some(entry_id) = entry
+            && entry_id != exit_tunnel
+        {
+            self.cross_exits = self.cross_exits.saturating_add(1);
         }
         self.contained_by_frame.remove(&unit_id.0);
         entry
@@ -610,7 +610,7 @@ pub fn find_best_tunnel_xz(
         let dx = x - pos_x;
         let dz = z - pos_z;
         let dist_sqr = dx * dx + dz * dz;
-        if best.as_ref().map_or(true, |(_, d)| dist_sqr < *d) {
+        if best.as_ref().is_none_or(|(_, d)| dist_sqr < *d) {
             best = Some((id, dist_sqr));
         }
     }

@@ -71,10 +71,10 @@ fn validate_flight_decks(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoa
             if cols == 0 || space.runway as usize != index % cols {
                 return Err(invalid());
             }
-            if let Some(id) = space.object_id {
-                if !snapshot.objects.contains_key(&id) || !occupants.insert(id) {
-                    return Err(invalid());
-                }
+            if let Some(id) = space.object_id
+                && (!snapshot.objects.contains_key(&id) || !occupants.insert(id))
+            {
+                return Err(invalid());
             }
         }
         for runway in &deck.runways {
@@ -664,8 +664,8 @@ impl SnapshotBuilder {
                 "named objects require the saved ScriptEngine cache".into(),
             ));
         }
-        if let Some(tail) = script_tail {
-            if tail.named_objects.len() > u16::MAX as usize
+        if let Some(tail) = script_tail
+            && (tail.named_objects.len() > u16::MAX as usize
                 || tail.named_objects.iter().any(|(name, id)| {
                     name.contains('\0')
                         || (*id != 0
@@ -673,12 +673,11 @@ impl SnapshotBuilder {
                                 .objects
                                 .get(&ObjectId(*id))
                                 .is_some_and(|object| object.id.0 == *id))
-                })
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "invalid receiving named script cache history".into(),
-                ));
-            }
+                }))
+        {
+            return Err(SaveLoadError::Corrupted(
+                "invalid receiving named script cache history".into(),
+            ));
         }
         for object in snapshot.objects.values() {
             if let Some(entry) = &object.disguise {
@@ -710,23 +709,21 @@ impl SnapshotBuilder {
                     }
                 }
             }
-            if let Some(entry) = &object.persist_tail {
-                if let Some(id) = entry.original_garrison_player_id {
-                    if entry.original_team.is_none()
-                        || !snapshot.players.iter().any(|player| player.id == id)
-                    {
-                        return Err(SaveLoadError::Corrupted(format!(
-                            "original garrison references invalid player {id}"
-                        )));
-                    }
-                }
+            if let Some(entry) = &object.persist_tail
+                && let Some(id) = entry.original_garrison_player_id
+                && (entry.original_team.is_none()
+                    || !snapshot.players.iter().any(|player| player.id == id))
+            {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "original garrison references invalid player {id}"
+                )));
             }
-            if let Some(player_id) = object.modules.open_contain_entered {
-                if !snapshot.players.iter().any(|player| player.id == player_id) {
-                    return Err(SaveLoadError::Corrupted(format!(
-                        "OpenContain entrant references absent player {player_id}"
-                    )));
-                }
+            if let Some(player_id) = object.modules.open_contain_entered
+                && !snapshot.players.iter().any(|player| player.id == player_id)
+            {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "OpenContain entrant references absent player {player_id}"
+                )));
             }
         }
         for (_, network) in snapshot.cave_system.networks() {
@@ -922,10 +919,8 @@ impl SnapshotBuilder {
         )?;
         self.restore_all_players(&snapshot.players, game_logic)?;
         records::player_team_chunks::apply_before_objects(game_logic, player_team_chunks)?;
-        if !player_chunk_has_squads {
-            if let Some(groups) = hotkey_groups.as_ref() {
-                records::hotkey_squad_persist::apply_control_groups_to_logic(game_logic, groups)?;
-            }
+        if !player_chunk_has_squads && let Some(groups) = hotkey_groups.as_ref() {
+            records::hotkey_squad_persist::apply_control_groups_to_logic(game_logic, groups)?;
         }
         self.restore_player_template_bindings(snapshot, game_logic)?;
         self.restore_object_roster(

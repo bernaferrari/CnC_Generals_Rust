@@ -309,18 +309,18 @@ impl GameLogic {
             pad.y += metadata.landing_deck_height_offset;
             pad
         };
-        if let Some(jet) = self.objects.get_mut(&jet_id) {
-            if matches!(
+        if let Some(jet) = self.objects.get_mut(&jet_id)
+            && matches!(
                 jet.retained_ai_root_state(),
                 AIState::JetReturnToDeadAirfield | AIState::JetCirclingDeadAirfield
-            ) {
-                jet.enter_jet_return_control(
-                    false,
-                    None,
-                    self.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-            }
+            )
+        {
+            jet.enter_jet_return_control(
+                false,
+                None,
+                self.timing.frame,
+                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            );
         }
         let prep = ppinfo.map(|info| info.runway_prep).unwrap_or(pad);
         let approach = ppinfo.map(|info| info.runway_approach).unwrap_or(pad);

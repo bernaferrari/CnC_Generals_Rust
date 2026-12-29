@@ -66,10 +66,9 @@ impl GameLogic {
             .ai_players
             .get_mut(&player)
             .and_then(|ai| ai.ordinary_timing.as_mut())
+            && timing.build_delay < 1
         {
-            if timing.build_delay < 1 {
-                timing.build_delay = 2 * LOGIC_SECOND;
-            }
+            timing.build_delay = 2 * LOGIC_SECOND;
         }
         Ok(())
     }
@@ -100,24 +99,26 @@ impl GameLogic {
                 continue;
             }
             if let Some(id) = row.object_id {
-                if let Some(object) = self.host_object(id) {
-                    if self.object_owned_by_player(object, player) {
-                        if object.status.under_construction {
-                            let builder = object
-                                .work.construction.builder_id
-                                .filter(|&id| self.host_object(id).is_some());
-                            let position = object.get_position();
-                            let builder = builder
-                                .or_else(|| self.find_owned_ordinary_dozer(player, position, now));
-                            if let Some(builder) = builder {
-                                self.resume_construction(&[builder], id)?;
-                            }
-                            if self.host_visual_world_epoch() != epoch {
-                                return Ok(());
-                            }
+                if let Some(object) = self.host_object(id)
+                    && self.object_owned_by_player(object, player)
+                {
+                    if object.status.under_construction {
+                        let builder = object
+                            .work
+                            .construction
+                            .builder_id
+                            .filter(|&id| self.host_object(id).is_some());
+                        let position = object.get_position();
+                        let builder = builder
+                            .or_else(|| self.find_owned_ordinary_dozer(player, position, now));
+                        if let Some(builder) = builder {
+                            self.resume_construction(&[builder], id)?;
                         }
-                        continue;
+                        if self.host_visual_world_epoch() != epoch {
+                            return Ok(());
+                        }
                     }
+                    continue;
                 }
                 // Scan for a hole only after removal, not after capture. The
                 // source keeps the last matching hole in its Object list.

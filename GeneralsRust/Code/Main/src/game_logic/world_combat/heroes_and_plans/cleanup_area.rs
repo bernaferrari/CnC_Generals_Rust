@@ -97,7 +97,7 @@ impl GameLogic {
             }
             let cpos = caster.get_position();
             let dest = caster.movement.target_position;
-            let ai = caster.ai_state().clone();
+            let ai = caster.ai_state();
             let caster_team = caster.team;
 
             // Player cancel: a new move far from the click is not AI cleanup.
@@ -245,12 +245,11 @@ impl GameLogic {
                 continue;
             }
             // Never clear own/ally residual mines.
-            if let Some(cid) = caster_id {
-                if let Some(caster) = self.objects.get(&cid) {
-                    if obj.team == caster.team {
-                        continue;
-                    }
-                }
+            if let Some(cid) = caster_id
+                && let Some(caster) = self.objects.get(&cid)
+                && obj.team == caster.team
+            {
+                continue;
             }
             let pos = obj.get_position();
             let dx = pos.x - location.x;

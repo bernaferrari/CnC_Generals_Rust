@@ -80,8 +80,8 @@ impl GameLogic {
             // misses the pad shape are never candidates. The old radius-sum
             // circle flagged authored-shape neutral props that legally miss
             // the pad and aborted the whole placement.
-            let obj_shape = if (*obj.geometry_info()).authored {
-                let geometry = &(*obj.geometry_info());
+            let obj_shape = if obj.geometry_info().authored {
+                let geometry = obj.geometry_info();
                 PlacementShape {
                     x: p.x,
                     z: p.z,

@@ -60,11 +60,12 @@ impl GameLogic {
             // setStatus/clearStatus call when STEALTHED, DETECTED, or DISGUISED changes.
             // This is deliberately before the next mask operation to preserve
             // C++ callback order for separate set then clear calls.
-            if before_status != after_status && touched_stealth && shroud_reveal_to_all_range > 0.0
+            if before_status != after_status
+                && touched_stealth
+                && shroud_reveal_to_all_range > 0.0
+                && let Some((object, partition)) = self.host_object_and_partition_mut(id)
             {
-                if let Some((object, partition)) = self.host_object_and_partition_mut(id) {
-                    object.handle_partition_cell_maintenance_with_partition_owner(partition);
-                }
+                object.handle_partition_cell_maintenance_with_partition_owner(partition);
             }
             if changed {
                 self.sweep_under_construction_footprint_mines_with_effects(id, effects);
@@ -155,14 +156,14 @@ impl GameLogic {
             }
             visit(self, mine_id);
         }
-        if let Some(building) = self.objects.get(&building_id) {
-            if self.live_draw_playback_identity(building) == building_identity {
-                self.partition_manager.mark_receiving_object_dirty(
-                    building_id.0,
-                    &building.display.visual_draw_identity_token,
-                    true,
-                );
-            }
+        if let Some(building) = self.objects.get(&building_id)
+            && self.live_draw_playback_identity(building) == building_identity
+        {
+            self.partition_manager.mark_receiving_object_dirty(
+                building_id.0,
+                &building.display.visual_draw_identity_token,
+                true,
+            );
         }
     }
 }

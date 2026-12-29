@@ -8,7 +8,7 @@ pub(super) fn pack(strip: &SlicedSpriteStrip) -> Vec<u8> {
     let data = &strip.rgba;
     let mut out = data.clone();
     let empty = |i: usize| data[i * 4 + 3] < 128;
-    for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         if pixel[3] < 128 {
             pixel[3] = 0;
             continue;

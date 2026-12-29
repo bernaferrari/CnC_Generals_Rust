@@ -68,7 +68,7 @@ impl PathfindingSystem {
             }
             let dx = cell.x - start.x;
             let dy = cell.y - start.y;
-            let consider_transient = blocked && dx >= -2 && dx <= 2 && dy >= -2 && dy <= 2;
+            let consider_transient = blocked && (-2..=2).contains(&dx) && (-2..=2).contains(&dy);
             if self.grid.patch_cell_occupied(
                 cell,
                 layer,

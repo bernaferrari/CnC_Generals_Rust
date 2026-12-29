@@ -488,7 +488,7 @@ impl Object {
             pilot_team,
             pilot_owner_player_id,
             ownership_events,
-            partition.as_deref_mut(),
+            partition,
         );
         self.set_private_captured(true);
 

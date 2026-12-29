@@ -379,15 +379,15 @@ impl GameLogic {
             .map(|f| (f.id, self.spectre_orbit_gunship_position(f.source_object)))
             .collect();
         for (id, pos) in gunship_pos {
-            if let Some(pos) = pos {
-                if let Some(field) = self
-                    .special_ops.special_power_strikes
+            if let Some(pos) = pos
+                && let Some(field) = self
+                    .special_ops
+                    .special_power_strikes
                     .orbit_fields_mut()
                     .iter_mut()
                     .find(|f| f.id == id)
-                {
-                    field.gunship_position = Some(pos);
-                }
+            {
+                field.gunship_position = Some(pos);
             }
         }
         self.special_ops.special_power_strikes
@@ -473,15 +473,15 @@ impl GameLogic {
             // C++ AI wide-acquire steer (:530-556): m_positionToShootAt snaps
             // to the acquired position so the gattling wind and howitzer follow
             // both track it. Applied before this tick's advance_orbit_strafe.
-            if let Some(acquired) = plan.wide_acquire_position {
-                if let Some(field) = self
-                    .special_ops.special_power_strikes
+            if let Some(acquired) = plan.wide_acquire_position
+                && let Some(field) = self
+                    .special_ops
+                    .special_power_strikes
                     .orbit_fields_mut()
                     .iter_mut()
                     .find(|f| f.id == plan.field_id)
-                {
-                    field.position_to_shoot_at = acquired;
-                }
+            {
+                field.position_to_shoot_at = acquired;
             }
 
             let prev_rapid_cues = self

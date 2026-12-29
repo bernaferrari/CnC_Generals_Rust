@@ -3,15 +3,12 @@
 //! here; GameLogic remains the owner and actual admission explicitly binds.
 use std::sync::{Arc, Weak};
 
+#[derive(Default)]
 pub(crate) enum RuntimeAttachment<T: ?Sized> {
+    #[default]
     Unbound,
     Attached(Weak<T>),
     DetachedClone,
-}
-impl<T: ?Sized> Default for RuntimeAttachment<T> {
-    fn default() -> Self {
-        Self::Unbound
-    }
 }
 impl<T: ?Sized> Clone for RuntimeAttachment<T> {
     fn clone(&self) -> Self {

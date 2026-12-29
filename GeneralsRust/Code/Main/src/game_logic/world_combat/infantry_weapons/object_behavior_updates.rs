@@ -80,17 +80,18 @@ impl GameLogic {
             let Some(enabled) = object.display.collapse.float_update.as_ref().map(|float| float.enabled) else {
                 continue;
             };
-            if enabled {
-                if let Some(water_y) = self.water_surface_at(position) {
-                    let mut target = position;
-                    target.y = water_y;
-                    if !self.set_owned_object_position_with_effects(id, target, frame, effects)
-                        || !original(self)
-                    {
-                        continue;
-                    }
-                    self.behavior.behavior_modules.float_update_reg.record_snap();
+            if enabled && let Some(water_y) = self.water_surface_at(position) {
+                let mut target = position;
+                target.y = water_y;
+                if !self.set_owned_object_position_with_effects(id, target, frame, effects)
+                    || !original(self)
+                {
+                    continue;
                 }
+                self.behavior
+                    .behavior_modules
+                    .float_update_reg
+                    .record_snap();
             }
             let Some(object) = self.objects.get_mut(&id) else {
                 continue;
@@ -199,7 +200,7 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn update_radius_decal_update(&mut self) {
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         let draw_icon_ui = self.get_draw_icon_ui();
         let ids = self.live_module_ids(Self::BIT_RADIUS_DECAL, |object| {
             object.display.appearance.radius_decal_update.is_some()
@@ -355,7 +356,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         let ids = self.live_module_ids(Self::BIT_BASE_REGEN, |object| {
             object.condition.healing.base_regenerate.is_some()
         });
@@ -397,13 +398,16 @@ impl GameLogic {
 
     /// Notify BaseRegenerateUpdate residual after non-heal damage.
     pub fn notify_base_regenerate_damage(&mut self, id: ObjectId, is_healing: bool) {
-        let frame = self.timing.frame as u32;
-        if let Some(obj) = self.objects.get_mut(&id) {
-            if obj.condition.healing.base_regenerate.is_some() {
-                obj.notify_base_regenerate_damage(frame, is_healing);
-                if !is_healing {
-                    self.behavior.behavior_modules.base_regenerate_reg.record_damage_delay();
-                }
+        let frame = self.timing.frame;
+        if let Some(obj) = self.objects.get_mut(&id)
+            && obj.condition.healing.base_regenerate.is_some()
+        {
+            obj.notify_base_regenerate_damage(frame, is_healing);
+            if !is_healing {
+                self.behavior
+                    .behavior_modules
+                    .base_regenerate_reg
+                    .record_damage_delay();
             }
         }
     }
@@ -422,7 +426,7 @@ impl GameLogic {
             TENSILE_BODY_DAMAGED_HEALTH_FRAC, TENSILE_CRACK_SOUND, TENSILE_PROPAGATE_RADIUS,
         };
 
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         let members: Vec<(ObjectId, Vec3)> = self
             .objects
             .registered()
@@ -510,10 +514,8 @@ impl GameLogic {
                 .as_ref()
                 .map(|d| !d.links_inited)
                 .unwrap_or(false);
-            if needs_init {
-                if let Some(data) = obj.squad.tensile_formation.as_mut() {
-                    data.init_links(id, pos, &members);
-                }
+            if needs_init && let Some(data) = obj.squad.tensile_formation.as_mut() {
+                data.init_links(id, pos, &members);
             }
             let Some(data) = obj.squad.tensile_formation.as_mut() else {
                 continue;

@@ -112,10 +112,10 @@ impl GameLogic {
             effects,
         );
         // Same Player::addUpgrade completion edge for free/script grants.
-        if self.is_local_player(player_id) {
-            if let Some(ui) = effects.ui.as_deref_mut() {
-                ui.mark_control_bar_dirty();
-            }
+        if self.is_local_player(player_id)
+            && let Some(ui) = effects.ui.as_deref_mut()
+        {
+            ui.mark_control_bar_dirty();
         }
     }
 

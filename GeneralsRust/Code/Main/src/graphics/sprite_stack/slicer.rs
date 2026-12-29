@@ -161,10 +161,10 @@ pub fn compute_slice_grid(
 
     let mut slice_w = ((extent.x / voxel_size).ceil() as u32).clamp(8, max_res);
     let mut slice_h = ((extent.z / voxel_size).ceil() as u32).clamp(8, max_res);
-    if slice_w > 8 && slice_w % 2 != 0 && slice_w < max_res {
+    if slice_w > 8 && !slice_w.is_multiple_of(2) && slice_w < max_res {
         slice_w += 1;
     }
-    if slice_h > 8 && slice_h % 2 != 0 && slice_h < max_res {
+    if slice_h > 8 && !slice_h.is_multiple_of(2) && slice_h < max_res {
         slice_h += 1;
     }
 
@@ -439,10 +439,10 @@ fn resolve_face_texture_name<'a>(
         } else {
             ids.first().copied()
         };
-        if let Some(id) = tex_id {
-            if let Some(name) = mesh.texture_name_from_library(id) {
-                return Some(name);
-            }
+        if let Some(id) = tex_id
+            && let Some(name) = mesh.texture_name_from_library(id)
+        {
+            return Some(name);
         }
     }
     if let Some(names) = mesh
@@ -457,10 +457,11 @@ fn resolve_face_texture_name<'a>(
         } else {
             names.first()
         };
-        if let Some(n) = name.map(String::as_str) {
-            if !n.trim().is_empty() && !n.eq_ignore_ascii_case("none") {
-                return Some(n);
-            }
+        if let Some(n) = name.map(String::as_str)
+            && !n.trim().is_empty()
+            && !n.eq_ignore_ascii_case("none")
+        {
+            return Some(n);
         }
     }
     fallback_name
@@ -549,9 +550,7 @@ pub fn slice_w3d_mesh_with_textures<'a>(
     };
 
     let is_house_mesh = mesh_uses_house_color_vertex_material(&mesh.name);
-    let has_any_texture = fallback_texture_name
-        .and_then(|n| lookup_texture(n))
-        .is_some()
+    let has_any_texture = fallback_texture_name.and_then(lookup_texture).is_some()
         || mesh
             .texture_library
             .iter()
@@ -713,41 +712,39 @@ pub fn slice_w3d_mesh_with_textures<'a>(
         let mut v1 = if flip_winding { verts[i2] } else { verts[i1] };
         let mut v2 = if flip_winding { verts[i1] } else { verts[i2] };
 
-        if let (Some(uv_layer), Some(face_ids)) = (stage0_uvs, stage0_face_uv_ids) {
-            if let Some(fids) = face_ids.get(face_idx) {
-                let (f0, f1, f2) = if flip_winding {
-                    (fids[0], fids[2], fids[1])
-                } else {
-                    (fids[0], fids[1], fids[2])
-                };
-                if let Some(&u0) = uv_layer.get(f0 as usize) {
-                    v0.uv = Vec2::from_array(u0);
-                }
-                if let Some(&u1) = uv_layer.get(f1 as usize) {
-                    v1.uv = Vec2::from_array(u1);
-                }
-                if let Some(&u2) = uv_layer.get(f2 as usize) {
-                    v2.uv = Vec2::from_array(u2);
-                }
+        if let (Some(uv_layer), Some(face_ids)) = (stage0_uvs, stage0_face_uv_ids)
+            && let Some(fids) = face_ids.get(face_idx)
+        {
+            let (f0, f1, f2) = if flip_winding {
+                (fids[0], fids[2], fids[1])
+            } else {
+                (fids[0], fids[1], fids[2])
+            };
+            if let Some(&u0) = uv_layer.get(f0 as usize) {
+                v0.uv = Vec2::from_array(u0);
+            }
+            if let Some(&u1) = uv_layer.get(f1 as usize) {
+                v1.uv = Vec2::from_array(u1);
+            }
+            if let Some(&u2) = uv_layer.get(f2 as usize) {
+                v2.uv = Vec2::from_array(u2);
             }
         }
 
         let face_tex_name =
             resolve_face_texture_name(mesh, face_idx, tri_count, fallback_texture_name);
-        let face_tex = face_tex_name.and_then(|n| lookup_texture(n));
+        let face_tex = face_tex_name.and_then(lookup_texture);
         // Some composite buildings mark individual faces with HouseColor2.tga.
         let livery = is_house_mesh || face_tex_name.is_some_and(|name| {
             let leaf = name.rsplit(['/', '\\']).next().unwrap_or(name);
             mesh_uses_house_color_vertex_material(leaf.split('.').next().unwrap_or(leaf))
         });
         let face_is_zhc = face_tex_name.is_some_and(texture_uses_house_color_remap);
-        if face_is_zhc {
-            if let (Some(name), Some(tex)) = (face_tex_name, face_tex) {
-                let key = name.to_ascii_lowercase();
-                zhc_palettes
-                    .entry(key)
-                    .or_insert_with(|| extract_zhc_top_row_palette(tex));
-            }
+        if face_is_zhc && let (Some(name), Some(tex)) = (face_tex_name, face_tex) {
+            let key = name.to_ascii_lowercase();
+            zhc_palettes
+                .entry(key)
+                .or_insert_with(|| extract_zhc_top_row_palette(tex));
         }
         let zhc_pal: &[[u8; 3]] = if face_is_zhc {
             face_tex_name
@@ -980,13 +977,19 @@ pub fn slice_w3d_mesh_with_textures<'a>(
     // Filling between its strands turns a fence into a solid wall. Keep
     // sparse cutouts hollow when reslicing them from the side.
     let volume = slice_w * slice_h * slice_count;
-    let sparse = alpha_cutout_enabled && tri_count <= 64
-        && rgba.chunks_exact(4).filter(|p| p[3] != 0).count() * 20 < volume as usize;
+    let sparse = alpha_cutout_enabled
+        && tri_count <= 64
+        && rgba.as_chunks::<4>().0.iter().filter(|p| p[3] != 0).count() * 20 < volume as usize;
     if !sparse {
         solidify_slice_interiors(&mut rgba, slice_w as usize, slice_h as usize, slice_count as usize);
     }
 
-    let solid_voxels = rgba.chunks_exact(4).filter(|px| px[3] > 0).count() as u32;
+    let solid_voxels = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[3] > 0)
+        .count() as u32;
     if solid_voxels == 0 {
         return None;
     }

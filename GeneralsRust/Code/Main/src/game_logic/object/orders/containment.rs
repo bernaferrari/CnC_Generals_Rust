@@ -247,7 +247,7 @@ impl Object {
                 orig,
                 original_owner,
                 ownership_events,
-                partition.as_deref_mut(),
+                partition,
             );
         }
     }
@@ -1131,7 +1131,8 @@ impl Object {
                 building.free_garrison_point_for(unit_id);
             }
             self.restore_garrison_original_team_if_empty_with_partition_context(
-                ownership_events, partition.as_deref_mut(),
+                ownership_events,
+                partition,
             );
         }
         removed
@@ -1145,11 +1146,14 @@ impl Object {
         partition: Option<&crate::game_logic::partition_manager::PartitionManager>,
     ) -> bool {
         self.require_partition_owner(partition);
-        if let Some(building) = self.work.building_data.as_mut() {
-            if let Some(pos) = building.garrisoned_units.iter().position(|&id| id == unit_id) {
-                building.garrisoned_units.remove(pos);
-                return true;
-            }
+        if let Some(building) = self.work.building_data.as_mut()
+            && let Some(pos) = building
+                .garrisoned_units
+                .iter()
+                .position(|&id| id == unit_id)
+        {
+            building.garrisoned_units.remove(pos);
+            return true;
         }
         if let Some(pos) = self.transit.occupants.iter().position(|&id| id == unit_id) {
             self.transit.occupants.remove(pos);
@@ -1179,10 +1183,6 @@ impl Object {
         mut partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
     ) -> bool {
         self.require_partition_owner(partition.as_deref());
-        self.remove_occupant_with_partition_context(
-            unit_id,
-            ownership_events,
-            partition.as_deref_mut(),
-        )
+        self.remove_occupant_with_partition_context(unit_id, ownership_events, partition)
     }
 }

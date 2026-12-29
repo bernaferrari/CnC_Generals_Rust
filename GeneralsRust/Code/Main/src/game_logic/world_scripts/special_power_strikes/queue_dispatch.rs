@@ -491,16 +491,16 @@ impl GameLogic {
             .get(&source_object)
             .and_then(|obj| self.player_owner_for_host_object(obj));
         let owner_team = self.objects.get(&source_object).map(|o| o.team);
-        if let Some(pid) = owner_id {
-            if let Some(player) = self.get_player_mut(pid) {
-                player.record_special_power_used();
-                return;
-            }
+        if let Some(pid) = owner_id
+            && let Some(player) = self.get_player_mut(pid)
+        {
+            player.record_special_power_used();
+            return;
         }
-        if let Some(team) = owner_team {
-            if let Some(player) = self.get_player_mut_by_team(team) {
-                player.record_special_power_used();
-            }
+        if let Some(team) = owner_team
+            && let Some(player) = self.get_player_mut_by_team(team)
+        {
+            player.record_special_power_used();
         }
     }
 
@@ -582,16 +582,13 @@ impl GameLogic {
             None,
             effects,
         );
-        if let Some(oid) = object_id {
-            if let Some(o) = self.objects.get_mut(&oid) {
-                o.sensors.vision.vision_range = range;
-                o.note_producer(source_object);
-                o.owner_player_id = Some(player_id);
-                o.set_shroud_clearing_range_with_partition_owner(
-                    range,
-                    &mut self.partition_manager,
-                );
-            }
+        if let Some(oid) = object_id
+            && let Some(o) = self.objects.get_mut(&oid)
+        {
+            o.sensors.vision.vision_range = range;
+            o.note_producer(source_object);
+            o.owner_player_id = Some(player_id);
+            o.set_shroud_clearing_range_with_partition_owner(range, &mut self.partition_manager);
         }
 
         let player_mask = 1u32 << player_id.min(31);

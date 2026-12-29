@@ -106,7 +106,7 @@ impl HostBaseRegenerateData {
         }
         // Heal only every HEAL_RATE frames after wake (align to wake).
         let elapsed = current_frame.saturating_sub(self.wake_frame);
-        if elapsed % BASE_REGEN_HEAL_RATE_FRAMES != 0 {
+        if !elapsed.is_multiple_of(BASE_REGEN_HEAL_RATE_FRAMES) {
             return 0.0;
         }
         base_regen_heal_amount(max_health).max(0.0)

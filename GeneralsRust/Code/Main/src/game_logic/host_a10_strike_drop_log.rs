@@ -9,7 +9,7 @@ pub const A10_MISSILE_SPEED_PER_FRAME: f32 = 24.0;
 /// Residual WeaponA01..06 pylon offsets in host Y-up model space.
 pub fn a10_weapon_a_local(slot_1based: u32) -> Vec3 {
     let i = slot_1based.saturating_sub(1);
-    let side = if i % 2 == 0 { -8.0 } else { 8.0 };
+    let side = if i.is_multiple_of(2) { -8.0 } else { 8.0 };
     let along = (i / 2) as f32 * 6.0 - 6.0;
     Vec3::new(side, -4.0, along)
 }

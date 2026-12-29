@@ -797,10 +797,10 @@ impl AIPlayer {
         // Residual Side matches C++ PlayerTemplate.ini (`AmericaAirForceGeneral`).
         // Prefer the bound identity so a leftover store that only copied
         // BaseSide=America cannot collapse ZH generals back to Paladin.
-        if let Some(identity) = game_logic.player_template_identity(self.player_id) {
-            if let Some(residual) = find_player_template_info(&identity.template_name) {
-                return Some(residual.side.to_string());
-            }
+        if let Some(identity) = game_logic.player_template_identity(self.player_id)
+            && let Some(residual) = find_player_template_info(&identity.template_name)
+        {
+            return Some(residual.side.to_string());
         }
         if let Some(template) = game_logic.resolved_player_template(self.player_id) {
             let side = template.get_side();
@@ -827,7 +827,7 @@ impl AIPlayer {
         ai_data: &AiDataView,
         side: &str,
     ) -> Option<[Vec<String>; 5]> {
-        let configured = (|| {
+        (|| {
             let info = ai_data
                 .catalog()?
                 .side_info
@@ -861,8 +861,7 @@ impl AIPlayer {
                 ),
             ];
             sets.iter().any(|set| !set.is_empty()).then_some(sets)
-        })();
-        configured
+        })()
     }
 
     /// ZH general residual first sciences when parsed AIData is not loaded.
@@ -1104,19 +1103,20 @@ impl AIPlayer {
             if flank {
                 return None;
             }
-            if let Some(enemy_id) = self.enemy_player_id {
-                if gl.get_player(enemy_id).is_some() {
-                    return Some(self.find_enemy_base_center(gl, enemy_id));
-                }
+            if let Some(enemy_id) = self.enemy_player_id
+                && gl.get_player(enemy_id).is_some()
+            {
+                return Some(self.find_enemy_base_center(gl, enemy_id));
             }
             for player_id in 0..8u32 {
                 if player_id == self.player_id {
                     continue;
                 }
-                if let Some(player) = gl.get_player(player_id) {
-                    if player.team != self.team && player.is_alive {
-                        return Some(self.find_enemy_base_center(gl, player_id));
-                    }
+                if let Some(player) = gl.get_player(player_id)
+                    && player.team != self.team
+                    && player.is_alive
+                {
+                    return Some(self.find_enemy_base_center(gl, player_id));
                 }
             }
         }
@@ -1236,10 +1236,10 @@ impl AIPlayer {
         if game_logic.is_location_legal_to_build(self.player_id, position, &name) {
             return;
         }
-        if let Some(next) = self.place_next_base_defense_structure(Some(game_logic), &name, false) {
-            if let Some(building) = self.building_queue.get_mut(index) {
-                building.position = next;
-            }
+        if let Some(next) = self.place_next_base_defense_structure(Some(game_logic), &name, false)
+            && let Some(building) = self.building_queue.get_mut(index)
+        {
+            building.position = next;
         }
     }
 

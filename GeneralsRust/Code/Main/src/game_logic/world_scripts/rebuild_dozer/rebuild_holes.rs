@@ -19,9 +19,9 @@ impl ObjectDeathReconstructionHost for OwnedObjectDeathReconstructionHost<'_, '_
     ) -> Option<ObjectDeathReconstructionFacts> {
         let id = ObjectId(object_id);
         let object = self.world.objects.get(&id)?;
-        let exact_instance_live = self.admission.map_or(true, |(birth, epoch)| {
-            self.world.spawn_identity_matches(id, birth, epoch)
-        });
+        let exact_instance_live = self
+            .admission
+            .is_none_or(|(birth, epoch)| self.world.spawn_identity_matches(id, birth, epoch));
         Some(ObjectDeathReconstructionFacts {
             exact_instance_live,
             // A direct boundary invocation is already the phase invocation; production
@@ -216,11 +216,11 @@ impl GameLogic {
                 continue;
             };
             // StickyBombUpdate target residual stored as mine_data.attached_to.
-            if let Some(md) = obj.effects.mine_data.as_mut() {
-                if md.attached_to == Some(from_id) {
-                    md.attached_to = Some(to_id);
-                    n = n.saturating_add(1);
-                }
+            if let Some(md) = obj.effects.mine_data.as_mut()
+                && md.attached_to == Some(from_id)
+            {
+                md.attached_to = Some(to_id);
+                n = n.saturating_add(1);
             }
             // Also retarget if attacking the old host as sticky residual.
             // Fail-closed: only mine-kind objects (mine_data present).

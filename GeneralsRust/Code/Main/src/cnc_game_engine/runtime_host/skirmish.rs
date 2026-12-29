@@ -309,13 +309,13 @@ impl CnCGameEngine {
                     }
                 }
                 // Optional starting cash override (retail combo amounts only).
-                if let Some(cash) = args.get("cash") {
-                    if let Ok(amount) = cash.parse::<u32>() {
-                        let _ = game_client::gui::callbacks::simulate_skirmish_set_starting_cash(
-                            self.control.game_client.window_manager_owner_ref(),
-                            amount,
-                        );
-                    }
+                if let Some(cash) = args.get("cash")
+                    && let Ok(amount) = cash.parse::<u32>()
+                {
+                    let _ = game_client::gui::callbacks::simulate_skirmish_set_starting_cash(
+                        self.control.game_client.window_manager_owner_ref(),
+                        amount,
+                    );
                 }
                 if let Some(faction) = args.get("faction") {
                     let definitions = self.game_logic.definitions.player_setup.player_template_definitions.as_ref()
@@ -645,17 +645,25 @@ impl CnCGameEngine {
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_SKIRMISH_MAP.to_string());
         #[cfg(feature = "game_client")]
-        if mode == GameMode::Skirmish {
-            if let Some(faction) = args.get("faction") {
-                let definitions = self.game_logic.definitions.player_setup.player_template_definitions.as_ref()
-                    .ok_or("receiving world has no player template definitions")?;
-                let setup_handle = self.control.game_client.skirmish_setup();
-                let mut setup = lock_or_recover(&setup_handle);
-                if (0..game_engine::System::CHALLENGE_MAX_SLOTS).any(|slot| {
-                    setup.lobby().get_slot(slot).is_some_and(|entry| entry.is_human())
-                }) {
-                    set_host_skirmish_faction(&mut setup, definitions, faction)?;
-                }
+        if mode == GameMode::Skirmish
+            && let Some(faction) = args.get("faction")
+        {
+            let definitions = self
+                .game_logic
+                .definitions
+                .player_setup
+                .player_template_definitions
+                .as_ref()
+                .ok_or("receiving world has no player template definitions")?;
+            let setup_handle = self.control.game_client.skirmish_setup();
+            let mut setup = lock_or_recover(&setup_handle);
+            if (0..game_engine::System::CHALLENGE_MAX_SLOTS).any(|slot| {
+                setup
+                    .lobby()
+                    .get_slot(slot)
+                    .is_some_and(|entry| entry.is_human())
+            }) {
+                set_host_skirmish_faction(&mut setup, definitions, faction)?;
             }
         }
         // Prefer live client skirmish setup (WND path); else golden 2-slot host config.

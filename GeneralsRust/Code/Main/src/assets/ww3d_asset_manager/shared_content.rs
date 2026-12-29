@@ -124,11 +124,11 @@ impl SharedRetailContent {
         build: impl FnOnce() -> Result<crate::assets::ReceivingObjectDefinitions, String>,
     ) -> Result<crate::assets::ReceivingObjectDefinitions, String> {
         let mut slot = self.object_projections.lock();
-        if let Some((key, projections)) = slot.as_ref() {
-            if *key == fingerprint {
-                info!("✅ Receiving Object projections adopted from the host's shared content");
-                return Ok(projections.clone());
-            }
+        if let Some((key, projections)) = slot.as_ref()
+            && *key == fingerprint
+        {
+            info!("✅ Receiving Object projections adopted from the host's shared content");
+            return Ok(projections.clone());
         }
         let projections = build()?;
         if slot.is_none() {
@@ -196,10 +196,10 @@ impl SharedRetailContent {
         gpu: &crate::assets::textures::GPUTexture,
     ) {
         let mut textures = self.retail_textures.lock();
-        if let Some(texture) = textures.get_mut(key) {
-            if texture.gpu.is_none() {
-                texture.gpu = Some((device.clone(), gpu.clone()));
-            }
+        if let Some(texture) = textures.get_mut(key)
+            && texture.gpu.is_none()
+        {
+            texture.gpu = Some((device.clone(), gpu.clone()));
         }
     }
 
@@ -213,10 +213,10 @@ impl SharedRetailContent {
     ) -> std::result::Result<Arc<ww3d_renderer_3d::texture_system::TextureClass>, E> {
         {
             let classes = self.retail_texture_classes.lock();
-            if let Some((owner, class)) = classes.get(key) {
-                if Arc::ptr_eq(owner, raw) {
-                    return Ok(Arc::clone(class));
-                }
+            if let Some((owner, class)) = classes.get(key)
+                && Arc::ptr_eq(owner, raw)
+            {
+                return Ok(Arc::clone(class));
             }
         }
         let class = build()?;

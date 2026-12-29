@@ -444,10 +444,10 @@ impl GameLogic {
                 "AttackMove child could not re-enter Idle".into(),
             ));
         }
-        if let (Some(source), Some(unit)) = (command_source, self.objects.get_mut(&id)) {
-            if std::sync::Arc::ptr_eq(&unit.display.visual_draw_identity_token, &birth) {
-                unit.orders.last_command_source = source;
-            }
+        if let (Some(source), Some(unit)) = (command_source, self.objects.get_mut(&id))
+            && std::sync::Arc::ptr_eq(&unit.display.visual_draw_identity_token, &birth)
+        {
+            unit.orders.last_command_source = source;
         }
         if let Some(goal) = move_goal {
             let _ = self.assign_unit_path(id, goal, &[]);

@@ -228,7 +228,7 @@ impl GameLogic {
             let dx = position.x - dest.x;
             let dz = position.z - dest.z;
             let dist_sq = dx * dx + dz * dz;
-            let radius = if (*other.geometry_info()).authored {
+            let radius = if other.geometry_info().authored {
                 (*other.geometry_info()).bounding_circle_radius()
             } else {
                 other.display.selection_radius.max(1.0)

@@ -54,10 +54,9 @@ impl CnCGameEngine {
             .kind_names
             .iter()
             .any(|kind| kind.eq_ignore_ascii_case("IgnoredInGui"))
+            && let Some(id) = entry.slaver_object_id
         {
-            if let Some(id) = entry.slaver_object_id {
-                ids.push(id);
-            }
+            ids.push(id);
         }
         for id in ids {
             let object = self

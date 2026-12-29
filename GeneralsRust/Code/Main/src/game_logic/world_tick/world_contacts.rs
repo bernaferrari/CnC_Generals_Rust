@@ -635,13 +635,13 @@ impl GameLogic {
         if let Some(normal) = push.try_normalize() {
             let velocity = body.physical_velocity();
             let inward = -velocity.dot(normal);
-            if inward > 0. {
-                if let Some(body) = self.objects.get_mut(&id) {
-                    let along = velocity + normal * inward;
-                    body.set_physical_velocity(along);
-                    let force = inward * body.physics_structure_stiffness() * body.physics_get_mass();
-                    body.apply_physics_force(normal * force, self.timing.frame);
-                }
+            if inward > 0.
+                && let Some(body) = self.objects.get_mut(&id)
+            {
+                let along = velocity + normal * inward;
+                body.set_physical_velocity(along);
+                let force = inward * body.physics_structure_stiffness() * body.physics_get_mass();
+                body.apply_physics_force(normal * force, self.timing.frame);
             }
         }
         true

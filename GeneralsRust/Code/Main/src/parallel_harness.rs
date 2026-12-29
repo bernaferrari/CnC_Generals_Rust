@@ -514,7 +514,7 @@ impl RetailWorldDefinitions {
         logic: &mut GameLogic,
         startup: impl FnOnce() -> Result<crate::assets::ReceivingStartupContent, String>,
     ) -> Result<(), String> {
-        logic.admit_camera_application_movement(self.game_data.clone());
+        logic.admit_camera_application_movement(self.game_data);
         // The application boot admits GameData's energy rules before any
         // build; without them every calcTimeToBuild hits the 0.01 floor.
         logic.admit_production_energy_base(self.energy);

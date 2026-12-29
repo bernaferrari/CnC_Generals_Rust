@@ -296,14 +296,13 @@ pub(super) fn object_ini_work_units(sources: &[(&String, String)]) -> Vec<Object
     let mut units = Vec::new();
     for (file_index, (ini_file, content)) in sources.iter().enumerate() {
         let mut split_chunks = Vec::new();
-        if content.len() >= OBJECT_INI_INTRA_FILE_PARALLEL_MIN_BYTES {
-            if let Some(blocks) = scan_object_ini_block_extents(content) {
-                if blocks.len() > 1 {
-                    let chunks = group_object_ini_blocks(&blocks);
-                    if chunks.len() > 1 {
-                        split_chunks = chunks;
-                    }
-                }
+        if content.len() >= OBJECT_INI_INTRA_FILE_PARALLEL_MIN_BYTES
+            && let Some(blocks) = scan_object_ini_block_extents(content)
+            && blocks.len() > 1
+        {
+            let chunks = group_object_ini_blocks(&blocks);
+            if chunks.len() > 1 {
+                split_chunks = chunks;
             }
         }
 

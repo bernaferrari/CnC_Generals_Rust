@@ -226,10 +226,9 @@ impl GameLogic {
         let _ = self.unit_command_waypoint_path_prep(id, false);
         if self.host_object(id).is_some_and(|unit| {
             !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
-        }) {
-            if let Some(unit) = self.host_object_mut(id) {
-                unit.set_adjust_destinations(false);
-            }
+        }) && let Some(unit) = self.host_object_mut(id)
+        {
+            unit.set_adjust_destinations(false);
         }
         let _ = self.assign_unit_path(id, goal, via);
         if let Some(object) = self.host_object_mut(id) {
@@ -251,10 +250,9 @@ impl GameLogic {
     fn host_wander_internal_move(&mut self, id: ObjectId, dest: glam::Vec3) {
         if self.host_object(id).is_some_and(|unit| {
             !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
-        }) {
-            if let Some(unit) = self.host_object_mut(id) {
-                unit.set_adjust_destinations(false);
-            }
+        }) && let Some(unit) = self.host_object_mut(id)
+        {
+            unit.set_adjust_destinations(false);
         }
         let _ = self.assign_unit_path(id, dest, &[]);
     }
@@ -401,11 +399,15 @@ impl GameLogic {
                 flee.push(id);
                 continue;
             }
-            if let Some(dest) = obj.motion.navigation.requested_destination.or(obj.movement.target_position) {
-                if host_wander_horiz_dist_sq(dest, state.hop) > (3.0 * HOST_WANDER_CELL).powi(2) {
-                    drop.push(id);
-                    continue;
-                }
+            if let Some(dest) = obj
+                .motion
+                .navigation
+                .requested_destination
+                .or(obj.movement.target_position)
+                && host_wander_horiz_dist_sq(dest, state.hop) > (3.0 * HOST_WANDER_CELL).powi(2)
+            {
+                drop.push(id);
+                continue;
             }
             let pos = obj.get_position();
             let near = host_wander_horiz_dist_sq(pos, state.hop) <= HOST_WANDER_CELL * HOST_WANDER_CELL;

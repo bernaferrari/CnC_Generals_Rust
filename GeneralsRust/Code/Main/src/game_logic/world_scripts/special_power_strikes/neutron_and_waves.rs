@@ -63,7 +63,7 @@ impl GameLogic {
 
         // The same falloff that inflicts damage defines the flash core.
         let blasts = crate::game_logic::host_neutron_missile_slow_death::retail_neutron_blasts();
-        for (mut state, meta) in fields.into_iter().zip(metas.into_iter()) {
+        for (mut state, meta) in fields.into_iter().zip(metas) {
             let epicenter = (meta.position.x, meta.position.y, meta.position.z);
             let prior = state.completed_blasts;
             let (mut hits, place_scorch, done) = plan_neutron_frame(&mut state, frame, epicenter, &xyz);
@@ -437,10 +437,15 @@ impl GameLogic {
                     obj.set_orientation_with_partition_owner(angle, &mut self.partition_manager);
                 }
                 let _ = obj;
-                if let Some(p) = apply_pos {
-                    if !self.set_owned_object_position_with_effects(gid, p, tree_move_frame, effects) {
-                        continue;
-                    }
+                if let Some(p) = apply_pos
+                    && !self.set_owned_object_position_with_effects(
+                        gid,
+                        p,
+                        tree_move_frame,
+                        effects,
+                    )
+                {
+                    continue;
                 }
                 let Some(obj) = self.objects.get_mut(&gid) else { continue };
                 let p = obj.get_position();

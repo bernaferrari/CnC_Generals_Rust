@@ -7,10 +7,10 @@ pub fn host_scatter_radius_for_weapon_name(name: &str) -> f32 {
         read_legacy_weapon_definition(name, |rule| rule.map(|wt| wt.scatter_radius.max(0.0)))
             .ok()
             .flatten();
-    if let Some(v) = from_store {
-        if v > 0.0 {
-            return v;
-        }
+    if let Some(v) = from_store
+        && v > 0.0
+    {
+        return v;
     }
     seed_scatter_radius_for(name)
 }
@@ -25,10 +25,10 @@ pub fn host_scatter_radius_vs_infantry_for_weapon_name(name: &str) -> f32 {
     })
     .ok()
     .flatten();
-    if let Some(v) = from_store {
-        if v > 0.0 {
-            return v;
-        }
+    if let Some(v) = from_store
+        && v > 0.0
+    {
+        return v;
     }
     seed_scatter_radius_vs_infantry_for(name)
 }

@@ -223,15 +223,15 @@ impl Object {
         &mut self,
         ev: crate::game_logic::host_jet_slow_death::HostJetDeathPhaseEvent,
     ) {
-        if let Some(fx) = ev.fx {
-            if self.life.death_effects.pending_death_fx.is_none() {
-                self.life.death_effects.pending_death_fx = Some(fx);
-            }
+        if let Some(fx) = ev.fx
+            && self.life.death_effects.pending_death_fx.is_none()
+        {
+            self.life.death_effects.pending_death_fx = Some(fx);
         }
-        if let Some(audio) = ev.audio {
-            if self.life.death_effects.pending_death_audio.is_none() {
-                self.life.death_effects.pending_death_audio = Some(audio);
-            }
+        if let Some(audio) = ev.audio
+            && self.life.death_effects.pending_death_audio.is_none()
+        {
+            self.life.death_effects.pending_death_audio = Some(audio);
         }
         if let Some(ocl) = ev.ocl {
             let templates =
@@ -291,19 +291,20 @@ impl Object {
         }
         if ev.stop_loop {
             self.life.death_effects.pending_death_audio_stop = true;
-            if self.life.death_effects.pending_death_audio.is_none() {
-                if let Some(loop_name) = self
-                    .life.demise.helicopter_slow_death
+            if self.life.death_effects.pending_death_audio.is_none()
+                && let Some(loop_name) = self
+                    .life
+                    .demise
+                    .helicopter_slow_death
                     .as_ref()
                     .and_then(|h| h.fx.death_loop_sound.clone())
-                {
-                    self.life.death_effects.pending_death_audio = Some(loop_name);
-                }
+            {
+                self.life.death_effects.pending_death_audio = Some(loop_name);
             }
-        } else if let Some(audio) = ev.audio {
-            if self.life.death_effects.pending_death_audio.is_none() {
-                self.life.death_effects.pending_death_audio = Some(audio);
-            }
+        } else if let Some(audio) = ev.audio
+            && self.life.death_effects.pending_death_audio.is_none()
+        {
+            self.life.death_effects.pending_death_audio = Some(audio);
         }
         if let Some(ocl) = ev.ocl {
             let templates =
@@ -314,10 +315,14 @@ impl Object {
                 self.life.death_effects.pending_create_object_die_spawns.push(ocl);
             }
         }
-        if let Some(rubble) = ev.rubble {
-            if !rubble.is_empty() && !rubble.eq_ignore_ascii_case("none") {
-                self.life.death_effects.pending_create_object_die_spawns.push(rubble);
-            }
+        if let Some(rubble) = ev.rubble
+            && !rubble.is_empty()
+            && !rubble.eq_ignore_ascii_case("none")
+        {
+            self.life
+                .death_effects
+                .pending_create_object_die_spawns
+                .push(rubble);
         }
         if ev.held {
             self.set_status_disabled_held(true);
@@ -482,10 +487,10 @@ impl Object {
 
     /// C++ `getCurLocomotorSetType` token (jets + RiderChange).
     pub fn get_cur_locomotor_set_token(&self) -> Option<&str> {
-        if let Some(set) = self.motion.locomotor.cur_locomotor_set.as_deref() {
-            if !set.is_empty() {
-                return Some(set);
-            }
+        if let Some(set) = self.motion.locomotor.cur_locomotor_set.as_deref()
+            && !set.is_empty()
+        {
+            return Some(set);
         }
         self.rider_change.locomotor_set.as_deref()
     }

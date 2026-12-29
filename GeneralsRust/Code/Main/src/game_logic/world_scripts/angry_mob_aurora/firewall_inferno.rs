@@ -78,16 +78,22 @@ impl GameLogic {
         );
 
         // Residual flame particle at first segment (presentation observability).
-        if let Some(wall) = self.weapons.bombs.fire_walls.active_walls().iter().find(|w| w.id == id) {
-            if let Some(seg) = wall.segments.first() {
-                let _ = self.weapons.combat_particles.spawn(
-                    CombatParticleKind::WeaponMuzzleFlash,
-                    seg.position,
-                    frame,
-                    Some(source_object),
-                    None,
-                );
-            }
+        if let Some(wall) = self
+            .weapons
+            .bombs
+            .fire_walls
+            .active_walls()
+            .iter()
+            .find(|w| w.id == id)
+            && let Some(seg) = wall.segments.first()
+        {
+            let _ = self.weapons.combat_particles.spawn(
+                CombatParticleKind::WeaponMuzzleFlash,
+                seg.position,
+                frame,
+                Some(source_object),
+                None,
+            );
         }
 
         // C++ OCL_FireWallSegment CreateObject residual along wall line.

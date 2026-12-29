@@ -215,13 +215,20 @@ impl GameLogic {
                 }
                 self.economy.infrastructure.cave_system.finish_cave_in(index);
             } else if let Some(entrance) = outcome.remapped_to {
-                for child in self.economy.infrastructure.cave_system.contained_for_index(index) {
-                    if let Some(child) = self.objects.get_mut(&child) {
-                        if child.transit.contained_by == Some(id) {
-                            child.finish_containment_reference_with_partition_owner(
-                                Some(entrance), true, &mut self.partition_manager,
-                            );
-                        }
+                for child in self
+                    .economy
+                    .infrastructure
+                    .cave_system
+                    .contained_for_index(index)
+                {
+                    if let Some(child) = self.objects.get_mut(&child)
+                        && child.transit.contained_by == Some(id)
+                    {
+                        child.finish_containment_reference_with_partition_owner(
+                            Some(entrance),
+                            true,
+                            &mut self.partition_manager,
+                        );
                     }
                 }
             }
@@ -294,7 +301,7 @@ impl GameLogic {
             return;
         }
         let position = container.get_position();
-        let geometry = &(*container.geometry_info());
+        let geometry = container.geometry_info();
         let radius = if geometry.authored {
             geometry.bounding_circle_radius()
         } else {
@@ -401,32 +408,32 @@ impl GameLogic {
         // CPP processDamageToContained completes before the free-to-exit pass.
         for id in &riders {
             let mut died = false;
-            if damage_percentage > 0.0 {
-                if let Some(rider) = self.objects.get(id) {
-                    let damage = rider.active_body_ledger.max_health * damage_percentage;
-                    let receiving_damage_id = rider.id;
-                    died = self.apply_settled_damage_owned_with_effects(
-                        receiving_damage_id,
-                        damage,
-                        Some(container_id),
-                        crate::game_logic::combat::DamageType::Unresistable,
-                        passenger_death_type,
-                        None,
-                        presentation_effects,
-                    )?;
-                    if !died
-                        && damage_percentage == 1.0
-                        && self.objects.get(id).is_some_and(Object::is_alive)
-                    {
-                        died = self
-                            .apply_owned_kill_with_effects(
-                                *id,
-                                crate::game_logic::combat::DamageType::Unresistable,
-                                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                                presentation_effects,
-                            )?
-                            .is_some_and(|result| result.destroyed());
-                    }
+            if damage_percentage > 0.0
+                && let Some(rider) = self.objects.get(id)
+            {
+                let damage = rider.active_body_ledger.max_health * damage_percentage;
+                let receiving_damage_id = rider.id;
+                died = self.apply_settled_damage_owned_with_effects(
+                    receiving_damage_id,
+                    damage,
+                    Some(container_id),
+                    crate::game_logic::combat::DamageType::Unresistable,
+                    passenger_death_type,
+                    None,
+                    presentation_effects,
+                )?;
+                if !died
+                    && damage_percentage == 1.0
+                    && self.objects.get(id).is_some_and(Object::is_alive)
+                {
+                    died = self
+                        .apply_owned_kill_with_effects(
+                            *id,
+                            crate::game_logic::combat::DamageType::Unresistable,
+                            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                            presentation_effects,
+                        )?
+                        .is_some_and(|result| result.destroyed());
                 }
             }
             if died {

@@ -702,7 +702,7 @@ impl Object {
             self.sensors.vision.vision_range = d.sensors.vision.vision_range;
             self.set_shroud_clearing_range_with_partition_context(
                 d.sensors.vision.shroud_clearing_range.max(d.sensors.vision.vision_range),
-                partition.as_deref_mut(),
+                partition,
             );
             // C++ ExperienceTracker::setVeterancyLevel(converter level).
             let donor_level = d.veterancy.experience.level;
@@ -908,7 +908,7 @@ impl Object {
             self.sensors.vision.vision_range = d.sensors.vision.vision_range;
             self.set_shroud_clearing_range_with_partition_context(
                 d.sensors.vision.shroud_clearing_range,
-                partition.as_deref_mut(),
+                partition,
             );
 
             use crate::game_logic::VeterancyLevel;

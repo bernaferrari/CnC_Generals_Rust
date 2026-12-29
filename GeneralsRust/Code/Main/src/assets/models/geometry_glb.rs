@@ -177,12 +177,12 @@ pub(super) fn decode<T: Record>(bytes: &[u8], key: &str, stamp: Option<&str>) ->
             return None;
         }
         mesh.vertices = v
-            .chunks_exact(STRIDE)
-            .map(bytemuck::pod_read_unaligned)
+            .as_chunks::<STRIDE>().0.iter()
+            .map(|bytes| bytemuck::pod_read_unaligned(bytes))
             .collect();
         mesh.indices = i
-            .chunks_exact(4)
-            .map(bytemuck::pod_read_unaligned)
+            .as_chunks::<4>().0.iter()
+            .map(|bytes| bytemuck::pod_read_unaligned(bytes))
             .collect();
         if mesh
             .indices

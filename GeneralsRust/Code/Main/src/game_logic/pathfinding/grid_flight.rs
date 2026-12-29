@@ -424,19 +424,21 @@ impl PathfindingGrid {
         if layer == 15 && self.is_point_on_wall(pos) {
             return self.wall_height;
         }
-        if layer != 1 && layer != 15 && self.flight_bridge_order.contains(&layer) {
-            if let Some(bridge) = self.bridge_layers.iter().find(|b| b.id == layer) {
-                let corners = [
-                    bridge.from_left,
-                    bridge.from_right,
-                    bridge.to_right,
-                    bridge.to_left,
-                ];
-                if flight_point_on_bridge(pos, &corners) {
-                    let deck = bridge_deck_height(&corners, pos.x, pos.z);
-                    if deck > raw_ground {
-                        return deck;
-                    }
+        if layer != 1
+            && layer != 15
+            && self.flight_bridge_order.contains(&layer)
+            && let Some(bridge) = self.bridge_layers.iter().find(|b| b.id == layer)
+        {
+            let corners = [
+                bridge.from_left,
+                bridge.from_right,
+                bridge.to_right,
+                bridge.to_left,
+            ];
+            if flight_point_on_bridge(pos, &corners) {
+                let deck = bridge_deck_height(&corners, pos.x, pos.z);
+                if deck > raw_ground {
+                    return deck;
                 }
             }
         }
@@ -449,18 +451,18 @@ impl PathfindingGrid {
         if layer == 15 {
             return self.wall_height;
         }
-        if layer != 1 {
-            if let Some(bridge) = self.bridge_layers.iter().find(|b| b.id == layer) {
-                let corners = [
-                    bridge.from_left,
-                    bridge.from_right,
-                    bridge.to_right,
-                    bridge.to_left,
-                ];
-                let height = bridge_deck_height(&corners, pos.x, pos.z);
-                if height > raw_ground {
-                    return height;
-                }
+        if layer != 1
+            && let Some(bridge) = self.bridge_layers.iter().find(|b| b.id == layer)
+        {
+            let corners = [
+                bridge.from_left,
+                bridge.from_right,
+                bridge.to_right,
+                bridge.to_left,
+            ];
+            let height = bridge_deck_height(&corners, pos.x, pos.z);
+            if height > raw_ground {
+                return height;
             }
         }
         raw_ground

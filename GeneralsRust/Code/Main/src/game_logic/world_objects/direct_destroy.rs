@@ -323,10 +323,10 @@ impl GameLogic {
         {
             return Ok(());
         }
-        if let Some(container) = self.objects.get_mut(&container_id) {
-            if container.transit.passengers.overlord_portable_occupant == Some(child_id) {
-                container.transit.passengers.overlord_portable_occupant = None;
-            }
+        if let Some(container) = self.objects.get_mut(&container_id)
+            && container.transit.passengers.overlord_portable_occupant == Some(child_id)
+        {
+            container.transit.passengers.overlord_portable_occupant = None;
         }
         if !garrison && !helix {
             self.play_container_removing_template_sounds(container_id, child_id, effects);
@@ -412,26 +412,33 @@ impl GameLogic {
                 self.destroy_object_with_effects(child, effects)?;
             }
         } else if let Some(entrance) = outcome.remapped_to {
-            for child in self.economy.infrastructure.tunnel_network.contained_for_player(player) {
-                if let Some(object) = self.objects.get_mut(&child) {
-                    if object.transit.contained_by == Some(id) {
-                        let containment_actor_id = object.id;
-                        Self::set_owned_containment_in_parts(
-                            &mut self.objects,
-                            &mut self.partition_manager,
-                            &mut self.roster.ai_groups,
-                            &mut self.pathfinding_system,
-                            containment_actor_id,
-                            Some(entrance),
-                            true,
-                        );
-                        let object = self
-                            .objects
-                            .get_mut(&containment_actor_id)
-                            .expect("containment operation preserves this birth");
-                        self.economy.infrastructure.tunnel_network
-                            .stamp_contained_by_frame(child, self.timing.frame);
-                    }
+            for child in self
+                .economy
+                .infrastructure
+                .tunnel_network
+                .contained_for_player(player)
+            {
+                if let Some(object) = self.objects.get_mut(&child)
+                    && object.transit.contained_by == Some(id)
+                {
+                    let containment_actor_id = object.id;
+                    Self::set_owned_containment_in_parts(
+                        &mut self.objects,
+                        &mut self.partition_manager,
+                        &mut self.roster.ai_groups,
+                        &mut self.pathfinding_system,
+                        containment_actor_id,
+                        Some(entrance),
+                        true,
+                    );
+                    let object = self
+                        .objects
+                        .get_mut(&containment_actor_id)
+                        .expect("containment operation preserves this birth");
+                    self.economy
+                        .infrastructure
+                        .tunnel_network
+                        .stamp_contained_by_frame(child, self.timing.frame);
                 }
             }
         }
@@ -444,15 +451,21 @@ impl GameLogic {
         &mut self, id: ObjectId, effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let containing = self.objects.get(&id).and_then(|o| o.transit.contained_by);
-        if let Some(cave) = containing {
-            if self.economy.infrastructure.cave_system.index_holding_unit(id).is_some_and(|index| {
-                self.objects.get(&cave).is_some_and(|object| {
-                    object.is_cave_style_container() && object.transit.passengers.cave_index == index
+        if let Some(cave) = containing
+            && self
+                .economy
+                .infrastructure
+                .cave_system
+                .index_holding_unit(id)
+                .is_some_and(|index| {
+                    self.objects.get(&cave).is_some_and(|object| {
+                        object.is_cave_style_container()
+                            && object.transit.passengers.cave_index == index
+                    })
                 })
-            }) {
-                self.exit_cave_unit_with_effects(id, cave, effects)?;
-                return Ok(());
-            }
+        {
+            self.exit_cave_unit_with_effects(id, cave, effects)?;
+            return Ok(());
         }
         if let Some(cid) = containing {
             if self.objects.get(&cid).is_some_and(|container| {
@@ -473,11 +486,11 @@ impl GameLogic {
                 .objects
                 .get(&cid)
                 .is_some_and(|c| c.is_garrison_contain());
-            if let Some(container) = self.objects.get_mut(&cid) {
-                if container.transit.passengers.overlord_portable_occupant == Some(id) {
-                    container.transit.passengers.overlord_portable_occupant = None;
-                    container.transit.passengers.overlord_redirection_active = false;
-                }
+            if let Some(container) = self.objects.get_mut(&cid)
+                && container.transit.passengers.overlord_portable_occupant == Some(id)
+            {
+                container.transit.passengers.overlord_portable_occupant = None;
+                container.transit.passengers.overlord_redirection_active = false;
             }
             self.remove_owned_occupant_with_bonus_callback(cid, id, effects);
             if let Some(object) = self.objects.get_mut(&id) {

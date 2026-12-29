@@ -24,10 +24,10 @@ impl GameLogic {
         &self,
         capture: &PendingWeaponVisualDispatchCapture,
     ) -> Vec3 {
-        if let Some(target_id) = capture.target_id {
-            if let Some(victim) = self.objects.get(&target_id) {
-                return geometry_center(victim.get_position(), &victim.thing().geometry);
-            }
+        if let Some(target_id) = capture.target_id
+            && let Some(victim) = self.objects.get(&target_id)
+        {
+            return geometry_center(victim.get_position(), &victim.thing().geometry);
         }
         capture
             .target_pos

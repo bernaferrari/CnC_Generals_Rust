@@ -299,10 +299,10 @@ impl GameLogic {
             Ok(Some(receipt)) => receipt,
             Ok(None) => return Ok(None),
             Err(error) => {
-                if let Some((created_id, created_birth)) = error.committed {
-                    if self.spawn_identity_matches(created_id, created_birth.0, created_birth.1) {
-                        self.destroy_object_with_effects(created_id, effects)?;
-                    }
+                if let Some((created_id, created_birth)) = error.committed
+                    && self.spawn_identity_matches(created_id, created_birth.0, created_birth.1)
+                {
+                    self.destroy_object_with_effects(created_id, effects)?;
                 }
                 log::error!(
                     "Failed to create scripted StickyBomb template: {}",
@@ -484,11 +484,11 @@ impl GameLogic {
             Ok(Some(receipt)) => receipt,
             Ok(None) => return None,
             Err(error) => {
-                if let Some((created_id, created_birth)) = error.committed {
-                    if self.spawn_identity_matches(created_id, created_birth.0, created_birth.1) {
-                        let _ = self
-                            .mark_object_for_destruction_with_effects(created_id, None, effects);
-                    }
+                if let Some((created_id, created_birth)) = error.committed
+                    && self.spawn_identity_matches(created_id, created_birth.0, created_birth.1)
+                {
+                    let _ =
+                        self.mark_object_for_destruction_with_effects(created_id, None, effects);
                 }
                 log::error!("Failed to create StickyBombUpdate charge: {}", error.error);
                 return None;
@@ -531,13 +531,12 @@ impl GameLogic {
                 return None;
             }
             let initial_orientation = self.objects.get(&planter_id)?.get_orientation();
-            if let Some(charge) = self.objects.get_mut(&bid) {
+            {
+                let charge = self.objects.get_mut(&bid)?;
                 charge.set_orientation_with_partition_owner(
                     initial_orientation,
                     &mut self.partition_manager,
                 );
-            } else {
-                return None;
             }
             if !self.object_birth_matches(structure_id, &target_birth)
                 || !self.object_birth_matches(planter_id, &planter_birth)
@@ -548,10 +547,9 @@ impl GameLogic {
                 }
                 return None;
             }
-            if let Some(charge) = self.objects.get_mut(&bid) {
+            {
+                let charge = self.objects.get_mut(&bid)?;
                 charge.set_experience_sink(Some(sink));
-            } else {
-                return None;
             }
         }
 
@@ -1012,11 +1010,11 @@ impl GameLogic {
                 crate::game_logic::host_usa_pilot::HostDeathType::Normal,
                 effects,
             )?;
-            if self.object_birth_matches(charge_id, charge_birth) {
-                if let Some(charge) = self.objects.get_mut(&charge_id) {
-                    charge.effects.payload.booby_trap_special = false;
-                    charge.effects.payload.booby_trap_attached_to = None;
-                }
+            if self.object_birth_matches(charge_id, charge_birth)
+                && let Some(charge) = self.objects.get_mut(&charge_id)
+            {
+                charge.effects.payload.booby_trap_special = false;
+                charge.effects.payload.booby_trap_attached_to = None;
             }
         }
         self.weapons.bombs.booby_trap.forget_structure(structure_id);

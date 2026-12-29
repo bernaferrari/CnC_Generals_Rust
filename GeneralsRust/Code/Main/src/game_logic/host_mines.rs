@@ -1200,11 +1200,11 @@ pub fn is_clearing_mines_with_goal(mine_clearing_detail: bool, has_goal_mine: bo
 
 /// C++ StickyBombUpdate initStickyBomb / update ping schedule.
 pub fn sticky_next_ping_frame(now: u32, detonate_at: Option<u32>) -> u32 {
-    if let Some(die) = detonate_at {
-        if die > now {
-            let pings = (die - now) / UNIT_BOMB_PING_FRAMES;
-            return die.saturating_sub(pings * UNIT_BOMB_PING_FRAMES);
-        }
+    if let Some(die) = detonate_at
+        && die > now
+    {
+        let pings = (die - now) / UNIT_BOMB_PING_FRAMES;
+        return die.saturating_sub(pings * UNIT_BOMB_PING_FRAMES);
     }
     now.saturating_add(UNIT_BOMB_PING_FRAMES)
 }

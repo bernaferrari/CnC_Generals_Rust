@@ -385,14 +385,16 @@ impl GameLogic {
                         .objects
                         .get(&id)
                         .is_some_and(|carrier| !carrier.contained_unit_ids().is_empty());
-                    if has_more_payload {
-                        if let Some(data) = self
-                            .objects
-                            .get_mut(&id)
-                            .and_then(|carrier| carrier.aircraft.flights.artillery_barrage_transport.as_mut())
-                        {
-                            data.payload = Some(ArtilleryPayload::ReinforcementPassengers);
-                        }
+                    if has_more_payload
+                        && let Some(data) = self.objects.get_mut(&id).and_then(|carrier| {
+                            carrier
+                                .aircraft
+                                .flights
+                                .artillery_barrage_transport
+                                .as_mut()
+                        })
+                    {
+                        data.payload = Some(ArtilleryPayload::ReinforcementPassengers);
                     }
                 } else if let Some(shell) = self.release_artillery_payload(id, aim, payload, effects)? {
                     self.special_ops.deliveries.artillery_barrage.record_drop();

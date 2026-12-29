@@ -53,7 +53,7 @@ impl CommandSystem {
             return false;
         }
 
-        let units = game_logic.selectable_unit_ids_for_player_where(player_id, |id| predicate(id));
+        let units = game_logic.selectable_unit_ids_for_player_where(player_id, predicate);
 
         if units.is_empty() {
             return false;
@@ -187,18 +187,17 @@ impl CommandSystem {
                     && !context.is_drag;
                 self.mouse_down_time = Some(now);
 
-                if is_double_click {
-                    if let Some(target_id) = context.target_object {
-                        if let Some(command) = self.create_select_similar_command(
-                            target_id,
-                            player_id,
-                            context.modifier_keys,
-                            game_logic,
-                            &context.presentation_select_similar_units,
-                        ) {
-                            return Some(command);
-                        }
-                    }
+                if is_double_click
+                    && let Some(target_id) = context.target_object
+                    && let Some(command) = self.create_select_similar_command(
+                        target_id,
+                        player_id,
+                        context.modifier_keys,
+                        game_logic,
+                        &context.presentation_select_similar_units,
+                    )
+                {
+                    return Some(command);
                 }
 
                 if context.is_drag {
@@ -329,13 +328,11 @@ impl CommandSystem {
             }
         };
 
-        if auto_attack {
-            if let CommandType::MoveTo { destination, .. } = command_type {
-                command_type = CommandType::AttackMoveTo {
-                    destination,
-                    max_shots: -1,
-                };
-            }
+        if auto_attack && let CommandType::MoveTo { destination, .. } = command_type {
+            command_type = CommandType::AttackMoveTo {
+                destination,
+                max_shots: -1,
+            };
         }
 
         Some(self.create_command(

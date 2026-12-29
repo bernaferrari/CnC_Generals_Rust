@@ -258,10 +258,8 @@ impl ReplayMenuReceiver for CnCGameEngine {
             .game_logic
             .timing.replay_pending
             .prepare_playback_owned(filename, in_game);
-        if admission.requires_clear() {
-            if !self.clear_receiving_game_data(true)? {
-                return Err("Replay source clear failed on receiving native world".into());
-            }
+        if admission.requires_clear() && !self.clear_receiving_game_data(true)? {
+            return Err("Replay source clear failed on receiving native world".into());
         }
         match self.game_logic.admit_prepared_replay_owned(admission) {
             Ok((true, seed)) => {

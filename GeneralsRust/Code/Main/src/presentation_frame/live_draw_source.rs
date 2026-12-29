@@ -160,15 +160,14 @@ pub(super) fn receiving_local_team(logic: &GameLogic, local_player_id: u32) -> T
     // fall through to shroud HIDDEN. Prefer the first is_local non-Neutral
     // player so builders/CCs stay FULLY_VISIBLE (FOW still applies to
     // Neutral/unexplored enemies).
-    if local_team == Team::Neutral {
-        if let Some(team) = logic
+    if local_team == Team::Neutral
+        && let Some(team) = logic
             .local_player_id()
             .and_then(|id| logic.get_player(id))
             .filter(|p| p.team != Team::Neutral)
             .map(|p| p.team)
-        {
-            local_team = team;
-        }
+    {
+        local_team = team;
     }
     // C++ always resolves a real local house (skirmish slot 0 = America):
     // there is no Neutral local controller.  Leaving local_team Neutral
@@ -255,13 +254,13 @@ pub(super) fn object_condition_facts(
         armor_crate_upgrade: obj.armament.upgrades.armor_crate_upgrade,
         attacking: obj.attacking_for_draw(braced),
         back_crushed: obj.active_body_ledger.back_crushed,
-        body_damage_state: body_damage_state,
+        body_damage_state,
         captured: obj.has_captured_model_condition() || obj.is_private_captured(),
         cell_is_underwater: obj.motion.surface.cell_is_underwater,
         construction_percent: construction_percent.clamp(0.0, 1.0),
         continuous_fire_coast_until_frame: obj.armament.discharge.continuous_fire_coast_until_frame,
         continuous_fire_level: obj.armament.discharge.continuous_fire_level,
-        destroyed: destroyed,
+        destroyed,
         disguised: obj.status.disguised,
         dock_kind: obj.thing().template.docking.dock_kind,
         enemy_near: obj.shows_enemy_near(),
@@ -299,7 +298,7 @@ pub(super) fn object_condition_facts(
             |_| obj.carried_supply_boxes().max(0) as u32,
         ),
         topple_lean_radians: obj.presentation_topple_lean_radians(),
-        under_construction: under_construction,
+        under_construction,
         enhanced_models: false,
         user_1: obj.model_condition_bits
             & (1u128 << crate::game_logic::host_enum_table_residual::user_1_model_bit())
@@ -309,8 +308,8 @@ pub(super) fn object_condition_facts(
             != 0,
         using_ability: obj.status.using_ability,
         weapon_fire_status: Some(obj.armament.firing.weapon_fire_status),
-        world_is_night: world_is_night,
-        world_is_snow: world_is_snow,
+        world_is_night,
+        world_is_snow,
     }
 }
 
@@ -337,7 +336,7 @@ impl GameLogic {
             return Err("invalid receiving visual scale");
         }
         let facts = current_condition_facts(self, obj, local_player_id);
-        let geometry = &(*obj.geometry_info());
+        let geometry = obj.geometry_info();
         Ok(crate::game_logic::NativeSlaveSource {
             identity: self.live_draw_playback_identity(obj),
             mesh_scale,

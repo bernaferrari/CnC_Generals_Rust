@@ -47,16 +47,20 @@ impl GameLogic {
         }
         // Worker.cpp830 callback precedes clearing its task/docks. Dozer's
         // corresponding bridge callback is commented out in the original.
-        if repair && worker {
-            if let Some(target) = target.filter(|t| {
+        if repair
+            && worker
+            && let Some(target) = target.filter(|t| {
                 self.objects
                     .get(t)
                     .is_some_and(|o| o.is_kind_of(KindOf::BridgeTower))
-            }) {
-                if let Some(span) = self.economy.infrastructure.bridge_behavior.span_id_for(target) {
-                    self.remove_bridge_scaffolding(span);
-                }
-            }
+            })
+            && let Some(span) = self
+                .economy
+                .infrastructure
+                .bridge_behavior
+                .span_id_for(target)
+        {
+            self.remove_bridge_scaffolding(span);
         }
         if let Some(actor) = self
             .objects
@@ -75,10 +79,10 @@ impl GameLogic {
     /// (DozerAIUpdate.cpp:2326, WorkerAIUpdate.cpp:946):
     /// every command clears `MODELCONDITION_ACTIVELY_CONSTRUCTING`.
     pub fn dozer_clear_actively_constructing_on_command(&mut self, dozer_id: ObjectId) {
-        if let Some(obj) = self.objects.get_mut(&dozer_id) {
-            if obj.is_kind_of(KindOf::Dozer) || obj.is_kind_of(KindOf::Worker) {
-                obj.set_actively_constructing(false);
-            }
+        if let Some(obj) = self.objects.get_mut(&dozer_id)
+            && (obj.is_kind_of(KindOf::Dozer) || obj.is_kind_of(KindOf::Worker))
+        {
+            obj.set_actively_constructing(false);
         }
     }
 
@@ -325,10 +329,8 @@ impl GameLogic {
                 [dock, dock, end].map(generals_sim::dozer::DozerDockPointInfo::from_position);
             o.targeting.target_location = None;
         }
-        if !repair {
-            if let Some(site) = self.objects.get_mut(&target) {
-                site.work.construction.builder_id = Some(id);
-            }
+        if !repair && let Some(site) = self.objects.get_mut(&target) {
+            site.work.construction.builder_id = Some(id);
         }
         self.dozer_primary_reset_owned(id);
         Ok(true)
@@ -365,10 +367,10 @@ impl GameLogic {
         use generals_sim::dozer::DozerTask;
         match task {
             DozerTask::Build => {
-                let _ = self.dozer_internal_task_complete(id, false);
+                self.dozer_internal_task_complete(id, false);
             }
             DozerTask::Repair => {
-                let _ = self.dozer_internal_task_complete(id, true);
+                self.dozer_internal_task_complete(id, true);
             }
             DozerTask::Fortify => {
                 let Some(actor) = self.objects.get_mut(&id) else {

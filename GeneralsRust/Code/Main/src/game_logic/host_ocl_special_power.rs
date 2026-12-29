@@ -440,10 +440,10 @@ pub fn find_ocl_passable_around(
             if let Some(pos) = try_at(angle_offset) {
                 return Some(pos);
             }
-            if i != 0 {
-                if let Some(pos) = try_at(-angle_offset) {
-                    return Some(pos);
-                }
+            if i != 0
+                && let Some(pos) = try_at(-angle_offset)
+            {
+                return Some(pos);
             }
         }
         dist += RING_SPACING;

@@ -711,11 +711,11 @@ impl GameLogic {
             // Player.cpp3035–3045: addUpgrade(COMPLETE) dirties local UI
             // after module callbacks, before ProductionUpdate records Academy.
             // OBJECT giveUpgrade does not execute this Player-specific edge.
-            if upgrade_type == game_engine::common::system::upgrade::UpgradeType::Player && self.is_local_player(pid)
+            if upgrade_type == game_engine::common::system::upgrade::UpgradeType::Player
+                && self.is_local_player(pid)
+                && let Some(ui) = effects.ui.as_deref_mut()
             {
-                if let Some(ui) = effects.ui.as_deref_mut() {
-                    ui.mark_control_bar_dirty();
-                }
+                ui.mark_control_bar_dirty();
             }
             self.record_host_upgrade_completion(
                 team,
@@ -743,23 +743,20 @@ impl GameLogic {
                     .iter()
                     .any(|name| name.eq_ignore_ascii_case(&upgrade_name))
             });
-        if selected_has_cameo {
-            if let Some(ui) = effects.ui.as_deref_mut() {
-                ui.mark_control_bar_dirty();
-            }
+        if selected_has_cameo && let Some(ui) = effects.ui.as_deref_mut() {
+            ui.mark_control_bar_dirty();
         }
         observe_before_retirement(self);
-        if let Some(retained) = retained {
-            if let Some(producer) = self.objects.get_mut(&producer_id).filter(|producer| {
+        if let Some(retained) = retained
+            && let Some(producer) = self.objects.get_mut(&producer_id).filter(|producer| {
                 std::sync::Arc::ptr_eq(
                     &producer.display.visual_draw_identity_token,
                     &retained.producer_identity,
                 )
-            }) {
-                if let Some(building) = producer.work.building_data.as_mut() {
-                    building.retire_upgrade_entry(retained.entry_identity);
-                }
-            }
+            })
+            && let Some(building) = producer.work.building_data.as_mut()
+        {
+            building.retire_upgrade_entry(retained.entry_identity);
         }
         self.events.production_events
             .record_complete(producer_id, upgrade_name, ObjectId(0));
@@ -1203,10 +1200,10 @@ impl GameLogic {
             );
             unit.refresh_follow_path_extra_distance();
         }
-        if let Some(unit) = self.objects.get_mut(&unit_id) {
-            if !unit.movement.path.is_empty() {
-                unit.set_status_moving(true);
-            }
+        if let Some(unit) = self.objects.get_mut(&unit_id)
+            && !unit.movement.path.is_empty()
+        {
+            unit.set_status_moving(true);
         }
         // computeQuickPath ok → leftover moveAlliesAwayFromDestination.
         self.move_allies_away_from_destination(unit_id, path[0]);
@@ -1361,10 +1358,8 @@ impl GameLogic {
                 let creation_in_air = queue_exit && ground_y.is_some_and(|h| spawn_pos.y != h);
                 let snap_spawn_z = !producer_exit_metadata
                     .is_some_and(|exit| exit.is_queue() && exit.allow_airborne_creation);
-                if snap_spawn_z {
-                    if let Some(h) = ground_y {
-                        spawn_pos.y = h;
-                    }
+                if snap_spawn_z && let Some(h) = ground_y {
+                    spawn_pos.y = h;
                 }
                 if !self.set_owned_object_position_with_effects(new_id, spawn_pos, pose_frame, ui) {
                     continue;

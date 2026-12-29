@@ -733,7 +733,10 @@ impl W3DLoader {
         }
 
         let mut influences = Vec::with_capacity(vertex_count);
-        for record in data[..required_size].chunks_exact(W3D_VERTEX_INFLUENCE_RECORD_SIZE) {
+        for record in data[..required_size]
+            .as_chunks::<W3D_VERTEX_INFLUENCE_RECORD_SIZE>()
+            .0
+        {
             let bone_idx = u16::from_le_bytes([record[0], record[1]]);
             let mut pad = [0u8; 6];
             pad.copy_from_slice(&record[2..W3D_VERTEX_INFLUENCE_RECORD_SIZE]);

@@ -122,12 +122,11 @@ impl GameLogic {
         owner_player_id: Option<u32>,
         _team: crate::game_logic::Team,
     ) -> String {
-        if let Some(pid) = owner_player_id {
-            if let Some(player) = self.roster.players.get(&pid) {
-                if let Some(name) = default_team_owner_name(player) {
-                    return format!("team{name}");
-                }
-            }
+        if let Some(pid) = owner_player_id
+            && let Some(player) = self.roster.players.get(&pid)
+            && let Some(name) = default_team_owner_name(player)
+        {
+            return format!("team{name}");
         }
         // NULL is not the reserved neutral Player's actual default Team.
         // No controller or missing controller means no Team selection at all.

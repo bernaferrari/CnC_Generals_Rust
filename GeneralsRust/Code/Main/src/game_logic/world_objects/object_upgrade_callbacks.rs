@@ -297,15 +297,13 @@ impl GameLogic {
                 // regardless of the template's declared UpgradeType.
                 obj.armament.upgrades.completed_object_upgrades.insert(name.clone());
             }
-            if first_give {
-                if let Some(spec) =
+            if first_give
+                && let Some(spec) =
                     crate::game_logic::host_satellite_hack::satellite_hack_spy_spec(upgrade)
-                {
-                    if obj.plays(crate::game_logic::Role::SpyVision) || obj.is_kind_of(KindOf::FSInternetCenter)
-                    {
-                        satellite_hack_activate = Some(spec);
-                    }
-                }
+                && (obj.plays(crate::game_logic::Role::SpyVision)
+                    || obj.is_kind_of(KindOf::FSInternetCenter))
+            {
+                satellite_hack_activate = Some(spec);
             }
         }
         if let Some(pass) = authored_pass {
@@ -392,19 +390,19 @@ impl GameLogic {
 
         // C++ GrantScienceUpgrade (only for unadmitted legacy templates;
         // admitted templates run authored GrantScienceUpgrade modules via the ordered mux).
-        if !has_admitted_upgrade_roster {
-            if let Some(science) =
+        if !has_admitted_upgrade_roster
+            && let Some(science) =
                 crate::game_logic::host_replace_object_upgrade::grant_science_for_upgrade(upgrade)
                     .filter(|_| status_upgrade_first_give)
-            {
-                let owner = self
-                    .objects
-                    .get(&object_id)
-                    .filter(|object| self.live_draw_playback_identity(object) == identity)
-                    .and_then(|object| object.owner_player_id);
-                if let Some(owner) = owner {
-                    let ui = &mut presentation_effects.ui;
-                    let gained = self.apply_receiving_science_action(
+        {
+            let owner = self
+                .objects
+                .get(&object_id)
+                .filter(|object| self.live_draw_playback_identity(object) == identity)
+                .and_then(|object| object.owner_player_id);
+            if let Some(owner) = owner {
+                let ui = &mut presentation_effects.ui;
+                let gained = self.apply_receiving_science_action(
                         owner,
                         science,
                         true,
@@ -412,16 +410,16 @@ impl GameLogic {
                         &mut |event| {
                             if event
                                 == game_engine::common::message_stream::ReceivingRankScienceUi::ScienceAdded
-                            {
-                                if let Some(ui) = ui.as_deref_mut() {
+                                && let Some(ui) = ui.as_deref_mut() {
                                     ui.mark_control_bar_dirty();
                                 }
-                            }
                         },
                     );
-                    if gained {
-                        self.behavior.upgrade_effects.replace_grant_command_upgrades.record_science(science);
-                    }
+                if gained {
+                    self.behavior
+                        .upgrade_effects
+                        .replace_grant_command_upgrades
+                        .record_science(science);
                 }
             }
         }
@@ -443,12 +441,14 @@ impl GameLogic {
                 Some((object.identity.template_name.clone(), target))
             });
             if let Some((source, target)) = legacy_replacement {
-                if !self.definitions.templates.contains_key(&target) {
-                    if let Some(source) = self.definitions.templates.get(&source).cloned() {
-                        let mut legacy_target = source;
-                        legacy_target.name = target.clone();
-                        self.definitions.templates.insert(target.clone(), legacy_target);
-                    }
+                if !self.definitions.templates.contains_key(&target)
+                    && let Some(source) = self.definitions.templates.get(&source).cloned()
+                {
+                    let mut legacy_target = source;
+                    legacy_target.name = target.clone();
+                    self.definitions
+                        .templates
+                        .insert(target.clone(), legacy_target);
                 }
                 return self.replace_object_with_effects(
                     object_id,

@@ -331,14 +331,12 @@ impl MenuView {
         let mut back_actions = Vec::new();
         let mut file_count = 0usize;
         for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
-            if header_title.is_none() {
-                if let MenuRow::Control(
-                    MenuControl::ScreenTitle(text) | MenuControl::Label(text),
-                ) = &row
-                {
-                    header_title = Some(SharedString::from(text.clone()));
-                    continue;
-                }
+            if header_title.is_none()
+                && let MenuRow::Control(MenuControl::ScreenTitle(text) | MenuControl::Label(text)) =
+                    &row
+            {
+                header_title = Some(SharedString::from(text.clone()));
+                continue;
             }
             let is_footer_button = matches!(
                 &row,

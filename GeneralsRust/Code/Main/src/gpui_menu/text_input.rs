@@ -553,12 +553,12 @@ impl Render for TextInput {
                 });
                 let up_entity = entity.downgrade();
                 window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, cx| {
-                    if phase.bubble() && event.button == MouseButton::Left {
-                        if let Some(ent) = up_entity.upgrade() {
-                            if ent.read(cx).dragging {
-                                ent.update(cx, |input, _| input.dragging = false);
-                            }
-                        }
+                    if phase.bubble()
+                        && event.button == MouseButton::Left
+                        && let Some(ent) = up_entity.upgrade()
+                        && ent.read(cx).dragging
+                    {
+                        ent.update(cx, |input, _| input.dragging = false);
                     }
                 });
             },

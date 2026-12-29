@@ -286,7 +286,7 @@ impl GameLogic {
             let Some(cells) = self.partition_manager.ghost_partition_cells(ghost.scene_id()) else {
                 continue;
             };
-            let counts = shroud.count_footprint_cells(local as u32, &cells);
+            let counts = shroud.count_footprint_cells(local as u32, cells);
             if counts.total == 0 {
                 continue;
             }
@@ -358,16 +358,14 @@ impl GameLogic {
             if !matches!(
                 current,
                 ObjectShroudStatus::Invalid | ObjectShroudStatus::InvalidButPreviousValid
-            ) {
-                if let Some(ghost) = self
-                    .partition_manager
-                    .fog_scene_mut()
-                    .used_mut()
-                    .iter_mut()
-                    .find(|ghost| ghost.scene_id() == scene_id)
-                {
-                    ghost.set_previous_shroudedness(local, current as u8);
-                }
+            ) && let Some(ghost) = self
+                .partition_manager
+                .fog_scene_mut()
+                .used_mut()
+                .iter_mut()
+                .find(|ghost| ghost.scene_id() == scene_id)
+            {
+                ghost.set_previous_shroudedness(local, current as u8);
             }
             if parent.is_none() && !self.fog_ghost_scene().linked_ghost_has_any_snapshot(scene_id) {
                 self.partition_manager.remove_orphan_ghost(scene_id);

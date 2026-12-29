@@ -119,10 +119,10 @@ impl GameLogic {
                         .most_recent(|r| r.target.map(|_| r.order_frame))
                 })
                 .unwrap_or(DozerTask::Invalid);
-            if selected != DozerTask::Invalid {
-                if let Some(actor) = self.objects.get_mut(&id) {
-                    actor.work.dozer_tasks.enter_primary_task(selected);
-                }
+            if selected != DozerTask::Invalid
+                && let Some(actor) = self.objects.get_mut(&id)
+            {
+                actor.work.dozer_tasks.enter_primary_task(selected);
             }
             return Ok(());
         }
@@ -256,10 +256,10 @@ impl GameLogic {
                 target,
                 frame,
             } => {
-                if task == DozerTask::Build {
-                    if let Some(site) = self.objects.get_mut(&ObjectId(target)) {
-                        site.set_under_construction_model_conditions(true);
-                    }
+                if task == DozerTask::Build
+                    && let Some(site) = self.objects.get_mut(&ObjectId(target))
+                {
+                    site.set_under_construction_model_conditions(true);
                 }
                 if let Some(actor) = self
                     .objects
@@ -321,21 +321,19 @@ impl GameLogic {
                             self.start_building_sound(site_id, &name, pos);
                         }
                     }
-                    if let Some(actor) = self.objects.get_mut(&id) {
-                        if actor.work.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock {
-                            // CPP DozerAIUpdate.cpp507: the builder's animation
-                            // changes here; its inherited base AI remains Idle.
-                            actor.set_actively_constructing(true);
-                        }
+                    if let Some(actor) = self.objects.get_mut(&id)
+                        && actor.work.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock
+                    {
+                        // CPP DozerAIUpdate.cpp507: the builder's animation
+                        // changes here; its inherited base AI remains Idle.
+                        actor.set_actively_constructing(true);
                     }
                     if self.objects.get(&id).is_some_and(|o| {
                         o.work.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock
-                    }) {
-                        if let Some(site) = target {
-                            if self.dozer_build_action_frame_owned(id, site, effects)? {
-                                return Ok(()); // success tail already set mine-clearing after internalTaskComplete
-                            }
-                        }
+                    }) && let Some(site) = target
+                        && self.dozer_build_action_frame_owned(id, site, effects)?
+                    {
+                        return Ok(()); // success tail already set mine-clearing after internalTaskComplete
                     }
                 }
                 if task == DozerTask::Repair {

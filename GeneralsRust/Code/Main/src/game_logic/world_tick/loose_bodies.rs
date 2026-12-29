@@ -224,7 +224,7 @@ impl GameLogic {
             && !object.status.destroyed;
 
         if landing.speed > HEAVY_LANDING && mass >= 15. {
-            object.motion.collision.landing_bounce.audio_pending = u32::from(!object.motion.collision.landing_bounce.sound_name.is_empty()).into();
+            object.motion.collision.landing_bounce.audio_pending = u32::from(!object.motion.collision.landing_bounce.sound_name.is_empty());
             object.motion.collision.landing_bounce.volume = (landing.speed / 60.).clamp(0.2, 1.);
             #[cfg(feature = "game_client")]
             if !landing.splash

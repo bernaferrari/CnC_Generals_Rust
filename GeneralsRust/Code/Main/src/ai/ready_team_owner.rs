@@ -77,19 +77,18 @@ impl GameLogic {
                 )
             };
             let prototype = lock_factory(&self.team_factory).find_team_prototype(&node.name);
-            if any_idle {
-                if let Some(prototype) = prototype
+            if any_idle
+                && let Some(prototype) = prototype
                     .as_ref()
                     .filter(|prototype| prototype.get_execute_actions_on_create())
+            {
+                let name = prototype.get_production_condition().to_string();
+                if self
+                    .script_interpreter()
+                    .and_then(|engine| engine.find_script_clone_by_name(&name))
+                    .is_some_and(|script| script.get_action().is_some())
                 {
-                    let name = prototype.get_production_condition().to_string();
-                    if self
-                        .script_interpreter()
-                        .and_then(|engine| engine.find_script_clone_by_name(&name))
-                        .is_some_and(|script| script.get_action().is_some())
-                    {
-                        all_idle = true;
-                    }
+                    all_idle = true;
                 }
             }
             // Original unsigned logic-frame deadline is strict, not >= and
@@ -113,13 +112,14 @@ impl GameLogic {
                 }
             } else {
                 write_or_recover(&team).set_active();
-                if !ordinary && skirmish {
-                    if let Some(engine) = self.script_interpreter() {
-                        engine
-                            .frame_mut()
-                            .variables
-                            .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
-                    }
+                if !ordinary
+                    && skirmish
+                    && let Some(engine) = self.script_interpreter()
+                {
+                    engine
+                        .frame_mut()
+                        .variables
+                        .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
                 }
                 // Team::updateState executes OnCreate at the subsequent script
                 // phase. No script-name classification or immediate host order.

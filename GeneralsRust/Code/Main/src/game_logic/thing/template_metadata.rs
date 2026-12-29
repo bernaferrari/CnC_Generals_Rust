@@ -7,18 +7,13 @@ use super::*;
 /// and execution are different.  `None` is the backwards-compatible snapshot
 /// default for templates created before module metadata was retained.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum DockKind {
+    #[default]
     None = 0,
     SupplyCenter = 1,
     SupplyWarehouse = 2,
     RailedTransport = 3,
-}
-
-impl Default for DockKind {
-    fn default() -> Self {
-        Self::None
-    }
 }
 
 impl DockKind {
@@ -38,8 +33,9 @@ impl DockKind {
 /// real `ContainModuleInterface`; being a VEHICLE is not itself evidence of a
 /// container.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ContainModuleKind {
+    #[default]
     None = 0,
     Transport = 1,
     RiderChange = 2,
@@ -58,12 +54,6 @@ pub enum ContainModuleKind {
     Tunnel = 8,
     /// C++ ParachuteContain; separate admission from TransportContain.
     Parachute = 9,
-}
-
-impl Default for ContainModuleKind {
-    fn default() -> Self {
-        Self::None
-    }
 }
 
 impl ContainModuleKind {
@@ -99,9 +89,11 @@ impl ContainModuleKind {
 /// bits such as `HUGE_VEHICLE` stay on the module mask and are applied by
 /// leftover OpenContain algebra.  An unrepresentable name is `Unsupported`.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ContainAdmission {
     /// No retained source module / a mask the host cannot represent.
+    /// Older snapshots must not turn an arbitrary vehicle into a transport.
+    #[default]
     Unsupported = 0,
     /// C++ default: every mobile kind is admitted.
     AnyMobile = 1,
@@ -114,13 +106,6 @@ pub enum ContainAdmission {
     /// cannot enter an Internet Center merely because they share that broad
     /// class.
     MoneyHackerOnly = 4,
-}
-
-impl Default for ContainAdmission {
-    fn default() -> Self {
-        // Older snapshots must not turn an arbitrary vehicle into a transport.
-        Self::Unsupported
-    }
 }
 
 /// Frozen containment DieMux fields, using the same C++ flag parser/evaluator
@@ -659,7 +644,8 @@ impl FlightDeckMetadata {
 /// `INI::parseDurationUnsignedInt`, so these values are logic frames rather
 /// than source milliseconds.  Keeping the post-parser representation matches
 /// the C++ module data that is serialized with an Object.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Defaults match the DeployStyleAIUpdateModuleData constructor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct DeployStyleMetadata {
     /// C++ `m_packTime`, in 30 Hz logic frames.
     pub pack_time_frames: u32,
@@ -679,20 +665,6 @@ pub struct DeployStyleMetadata {
     /// renderer must not fabricate a manual animation-frame scrub from this
     /// boolean alone.
     pub manual_deploy_animations: bool,
-}
-
-impl Default for DeployStyleMetadata {
-    fn default() -> Self {
-        // Matches DeployStyleAIUpdateModuleData's constructor defaults.
-        Self {
-            pack_time_frames: 0,
-            unpack_time_frames: 0,
-            reset_turret_before_packing: false,
-            turrets_function_only_when_deployed: false,
-            turrets_must_center_before_packing: false,
-            manual_deploy_animations: false,
-        }
-    }
 }
 
 /// Authored `SupplyTruckAIUpdate` / `ChinookAIUpdate` / `WorkerAIUpdate`
@@ -1101,7 +1073,7 @@ impl EjectPilotDieMetadata {
                 exempt_status,
                 required_status,
             }
-            .allows(death_type.ordinal(), veterancy.into(), status_bits)
+            .allows(death_type.ordinal(), veterancy, status_bits)
     }
 
     /// Evaluate the supported portion of C++ `DieMuxData::isDieApplicable`
@@ -1195,7 +1167,7 @@ impl HackInternetAIUpdateMetadata {
     /// on `ThingTemplate` and fail closed at their callers.
     #[inline]
     pub const fn cash_amount_for_level(&self, level: VeterancyLevel) -> u32 {
-        let amount = match level {
+        match level {
             VeterancyLevel::Heroic if self.heroic_cash_amount != 0 => self.heroic_cash_amount,
             VeterancyLevel::Heroic | VeterancyLevel::Elite if self.elite_cash_amount != 0 => {
                 self.elite_cash_amount
@@ -1207,8 +1179,7 @@ impl HackInternetAIUpdateMetadata {
             }
             _ if self.regular_cash_amount != 0 => self.regular_cash_amount,
             _ => 1,
-        };
-        amount
+        }
     }
 
     #[inline]
@@ -1515,19 +1486,14 @@ pub struct CashHackModuleMetadata {
 /// `ActionManager::canCaptureBuilding` asks whether the source owns one of
 /// these SpecialPower modules and whether that module is ready.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum CapturePowerKind {
+    #[default]
     None = 0,
     Ranger = 1,
     RedGuard = 2,
     Rebel = 3,
     BlackLotus = 4,
-}
-
-impl Default for CapturePowerKind {
-    fn default() -> Self {
-        Self::None
-    }
 }
 
 impl CapturePowerKind {

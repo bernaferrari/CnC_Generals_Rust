@@ -226,23 +226,24 @@ impl GameLogic {
                 continue;
             }
             #[cfg(feature = "game_client")]
-            if let Some(view) = effects.view.as_deref_mut() {
-                if let Some(laser) = self.objects.get(&id) {
-                    let seed = crate::game_logic::NativeAssistLaser {
-                        owner: self.live_draw_playback_identity(laser),
-                        parent: parent.clone(),
-                        parent_position: assistant_pos,
-                        fixed_end: end,
-                        visible: !self.host_fx_object_is_shrouded(assistant_id.0),
-                        frame: self.timing.frame,
-                    };
-                    match view.initialize_assist_laser(seed, &mut self.view.session_view.client_random) {
-                        Ok(true) => {}
-                        Ok(false) => self.destroy_object_with_effects(id, effects)?,
-                        Err(error) => {
-                            self.destroy_object_with_effects(id, effects)?;
-                            return Err(generals_sim::GameLogicError::ModuleError(error));
-                        }
+            if let Some(view) = effects.view.as_deref_mut()
+                && let Some(laser) = self.objects.get(&id)
+            {
+                let seed = crate::game_logic::NativeAssistLaser {
+                    owner: self.live_draw_playback_identity(laser),
+                    parent: parent.clone(),
+                    parent_position: assistant_pos,
+                    fixed_end: end,
+                    visible: !self.host_fx_object_is_shrouded(assistant_id.0),
+                    frame: self.timing.frame,
+                };
+                match view.initialize_assist_laser(seed, &mut self.view.session_view.client_random)
+                {
+                    Ok(true) => {}
+                    Ok(false) => self.destroy_object_with_effects(id, effects)?,
+                    Err(error) => {
+                        self.destroy_object_with_effects(id, effects)?;
+                        return Err(generals_sim::GameLogicError::ModuleError(error));
                     }
                 }
             }

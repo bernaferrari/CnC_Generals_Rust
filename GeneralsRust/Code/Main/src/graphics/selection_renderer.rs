@@ -886,7 +886,7 @@ fn collect_remaining_blob_shadows(
     #[cfg(feature = "game_client")]
     let slope = frame.world_env.terrain_global_lights[0]
         .map(|light| Vec3::from_array(light.render_light_pos()))
-        .map(|sun| game_client::terrain::terrain_visual::shadow_slope(sun))
+        .map(game_client::terrain::terrain_visual::shadow_slope)
         .unwrap_or_default();
     frame
         .unit_render_inputs_shared()
@@ -1288,7 +1288,7 @@ pub fn enqueue_selection_render(
             &interp,
         );
         // Ground overlays used to sit at sea level even on raised terrain.
-        for vertex in order_line_vertices.chunks_exact_mut(7) {
+        for vertex in order_line_vertices.as_chunks_mut::<7>().0 {
             vertex[1] = frame.world_env.sample_height(vertex[0], vertex[2]).unwrap_or(0.0);
         }
     }

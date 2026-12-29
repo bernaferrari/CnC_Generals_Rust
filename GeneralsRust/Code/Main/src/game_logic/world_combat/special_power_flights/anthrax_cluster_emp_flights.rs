@@ -627,12 +627,10 @@ impl GameLogic {
                 .weapons.combat_particles
                 .get(pid)
                 .and_then(|e| e.client_system_id)
+                && let Some(manager) = particle_owner.particle_systems_mut()
+                && let Some(system) = manager.find_particle_system_mut(client_id)
             {
-                if let Some(manager) = particle_owner.particle_systems_mut() {
-                    if let Some(system) = manager.find_particle_system_mut(client_id) {
-                        system.set_initial_delay(initial_delay);
-                    }
-                }
+                system.set_initial_delay(initial_delay);
             }
             #[cfg(not(feature = "game_client"))]
             let _ = initial_delay;

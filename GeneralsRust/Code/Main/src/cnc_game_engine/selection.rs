@@ -535,9 +535,11 @@ fn idle_worker_query<'a>(
     use crate::presentation_frame::PresentationFrame;
     use crate::unit_control::UnitControlSystem;
 
-    let pending = modern
-        .then(|| pending_worker_jobs(world, orders, frame.local.player_id))
-        .unwrap_or_default();
+    let pending = if modern {
+        pending_worker_jobs(world, orders, frame.local.player_id)
+    } else {
+        Default::default()
+    };
     move |worker| {
         if modern {
             if !modern_idle_builder(frame, worker)

@@ -40,7 +40,7 @@ pub(super) fn smoke_drive_orders_only_chain(
     if st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok {
         result.gameplay_cmd_ok = true;
         result.detail.push_str(" orders_select_move_attack;");
-        let _ = write_control(&control_path, &["exit"]);
+        let _ = write_control(control_path, &["exit"]);
         st.commanded_at = Some(Instant::now());
         st.phase = 3;
         return;
@@ -61,14 +61,14 @@ pub(super) fn smoke_drive_orders_only_chain(
                 }
                 return;
             }
-            let _ = write_control(&control_path, &["select_local_unit"]);
+            let _ = write_control(control_path, &["select_local_unit"]);
             st.gameplay_step = 1;
             st.commanded_at = Some(Instant::now());
             return;
         }
         // step >= 1: wait for select_ok; retry select on fail/timeout.
         if snap.last_gameplay_cmd.starts_with("select_fail") || retry_due {
-            let _ = write_control(&control_path, &["select_local_unit"]);
+            let _ = write_control(control_path, &["select_local_unit"]);
             st.commanded_at = Some(Instant::now());
             st.gameplay_step = st.gameplay_step.saturating_add(1).min(20);
         }
@@ -78,7 +78,7 @@ pub(super) fn smoke_drive_orders_only_chain(
     // Selected: issue move and wait for move_ok.
     if !st.saw_move_ok {
         if st.gameplay_step < 30 {
-            let _ = write_control(&control_path, &["move_selected|x=100|y=0|z=100"]);
+            let _ = write_control(control_path, &["move_selected|x=100|y=0|z=100"]);
             st.gameplay_step = 30;
             st.commanded_at = Some(Instant::now());
             return;
@@ -86,7 +86,7 @@ pub(super) fn smoke_drive_orders_only_chain(
         if snap.last_gameplay_cmd.starts_with("move_fail") || retry_due {
             // Reselect then move — selection can be cleared by host ticks.
             let _ = write_control(
-                &control_path,
+                control_path,
                 &["select_local_unit", "move_selected|x=120|y=0|z=120"],
             );
             st.commanded_at = Some(Instant::now());
@@ -98,14 +98,14 @@ pub(super) fn smoke_drive_orders_only_chain(
     // Moved: issue attack (enemy if possible, else attack-move).
     if !st.saw_attack_ok {
         if st.gameplay_step < 40 {
-            let _ = write_control(&control_path, &["attack_nearest_enemy|auto_target=1"]);
+            let _ = write_control(control_path, &["attack_nearest_enemy|auto_target=1"]);
             st.gameplay_step = 40;
             st.commanded_at = Some(Instant::now());
             return;
         }
         if snap.last_gameplay_cmd.starts_with("attack_fail_no_enemy") {
             let _ = write_control(
-                &control_path,
+                control_path,
                 &["attack_move|x=200|y=0|z=200"],
             );
             st.commanded_at = Some(Instant::now());
@@ -114,7 +114,7 @@ pub(super) fn smoke_drive_orders_only_chain(
         }
         if snap.last_gameplay_cmd.starts_with("attack_fail") || retry_due {
             let _ = write_control(
-                &control_path,
+                control_path,
                 &[
                     "select_local_unit",
                     "attack_nearest_enemy|auto_target=1",
@@ -173,7 +173,7 @@ pub(super) fn smoke_drive_ai_activity_chain(
     if st.saw_select_ok && st.saw_move_ok && st.saw_ai_activity_ok {
         result.gameplay_cmd_ok = true;
         result.detail.push_str(" ai_activity_pass;");
-        let _ = write_control(&control_path, &["exit"]);
+        let _ = write_control(control_path, &["exit"]);
         st.commanded_at = Some(Instant::now());
         st.phase = 3;
         return;
@@ -189,7 +189,7 @@ pub(super) fn smoke_drive_ai_activity_chain(
             return;
         }
         if st.gameplay_step == 0 || snap.last_gameplay_cmd.starts_with("select_fail") || retry_due {
-            let _ = write_control(&control_path, &["select_local_unit"]);
+            let _ = write_control(control_path, &["select_local_unit"]);
             st.gameplay_step = 1;
             st.commanded_at = Some(Instant::now());
         }
@@ -198,14 +198,14 @@ pub(super) fn smoke_drive_ai_activity_chain(
 
     if !st.saw_move_ok {
         if st.gameplay_step < 10 {
-            let _ = write_control(&control_path, &["move_selected|x=100|y=0|z=100"]);
+            let _ = write_control(control_path, &["move_selected|x=100|y=0|z=100"]);
             st.gameplay_step = 10;
             st.commanded_at = Some(Instant::now());
             return;
         }
         if snap.last_gameplay_cmd.starts_with("move_fail") || retry_due {
             let _ = write_control(
-                &control_path,
+                control_path,
                 &["select_local_unit", "move_selected|x=120|y=0|z=120"],
             );
             st.commanded_at = Some(Instant::now());
@@ -215,13 +215,13 @@ pub(super) fn smoke_drive_ai_activity_chain(
 
     // Player has ordered; poll AI activity.
     if st.gameplay_step < 20 {
-        let _ = write_control(&control_path, &["report_ai_activity"]);
+        let _ = write_control(control_path, &["report_ai_activity"]);
         st.gameplay_step = 20;
         st.commanded_at = Some(Instant::now());
         return;
     }
     if retry_due {
-        let _ = write_control(&control_path, &["report_ai_activity"]);
+        let _ = write_control(control_path, &["report_ai_activity"]);
         st.commanded_at = Some(Instant::now());
         st.gameplay_step = st.gameplay_step.saturating_add(1).min(40);
     }

@@ -156,12 +156,14 @@ impl GameLogic {
                         .any(|module| module.name.as_str().eq_ignore_ascii_case("PhysicsBehavior")));
                 let both_have_physics = self.host_object(exit_owner).is_some_and(&has_physics)
                     && self.host_object(child_id).is_some_and(has_physics);
-                if in_air && both_have_physics {
-                    if let Some(child) = self.host_object_mut(child_id) {
-                        let mass = child.physics_get_mass();
-                        child.apply_motive_force(velocity * mass, frame);
-                        child.motion.shock.pitch_rate = child.motion.physics.center_of_mass_offset * 0.04;
-                    }
+                if in_air
+                    && both_have_physics
+                    && let Some(child) = self.host_object_mut(child_id)
+                {
+                    let mass = child.physics_get_mass();
+                    child.apply_motive_force(velocity * mass, frame);
+                    child.motion.shock.pitch_rate =
+                        child.motion.physics.center_of_mass_offset * 0.04;
                 }
                 if exit.is_queue() { self.update_owned_pathfinder_position(child_id); }
                 let Some(child) = self.host_object(child_id) else { return Ok(false) };
@@ -172,10 +174,11 @@ impl GameLogic {
                     if exit.is_queue() { natural = self.snap_factory_exit_position(natural, radius); }
                     let mut path = vec![natural];
                     if let Some(rally) = rally {
-                        if ground_move {
-                            if let Some(adjusted) = self.adjust_factory_exit_destination(child_id, rally) {
-                                path.push(adjusted);
-                            }
+                        if ground_move
+                            && let Some(adjusted) =
+                                self.adjust_factory_exit_destination(child_id, rally)
+                        {
+                            path.push(adjusted);
                         }
                     } else if exit.is_queue() {
                         path.push(natural);
@@ -183,9 +186,14 @@ impl GameLogic {
                     self.follow_exit_production_path(child_id, &path, Some(exit_owner));
                 }
                 if !self.spawn_identity_matches(exit_owner, owner_birth, epoch)
-                    || !self.spawn_identity_matches(child_id, child_birth, epoch) { return Ok(false); }
-                if exit.is_queue() {
-                    if let Some(owner) = self.host_object_mut(exit_owner) { owner.queue_exit_record(&exit); }
+                    || !self.spawn_identity_matches(child_id, child_birth, epoch)
+                {
+                    return Ok(false);
+                }
+                if exit.is_queue()
+                    && let Some(owner) = self.host_object_mut(exit_owner)
+                {
+                    owner.queue_exit_record(&exit);
                 }
             }
             SpawnExit::OpenContain => {
@@ -370,38 +378,80 @@ impl GameLogic {
                 if let Some(parent) = self.host_object_mut(parent_id) {
                     parent.life.spawn_behavior.schedule.initial_burst_remaining = parent.life.spawn_behavior.schedule.initial_burst_remaining.saturating_sub(1);
                 }
-            } else if let SpawnExit::Production(exit) = exit {
-                if exit.is_queue() {
-                    let Some(parent) = self.host_object(parent_id) else {
-                        return Ok(false);
-                    };
-                    let origin = parent.get_position();
-                    let planar_distance = |child: &Object| {
-                        let position = child.get_position();
-                        let dx = position.x - origin.x;
-                        let dz = position.z - origin.z;
-                        dx * dx + dz * dz
-                    };
-                    let nearest = parent.life.spawn_behavior.children().iter()
-                        .filter_map(|entry| (entry.id != child_id).then(|| self.host_object(entry.id)).flatten())
-                        .filter(|child| child.display.visual_object_generation != 0
-                            && parent.life.spawn_behavior.contains_child(child.id, &child.display.visual_object_generation))
-                        .min_by(|a, b| planar_distance(a).total_cmp(&planar_distance(b)));
-                    let (position, orientation, layer) = nearest.map(|bud| (bud.get_position(), bud.get_orientation(), bud.motion.pathfind_layer))
-                        .unwrap_or((origin, parent.get_orientation(), parent.motion.pathfind_layer));
-                    if !self.set_owned_object_position_with_effects(child_id, position, self.timing.frame, effects) { return Ok(false); }
-                    if !self.spawn_identity_matches(parent_id, parent_birth, epoch)
-                        || !self.spawn_identity_matches(child_id, child_birth, epoch) { return Ok(false); }
-                    if let Some((child, partition)) = self.host_object_and_partition_mut(child_id) {
-                        child.set_orientation_with_partition_owner(orientation, partition);
-                    }
-                    self.set_owned_pathfinder_layer(child_id, layer);
-                    if self.host_object(child_id).is_some_and(|child| child.has_ai_update_interface()) {
-                        self.move_object_with_pathfinding(child_id, position, Some(AIState::Moving));
-                    }
-                    if !self.spawn_identity_matches(parent_id, parent_birth, epoch)
-                        || !self.spawn_identity_matches(child_id, child_birth, epoch) { return Ok(false); }
-                    if let Some(parent) = self.host_object_mut(parent_id) { parent.queue_exit_record(&exit); }
+            } else if let SpawnExit::Production(exit) = exit
+                && exit.is_queue()
+            {
+                let Some(parent) = self.host_object(parent_id) else {
+                    return Ok(false);
+                };
+                let origin = parent.get_position();
+                let planar_distance = |child: &Object| {
+                    let position = child.get_position();
+                    let dx = position.x - origin.x;
+                    let dz = position.z - origin.z;
+                    dx * dx + dz * dz
+                };
+                let nearest = parent
+                    .life
+                    .spawn_behavior
+                    .children()
+                    .iter()
+                    .filter_map(|entry| {
+                        (entry.id != child_id)
+                            .then(|| self.host_object(entry.id))
+                            .flatten()
+                    })
+                    .filter(|child| {
+                        child.display.visual_object_generation != 0
+                            && parent
+                                .life
+                                .spawn_behavior
+                                .contains_child(child.id, &child.display.visual_object_generation)
+                    })
+                    .min_by(|a, b| planar_distance(a).total_cmp(&planar_distance(b)));
+                let (position, orientation, layer) = nearest
+                    .map(|bud| {
+                        (
+                            bud.get_position(),
+                            bud.get_orientation(),
+                            bud.motion.pathfind_layer,
+                        )
+                    })
+                    .unwrap_or((
+                        origin,
+                        parent.get_orientation(),
+                        parent.motion.pathfind_layer,
+                    ));
+                if !self.set_owned_object_position_with_effects(
+                    child_id,
+                    position,
+                    self.timing.frame,
+                    effects,
+                ) {
+                    return Ok(false);
+                }
+                if !self.spawn_identity_matches(parent_id, parent_birth, epoch)
+                    || !self.spawn_identity_matches(child_id, child_birth, epoch)
+                {
+                    return Ok(false);
+                }
+                if let Some((child, partition)) = self.host_object_and_partition_mut(child_id) {
+                    child.set_orientation_with_partition_owner(orientation, partition);
+                }
+                self.set_owned_pathfinder_layer(child_id, layer);
+                if self
+                    .host_object(child_id)
+                    .is_some_and(|child| child.has_ai_update_interface())
+                {
+                    self.move_object_with_pathfinding(child_id, position, Some(AIState::Moving));
+                }
+                if !self.spawn_identity_matches(parent_id, parent_birth, epoch)
+                    || !self.spawn_identity_matches(child_id, child_birth, epoch)
+                {
+                    return Ok(false);
+                }
+                if let Some(parent) = self.host_object_mut(parent_id) {
+                    parent.queue_exit_record(&exit);
                 }
             }
         } else {
@@ -515,9 +565,14 @@ impl GameLogic {
                 }
                 if !self.spawn_identity_matches(id, birth, epoch) { break; }
             }
-            if !self.spawn_identity_matches(id, birth, epoch) { continue; }
-            if let Some(object) = self.host_object_mut(id) {
-                if spec.one_shot && object.life.spawn_behavior.schedule.oneshot_remaining <= 0 { object.life.spawn_behavior.schedule.active = false; }
+            if !self.spawn_identity_matches(id, birth, epoch) {
+                continue;
+            }
+            if let Some(object) = self.host_object_mut(id)
+                && spec.one_shot
+                && object.life.spawn_behavior.schedule.oneshot_remaining <= 0
+            {
+                object.life.spawn_behavior.schedule.active = false;
             }
         }
         Ok(())

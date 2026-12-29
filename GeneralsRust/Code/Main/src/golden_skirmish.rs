@@ -536,7 +536,7 @@ fn existing_or_dozer_built(
             .is_some_and(|o| o.is_alive() && o.is_constructed())
     };
     let built = run_until(logic, budget, finished)?;
-    Ok(built.then(|| (name, site_id)))
+    Ok(built.then_some((name, site_id)))
 }
 
 /// Live members of the previous assault group.
@@ -612,7 +612,7 @@ fn march_unit_near(
     budget: usize,
 ) -> generals_sim::GameLogicResult<bool> {
     let _ = logic.assign_unit_path(id, dest, &[]);
-    Ok(run_until(logic, budget, |g| {
+    run_until(logic, budget, |g| {
         g.host_object(id)
             .map(|o| {
                 let p = o.get_position();
@@ -621,7 +621,7 @@ fn march_unit_near(
                 (dx * dx + dz * dz).sqrt() < 16.0
             })
             .unwrap_or(false)
-    })?)
+    })
 }
 
 /// Materialize `host_damage_log` into host HP/destroy flags.
@@ -973,10 +973,10 @@ fn fight_with_assault_force(
             {
                 combat_destroyed = true;
                 any_damage = true;
-            } else if let Some(o) = logic.host_object(pid) {
-                if o.active_body_ledger.health.current < primary_hp_before {
-                    any_damage = true;
-                }
+            } else if let Some(o) = logic.host_object(pid)
+                && o.active_body_ledger.health.current < primary_hp_before
+            {
+                any_damage = true;
             }
             // Log residual against the primary target specifically.
             if dmg_events
@@ -1381,43 +1381,45 @@ fn run_map_world_skirmish(
             logic.set_ai_active(1, false);
             if let Some(player) = logic.get_player_mut(0) { player.resources.supplies += 30_000; }
         }
-        if let Some(bid) = barracks_id {
-            if !ranger_name_used.is_empty() {
-                let live_count = logic
-                    .host_objects()
-                    .registered_values()
-                    .filter(|o| {
-                        o.team == Team::USA && o.is_alive() && is_produced_ranger(&o.identity.template_name)
-                    })
-                    .count();
-                // Top up only when the squad is thin — avoid 360 full-map ticks
-                // when production already delivered 8–10 rangers (Lone Eagle hang).
-                let need = if wave == 0 { 8 } else { 8 + 4 * wave as usize };
-                if live_count < need {
-                    let missing = need - live_count;
-                    let top_up = command(
-                        20 + wave,
-                        0,
-                        CommandType::QueueUnitCreate {
-                            template_name: ranger_name_used.clone(),
-                            quantity: missing as u32,
-                        },
-                        vec![bid],
-                    );
-                    let _ = system.execute_command(&top_up, logic);
-                    let budget = authored_build_frames(logic, &ranger_name_used, missing);
-                    let _ = run_until(logic, budget, |g| {
-                        g.host_objects()
-                            .registered_values()
-                            .filter(|o| {
-                                o.team == Team::USA
-                                    && o.is_alive()
-                                    && is_produced_ranger(&o.identity.template_name)
-                            })
-                            .count()
-                            >= need
-                    })?;
-                }
+        if let Some(bid) = barracks_id
+            && !ranger_name_used.is_empty()
+        {
+            let live_count = logic
+                .host_objects()
+                .registered_values()
+                .filter(|o| {
+                    o.team == Team::USA
+                        && o.is_alive()
+                        && is_produced_ranger(&o.identity.template_name)
+                })
+                .count();
+            // Top up only when the squad is thin — avoid 360 full-map ticks
+            // when production already delivered 8–10 rangers (Lone Eagle hang).
+            let need = if wave == 0 { 8 } else { 8 + 4 * wave as usize };
+            if live_count < need {
+                let missing = need - live_count;
+                let top_up = command(
+                    20 + wave,
+                    0,
+                    CommandType::QueueUnitCreate {
+                        template_name: ranger_name_used.clone(),
+                        quantity: missing as u32,
+                    },
+                    vec![bid],
+                );
+                let _ = system.execute_command(&top_up, logic);
+                let budget = authored_build_frames(logic, &ranger_name_used, missing);
+                let _ = run_until(logic, budget, |g| {
+                    g.host_objects()
+                        .registered_values()
+                        .filter(|o| {
+                            o.team == Team::USA
+                                && o.is_alive()
+                                && is_produced_ranger(&o.identity.template_name)
+                        })
+                        .count()
+                        >= need
+                })?;
             }
         }
         if wave > 0 && let Some(factory) = factory {

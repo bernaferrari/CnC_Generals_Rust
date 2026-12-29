@@ -108,10 +108,10 @@ fn parse_preferred_against_value(value: &str) -> Option<(u8, Vec<KindOf>)> {
         _ => (0, Some(first)),
     };
     let mut kinds = Vec::new();
-    if let Some(token) = leftover {
-        if let Some(kind) = kind_of_from_preferred_token(token) {
-            kinds.push(kind);
-        }
+    if let Some(token) = leftover
+        && let Some(kind) = kind_of_from_preferred_token(token)
+    {
+        kinds.push(kind);
     }
     for token in tokens {
         if let Some(kind) = kind_of_from_preferred_token(token) {

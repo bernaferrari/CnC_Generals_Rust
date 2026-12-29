@@ -83,10 +83,10 @@ impl GameLogic {
         let mut passenger_hits: Vec<(ObjectId, f32)> = Vec::new();
         for (bus_id, _, pending, _) in &bus_snapshots {
             let Some(occupants) = pending else { continue };
-            if let Some(bus) = self.objects.get_mut(bus_id) {
-                if let Some(body) = bus.condition.damage.battle_bus_body.as_mut() {
-                    body.pending_passenger_damage = false;
-                }
+            if let Some(bus) = self.objects.get_mut(bus_id)
+                && let Some(body) = bus.condition.damage.battle_bus_body.as_mut()
+            {
+                body.pending_passenger_damage = false;
             }
             for pid in occupants {
                 if let Some(p) = self.objects.get(pid) {
@@ -98,24 +98,24 @@ impl GameLogic {
         }
 
         for (pid, dmg) in passenger_hits {
-            if let Some(p) = self.objects.get_mut(&pid) {
-                if p.is_alive() {
-                    let _ = {
-                        let owned_victim_id = p.id;
-                        let owned_damage_type = DamageType::Explosive;
-                        self.apply_settled_damage_owned_with_effects(
-                            owned_victim_id,
-                            dmg,
-                            None,
+            if let Some(p) = self.objects.get_mut(&pid)
+                && p.is_alive()
+            {
+                let _ = {
+                    let owned_victim_id = p.id;
+                    let owned_damage_type = DamageType::Explosive;
+                    self.apply_settled_damage_owned_with_effects(
+                        owned_victim_id,
+                        dmg,
+                        None,
+                        owned_damage_type,
+                        crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
                             owned_damage_type,
-                            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
-                                owned_damage_type,
-                            ),
-                            None,
-                            presentation_effects,
-                        )
-                    };
-                }
+                        ),
+                        None,
+                        presentation_effects,
+                    )
+                };
             }
         }
 
@@ -196,11 +196,14 @@ impl GameLogic {
             if !self.spawn_identity_matches(bus_id, birth, epoch) {
                 continue;
             }
-            self.logistics.transports.battle_bus.record_empty_hulk_destruction();
-            if let Some(bus) = self.objects.get_mut(&bus_id) {
-                if let Some(body) = bus.condition.damage.battle_bus_body.as_mut() {
-                    body.mark_real_death();
-                }
+            self.logistics
+                .transports
+                .battle_bus
+                .record_empty_hulk_destruction();
+            if let Some(bus) = self.objects.get_mut(&bus_id)
+                && let Some(body) = bus.condition.damage.battle_bus_body.as_mut()
+            {
+                body.mark_real_death();
             }
             self.apply_owned_kill_with_effects(
                 bus_id,
@@ -294,11 +297,7 @@ impl GameLogic {
                 if has_ai {
                     self.enter_base_ai_idle_owned(rider_id, effects)?;
                 }
-                if !self
-                    .objects
-                    .get(&rider_id)
-                    .is_some_and(|rider| same_rider(rider))
-                {
+                if !self.objects.get(&rider_id).is_some_and(&same_rider) {
                     continue;
                 }
                 if was_airborne {
@@ -357,11 +356,7 @@ impl GameLogic {
             };
             // Original jacker setter precedes target setter, both with feedback.
             self.set_exact_veterancy_level_with_upgrade_callback(rider_id, highest, effects)?;
-            if self
-                .objects
-                .get(&vehicle_id)
-                .is_some_and(|vehicle| same_vehicle(vehicle))
-            {
+            if self.objects.get(&vehicle_id).is_some_and(same_vehicle) {
                 self.set_exact_veterancy_level_with_upgrade_callback(vehicle_id, highest, effects)?;
             }
         }

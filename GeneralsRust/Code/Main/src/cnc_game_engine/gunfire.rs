@@ -228,7 +228,7 @@ impl GunfireTracker {
             let [.., (from, before), (at, tick)] = w.points[..] else { return None };
             let seed = w.id.wrapping_mul(0x9E37_79B9);
             (tick == world.timing.frame && before + 1 == tick && seen(at) && !known.contains(&seed)).then(|| Motor {
-                at: at.xzy(), velocity: ((at - from) * generals_sim::time::LOGIC_FRAMES_PER_SECOND as f32).xzy(), damage: 200., flame: Rocket::plume(w.kind).flame.into(), seed,
+                at: at.xzy(), velocity: ((at - from) * generals_sim::time::LOGIC_FRAMES_PER_SECOND).xzy(), damage: 200., flame: Rocket::plume(w.kind).flame.into(), seed,
             })
         }));
         // A gunship runs in and out on its afterburners.
@@ -256,12 +256,12 @@ impl GunfireTracker {
             // Bullets set nothing alight. What they bring down only smokes a little.
             let gentle = fall.cause == crate::game_logic::hit_cause::Cause::Bullet;
             for spot in 0..if gentle { 1 } else { 3u32 } {
-                let r = |lane| noise(fall.id.0 as u32 ^ (spot * 977), lane);
+                let r = |lane| noise(fall.id.0 ^ (spot * 977), lane);
                 let age = world.timing.frame.wrapping_sub(fall.tick) as f32 / gunnery::SMOULDER as f32;
                 let loss = (1. - age / (0.35 + 0.65 * r(1))).clamp(0., 1.) * if gentle { 0.3 } else { 1. };
                 if age < 0.02 || loss <= 0. { continue; }
                 let away = glam::Vec3::new(r(2) - 0.5, 0., r(3) - 0.5) * (0.9 * fall.radius);
-                fires.burn((fall.at + away + glam::Vec3::Y * 6.).xzy(), loss, 15. + 10. * r(4), 1., (fall.id.0 as u32).wrapping_mul(0x9E37_79B9) ^ spot);
+                fires.burn((fall.at + away + glam::Vec3::Y * 6.).xzy(), loss, 15. + 10. * r(4), 1., fall.id.0.wrapping_mul(0x9E37_79B9) ^ spot);
             }
         }
         for row in &frame.objects {

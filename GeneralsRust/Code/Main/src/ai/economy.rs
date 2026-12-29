@@ -540,15 +540,15 @@ impl AIPlayer {
         let mut power_under_construction = false;
 
         for (index, building) in self.building_queue.iter().enumerate() {
-            if let Some(object_id) = building.object_id {
-                if let Some(object) = game_logic.host_object(object_id) {
-                    if object.status.under_construction
-                        && Self::template_is_power_plan(game_logic, &building.template_name)
-                    {
-                        power_under_construction = true;
-                    }
-                    continue;
+            if let Some(object_id) = building.object_id
+                && let Some(object) = game_logic.host_object(object_id)
+            {
+                if object.status.under_construction
+                    && Self::template_is_power_plan(game_logic, &building.template_name)
+                {
+                    power_under_construction = true;
                 }
+                continue;
             }
             if building.object_id.is_some()
                 || building.is_built
@@ -608,10 +608,10 @@ impl AIPlayer {
         // overrides ANY selection (the isEquivalentTo check only skips an
         // identical replacement when the selection is already this power
         // plan, which changes nothing).
-        if let Some(power) = power_idx {
-            if !power_under_construction {
-                plans.selected = Some(power);
-            }
+        if let Some(power) = power_idx
+            && !power_under_construction
+        {
+            plans.selected = Some(power);
         }
         plans
     }
@@ -663,12 +663,11 @@ impl AIPlayer {
             .is_some_and(|t| t.is_kind_of(KindOf::SupplyCenter) || t.is_kind_of(KindOf::FSSupplyCenter));
         // C++ always findSupplyCenter first; non-cash may then use m_curWarehouseID.
         let mut warehouse_id = self.find_supply_center_in_view(game_logic, minimum_cash);
-        if !is_cash {
-            if let Some(id) = self.current_warehouse_id {
-                if game_logic.host_object(id).is_some() {
-                    warehouse_id = Some(id);
-                }
-            }
+        if !is_cash
+            && let Some(id) = self.current_warehouse_id
+            && game_logic.host_object(id).is_some()
+        {
+            warehouse_id = Some(id);
         }
         let Some(warehouse_id) = warehouse_id else {
             return false;
@@ -680,11 +679,11 @@ impl AIPlayer {
         let mut offset = warehouse_pos - self.base_center;
         let mut radius = 30.0;
         if !is_cash {
-            if let Some(enemy_id) = self.enemy_player_id {
-                if game_logic.get_player(enemy_id).is_some() {
-                    let enemy_center = self.find_enemy_base_center(game_logic, enemy_id);
-                    offset = warehouse_pos - enemy_center;
-                }
+            if let Some(enemy_id) = self.enemy_player_id
+                && game_logic.get_player(enemy_id).is_some()
+            {
+                let enemy_center = self.find_enemy_base_center(game_logic, enemy_id);
+                offset = warehouse_pos - enemy_center;
             }
             radius = warehouse.display.selection_radius.max(20.0);
         }
@@ -829,7 +828,7 @@ impl AIPlayer {
 
     pub(super) fn host_object_bounding_circle(obj: &crate::game_logic::Object) -> f32 {
         crate::game_logic::host_supply_gather::host_bounding_circle_radius(
-            (*obj.geometry_info()).authored,
+            obj.geometry_info().authored,
             (*obj.geometry_info()).bounding_circle_radius(),
             obj.thing().geometry.radius.max(obj.display.selection_radius),
         )
@@ -1042,12 +1041,11 @@ impl AIPlayer {
         game_logic: &(impl AiReadSource + ?Sized),
     ) -> Option<u32> {
         let game_logic = &AiWorldView::new(game_logic);
-        if let Some(enemy_id) = self.enemy_player_id {
-            if let Some(enemy) = game_logic.get_player(enemy_id) {
-                if enemy.team != Team::Neutral {
-                    return Some(enemy_id);
-                }
-            }
+        if let Some(enemy_id) = self.enemy_player_id
+            && let Some(enemy) = game_logic.get_player(enemy_id)
+            && enemy.team != Team::Neutral
+        {
+            return Some(enemy_id);
         }
         game_logic.local_player_id().filter(|id| {
             game_logic
@@ -1272,13 +1270,11 @@ impl AIPlayer {
             return Ok(false);
         }
         let routed = game_logic.unit_command_set_ai_state(collector_id, AIState::Gathering)?;
-        if routed {
-            if let Some(collector) = game_logic.host_object_mut(collector_id) {
-                // C++ AIPlayer::queueSupplyTruck uses aiDock(...,
-                // CMD_FROM_PLAYER) specifically so SupplyTruckAIUpdate stores
-                // this center in m_preferredDock.
-                collector.work.supply.preferred_dock_id = Some(center_id);
-            }
+        if routed && let Some(collector) = game_logic.host_object_mut(collector_id) {
+            // C++ AIPlayer::queueSupplyTruck uses aiDock(...,
+            // CMD_FROM_PLAYER) specifically so SupplyTruckAIUpdate stores
+            // this center in m_preferredDock.
+            collector.work.supply.preferred_dock_id = Some(center_id);
         }
         Ok(routed)
     }

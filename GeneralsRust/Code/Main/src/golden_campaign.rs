@@ -275,7 +275,7 @@ pub fn run_golden_campaign(
     frames: u32,
 ) -> generals_sim::GameLogicResult<GoldenCampaignResult> {
     let prefer_retail = prefer_retail_campaign_load();
-    Ok(run_golden_campaign_ex(map_name, frames, prefer_retail)?)
+    run_golden_campaign_ex(map_name, frames, prefer_retail)
 }
 
 // ScriptActions.cpp:191–233. Single-player outcomes come from the mission

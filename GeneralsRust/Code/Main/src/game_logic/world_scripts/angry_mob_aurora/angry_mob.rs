@@ -84,12 +84,14 @@ impl GameLogic {
             } else {
                 None
             };
-            if let Some((id, level)) = target {
-                if let Err(error) = self.set_exact_veterancy_level_with_upgrade_callback(
-                    id, level, &mut Default::default(),
-                ) {
-                    log::error!("{error}");
-                }
+            if let Some((id, level)) = target
+                && let Err(error) = self.set_exact_veterancy_level_with_upgrade_callback(
+                    id,
+                    level,
+                    &mut Default::default(),
+                )
+            {
+                log::error!("{error}");
             }
             if self.view.visual_world_epoch != epoch { return; }
             let Some(parent) = self.objects.lookup(&parent_id)

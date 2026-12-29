@@ -106,8 +106,8 @@ impl GameLogic {
             let Some(team) = factory.instances().find_by_id(destination) else {
                 return Ok(());
             };
-            let owner = read_or_recover(&team).get_controlling_player_id();
-            owner
+
+            read_or_recover(&team).get_controlling_player_id()
         };
         let mut release = Vec::new();
         for space in &spaces {
@@ -143,10 +143,10 @@ impl GameLogic {
         }
         for jet_id in release {
             let _ = self.release_airfield_parking_space_for_jet(jet_id);
-            if let Some(jet) = self.objects.get_mut(&jet_id) {
-                if jet.work.producer_id == Some(airfield_id) {
-                    jet.work.producer_id = None;
-                }
+            if let Some(jet) = self.objects.get_mut(&jet_id)
+                && jet.work.producer_id == Some(airfield_id)
+            {
+                jet.work.producer_id = None;
             }
         }
         Ok(())
@@ -276,14 +276,15 @@ impl GameLogic {
     /// C++ ParkingPlaceBehavior::getSpaceIndex and FlightDeckBehavior::getSpaceIndex.
     pub(crate) fn aircraft_parking_stall(&self, jet_id: ObjectId) -> Option<usize> {
         let jet = self.objects.get(&jet_id)?;
-        if let Some(producer) = jet.work.producer_id {
-            if let Some(index) = self
-                .logistics.airfields.parking
+        if let Some(producer) = jet.work.producer_id
+            && let Some(index) = self
+                .logistics
+                .airfields
+                .parking
                 .stall_index(producer, jet_id)
                 .or_else(|| self.flight_deck_stall(producer, jet))
-            {
-                return Some(index);
-            }
+        {
+            return Some(index);
         }
         // SpawnBehavior can use another object's deck exit while keeping
         // the spawning object as the aircraft's producer.
@@ -347,10 +348,10 @@ impl GameLogic {
             // reserving aircraft cannot take the reservation: undo the claim
             // before any early return so the slot stays available.
             if existing.is_none() {
-                if let Some(spaces) = self.logistics.airfields.parking.stalls_mut(airfield_id) {
-                    if let Some(space) = spaces.get_mut(index) {
-                        space.object_id = None;
-                    }
+                if let Some(spaces) = self.logistics.airfields.parking.stalls_mut(airfield_id)
+                    && let Some(space) = spaces.get_mut(index)
+                {
+                    space.object_id = None;
                 }
                 self.sync_airfield_hangar_doors(airfield_id);
             }
@@ -411,12 +412,11 @@ impl GameLogic {
 
     /// C++ `ParkingPlaceBehavior::unreserveDoorForExit`.
     pub(crate) fn unreserve_airfield_door_for_exit(&mut self, airfield_id: ObjectId, door: usize) {
-        if let Some(spaces) = self.logistics.airfields.parking.stalls_mut(airfield_id) {
-            if let Some(space) = spaces.get_mut(door) {
-                if space.object_id.is_none() {
-                    space.reserved_for_exit = false;
-                }
-            }
+        if let Some(spaces) = self.logistics.airfields.parking.stalls_mut(airfield_id)
+            && let Some(space) = spaces.get_mut(door)
+            && space.object_id.is_none()
+        {
+            space.reserved_for_exit = false;
         }
         self.sync_airfield_hangar_doors(airfield_id);
     }

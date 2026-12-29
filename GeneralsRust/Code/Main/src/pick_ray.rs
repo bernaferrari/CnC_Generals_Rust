@@ -185,9 +185,7 @@ pub fn object_hit_along_ray(
         let half = height * 0.5;
         let broad_center = Vec3::new(center.x, center.y + half, center.z);
         let broad_radius = (radius * radius + half * half).sqrt();
-        if ray_sphere_hit_t(ray_start, ray_dir, broad_center, broad_radius).is_none() {
-            return None;
-        }
+        ray_sphere_hit_t(ray_start, ray_dir, broad_center, broad_radius)?;
         let t = ray_vertical_capsule_hit_t(ray_start, ray_dir, center, height, radius)?;
         (t <= 1.0).then_some(t)
     } else {

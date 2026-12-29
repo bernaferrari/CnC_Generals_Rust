@@ -136,12 +136,11 @@ impl GameLogic {
         }
         // Leftover chooseBest no-victim: lock already returned; else PRIMARY.
         let Some(vid) = victim_id else {
-            let has =
-                u.armament.weapon.is_some() || u.armament.secondary_weapon.is_some() || u.armament.tertiary_weapon.is_some();
-            if has {
-                if let Some(uu) = self.objects.get_mut(&unit_id) {
-                    uu.leftover_choose_best_reset_primary_for_ground();
-                }
+            let has = u.armament.weapon.is_some()
+                || u.armament.secondary_weapon.is_some()
+                || u.armament.tertiary_weapon.is_some();
+            if has && let Some(uu) = self.objects.get_mut(&unit_id) {
+                uu.leftover_choose_best_reset_primary_for_ground();
             }
             return has;
         };

@@ -171,8 +171,12 @@ impl GameLogic {
                 obj.start_move_at_frame(self.timing.frame);
                 obj.set_status_moving(true);
                 let event_goal = if same_cell { end } else { target_position };
-                self.feedback.movement_events.record(self.timing.frame, object_id, Some(event_goal.to_array()));
-                state_to_apply = Some(fallback_state.clone());
+                self.feedback.movement_events.record(
+                    self.timing.frame,
+                    object_id,
+                    Some(event_goal.to_array()),
+                );
+                state_to_apply = Some(fallback_state);
             }
         }
         self.resolve_installed_path_layers(object_id);
@@ -201,10 +205,10 @@ impl GameLogic {
         if let Some(state) = state_to_apply {
             // A committed route supersedes a temporary sidestep. Leave
             // pending collision requests intact for the next contact pass.
-            if self.rules.motion_rules.enhanced() {
-                if let Some(o) = self.objects.get_mut(&object_id) {
-                    o.motion.movement_yield.finish_move_away();
-                }
+            if self.rules.motion_rules.enhanced()
+                && let Some(o) = self.objects.get_mut(&object_id)
+            {
+                o.motion.movement_yield.finish_move_away();
             }
             apply_state(self, state);
             if !closest_installed {
@@ -295,14 +299,15 @@ impl GameLogic {
                 &mover_path,
                 prev_path.as_deref(),
             );
-            if let Some(path) = yield_path {
-                if let Some(obj) = self.objects.get_mut(&ally) {
-                    let _installed = obj.apply_move_away_path(object_id, &path, self.timing.frame);
-                    if obj.motion.collision.ignore_collisions_until_frame > 0
-                        && obj.motion.collision.ignore_collisions_until_frame < 100_000
-                    {
-                        obj.motion.collision.ignore_collisions_until_frame = self.timing.frame.saturating_add(60);
-                    }
+            if let Some(path) = yield_path
+                && let Some(obj) = self.objects.get_mut(&ally)
+            {
+                let _installed = obj.apply_move_away_path(object_id, &path, self.timing.frame);
+                if obj.motion.collision.ignore_collisions_until_frame > 0
+                    && obj.motion.collision.ignore_collisions_until_frame < 100_000
+                {
+                    obj.motion.collision.ignore_collisions_until_frame =
+                        self.timing.frame.saturating_add(60);
                 }
             }
         }
@@ -334,12 +339,11 @@ impl GameLogic {
             })
             .collect();
         for (id, goal) in goals {
-            if self.try_install_flying_quick_path(id, goal) {
-                if let Some(obj) = self.objects.get_mut(&id) {
-                    if !obj.movement.path.is_empty() {
-                        obj.set_locomotor_goal_position_on_path();
-                    }
-                }
+            if self.try_install_flying_quick_path(id, goal)
+                && let Some(obj) = self.objects.get_mut(&id)
+                && !obj.movement.path.is_empty()
+            {
+                obj.set_locomotor_goal_position_on_path();
             }
         }
     }
@@ -551,12 +555,11 @@ impl GameLogic {
             })
             .collect();
         for (id, goal) in due {
-            if self.assign_unit_path(id, goal, &[]) {
-                if let Some(obj) = self.objects.get_mut(&id) {
-                    if !obj.movement.path.is_empty() {
-                        obj.set_locomotor_goal_position_on_path();
-                    }
-                }
+            if self.assign_unit_path(id, goal, &[])
+                && let Some(obj) = self.objects.get_mut(&id)
+                && !obj.movement.path.is_empty()
+            {
+                obj.set_locomotor_goal_position_on_path();
             }
         }
     }

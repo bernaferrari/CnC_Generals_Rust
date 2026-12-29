@@ -298,12 +298,11 @@ impl GameLogic {
         };
         let via = &path.points[..path.points.len().saturating_sub(1)];
         let _ = self.unit_command_waypoint_path_prep(proj_id, false);
-        if self.assign_unit_path(proj_id, goal, via) {
-            if let Some(obj) = self.host_object_mut(proj_id) {
-                if let Some(completion) = path.completion(false) {
-                    obj.stamp_pending_waypoint(completion.id, completion.labels.clone());
-                }
-            }
+        if self.assign_unit_path(proj_id, goal, via)
+            && let Some(obj) = self.host_object_mut(proj_id)
+            && let Some(completion) = path.completion(false)
+        {
+            obj.stamp_pending_waypoint(completion.id, completion.labels.clone());
         }
         Ok(())
     }
@@ -444,7 +443,7 @@ impl GameLogic {
                 u.orders.crate_created = None;
                 return false;
             }
-            let parent_state = u.ai_state().clone();
+            let parent_state = u.ai_state();
             let keep = !matches!(u.ai_state(), AIState::Idle);
             let Some(id) = u.orders.crate_created else {
                 return false;
@@ -510,13 +509,13 @@ impl GameLogic {
             u.set_adjust_destinations(true);
         }
         let installed = self.assign_unit_path(unit_id, pos, &[]);
-        if let Some(u) = self.objects.get_mut(&unit_id) {
-            if keep_parent_state {
-                u.motion.navigation.requested_destination = saved_dest;
-                u.motion.navigation.path_goal_position = saved_goal;
-                u.motion.navigation.is_final_goal = saved_final;
-                u.set_adjust_destinations(saved_adjust);
-            }
+        if let Some(u) = self.objects.get_mut(&unit_id)
+            && keep_parent_state
+        {
+            u.motion.navigation.requested_destination = saved_dest;
+            u.motion.navigation.path_goal_position = saved_goal;
+            u.motion.navigation.is_final_goal = saved_final;
+            u.set_adjust_destinations(saved_adjust);
         }
         if installed {
             if let Some(u) = self.objects.get_mut(&unit_id) {

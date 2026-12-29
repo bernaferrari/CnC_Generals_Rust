@@ -44,21 +44,16 @@ pub enum AuthoredConditionModel {
 /// `W3DModelDraw` condition state.  `ModelConditionInfo::clear` defaults to
 /// `ONCE`; an unknown source token remains explicit so the renderer cannot
 /// substitute a guessed looping clip.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 pub enum AuthoredDrawAnimationMode {
     Manual,
     Loop,
+    #[default]
     Once,
     LoopPingPong,
     LoopBackwards,
     OnceBackwards,
     Unsupported(String),
-}
-
-impl Default for AuthoredDrawAnimationMode {
-    fn default() -> Self {
-        Self::Once
-    }
 }
 
 impl AuthoredDrawAnimationMode {

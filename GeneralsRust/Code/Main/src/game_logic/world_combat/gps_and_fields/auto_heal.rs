@@ -157,7 +157,7 @@ impl GameLogic {
             return Ok(());
         }
 
-        let now = self.timing.frame as u32;
+        let now = self.timing.frame;
         let mut heal_ticks: u32 = 0;
         for (healer_id, healer_team, healer_owner, hx, hz, infantry_due, vehicle_due) in &due_healers
         {
@@ -250,7 +250,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         let ids: Vec<ObjectId> = self
             .objects
             .registered()

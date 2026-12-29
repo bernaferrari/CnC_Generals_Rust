@@ -1071,10 +1071,10 @@ impl AIPlayer {
         }
 
         // Check for desperate situation
-        if let Some(player) = game_logic.get_player(self.player_id) {
-            if player.resources.supplies < 200 {
-                self.current_strategy = AIStrategy::Desperate;
-            }
+        if let Some(player) = game_logic.get_player(self.player_id)
+            && player.resources.supplies < 200
+        {
+            self.current_strategy = AIStrategy::Desperate;
         }
     }
 

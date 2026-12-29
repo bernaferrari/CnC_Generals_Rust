@@ -129,14 +129,13 @@ impl ObjectLifecycleSnapshot {
                 return Err(corrupted("invalid charge planting state"));
             }
         }
-        if let Some(hijacker) = self.hijacker {
-            if hijacker.vehicle_id.is_some_and(|vehicle| vehicle.0 == 0)
+        if let Some(hijacker) = self.hijacker
+            && (hijacker.vehicle_id.is_some_and(|vehicle| vehicle.0 == 0)
                 || hijacker
                     .eject_pos
-                    .is_some_and(|pos| !pos.into_iter().all(f32::is_finite))
-            {
-                return Err(corrupted("invalid hijacker vehicle or eject position"));
-            }
+                    .is_some_and(|pos| !pos.into_iter().all(f32::is_finite)))
+        {
+            return Err(corrupted("invalid hijacker vehicle or eject position"));
         }
         Ok(())
     }

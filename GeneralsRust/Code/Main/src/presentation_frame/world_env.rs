@@ -664,7 +664,7 @@ impl CoarseHeightGrid {
             vec![0.0; (COARSE_HEIGHT_GRID_WIDTH * COARSE_HEIGHT_GRID_HEIGHT) as usize];
         let mut has_terrain = false;
         for (y, row) in samples
-            .chunks_exact_mut(COARSE_HEIGHT_GRID_WIDTH as usize)
+            .as_chunks_mut::<{ COARSE_HEIGHT_GRID_WIDTH as usize }>().0.iter_mut()
             .enumerate()
         {
             let v = (y as f32 + 0.5) / COARSE_HEIGHT_GRID_HEIGHT as f32;

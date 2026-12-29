@@ -211,24 +211,27 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let first_fx = self.special_ops.deployments.host_leaflet_drops.try_mark_leaflet_fx_started(id.0);
-            if first_fx {
-                if let Some(fx_name) =
+            let first_fx = self
+                .special_ops
+                .deployments
+                .host_leaflet_drops
+                .try_mark_leaflet_fx_started(id.0);
+            if first_fx
+                && let Some(fx_name) =
                     crate::game_logic::host_leaflet_drop::leaflet_fx_particle_name(
                         &o.thing().template,
                     )
-                {
-                    let p = o.get_position();
-                    let _ = self.weapons.combat_particles.spawn_named(
-                        CombatParticleKind::ParticleSysBone,
-                        fx_name,
-                        p,
-                        self.timing.frame,
-                        Some(id),
-                        None,
-                        presentation_effects,
-                    );
-                }
+            {
+                let p = o.get_position();
+                let _ = self.weapons.combat_particles.spawn_named(
+                    CombatParticleKind::ParticleSysBone,
+                    fx_name,
+                    p,
+                    self.timing.frame,
+                    Some(id),
+                    None,
+                    presentation_effects,
+                );
             }
             let mut p = o.get_position();
             p.y += o.velocity_per_tick().y;

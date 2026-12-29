@@ -36,13 +36,13 @@ impl<'a> CommandExecutor<'a> {
         location: Vec3,
         orientation: f32,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        Ok(self.execute_build_with_placement(
+        self.execute_build_with_placement(
             units,
             template_name,
             location,
             orientation,
             BuildPlacement::Single,
-        )?)
+        )
     }
 
     pub(super) fn execute_prepared_dozer_build(
@@ -53,13 +53,13 @@ impl<'a> CommandExecutor<'a> {
         orientation: f32,
         collision_candidates: &HashSet<ObjectId>,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        Ok(self.execute_build_with_placement(
+        self.execute_build_with_placement(
             &[builder],
             template_name,
             location,
             orientation,
             BuildPlacement::PreparedLine(collision_candidates),
-        )?)
+        )
     }
 
     fn execute_build_with_placement(
@@ -230,7 +230,7 @@ impl<'a> CommandExecutor<'a> {
         location: Vec3,
         orientation: f32,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        Ok(self.execute_build(units, template_name, location, orientation)?)
+        self.execute_build(units, template_name, location, orientation)
     }
 
     pub(super) fn execute_cancel_construction(

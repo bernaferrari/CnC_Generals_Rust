@@ -481,14 +481,12 @@ impl ObjectDefinition {
         condition_bits: u128,
     ) -> Option<String> {
         let mut first: Option<&str> = None;
-        let found = Self::visit_selected_named_draw_states(
-            modules,
-            condition_bits,
-            |_, _, _, state| {
-                if first.is_none() {
-                    if let AuthoredConditionModel::Named(name) = &state.model {
-                        first = Some(name.as_str());
-                    }
+        let found =
+            Self::visit_selected_named_draw_states(modules, condition_bits, |_, _, _, state| {
+                if first.is_none()
+                    && let AuthoredConditionModel::Named(name) = &state.model
+                {
+                    first = Some(name.as_str());
                 }
             },
         )?;
@@ -561,16 +559,16 @@ impl ObjectDefinition {
                 state,
             ));
         }
-        if !found_selectable {
-            if let Some(model) = base_model.filter(|model| !model.trim().is_empty()) {
-                // The separately admitted template model is the existing
-                // render path's explicit module-zero fallback, not a camera.
-                selected.push(AuthoredDrawModel {
-                    module_index: 0,
-                    model_key: model.to_owned(),
-                    ..Default::default()
-                });
-            }
+        if !found_selectable
+            && let Some(model) = base_model.filter(|model| !model.trim().is_empty())
+        {
+            // The separately admitted template model is the existing
+            // render path's explicit module-zero fallback, not a camera.
+            selected.push(AuthoredDrawModel {
+                module_index: 0,
+                model_key: model.to_owned(),
+                ..Default::default()
+            });
         }
         Ok(selected)
     }
@@ -1005,21 +1003,21 @@ impl ObjectDefinition {
             return;
         }
         if module_field_is(base, "Scale") {
-            if let Ok(scale) = trimmed.parse::<f32>() {
-                if scale.is_finite() {
-                    self.scale = scale;
-                    self.scale_was_specified = true;
-                }
+            if let Ok(scale) = trimmed.parse::<f32>()
+                && scale.is_finite()
+            {
+                self.scale = scale;
+                self.scale_was_specified = true;
             }
             self.attributes
                 .insert("Scale".to_string(), trimmed.to_string());
             return;
         }
         if module_field_ends_with(base, "MaxHealth") && !is_behavior_field(base) {
-            if let Ok(hit_points) = game_engine::common::ini::INI::parse_real(trimmed) {
-                if hit_points.is_finite() {
-                    self.hit_points = Some(hit_points);
-                }
+            if let Ok(hit_points) = game_engine::common::ini::INI::parse_real(trimmed)
+                && hit_points.is_finite()
+            {
+                self.hit_points = Some(hit_points);
             }
             self.attributes
                 .insert("MaxHealth".to_string(), trimmed.to_string());
@@ -1035,12 +1033,11 @@ impl ObjectDefinition {
 
         if is_behavior_header(base) {
             if let Some(module) = BehaviorModuleDefinition::parse(trimmed) {
-                if module_field_starts_with(base, "ReplaceModule") {
-                    if let Some(tag) = module.module_tag.clone() {
-                        self.behavior_modules.retain(|existing| {
-                            existing.module_tag.as_deref() != Some(tag.as_str())
-                        });
-                    }
+                if module_field_starts_with(base, "ReplaceModule")
+                    && let Some(tag) = module.module_tag.clone()
+                {
+                    self.behavior_modules
+                        .retain(|existing| existing.module_tag.as_deref() != Some(tag.as_str()));
                 }
                 if let Some(tag) = module.module_tag.as_deref() {
                     self.copied_default_behavior_modules
@@ -1051,17 +1048,16 @@ impl ObjectDefinition {
             return;
         }
         if is_behavior_field(base) {
-            if let Some(module) = self.behavior_modules.last_mut() {
-                if let Some(field) = module_field_name(base) {
-                    module.insert_attribute(field.to_string(), trimmed.to_string());
-                }
+            if let Some(module) = self.behavior_modules.last_mut()
+                && let Some(field) = module_field_name(base)
+            {
+                module.insert_attribute(field.to_string(), trimmed.to_string());
             }
-            if module_field_ends_with(base, "MaxHealth") {
-                if let Ok(hit_points) = game_engine::common::ini::INI::parse_real(trimmed) {
-                    if hit_points.is_finite() {
-                        self.hit_points = Some(hit_points);
-                    }
-                }
+            if module_field_ends_with(base, "MaxHealth")
+                && let Ok(hit_points) = game_engine::common::ini::INI::parse_real(trimmed)
+                && hit_points.is_finite()
+            {
+                self.hit_points = Some(hit_points);
             }
             return;
         }
@@ -1076,10 +1072,11 @@ impl ObjectDefinition {
             return;
         }
 
-        if module_field_is(base, "Model") || module_field_ends_with(base, "Model") {
-            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("none") {
-                self.model_name = Some(trimmed.to_string());
-            }
+        if (module_field_is(base, "Model") || module_field_ends_with(base, "Model"))
+            && !trimmed.is_empty()
+            && !trimmed.eq_ignore_ascii_case("none")
+        {
+            self.model_name = Some(trimmed.to_string());
         }
 
         self.attributes
@@ -1338,18 +1335,13 @@ impl DrawModuleDefinition {
             return Some(self.authored_draw_model(dest.module_index, prior_index, prior_state));
         }
 
-        if !prior_state.transition_key.is_empty() && !dest_state.transition_key.is_empty() {
-            if let Some((transition_index, transition)) = self
+        if !prior_state.transition_key.is_empty()
+            && !dest_state.transition_key.is_empty()
+            && let Some((transition_index, transition)) = self
                 .find_transition_for_keys(&prior_state.transition_key, &dest_state.transition_key)
-            {
-                if let Ok(transition_index) = u32::try_from(transition_index) {
-                    return Some(self.authored_draw_model(
-                        dest.module_index,
-                        transition_index,
-                        transition,
-                    ));
-                }
-            }
+            && let Ok(transition_index) = u32::try_from(transition_index)
+        {
+            return Some(self.authored_draw_model(dest.module_index, transition_index, transition));
         }
         None
     }

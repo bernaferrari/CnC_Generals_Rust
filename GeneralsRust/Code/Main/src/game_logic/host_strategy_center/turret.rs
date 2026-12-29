@@ -248,10 +248,10 @@ pub fn strategy_center_turret_is_natural_with_angles(
         return false;
     }
     // Recently fired: within recenter window frames.
-    if let Some(age) = last_fire_age_frames {
-        if age < BATTLE_PLAN_TURRET_RECENTER_FRAMES {
-            return false;
-        }
+    if let Some(age) = last_fire_age_frames
+        && age < BATTLE_PLAN_TURRET_RECENTER_FRAMES
+    {
+        return false;
     }
     turret_angles_are_natural(angle_deg, pitch_deg)
 }
@@ -354,7 +354,7 @@ pub fn strategy_center_gun_scatter_misses(
 
 /// Whether residual target is in StrategyCenterGun range band (min..=max).
 pub fn strategy_center_gun_in_range(distance: f32) -> bool {
-    distance >= STRATEGY_CENTER_GUN_MIN_RANGE && distance <= STRATEGY_CENTER_GUN_RANGE
+    (STRATEGY_CENTER_GUN_MIN_RANGE..=STRATEGY_CENTER_GUN_RANGE).contains(&distance)
 }
 
 // --- Turret bone pitch/yaw drawable residual (presentation feed) ---

@@ -86,12 +86,12 @@ impl AssetManager {
         ];
 
         // Also try relative to current exe directory
-        if let Ok(exe_path) = env::current_exe() {
-            if let Some(exe_dir) = exe_path.parent() {
-                asset_paths.push(exe_dir.join("assets"));
-                asset_paths.push(exe_dir.join("../Code/Main/assets"));
-                asset_paths.push(exe_dir.join("Data"));
-            }
+        if let Ok(exe_path) = env::current_exe()
+            && let Some(exe_dir) = exe_path.parent()
+        {
+            asset_paths.push(exe_dir.join("assets"));
+            asset_paths.push(exe_dir.join("../Code/Main/assets"));
+            asset_paths.push(exe_dir.join("Data"));
         }
 
         for language_path in self.language_specific_paths() {
@@ -133,10 +133,10 @@ impl AssetManager {
         // CommandLine.cpp loads mods after the base archive set. Mount them
         // on this manager before any asset definitions are read, so starting
         // another application cannot modify a previously initialized owner.
-        if let Some(path) = self.active_mod_path.clone() {
-            if let Err(error) = self.archive_system.mount_selected_mod(&path) {
-                warn!("Failed to load mod archive '{}': {}", path.display(), error);
-            }
+        if let Some(path) = self.active_mod_path.clone()
+            && let Err(error) = self.archive_system.mount_selected_mod(&path)
+        {
+            warn!("Failed to load mod archive '{}': {}", path.display(), error);
         }
         if let Err(e) = self.run_startup_maintenance() {
             warn!("Startup maintenance failed: {}. Continuing.", e);
@@ -145,13 +145,13 @@ impl AssetManager {
         // Pristine bone sampling uses the exact mounted source W3D model and
         // does not need a texture device. Normal application startup still
         // initializes textures at this exact point in its ordered setup.
-        if let Some((device, queue)) = graphics {
-            if let Err(e) = self.texture_manager.init(device, queue) {
-                warn!(
-                    "Failed to initialize texture manager: {}. Continuing without GPU textures.",
-                    e
-                );
-            }
+        if let Some((device, queue)) = graphics
+            && let Err(e) = self.texture_manager.init(device, queue)
+        {
+            warn!(
+                "Failed to initialize texture manager: {}. Continuing without GPU textures.",
+                e
+            );
         }
 
         // Initialize WW3D Asset Manager - Load object definitions from INIZH.big
@@ -238,11 +238,11 @@ impl AssetManager {
         let language = Self::runtime_language();
         let mut mod_path = None;
         let global = game_engine::common::global_data::read();
-        if let Some(mod_str) = global.get_override("active_mod").and_then(|v| v.as_str()) {
-            if !mod_str.trim().is_empty() {
-                let candidate = PathBuf::from(mod_str);
-                mod_path = std::fs::canonicalize(&candidate).ok().or(Some(candidate));
-            }
+        if let Some(mod_str) = global.get_override("active_mod").and_then(|v| v.as_str())
+            && !mod_str.trim().is_empty()
+        {
+            let candidate = PathBuf::from(mod_str);
+            mod_path = std::fs::canonicalize(&candidate).ok().or(Some(candidate));
         }
 
         (language, mod_path)

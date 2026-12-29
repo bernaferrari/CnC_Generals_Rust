@@ -1086,14 +1086,17 @@ impl Object {
             audio.stop_loop(self);
             if self.motion.locomotor.ultra_accurate
                 && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self)
+                && let Some(goal) = self
+                    .motion
+                    .navigation
+                    .path_goal_position
+                    .or(self.motion.navigation.requested_destination)
             {
-                if let Some(goal) = self.motion.navigation.path_goal_position.or(self.motion.navigation.requested_destination) {
-                    let dx = goal.x - self.get_position().x;
-                    let dz = goal.z - self.get_position().z;
-                    let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-                    if dx * dx + dz * dz < cell * cell {
-                        self.motion.navigation.final_position = FinalPosition::new(goal, false);
-                    }
+                let dx = goal.x - self.get_position().x;
+                let dz = goal.z - self.get_position().z;
+                let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
+                if dx * dx + dz * dz < cell * cell {
+                    self.motion.navigation.final_position = FinalPosition::new(goal, false);
                 }
             }
         }
@@ -1111,10 +1114,11 @@ impl Object {
         } else {
             self.unit_ai_runtime.enter_root(state);
         }
-        if !nested && state == AIState::AttackMoving {
-            if let Some(goal) = self.motion.navigation.requested_destination {
-                self.unit_ai_runtime.set_attack_move_goal(goal);
-            }
+        if !nested
+            && state == AIState::AttackMoving
+            && let Some(goal) = self.motion.navigation.requested_destination
+        {
+            self.unit_ai_runtime.set_attack_move_goal(goal);
         }
         if entering_move && self.is_kind_of(crate::game_logic::KindOf::Immobile) {
             self.unit_ai_runtime.enter_root(AIState::Idle);

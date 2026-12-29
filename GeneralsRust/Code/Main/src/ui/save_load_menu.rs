@@ -210,18 +210,18 @@ impl SaveLoadMenu {
             return self.confirm_selection();
         }
 
-        if let Some(index) = self.entry_at_position(x, y) {
-            if index < self.save_files.len() {
-                if let Some(click) = self.entry_clicks.get_mut(index) {
-                    click.trigger();
-                }
-                self.selected_entry = Some(index);
-                if self.mode == SaveLoadMode::Save {
-                    self.save_name_input = self.save_files[index].display_name.clone();
-                }
-                self.play_click_sound();
-                return None;
+        if let Some(index) = self.entry_at_position(x, y)
+            && index < self.save_files.len()
+        {
+            if let Some(click) = self.entry_clicks.get_mut(index) {
+                click.trigger();
             }
+            self.selected_entry = Some(index);
+            if self.mode == SaveLoadMode::Save {
+                self.save_name_input = self.save_files[index].display_name.clone();
+            }
+            self.play_click_sound();
+            return None;
         }
 
         None
@@ -494,10 +494,10 @@ impl SaveLoadMenu {
     }
 
     fn overwrite_target_index(&self) -> Option<usize> {
-        if let Some(index) = self.selected_entry {
-            if self.save_files.get(index).is_some() {
-                return Some(index);
-            }
+        if let Some(index) = self.selected_entry
+            && self.save_files.get(index).is_some()
+        {
+            return Some(index);
         }
         let slot = Self::sanitize_slot_name(&self.chosen_save_name());
         self.matching_save_index(&slot)

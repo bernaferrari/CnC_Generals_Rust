@@ -328,8 +328,8 @@ impl Object {
         }
         if old_state != state && show_health_visuals {
             self.ensure_transition_damage_fx();
-            if let Some(cfg) = self.condition.damage.transition_damage_fx.as_ref() {
-                if let Some(ev) =
+            if let Some(cfg) = self.condition.damage.transition_damage_fx.as_ref()
+                && let Some(ev) =
                     crate::game_logic::host_transition_damage_fx::on_body_damage_state_change_for_damage(
                         cfg,
                         old_state,
@@ -343,7 +343,6 @@ impl Object {
                         body_fx(self, BodyStateFx::Transition(ev), source);
                     }
                 }
-            }
         }
 
         if yielded.is_none() {

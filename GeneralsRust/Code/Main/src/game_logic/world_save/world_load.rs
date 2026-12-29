@@ -650,10 +650,10 @@ pub(in super::super) fn apply_logic_player_list_relationships(
         if name.is_empty() {
             continue;
         }
-        if let Some(player) = logic_list.find_player_by_name(&name) {
-            if let Ok(guard) = player.read() {
-                name_to_index.insert(name, guard.get_player_index());
-            }
+        if let Some(player) = logic_list.find_player_by_name(&name)
+            && let Ok(guard) = player.read()
+        {
+            name_to_index.insert(name, guard.get_player_index());
         }
     }
     for dict in side_dicts {

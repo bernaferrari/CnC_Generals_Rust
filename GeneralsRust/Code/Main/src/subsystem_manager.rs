@@ -249,12 +249,12 @@ impl FileSystemSubsystem {
             }
         };
         for env_key in ["GENERALS_ASSETS_DIR", "GENERALS_INSTALL_PATH"] {
-            if let Ok(value) = std::env::var(env_key) {
-                if !value.is_empty() {
-                    let root = PathBuf::from(value);
-                    push_big(root.clone());
-                    push_big(root.join("Data"));
-                }
+            if let Ok(value) = std::env::var(env_key)
+                && !value.is_empty()
+            {
+                let root = PathBuf::from(value);
+                push_big(root.clone());
+                push_big(root.join("Data"));
             }
         }
         for path in game_engine::common::system::install_layout::zh_install_roots() {
@@ -344,7 +344,7 @@ impl FileSystemSubsystem {
             && CommonSubsystemInterface::state(&*file_system) == CommonSubsystemState::Uninitialized
         {
             *file_system = prepared;
-            Self::log_inizh_detection(&*file_system, &self.startup_archives);
+            Self::log_inizh_detection(&file_system, &self.startup_archives);
         } else {
             Self::mount_common_files_with_images(
                 &mut file_system,

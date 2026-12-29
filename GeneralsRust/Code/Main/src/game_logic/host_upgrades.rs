@@ -829,10 +829,10 @@ impl HostUpgradeRegistry {
 
     pub fn set_build_cost_paid(&mut self, name: &str, player_id: u32, cost: u32) {
         let key = (player_id, normalize_upgrade_identity(name));
-        if let Some(&id) = self.pending_index.get(&key) {
-            if let Some(entry) = self.entries.get_mut(&id) {
-                entry.build_cost_paid = cost;
-            }
+        if let Some(&id) = self.pending_index.get(&key)
+            && let Some(entry) = self.entries.get_mut(&id)
+        {
+            entry.build_cost_paid = cost;
         }
     }
 
@@ -842,12 +842,12 @@ impl HostUpgradeRegistry {
     /// placeholder.
     pub fn set_resolved_research_frames(&mut self, name: &str, player_id: u32, frames: u32) {
         let key = (player_id, normalize_upgrade_identity(name));
-        if let Some(&id) = self.pending_index.get(&key) {
-            if let Some(entry) = self.entries.get_mut(&id) {
-                let frames = frames.max(1);
-                entry.retail_research_frames = frames;
-                entry.residual_research_frames = frames;
-            }
+        if let Some(&id) = self.pending_index.get(&key)
+            && let Some(entry) = self.entries.get_mut(&id)
+        {
+            let frames = frames.max(1);
+            entry.retail_research_frames = frames;
+            entry.residual_research_frames = frames;
         }
     }
 

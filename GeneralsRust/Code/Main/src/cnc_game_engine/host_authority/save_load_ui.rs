@@ -260,21 +260,21 @@ impl CnCGameEngine {
             return Err(failure);
         }
         #[cfg(feature = "game_client")]
-        if let Some(state) = staged.campaign_state.as_ref() {
-            if let Err(reason) = self
-                .control.game_client
+        if let Some(state) = staged.campaign_state.as_ref()
+            && let Err(reason) = self
+                .control
+                .game_client
                 .campaign_manager()
                 .validate_logic_chunk_state(state)
+        {
+            if let Err(cleanup) =
+                self.reject_receiving_world_candidate(staged.logic, staged.native_map)
             {
-                if let Err(cleanup) =
-                    self.reject_receiving_world_candidate(staged.logic, staged.native_map)
-                {
-                    return Err(HostLoadFailure::Staging(format!(
-                        "{reason}; rejecting campaign candidate: {cleanup}"
-                    )));
-                }
-                return Err(HostLoadFailure::Staging(reason));
+                return Err(HostLoadFailure::Staging(format!(
+                    "{reason}; rejecting campaign candidate: {cleanup}"
+                )));
             }
+            return Err(HostLoadFailure::Staging(reason));
         }
         #[cfg(not(feature = "game_client"))]
         if staged
@@ -497,10 +497,10 @@ impl CnCGameEngine {
                 "{} ignored: quick load is only available in single-player or skirmish (mode={:?})",
                 source, mode
             );
-            if self.control.ui_manager.current_screen() == Some(Screen::Loading) {
-                if let Some(screen) = restore_screen {
-                    self.control.ui_manager.transition_to_screen(screen);
-                }
+            if self.control.ui_manager.current_screen() == Some(Screen::Loading)
+                && let Some(screen) = restore_screen
+            {
+                self.control.ui_manager.transition_to_screen(screen);
             }
             return;
         }
@@ -510,10 +510,10 @@ impl CnCGameEngine {
                 "{} requested quick load, but no 'quicksave' slot exists",
                 source
             );
-            if self.control.ui_manager.current_screen() == Some(Screen::Loading) {
-                if let Some(screen) = restore_screen {
-                    self.control.ui_manager.transition_to_screen(screen);
-                }
+            if self.control.ui_manager.current_screen() == Some(Screen::Loading)
+                && let Some(screen) = restore_screen
+            {
+                self.control.ui_manager.transition_to_screen(screen);
             }
             return;
         }

@@ -55,7 +55,7 @@ impl GameLogic {
         ) -> R,
     ) -> Option<R> {
         let player = self.local_player_id();
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         let bone_source =
             player.and_then(|player| self.current_native_slave_source(id, player).ok());
 
@@ -185,7 +185,7 @@ impl GameLogic {
         id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         self.with_receiving_flammable_body_fx(id, effects, |object, body_fx| {
                 object.try_ignite_fire_spread_with_body_fx(frame, body_fx)
             })
@@ -203,7 +203,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         // C++ GameLogic::update runs due Flammable/FireSpread updates without
         // an isEffectivelyDead check; only physically destroyed objects stop.
         // Clean, unlit trees have no clocks to inspect. Candidate iteration
@@ -319,10 +319,10 @@ impl GameLogic {
                 (tail, stop_sound)
             };
 
-            if tail.smoldering {
-                if let Some(object) = self.objects.get_mut(&id) {
-                    object.apply_flammable_smoldering_visuals();
-                }
+            if tail.smoldering
+                && let Some(object) = self.objects.get_mut(&id)
+            {
+                object.apply_flammable_smoldering_visuals();
             }
             // FlammableUpdate::update handles the burned timer first, then
             // stops audio before clearing AFLAME and invoking Body::setAflame.
@@ -439,20 +439,19 @@ impl GameLogic {
             } else {
                 None
             };
-            if let Some(target) = nearest {
-                if self.ignite_object_fire_spread(target, presentation_effects) {
-                    ignited_this_update.insert(target);
-                }
+            if let Some(target) = nearest
+                && self.ignite_object_fire_spread(target, presentation_effects)
+            {
+                ignited_this_update.insert(target);
             }
             // FireSpreadUpdate calculates its next wake only after the
             // target's ignition has completed, so its draw follows any
             // draw made by that target's startFireSpreading callback.
             if let Some(object) = self.objects.get_mut(&id).filter(|object| {
                 std::sync::Arc::ptr_eq(&object.display.visual_draw_identity_token, &incarnation)
-            }) {
-                if let Some(fire) = object.condition.damage.fire_spread.as_mut() {
-                    fire.schedule_next_spread_with_random(frame, &self.timing.logic_random);
-                }
+            }) && let Some(fire) = object.condition.damage.fire_spread.as_mut()
+            {
+                fire.schedule_next_spread_with_random(frame, &self.timing.logic_random);
             }
         }
         Ok(())

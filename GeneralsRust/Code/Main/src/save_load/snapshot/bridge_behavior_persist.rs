@@ -132,15 +132,14 @@ pub(super) fn prepare(
 ) -> SaveLoadResult<Option<PreparedBridgeBehavior>> {
     let mut decks = HashMap::new();
     let mut duplicate_deck = None;
-    read_or_recover(game_logic.services.world_services.terrain())
-        .for_each_bridge(|bridge| {
-            let info = bridge.get_bridge_info();
-            if let Some(source) = MapBridgeSource::of(info) {
-                if decks.insert(source, bridge_deck_corners(info)).is_some() {
-                    duplicate_deck = Some(source);
-                }
-            }
-        });
+    read_or_recover(game_logic.services.world_services.terrain()).for_each_bridge(|bridge| {
+        let info = bridge.get_bridge_info();
+        if let Some(source) = MapBridgeSource::of(info)
+            && decks.insert(source, bridge_deck_corners(info)).is_some()
+        {
+            duplicate_deck = Some(source);
+        }
+    });
     if let Some(source) = duplicate_deck {
         return Err(SaveLoadError::Corrupted(format!(
             "duplicate map bridge source {source:?} in receiving terrain"

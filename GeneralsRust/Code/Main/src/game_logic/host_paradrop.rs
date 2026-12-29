@@ -717,12 +717,12 @@ impl HostParadropRegistry {
 
     /// Record drop results after GameLogic spawned units.
     pub fn record_drop_complete(&mut self, mission_id: u32, spawned_unit_ids: Vec<ObjectId>) {
-        if let Some(mission) = self.missions.get_mut(&mission_id) {
-            if mission.phase == HostParadropPhase::Queued {
-                mission.phase = HostParadropPhase::Completed;
-                mission.spawned_unit_ids = spawned_unit_ids;
-                self.completed_this_frame.push(mission_id);
-            }
+        if let Some(mission) = self.missions.get_mut(&mission_id)
+            && mission.phase == HostParadropPhase::Queued
+        {
+            mission.phase = HostParadropPhase::Completed;
+            mission.spawned_unit_ids = spawned_unit_ids;
+            self.completed_this_frame.push(mission_id);
         }
     }
 

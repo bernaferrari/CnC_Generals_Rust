@@ -117,7 +117,7 @@ impl CnCGameEngine {
             sciences.clear();
             sciences.insert(pres.local.player_id, pres.local.unlocked_sciences.clone());
             for p in &pres.players {
-                sciences.entry(p.id).or_insert_with(Vec::new);
+                sciences.entry(p.id).or_default();
             }
         } else {
             // Cold residual fail-closed (boot_player_info already residual-only).
@@ -208,7 +208,7 @@ impl CnCGameEngine {
         // Local supplies residual from freeze only.
         self.local.local_supplies =
             Some(if let Some(frame) = self.last_presentation_frame.as_ref() {
-                frame.local.supplies as u32
+                frame.local.supplies
             } else {
                 0
             });
@@ -370,10 +370,10 @@ impl CnCGameEngine {
             self.match_view.known_template_names
                 .get_or_insert_with(Default::default),
         );
-        if let Err(i) = entry.binary_search_by(|s| s.as_str().cmp(name)) {
-            if !entry.iter().any(|n| n.eq_ignore_ascii_case(name)) {
-                entry.insert(i, name.to_string());
-            }
+        if let Err(i) = entry.binary_search_by(|s| s.as_str().cmp(name))
+            && !entry.iter().any(|n| n.eq_ignore_ascii_case(name))
+        {
+            entry.insert(i, name.to_string());
         }
     }
 }

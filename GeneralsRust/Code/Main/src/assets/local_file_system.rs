@@ -54,12 +54,11 @@ impl LocalFileSystem {
         let full_path = self.resolve_path(path.as_ref());
 
         // Create parent directories if necessary
-        if let Some(parent) = full_path.parent() {
-            if !parent.exists() {
-                std::fs::create_dir_all(parent).map_err(|e| {
-                    anyhow!("Failed to create directories for {:?}: {}", full_path, e)
-                })?;
-            }
+        if let Some(parent) = full_path.parent()
+            && !parent.exists()
+        {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| anyhow!("Failed to create directories for {:?}: {}", full_path, e))?;
         }
 
         let mut options = OpenOptions::new();

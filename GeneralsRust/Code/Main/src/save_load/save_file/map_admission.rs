@@ -9,15 +9,14 @@ pub(super) fn bind_original_if_needed(
 ) -> SaveLoadResult<()> {
     if crate::save_load::snapshot::initial_skirmish::read(snapshot)?.is_none()
         && crate::save_load::snapshot::initial_skirmish::source(snapshot)?.is_none()
+        && let Some(source) = source
     {
-        if let Some(source) = source {
-            // Pure decoded data only. Receiving definition resolution belongs
-            // to stage/restore, never this file decoder.
-            crate::save_load::snapshot::initial_skirmish::append_original_to_world(
-                snapshot,
-                source.clone(),
-            )?;
-        }
+        // Pure decoded data only. Receiving definition resolution belongs
+        // to stage/restore, never this file decoder.
+        crate::save_load::snapshot::initial_skirmish::append_original_to_world(
+            snapshot,
+            source.clone(),
+        )?;
     }
     Ok(())
 }

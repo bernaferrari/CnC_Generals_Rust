@@ -101,10 +101,10 @@ impl GameLogic {
         };
         self.execute_owned_structure_topple_fx_with_effects(id, effects, presentation_effects);
         if toppling {
-            if let Some(object) = self.objects.get_mut(&id) {
-                if let Some(data) = object.display.collapse.structure_topple_data.as_mut() {
-                    data.advance_owned_angle();
-                }
+            if let Some(object) = self.objects.get_mut(&id)
+                && let Some(data) = object.display.collapse.structure_topple_data.as_mut()
+            {
+                data.advance_owned_angle();
             }
             self.apply_owned_structure_topple_crushing_with_effects(id, presentation_effects)?;
             // Every subsequent observation resolves this owner's current
@@ -125,14 +125,16 @@ impl GameLogic {
                 .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
                 .is_some_and(|data| data.queue_owned_burst_fx(self.timing.frame));
             self.dispatch_owned_structure_topple_fx_with_effects(id, presentation_effects);
-            if burst_due {
-                if let Some(data) = self
+            if burst_due
+                && let Some(data) = self
                     .objects
                     .get_mut(&id)
                     .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
-                {
-                    data.finish_owned_burst(self.timing.frame, &mut self.view.session_view.client_random);
-                }
+            {
+                data.finish_owned_burst(
+                    self.timing.frame,
+                    &mut self.view.session_view.client_random,
+                );
             }
             if let Some(object) = self.objects.get_mut(&id) {
                 object.apply_owned_structure_topple_rotation(

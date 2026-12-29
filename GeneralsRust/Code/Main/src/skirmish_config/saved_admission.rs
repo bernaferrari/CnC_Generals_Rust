@@ -442,15 +442,14 @@ impl SavedSkirmishAdmission {
         if active == 0 {
             return Err("saved initial Skirmish admission has no occupied slots".into());
         }
-        if let Some(local) = self.local_slot {
-            if !self
+        if let Some(local) = self.local_slot
+            && !self
                 .config
                 .slots
                 .iter()
                 .any(|s| s.is_active && s.is_human && s.slot_index == local as usize)
-            {
-                return Err("saved initial local slot is not an occupied human".into());
-            }
+        {
+            return Err("saved initial local slot is not an occupied human".into());
         }
         if self.source.is_some() && !self.local_slot_from_client {
             return Err("original GameInfo has no genuine local selection provenance".into());

@@ -124,8 +124,7 @@ impl CnCGameEngine {
                 .in_game_ui_subsystem()
                 .expect("receiving InGameUI initialized")
                 .get_pending_special_power()
-            {
-                if let Some(radius) = self
+                && let Some(radius) = self
                     .game_logic
                     .definitions.object_content.receiving_module_content
                     .as_ref()
@@ -137,9 +136,8 @@ impl CnCGameEngine {
                     })
                     .map(|template| template.radius_cursor_radius)
                     .filter(|radius| *radius > 0.0)
-                {
-                    return radius;
-                }
+            {
+                return radius;
             }
         }
         if let Some(
@@ -148,12 +146,11 @@ impl CnCGameEngine {
                 power_type: power, ..
             },
         ) = self.orders.pending_map_command.as_ref()
+            && let Some(name) = special_template_name_for_power(power)
         {
-            if let Some(name) = special_template_name_for_power(power) {
-                let radius = receiving_special_power_radius(&self.game_logic, name);
-                if radius > 0.0 {
-                    return radius;
-                }
+            let radius = receiving_special_power_radius(&self.game_logic, name);
+            if radius > 0.0 {
+                return radius;
             }
         }
         receiving_special_radius_for_type(&self.game_logic, cursor_type)

@@ -335,7 +335,7 @@ pub(crate) fn host_object_is_shrouded_for_local(id: u32) -> bool {
 
 fn host_object_fx_radius(obj: &crate::game_logic::Object) -> f32 {
     crate::game_logic::host_supply_gather::host_bounding_circle_radius(
-        (*obj.geometry_info()).authored,
+        obj.geometry_info().authored,
         (*obj.geometry_info()).bounding_circle_radius(),
         obj.thing().geometry.radius.max(obj.display.selection_radius),
     )
@@ -684,7 +684,7 @@ impl crate::game_logic::GameLogic {
                 primary: primary_id.0,
                 secondary: secondary_id.map(|id| id.0),
             };
-            return match game_client::fx_list::execute_fx_with_runtime(
+            match game_client::fx_list::execute_fx_with_runtime(
                 &mut receiving::HostFxBorrow {
                     world: self,
                     effects,
@@ -697,7 +697,7 @@ impl crate::game_logic::GameLogic {
                     log::error!("FX '{name}' failed at receiving nugget: {error}");
                     true
                 }
-            };
+            }
         }
         #[cfg(not(feature = "game_client"))]
         {

@@ -59,12 +59,12 @@ impl ClientParticleBindings {
 
     #[cfg(feature = "game_client")]
     fn release(&mut self, owner: &ParticleSystemOwner) {
-        if let Some((current, count)) = self.receiving.as_mut() {
-            if current == owner {
-                *count -= 1;
-                if *count == 0 {
-                    self.receiving = None;
-                }
+        if let Some((current, count)) = self.receiving.as_mut()
+            && current == owner
+        {
+            *count -= 1;
+            if *count == 0 {
+                self.receiving = None;
             }
         }
     }
@@ -253,10 +253,10 @@ impl<P: ParticleBindingAccess + ?Sized> CombatParticleReceiptSink
     }
 
     fn retire_receipt(&mut self, id: u32) -> bool {
-        if let Some(binding) = self.bindings.get(&id) {
-            if !retire_client_binding(binding, self.particle_owner) {
-                return false;
-            }
+        if let Some(binding) = self.bindings.get(&id)
+            && !retire_client_binding(binding, self.particle_owner)
+        {
+            return false;
         }
         true
     }
@@ -276,11 +276,10 @@ impl<P: ParticleBindingAccess + ?Sized> CombatParticleReceiptSink
                 .entries
                 .get(&id)
                 .filter(|binding| binding.owner == manager.runtime_owner())
+                && let Some(system) = manager.find_particle_system_mut(binding.id)
             {
-                if let Some(system) = manager.find_particle_system_mut(binding.id) {
-                    let position = host_local_to_cpp(position);
-                    system.set_position(Vec3::new(position.x, position.y, position.z));
-                }
+                let position = host_local_to_cpp(position);
+                system.set_position(Vec3::new(position.x, position.y, position.z));
             }
         }
         #[cfg(not(feature = "game_client"))]
@@ -427,10 +426,10 @@ impl CombatParticleHost {
             return;
         };
         entry.client_system_id = None;
-        if let Some(binding) = self.receipts.remove(&id) {
-            if binding.owner == manager.runtime_owner() {
-                manager.destroy_particle_system(binding.id);
-            }
+        if let Some(binding) = self.receipts.remove(&id)
+            && binding.owner == manager.runtime_owner()
+        {
+            manager.destroy_particle_system(binding.id);
         }
     }
 
@@ -477,24 +476,24 @@ impl CombatParticleHost {
                 if !seen.insert(id) {
                     return Err("duplicate client particle ID in paired host snapshot".into());
                 }
-                if receipt.contains_system(id) {
-                    if let Some(system) = manager.find_particle_system(id) {
-                        let expected =
-                            manager.find_template(&entry.template_name).ok_or_else(|| {
-                                format!(
-                                    "missing receiving particle template {}",
-                                    entry.template_name
-                                )
-                            })?;
-                        // Resolve aliases through this manager's admitted definitions.
-                        // Restored runtime parameters are independent of the immutable
-                        // authored template; this row names its canonical definition.
-                        if expected.name() != system.template().name() {
-                            return Err(format!(
-                                "loaded particle system {id} does not match host template {}",
+                if receipt.contains_system(id)
+                    && let Some(system) = manager.find_particle_system(id)
+                {
+                    let expected =
+                        manager.find_template(&entry.template_name).ok_or_else(|| {
+                            format!(
+                                "missing receiving particle template {}",
                                 entry.template_name
-                            ));
-                        }
+                            )
+                        })?;
+                    // Resolve aliases through this manager's admitted definitions.
+                    // Restored runtime parameters are independent of the immutable
+                    // authored template; this row names its canonical definition.
+                    if expected.name() != system.template().name() {
+                        return Err(format!(
+                            "loaded particle system {id} does not match host template {}",
+                            entry.template_name
+                        ));
                     }
                 }
             }

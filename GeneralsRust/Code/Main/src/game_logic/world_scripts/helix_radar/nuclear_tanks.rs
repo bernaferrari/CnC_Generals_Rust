@@ -64,7 +64,7 @@ impl GameLogic {
             }
             if let Some(victim) = self.objects.get_mut(&vid) {
                 blast_hits = blast_hits.saturating_add(1);
-                if {
+                let res = {
                     let owned_victim_id = victim.id;
                     let owned_damage_type =
                         crate::game_logic::armor::damage_type_from_legacy_name(
@@ -81,17 +81,22 @@ impl GameLogic {
                         None,
                         effects,
                     )?
-                } {
+                }; if res {
                     destroy_ids.push((vid, tank_team));
                 }
             }
         }
 
-        self.weapons.bombs.nuclear_tanks
+        self.weapons
+            .bombs
+            .nuclear_tanks
             .record_death_detonation(blast_hits, nuke_general);
-        let _ = self
-            .weapons.bombs.nuclear_tanks
-            .spawn_radiation_zone(tank_id, tank_team, tank_pos, self.timing.frame);
+        let _ = self.weapons.bombs.nuclear_tanks.spawn_radiation_zone(
+            tank_id,
+            tank_team,
+            tank_pos,
+            self.timing.frame,
+        );
 
         self.queue_audio_event(
             AudioEventRequest::new(NUCLEAR_TANK_DEATH_AUDIO)

@@ -118,27 +118,25 @@ impl<'a> CommandExecutor<'a> {
             }
 
             // Infantry residual: enter nearest garrison structure.
-            if is_infantry {
-                if let Some(building_id) = self.find_nearest_garrison_target(unit_id) {
-                    let bpos = self
-                        .game_logic
-                        .host_object(building_id)
-                        .map(|b| b.get_position());
-                    // Deploy-to-garrison via GameLogic authority API.
-                    if self
-                        .game_logic
-                        .unit_command_order_enter(unit_id, building_id)
-                    {
-                        any = true;
-                    }
-                    if let Some(bpos) = bpos {
-                        let _ = self.path_to_goal_with_state_ignoring(
-                            unit_id,
-                            bpos,
-                            AIState::Entering,
-                            Some(building_id),
-                        )?;
-                    }
+            if is_infantry && let Some(building_id) = self.find_nearest_garrison_target(unit_id) {
+                let bpos = self
+                    .game_logic
+                    .host_object(building_id)
+                    .map(|b| b.get_position());
+                // Deploy-to-garrison via GameLogic authority API.
+                if self
+                    .game_logic
+                    .unit_command_order_enter(unit_id, building_id)
+                {
+                    any = true;
+                }
+                if let Some(bpos) = bpos {
+                    let _ = self.path_to_goal_with_state_ignoring(
+                        unit_id,
+                        bpos,
+                        AIState::Entering,
+                        Some(building_id),
+                    )?;
                 }
             }
         }
@@ -752,10 +750,10 @@ impl<'a> CommandExecutor<'a> {
         if self.game_logic.get_player(player_id).is_none() {
             return Ok(CommandResult::InvalidCommand);
         }
-        if transfer_to_ally {
-            if let Some(ally_id) = self.game_logic.living_mutual_ally_in_slot_order(player_id) {
-                host_transfer_assets_from(self.game_logic, ally_id, player_id)?;
-            }
+        if transfer_to_ally
+            && let Some(ally_id) = self.game_logic.living_mutual_ally_in_slot_order(player_id)
+        {
+            host_transfer_assets_from(self.game_logic, ally_id, player_id)?;
         }
         host_kill_player(self.game_logic, player_id, &mut self.ui)?;
         Ok(CommandResult::Success)
@@ -1126,19 +1124,15 @@ pub fn tick_live_beacon_client_updates_with_effects(
                 )
             {
                 #[cfg(feature = "game_client")]
-                if let Some(tint) = tint {
-                    if let Some(client_id) = logic
+                if let Some(tint) = tint
+                    && let Some(client_id) = logic
                         .combat_particles()
                         .get(smoke_id)
                         .and_then(|e| e.client_system_id)
-                    {
-                        if let Some(manager) = crate::game_logic::combat_particles::ParticleBindingAccess::particle_systems_mut(effects) {
-                            if let Some(system) = manager.find_particle_system_mut(client_id) {
+                        && let Some(manager) = crate::game_logic::combat_particles::ParticleBindingAccess::particle_systems_mut(effects)
+                            && let Some(system) = manager.find_particle_system_mut(client_id) {
                                 system.tint_all_colors([tint.r as f32 / 255.0, tint.g as f32 / 255.0, tint.b as f32 / 255.0]);
                             }
-                        }
-                    }
-                }
                 logic.mission.beacons.beacon_client.set_smoke(id, smoke_id);
                 if hidden {
                     logic.combat_particles_mut().deactivate(smoke_id, effects);
@@ -1176,7 +1170,7 @@ impl GameLogic {
     /// local client Auto-Retaliate flag differs from the logical flag, post
     /// `MSG_ENABLE_RETALIATION_MODE` so `CommandExecutor` applies it.
     pub fn dispatch_tick(&mut self) {
-        if self.timing.frame == 0 || self.timing.frame % 30 != 0 {
+        if self.timing.frame == 0 || !self.timing.frame.is_multiple_of(30) {
             return;
         }
         let client_enabled = self.client_retaliation_mode_enabled();

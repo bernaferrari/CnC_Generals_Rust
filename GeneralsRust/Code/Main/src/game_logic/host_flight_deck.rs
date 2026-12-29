@@ -562,14 +562,14 @@ impl GameLogic {
                 let Some(rear) = state.spaces.get(temp) else {
                     break;
                 };
-                if let Some(parked_id) = rear.object_id {
-                    if self.flight_deck_jet_can_move_forward(parked_id) {
-                        let dest = state.spaces[index].position;
-                        promotions.push((index, temp, parked_id, front_id, dest));
-                        complete[runway] = true;
-                        next_cleanup = now.saturating_add(metadata.human_follow_frames);
-                        break;
-                    }
+                if let Some(parked_id) = rear.object_id
+                    && self.flight_deck_jet_can_move_forward(parked_id)
+                {
+                    let dest = state.spaces[index].position;
+                    promotions.push((index, temp, parked_id, front_id, dest));
+                    complete[runway] = true;
+                    next_cleanup = now.saturating_add(metadata.human_follow_frames);
+                    break;
                 }
                 temp = temp.saturating_add(num_cols);
             }
@@ -668,17 +668,20 @@ impl GameLogic {
             .objects
             .get_mut(&carrier_id)
             .and_then(|c| c.work.building_data.as_mut())
+            && let Some(template) = self
+                .definitions
+                .templates
+                .get(&metadata.payload_template)
+                .cloned()
         {
-            if let Some(template) = self.definitions.templates.get(&metadata.payload_template).cloned() {
-                let _ = building.add_to_queue_with_quantity_terms_and_limit(
-                    metadata.payload_template.clone(),
-                    &template,
-                    1,
-                    0.0,
-                    crate::game_logic::Resources::default(),
-                    max_queue_entries,
-                );
-            }
+            let _ = building.add_to_queue_with_quantity_terms_and_limit(
+                metadata.payload_template.clone(),
+                &template,
+                1,
+                0.0,
+                crate::game_logic::Resources::default(),
+                max_queue_entries,
+            );
         }
 
         let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else {
@@ -827,15 +830,21 @@ impl GameLogic {
         if runway >= FLIGHT_DECK_MAX_RUNWAYS {
             return;
         }
-        if state.catapult_system_frame[runway] <= now {
-            if let (Some(system), Some((start, start_transform))) = (
-                metadata.catapult_system.get(runway).and_then(|name| name.as_deref()),
-                state.runways.get(runway).and_then(|r| r.start_transform.map(|transform| (r.start, transform))),
-            ) {
-                state.catapult_system_frame[runway] = FOREVER;
-                state.catapult_fx_count = state.catapult_fx_count.saturating_add(1);
-                spawn_carrier_catapult_steam(system, start, start_transform, effects);
-            }
+        if state.catapult_system_frame[runway] <= now
+            && let (Some(system), Some((start, start_transform))) = (
+                metadata
+                    .catapult_system
+                    .get(runway)
+                    .and_then(|name| name.as_deref()),
+                state
+                    .runways
+                    .get(runway)
+                    .and_then(|r| r.start_transform.map(|transform| (r.start, transform))),
+            )
+        {
+            state.catapult_system_frame[runway] = FOREVER;
+            state.catapult_fx_count = state.catapult_fx_count.saturating_add(1);
+            spawn_carrier_catapult_steam(system, start, start_transform, effects);
         }
         if state.ramp_up[runway] && state.lower_ramp_frame[runway] <= now {
             state.ramp_up[runway] = false;
@@ -896,10 +905,10 @@ impl GameLogic {
                 .get(&jet_id)
                 .is_some_and(|jet| jet.status.airborne_target);
             if airborne {
-                if let Some(jet) = self.objects.get_mut(&jet_id) {
-                    if jet.work.producer_id == Some(carrier_id) {
-                        jet.work.producer_id = None;
-                    }
+                if let Some(jet) = self.objects.get_mut(&jet_id)
+                    && jet.work.producer_id == Some(carrier_id)
+                {
+                    jet.work.producer_id = None;
                 }
                 continue;
             }

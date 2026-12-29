@@ -234,10 +234,9 @@ impl Object {
                 && self
                     .armament.upgrades.applied_upgrades
                     .insert(format!("ModelConditionUpgrade#{}", module.tag))
+                && let Some(bit) = module.condition_bit
             {
-                if let Some(bit) = module.condition_bit {
-                    self.model_condition_bits |= 1u128 << bit;
-                }
+                self.model_condition_bits |= 1u128 << bit;
             }
         }
         let mut shown = Vec::new();

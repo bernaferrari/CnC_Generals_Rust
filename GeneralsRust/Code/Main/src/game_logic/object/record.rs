@@ -92,10 +92,10 @@ impl Object {
     ) {
         self.set_ai_state(AIState::SpecialAbility, frame, audio);
         self.display.appearance.cheer_timer = duration_secs.max(0.0);
-        if let Some(bit) = cheer_bit {
-            if bit < 128 {
-                self.model_condition_bits |= 1u128 << bit;
-            }
+        if let Some(bit) = cheer_bit
+            && bit < 128
+        {
+            self.model_condition_bits |= 1u128 << bit;
         }
     }
 

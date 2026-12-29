@@ -135,10 +135,11 @@ impl PresentationFrame {
         let _ = player_team;
         let mut out = Vec::new();
         for id in ids {
-            if let Some(o) = self.objects.by_id(*id) {
-                if self.is_owned_by_local(o) && UnitControlSystem::presentation_is_selectable(o) {
-                    out.push(*id);
-                }
+            if let Some(o) = self.objects.by_id(*id)
+                && self.is_owned_by_local(o)
+                && UnitControlSystem::presentation_is_selectable(o)
+            {
+                out.push(*id);
             }
         }
         out
@@ -165,12 +166,11 @@ impl PresentationFrame {
     ) -> Vec<ObjectId> {
         let mut out = Vec::new();
         for id in ids {
-            if let Some(o) = self.objects.by_id(*id) {
-                if Self::presentation_is_squad_live(o)
-                    && (!require_local_owner || self.is_owned_by_local(o))
-                {
-                    out.push(*id);
-                }
+            if let Some(o) = self.objects.by_id(*id)
+                && Self::presentation_is_squad_live(o)
+                && (!require_local_owner || self.is_owned_by_local(o))
+            {
+                out.push(*id);
             }
         }
         out

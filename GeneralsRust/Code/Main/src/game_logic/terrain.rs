@@ -91,7 +91,7 @@ impl super::script_loader::BlendTileData {
         classify: impl Fn(&str) -> T,
     ) -> impl Iterator<Item = T> + 'a {
         const COUNT: usize = (i16::MAX as usize >> 2) + 1;
-        let mut by_tile = vec![None; COUNT];
+        let mut by_tile = [None; COUNT];
         for class in &self.texture_classes {
             let value = classify(&class.name);
             let start = class.first_tile.clamp(0, COUNT as i32) as usize;
@@ -194,7 +194,7 @@ impl TerrainData {
         #[cfg(feature = "game_client")]
         {
             let heightmap = HeightMap::new(2, 2, 0.0, 10.0);
-            return Self::from_heightmap(heightmap, world_min, world_max, 0);
+            Self::from_heightmap(heightmap, world_min, world_max, 0)
         }
         #[cfg(not(feature = "game_client"))]
         {

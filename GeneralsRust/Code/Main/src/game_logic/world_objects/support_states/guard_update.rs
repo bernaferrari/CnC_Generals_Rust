@@ -70,7 +70,7 @@ impl GameLogic {
             guard_mode,
             can_attack,
         ) = (
-            unit.ai_state().clone(),
+            unit.ai_state(),
             unit.team,
             unit.get_position(),
             unit.active_guard_position(),
@@ -141,9 +141,8 @@ impl GameLogic {
                 let polygon_name = self
                     .objects
                     .get(&object_id)
-                    .and_then(|o| o.active_guard_area().clone());
+                    .and_then(|o| o.active_guard_area());
                 let polygon = polygon_name
-                    .as_deref()
                     .filter(|n| !n.is_empty())
                     .and_then(|name| self.host_named_guard_area_polygon(name));
                 // C++ lookForInnerTarget: inner ring, or polygon bounding radius + point-in-trigger.
@@ -163,10 +162,10 @@ impl GameLogic {
                     .map(|o| o.thing().template.ai.hijack_guard)
                     .unwrap_or(false);
                 if scan_due && can_attack {
-                    if let Some(team_id) = self.host_team_common_target(object_id) {
-                        if self.engage_guard_target(object_id, team_id, false, effects)? {
-                            return Ok(());
-                        }
+                    if let Some(team_id) = self.host_team_common_target(object_id)
+                        && self.engage_guard_target(object_id, team_id, false, effects)?
+                    {
+                        return Ok(());
                     }
                     if let Some(enemy_id) = self.scan_guard_inner_target(
                         object_id,
@@ -260,10 +259,10 @@ impl GameLogic {
                     .map(|o| o.thing().template.ai.hijack_guard)
                     .unwrap_or(false);
                 if scan_due && can_attack {
-                    if let Some(team_id) = self.host_team_common_target(object_id) {
-                        if self.engage_guard_target(object_id, team_id, false, effects)? {
-                            return Ok(());
-                        }
+                    if let Some(team_id) = self.host_team_common_target(object_id)
+                        && self.engage_guard_target(object_id, team_id, false, effects)?
+                    {
+                        return Ok(());
                     }
                     if enter_guard {
                         if let Some(enemy_id) = self.scan_guard_inner_target(
@@ -274,16 +273,14 @@ impl GameLogic {
                             true,
                             hijack_guard,
                             None,
+                        ) && self.try_guard_enter_or_hijack_with_effects(
+                            object_id,
+                            enemy_id,
+                            hijack_guard,
+                            team,
+                            effects,
                         ) {
-                            if self.try_guard_enter_or_hijack_with_effects(
-                                object_id,
-                                enemy_id,
-                                hijack_guard,
-                                team,
-                                effects,
-                            ) {
-                                return Ok(());
-                            }
+                            return Ok(());
                         }
                     } else {
                         let tunnel_nemesis = {
@@ -302,10 +299,10 @@ impl GameLogic {
                                 None
                             }
                         };
-                        if let Some(enemy_id) = tunnel_nemesis {
-                            if self.engage_guard_target(object_id, enemy_id, false, effects)? {
-                                return Ok(());
-                            }
+                        if let Some(enemy_id) = tunnel_nemesis
+                            && self.engage_guard_target(object_id, enemy_id, false, effects)?
+                        {
+                            return Ok(());
                         }
                         if let Some(enemy_id) = self.scan_guard_inner_target(
                             object_id,
@@ -315,10 +312,9 @@ impl GameLogic {
                             false,
                             false,
                             None,
-                        ) {
-                            if self.engage_guard_target(object_id, enemy_id, false, effects)? {
-                                return Ok(());
-                            }
+                        ) && self.engage_guard_target(object_id, enemy_id, false, effects)?
+                        {
+                            return Ok(());
                         }
                     }
                 }

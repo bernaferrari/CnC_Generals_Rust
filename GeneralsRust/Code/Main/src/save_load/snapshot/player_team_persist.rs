@@ -317,15 +317,14 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
         if let Some(engine_player) = engine_roster
             .as_ref()
             .and_then(|roster| roster.get_player(*id as gamelogic::player::PlayerIndex))
+            && let Ok(guard) = engine_player.read()
         {
-            if let Ok(guard) = engine_player.read() {
-                let (bombard, hold_the_line, search_and_destroy, bonuses) =
-                    guard.battle_plan_persist_state();
-                slot.bombard_battle_plans = bombard;
-                slot.hold_the_line_battle_plans = hold_the_line;
-                slot.search_and_destroy_battle_plans = search_and_destroy;
-                slot.battle_plan_bonuses = bonuses;
-            }
+            let (bombard, hold_the_line, search_and_destroy, bonuses) =
+                guard.battle_plan_persist_state();
+            slot.bombard_battle_plans = bombard;
+            slot.hold_the_line_battle_plans = hold_the_line;
+            slot.search_and_destroy_battle_plans = search_and_destroy;
+            slot.battle_plan_bonuses = bonuses;
         }
         persist.players.push(slot);
     }
@@ -520,19 +519,17 @@ pub(super) fn apply_player_to_live(game_logic: &mut GameLogic, persist: &PlayerR
     // Player.cpp:4481-4507 — the counters and bonus block live only on the
     // legacy PlayerList entry sharing this host id. Xfer moves the numbers
     // alone; object scalars re-apply through the normal object restore paths.
-    if let Ok(roster) = game_logic.services.world_services.players().read() {
-        if let Some(engine_player) =
+    if let Ok(roster) = game_logic.services.world_services.players().read()
+        && let Some(engine_player) =
             roster.get_player(persist.player_id as gamelogic::player::PlayerIndex)
-        {
-            if let Ok(mut guard) = engine_player.write() {
-                guard.restore_battle_plan_persist_state(
-                    persist.bombard_battle_plans,
-                    persist.hold_the_line_battle_plans,
-                    persist.search_and_destroy_battle_plans,
-                    persist.battle_plan_bonuses,
-                );
-            }
-        }
+        && let Ok(mut guard) = engine_player.write()
+    {
+        guard.restore_battle_plan_persist_state(
+            persist.bombard_battle_plans,
+            persist.hold_the_line_battle_plans,
+            persist.search_and_destroy_battle_plans,
+            persist.battle_plan_bonuses,
+        );
     }
 }
 

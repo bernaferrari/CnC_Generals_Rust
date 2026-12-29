@@ -113,12 +113,12 @@ impl<'a> CommandExecutor<'a> {
                 None
             }
         });
-        if let Some(previous_container) = previous_container {
-            if previous_container != target_id {
-                // C++ OpenContain::addToContain refuses a rider that is
-                // already contained. Transfer is Exit then a new Enter.
-                return Ok(false);
-            }
+        if let Some(previous_container) = previous_container
+            && previous_container != target_id
+        {
+            // C++ OpenContain::addToContain refuses a rider that is
+            // already contained. Transfer is Exit then a new Enter.
+            return Ok(false);
         }
 
         // Stop-moving + order-target via GameLogic authority API.
@@ -450,13 +450,13 @@ impl<'a> CommandExecutor<'a> {
                 any = true;
             }
         }
-        if !ground_containers.is_empty() {
-            if matches!(
+        if !ground_containers.is_empty()
+            && matches!(
                 self.execute_exit(&ground_containers)?,
                 CommandResult::Success
-            ) {
-                any = true;
-            }
+            )
+        {
+            any = true;
         }
 
         Ok(if any {
@@ -518,16 +518,16 @@ impl<'a> CommandExecutor<'a> {
             if !can {
                 continue;
             }
-            if source != crate::game_logic::HUNT_CMD_FROM_PLAYER {
-                if let Some(object) = self.game_logic.host_object_mut(unit_id) {
-                    object.orders.last_command_source = source;
-                }
+            if source != crate::game_logic::HUNT_CMD_FROM_PLAYER
+                && let Some(object) = self.game_logic.host_object_mut(unit_id)
+            {
+                object.orders.last_command_source = source;
             }
             if self.game_logic.apply_locked_transport_command(unit_id) {
-                if source == crate::game_logic::HUNT_CMD_FROM_PLAYER {
-                    if let Some(object) = self.game_logic.host_object_mut(unit_id) {
-                        object.orders.last_command_source = source;
-                    }
+                if source == crate::game_logic::HUNT_CMD_FROM_PLAYER
+                    && let Some(object) = self.game_logic.host_object_mut(unit_id)
+                {
+                    object.orders.last_command_source = source;
                 }
                 any = true;
                 continue;

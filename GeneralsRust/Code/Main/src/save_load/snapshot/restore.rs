@@ -27,12 +27,11 @@ fn validate_object_transform(object: &ObjectSnapshot) -> SaveLoadResult<()> {
     {
         return Err(SaveLoadError::Corrupted("Invalid Object pose".into()));
     }
-    if let Some(matrix) = &object.modules.object_transform {
-        if !matrix.iter().all(|value| value.is_finite())
-            || glam::Vec3::new(matrix[12], matrix[13], matrix[14]) != object.geometry.position
-        {
-            return Err(SaveLoadError::Corrupted("Invalid Object transform".into()));
-        }
+    if let Some(matrix) = &object.modules.object_transform
+        && (!matrix.iter().all(|value| value.is_finite())
+            || glam::Vec3::new(matrix[12], matrix[13], matrix[14]) != object.geometry.position)
+    {
+        return Err(SaveLoadError::Corrupted("Invalid Object transform".into()));
     }
     Ok(())
 }
@@ -155,12 +154,15 @@ impl SnapshotBuilder {
         // this candidate's own UpgradeCenter. Validate both catalogs before
         // restoring any objects, independently of their saved ID order.
         for id in saved_order {
-            if let Some(template) = game_logic.definitions.templates.get(&objects[id].template_name) {
-                if let Some(Err(error)) = &template.destruction.structure_topple_definition {
-                    return Err(SaveLoadError::Corrupted(format!(
-                        "Cannot restore object {id}: {error}"
-                    )));
-                }
+            if let Some(template) = game_logic
+                .definitions
+                .templates
+                .get(&objects[id].template_name)
+                && let Some(Err(error)) = &template.destruction.structure_topple_definition
+            {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "Cannot restore object {id}: {error}"
+                )));
             }
             if let Some(production) = &objects[id].modules.production {
                 for entry in &production.production_queue {

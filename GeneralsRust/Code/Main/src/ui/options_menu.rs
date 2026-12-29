@@ -842,10 +842,10 @@ impl OptionsMenu {
         for control in self.iter_controls_mut() {
             match control.key.as_str() {
                 "video.resolution" => {
-                    if let Some(raw) = flat.get("Resolution") {
-                        if let Some(res) = Self::parse_resolution_value(raw) {
-                            control.value = OptionValue::Resolution(res);
-                        }
+                    if let Some(raw) = flat.get("Resolution")
+                        && let Some(res) = Self::parse_resolution_value(raw)
+                    {
+                        control.value = OptionValue::Resolution(res);
                     }
                 }
                 "video.quality" => {

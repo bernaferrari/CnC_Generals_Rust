@@ -194,12 +194,11 @@ impl GameLogic {
         if !self.object_birth_matches(object_id, master_birth) {
             let mut cleanup_error = None;
             for (drone_id, (generation, epoch)) in spawned {
-                if self.spawn_identity_matches(drone_id, generation, epoch) {
-                    if let Err(error) =
+                if self.spawn_identity_matches(drone_id, generation, epoch)
+                    && let Err(error) =
                         self.destroy_object_with_effects(drone_id, presentation_effects)
-                    {
-                        cleanup_error.get_or_insert(error);
-                    }
+                {
+                    cleanup_error.get_or_insert(error);
                 }
             }
             if let Some(error) = cleanup_error {

@@ -288,12 +288,11 @@ impl GameLogic {
 
             // AIInternalMoveTo clears the explicit locomotor goal on success
             // before AIPanicState's timer and waypoint selection.
-            if finished {
-                if let Some(unit) = self.objects.get_mut(&id) {
-                    if super::super::movement_support::adjusts_destination_now(unit) {
-                        unit.set_locomotor_goal_none();
-                    }
-                }
+            if finished
+                && let Some(unit) = self.objects.get_mut(&id)
+                && super::super::movement_support::adjusts_destination_now(unit)
+            {
+                unit.set_locomotor_goal_none();
             }
 
             // AIPanicState::update runs the internal move update first, then

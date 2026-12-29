@@ -932,34 +932,34 @@ impl BuildingBehavior {
 
         if let Some((team, template_name, spawn_pos, rally_point, quantity)) = completion {
             for _ in 0..quantity {
-                if let Some(new_id) = game_logic.create_object(&template_name, team, spawn_pos) {
-                    if let Some(rally) = rally_point {
-                        let _ = game_logic.note_move_to_request_path(new_id);
-                        let frame = game_logic.timing.frame;
-                        if !game_logic.assign_unit_path(new_id, rally, &[]) {
-                            if let Some((unit, _attack_events, audio_events, _partition)) =
-                                game_logic.host_object_attack_audio_partition_mut(new_id)
-                            {
-                                if unit.is_alive() && !unit.can_move() {
-                                    unit.motion.navigation.pending_move = Some(rally);
-                                    unit.movement.target_position = None;
-                                    unit.movement.clear_path();
-                                    unit.set_ai_state(
-                                        AIState::Moving,
-                                        frame,
-                                        &mut crate::game_logic::ObjectAudio::queue(audio_events),
-                                    );
-                                }
-                            }
-                        } else if let Some((unit, _attack_events, audio_events, _partition)) =
+                if let Some(new_id) = game_logic.create_object(&template_name, team, spawn_pos)
+                    && let Some(rally) = rally_point
+                {
+                    let _ = game_logic.note_move_to_request_path(new_id);
+                    let frame = game_logic.timing.frame;
+                    if !game_logic.assign_unit_path(new_id, rally, &[]) {
+                        if let Some((unit, _attack_events, audio_events, _partition)) =
                             game_logic.host_object_attack_audio_partition_mut(new_id)
+                            && unit.is_alive()
+                            && !unit.can_move()
                         {
+                            unit.motion.navigation.pending_move = Some(rally);
+                            unit.movement.target_position = None;
+                            unit.movement.clear_path();
                             unit.set_ai_state(
                                 AIState::Moving,
                                 frame,
                                 &mut crate::game_logic::ObjectAudio::queue(audio_events),
                             );
                         }
+                    } else if let Some((unit, _attack_events, audio_events, _partition)) =
+                        game_logic.host_object_attack_audio_partition_mut(new_id)
+                    {
+                        unit.set_ai_state(
+                            AIState::Moving,
+                            frame,
+                            &mut crate::game_logic::ObjectAudio::queue(audio_events),
+                        );
                     }
                 }
             }
@@ -967,10 +967,10 @@ impl BuildingBehavior {
         }
 
         // Fallback for detached object maps used by isolated tests/tools.
-        if let Some(building) = objects.get_mut(&object_id) {
-            if let Some(building_data) = building.work.building_data.as_mut() {
-                let _ = building_data.update_production(dt, 1.0); // fallback; no power context
-            }
+        if let Some(building) = objects.get_mut(&object_id)
+            && let Some(building_data) = building.work.building_data.as_mut()
+        {
+            let _ = building_data.update_production(dt, 1.0); // fallback; no power context
         }
     }
 
@@ -1022,15 +1022,15 @@ impl BuildingBehavior {
         }
         let mut dirty: Vec<ObjectId> = Vec::new();
         for (cid, occ) in dead {
-            if let Some(container) = objects.get_mut(&cid) {
-                if container.remove_occupant_with_partition_context(
+            if let Some(container) = objects.get_mut(&cid)
+                && container.remove_occupant_with_partition_context(
                     occ,
                     ownership_events,
                     partition.as_deref_mut(),
-                ) && !dirty.contains(&cid)
-                {
-                    dirty.push(cid);
-                }
+                )
+                && !dirty.contains(&cid)
+            {
+                dirty.push(cid);
             }
             if let Some(occ_obj) = objects.get_mut(&occ) {
                 // C++ GarrisonContain.cpp:912-913 HUGE_FRAME_IN_FUTURE.

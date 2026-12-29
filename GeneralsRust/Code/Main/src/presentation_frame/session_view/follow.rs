@@ -131,17 +131,17 @@ impl SessionView {
             }
         }
         let mut angle = self.camera.camera_yaw_radians;
-        if self.scripted.camera_tether_play.is_none() {
-            if let Some(orientation) = facts.airborne_orientation {
-                let mut ideal = (f64::from(orientation) - std::f64::consts::FRAC_PI_2) as f32;
-                normalize(&mut ideal);
-                let mut old = angle;
-                normalize(&mut old);
-                let mut diff = ideal - old;
-                normalize(&mut diff);
-                angle = if snap { ideal } else { angle + diff * 0.1 };
-                normalize(&mut angle);
-            }
+        if self.scripted.camera_tether_play.is_none()
+            && let Some(orientation) = facts.airborne_orientation
+        {
+            let mut ideal = (f64::from(orientation) - std::f64::consts::FRAC_PI_2) as f32;
+            normalize(&mut ideal);
+            let mut old = angle;
+            normalize(&mut old);
+            let mut diff = ideal - old;
+            normalize(&mut diff);
+            angle = if snap { ideal } else { angle + diff * 0.1 };
+            normalize(&mut angle);
         }
         if !next.is_finite() || !factor.is_finite() || !angle.is_finite() {
             return Err("nonfinite camera follow result");

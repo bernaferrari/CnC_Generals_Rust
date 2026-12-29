@@ -529,15 +529,9 @@ impl SubsystemManager {
         let mut initialized = HashSet::new();
 
         std::thread::scope(|scope| -> Result<()> {
-            let overlap_file_system = self
-                .initialization_order
-                .iter()
-                .any(|name| *name == "FileSystem")
+            let overlap_file_system = self.initialization_order.contains(&"FileSystem")
                 && self.get::<FileSystemSubsystem>().is_some();
-            let overlap_audio = self
-                .initialization_order
-                .iter()
-                .any(|name| *name == "AudioManager")
+            let overlap_audio = self.initialization_order.contains(&"AudioManager")
                 && self.get::<AudioManagerSubsystem>().is_some();
             // Probe-only managers must not manufacture test-ambient services merely
             // because the parallel path consulted them.
@@ -588,18 +582,17 @@ impl SubsystemManager {
                 let start_time = StartupInstant::now();
                 match self.indices_by_name.get(target_name).copied() {
                     Some(index) => {
-                        if target_name == "MessageStream" {
-                            if let Some(services) = application_services.as_deref_mut() {
-                                if let Err(error) = services.initialize_named(target_name) {
-                                    if let Some(handle) = file_system_worker.take() {
-                                        let _ = handle.join();
-                                    }
-                                    if let Some(handle) = audio_worker.take() {
-                                        let _ = handle.join();
-                                    }
-                                    return Err(error);
-                                }
+                        if target_name == "MessageStream"
+                            && let Some(services) = application_services.as_deref_mut()
+                            && let Err(error) = services.initialize_named(target_name)
+                        {
+                            if let Some(handle) = file_system_worker.take() {
+                                let _ = handle.join();
                             }
+                            if let Some(handle) = audio_worker.take() {
+                                let _ = handle.join();
+                            }
+                            return Err(error);
                         }
                         let Some(slot) = self.subsystems.get_mut(index) else {
                             if let Some(handle) = file_system_worker.take() {
@@ -831,16 +824,16 @@ impl SubsystemManager {
     ) -> Result<()> {
         let mut updated = HashSet::new();
         for &target_name in &self.update_order {
-            if let Some(&index) = self.indices_by_name.get(target_name) {
-                if let Some(slot) = self.subsystems.get_mut(index) {
-                    let name = slot.name();
-                    if let Err(e) =
-                        Self::update_slot_receiving_audio(&mut **slot, dt, None, audio_random)
-                    {
-                        error!("Error updating subsystem {}: {}", name, e);
-                    }
-                    updated.insert(index);
+            if let Some(&index) = self.indices_by_name.get(target_name)
+                && let Some(slot) = self.subsystems.get_mut(index)
+            {
+                let name = slot.name();
+                if let Err(e) =
+                    Self::update_slot_receiving_audio(&mut **slot, dt, None, audio_random)
+                {
+                    error!("Error updating subsystem {}: {}", name, e);
                 }
+                updated.insert(index);
             }
         }
         for (index, slot) in self.subsystems.iter_mut().enumerate() {
@@ -863,19 +856,19 @@ impl SubsystemManager {
     ) -> Result<()> {
         let mut updated = HashSet::new();
         for &target_name in &self.update_order {
-            if let Some(&index) = self.indices_by_name.get(target_name) {
-                if let Some(slot) = self.subsystems.get_mut(index) {
-                    let name = slot.name();
-                    if let Err(e) = Self::update_slot_receiving_audio(
-                        &mut **slot,
-                        timing.delta_seconds(),
-                        Some(timing),
-                        audio_random,
-                    ) {
-                        error!("Error updating subsystem {}: {}", name, e);
-                    }
-                    updated.insert(index);
+            if let Some(&index) = self.indices_by_name.get(target_name)
+                && let Some(slot) = self.subsystems.get_mut(index)
+            {
+                let name = slot.name();
+                if let Err(e) = Self::update_slot_receiving_audio(
+                    &mut **slot,
+                    timing.delta_seconds(),
+                    Some(timing),
+                    audio_random,
+                ) {
+                    error!("Error updating subsystem {}: {}", name, e);
                 }
+                updated.insert(index);
             }
         }
         for (index, slot) in self.subsystems.iter_mut().enumerate() {
@@ -922,10 +915,10 @@ impl SubsystemManager {
             let mut order = Vec::new();
             let mut admitted = HashSet::new();
             for target in &self.update_order {
-                if let Some(&index) = self.indices_by_name.get(target) {
-                    if admitted.insert(index) {
-                        order.push(index);
-                    }
+                if let Some(&index) = self.indices_by_name.get(target)
+                    && admitted.insert(index)
+                {
+                    order.push(index);
                 }
             }
             order.extend((0..self.subsystems.len()).filter(|index| !admitted.contains(index)));
@@ -1052,10 +1045,10 @@ impl SubsystemManager {
     /// Reset only the input subsystem (e.g. on WM_SETFOCUS / WM_KILLFOCUS)
     /// without broadcasting a spurious inactive focus transition.
     pub fn reset_input_system(&mut self) -> Result<()> {
-        if let Some(input_system) = self.get_mut::<InputSystemSubsystem>() {
-            if let Err(err) = input_system.reset() {
-                warn!("Failed to reset input system during focus change: {}", err);
-            }
+        if let Some(input_system) = self.get_mut::<InputSystemSubsystem>()
+            && let Err(err) = input_system.reset()
+        {
+            warn!("Failed to reset input system during focus change: {}", err);
         }
         Ok(())
     }
@@ -1067,12 +1060,11 @@ impl SubsystemManager {
             if active { "active" } else { "inactive" }
         );
 
-        if !active {
-            if let Some(input_system) = self.get_mut::<InputSystemSubsystem>() {
-                if let Err(err) = input_system.reset() {
-                    warn!("Failed to reset input system during focus loss: {}", err);
-                }
-            }
+        if !active
+            && let Some(input_system) = self.get_mut::<InputSystemSubsystem>()
+            && let Err(err) = input_system.reset()
+        {
+            warn!("Failed to reset input system during focus loss: {}", err);
         }
 
         Ok(())
@@ -1171,10 +1163,10 @@ impl SubsystemManager {
 
 impl Drop for SubsystemManager {
     fn drop(&mut self) {
-        if !self.subsystems.is_empty() {
-            if let Err(error) = self.shutdown_engine_owned() {
-                error!("Failed to shut down engine-owned subsystems: {error}");
-            }
+        if !self.subsystems.is_empty()
+            && let Err(error) = self.shutdown_engine_owned()
+        {
+            error!("Failed to shut down engine-owned subsystems: {error}");
         }
     }
 }
@@ -1183,9 +1175,9 @@ pub(super) fn admit_global_data_user_data_root(
     manager: &mut SubsystemManager,
     root: Option<&std::path::Path>,
 ) {
-    if let Some(root) = root {
-        if let Some(data) = manager.get_mut::<GlobalDataSubsystem>() {
-            data.user_data_root = Some(root.to_owned());
-        }
+    if let Some(root) = root
+        && let Some(data) = manager.get_mut::<GlobalDataSubsystem>()
+    {
+        data.user_data_root = Some(root.to_owned());
     }
 }

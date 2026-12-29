@@ -227,7 +227,9 @@ impl ReplayPendingState {
         // (includes frame 0 so initial-state desyncs are caught immediately).
         // AI commands can re-enter this phase in the same frame. The
         // recorder accepts only the first batch, so avoid a second world CRC.
-        self.last_recorder_update_frame != Some(frame) && interval > 0 && frame % interval == 0
+        self.last_recorder_update_frame != Some(frame)
+            && interval > 0
+            && frame.is_multiple_of(interval)
     }
 
     /// Complete the current compatibility command phase through the same

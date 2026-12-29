@@ -429,12 +429,12 @@ impl HostAmbushRegistry {
 
     /// Record spawn results after GameLogic created units.
     pub fn record_spawn_complete(&mut self, mission_id: u32, spawned_unit_ids: Vec<ObjectId>) {
-        if let Some(mission) = self.missions.get_mut(&mission_id) {
-            if mission.phase == HostAmbushPhase::Queued {
-                mission.phase = HostAmbushPhase::Completed;
-                mission.spawned_unit_ids = spawned_unit_ids;
-                self.completed_this_frame.push(mission_id);
-            }
+        if let Some(mission) = self.missions.get_mut(&mission_id)
+            && mission.phase == HostAmbushPhase::Queued
+        {
+            mission.phase = HostAmbushPhase::Completed;
+            mission.spawned_unit_ids = spawned_unit_ids;
+            self.completed_this_frame.push(mission_id);
         }
     }
 

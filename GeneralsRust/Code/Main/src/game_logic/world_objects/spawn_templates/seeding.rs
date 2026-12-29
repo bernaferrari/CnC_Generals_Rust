@@ -372,20 +372,20 @@ impl GameLogic {
                 continue;
             }
 
-            if self.definitions.templates.contains_key(name) {
-                if let Some(content) = receiving {
-                    let mut template =
-                        Self::build_template_from_object_definition_arc_with_receiving(
-                            name,
-                            definition_arc,
-                            definition.get_primary_texture(),
-                            Some(content),
-                            self.rules.combat_rules.locomotor_definitions.receiving(),
-                        )?;
-                    template.modules.receiving_object_definition = Some(std::sync::Arc::clone(definition_arc));
-                    self.definitions.templates.insert(name.to_owned(), template);
-                    continue;
-                }
+            if self.definitions.templates.contains_key(name)
+                && let Some(content) = receiving
+            {
+                let mut template = Self::build_template_from_object_definition_arc_with_receiving(
+                    name,
+                    definition_arc,
+                    definition.get_primary_texture(),
+                    Some(content),
+                    self.rules.combat_rules.locomotor_definitions.receiving(),
+                )?;
+                template.modules.receiving_object_definition =
+                    Some(std::sync::Arc::clone(definition_arc));
+                self.definitions.templates.insert(name.to_owned(), template);
+                continue;
             }
 
             let model_name = definition
@@ -403,15 +403,15 @@ impl GameLogic {
             if Self::should_skip_map_object_template(name) && !is_audio_only {
                 continue;
             }
-            if let Some(model_name) = model_name {
-                if let Some(available_models) = available_models {
-                    let exact_key = Self::normalize_model_lookup_key(model_name);
-                    if !available_models.contains(&exact_key) {
-                        log::debug!(
-                            "Not seeding retail template '{name}': exact W3D '{model_name}' is unavailable"
-                        );
-                        continue;
-                    }
+            if let Some(model_name) = model_name
+                && let Some(available_models) = available_models
+            {
+                let exact_key = Self::normalize_model_lookup_key(model_name);
+                if !available_models.contains(&exact_key) {
+                    log::debug!(
+                        "Not seeding retail template '{name}': exact W3D '{model_name}' is unavailable"
+                    );
+                    continue;
                 }
             }
 
@@ -825,7 +825,7 @@ impl GameLogic {
                 let has_clean_zero_default = module.condition_states.iter().any(|state| {
                     !state.is_transition
                         && state.particle_sys_bones.is_empty()
-                        && state.condition_set_masks().iter().any(|m| *m == Some(0))
+                        && state.condition_set_masks().contains(&Some(0))
                 });
                 let mut module_mask = 0u128;
                 let mut conservative = !has_clean_zero_default;
@@ -911,10 +911,10 @@ impl GameLogic {
         if !definition.display_name.is_empty() {
             template.display_name = definition.display_name.clone();
         }
-        if let Some(hit_points) = definition.hit_points {
-            if hit_points.is_finite() {
-                template.set_health(hit_points);
-            }
+        if let Some(hit_points) = definition.hit_points
+            && hit_points.is_finite()
+        {
+            template.set_health(hit_points);
         }
         if receiving.is_some() {
             Self::apply_authored_body_definition(template, definition);
@@ -1171,14 +1171,13 @@ impl GameLogic {
         let fallback_model_name = Self::resolve_spawn_model_name(asset_manager, probe)?;
         template.set_model(&fallback_model_name);
 
-        if let Some(manager_arc) = asset_manager {
-            if let Ok(manager) = manager_arc.lock() {
-                if let Some(texture_name) = manager.get_texture_for_object(template_name) {
-                    if !texture_name.is_empty() && !texture_name.eq_ignore_ascii_case("none") {
-                        template.draw.texture_name = Some(texture_name);
-                    }
-                }
-            }
+        if let Some(manager_arc) = asset_manager
+            && let Ok(manager) = manager_arc.lock()
+            && let Some(texture_name) = manager.get_texture_for_object(template_name)
+            && !texture_name.is_empty()
+            && !texture_name.eq_ignore_ascii_case("none")
+        {
+            template.draw.texture_name = Some(texture_name);
         }
 
         // This path is visual-only: no parsed Object definition means no

@@ -37,10 +37,11 @@ impl GameLogic {
         {
             return true;
         }
-        if let Some(state) = self.logistics.airfields.helipad_motion.motion(jet_id) {
-            if state.landing && state.airfield_id == airfield_id {
-                return true;
-            }
+        if let Some(state) = self.logistics.airfields.helipad_motion.motion(jet_id)
+            && state.landing
+            && state.airfield_id == airfield_id
+        {
+            return true;
         }
         let (parking, approach) = self.plan_helipad_landing_legs(airfield_id, metadata);
         let Some(pos) = self.objects.get(&jet_id).map(|jet| jet.get_position()) else {

@@ -47,10 +47,9 @@ impl HostScriptExecutionDriver<'_> {
         use generals_sim::scripting::program_execution::ScriptDifficulty;
 
         if let Some((cached_name, cached_result)) = self.cached_player_difficulty.borrow().as_ref()
+            && cached_name == player
         {
-            if cached_name == player {
-                return *cached_result;
-            }
+            return *cached_result;
         }
         let difficulty = self.world.authored_script_player_id(player)
             .and_then(|id| self.world.behavior.ai_manager.ai_difficulty(id));
@@ -472,10 +471,10 @@ impl HostScriptExecutionDriver<'_> {
                 if is_local || event == ReceivingRankScienceUi::ScienceAdded {
                     if let Some(ui) = ui.as_deref_mut() {
                         ui.rank_science_event(event);
-                    } else if let Some(view) = view.as_deref_mut() {
-                        if let Err(error) = view.admission_rank_event(event) {
-                            callback_error.get_or_insert(error);
-                        }
+                    } else if let Some(view) = view.as_deref_mut()
+                        && let Err(error) = view.admission_rank_event(event)
+                    {
+                        callback_error.get_or_insert(error);
                     }
                 }
             },
@@ -622,18 +621,18 @@ impl HostScriptExecutionDriver<'_> {
                 player,
                 script_skillset,
             } => {
-                if let Some(pid) = self.world.host_player_id_for_script_token(player) {
-                    if let Some(ai) = self.world.behavior.ai_manager.ai_players.get_mut(&pid) {
-                        // CPP doAffectPlayerSkillset decrements exactly once.
-                        ai.select_skillset(script_skillset - 1);
-                    }
+                if let Some(pid) = self.world.host_player_id_for_script_token(player)
+                    && let Some(ai) = self.world.behavior.ai_manager.ai_players.get_mut(&pid)
+                {
+                    // CPP doAffectPlayerSkillset decrements exactly once.
+                    ai.select_skillset(script_skillset - 1);
                 }
             }
             ScriptAiPlayerRequest::SetTeamDelay { player, seconds } => {
-                if let Some(pid) = self.world.host_player_id_for_script_token(player) {
-                    if let Some(ai) = self.world.behavior.ai_manager.ai_players.get_mut(&pid) {
-                        ai.set_team_delay_seconds(seconds);
-                    }
+                if let Some(pid) = self.world.host_player_id_for_script_token(player)
+                    && let Some(ai) = self.world.behavior.ai_manager.ai_players.get_mut(&pid)
+                {
+                    ai.set_team_delay_seconds(seconds);
                 }
             }
         }
@@ -758,11 +757,10 @@ impl HostScriptExecutionDriver<'_> {
             let Some(team) = self.owned_team(id) else {
                 return ScriptOwnerQuery::Missing;
             };
-            let owner = team
-                .read()
+
+            team.read()
                 .expect("owned sequential team controller")
-                .get_controlling_player_id();
-            owner
+                .get_controlling_player_id()
         } else {
             None
         };

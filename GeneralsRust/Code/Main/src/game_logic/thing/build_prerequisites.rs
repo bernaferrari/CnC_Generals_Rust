@@ -84,13 +84,12 @@ impl PrerequisiteDefinitions {
         let mut definitions = Self::default();
         for prereq in prereqs {
             for unit in prereq.get_unit_prereqs() {
-                if let Some(handle) = unit.unit.filter(|handle| handle.is_valid()) {
-                    if let Some(name) = (!unit.name.is_empty())
+                if let Some(handle) = unit.unit.filter(|handle| handle.is_valid())
+                    && let Some(name) = (!unit.name.is_empty())
                         .then(|| unit.name.clone())
                         .or_else(|| template_name(handle))
-                    {
-                        definitions.templates.insert(handle, name);
-                    }
+                {
+                    definitions.templates.insert(handle, name);
                 }
             }
             for &science in prereq.get_science_prereqs() {

@@ -434,7 +434,7 @@ impl HostScriptExecutionDriver<'_> {
                     return Relationship::Neutral;
                 };
                 // CPP Player542 reads relationships even for defeated players.
-                player.map_relationship(target.id).unwrap_or_else(|| {
+                player.map_relationship(target.id).unwrap_or({
                     if player.alliance_team >= 0 && player.alliance_team == target.alliance_team {
                         Relationship::Allies
                     } else if player.alliance_team >= 0 && target.alliance_team >= 0 {

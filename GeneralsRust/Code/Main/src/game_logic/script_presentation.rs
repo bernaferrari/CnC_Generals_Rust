@@ -1003,7 +1003,7 @@ impl crate::game_logic::GameLogic {
         let event = {
             let assets = self.services.world_services.common().ini.asset_defs.read();
             let misc = &assets.misc_audio;
-            let name = cue(&misc).playable_event_name();
+            let name = cue(misc).playable_event_name();
             (!name.is_empty()).then(|| {
                 crate::game_logic::AudioEventRequest::new(name)
                     .with_object(target)

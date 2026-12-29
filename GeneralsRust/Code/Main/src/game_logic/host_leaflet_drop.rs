@@ -412,13 +412,13 @@ impl HostLeafletDropRegistry {
 
     /// Record impact results after GameLogic applied disables.
     pub fn record_impact_complete(&mut self, mission_id: u32, disables: u32) {
-        if let Some(mission) = self.missions.get_mut(&mission_id) {
-            if mission.phase == HostLeafletDropPhase::Queued {
-                mission.phase = HostLeafletDropPhase::Completed;
-                mission.disables = disables;
-                self.disable_count = self.disable_count.saturating_add(disables);
-                self.completed_this_frame.push(mission_id);
-            }
+        if let Some(mission) = self.missions.get_mut(&mission_id)
+            && mission.phase == HostLeafletDropPhase::Queued
+        {
+            mission.phase = HostLeafletDropPhase::Completed;
+            mission.disables = disables;
+            self.disable_count = self.disable_count.saturating_add(disables);
+            self.completed_this_frame.push(mission_id);
         }
     }
 }

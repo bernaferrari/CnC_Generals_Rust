@@ -147,7 +147,7 @@ pub fn run_child_if_requested() -> bool {
                 }
                 timer.timer(Duration::from_millis(8)).await;
             }
-            let _ = app.update(|app| app.quit());
+            app.update(|app| app.quit());
         })
         .detach();
         app.on_window_closed(|app, _| app.quit()).detach();

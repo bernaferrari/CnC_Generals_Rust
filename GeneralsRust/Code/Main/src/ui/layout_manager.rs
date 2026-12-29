@@ -125,16 +125,16 @@ impl UIElement {
     }
 
     pub fn get_absolute_rect(&self, layout_manager: &UILayoutManager) -> Rect {
-        if let Some(parent_id) = self.parent {
-            if let Some(parent) = layout_manager.get_element(parent_id) {
-                let parent_rect = parent.get_absolute_rect(layout_manager);
-                return Rect::new(
-                    parent_rect.x + self.rect.x,
-                    parent_rect.y + self.rect.y,
-                    self.rect.width,
-                    self.rect.height,
-                );
-            }
+        if let Some(parent_id) = self.parent
+            && let Some(parent) = layout_manager.get_element(parent_id)
+        {
+            let parent_rect = parent.get_absolute_rect(layout_manager);
+            return Rect::new(
+                parent_rect.x + self.rect.x,
+                parent_rect.y + self.rect.y,
+                self.rect.width,
+                self.rect.height,
+            );
         }
         self.rect
     }
@@ -168,10 +168,10 @@ impl UILayoutManager {
 
         if element.parent.is_none() {
             self.root_elements.push(id);
-        } else if let Some(parent_id) = element.parent {
-            if let Some(parent) = self.elements.get_mut(&parent_id) {
-                parent.children.push(id);
-            }
+        } else if let Some(parent_id) = element.parent
+            && let Some(parent) = self.elements.get_mut(&parent_id)
+        {
+            parent.children.push(id);
         }
 
         self.elements.insert(id, element);
@@ -224,23 +224,18 @@ impl UILayoutManager {
         highest_z: &mut i32,
     ) {
         for &element_id in elements {
-            if let Some(element) = self.elements.get(&element_id) {
-                if element.visible && element.enabled {
-                    let abs_rect = element.get_absolute_rect(self);
-                    if abs_rect.contains_point(x, y) && element.z_order > *highest_z {
-                        *found = Some(element_id);
-                        *highest_z = element.z_order;
-                    }
-
-                    // Check children
-                    self.find_element_at_position_recursive(
-                        &element.children,
-                        x,
-                        y,
-                        found,
-                        highest_z,
-                    );
+            if let Some(element) = self.elements.get(&element_id)
+                && element.visible
+                && element.enabled
+            {
+                let abs_rect = element.get_absolute_rect(self);
+                if abs_rect.contains_point(x, y) && element.z_order > *highest_z {
+                    *found = Some(element_id);
+                    *highest_z = element.z_order;
                 }
+
+                // Check children
+                self.find_element_at_position_recursive(&element.children, x, y, found, highest_z);
             }
         }
     }

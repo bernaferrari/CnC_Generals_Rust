@@ -268,16 +268,41 @@ impl CnCGameEngine {
         }
         // Before the synchronous map load the old lobby can still appear
         // first in the root list. Project the newly initialized layout directly.
-        let deployment = self.application.gpui_menu.as_ref().and_then(|host| host.native_loading.clone()).or_else(|| {
-            self.application.gpui_menu.as_ref().and_then(|host| host.prepared_map.as_ref())
-            .and_then(|_| self.startup.active_load_screen)
-            .and_then(|kind| self.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
-                let root = game_client::gui::load_screen::descriptor_for_kind(kind).root;
-                let layout = manager.find_window_by_name(root)?.borrow().get_layout()?;
-                project_screen(&layout.borrow(), None, GameState::Loading, manager, false, None)
-            }))
-        });
-        let mut screen = match deployment.map(MenuProjection::Active).unwrap_or_else(|| active_menu(self)) {
+        let deployment = self
+            .application
+            .gpui_menu
+            .as_ref()
+            .and_then(|host| host.native_loading.clone())
+            .or_else(|| {
+                self.application
+                    .gpui_menu
+                    .as_ref()
+                    .and_then(|host| host.prepared_map.as_ref())
+                    .and(self.startup.active_load_screen)
+                    .and_then(|kind| {
+                        self.control
+                            .game_client
+                            .window_manager_owner_ref()
+                            .with_manager_ref(|manager| {
+                                let root =
+                                    game_client::gui::load_screen::descriptor_for_kind(kind).root;
+                                let layout =
+                                    manager.find_window_by_name(root)?.borrow().get_layout()?;
+                                project_screen(
+                                    &layout.borrow(),
+                                    None,
+                                    GameState::Loading,
+                                    manager,
+                                    false,
+                                    None,
+                                )
+                            })
+                    })
+            });
+        let mut screen = match deployment
+            .map(MenuProjection::Active)
+            .unwrap_or_else(|| active_menu(self))
+        {
             MenuProjection::Active(screen) => screen,
             MenuProjection::Transitioning => return MenuProjection::Transitioning,
             // The lobby is retired one tick before the resolved map exists.
@@ -302,7 +327,7 @@ impl CnCGameEngine {
             );
             menu.add_menu_artwork(
                 &mut screen,
-                &mut self.control.game_client,
+                &self.control.game_client,
                 &self.game_logic.services.world_services,
                 &self.application.application_assets,
             );
@@ -522,10 +547,10 @@ impl CnCGameEngine {
                 game_client::gui::game_window::set_named_menu_text(&field.name, value, effects)
             })?;
         }
-        if matches!(projection, MenuProjection::Close) {
-            if let Some(menu) = self.application.gpui_menu.as_mut() {
-                menu.close(&self.application.window);
-            }
+        if matches!(projection, MenuProjection::Close)
+            && let Some(menu) = self.application.gpui_menu.as_mut()
+        {
+            menu.close(&self.application.window);
         }
         Ok(())
     }
@@ -548,23 +573,22 @@ impl CnCGameEngine {
             }
         };
         self.project_save_browser(&mut screen);
-        let input = self
-            .application.gpui_menu
-            .as_mut()
-            .and_then(|menu| {
-                let logo = self.control.game_client.receiving_ui_image("GeneralsLogo");
-                menu.add_shell_backdrop(
-                    &mut screen,
-                    logo,
-                    &self.game_logic.services.world_services,
-                    &self.application.application_assets,
-                );
-                menu.add_menu_artwork(
-                    &mut screen, &mut self.control.game_client, &self.game_logic.services.world_services,
-                    &self.application.application_assets,
-                );
-                menu.poll(&self.application.window, &screen)
-            });
+        let input = self.application.gpui_menu.as_mut().and_then(|menu| {
+            let logo = self.control.game_client.receiving_ui_image("GeneralsLogo");
+            menu.add_shell_backdrop(
+                &mut screen,
+                logo,
+                &self.game_logic.services.world_services,
+                &self.application.application_assets,
+            );
+            menu.add_menu_artwork(
+                &mut screen,
+                &self.control.game_client,
+                &self.game_logic.services.world_services,
+                &self.application.application_assets,
+            );
+            menu.poll(&self.application.window, &screen)
+        });
         if let Some((action, edits)) = input {
             self.apply_gpui_menu_action(&screen.layout, action, edits)?;
         }

@@ -130,25 +130,25 @@ impl PropagandaTowerRules {
     pub fn from_module(module: &crate::assets::BehaviorModuleDefinition) -> Self {
         use game_engine::common::ini::INI;
         let mut rules = Self::cpp_defaults();
-        if let Some(value) = module.attribute("Radius") {
-            if let Ok(parsed) = INI::parse_real(value.trim()) {
-                rules.radius = parsed;
-            }
+        if let Some(value) = module.attribute("Radius")
+            && let Ok(parsed) = INI::parse_real(value.trim())
+        {
+            rules.radius = parsed;
         }
-        if let Some(value) = module.attribute("DelayBetweenUpdates") {
-            if let Ok(parsed) = INI::parse_duration_unsigned_int(value.trim()) {
-                rules.scan_delay_frames = parsed;
-            }
+        if let Some(value) = module.attribute("DelayBetweenUpdates")
+            && let Ok(parsed) = INI::parse_duration_unsigned_int(value.trim())
+        {
+            rules.scan_delay_frames = parsed;
         }
-        if let Some(value) = module.attribute("HealPercentEachSecond") {
-            if let Ok(parsed) = INI::parse_percent_to_real(value.trim()) {
-                rules.heal_percent_per_second = parsed;
-            }
+        if let Some(value) = module.attribute("HealPercentEachSecond")
+            && let Ok(parsed) = INI::parse_percent_to_real(value.trim())
+        {
+            rules.heal_percent_per_second = parsed;
         }
-        if let Some(value) = module.attribute("UpgradedHealPercentEachSecond") {
-            if let Ok(parsed) = INI::parse_percent_to_real(value.trim()) {
-                rules.upgraded_heal_percent_per_second = parsed;
-            }
+        if let Some(value) = module.attribute("UpgradedHealPercentEachSecond")
+            && let Ok(parsed) = INI::parse_percent_to_real(value.trim())
+        {
+            rules.upgraded_heal_percent_per_second = parsed;
         }
         if let Some(value) = module.attribute("UpgradeRequired") {
             rules.upgrade_required = value.trim().to_string();
@@ -159,10 +159,10 @@ impl PropagandaTowerRules {
         if let Some(value) = module.attribute("UpgradedPulseFX") {
             rules.upgraded_pulse_fx = value.trim().to_string();
         }
-        if let Some(value) = module.attribute("AffectsSelf") {
-            if let Ok(parsed) = INI::parse_bool(value.trim()) {
-                rules.affects_self = parsed;
-            }
+        if let Some(value) = module.attribute("AffectsSelf")
+            && let Ok(parsed) = INI::parse_bool(value.trim())
+        {
+            rules.affects_self = parsed;
         }
         rules
     }

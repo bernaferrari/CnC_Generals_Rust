@@ -200,11 +200,11 @@ impl GameLogic {
     pub fn upsert_mission_objective(&mut self, objective: crate::ui::objectives::ObjectiveDisplay) {
         if let Some(id) = objective.id.as_ref() {
             let key = id.to_ascii_lowercase();
-            if let Some(&idx) = self.scenario.objectives.objective_lookup.get(&key) {
-                if let Some(slot) = self.scenario.objectives.mission_objectives.get_mut(idx) {
-                    *slot = objective;
-                    return;
-                }
+            if let Some(&idx) = self.scenario.objectives.objective_lookup.get(&key)
+                && let Some(slot) = self.scenario.objectives.mission_objectives.get_mut(idx)
+            {
+                *slot = objective;
+                return;
             }
             self.scenario.objectives.mission_objectives.push(objective);
             let idx = self.scenario.objectives.mission_objectives.len().saturating_sub(1);

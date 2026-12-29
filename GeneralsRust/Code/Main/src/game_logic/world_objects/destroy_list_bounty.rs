@@ -155,35 +155,48 @@ impl GameLogic {
             // ordinary onDie/onDelete already consumed this registered latch.
             let _ = self.unregister_tunnel_containment_with_effects(event.id, presentation_effects);
             self.finish_building_sound(event.id);
-            if let Some(cid) = self.objects.get(&event.id).and_then(|object| object.transit.contained_by)
-                .filter(|cid| self.objects.get(cid).is_some_and(|container| {
-                    container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
-                }))
+            if let Some(cid) = self
+                .objects
+                .get(&event.id)
+                .and_then(|object| object.transit.contained_by)
+                .filter(|cid| {
+                    self.objects.get(cid).is_some_and(|container| {
+                        container.thing().template.transport.contain_module.kind
+                            == crate::game_logic::ContainModuleKind::RailedTransport
+                    })
+                })
+                && let Err(error) =
+                    self.railed_remove_contained_with_effects(cid, event.id, presentation_effects)
             {
-                if let Err(error) = self.railed_remove_contained_with_effects(cid, event.id, presentation_effects) {
-                    self.objects_to_destroy.push_front(event);
-                    return Err(generals_sim::GameLogicError::Configuration(error));
-                }
+                self.objects_to_destroy.push_front(event);
+                return Err(generals_sim::GameLogicError::Configuration(error));
             }
             // CaveContain::removeFromContain runs while the dying rider is
             // still installed: onRemoving and onRemovedFrom need that object.
-            if self.economy.infrastructure.cave_system.index_holding_unit(event.id).is_some() {
-                if let Some((entrance, birth)) = self.objects.get(&event.id).and_then(|rider| {
+            if self
+                .economy
+                .infrastructure
+                .cave_system
+                .index_holding_unit(event.id)
+                .is_some()
+                && let Some((entrance, birth)) = self.objects.get(&event.id).and_then(|rider| {
                     rider.transit.contained_by.map(|entrance| {
                         (entrance, std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token))
                     })
+                })
+            {
+                if let Err(error) =
+                    self.exit_cave_unit_with_effects(event.id, entrance, presentation_effects)
+                {
+                    self.objects_to_destroy.push_front(event);
+                    return Err(error);
+                }
+                if !self.objects.get(&event.id).is_some_and(|rider| {
+                    birth.ptr_eq(&std::sync::Arc::downgrade(
+                        &rider.display.visual_draw_identity_token,
+                    ))
                 }) {
-                    if let Err(error) =
-                        self.exit_cave_unit_with_effects(event.id, entrance, presentation_effects)
-                    {
-                        self.objects_to_destroy.push_front(event);
-                        return Err(error);
-                    }
-                    if !self.objects.get(&event.id).is_some_and(|rider| {
-                        birth.ptr_eq(&std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token))
-                    }) {
-                        continue;
-                    }
+                    continue;
                 }
             }
             let retired =

@@ -138,7 +138,7 @@ fn fused_barrel(mesh: &super::W3DMesh, pose: Mat4, muzzle: Vec3, scale: f32) -> 
     }
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;
-    for face in mesh.indices.chunks_exact(3) {
+    for face in mesh.indices.as_chunks::<3>().0 {
         let triangle = [point(face[0])?, point(face[1])?, point(face[2])?];
         if triangle.iter().any(|p| tip - p.x <= reach * 0.01) {
             for p in triangle {

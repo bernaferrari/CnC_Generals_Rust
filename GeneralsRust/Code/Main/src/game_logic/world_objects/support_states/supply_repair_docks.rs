@@ -409,10 +409,12 @@ impl GameLogic {
                         && !(pending.started && Self::host_internal_move_reached_goal(rider))
                     {
                         if !pending.started {
-                            let state = rider.ai_state().clone();
-                            let started = self.dock_approach_with_state(docker_id, pending.goal, state);
-                            if let Some(stage) = self.objects.get_mut(&dock_id)
-                                .and_then(|dock| dock.transit.railed_dock.queue_moves.get_mut(&docker_id)) {
+                            let state = rider.ai_state();
+                            let started =
+                                self.dock_approach_with_state(docker_id, pending.goal, state);
+                            if let Some(stage) = self.objects.get_mut(&dock_id).and_then(|dock| {
+                                dock.transit.railed_dock.queue_moves.get_mut(&docker_id)
+                            }) {
                                 stage.started = started;
                             }
                         }
@@ -460,7 +462,7 @@ impl GameLogic {
                     dock.thing().template.docking.dock_kind,
                     dock.thing().template.docking.dock_delete_when_empty,
                     dock.get_position(),
-                    if (*dock.geometry_info()).authored {
+                    if dock.geometry_info().authored {
                         (*dock.geometry_info()).bounding_circle_radius()
                     } else {
                         dock.display.selection_radius
@@ -593,15 +595,21 @@ impl GameLogic {
                 let state = self
                     .objects
                     .get(&docker_id)
-                    .map(|o| o.ai_state().clone())
+                    .map(|o| o.ai_state())
                     .unwrap_or(AIState::Idle);
                 let started = self.dock_approach_with_state(docker_id, goal, state);
-                if is_railed {
-                    if let Some(docker) = self.railed_birth(docker_id) {
-                        if let Some(dock) = self.objects.get_mut(&dock_id) {
-                            dock.transit.railed_dock.queue_moves.insert(docker_id, generals_sim::railed_transport::RailedQueueMove { docker, goal, started });
-                        }
-                    }
+                if is_railed
+                    && let Some(docker) = self.railed_birth(docker_id)
+                    && let Some(dock) = self.objects.get_mut(&dock_id)
+                {
+                    dock.transit.railed_dock.queue_moves.insert(
+                        docker_id,
+                        generals_sim::railed_transport::RailedQueueMove {
+                            docker,
+                            goal,
+                            started,
+                        },
+                    );
                 }
                 Ok(false)
             }
@@ -698,10 +706,10 @@ impl GameLogic {
             if let Some(id) = obj.work.supply.preferred_dock_id {
                 docks.push(id);
             }
-            if let Some(id) = obj.targeting.target {
-                if !docks.contains(&id) {
-                    docks.push(id);
-                }
+            if let Some(id) = obj.targeting.target
+                && !docks.contains(&id)
+            {
+                docks.push(id);
             }
         }
         for (id, obj) in self.objects.registered() {
@@ -733,10 +741,10 @@ impl GameLogic {
         if let Some(dock) = object.work.supply.preferred_dock_id {
             docks.push(dock);
         }
-        if let Some(dock) = object.targeting.target {
-            if !docks.contains(&dock) {
-                docks.push(dock);
-            }
+        if let Some(dock) = object.targeting.target
+            && !docks.contains(&dock)
+        {
+            docks.push(dock);
         }
         for dock in docks {
             self.clear_dock_holder_without_reconcile(
@@ -846,10 +854,11 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&docker_id) else {
             return;
         };
-        if obj.is_kind_of(KindOf::Dozer) && obj.is_kind_of(KindOf::Harvester) {
-            if (obj.model_condition_bits & (1u128 << beginning)) != 0 {
-                obj.model_condition_bits &= !(1u128 << moving);
-            }
+        if obj.is_kind_of(KindOf::Dozer)
+            && obj.is_kind_of(KindOf::Harvester)
+            && (obj.model_condition_bits & (1u128 << beginning)) != 0
+        {
+            obj.model_condition_bits &= !(1u128 << moving);
         }
     }
 
@@ -858,14 +867,11 @@ impl GameLogic {
         dock_id: ObjectId,
         docker_id: ObjectId,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some((state, team, owner, pos)) = self.objects.get(&docker_id).map(|o| {
-            (
-                o.ai_state().clone(),
-                o.team,
-                o.owner_player_id,
-                o.get_position(),
-            )
-        }) else {
+        let Some((state, team, owner, pos)) = self
+            .objects
+            .get(&docker_id)
+            .map(|o| (o.ai_state(), o.team, o.owner_player_id, o.get_position()))
+        else {
             return Ok(());
         };
         match state {
@@ -873,25 +879,27 @@ impl GameLogic {
                 let scan = self.collector_warehouse_scan(docker_id, owner);
                 if let Some(next) =
                     self.find_nearest_harvestable_supply_within(team, pos, scan, docker_id)
+                    && next != dock_id
+                    && let Some(dest) = self.objects.get(&next).map(|s| s.get_position())
                 {
-                    if next != dock_id {
-                        if let Some(dest) = self.objects.get(&next).map(|s| s.get_position()) {
-                            if let Some(obj) = self.objects.get_mut(&docker_id) {
-                                obj.set_target_with_operation(
-                                    Some(next),
-                                    &mut self.events.attack_events,
-                                    &mut crate::game_logic::ObjectAudio::queue(
-                                        &mut self.queued_audio_events,
-                                    ),
-                                    self.timing.frame,
-                                    &mut crate::game_logic::ScriptPresentationEffects::default()
-                                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                                );
-                            }
-                            self.path_approach_with_state(docker_id, dest, AIState::Gathering);
-                            return Ok(());
-                        }
+                    if let Some(obj) = self.objects.get_mut(&docker_id) {
+                        obj.set_target_with_operation(
+                            Some(next),
+                            &mut self.events.attack_events,
+                            &mut crate::game_logic::ObjectAudio::queue(
+                                &mut self.queued_audio_events,
+                            ),
+                            self.timing.frame,
+                            &mut crate::game_logic::ScriptPresentationEffects::default()
+                                .reborrow_for_world(
+                                    &mut self.partition_manager,
+                                    &self.host_trigger_world,
+                                    &self.team_factory,
+                                ),
+                        );
                     }
+                    self.path_approach_with_state(docker_id, dest, AIState::Gathering);
+                    return Ok(());
                 }
                 self.begin_supply_regroup(docker_id, team, owner, pos)?;
             }
@@ -1149,12 +1157,11 @@ impl GameLogic {
             .objects
             .get(&collector_id)
             .and_then(|collector| collector.work.supply.preferred_dock_id);
-        if let Some(center_id) = preferred {
-            if self.supply_center_accepts_deposit(center_id, team, owner_player_id)
-                && self.supply_center_clear_to_approach(center_id, collector_id)
-            {
-                return Some(center_id);
-            }
+        if let Some(center_id) = preferred
+            && self.supply_center_accepts_deposit(center_id, team, owner_player_id)
+            && self.supply_center_clear_to_approach(center_id, collector_id)
+        {
+            return Some(center_id);
         }
         // Snapshot candidates before clearance reconciliation: observing a
         // dock queue can consume cancellation epochs and needs `&mut self`.

@@ -332,7 +332,7 @@ impl GameLogic {
         for &obj in objects {
             let p = obj.get_position();
             let supply = obj.is_kind_of(KindOf::SupplySource);
-            if !supply && (*obj.geometry_info()).authored {
+            if !supply && obj.geometry_info().authored {
                 // Out of touch even with the widest factory apron on both sides.
                 const APRONS: f32 = 200.0;
                 let touch = place_r.max(query_radius) + Self::structure_place_radius(obj) + APRONS;
@@ -341,7 +341,7 @@ impl GameLogic {
             let r = Self::structure_place_radius(obj)
                 + self.factory_exit_widths(&obj.identity.template_name).1.max(0.0);
             if supply {
-                let geometry = &(*obj.geometry_info());
+                let geometry = obj.geometry_info();
                 supply_sources.push(if geometry.authored {
                     PlacementShape {
                         x: p.x,
@@ -440,8 +440,8 @@ impl GameLogic {
                 // Rect_Circle), not on a center-distance radius sum. Objects
                 // without authored geometry keep the port's radius residual
                 // as a circle shape.
-                let obj_shape = if (*obj.geometry_info()).authored {
-                    let geometry = &(*obj.geometry_info());
+                let obj_shape = if obj.geometry_info().authored {
+                    let geometry = obj.geometry_info();
                     PlacementShape {
                         x: p.x,
                         z: p.z,
@@ -523,7 +523,7 @@ impl GameLogic {
                     continue;
                 }
                 let p = obj.get_position();
-                let geometry = &(*obj.geometry_info());
+                let geometry = obj.geometry_info();
                 let his_shape = PlacementShape {
                     x: p.x,
                     z: p.z,
@@ -712,7 +712,7 @@ impl GameLogic {
                 let transform = glam::Mat4::from_translation(glam::Vec3::new(p.x, p.y, p.z))
                     * glam::Mat4::from_rotation_y(angle);
                 let (major, minor, is_box) = {
-                    let g = &(*obj.geometry_info());
+                    let g = obj.geometry_info();
                     if g.authored {
                         (
                             g.major_radius.max(1.0),

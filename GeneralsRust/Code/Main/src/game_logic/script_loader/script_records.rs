@@ -102,14 +102,15 @@ pub(super) fn load_map_scripts_from_chunky_with_catalog(
     let script_lists: Vec<_> = scripts.lists.drain(..).map(|list| *list).collect();
     let total = count_scripts(&script_lists);
 
-    if total == 0 {
-        if let Some(result) = load_sides_list_fallback(&map_path, body, &chunky.toc, names, scripts)? {
-            info!(
-                "PlayerScriptsList in '{}' decoded empty; using SidesList fallback instead",
-                map_path.display()
-            );
-            return Ok(Some(result));
-        }
+    if total == 0
+        && let Some(result) =
+            load_sides_list_fallback(&map_path, body, &chunky.toc, names, scripts)?
+    {
+        info!(
+            "PlayerScriptsList in '{}' decoded empty; using SidesList fallback instead",
+            map_path.display()
+        );
+        return Ok(Some(result));
     }
 
     info!(

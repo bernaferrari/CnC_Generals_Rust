@@ -53,10 +53,10 @@ impl GameLogic {
             source.get_controlling_player_id()
         };
         for id in &members {
-            if let Some(object) = self.host_object_mut(ObjectId(*id)) {
-                if object.has_ai_update_interface() {
-                    object.orders.is_recruitable = true;
-                }
+            if let Some(object) = self.host_object_mut(ObjectId(*id))
+                && object.has_ai_update_interface()
+            {
+                object.orders.is_recruitable = true;
             }
         }
         let Some(player) = controller.and_then(|id| self.roster.players.get(&id)) else {

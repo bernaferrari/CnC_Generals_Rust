@@ -39,10 +39,10 @@ impl GameLogic {
             return Ok(true);
         }
         // Derived pre-gate work is observable even when the command is refused.
-        if matches!(module.as_str(), "dozeraiupdate" | "workeraiupdate") {
-            if let Some(unit) = self.objects.get_mut(&id) {
-                unit.set_actively_constructing(false);
-            }
+        if matches!(module.as_str(), "dozeraiupdate" | "workeraiupdate")
+            && let Some(unit) = self.objects.get_mut(&id)
+        {
+            unit.set_actively_constructing(false);
         }
         if module == "jetaiupdate" {
             self.receiving_jet_producer_location_owned(id);
@@ -94,11 +94,9 @@ impl GameLogic {
                 id,
                 crate::game_logic::host_hacker_income::PendingHackerCommand::AiIdle,
             ) {
-                if was_hacking {
-                    if let Some(unit) = self.objects.get_mut(&id) {
-                        unit.orders.last_command_source =
-                            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-                    }
+                if was_hacking && let Some(unit) = self.objects.get_mut(&id) {
+                    unit.orders.last_command_source =
+                        crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                 }
                 return Ok(true);
             }
@@ -123,21 +121,22 @@ impl GameLogic {
             unit.aircraft.jet_ai.has_pending_command = false;
             unit.aircraft.jet_ai.allow_interrupt_for_reload = false;
         }
-        if module == "chinookaiupdate" {
-            if let Some(ai) = self
+        if module == "chinookaiupdate"
+            && let Some(ai) = self
                 .objects
                 .get_mut(&id)
                 .and_then(|unit| unit.aircraft.chinook_ai.as_mut())
-            {
-                if matches!(ai.flight_status,
-                    generals_sim::chinook::ChinookFlightStatus::TakingOff
+        {
+            if matches!(
+                ai.flight_status,
+                generals_sim::chinook::ChinookFlightStatus::TakingOff
                     | generals_sim::chinook::ChinookFlightStatus::Landing
-                    | generals_sim::chinook::ChinookFlightStatus::DoingCombatDrop) {
-                    ai.pending_command = Some(generals_sim::chinook::ChinookPendingCommand::Idle);
-                    return Ok(true);
-                }
-                ai.pending_command = None;
+                    | generals_sim::chinook::ChinookFlightStatus::DoingCombatDrop
+            ) {
+                ai.pending_command = Some(generals_sim::chinook::ChinookPendingCommand::Idle);
+                return Ok(true);
             }
+            ai.pending_command = None;
         }
         // Assault/Dozer/Worker/Supply/Railed/Deploy/POW source-AI Idle reaches
         // inherited privateIdle without their player-only resets/cancellation.

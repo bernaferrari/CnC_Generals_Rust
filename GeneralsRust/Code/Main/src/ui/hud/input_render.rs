@@ -28,17 +28,17 @@ impl GameHUD {
         }
 
         // Check minimap clicks
-        if let Some((world_x, world_y)) = self.minimap.world_coords_from_click(x, y) {
-            if button == MouseButton::Left {
-                // C++ place building via radar/minimap residual when placement armed.
-                if let Some(template) = self.construction_panel.pending_structure_placement.take() {
-                    return Some(UIEvent::PlaceStructureAt {
-                        template_name: template,
-                        location: Vec3::new(world_x, 0.0, world_y),
-                    });
-                }
-                return Some(UIEvent::FocusCamera(Vec3::new(world_x, 0.0, world_y)));
+        if let Some((world_x, world_y)) = self.minimap.world_coords_from_click(x, y)
+            && button == MouseButton::Left
+        {
+            // C++ place building via radar/minimap residual when placement armed.
+            if let Some(template) = self.construction_panel.pending_structure_placement.take() {
+                return Some(UIEvent::PlaceStructureAt {
+                    template_name: template,
+                    location: Vec3::new(world_x, 0.0, world_y),
+                });
             }
+            return Some(UIEvent::FocusCamera(Vec3::new(world_x, 0.0, world_y)));
         }
 
         // Check construction panel clicks
@@ -48,23 +48,23 @@ impl GameHUD {
             // The row remains visible until the authoritative production queue
             // changes and presentation resynchronizes it; do not remove it as
             // optimistic client state.
-            if button == MouseButton::Left {
-                if let Some(idx) = self.construction_panel.clicked_queue_slot(x, y) {
-                    let item = &self.construction_panel.building_queue[idx];
-                    return Some(if item.is_upgrade {
-                        crate::ui::UIEvent::CancelUpgradeProduction {
-                            upgrade_name: item.item_name.clone(),
-                            production_id: item.production_id,
-                            queue_index: idx,
-                        }
-                    } else {
-                        crate::ui::UIEvent::CancelUnitProduction {
-                            template_name: item.item_name.clone(),
-                            production_id: item.production_id,
-                            queue_index: idx,
-                        }
-                    });
-                }
+            if button == MouseButton::Left
+                && let Some(idx) = self.construction_panel.clicked_queue_slot(x, y)
+            {
+                let item = &self.construction_panel.building_queue[idx];
+                return Some(if item.is_upgrade {
+                    crate::ui::UIEvent::CancelUpgradeProduction {
+                        upgrade_name: item.item_name.clone(),
+                        production_id: item.production_id,
+                        queue_index: idx,
+                    }
+                } else {
+                    crate::ui::UIEvent::CancelUnitProduction {
+                        template_name: item.item_name.clone(),
+                        production_id: item.production_id,
+                        queue_index: idx,
+                    }
+                });
             }
 
             let mut clicked_construction: Option<(String, String, i32, bool)> = None;
@@ -88,40 +88,39 @@ impl GameHUD {
                 }
             }
 
-            if button == MouseButton::Left {
-                if let Some((item_name, display_name, cost, enabled)) = clicked_construction {
-                    if !enabled {
-                        return None;
-                    }
-                    let cost_str = cost.to_string();
-                    // C++ structure cameo: enter placement mode (DozerConstruct on map click).
-                    if self.construction_panel.is_structure_tab() {
-                        self.construction_panel.pending_structure_placement =
-                            Some(item_name.clone());
-                        let message = localization::localize_with_args(
-                            "hud.message.place_structure",
-                            "Select location for {name} (${cost} Credits)",
-                            &[("name", display_name.as_str()), ("cost", cost_str.as_str())],
-                        );
-                        self.add_message(&message, MessageType::Construction);
-                        return Some(crate::ui::UIEvent::BeginStructurePlacement {
-                            template_name: item_name,
-                        });
-                    }
-                    // Unit/aircraft/vehicle cameo: authoritative factory queue.
-                    self.construction_panel
-                        .add_to_queue(&item_name, &display_name, cost, 5.0);
+            if button == MouseButton::Left
+                && let Some((item_name, display_name, cost, enabled)) = clicked_construction
+            {
+                if !enabled {
+                    return None;
+                }
+                let cost_str = cost.to_string();
+                // C++ structure cameo: enter placement mode (DozerConstruct on map click).
+                if self.construction_panel.is_structure_tab() {
+                    self.construction_panel.pending_structure_placement = Some(item_name.clone());
                     let message = localization::localize_with_args(
-                        "hud.message.build_queue_start",
-                        "Building {name} (${cost} Credits)",
+                        "hud.message.place_structure",
+                        "Select location for {name} (${cost} Credits)",
                         &[("name", display_name.as_str()), ("cost", cost_str.as_str())],
                     );
                     self.add_message(&message, MessageType::Construction);
-                    return Some(crate::ui::UIEvent::QueueUnitProduction {
+                    return Some(crate::ui::UIEvent::BeginStructurePlacement {
                         template_name: item_name,
-                        quantity: 1,
                     });
                 }
+                // Unit/aircraft/vehicle cameo: authoritative factory queue.
+                self.construction_panel
+                    .add_to_queue(&item_name, &display_name, cost, 5.0);
+                let message = localization::localize_with_args(
+                    "hud.message.build_queue_start",
+                    "Building {name} (${cost} Credits)",
+                    &[("name", display_name.as_str()), ("cost", cost_str.as_str())],
+                );
+                self.add_message(&message, MessageType::Construction);
+                return Some(crate::ui::UIEvent::QueueUnitProduction {
+                    template_name: item_name,
+                    quantity: 1,
+                });
             } // Left button construction cameo
         }
 
@@ -373,49 +372,49 @@ impl Renderable for GameHUD {
         }
 
         // Render construction panel if visible
-        if self.construction_panel.visible {
-            if let Some(building) = &self.construction_panel.selected_building {
-                let panel_label =
-                    localization::localize("hud.panel.construction", "Construction Panel");
-                let building_display = localized_entry(building);
-                println!("{panel_label} - {building_display}");
+        if self.construction_panel.visible
+            && let Some(building) = &self.construction_panel.selected_building
+        {
+            let panel_label =
+                localization::localize("hud.panel.construction", "Construction Panel");
+            let building_display = localized_entry(building);
+            println!("{panel_label} - {building_display}");
 
-                let disabled_label =
-                    localization::localize("hud.panel.button_state_disabled", "[DISABLED]");
-                let hovered_label =
-                    localization::localize("hud.panel.button_state_hovered", "[HOVERED]");
+            let disabled_label =
+                localization::localize("hud.panel.button_state_disabled", "[DISABLED]");
+            let hovered_label =
+                localization::localize("hud.panel.button_state_hovered", "[HOVERED]");
 
-                for button in &self.construction_panel.construction_buttons {
-                    let state = if !button.enabled {
-                        disabled_label.as_str()
-                    } else if button.hovered {
-                        hovered_label.as_str()
+            for button in &self.construction_panel.construction_buttons {
+                let state = if !button.enabled {
+                    disabled_label.as_str()
+                } else if button.hovered {
+                    hovered_label.as_str()
+                } else {
+                    ""
+                };
+
+                println!(
+                    "  {} - ${} {} {:?}",
+                    button.display_name, button.cost, state, button.build_key
+                );
+            }
+
+            // Render build queue
+            if !self.construction_panel.building_queue.is_empty() {
+                let build_queue_label =
+                    localization::localize("hud.panel.build_queue", "Build Queue");
+                let waiting_label = localization::localize("hud.panel.waiting", "Waiting");
+                println!("{build_queue_label}:");
+                for (i, item) in self.construction_panel.building_queue.iter().enumerate() {
+                    if i == 0 {
+                        println!(
+                            "  ⚡ {} - {:.1}% complete",
+                            item.display_name,
+                            item.progress * 100.0
+                        );
                     } else {
-                        ""
-                    };
-
-                    println!(
-                        "  {} - ${} {} {:?}",
-                        button.display_name, button.cost, state, button.build_key
-                    );
-                }
-
-                // Render build queue
-                if !self.construction_panel.building_queue.is_empty() {
-                    let build_queue_label =
-                        localization::localize("hud.panel.build_queue", "Build Queue");
-                    let waiting_label = localization::localize("hud.panel.waiting", "Waiting");
-                    println!("{build_queue_label}:");
-                    for (i, item) in self.construction_panel.building_queue.iter().enumerate() {
-                        if i == 0 {
-                            println!(
-                                "  ⚡ {} - {:.1}% complete",
-                                item.display_name,
-                                item.progress * 100.0
-                            );
-                        } else {
-                            println!("  ⏳ {} - {}", item.display_name, waiting_label);
-                        }
+                        println!("  ⏳ {} - {}", item.display_name, waiting_label);
                     }
                 }
             }

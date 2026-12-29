@@ -362,8 +362,7 @@ impl CnCGameEngine {
                         None,
                     );
                 }
-                effects
-                    .with_manager(|manager, effects| ensure_live_quit_menu_layout(manager, effects))
+                effects.with_manager(ensure_live_quit_menu_layout)
             })?;
             let quit_save_load = quit_layout
                 && self.with_receiving_menu_effects(|effects| {
@@ -443,8 +442,7 @@ impl CnCGameEngine {
                         None,
                     );
                 }
-                effects
-                    .with_manager(|manager, effects| ensure_live_quit_menu_layout(manager, effects))
+                effects.with_manager(ensure_live_quit_menu_layout)
             })?;
             let popup_visible = self.with_receiving_menu_effects(|effects| {
                 effects.with_manager(|manager, _| live_popup_save_load_is_visible(manager))
@@ -874,7 +872,7 @@ impl CnCGameEngine {
             // Template residual prefers presentation freeze names.
             let template = unit_candidates
                 .iter()
-                .find(|n| self.presentation_or_boot_has_template(**n))
+                .find(|n| self.presentation_or_boot_has_template(n))
                 .map(|s| (*s).to_string())
                 .unwrap_or(requested);
             if let Some(pid) = producer {
@@ -910,10 +908,10 @@ impl CnCGameEngine {
                 // Freeze/residual name lists can contain AmericaInfantryRanger
                 // while GameLogic.templates only has the INI-loaded key
                 // (case / USA_ alias). Resolve to a real host template.
-                if let Some(resolved) = self.host_resolve_unit_template(&template) {
-                    if !try_names.iter().any(|s| s == &resolved) {
-                        try_names.insert(0, resolved);
-                    }
+                if let Some(resolved) = self.host_resolve_unit_template(&template)
+                    && !try_names.iter().any(|s| s == &resolved)
+                {
+                    try_names.insert(0, resolved);
                 }
                 let mut ok_name = None;
                 let mut last_fail = template.clone();
@@ -1277,7 +1275,7 @@ impl CnCGameEngine {
                         );
                         // Prefer newest residual producer (non-CC path already filtered).
                         candidates.sort_by_key(|id| id.0);
-                        if let Some(id) = candidates.into_iter().rev().next() {
+                        if let Some(id) = candidates.into_iter().next_back() {
                             targets.push(id);
                         }
                     }

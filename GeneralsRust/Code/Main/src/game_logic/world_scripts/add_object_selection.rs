@@ -35,13 +35,15 @@ impl GameLogic {
             .definitions.templates
             .get(&object.identity.template_name)
             .and_then(|template| template.draw.receiving_client_template.as_ref());
-        if carried.is_some() || receiver.is_some() || named_receiver.is_some() {
-            if object.identity.template_name != template.name || carried.is_none() || carried != receiver {
-                return Err(generals_sim::GameLogicError::Configuration(format!(
-                    "Object '{}' does not carry the receiving session's authored template",
-                    object.identity.template_name
-                )));
-            }
+        if (carried.is_some() || receiver.is_some() || named_receiver.is_some())
+            && (object.identity.template_name != template.name
+                || carried.is_none()
+                || carried != receiver)
+        {
+            return Err(generals_sim::GameLogicError::Configuration(format!(
+                "Object '{}' does not carry the receiving session's authored template",
+                object.identity.template_name
+            )));
         }
         Ok(())
     }
@@ -518,12 +520,10 @@ impl GameLogic {
                     .map(|obj| (obj.is_mobile(), obj.can_attack() || obj.armament.weapon.is_some()))
                     .unwrap_or((false, false));
                 if is_mobile {
-                    if can_attack {
-                        if let Some(obj) = self.objects.get_mut(&object_id) {
-                            obj.stop_attack(&mut crate::game_logic::ObjectAudio::queue(
-                                &mut self.queued_audio_events,
-                            ));
-                        }
+                    if can_attack && let Some(obj) = self.objects.get_mut(&object_id) {
+                        obj.stop_attack(&mut crate::game_logic::ObjectAudio::queue(
+                            &mut self.queued_audio_events,
+                        ));
                     }
                     let installed = self.move_object_with_pathfinding(
                         object_id,
@@ -547,19 +547,17 @@ impl GameLogic {
                                 ),
                             );
                         }
-                    } else if can_attack {
-                        if let Some(obj) = self.objects.get_mut(&object_id) {
-                            obj.motion.navigation.requested_destination = None;
-                            obj.motion.blocking.retry_path = false;
-                            if obj.ai_state() != AIState::Idle {
-                                obj.set_ai_state(
-                                    AIState::Idle,
-                                    self.timing.frame,
-                                    &mut crate::game_logic::ObjectAudio::queue(
-                                        &mut self.queued_audio_events,
-                                    ),
-                                );
-                            }
+                    } else if can_attack && let Some(obj) = self.objects.get_mut(&object_id) {
+                        obj.motion.navigation.requested_destination = None;
+                        obj.motion.blocking.retry_path = false;
+                        if obj.ai_state() != AIState::Idle {
+                            obj.set_ai_state(
+                                AIState::Idle,
+                                self.timing.frame,
+                                &mut crate::game_logic::ObjectAudio::queue(
+                                    &mut self.queued_audio_events,
+                                ),
+                            );
                         }
                     }
                 }
@@ -592,7 +590,7 @@ impl GameLogic {
             under_construction: obj.status.under_construction,
             construction_percent: obj.work.construction.percent,
             experience_level: obj.veterancy.experience.level,
-            ai_state: obj.ai_state().clone(),
+            ai_state: obj.ai_state(),
             can_attack: obj.can_attack(),
             can_move: obj.is_mobile(),
         })
@@ -724,15 +722,15 @@ impl GameLogic {
 
         // Demonstrate movement command
         println!("\n⚡ TESTING MOVEMENT COMMANDS:");
-        if let Some(player) = self.roster.players.get(&0) {
-            if !player.selected_objects.is_empty() {
-                let target_pos = Vec3::new(50.0, 0.0, 50.0);
-                self.command_move(0, target_pos);
-                println!(
-                    "   Commanded selected units to move to ({}, {}, {})",
-                    target_pos.x, target_pos.y, target_pos.z
-                );
-            }
+        if let Some(player) = self.roster.players.get(&0)
+            && !player.selected_objects.is_empty()
+        {
+            let target_pos = Vec3::new(50.0, 0.0, 50.0);
+            self.command_move(0, target_pos);
+            println!(
+                "   Commanded selected units to move to ({}, {}, {})",
+                target_pos.x, target_pos.y, target_pos.z
+            );
         }
 
         // Show visual info for rendering
@@ -859,23 +857,23 @@ impl GameLogic {
     pub fn ensure_skirmish_ai_starting_cash(&mut self, min_cash: u32) {
         let ai_ids: Vec<u32> = self.behavior.ai_manager.ai_players.keys().copied().collect();
         for pid in ai_ids {
-            if let Some(player) = self.roster.players.get_mut(&pid) {
-                if player.effective_supplies() < min_cash {
-                    let need = min_cash.saturating_sub(player.effective_supplies());
-                    log::info!(
-                        "Topping up AI player {} cash {} -> {} after map rebind",
-                        pid,
-                        player.effective_supplies(),
-                        min_cash
-                    );
-                    // Economy authority: gain delta to absolute floor, not host poke.
-                    player.apply_supply_gain(need, &mut self.events.economy_events);
-                    self.events.economy_events.record(
-                        player.id,
-                        player.effective_supplies(),
-                        player.power_available,
-                    );
-                }
+            if let Some(player) = self.roster.players.get_mut(&pid)
+                && player.effective_supplies() < min_cash
+            {
+                let need = min_cash.saturating_sub(player.effective_supplies());
+                log::info!(
+                    "Topping up AI player {} cash {} -> {} after map rebind",
+                    pid,
+                    player.effective_supplies(),
+                    min_cash
+                );
+                // Economy authority: gain delta to absolute floor, not host poke.
+                player.apply_supply_gain(need, &mut self.events.economy_events);
+                self.events.economy_events.record(
+                    player.id,
+                    player.effective_supplies(),
+                    player.power_available,
+                );
             }
         }
     }
@@ -1047,16 +1045,15 @@ impl GameLogic {
                     if matches!(
                         obj.ai_state(),
                         AIState::Moving | AIState::Constructing | AIState::Repairing
-                    ) {
-                        if obj.ai_state() != AIState::Idle {
-                            obj.set_ai_state(
-                                AIState::Idle,
-                                self.timing.frame,
-                                &mut crate::game_logic::ObjectAudio::queue(
-                                    &mut self.queued_audio_events,
-                                ),
-                            );
-                        }
+                    ) && obj.ai_state() != AIState::Idle
+                    {
+                        obj.set_ai_state(
+                            AIState::Idle,
+                            self.timing.frame,
+                            &mut crate::game_logic::ObjectAudio::queue(
+                                &mut self.queued_audio_events,
+                            ),
+                        );
                     }
                 }
                 if matches!(

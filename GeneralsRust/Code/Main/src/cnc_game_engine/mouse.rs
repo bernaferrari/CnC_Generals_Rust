@@ -276,7 +276,7 @@ impl LookAtHostModes {
             self.last_mouse_move_frame = 0;
         }
         self.last_mouse_move_frame
-            .wrapping_add(game_engine::common::game_common::LOGICFRAMES_PER_SECOND as u32)
+            .wrapping_add(game_engine::common::game_common::LOGICFRAMES_PER_SECOND)
             >= frame
     }
 
@@ -476,8 +476,7 @@ fn lookat_resolve_scroll_type(
 /// Duration is a wrapping unsigned difference of receiving GameClient frames.
 fn lookat_mmb_is_short_click(dx: f32, dy: f32, frames: u32) -> bool {
     dx.abs() <= LOOKAT_MMB_CLICK_PIXEL_OFFSET
-        && dy >= 0.0
-        && dy <= LOOKAT_MMB_CLICK_PIXEL_OFFSET
+        && (0.0..=LOOKAT_MMB_CLICK_PIXEL_OFFSET).contains(&dy)
         && frames < LOOKAT_MMB_CLICK_DURATION_FRAMES
 }
 
@@ -618,7 +617,7 @@ impl PhysicalGatherAttempt {
         };
         Some(Self {
             command_id: command.command_id,
-            issued_at: command.timestamp.clone(),
+            issued_at: command.timestamp,
             player_id: command.player_id,
             target_id: *target_id,
         })
@@ -1070,12 +1069,10 @@ fn presentation_object_can_force_attack(
                 {
                     possible = slave.weapon.present;
                 }
-            } else if let Some(rider) =
-                presentation_closest_rider(frame, attacker, target_pos)
+            } else if let Some(rider) = presentation_closest_rider(frame, attacker, target_pos)
+                && rider.weapon.present
             {
-                if rider.weapon.present {
-                    return true;
-                }
+                return true;
             }
         }
         return possible;
@@ -1089,10 +1086,10 @@ fn presentation_object_can_force_attack(
             if let Some(slave) = presentation_closest_spawn(frame, children, pos) {
                 test = slave;
             }
-        } else if !presentation_weapon_reaches(attacker, pos) {
-            if let Some(rider) = presentation_closest_rider(frame, attacker, pos) {
-                test = rider;
-            }
+        } else if !presentation_weapon_reaches(attacker, pos)
+            && let Some(rider) = presentation_closest_rider(frame, attacker, pos)
+        {
+            test = rider;
         }
     }
     presentation_weapon_reaches(test, pos)

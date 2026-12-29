@@ -429,10 +429,10 @@ impl Object {
         let p = self.get_position();
         // C++ Locomotor.cpp:2296-2300 / :2265-2267 — goal Z only when PRECISE_Z_POS.
         let mut preferred_raw = self.motion.locomotor.loco_preferred_height + surface_y;
-        if self.motion.locomotor.precise_z_pos {
-            if let Some(gy) = goal_y {
-                preferred_raw = gy;
-            }
+        if self.motion.locomotor.precise_z_pos
+            && let Some(gy) = goal_y
+        {
+            preferred_raw = gy;
         }
         let mut delta = preferred_raw - p.y;
         delta *= self.motion.locomotor.loco_preferred_height_damping;
@@ -731,11 +731,14 @@ impl Object {
             if matches!(self.motion.locomotor.loco_appearance, LocomotorAppearance::Other) {
                 self.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
             }
-        } else if self.is_kind_of(crate::game_logic::KindOf::Vehicle) {
-            if matches!(self.motion.locomotor.loco_appearance, LocomotorAppearance::Other) {
-                // Fail-closed: vehicles default treads-like (tanks common in host).
-                self.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
-            }
+        } else if self.is_kind_of(crate::game_logic::KindOf::Vehicle)
+            && matches!(
+                self.motion.locomotor.loco_appearance,
+                LocomotorAppearance::Other
+            )
+        {
+            // Fail-closed: vehicles default treads-like (tanks common in host).
+            self.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         }
     }
 

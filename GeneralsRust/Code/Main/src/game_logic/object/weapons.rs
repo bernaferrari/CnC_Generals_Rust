@@ -758,12 +758,12 @@ impl Object {
             return;
         }
         for slot in 0..3 {
-            if let Some(weapon) = self.armament.slot_mut(slot) {
-                if weapon.frame_clock_active {
-                    weapon.frame_clock_status = weapon.frame_status_at(frame);
-                    weapon.reloading_clip =
-                        weapon.frame_clock_status == WeaponFireStatus::ReloadingClip;
-                }
+            if let Some(weapon) = self.armament.slot_mut(slot)
+                && weapon.frame_clock_active
+            {
+                weapon.frame_clock_status = weapon.frame_status_at(frame);
+                weapon.reloading_clip =
+                    weapon.frame_clock_status == WeaponFireStatus::ReloadingClip;
             }
         }
         self.armament.firing.weapon_fire_status = if self.armament.firing.pre_attack_ready_at > frame as f32 / 30.0 + 1e-6 {
@@ -918,11 +918,11 @@ impl Object {
         let mut latest = f32::NEG_INFINITY;
         let mut firing_slot = 0u8;
         for slot in [0u8, 1, 2] {
-            if let Some(weapon) = self.armament.slot(slot) {
-                if weapon.last_fire_time >= latest {
-                    latest = weapon.last_fire_time;
-                    firing_slot = slot;
-                }
+            if let Some(weapon) = self.armament.slot(slot)
+                && weapon.last_fire_time >= latest
+            {
+                latest = weapon.last_fire_time;
+                firing_slot = slot;
             }
         }
         if !latest.is_finite() {
@@ -1128,12 +1128,12 @@ impl Object {
         if any_restart {
             let share = self.thing.template.weapons.share_weapon_reload_time;
             for slot in [0u8, 1, 2] {
-                if let Some(weapon) = self.armament.slot_mut(slot) {
-                    if share || restart_slots[slot as usize] {
-                        weapon.last_fire_time = current_time;
-                        if share {
-                            weapon.reloading_clip = true;
-                        }
+                if let Some(weapon) = self.armament.slot_mut(slot)
+                    && (share || restart_slots[slot as usize])
+                {
+                    weapon.last_fire_time = current_time;
+                    if share {
+                        weapon.reloading_clip = true;
                     }
                 }
             }
@@ -1212,8 +1212,8 @@ impl Object {
             self.turrets.turret_ai.turret_rotating = true;
         }
         self.turrets.turret_ai.turret_angle_deg = actual.to_degrees();
-        let aligned = Self::normalize_angle_rad(actual - desired).abs() <= rel_thresh.max(0.0);
-        aligned
+
+        Self::normalize_angle_rad(actual - desired).abs() <= rel_thresh.max(0.0)
     }
 
     /// C++ TurretAI::setTurretTargetObject (object-local).
@@ -1236,8 +1236,8 @@ impl Object {
             actual = Self::normalize_angle_rad(actual - pitch_rate);
         }
         self.turrets.turret_ai.turret_pitch_deg = actual.to_degrees();
-        let aligned = Self::normalize_angle_rad(actual - desired).abs() <= 1e-4;
-        aligned
+
+        Self::normalize_angle_rad(actual - desired).abs() <= 1e-4
     }
 
     /// No turret, or one that only waits for its next look at the field.
@@ -1681,11 +1681,11 @@ impl Object {
                 self.armament.firing.weapon_instances[slot as usize].rebuild_scatter_targets(&rule);
                 continue;
             }
-            if let Some(w) = self.armament.slot_mut(slot) {
-                if w.clip_size > 0 {
-                    w.ammo = Some(w.clip_size);
-                    w.reloading_clip = false;
-                }
+            if let Some(w) = self.armament.slot_mut(slot)
+                && w.clip_size > 0
+            {
+                w.ammo = Some(w.clip_size);
+                w.reloading_clip = false;
             }
         }
         self.armament.discharge.frame_to_force_reload = 0;

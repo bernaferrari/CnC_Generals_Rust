@@ -518,14 +518,13 @@ impl TextureManager {
                     .get_archive_filename_for_file(&candidate)
                     .map(|archive| format!("{archive}\u{0}{candidate}\u{0}{requested_name}"))
             });
-            if let (Some(shared), Some(key)) = (self.shared.as_ref(), shared_key.as_ref()) {
-                if let Some(raw) = shared.retail_texture_raw(key) {
+            if let (Some(shared), Some(key)) = (self.shared.as_ref(), shared_key.as_ref())
+                && let Some(raw) = shared.retail_texture_raw(key) {
                     self.raw_cache.insert(texture_key.clone(), raw);
                     self.shared_keys.insert(texture_key.clone(), key.clone());
                     self.known_missing_textures.remove(&texture_key);
                     return Ok(texture_key);
                 }
-            }
             let read = match dirs.as_deref_mut() {
                 Some(dirs) => archive_system.open_texture(&candidate, dirs),
                 None => archive_system.open_file_sync(&candidate),

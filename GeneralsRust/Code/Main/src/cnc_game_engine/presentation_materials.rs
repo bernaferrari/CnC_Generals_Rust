@@ -141,10 +141,9 @@ pub(super) fn prepare(
             object_id,
             expected,
         } = ack
+            && let Some(object) = logic.host_object_mut(object_id)
         {
-            if let Some(object) = logic.host_object_mut(object_id) {
-                object.acknowledge_second_material_pass(expected);
-            }
+            object.acknowledge_second_material_pass(expected);
         }
     }
     Ok(observations)

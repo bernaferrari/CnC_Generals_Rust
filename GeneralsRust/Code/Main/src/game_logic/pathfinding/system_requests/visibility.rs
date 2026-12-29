@@ -38,10 +38,10 @@ impl PathfindingSystem {
         if !self.attack_uses_line_of_sight() {
             return false;
         }
-        if let Some(atk) = attacker {
-            if !atk.is_kind_of(KindOf::AttackNeedsLineOfSight) {
-                return false;
-            }
+        if let Some(atk) = attacker
+            && !atk.is_kind_of(KindOf::AttackNeedsLineOfSight)
+        {
+            return false;
         }
         if let Some(v) = victim {
             // C++ isSignificantlyAboveTerrain — do not LOS-check flying victims.
@@ -51,27 +51,28 @@ impl PathfindingSystem {
         }
         // LOS_TERRAIN: leftover is_attack_view_blocked_by_obstacle
         // (skip Immobile — cannot path around terrain blockage).
-        if let Some(atk) = attacker {
-            if !atk.is_kind_of(KindOf::Immobile) {
-                let has_weapon = atk.armament.weapon.is_some() || atk.armament.secondary_weapon.is_some();
-                if has_weapon {
-                    // leftover Weapon::is_clear_goal_firing_line_of_sight_terrain
-                    // uses GeometryInfo::getMaxHeightAbovePosition as the eye.
-                    let eye_from = Self::leftover_firing_los_eye_y(atk, from.y);
-                    let eye_to = victim
-                        .map(|v| Self::leftover_firing_los_eye_y(v, to.y))
-                        .unwrap_or(to.y);
-                    if !self.is_clear_line_of_sight_terrain(
-                        Vec3::new(from.x, eye_from, from.z),
-                        Vec3::new(to.x, eye_to, to.z),
-                        ground_source,
-                    ) {
-                        return true;
-                    }
-                } else if !self.is_clear_line_of_sight_terrain(from, to, ground_source) {
-                    // leftover: no current weapon → terrain.is_clear_line_of_sight
+        if let Some(atk) = attacker
+            && !atk.is_kind_of(KindOf::Immobile)
+        {
+            let has_weapon =
+                atk.armament.weapon.is_some() || atk.armament.secondary_weapon.is_some();
+            if has_weapon {
+                // leftover Weapon::is_clear_goal_firing_line_of_sight_terrain
+                // uses GeometryInfo::getMaxHeightAbovePosition as the eye.
+                let eye_from = Self::leftover_firing_los_eye_y(atk, from.y);
+                let eye_to = victim
+                    .map(|v| Self::leftover_firing_los_eye_y(v, to.y))
+                    .unwrap_or(to.y);
+                if !self.is_clear_line_of_sight_terrain(
+                    Vec3::new(from.x, eye_from, from.z),
+                    Vec3::new(to.x, eye_to, to.z),
+                    ground_source,
+                ) {
                     return true;
                 }
+            } else if !self.is_clear_line_of_sight_terrain(from, to, ground_source) {
+                // leftover: no current weapon → terrain.is_clear_line_of_sight
+                return true;
             }
         }
         let mut skip_ids = [0u32; 5];
@@ -126,7 +127,7 @@ impl PathfindingSystem {
     /// Leftover `Weapon::is_clear_goal_firing_line_of_sight_terrain` eye:
     /// `GeometryInfo::getMaxHeightAbovePosition` when authored, else selection radius.
     pub(in super::super) fn leftover_firing_los_eye_y(obj: &Object, pos_y: f32) -> f32 {
-        let geom = &(*obj.geometry_info());
+        let geom = obj.geometry_info();
         let h = if geom.authored {
             geom.max_height_above_position()
         } else {

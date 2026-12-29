@@ -355,12 +355,10 @@ impl CnCGameEngine {
             PendingMapCommand::UnitAbility(_) => filtered_target.is_some(),
             PendingMapCommand::SpecialPower(_)
             | PendingMapCommand::ShortcutSpecialPower { .. }
-            | PendingMapCommand::Weapon(_) => {
-                if needs_object && !needs_pos {
-                    filtered_target.is_some()
-                } else {
-                    true
-                }
+            | PendingMapCommand::Weapon(_)
+                if needs_object && !needs_pos =>
+            {
+                filtered_target.is_some()
             }
             _ => true,
         }

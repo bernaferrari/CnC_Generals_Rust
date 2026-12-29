@@ -59,11 +59,11 @@ impl CnCGameEngine {
                 selected = dozers;
             }
             // C++ residual: if no builder in selection, auto-pick nearest friendly dozer/worker.
-            if selected.is_empty() || !selected.iter().any(|&id| is_dozer(id)) {
-                if let Some(auto) = self.find_nearest_friendly_dozer(player_id, location) {
-                    selected = vec![auto];
-                    self.host_set_selection(player_id, selected.clone());
-                }
+            if (selected.is_empty() || !selected.iter().any(|&id| is_dozer(id)))
+                && let Some(auto) = self.find_nearest_friendly_dozer(player_id, location)
+            {
+                selected = vec![auto];
+                self.host_set_selection(player_id, selected.clone());
             }
         }
 
@@ -129,41 +129,40 @@ impl CnCGameEngine {
             return false;
         }
 
-        if let Some(source_id) = builder_id {
-            if let Some(pending) = self
+        if let Some(source_id) = builder_id
+            && let Some(pending) = self
                 .game_logic
                 .pending_special_power_construction_for_template(source_id, &template)
-            {
-                let Some(power_type) = crate::command_system::special_power_type_from_template_name(
-                    &pending.special_power_name,
-                ) else {
-                    self.host_reject_control_bar_request(
-                        "admitted special-power construction lost its power mapping",
-                    );
-                    self.cancel_structure_placement_from_ui();
-                    return false;
-                };
-                self.host_admit_user_command(crate::command_system::GameCommand {
-                    command_type: crate::command_system::CommandType::DoSpecialPowerWithMetadata {
-                        power_type,
-                        special_power_name: pending.special_power_name,
-                        command_button_name: pending.command_button_name,
-                        options_bits: pending.options_bits,
-                        source_object_id: source_id.0,
-                        target: crate::command_system::PowerTarget::LocationFacing {
-                            pos: location,
-                            angle: orientation,
-                        },
-                    },
-                    player_id,
-                    command_id: 0,
-                    timestamp: crate::platform::wall_time_now(),
-                    selected_units: selected.clone(),
-                    modifier_keys: crate::command_system::ModifierKeys::default(),
-                });
+        {
+            let Some(power_type) = crate::command_system::special_power_type_from_template_name(
+                &pending.special_power_name,
+            ) else {
+                self.host_reject_control_bar_request(
+                    "admitted special-power construction lost its power mapping",
+                );
                 self.cancel_structure_placement_from_ui();
-                return true;
-            }
+                return false;
+            };
+            self.host_admit_user_command(crate::command_system::GameCommand {
+                command_type: crate::command_system::CommandType::DoSpecialPowerWithMetadata {
+                    power_type,
+                    special_power_name: pending.special_power_name,
+                    command_button_name: pending.command_button_name,
+                    options_bits: pending.options_bits,
+                    source_object_id: source_id.0,
+                    target: crate::command_system::PowerTarget::LocationFacing {
+                        pos: location,
+                        angle: orientation,
+                    },
+                },
+                player_id,
+                command_id: 0,
+                timestamp: crate::platform::wall_time_now(),
+                selected_units: selected.clone(),
+                modifier_keys: crate::command_system::ModifierKeys::default(),
+            });
+            self.cancel_structure_placement_from_ui();
+            return true;
         }
 
         let previous_site = self.orders.pending_structure_placement.as_ref().and_then(|p| p.grid_sites[0]);
@@ -508,18 +507,15 @@ impl CnCGameEngine {
                             continue;
                         }
                     }
-                    if self.ui_special_power_ready(*id) {
-                        if let Some(p) = self.ui_special_power_type_if_ready(*id) {
-                            if let Some(parsed) =
-                                exact_parsed_structure_power_for_button(&requested, p)
-                            {
-                                // Keep the exact parsed module identity.  The shared
-                                // UI button family is presentation-only; execution
-                                // must charge and fire the selected retail variant.
-                                resolved = Some(parsed);
-                                break;
-                            }
-                        }
+                    if self.ui_special_power_ready(*id)
+                        && let Some(p) = self.ui_special_power_type_if_ready(*id)
+                        && let Some(parsed) = exact_parsed_structure_power_for_button(&requested, p)
+                    {
+                        // Keep the exact parsed module identity.  The shared
+                        // UI button family is presentation-only; execution
+                        // must charge and fire the selected retail variant.
+                        resolved = Some(parsed);
+                        break;
                     }
                     // Live host special-power ready is boot residual only (no presentation UI residual).
                     // Boot special-power ready residual via helper.
@@ -683,10 +679,10 @@ impl CnCGameEngine {
                     &self.game_logic.services.world_services,
                 ));
             }
-            crate::command_system::CommandType::RemoveBeacon => {
-                if !self.host_command_xlat_multiplayer_meta() {
-                    return;
-                }
+            crate::command_system::CommandType::RemoveBeacon
+                if !self.host_command_xlat_multiplayer_meta() =>
+            {
+                return;
             }
             _ => {}
         }

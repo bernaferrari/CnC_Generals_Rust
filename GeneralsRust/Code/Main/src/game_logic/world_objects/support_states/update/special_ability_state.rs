@@ -944,12 +944,13 @@ impl GameLogic {
         // set OBJECT_STATUS_DISGUISED + STEALTHED.
         let Some((tpl, as_team, as_player, copied_disguise)) =
             self.objects.get(&special_target_id).map(|t| {
-                if t.status.disguised {
-                    if let (Some(dt), Some(dteam)) =
-                        (t.sensors.disguise.shown_template.as_ref(), t.sensors.disguise.shown_team)
-                    {
-                        return (dt.clone(), dteam, t.sensors.disguise.shown_player_id, true);
-                    }
+                if t.status.disguised
+                    && let (Some(dt), Some(dteam)) = (
+                        t.sensors.disguise.shown_template.as_ref(),
+                        t.sensors.disguise.shown_team,
+                    )
+                {
+                    return (dt.clone(), dteam, t.sensors.disguise.shown_player_id, true);
                 }
                 (t.identity.template_name.clone(), t.team, t.owner_player_id, false)
             })

@@ -202,7 +202,7 @@ impl CnCGameEngine {
         // Supplies residual via host-support authority.
         let pid = self.current_player_id;
         if let Some(frame) = self.last_presentation_frame.as_ref() {
-            if frame.local.player_id == pid && (frame.local.supplies as u32) >= floor {
+            if frame.local.player_id == pid && frame.local.supplies >= floor {
                 return;
             }
         } else if self.local.local_supplies.is_some_and(|s| s >= floor) {

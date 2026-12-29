@@ -896,13 +896,13 @@ impl CnCGameEngine {
         }
 
         // 2. Audio receipts and queued script-bus events.
-        if !batch.audio_receipts.is_empty() || !batch.audio_queued_events.is_empty() {
-            if let Some(audio) = self
-                .application.subsystem_manager
+        if (!batch.audio_receipts.is_empty() || !batch.audio_queued_events.is_empty())
+            && let Some(audio) = self
+                .application
+                .subsystem_manager
                 .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
-            {
-                audio.extend_audio_receipts_and_queued(batch.audio_receipts, Vec::new());
-            }
+        {
+            audio.extend_audio_receipts_and_queued(batch.audio_receipts, Vec::new());
         }
 
         self.queue_admitted_game_logic_audio(batch.audio_queued_events);

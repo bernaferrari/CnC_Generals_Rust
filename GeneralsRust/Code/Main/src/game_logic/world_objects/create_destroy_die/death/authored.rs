@@ -345,26 +345,25 @@ impl GameLogic {
                         presentation_effects,
                     );
                 }
-                if let Some(ocl) = self.choose_authored_die_entry(&ini.ocls) {
-                    if let Some(config) = ini
+                if let Some(ocl) = self.choose_authored_die_entry(&ini.ocls)
+                    && let Some(config) = ini
                         .ocls
                         .iter()
                         .position(|name| name == &ocl)
                         .and_then(|index| creations.get(index))
                         .and_then(Option::as_ref)
-                    {
-                        self.execute_receiving_die_ocl_with_effects(
-                            id,
-                            input.source,
-                            config,
-                            interpreter,
-                            presentation_effects,
-                        )?;
-                    }
+                {
+                    self.execute_receiving_die_ocl_with_effects(
+                        id,
+                        input.source,
+                        config,
+                        interpreter,
+                        presentation_effects,
+                    )?;
                 }
                 if let Some(weapon) = self.choose_authored_die_entry(&ini.weapons) {
                     let spec = crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadEphemeralWeaponSpec {
-                            module_source_index: declaration.source_index as u32,
+                            module_source_index: declaration.source_index,
                             weapon_template_name: weapon,
                             weapon_slot: crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponSlot::Primary,
                         };
@@ -387,7 +386,7 @@ impl GameLogic {
                     return Ok(());
                 }
                 let Some((source_index, family, config)) =
-                    self.choose_authored_slow_death(id, input, &declarations)
+                    self.choose_authored_slow_death(id, input, declarations)
                 else {
                     return Ok(());
                 };
@@ -419,10 +418,10 @@ impl GameLogic {
                 }
             }
             NativeDieKind::Topple | NativeDieKind::Collapse => {
-                if let Some(object) = self.objects.get_mut(&id) {
-                    if object.has_ai_update_interface() {
-                        object.life.native_die_runtime.ai_dead = true;
-                    }
+                if let Some(object) = self.objects.get_mut(&id)
+                    && object.has_ai_update_interface()
+                {
+                    object.life.native_die_runtime.ai_dead = true;
                 }
                 self.try_begin_structure_die_with_override_with_effects(
                     id,

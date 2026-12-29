@@ -592,10 +592,10 @@ fn resolve_via_file_system(path: &Path) -> Option<PathBuf> {
         return None;
     }
 
-    if let Ok(file_system) = get_file_system().lock() {
-        if file_system.does_file_exist(&candidate) {
-            return Some(PathBuf::from(candidate));
-        }
+    if let Ok(file_system) = get_file_system().lock()
+        && file_system.does_file_exist(&candidate)
+    {
+        return Some(PathBuf::from(candidate));
     }
 
     None
@@ -608,12 +608,11 @@ fn read_text_via_file_system(path: &Path) -> Option<String> {
     }
 
     let access = FileAccess::READ.combine(FileAccess::BINARY);
-    if let Ok(mut file_system) = get_file_system().lock() {
-        if let Some(mut file) = file_system.open_file(&candidate, access) {
-            if let Ok(bytes) = file.read_entire_and_close() {
-                return String::from_utf8(bytes).ok();
-            }
-        }
+    if let Ok(mut file_system) = get_file_system().lock()
+        && let Some(mut file) = file_system.open_file(&candidate, access)
+        && let Ok(bytes) = file.read_entire_and_close()
+    {
+        return String::from_utf8(bytes).ok();
     }
 
     None

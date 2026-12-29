@@ -137,7 +137,7 @@ impl HostAmbulanceAutoHealData {
 /// (elite/heroic promotion upgrade activation) wakes with UPDATE_SLEEP_NONE;
 /// `update()` self-heals then sleeps forever at max health; `onDamage` restarts
 /// after StartHealingDelay. HELD (garrisoned) still heals.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
 pub struct HostDefaultAutoHealData {
     /// Frame when the next self-heal pulse may run.
     pub wake_frame: u32,
@@ -149,18 +149,6 @@ pub struct HostDefaultAutoHealData {
     pub upgrade_active: bool,
     /// Set by leftover damage path; consumed on next tick.
     pub pending_damage: bool,
-}
-
-impl Default for HostDefaultAutoHealData {
-    fn default() -> Self {
-        Self {
-            wake_frame: 0,
-            soonest_heal_frame: 0,
-            stopped: false,
-            upgrade_active: false,
-            pending_damage: false,
-        }
-    }
 }
 
 impl HostDefaultAutoHealData {

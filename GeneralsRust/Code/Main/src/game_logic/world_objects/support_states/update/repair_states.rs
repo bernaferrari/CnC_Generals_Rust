@@ -377,10 +377,8 @@ impl GameLogic {
                     &dock.identity.template_name,
                 )
             });
-            if passthrough {
-                if let Some(docker) = self.objects.get_mut(&object_id) {
-                    docker.motion.blocking.ignored_obstacle_id = Some(support_target_id);
-                }
+            if passthrough && let Some(docker) = self.objects.get_mut(&object_id) {
+                docker.motion.blocking.ignored_obstacle_id = Some(support_target_id);
             }
             // AIDockMoveToExitState::onExit reports exit before the rally move
             // changes the outer AI state and records a cancellation epoch.

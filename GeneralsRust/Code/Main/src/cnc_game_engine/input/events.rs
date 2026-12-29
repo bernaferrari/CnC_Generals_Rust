@@ -186,10 +186,10 @@ impl CnCGameEngine {
 
     /// Process platform-specific window events through message handler
     pub fn process_platform_event(&mut self, event: &Event<()>) -> Result<bool> {
-        if let Event::WindowEvent { window_id, .. } = event {
-            if *window_id != self.application.window.id() {
-                return Ok(false);
-            }
+        if let Event::WindowEvent { window_id, .. } = event
+            && *window_id != self.application.window.id()
+        {
+            return Ok(false);
         }
         let result = self.control.message_processor.process_event(event);
         if let Some(active) = owned_focus_change(event, self.application.window.id()) {
@@ -820,17 +820,19 @@ impl CnCGameEngine {
                 .note_menu_wnd_click(physical, wnd_used, hit_wnd_widget);
             #[cfg(feature = "game_client")]
             {
-                if physical && wnd_used && hit_wnd_widget {
-                    if let Some(Some(name)) =
+                if physical
+                    && wnd_used
+                    && hit_wnd_widget
+                    && let Some(Some(name)) =
                         game_client::gui::os_wnd_widget_under_cursor_name_for_owner(
                             &receiving_window_manager,
                             x,
                             y,
                         )
-                    {
-                        self.host.interactive_playability
-                            .note_skirmish_path_gadget(true, &name);
-                    }
+                {
+                    self.host
+                        .interactive_playability
+                        .note_skirmish_path_gadget(true, &name);
                 }
             }
         }

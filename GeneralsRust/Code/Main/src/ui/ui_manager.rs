@@ -484,7 +484,7 @@ impl UIManager {
             && self.queued_ui_sound_event_count() == ui_sound_events_before
         {
             #[cfg(feature = "game_client")]
-            let submitted = if let Some(effects) = effects.as_deref_mut().filter(|effects| effects.has_menu_audio()) {
+            let submitted = if let Some(effects) = effects.filter(|effects| effects.has_menu_audio()) {
                 effects.play_menu_audio("GUIClick");
                 true
             } else {
@@ -715,7 +715,7 @@ impl UIManager {
         self.transition_to_screen(Screen::Victory);
     }
 
-    /// Set defeat state  
+    /// Set defeat state
     pub fn set_defeat(&mut self) {
         self.set_defeat_with_summary(None);
     }

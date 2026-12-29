@@ -113,14 +113,14 @@ impl GameLogic {
             .copied()
             .unwrap_or_default();
         let mut remaining = local.0;
-        if module.shared_n_sync {
-            if let Some(player) = self.controlling_player_for_special_power(object) {
-                remaining = player
-                    .authored_special_power_timers
-                    .get(template_lower)
-                    .copied()
-                    .unwrap_or(0.0);
-            }
+        if module.shared_n_sync
+            && let Some(player) = self.controlling_player_for_special_power(object)
+        {
+            remaining = player
+                .authored_special_power_timers
+                .get(template_lower)
+                .copied()
+                .unwrap_or(0.0);
         }
 
         // Object::setDisabled pauseAllSpecialPowers is represented in this port
@@ -452,10 +452,10 @@ impl GameLogic {
                 }
                 return true;
             }
-            if let Some(pid) = owner_id {
-                if let Some(player) = self.get_player_mut(pid) {
-                    player.reset_shared_special_power_timer(power, reload);
-                }
+            if let Some(pid) = owner_id
+                && let Some(player) = self.get_player_mut(pid)
+            {
+                player.reset_shared_special_power_timer(power, reload);
             }
             // Mirror onto living objects owned by the same controlling player.
             // C++ SharedNSync is per-Player, not per-faction.
@@ -730,10 +730,8 @@ impl GameLogic {
                     object.is_kind_of(KindOf::Structure))))
             .collect();
         for (object_id, index, template, shared, starts_paused, public, structure) in matches {
-            if shared {
-                if let Some(player) = self.roster.players.get_mut(&player_id) {
-                    player.authored_special_power_timers.insert(template, 0.0);
-                }
+            if shared && let Some(player) = self.roster.players.get_mut(&player_id) {
+                player.authored_special_power_timers.insert(template, 0.0);
             }
             if let Some(object) = self.objects.get_mut(&object_id) {
                 let state = object.abilities.special_powers.authored_special_power_timers.entry(index).or_default();
@@ -807,22 +805,21 @@ impl GameLogic {
             return false;
         }
 
-        if require_power_ready {
-            if let Some(owner_id) = self.player_owner_for_host_object(source) {
-                if self
-                    .roster.players
-                    .get(&owner_id)
-                    .is_some_and(|_| self.is_local_player(owner_id))
-                {
-                    let shroud_manager = self.services.world_services.shroud();
-                    let visible = shroud_manager
-                        .lock()
-                        .map(|shroud| shroud.can_see_object(owner_id, target_id.0))
-                        .unwrap_or(false);
-                    if !visible {
-                        return false;
-                    }
-                }
+        if require_power_ready
+            && let Some(owner_id) = self.player_owner_for_host_object(source)
+            && self
+                .roster
+                .players
+                .get(&owner_id)
+                .is_some_and(|_| self.is_local_player(owner_id))
+        {
+            let shroud_manager = self.services.world_services.shroud();
+            let visible = shroud_manager
+                .lock()
+                .map(|shroud| shroud.can_see_object(owner_id, target_id.0))
+                .unwrap_or(false);
+            if !visible {
+                return false;
             }
         }
 
@@ -1000,22 +997,21 @@ impl GameLogic {
         // an already running update.  Main's local player is the exact host
         // representation of C++ PLAYER_HUMAN; stale/poisoned visibility fails
         // closed rather than turning an unseen enemy into a valid target.
-        if require_power_ready {
-            if let Some(owner_id) = self.player_owner_for_host_object(source) {
-                if self
-                    .roster.players
-                    .get(&owner_id)
-                    .is_some_and(|_| self.is_local_player(owner_id))
-                {
-                    let shroud_manager = self.services.world_services.shroud();
-                    let visible = shroud_manager
-                        .lock()
-                        .map(|shroud| shroud.can_see_object(owner_id, target_id.0))
-                        .unwrap_or(false);
-                    if !visible {
-                        return false;
-                    }
-                }
+        if require_power_ready
+            && let Some(owner_id) = self.player_owner_for_host_object(source)
+            && self
+                .roster
+                .players
+                .get(&owner_id)
+                .is_some_and(|_| self.is_local_player(owner_id))
+        {
+            let shroud_manager = self.services.world_services.shroud();
+            let visible = shroud_manager
+                .lock()
+                .map(|shroud| shroud.can_see_object(owner_id, target_id.0))
+                .unwrap_or(false);
+            if !visible {
+                return false;
             }
         }
 

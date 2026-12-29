@@ -349,7 +349,7 @@ impl HostStructureCollapseData {
     /// One logic frame. Returns true when collapse completes. `gravity` is
     /// the receiving world's already-converted GlobalData acceleration.
     pub fn tick(&mut self, current_frame: u32, rng: &SessionRandom, gravity: f32) -> bool {
-        let done = match self.state {
+        match self.state {
             HostStructureCollapseState::Standing | HostStructureCollapseState::Done => false,
             HostStructureCollapseState::WaitingForStart => {
                 self.update_shudder(current_frame);
@@ -380,8 +380,7 @@ impl HostStructureCollapseData {
                     false
                 }
             }
-        };
-        done
+        }
     }
 }
 
@@ -396,8 +395,10 @@ pub struct CollapsePhaseNames {
 
 impl CollapsePhaseNames {
     fn is_empty(&self) -> bool {
-        self.initial.is_empty() && self.delay.is_empty()
-            && self.burst.is_empty() && self.final_phase.is_empty()
+        self.initial.is_empty()
+            && self.delay.is_empty()
+            && self.burst.is_empty()
+            && self.final_phase.is_empty()
     }
 
     /// The count is always one. Even a singleton advances the RNG, while an

@@ -807,7 +807,8 @@ fn dialog(
             Some(a),
             true,
         )
-    } else if let Some(a) = button(screen, "ButtonLoadConfirm") {
+    } else {
+        let a = button(screen, "ButtonLoadConfirm")?;
         (
             "Load game?",
             "Load game",
@@ -815,8 +816,6 @@ fn dialog(
             Some(a),
             false,
         )
-    } else {
-        return None;
     };
     let preview = if renaming {
         slots(screen)

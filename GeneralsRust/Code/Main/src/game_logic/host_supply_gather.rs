@@ -422,7 +422,7 @@ impl crate::game_logic::GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.drain_warehouse_script_set_values_with_effects(effects);
-        let frame = self.timing.frame as u32;
+        let frame = self.timing.frame;
         let objects = &self.objects;
         self.economy.income.warehouse_healing.retain(|id| {
             objects.get(&id).is_some_and(|object| {

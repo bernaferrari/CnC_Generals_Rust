@@ -97,10 +97,10 @@ impl GameLogic {
         }
 
         for (player_id, name) in cancelled {
-            if let Some(player) = self.roster.players.get_mut(&player_id) {
-                if let Some(queued) = player.find_queued_upgrade_name(&name) {
-                    player.queued_upgrades.remove(&queued);
-                }
+            if let Some(player) = self.roster.players.get_mut(&player_id)
+                && let Some(queued) = player.find_queued_upgrade_name(&name)
+            {
+                player.queued_upgrades.remove(&queued);
             }
             self.behavior.upgrade_effects.host_upgrades.record_cancel(&name, player_id);
         }

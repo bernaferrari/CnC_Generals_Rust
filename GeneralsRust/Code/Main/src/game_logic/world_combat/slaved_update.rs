@@ -218,13 +218,17 @@ impl GameLogic {
                 return Ok(());
             }
             self.set_owned_unmanned(id, presentation_effects)?;
-            if self.spawn_identity_matches(id, birth, epoch) {
-                if let Some(drone) = self.objects.get_mut(&id) {
-                    drone.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    self.set_ai_state_decision_aware_with_effects(id, AIState::Idle, presentation_effects)?;
-                }
+            if self.spawn_identity_matches(id, birth, epoch)
+                && let Some(drone) = self.objects.get_mut(&id)
+            {
+                drone.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
+                    &mut self.queued_audio_events,
+                ));
+                self.set_ai_state_decision_aware_with_effects(
+                    id,
+                    AIState::Idle,
+                    presentation_effects,
+                )?;
             }
             return Ok(());
         };
@@ -246,12 +250,11 @@ impl GameLogic {
             .objects
             .get(&id)
             .and_then(|drone| drone.identity.team_instance_id);
-        if let (Some(master_team), Some(drone_team)) = (master_identity, drone_identity) {
-            if self.host_team_relationship(master_team, drone_team)
+        if let (Some(master_team), Some(drone_team)) = (master_identity, drone_identity)
+            && self.host_team_relationship(master_team, drone_team)
                 != Some(game_engine::common::game_common::Relationship::Allies)
-            {
-                self.defect_host_object_with_effects(id, master_team, 0, presentation_effects)?;
-            }
+        {
+            self.defect_host_object_with_effects(id, master_team, 0, presentation_effects)?;
         }
         if data.stay_on_master_layer {
             self.set_owned_pathfinder_layer(id, master_layer);
@@ -456,8 +459,7 @@ impl GameLogic {
             | M::BETWEEN_FIRING_SHOTS_C
             | M::RELOADING_B
             | M::RELOADING_C;
-        object.model_condition_bits =
-            (object.model_condition_bits & !(clear.bits() as u128)) | flag.bits() as u128;
+        object.model_condition_bits = (object.model_condition_bits & !clear.bits()) | flag.bits();
     }
     fn slave_set_repair(
         &mut self,
@@ -508,10 +510,10 @@ impl GameLogic {
             }
             _ => None,
         };
-        if let Some(flag) = flag {
-            if let Some(object) = self.objects.get_mut(&id) {
-                Self::slave_set_model(object, flag);
-            }
+        if let Some(flag) = flag
+            && let Some(object) = self.objects.get_mut(&id)
+        {
+            Self::slave_set_model(object, flag);
         }
         self.store_slave_state(id, state.clone());
         if move_spot && data.repair_range != 0.0 {

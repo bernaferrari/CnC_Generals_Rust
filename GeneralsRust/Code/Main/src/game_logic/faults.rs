@@ -7,14 +7,11 @@ use super::GameLogic;
 use generals_sim::GameLogicResult;
 use std::collections::BTreeMap;
 
+#[derive(Default)]
 pub(crate) struct Faults {
     pub(crate) strict: bool,
     /// How often each part has failed in this match.
     seen: BTreeMap<String, u32>,
-}
-
-impl Default for Faults {
-    fn default() -> Self { Self { strict: cfg!(test), seen: BTreeMap::new() } }
 }
 
 impl Faults {

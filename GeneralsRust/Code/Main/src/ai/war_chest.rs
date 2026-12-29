@@ -121,7 +121,7 @@ impl AIPlayer {
         const TURN: u32 = 40 * 30;
         const LAST_BOXES: i32 = 6_000;
         self.general.saves = unpaid && cash < price + 200
-            && (near < LAST_BOXES || world.timing.frame / TURN % 2 == 0 || !self.general.under_attack(world.timing.frame, &centers));
+            && (near < LAST_BOXES || (world.timing.frame / TURN).is_multiple_of(2) || !self.general.under_attack(world.timing.frame, &centers));
         if near > 0 || !broke || world.timing.frame % 600 >= REVIEW_FRAMES { return; }
         let spare = world.host_objects().registered_values()
             .filter(|o| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_constructed() && !o.status.sold

@@ -144,15 +144,16 @@ impl GameLogic {
         }
         self.admit_local_drawable_selected(id);
         self.client_visible_contained_flash_as_selected(id);
-        let mass_selectable = self.objects.get(&id).is_some_and(|object| {
-            object.is_selectable() && !object.is_kind_of(KindOf::Structure)
-        });
-        if mass_selectable && let Some(player_id) = self.local_player_id() {
-            if let Some(player) = self.roster.players.get_mut(&player_id)
-                && !player.selected_objects.contains(&id)
-            {
-                player.selected_objects.push(id);
-            }
+        let mass_selectable = self
+            .objects
+            .get(&id)
+            .is_some_and(|object| object.is_selectable() && !object.is_kind_of(KindOf::Structure));
+        if mass_selectable
+            && let Some(player_id) = self.local_player_id()
+            && let Some(player) = self.roster.players.get_mut(&player_id)
+            && !player.selected_objects.contains(&id)
+        {
+            player.selected_objects.push(id);
         }
         true
     }

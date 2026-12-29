@@ -92,10 +92,10 @@ fn overlay_object_create_overrides_to_live(
     reskin_from: &str,
     properties: &std::collections::HashMap<String, String>,
 ) {
-    if let Some(manager_arc) = get_asset_manager() {
-        if let Ok(mut manager) = manager_arc.try_lock() {
-            manager.overlay_object_create_overrides(name, reskin_from, properties);
-        }
+    if let Some(manager_arc) = get_asset_manager()
+        && let Ok(mut manager) = manager_arc.try_lock()
+    {
+        manager.overlay_object_create_overrides(name, reskin_from, properties);
     }
 }
 

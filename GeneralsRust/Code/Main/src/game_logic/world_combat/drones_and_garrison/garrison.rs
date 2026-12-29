@@ -153,12 +153,13 @@ impl GameLogic {
         };
         let epoch = self.view.visual_world_epoch;
         self.set_owned_passenger_held(rider, false, effects);
-        if self.spawn_identity_matches(container_id, container_birth, epoch) {
-            if let Some(container) = self.objects.get_mut(&container_id) {
-                container.restore_garrison_original_team_if_empty_with_partition_owner(
-                    &mut self.events.ownership_events, &mut self.partition_manager,
-                );
-            }
+        if self.spawn_identity_matches(container_id, container_birth, epoch)
+            && let Some(container) = self.objects.get_mut(&container_id)
+        {
+            container.restore_garrison_original_team_if_empty_with_partition_owner(
+                &mut self.events.ownership_events,
+                &mut self.partition_manager,
+            );
         }
         true
     }
@@ -274,11 +275,11 @@ impl GameLogic {
             object.apply_motive_force(velocity * object.physics_get_mass(), self.timing.frame);
             object.motion.shock.pitch_rate = object.motion.physics.center_of_mass_offset * pitch;
         }
-        if let Some(container) = self.objects.get_mut(&container_id) {
-            if container.contained_unit_ids().is_empty() {
-                container.model_condition_bits &=
-                    !(1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit());
-            }
+        if let Some(container) = self.objects.get_mut(&container_id)
+            && container.contained_unit_ids().is_empty()
+        {
+            container.model_condition_bits &=
+                !(1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit());
         }
         let Some(object) = self.objects.get_mut(&rider) else {
             return true;
@@ -731,10 +732,10 @@ impl GameLogic {
             if let Some(player) = self.roster.players.get_mut(&pid) {
                 player.record_building_garrisoned();
             }
-        } else if let Some(team) = occupant_team {
-            if let Some(player) = self.roster.players.values_mut().find(|p| p.team == team) {
-                player.record_building_garrisoned();
-            }
+        } else if let Some(team) = occupant_team
+            && let Some(player) = self.roster.players.values_mut().find(|p| p.team == team)
+        {
+            player.record_building_garrisoned();
         }
         // C++ GarrisonContain::onContaining records the stat before it
         // recalculates the building's apparent controller.
@@ -778,21 +779,21 @@ impl GameLogic {
                 };
                 (Default::default(), stations)
             };
-            if let Some(container) = self.objects.get_mut(&container_id) {
-                if let Some(bd) = container.work.building_data.as_mut() {
-                    if enclosing {
-                        bd.garrison_fire_points = pristine;
-                        bd.garrison_fire_points_damaged = damaged;
-                        bd.garrison_fire_points_really_damaged = really;
-                        bd.garrison_point_occupant
-                            .resize(bd.garrison_fire_points.len(), None);
-                    } else {
-                        bd.garrison_station_points = stations;
-                        bd.garrison_point_occupant
-                            .resize(bd.garrison_station_points.len(), None);
-                    }
-                    bd.garrison_points_initialized = true;
+            if let Some(container) = self.objects.get_mut(&container_id)
+                && let Some(bd) = container.work.building_data.as_mut()
+            {
+                if enclosing {
+                    bd.garrison_fire_points = pristine;
+                    bd.garrison_fire_points_damaged = damaged;
+                    bd.garrison_fire_points_really_damaged = really;
+                    bd.garrison_point_occupant
+                        .resize(bd.garrison_fire_points.len(), None);
+                } else {
+                    bd.garrison_station_points = stations;
+                    bd.garrison_point_occupant
+                        .resize(bd.garrison_station_points.len(), None);
                 }
+                bd.garrison_points_initialized = true;
             }
         }
         // C++ findConditionIndex + redeployOccupants is enclosing-only.
@@ -803,18 +804,17 @@ impl GameLogic {
                 .get(&container_id)
                 .map(|c| garrison_condition_index(c.active_body_ledger.body_damage_state))
                 .unwrap_or(0);
-            if let Some(container) = self.objects.get_mut(&container_id) {
-                if let Some(bd) = container.work.building_data.as_mut() {
-                    if bd.garrison_points_condition != idx {
-                        bd.garrison_points_condition = idx;
-                        for slot in &mut bd.garrison_point_occupant {
-                            *slot = None;
-                        }
-                        let n = garrison_points_for_condition(bd, idx).len();
-                        if n > 0 {
-                            bd.garrison_point_occupant.resize(n, None);
-                        }
-                    }
+            if let Some(container) = self.objects.get_mut(&container_id)
+                && let Some(bd) = container.work.building_data.as_mut()
+                && bd.garrison_points_condition != idx
+            {
+                bd.garrison_points_condition = idx;
+                for slot in &mut bd.garrison_point_occupant {
+                    *slot = None;
+                }
+                let n = garrison_points_for_condition(bd, idx).len();
+                if n > 0 {
+                    bd.garrison_point_occupant.resize(n, None);
                 }
             }
         }
@@ -958,17 +958,19 @@ impl GameLogic {
             })
             .count();
         let hide = !first_detected && stealth_kind_count == occupants.len();
-        if let Some(container) = self.objects.get_mut(&container_id) {
-            if let Some(bd) = container.work.building_data.as_mut() {
-                if bd.original_team.is_none() {
-                    let has_team = container.identity.team_instance_id.is_some();
-                    bd.original_team = has_team.then_some(container.team);
-                    bd.original_garrison_player_id =
-                        container.identity.team_instance_id.and(container.owner_player_id);
-                    bd.original_team_instance_id = container.identity.team_instance_id;
-                }
-                bd.hide_garrisoned_state = hide;
+        if let Some(container) = self.objects.get_mut(&container_id)
+            && let Some(bd) = container.work.building_data.as_mut()
+        {
+            if bd.original_team.is_none() {
+                let has_team = container.identity.team_instance_id.is_some();
+                bd.original_team = has_team.then_some(container.team);
+                bd.original_garrison_player_id = container
+                    .identity
+                    .team_instance_id
+                    .and(container.owner_player_id);
+                bd.original_team_instance_id = container.identity.team_instance_id;
             }
+            bd.hide_garrisoned_state = hide;
         }
         let Some(owner) = first_owner else {
             // C++ only switches when the rider has a controlling Player and
@@ -1533,33 +1535,33 @@ impl GameLogic {
                 }
             }
         }
-        if let Some(container) = self.objects.get_mut(&cid) {
-            if let Some(bd) = container.work.building_data.as_mut() {
-                if bd.garrison_guns.len() <= point_index {
-                    bd.garrison_guns.resize(
-                        point_index + 1,
-                        crate::game_logic::GarrisonGunEffect::default(),
-                    );
-                }
-                let gun = &mut bd.garrison_guns[point_index];
-                gun.drawable_id = gun_id;
-                gun.last_effect_frame = self.timing.frame;
-                gun.firing = flash_muzzle;
+        if let Some(container) = self.objects.get_mut(&cid)
+            && let Some(bd) = container.work.building_data.as_mut()
+        {
+            if bd.garrison_guns.len() <= point_index {
+                bd.garrison_guns.resize(
+                    point_index + 1,
+                    crate::game_logic::GarrisonGunEffect::default(),
+                );
             }
+            let gun = &mut bd.garrison_guns[point_index];
+            gun.drawable_id = gun_id;
+            gun.last_effect_frame = self.timing.frame;
+            gun.firing = flash_muzzle;
         }
     }
 
     fn expire_garrison_gun_muzzle_flashes(&mut self, container_id: ObjectId, lifetime: u32) {
         let frame = self.timing.frame;
         let mut expire_ids = Vec::new();
-        if let Some(container) = self.objects.get_mut(&container_id) {
-            if let Some(bd) = container.work.building_data.as_mut() {
-                for gun in &mut bd.garrison_guns {
-                    if gun.firing && frame.saturating_sub(gun.last_effect_frame) > lifetime {
-                        gun.firing = false;
-                        if let Some(id) = gun.drawable_id {
-                            expire_ids.push(id);
-                        }
+        if let Some(container) = self.objects.get_mut(&container_id)
+            && let Some(bd) = container.work.building_data.as_mut()
+        {
+            for gun in &mut bd.garrison_guns {
+                if gun.firing && frame.saturating_sub(gun.last_effect_frame) > lifetime {
+                    gun.firing = false;
+                    if let Some(id) = gun.drawable_id {
+                        expire_ids.push(id);
                     }
                 }
             }

@@ -293,10 +293,10 @@ impl CnCGameEngine {
                         clear_previous,
                         source,
                     } => {
-                        if matches!(source, MenuLaunchSource::MainMenu) {
-                            if let Some(map) = self.host.campaign_map_override.take() {
-                                descriptor.map_name = map;
-                            }
+                        if matches!(source, MenuLaunchSource::MainMenu)
+                            && let Some(map) = self.host.campaign_map_override.take()
+                        {
+                            descriptor.map_name = map;
                         }
                         let mut cleared_here = false;
                         if clear_previous && self.game_logic.game_mode() != GameMode::None {

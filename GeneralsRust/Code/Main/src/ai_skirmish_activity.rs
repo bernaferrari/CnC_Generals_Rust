@@ -76,9 +76,7 @@ fn map_identity() -> String {
     HARNESS_MAP.into()
 }
 
-fn ai_owned<'a>(
-    logic: &'a GameLogic,
-) -> impl Iterator<Item = &'a crate::game_logic::object::Object> {
+fn ai_owned(logic: &GameLogic) -> impl Iterator<Item = &crate::game_logic::object::Object> {
     logic
         .host_objects()
         .registered_values()

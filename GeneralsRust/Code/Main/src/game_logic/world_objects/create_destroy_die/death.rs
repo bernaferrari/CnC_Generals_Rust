@@ -386,41 +386,41 @@ impl GameLogic {
                 presentation_effects,
             );
         }
-        if result.is_ok() {
-            if let Some(birth) = dying_generation {
-                // C++ Object::onDie next removes radar data, then starts the
-                // Drawable terrain-decal fade. Sim owns those admission checks
-                // and their order; Main performs only the host effects.
-                result = self
-                    .execute_owned_object_death_radar_decal_cleanup(id, birth, dying_epoch)
-                    .map(|_| ());
-            }
+        if result.is_ok()
+            && let Some(birth) = dying_generation
+        {
+            // C++ Object::onDie next removes radar data, then starts the
+            // Drawable terrain-decal fade. Sim owns those admission checks
+            // and their order; Main performs only the host effects.
+            result = self
+                .execute_owned_object_death_radar_decal_cleanup(id, birth, dying_epoch)
+                .map(|_| ());
         }
-        if result.is_ok() {
-            if let Some(birth) = dying_generation {
-                // C++ Object::onDie next notifies the producer's SpawnBehavior.
-                // Sim owns producer/roster admission, replacement deadline
-                // selection, the AggregateHealth branch, and effect ordering.
-                result = self
-                    .execute_owned_object_death_spawn_notification(
-                        id,
-                        birth,
-                        dying_epoch,
-                        input.and_then(|damage| damage.source),
-                        presentation_effects,
-                    )
-                    .map(|_| ());
-            }
+        if result.is_ok()
+            && let Some(birth) = dying_generation
+        {
+            // C++ Object::onDie next notifies the producer's SpawnBehavior.
+            // Sim owns producer/roster admission, replacement deadline
+            // selection, the AggregateHealth branch, and effect ordering.
+            result = self
+                .execute_owned_object_death_spawn_notification(
+                    id,
+                    birth,
+                    dying_epoch,
+                    input.and_then(|damage| damage.source),
+                    presentation_effects,
+                )
+                .map(|_| ());
         }
-        if result.is_ok() {
-            if let Some(birth) = dying_generation {
-                // C++ Object::onDie next refreshes partition/shroud/value/threat
-                // maintenance. Sim owns stamp validity, masks, gates, and the
-                // exact effect sequence; Main performs the host mutations.
-                result = self
-                    .execute_owned_object_death_partition_maintenance(id, birth, dying_epoch)
-                    .map(|_| ());
-            }
+        if result.is_ok()
+            && let Some(birth) = dying_generation
+        {
+            // C++ Object::onDie next refreshes partition/shroud/value/threat
+            // maintenance. Sim owns stamp validity, masks, gates, and the
+            // exact effect sequence; Main performs the host mutations.
+            result = self
+                .execute_owned_object_death_partition_maintenance(id, birth, dying_epoch)
+                .map(|_| ());
         }
         if result.is_ok() && dying_generation.is_some() {
             result = self.notify_owned_team_of_object_death_with_effects(
@@ -430,37 +430,37 @@ impl GameLogic {
                 dying_generation.map(|birth| (birth, dying_epoch)),
             );
         }
-        if result.is_ok() {
-            if let Some(birth) = dying_generation {
-                // C++ Object::onDie then performs local-loss EVA/fake-radar
-                // notification, idle-worker UI removal, and reconstruction
-                // restart/attacker transfer in that order.
-                result = self
-                    .execute_owned_object_death_loss_notification(
-                        id,
-                        birth,
-                        dying_epoch,
-                        input.and_then(|damage| damage.source),
-                    )
-                    .map(|_| ());
-            }
-        }
-        if result.is_ok() {
-            if let Some(birth) = dying_generation {
-                result = self
-                    .execute_owned_object_death_idle_worker_removal(id, birth, dying_epoch)
-                    .map(|_| ());
-            }
-        }
-        if result.is_ok() {
-            if let Some(birth) = dying_generation {
-                result = self.execute_owned_object_death_reconstruction_restart(
+        if result.is_ok()
+            && let Some(birth) = dying_generation
+        {
+            // C++ Object::onDie then performs local-loss EVA/fake-radar
+            // notification, idle-worker UI removal, and reconstruction
+            // restart/attacker transfer in that order.
+            result = self
+                .execute_owned_object_death_loss_notification(
                     id,
                     birth,
                     dying_epoch,
-                    presentation_effects,
-                );
-            }
+                    input.and_then(|damage| damage.source),
+                )
+                .map(|_| ());
+        }
+        if result.is_ok()
+            && let Some(birth) = dying_generation
+        {
+            result = self
+                .execute_owned_object_death_idle_worker_removal(id, birth, dying_epoch)
+                .map(|_| ());
+        }
+        if result.is_ok()
+            && let Some(birth) = dying_generation
+        {
+            result = self.execute_owned_object_death_reconstruction_restart(
+                id,
+                birth,
+                dying_epoch,
+                presentation_effects,
+            );
         }
         self.work.object_lifecycle_callback_depth -= 1;
         result
@@ -552,10 +552,10 @@ impl GameLogic {
                 )
         });
         if is_bridge_member {
-            if let Some(obj) = self.objects.get_mut(&id) {
-                if !obj.status.death.keep_as_rubble {
-                    obj.convert_bridge_to_rubble_husk(self.timing.frame);
-                }
+            if let Some(obj) = self.objects.get_mut(&id)
+                && !obj.status.death.keep_as_rubble
+            {
+                obj.convert_bridge_to_rubble_husk(self.timing.frame);
             }
             self.apply_owned_bridge_death_links_with_effects(id, presentation_effects)?;
             return Ok(());
@@ -626,15 +626,15 @@ impl GameLogic {
         let death_type = input
             .map(|input| input.death_type)
             .or_else(|| self.objects.get(&id).map(|object| object.status.death.kind));
-        if let Some(death_type) = death_type {
-            if self.try_apply_instant_death_with_effects(id, death_type, presentation_effects)? {
-                self.queue_after_death_completion(id, killer);
-                if let Some(obj) = self.objects.get_mut(&id) {
-                    obj.status.destroyed = true;
-                }
-
-                return Ok(());
+        if let Some(death_type) = death_type
+            && self.try_apply_instant_death_with_effects(id, death_type, presentation_effects)?
+        {
+            self.queue_after_death_completion(id, killer);
+            if let Some(obj) = self.objects.get_mut(&id) {
+                obj.status.destroyed = true;
             }
+
+            return Ok(());
         }
         let source = match input {
             Some(input) => input.source,
@@ -648,13 +648,14 @@ impl GameLogic {
             let p = crusher.get_position();
             Some((p.x, p.z))
         });
-        if let Some(obj) = self.objects.get_mut(&id) {
-            if !obj.active_body_ledger.front_crushed && !obj.active_body_ledger.back_crushed {
-                if let Some(input) = input {
-                    obj.fire_crush_die_from_input(input.damage_type, crusher_xz);
-                } else {
-                    obj.fire_crush_die_from_crusher(crusher_xz);
-                }
+        if let Some(obj) = self.objects.get_mut(&id)
+            && !obj.active_body_ledger.front_crushed
+            && !obj.active_body_ledger.back_crushed
+        {
+            if let Some(input) = input {
+                obj.fire_crush_die_from_input(input.damage_type, crusher_xz);
+            } else {
+                obj.fire_crush_die_from_crusher(crusher_xz);
             }
         }
         // BuildAssistant sell finish removes the object immediately.
@@ -1740,7 +1741,7 @@ impl GameLogic {
             .unwrap_or(0);
         let position = obj.get_position();
         let radius =
-            ((*obj.geometry_info()).major_radius + (*obj.geometry_info()).minor_radius) * 0.5 * 0.9;
+            (obj.geometry_info().major_radius + obj.geometry_info().minor_radius) * 0.5 * 0.9;
         let random_unit = self.timing.logic_random.next_u32() as f32 / u32::MAX as f32;
         let angle = match attacker_pos {
             Some((x, z)) => {

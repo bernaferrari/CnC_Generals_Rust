@@ -83,16 +83,18 @@ impl GameLogic {
             } else {
                 should_scan(20)
             };
-            if can_attack && !ai_auto_engage_paused && (poll || force_mood) {
-                if let Some(enemy_id) = self.get_next_mood_target(object_id, true, false) {
-                    // C++ AIAttackMoveToState::update: friend_endingMove +
-                    // setGoalObject + AI_ATTACK_OBJECT. No Hold / FindNewTarget
-                    // second opinion.
-                    return Some(AICommand::AttackTarget {
-                        object_id,
-                        target_id: enemy_id,
-                    });
-                }
+            if can_attack
+                && !ai_auto_engage_paused
+                && (poll || force_mood)
+                && let Some(enemy_id) = self.get_next_mood_target(object_id, true, false)
+            {
+                // C++ AIAttackMoveToState::update: friend_endingMove +
+                // setGoalObject + AI_ATTACK_OBJECT. No Hold / FindNewTarget
+                // second opinion.
+                return Some(AICommand::AttackTarget {
+                    object_id,
+                    target_id: enemy_id,
+                });
             }
             return self.tick_attack_move_blocked_progress(object_id, frame);
         }
@@ -428,18 +430,23 @@ impl GameLogic {
                     owner_player_id,
                     position,
                 ) {
-                    let driven = self.objects.get(&object_id)
-                        .is_some_and(|object| object.thing().template.docking.supply_truck_metadata.is_some());
-                    if let Some(dest) = self.objects.get(&center_id).filter(|_| !driven).map(|c| c.get_position()) {
-                        if position.distance(dest)
+                    let driven = self.objects.get(&object_id).is_some_and(|object| {
+                        object
+                            .thing()
+                            .template
+                            .docking
+                            .supply_truck_metadata
+                            .is_some()
+                    });
+                    if let Some(dest) = self
+                        .objects
+                        .get(&center_id)
+                        .filter(|_| !driven)
+                        .map(|c| c.get_position())
+                        && position.distance(dest)
                             > crate::game_logic::host_repair::DOZER_MIN_ACTION_TOLERANCE
-                        {
-                            self.path_approach_with_state(
-                                object_id,
-                                dest,
-                                AIState::ReturningResources,
-                            );
-                        }
+                    {
+                        self.path_approach_with_state(object_id, dest, AIState::ReturningResources);
                     }
                 } else {
                     // No reachable friendly center — C++ WantingState returns
@@ -477,7 +484,7 @@ impl GameLogic {
                 o.face_active(),
                 matches!(o.ai_state(), AIState::FacingObject),
                 o.face_goal_pos(),
-                o.ai_state().clone(),
+                o.ai_state(),
             ),
             None => return false,
         };
@@ -727,7 +734,7 @@ impl GameLogic {
             && unit.unit_ai_runtime.root_state() != AIState::AttackMoving;
         if let Some(u) = self.objects.get_mut(&unit_id) {
             u.set_ai_state(
-                state.clone(),
+                state,
                 self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
@@ -803,26 +810,26 @@ impl GameLogic {
 
         let mut moving = waiting || has_move_goal;
         // Combat can span the exact deadline. Consume a due retry once.
-        if sleep_until == frame || (walker && sleep_until != 0 && sleep_until < frame) {
-            if let Some(goal) = dest {
-                if let Some(o) = self.objects.get_mut(&object_id) {
-                    if walker {
-                        o.motion.navigation.attack_move_sleep_until = 0;
-                    }
-                    let landed_chinook = o.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
-                        ai.flight_status
-                            == generals_sim::chinook::ChinookFlightStatus::Landed
-                    });
-                    o.motion.navigation.is_final_goal = !o.is_parachuting()
-                        && !landed_chinook
-                        && !(o.aircraft.chinook_ai.is_some() && o.motion.navigation.allow_invalid_position)
-                        && o.adjust_destinations();
-                    o.motion.blocking.num_frames_blocked = 0;
-                    o.motion.blocking.is_blocked_and_stuck = false;
-                    o.set_status_moving(true);
+        if (sleep_until == frame || (walker && sleep_until != 0 && sleep_until < frame))
+            && let Some(goal) = dest
+        {
+            if let Some(o) = self.objects.get_mut(&object_id) {
+                if walker {
+                    o.motion.navigation.attack_move_sleep_until = 0;
                 }
-                moving = self.assign_unit_path(object_id, goal, &[]);
+                let landed_chinook = o.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
+                    ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed
+                });
+                o.motion.navigation.is_final_goal = !o.is_parachuting()
+                    && !landed_chinook
+                    && !(o.aircraft.chinook_ai.is_some()
+                        && o.motion.navigation.allow_invalid_position)
+                    && o.adjust_destinations();
+                o.motion.blocking.num_frames_blocked = 0;
+                o.motion.blocking.is_blocked_and_stuck = false;
+                o.set_status_moving(true);
             }
+            moving = self.assign_unit_path(object_id, goal, &[]);
         }
 
         if moving {
@@ -1070,26 +1077,27 @@ impl GameLogic {
                         .objects
                         .get(&target_id)
                         .map(|target| target.get_position())
+                        && let Some(unit) = self.objects.get_mut(&object_id)
+                        && !unit.unit_ai_runtime.machine_locked()
                     {
-                        if let Some(unit) = self.objects.get_mut(&object_id) {
-                            if !unit.unit_ai_runtime.machine_locked() {
-                                unit.unit_ai_runtime
-                                    .set_machine_goal_object(Some((target_id, position)));
-                                if hunt_child == Some(AIState::Attacking)
-                                    && unit.targeting.target != Some(target_id)
-                                {
-                                    unit.note_attack_target_with_operation(
-                                        target_id,
-                                        &mut self.events.attack_events,
-                                        &mut crate::game_logic::ObjectAudio::queue(
-                                            &mut self.queued_audio_events,
-                                        ),
-                                        self.timing.frame,
-                                        &mut effects
-                                            .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                                    );
-                                }
-                            }
+                        unit.unit_ai_runtime
+                            .set_machine_goal_object(Some((target_id, position)));
+                        if hunt_child == Some(AIState::Attacking)
+                            && unit.targeting.target != Some(target_id)
+                        {
+                            unit.note_attack_target_with_operation(
+                                target_id,
+                                &mut self.events.attack_events,
+                                &mut crate::game_logic::ObjectAudio::queue(
+                                    &mut self.queued_audio_events,
+                                ),
+                                self.timing.frame,
+                                &mut effects.reborrow_for_world(
+                                    &mut self.partition_manager,
+                                    &self.host_trigger_world,
+                                    &self.team_factory,
+                                ),
+                            );
                         }
                     }
                 } else if hunt_child.is_some() {

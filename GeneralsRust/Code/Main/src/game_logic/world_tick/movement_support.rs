@@ -260,14 +260,13 @@ impl GameLogic {
             self.stamp_march_contact(id, ground, effects)?;
         }
         self.admit_host_radar_disabled_edges(id);
-        if let Some(goal) = outcome.plant_goal {
-            if self
+        if let Some(goal) = outcome.plant_goal
+            && self
                 .objects
                 .get(&id)
                 .is_none_or(|unit| !unit.has_active_selected_follow_path())
-            {
-                self.apply_arrival_goal_snap(id, Some(goal));
-            }
+        {
+            self.apply_arrival_goal_snap(id, Some(goal));
         }
         self.finish_transport_return_phase_with_effects(id, effects)?;
         if outcome.enter_idle

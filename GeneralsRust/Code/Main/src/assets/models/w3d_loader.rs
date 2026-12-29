@@ -756,24 +756,20 @@ impl W3DLoader {
         // into already converted vertices and then retain it for a second render
         // transform.  HLOD uses its own exact `HLOD.Name.MeshName -> BoneIndex`
         // records below and must never take this generic name path.
-        if model.hlods.is_empty() && !model.hlod_parse_failed {
-            if let Some(ref hierarchy) = model.hierarchy {
-                if !hierarchy.pivots.is_empty() {
-                    if let Some(globals) = Self::compute_global_transforms(hierarchy) {
-                        for mesh in &mut model.meshes {
-                            if mesh.transform != Mat4::IDENTITY {
-                                continue;
-                            }
-                            if let Some(pivot_idx) =
-                                hierarchy.pivots.iter().position(|p| p.name == mesh.name)
-                            {
-                                let global = &globals[pivot_idx];
-                                mesh.transform = W3DModel::w3d_transform_to_render_basis(
-                                    Mat4::from_cols_array(global),
-                                );
-                            }
-                        }
-                    }
+        if model.hlods.is_empty()
+            && !model.hlod_parse_failed
+            && let Some(ref hierarchy) = model.hierarchy
+            && !hierarchy.pivots.is_empty()
+            && let Some(globals) = Self::compute_global_transforms(hierarchy)
+        {
+            for mesh in &mut model.meshes {
+                if mesh.transform != Mat4::IDENTITY {
+                    continue;
+                }
+                if let Some(pivot_idx) = hierarchy.pivots.iter().position(|p| p.name == mesh.name) {
+                    let global = &globals[pivot_idx];
+                    mesh.transform =
+                        W3DModel::w3d_transform_to_render_basis(Mat4::from_cols_array(global));
                 }
             }
         }
@@ -1028,7 +1024,9 @@ impl W3DLoader {
     pub(super) fn parse_hmodel_source_snap_points(data: &[u8]) -> Vec<W3dHmodelSnapPoint> {
         pub(super) const W3D_VECTOR_SIZE: usize = 12;
 
-        data.chunks_exact(W3D_VECTOR_SIZE)
+        data.as_chunks::<W3D_VECTOR_SIZE>()
+            .0
+            .iter()
             .filter_map(|record| {
                 Some(W3dHmodelSnapPoint {
                     source_position: [

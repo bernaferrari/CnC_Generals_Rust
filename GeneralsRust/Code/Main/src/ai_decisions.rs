@@ -402,10 +402,10 @@ impl AIDecisionSystem {
 
             // Specialized threats from authored weapon/KindOf facts — never
             // invent anti-air/armor from "Missile"/"RPG"/"Tank" name peels.
-            if let Some(weapon) = object.armament.weapon.as_ref() {
-                if weapon.can_target_air {
-                    has_anti_air = true;
-                }
+            if let Some(weapon) = object.armament.weapon.as_ref()
+                && weapon.can_target_air
+            {
+                has_anti_air = true;
             }
             if object.is_kind_of(KindOf::Vehicle) {
                 has_anti_armor = true;

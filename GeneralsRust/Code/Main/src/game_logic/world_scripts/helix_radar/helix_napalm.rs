@@ -251,11 +251,25 @@ impl GameLogic {
                 if let Some(victim) = self.objects.get_mut(&vid) {
                     blast_damage += dmg.min(victim.active_body_ledger.health.current.max(0.0));
                     blast_hits = blast_hits.saturating_add(1);
-                    if {
+                    let res = {
                         let owned_victim_id = victim.id;
-                        let owned_damage_type = crate::game_logic::armor::damage_type_from_legacy_name(crate::game_logic::host_helix_napalm::HELIX_NAPALM_DAMAGE_TYPE);
-                        self.apply_settled_damage_owned_with_effects(owned_victim_id, dmg, Some(source_object), owned_damage_type, crate::game_logic::armor::death_type_from_legacy_name(crate::game_logic::host_helix_napalm::HELIX_NAPALM_DEATH_TYPE), None, effects)?
-                    } {
+                        let owned_damage_type =
+                            crate::game_logic::armor::damage_type_from_legacy_name(
+                                crate::game_logic::host_helix_napalm::HELIX_NAPALM_DAMAGE_TYPE,
+                            );
+                        self.apply_settled_damage_owned_with_effects(
+                            owned_victim_id,
+                            dmg,
+                            Some(source_object),
+                            owned_damage_type,
+                            crate::game_logic::armor::death_type_from_legacy_name(
+                                crate::game_logic::host_helix_napalm::HELIX_NAPALM_DEATH_TYPE,
+                            ),
+                            None,
+                            effects,
+                        )?
+                    };
+                    if res {
                         destroy_ids.push((vid, source_team));
                     }
                 }
@@ -367,22 +381,23 @@ impl GameLogic {
                 let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
-            if plan.place_scorch {
-                if let Some(zone) = self
-                    .weapons.bombs.helix_napalm
+            if plan.place_scorch
+                && let Some(zone) = self
+                    .weapons
+                    .bombs
+                    .helix_napalm
                     .active_zones()
                     .iter()
                     .find(|z| z.id == plan.zone_id)
-                {
-                    let pos = zone.position;
-                    let _ = self.weapons.combat_particles.spawn(
-                        CombatParticleKind::DeathExplosion,
-                        pos,
-                        frame,
-                        Some(plan.source_object),
-                        None,
-                    );
-                }
+            {
+                let pos = zone.position;
+                let _ = self.weapons.combat_particles.spawn(
+                    CombatParticleKind::DeathExplosion,
+                    pos,
+                    frame,
+                    Some(plan.source_object),
+                    None,
+                );
             }
 
             self.weapons.bombs.helix_napalm.record_tick_complete(

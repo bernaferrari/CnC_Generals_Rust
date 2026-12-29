@@ -588,7 +588,7 @@ pub fn starting_boxes_for_supply_template(template_name: &str) -> Option<u32> {
 /// Convert starting boxes to host stored_supplies (boxes × value).
 pub fn starting_supplies_for_template(template_name: &str) -> Option<u32> {
     starting_boxes_for_supply_template(template_name)
-        .map(|boxes| (boxes as u32).saturating_mul(VALUE_PER_SUPPLY_BOX as u32))
+        .map(|boxes| boxes.saturating_mul(VALUE_PER_SUPPLY_BOX as u32))
 }
 
 #[cfg(test)]

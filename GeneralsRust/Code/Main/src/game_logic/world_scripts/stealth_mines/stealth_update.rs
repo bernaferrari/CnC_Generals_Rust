@@ -48,14 +48,13 @@ impl GameLogic {
     /// C++ `StealthUpdate::calcStealthOwner` (StealthUpdate.cpp:531-556):
     /// under `UseRiderStealth` the first contained rider, else the Object.
     fn stealth_owner_id(&self, id: ObjectId, data: &StealthUpdateData) -> ObjectId {
-        if data.use_rider_stealth {
-            if let Some(rider) = self
+        if data.use_rider_stealth
+            && let Some(rider) = self
                 .objects
                 .get(&id)
                 .and_then(|obj| obj.contained_unit_ids().first().copied())
-            {
-                return rider;
-            }
+        {
+            return rider;
         }
         id
     }
@@ -132,10 +131,8 @@ impl GameLogic {
         };
         // Drawable opacity pulse precedes the reveal and cloak checks
         // (StealthUpdate.cpp:622-672).
-        if runs {
-            if let Some(obj) = self.objects.get_mut(&id) {
-                obj.apply_stealth_update_pulse(&data);
-            }
+        if runs && let Some(obj) = self.objects.get_mut(&id) {
+            obj.apply_stealth_update_pulse(&data);
         }
         let Some(obj) = self.objects.get(&id) else {
             return Ok(());

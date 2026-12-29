@@ -40,14 +40,14 @@ impl GameLogic {
                 }
                 // C++ attack-move auto-acquire: Idle OR AttackMoving/is_attack_path.
                 let idle = matches!(o.ai_state(), AIState::Idle) && o.targeting.target.is_none();
-                let attack_moving =
-                    matches!(o.ai_state(), AIState::AttackMoving) || o.motion.navigation.is_attack_path;
-                let want = (idle || attack_moving)
+                let attack_moving = matches!(o.ai_state(), AIState::AttackMoving)
+                    || o.motion.navigation.is_attack_path;
+
+                (idle || attack_moving)
                     && o.auto_acquire_when_idle()
                     && o.is_alive()
                     && o.can_attack()
-                    && o.targeting.target.is_none();
-                want
+                    && o.targeting.target.is_none()
             };
             if do_check {
                 self.work.tick_work.scans += 1;
@@ -559,13 +559,12 @@ impl GameLogic {
         for id in ids {
             let frames = self.host_guard_chase_unit_frames();
             let now = self.timing.frame;
-            if let Some(o) = self.objects.get_mut(&id) {
-                if (o.guard_chase_phase() == GUARD_CHASE_PHASE_RETALIATE
+            if let Some(o) = self.objects.get_mut(&id)
+                && (o.guard_chase_phase() == GUARD_CHASE_PHASE_RETALIATE
                     || o.guard_chase_phase() == GuardChasePhase::Outer)
-                    && o.guard_chase_give_up_frame().is_none()
-                {
-                    o.set_guard_chase_give_up_frame(Some(now.wrapping_add(frames)));
-                }
+                && o.guard_chase_give_up_frame().is_none()
+            {
+                o.set_guard_chase_give_up_frame(Some(now.wrapping_add(frames)));
             }
             let victim_id = self
                 .objects
@@ -588,26 +587,26 @@ impl GameLogic {
                     .get(&id)
                     .map(|o| o.guard_chase_phase())
                     .unwrap_or(GuardChasePhase::None);
-                if phase == GuardChasePhase::Outer {
-                    if let Some(vp) = vpos {
-                        let center = self
-                            .objects
-                            .get(&id)
-                            .map(|o| {
-                                o.guard_retaliate_anchor()
-                                    .or(o.active_guard_position())
-                                    .unwrap_or_else(|| o.get_position())
-                            })
-                            .unwrap_or(vp);
-                        let (inner, _) = self.host_std_guard_ranges(id);
-                        let dx = vp.x - center.x;
-                        let dz = vp.z - center.z;
-                        if inner > 0.0 && dx * dx + dz * dz <= inner * inner {
-                            let frames = self.host_guard_chase_unit_frames();
-                            let now = self.timing.frame;
-                            if let Some(o) = self.objects.get_mut(&id) {
-                                o.set_guard_chase_give_up_frame(Some(now.wrapping_add(frames)));
-                            }
+                if phase == GuardChasePhase::Outer
+                    && let Some(vp) = vpos
+                {
+                    let center = self
+                        .objects
+                        .get(&id)
+                        .map(|o| {
+                            o.guard_retaliate_anchor()
+                                .or(o.active_guard_position())
+                                .unwrap_or_else(|| o.get_position())
+                        })
+                        .unwrap_or(vp);
+                    let (inner, _) = self.host_std_guard_ranges(id);
+                    let dx = vp.x - center.x;
+                    let dz = vp.z - center.z;
+                    if inner > 0.0 && dx * dx + dz * dz <= inner * inner {
+                        let frames = self.host_guard_chase_unit_frames();
+                        let now = self.timing.frame;
+                        if let Some(o) = self.objects.get_mut(&id) {
+                            o.set_guard_chase_give_up_frame(Some(now.wrapping_add(frames)));
                         }
                     }
                 }
@@ -701,42 +700,41 @@ impl GameLogic {
                     .get_mut(&id)
                     .and_then(|o| o.consume_clearable_last_attacker())
             };
-            if let Some(aid) = last {
-                if aid != id {
-                    // C++ checks the objects' relationship before the normal
-                    // attackability query. Faction identity alone does not
-                    // determine whether two players are enemies.
-                    let legal = self
-                        .objects
-                        .get(&id)
-                        .zip(self.objects.get(&aid))
-                        .is_some_and(|(owner, attacker)| {
-                            self.host_guard_relationship(owner, attacker)
-                                == game_engine::common::game_common::Relationship::Enemies
-                                && attacker.is_alive()
-                                && !attacker.status.destroyed
-                                && owner.can_attack()
-                                && matches!(
-                                    self.get_able_to_attack_specific_object(
-                                        id,
-                                        aid,
-                                        AbleToAttackType::NewTarget,
-                                        false,
-                                    ),
-                                    CanAttackResult::Possible
-                                        | CanAttackResult::PossibleAfterMoving
-                                )
-                        });
-                    if legal {
-                        if let Some(o) = self.objects.get_mut(&id) {
-                            o.set_guard_retaliate_victim(Some(aid));
-                            o.targeting.target = Some(aid);
-                            o.status.attacking = true;
-                            o.set_guard_chase_phase(GUARD_CHASE_PHASE_RETALIATE);
-                            o.set_guard_chase_give_up_frame(None);
-                        }
-                        continue;
+            if let Some(aid) = last
+                && aid != id
+            {
+                // C++ checks the objects' relationship before the normal
+                // attackability query. Faction identity alone does not
+                // determine whether two players are enemies.
+                let legal = self
+                    .objects
+                    .get(&id)
+                    .zip(self.objects.get(&aid))
+                    .is_some_and(|(owner, attacker)| {
+                        self.host_guard_relationship(owner, attacker)
+                            == game_engine::common::game_common::Relationship::Enemies
+                            && attacker.is_alive()
+                            && !attacker.status.destroyed
+                            && owner.can_attack()
+                            && matches!(
+                                self.get_able_to_attack_specific_object(
+                                    id,
+                                    aid,
+                                    AbleToAttackType::NewTarget,
+                                    false,
+                                ),
+                                CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
+                            )
+                    });
+                if legal {
+                    if let Some(o) = self.objects.get_mut(&id) {
+                        o.set_guard_retaliate_victim(Some(aid));
+                        o.targeting.target = Some(aid);
+                        o.status.attacking = true;
+                        o.set_guard_chase_phase(GUARD_CHASE_PHASE_RETALIATE);
+                        o.set_guard_chase_give_up_frame(None);
                     }
+                    continue;
                 }
             }
             let transition = self.objects.get_mut(&id).and_then(|o| {

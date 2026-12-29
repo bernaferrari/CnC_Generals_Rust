@@ -123,23 +123,31 @@ impl GameLogic {
         }
         self.refresh_accepted_projectileless_source_pose(&mut shot, source_pose);
         if let Some(source) = self.objects.get(&shot.shooter_id).filter(|object| {
-            source_pose.generation != 0 && object.display.visual_object_generation == source_pose.generation
-        }) {
-            if let Some(context) = shot.source_context.as_mut() {
-                // Weapon.cpp positions the projectile after FireFX and FireOCL,
-                // and transfers the launcher's velocity at that same point.
-                context.launch_transform = source.projectile_launch_transform(
-                    slot, fired_barrel, presentation_effects.pristine_bones,
-                );
-                if self.rules.motion_rules.enhanced() && source.is_kind_of(KindOf::Infantry) && source.transit.contained_by.is_none()
-                    && let Some(to) = shot.target_id.and_then(|id| self.objects.get(&id)).map(Object::get_position).or(shot.target_pos)
-                    && let Some(launch) = context.launch_transform.as_mut()
-                {
-                    launch.w_axis = source.tube_mouth(to).extend(1.);
-                }
-                context.source_velocity = source.physical_velocity();
-                context.launcher_bonus_mask = source.projectile_launch_bonus_mask();
+            source_pose.generation != 0
+                && object.display.visual_object_generation == source_pose.generation
+        }) && let Some(context) = shot.source_context.as_mut()
+        {
+            // Weapon.cpp positions the projectile after FireFX and FireOCL,
+            // and transfers the launcher's velocity at that same point.
+            context.launch_transform = source.projectile_launch_transform(
+                slot,
+                fired_barrel,
+                presentation_effects.pristine_bones,
+            );
+            if self.rules.motion_rules.enhanced()
+                && source.is_kind_of(KindOf::Infantry)
+                && source.transit.contained_by.is_none()
+                && let Some(to) = shot
+                    .target_id
+                    .and_then(|id| self.objects.get(&id))
+                    .map(Object::get_position)
+                    .or(shot.target_pos)
+                && let Some(launch) = context.launch_transform.as_mut()
+            {
+                launch.w_axis = source.tube_mouth(to).extend(1.);
             }
+            context.source_velocity = source.physical_velocity();
+            context.launcher_bonus_mask = source.projectile_launch_bonus_mask();
         }
         self.materialize_owned_passive_shot_with_effects(
             shot,

@@ -543,7 +543,7 @@ impl GameLogic {
                 .map(|id| {
                     self.objects
                         .get(&id)
-                        .map_or(true, |b| !b.is_alive() || !b.is_kind_of(KindOf::Structure))
+                        .is_none_or(|b| !b.is_alive() || !b.is_kind_of(KindOf::Structure))
                 })
                 .unwrap_or(true);
             if gone {
@@ -580,10 +580,11 @@ impl GameLogic {
                 ));
             }
         }
-        if arrived && target_is_bldg {
-            if let Some(tid) = target_id {
-                self.rappel_arrive_at_building_with_effects(pid, tid, presentation_effects)?;
-            }
+        if arrived
+            && target_is_bldg
+            && let Some(tid) = target_id
+        {
+            self.rappel_arrive_at_building_with_effects(pid, tid, presentation_effects)?;
         }
         Ok(())
     }
@@ -610,19 +611,19 @@ impl GameLogic {
         )?;
         // C++ AIStates.cpp:561-564: getPerUnitFX(CombatDropKillFX) on the
         // rappeller, FXList::doFXObj on the building, even if the rappeller dies.
-        if num_killed > 0 {
-            if let Some(fx) = self.objects.get(&pid).and_then(|p| {
+        if num_killed > 0
+            && let Some(fx) = self.objects.get(&pid).and_then(|p| {
                 crate::game_logic::host_combat_chinook::combat_drop_kill_fx_name(
                     &p.identity.template_name,
                 )
-            }) {
-                let _ = self.dispatch_fx_list_at_host_object_with_effects(
-                    &fx,
-                    bldg_id,
-                    None,
-                    presentation_effects,
-                );
-            }
+            })
+        {
+            let _ = self.dispatch_fx_list_at_host_object_with_effects(
+                &fx,
+                bldg_id,
+                None,
+                presentation_effects,
+            );
         }
         if num_killed == MAX_TO_KILL {
             self.apply_owned_kill_with_effects(

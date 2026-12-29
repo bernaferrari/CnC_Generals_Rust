@@ -155,8 +155,7 @@ impl PathfindingSystem {
         if self
             .grid
             .has_allied_goal_on(goal, self.seeker_player, dest_layer)
-        {
-            if let Some(adj) = self.grid.adjust_destination_on_layer(
+            && let Some(adj) = self.grid.adjust_destination_on_layer(
                 goal,
                 surfaces,
                 is_crusher,
@@ -165,15 +164,13 @@ impl PathfindingSystem {
                 crusher_level,
                 dest_layer,
                 ground_source,
-            ) {
-                if !self
-                    .grid
-                    .has_allied_goal_on(adj, self.seeker_player, dest_layer)
-                {
-                    goal = adj;
-                    ignored_goal = ignore_covers(&self.grid, goal);
-                }
-            }
+            )
+            && !self
+                .grid
+                .has_allied_goal_on(adj, self.seeker_player, dest_layer)
+        {
+            goal = adj;
+            ignored_goal = ignore_covers(&self.grid, goal);
         }
         let start_passable =
             self.grid

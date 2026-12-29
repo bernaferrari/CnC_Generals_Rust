@@ -338,18 +338,16 @@ pub fn parse_player_start_waypoints_from_chunky(
     for wp in waypoints {
         let name = wp.name.trim();
         let lower = name.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("player_") {
-            if let Some((num, kind)) = rest.split_once('_') {
-                if let Ok(idx1) = num.parse::<u32>() {
-                    if idx1 >= 1 {
-                        let idx0 = idx1 - 1;
-                        if kind.starts_with("start") {
-                            starts.insert(idx0, wp.location);
-                        } else if kind.starts_with("rally") {
-                            rallies.insert(idx0, wp.location);
-                        }
-                    }
-                }
+        if let Some(rest) = lower.strip_prefix("player_")
+            && let Some((num, kind)) = rest.split_once('_')
+            && let Ok(idx1) = num.parse::<u32>()
+            && idx1 >= 1
+        {
+            let idx0 = idx1 - 1;
+            if kind.starts_with("start") {
+                starts.insert(idx0, wp.location);
+            } else if kind.starts_with("rally") {
+                rallies.insert(idx0, wp.location);
             }
         }
     }
@@ -976,15 +974,15 @@ fn parse_player_id(value: &str) -> Option<u32> {
     }
 
     let lower = trimmed.to_ascii_lowercase();
-    if let Some(rest) = lower.strip_prefix("player_") {
-        if let Ok(raw) = rest.parse::<u32>() {
-            return raw.checked_sub(1).or(Some(0));
-        }
+    if let Some(rest) = lower.strip_prefix("player_")
+        && let Ok(raw) = rest.parse::<u32>()
+    {
+        return raw.checked_sub(1).or(Some(0));
     }
-    if let Some(rest) = lower.strip_prefix("player") {
-        if let Ok(raw) = rest.parse::<u32>() {
-            return raw.checked_sub(1).or(Some(0));
-        }
+    if let Some(rest) = lower.strip_prefix("player")
+        && let Ok(raw) = rest.parse::<u32>()
+    {
+        return raw.checked_sub(1).or(Some(0));
     }
 
     None

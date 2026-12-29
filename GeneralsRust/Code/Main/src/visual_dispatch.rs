@@ -175,13 +175,12 @@ impl PreparedVisualFrame {
                 object_generation,
                 ..
             } = drawable.owner
+                && !bound_objects.insert((object_id, object_generation))
             {
-                if !bound_objects.insert((object_id, object_generation)) {
-                    return Err(PreparedVisualDispatchError::DuplicateBoundObject {
-                        object_id,
-                        object_generation,
-                    });
-                }
+                return Err(PreparedVisualDispatchError::DuplicateBoundObject {
+                    object_id,
+                    object_generation,
+                });
             }
 
             // C++ returns before it reaches `getDrawModules()` for a hidden
@@ -201,14 +200,14 @@ impl PreparedVisualFrame {
                         module_index,
                     });
                 }
-                if let Some(previous) = previous_ordinal {
-                    if previous >= module.declaration_ordinal {
-                        return Err(PreparedVisualDispatchError::NonMonotonicModuleOrder {
-                            drawable_index,
-                            previous,
-                            current: module.declaration_ordinal,
-                        });
-                    }
+                if let Some(previous) = previous_ordinal
+                    && previous >= module.declaration_ordinal
+                {
+                    return Err(PreparedVisualDispatchError::NonMonotonicModuleOrder {
+                        drawable_index,
+                        previous,
+                        current: module.declaration_ordinal,
+                    });
                 }
                 previous_ordinal = Some(module.declaration_ordinal);
             }

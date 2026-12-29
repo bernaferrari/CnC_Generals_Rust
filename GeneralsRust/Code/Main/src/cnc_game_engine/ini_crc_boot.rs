@@ -161,25 +161,25 @@ fn calculate_ini_crc(
     let mut trace = IniCrcTrace::from_env();
 
     for path in GAME_ENGINE_INI_CRC_PATHS {
-        if *path == "Data/INI/Default/Object.ini" {
-            if let Some(sources) = object_sources {
-                for (source_path, text) in sources {
-                    let trace_enabled = trace.enabled();
-                    let mut capture = None;
-                    let result = ini.with_inline_source(text, |ini| {
-                        consume_crc_lines(ini, trace_enabled, &mut capture)
-                    });
-                    let status = if result.is_ok() { "ok" } else { "error" };
-                    match &result {
-                        Ok(()) => debug!("XferCRC captured Object source: {source_path}"),
-                        Err(err) => {
-                            debug!("XferCRC captured Object source failed '{source_path}': {err}")
-                        }
+        if *path == "Data/INI/Default/Object.ini"
+            && let Some(sources) = object_sources
+        {
+            for (source_path, text) in sources {
+                let trace_enabled = trace.enabled();
+                let mut capture = None;
+                let result = ini.with_inline_source(text, |ini| {
+                    consume_crc_lines(ini, trace_enabled, &mut capture)
+                });
+                let status = if result.is_ok() { "ok" } else { "error" };
+                match &result {
+                    Ok(()) => debug!("XferCRC captured Object source: {source_path}"),
+                    Err(err) => {
+                        debug!("XferCRC captured Object source failed '{source_path}': {err}")
                     }
-                    trace.record_source(&ini, "object-capture", source_path, capture, status);
                 }
-                continue;
+                trace.record_source(&ini, "object-capture", source_path, capture, status);
             }
+            continue;
         }
         feed_ini_path(&mut ini, path, &mut load_text, &mut trace);
         if *path == "Data/INI/Default/Object.ini" {

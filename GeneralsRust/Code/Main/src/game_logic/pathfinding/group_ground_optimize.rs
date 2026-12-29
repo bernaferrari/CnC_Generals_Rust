@@ -15,15 +15,15 @@ pub(super) fn build(
 ) -> Vec<Vec3> {
     let mut reversed: Vec<Node> = Vec::new();
     for cell in cells.iter().skip(1).rev() {
-        if let Some(previous) = reversed.last_mut() {
-            if grid.world_to_grid(previous.position) == cell.pos {
-                previous.layer = if cell.layer == PathfindLayerEnum::Ground as u8 {
-                    previous.layer
-                } else {
-                    cell.layer
-                };
-                continue;
-            }
+        if let Some(previous) = reversed.last_mut()
+            && grid.world_to_grid(previous.position) == cell.pos
+        {
+            previous.layer = if cell.layer == PathfindLayerEnum::Ground as u8 {
+                previous.layer
+            } else {
+                cell.layer
+            };
+            continue;
         }
         let mut position = grid.adjust_coord_to_cell(cell.pos, false, ground_source);
         position.y = grid.layer_world_height(

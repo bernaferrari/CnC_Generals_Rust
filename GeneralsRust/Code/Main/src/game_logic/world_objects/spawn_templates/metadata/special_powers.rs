@@ -104,10 +104,10 @@ pub(super) fn apply_authored_special_power_module_metadata(
                     for raw_line in raw_upgrades.lines() {
                         let line = strip_comment(raw_line);
                         let mut parts = line.split_whitespace();
-                        if let (Some(science), Some(amount_tok)) = (parts.next(), parts.next()) {
-                            if let Some(amount) = parse_decimal_integer_prefix(amount_tok) {
-                                upgrades.push((science.to_string(), amount));
-                            }
+                        if let (Some(science), Some(amount_tok)) = (parts.next(), parts.next())
+                            && let Some(amount) = parse_decimal_integer_prefix(amount_tok)
+                        {
+                            upgrades.push((science.to_string(), amount));
                         }
                     }
                 }

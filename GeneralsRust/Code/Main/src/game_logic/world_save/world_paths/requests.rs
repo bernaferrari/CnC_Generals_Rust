@@ -109,13 +109,13 @@ impl GameLogic {
         destination: Vec3,
         waypoints: &[Vec3],
     ) -> bool {
-        if let Some(unit) = self.objects.get_mut(&unit_id) {
-            if unit.is_deployed() {
-                unit.set_deployed(
-                    false,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-            }
+        if let Some(unit) = self.objects.get_mut(&unit_id)
+            && unit.is_deployed()
+        {
+            unit.set_deployed(
+                false,
+                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            );
         }
         let can_move = match self.objects.lookup(&unit_id) {
             Some(unit) => unit.is_alive() && unit.can_move(),
@@ -184,10 +184,8 @@ impl GameLogic {
                 .objects
                 .lookup(&unit_id)
                 .is_some_and(|unit| unit.motion.navigation.is_final_goal);
-            if stamp {
-                if let Some(last) = last_node {
-                    self.register_path_goal(unit_id, last);
-                }
+            if stamp && let Some(last) = last_node {
+                self.register_path_goal(unit_id, last);
             }
             self.start_move_sound(unit_id);
         }
@@ -614,10 +612,8 @@ impl GameLogic {
                 .lookup(&unit_id)
                 .is_some_and(|unit| unit.movement.path.is_empty());
             self.note_compute_path_failed(unit_id);
-            if closest_ran {
-                if let Some(unit) = self.objects.get_mut(&unit_id) {
-                    unit.motion.blocking.retry_path = true;
-                }
+            if closest_ran && let Some(unit) = self.objects.get_mut(&unit_id) {
+                unit.motion.blocking.retry_path = true;
             }
             return false;
         };

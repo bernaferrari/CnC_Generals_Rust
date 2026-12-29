@@ -429,7 +429,7 @@ impl CnCGameEngine {
                     simulate_quit_menu_toggle_show(effects)
                 })?,
                 "destroy" => {
-                    self.with_receiving_menu_effects(|effects| simulate_quit_menu_destroy(effects))?
+                    self.with_receiving_menu_effects(simulate_quit_menu_destroy)?
                 }
                 "confirm_exit" | "confirm" => self.with_receiving_menu_effects(|effects| {
                     simulate_quit_menu_confirm_exit(effects)

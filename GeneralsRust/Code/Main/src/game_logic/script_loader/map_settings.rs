@@ -291,8 +291,7 @@ pub fn collect_map_ini_particle_systems(contents: &str, receiving: &mut Vec<Stri
     let count = extracted
         .lines()
         .filter(|line| {
-            line.trim()
-                .split_whitespace()
+            line.split_whitespace()
                 .next()
                 .is_some_and(|token| token.eq_ignore_ascii_case("ParticleSystem"))
         })
@@ -486,18 +485,16 @@ pub(crate) fn parse_map_settings_from_loaded_chunky(
             for wp in waypoints {
                 let name = wp.name.trim();
                 let lower = name.to_ascii_lowercase();
-                if let Some(rest) = lower.strip_prefix("player_") {
-                    if let Some((idx_str, kind)) = rest.split_once('_') {
-                        if let Ok(idx1) = idx_str.parse::<u32>() {
-                            if idx1 >= 1 {
-                                let idx0 = idx1 - 1;
-                                if kind.starts_with("start") {
-                                    starts.insert(idx0, wp.location);
-                                } else if kind.starts_with("rally") {
-                                    rallies.insert(idx0, wp.location);
-                                }
-                            }
-                        }
+                if let Some(rest) = lower.strip_prefix("player_")
+                    && let Some((idx_str, kind)) = rest.split_once('_')
+                    && let Ok(idx1) = idx_str.parse::<u32>()
+                    && idx1 >= 1
+                {
+                    let idx0 = idx1 - 1;
+                    if kind.starts_with("start") {
+                        starts.insert(idx0, wp.location);
+                    } else if kind.starts_with("rally") {
+                        rallies.insert(idx0, wp.location);
                     }
                 }
             }
@@ -539,74 +536,79 @@ pub(crate) fn parse_map_settings_from_loaded_chunky(
         Some(PathBuf::from(map_name.replace('\\', "/")))
     } else {
         resolve_map_companion_source(map_name)
-    } {
-        if let Some(dir) = map_path.parent() {
-            // GameLogic::loadMapINI applies Map.ini first, then Solo.ini overrides.
-            // Only Map.ini supplies texture names. Preserve the parser error order.
-            for (is_map, names) in [(true, ["Map.ini", "map.ini"]), (false, ["Solo.ini", "solo.ini"])] {
-                let Some(contents) = selected_map_definition_companion(dir, &names, admitted_object_sources) else {
-                    continue;
-                };
-                if !is_map {
-                    meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
-                }
-                if let Some(rules) = meta.camera_shake_rules {
-                    meta.camera_shake_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.camera_clip_rules {
-                    meta.camera_clip_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.camera_rules {
-                    meta.camera_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.physics_rules {
-                    meta.physics_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.production_energy {
-                    meta.production_energy = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.power_bar_rules {
-                    meta.power_bar_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.body_auto_particle_rules {
-                    meta.body_auto_particle_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                meta.default_starting_cash =
-                    parse_map_default_starting_cash(&contents)?.or(meta.default_starting_cash);
-                if is_map {
-                    meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
-                }
-                // C++ GameLogic.cpp:2404-2408 loadMapINI — full block table
-                // via INI_LOAD_CREATE_OVERRIDES (CommandSet/CommandButton/Upgrade).
-                let (_, updated, roads, armor, upgrades) =
+    } && let Some(dir) = map_path.parent()
+    {
+        // GameLogic::loadMapINI applies Map.ini first, then Solo.ini overrides.
+        // Only Map.ini supplies texture names. Preserve the parser error order.
+        for (is_map, names) in [
+            (true, ["Map.ini", "map.ini"]),
+            (false, ["Solo.ini", "solo.ini"]),
+        ] {
+            let Some(contents) =
+                selected_map_definition_companion(dir, &names, admitted_object_sources)
+            else {
+                continue;
+            };
+            if !is_map {
+                meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
+            }
+            if let Some(rules) = meta.camera_shake_rules {
+                meta.camera_shake_rules = Some(
+                    rules
+                        .overlay_ini_text(&contents)
+                        .map_err(GameLogicError::Configuration)?,
+                );
+            }
+            if let Some(rules) = meta.camera_clip_rules {
+                meta.camera_clip_rules = Some(
+                    rules
+                        .overlay_ini_text(&contents)
+                        .map_err(GameLogicError::Configuration)?,
+                );
+            }
+            if let Some(rules) = meta.camera_rules {
+                meta.camera_rules = Some(
+                    rules
+                        .overlay_ini_text(&contents)
+                        .map_err(GameLogicError::Configuration)?,
+                );
+            }
+            if let Some(rules) = meta.physics_rules {
+                meta.physics_rules = Some(
+                    rules
+                        .overlay_ini_text(&contents)
+                        .map_err(GameLogicError::Configuration)?,
+                );
+            }
+            if let Some(rules) = meta.production_energy {
+                meta.production_energy = Some(
+                    rules
+                        .overlay_ini_text(&contents)
+                        .map_err(GameLogicError::Configuration)?,
+                );
+            }
+            if let Some(rules) = meta.power_bar_rules {
+                meta.power_bar_rules = Some(
+                    rules
+                        .overlay_ini_text(&contents)
+                        .map_err(GameLogicError::Configuration)?,
+                );
+            }
+            if let Some(rules) = meta.body_auto_particle_rules {
+                meta.body_auto_particle_rules = Some(
+                    rules
+                        .overlay_ini_text(&contents)
+                        .map_err(GameLogicError::Configuration)?,
+                );
+            }
+            meta.default_starting_cash =
+                parse_map_default_starting_cash(&contents)?.or(meta.default_starting_cash);
+            if is_map {
+                meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
+            }
+            // C++ GameLogic.cpp:2404-2408 loadMapINI — full block table
+            // via INI_LOAD_CREATE_OVERRIDES (CommandSet/CommandButton/Upgrade).
+            let (_, updated, roads, armor, upgrades) =
                     gamelogic::system::game_initialization::load_map_ini_ui_overrides_with_owned_upgrade_definitions(
                         &contents,
                         ai_data_target.as_deref_mut(),
@@ -620,107 +622,114 @@ pub(crate) fn parse_map_settings_from_loaded_chunky(
                         upgrade_definitions,
                     )
                     .map_err(GameLogicError::Configuration)?;
-                upgrade_definitions = upgrades;
-                terrain_definitions = updated;
-                road_definitions = roads;
-                armor_definitions
-                    .overlay_rows(&armor)
-                    .map_err(|error| GameLogicError::Configuration(error.to_string()))?;
-                collect_map_ini_particle_systems(&contents, &mut meta.particle_definition_overlays);
-                // Weather CREATE_OVERRIDES + SnowManager flake spacing.
-                overlay_owned_map_weather(
-                    &contents,
-                    &mut meta.weather_definition,
-                    &mut meta.weather_definition_updates,
-                )?;
+            upgrade_definitions = upgrades;
+            terrain_definitions = updated;
+            road_definitions = roads;
+            armor_definitions
+                .overlay_rows(&armor)
+                .map_err(|error| GameLogicError::Configuration(error.to_string()))?;
+            collect_map_ini_particle_systems(&contents, &mut meta.particle_definition_overlays);
+            // Weather CREATE_OVERRIDES + SnowManager flake spacing.
+            overlay_owned_map_weather(
+                &contents,
+                &mut meta.weather_definition,
+                &mut meta.weather_definition_updates,
+            )?;
 
-                if !is_map {
+            if !is_map {
+                continue;
+            }
+            let mut skybox_textures: [Option<String>; 5] = [None, None, None, None, None];
+            for raw_line in contents.lines() {
+                let line = raw_line.split(';').next().unwrap_or("").trim();
+                if line.is_empty() {
                     continue;
                 }
-                let mut skybox_textures: [Option<String>; 5] = [None, None, None, None, None];
-                for raw_line in contents.lines() {
-                    let line = raw_line.split(';').next().unwrap_or("").trim();
-                    if line.is_empty() {
-                        continue;
-                    }
-                    let Some((key, value)) = line.split_once('=') else {
-                        continue;
-                    };
-                    let key = key.trim();
-                    let value = value.trim().trim_matches('"');
-                    if value.is_empty() {
-                        continue;
-                    }
-                    match key.to_ascii_lowercase().as_str() {
-                        "skyboxtexturen" => skybox_textures[0] = Some(value.to_string()),
-                        "skyboxtexturee" => skybox_textures[1] = Some(value.to_string()),
-                        "skyboxtextures" => skybox_textures[2] = Some(value.to_string()),
-                        "skyboxtexturew" => skybox_textures[3] = Some(value.to_string()),
-                        "skyboxtexturet" => skybox_textures[4] = Some(value.to_string()),
-                        _ => {}
-                    }
-                }
-                if let [Some(n), Some(e), Some(s), Some(w), Some(t)] = skybox_textures {
-                    meta.skybox_textures = Some([n, e, s, w, t]);
-                }
-            }
-
-            // C++ parity: only treat dedicated heightmap companions as terrain sources.
-            // Generic *.tga beside a map is commonly preview/sky art, not elevation data.
-            for ext in ["hmp", "raw"] {
-                let stem = map_path.file_stem().and_then(|stem| stem.to_str());
-                let Some(stem) = stem else {
+                let Some((key, value)) = line.split_once('=') else {
                     continue;
                 };
-
-                let mut candidate = dir.join(stem);
-                candidate.set_extension(ext);
-                let heightmap_path = if let Some(filesystem) = filesystem.as_deref_mut() {
-                    let name = candidate.to_string_lossy();
-                    filesystem.read_optional_definition_source(&name).ok().flatten()
-                        .and_then(|bytes| materialize_to_temporary(&name, &bytes))
-                } else {
-                    resolve_runtime_path(&candidate)
-                };
-                if let Some(heightmap_path) = heightmap_path {
-                    meta.heightmap_path = Some(heightmap_path);
-                    break;
+                let key = key.trim();
+                let value = value.trim().trim_matches('"');
+                if value.is_empty() {
+                    continue;
+                }
+                match key.to_ascii_lowercase().as_str() {
+                    "skyboxtexturen" => skybox_textures[0] = Some(value.to_string()),
+                    "skyboxtexturee" => skybox_textures[1] = Some(value.to_string()),
+                    "skyboxtextures" => skybox_textures[2] = Some(value.to_string()),
+                    "skyboxtexturew" => skybox_textures[3] = Some(value.to_string()),
+                    "skyboxtexturet" => skybox_textures[4] = Some(value.to_string()),
+                    _ => {}
                 }
             }
+            if let [Some(n), Some(e), Some(s), Some(w), Some(t)] = skybox_textures {
+                meta.skybox_textures = Some([n, e, s, w, t]);
+            }
+        }
 
-            // Skybox hints: look for common texture names in the map folder.
-            let faces = ["front", "back", "left", "right", "top"];
-            let mut textures: [Option<String>; 5] = [None, None, None, None, None];
-            for (i, face) in faces.iter().enumerate() {
-                let mut candidate = dir.to_path_buf();
-                candidate.push(format!("Sky{}.tga", face));
-                let exists = |filesystem: &mut Option<&mut crate::assets::archive::ArchiveFileSystem>, path: &Path| {
+        // C++ parity: only treat dedicated heightmap companions as terrain sources.
+        // Generic *.tga beside a map is commonly preview/sky art, not elevation data.
+        for ext in ["hmp", "raw"] {
+            let stem = map_path.file_stem().and_then(|stem| stem.to_str());
+            let Some(stem) = stem else {
+                continue;
+            };
+
+            let mut candidate = dir.join(stem);
+            candidate.set_extension(ext);
+            let heightmap_path = if let Some(filesystem) = filesystem.as_deref_mut() {
+                let name = candidate.to_string_lossy();
+                filesystem
+                    .read_optional_definition_source(&name)
+                    .ok()
+                    .flatten()
+                    .and_then(|bytes| materialize_to_temporary(&name, &bytes))
+            } else {
+                resolve_runtime_path(&candidate)
+            };
+            if let Some(heightmap_path) = heightmap_path {
+                meta.heightmap_path = Some(heightmap_path);
+                break;
+            }
+        }
+
+        // Skybox hints: look for common texture names in the map folder.
+        let faces = ["front", "back", "left", "right", "top"];
+        let mut textures: [Option<String>; 5] = [None, None, None, None, None];
+        for (i, face) in faces.iter().enumerate() {
+            let mut candidate = dir.to_path_buf();
+            candidate.push(format!("Sky{}.tga", face));
+            let exists =
+                |filesystem: &mut Option<&mut crate::assets::archive::ArchiveFileSystem>,
+                 path: &Path| {
                     if let Some(filesystem) = filesystem.as_deref_mut() {
-                        filesystem.read_optional_definition_source(&path.to_string_lossy())
-                            .ok().flatten().is_some()
+                        filesystem
+                            .read_optional_definition_source(&path.to_string_lossy())
+                            .ok()
+                            .flatten()
+                            .is_some()
                     } else {
                         path_is_accessible(path)
                     }
                 };
-                if exists(&mut filesystem, &candidate) {
-                    textures[i] = Some(candidate.to_string_lossy().to_string());
-                    continue;
-                }
-                let mut alt = dir.to_path_buf();
-                alt.push(format!(
-                    "{}{}.tga",
-                    map_path.file_stem().unwrap_or_default().to_string_lossy(),
-                    face
-                ));
-                if exists(&mut filesystem, &alt) {
-                    textures[i] = Some(alt.to_string_lossy().to_string());
-                }
+            if exists(&mut filesystem, &candidate) {
+                textures[i] = Some(candidate.to_string_lossy().to_string());
+                continue;
             }
-            if meta.skybox_textures.is_none() {
-                if let [Some(front), Some(back), Some(left), Some(right), Some(top)] = textures {
-                    meta.skybox_textures = Some([front, back, left, right, top]);
-                }
+            let mut alt = dir.to_path_buf();
+            alt.push(format!(
+                "{}{}.tga",
+                map_path.file_stem().unwrap_or_default().to_string_lossy(),
+                face
+            ));
+            if exists(&mut filesystem, &alt) {
+                textures[i] = Some(alt.to_string_lossy().to_string());
             }
+        }
+        if meta.skybox_textures.is_none()
+            && let [Some(front), Some(back), Some(left), Some(right), Some(top)] = textures
+        {
+            meta.skybox_textures = Some([front, back, left, right, top]);
         }
     }
 

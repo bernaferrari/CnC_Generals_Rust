@@ -85,10 +85,10 @@ impl<'a> CommandExecutor<'a> {
     /// Production and cancellation resolve against this same match catalog.
     pub fn upgrade_cost_supplies(world: &GameLogic, upgrade_name: &str) -> u32 {
         // Prefer catalog template cost when present.
-        if let Some(template) = world.get_templates().get(upgrade_name) {
-            if template.construction.build_cost.supplies > 0 {
-                return template.construction.build_cost.supplies;
-            }
+        if let Some(template) = world.get_templates().get(upgrade_name)
+            && template.construction.build_cost.supplies > 0
+        {
+            return template.construction.build_cost.supplies;
         }
 
         // The live Upgrade.ini loader registers actual upgrade definitions in
@@ -286,10 +286,9 @@ impl<'a> CommandExecutor<'a> {
             }
             if let Some((player, economy_events)) =
                 self.game_logic.player_and_economy_events_mut(player_id)
+                && player.queue_upgrade(upgrade_name, &cost, upgrade_type, economy_events)
             {
-                if player.queue_upgrade(upgrade_name, &cost, upgrade_type, economy_events) {
-                    recorded.push((player_id, team, unit_id));
-                }
+                recorded.push((player_id, team, unit_id));
             }
         }
         for (player_id, team, unit_id) in recorded {
@@ -301,7 +300,7 @@ impl<'a> CommandExecutor<'a> {
                 unit_id,
                 upgrade_name,
                 research_secs,
-                cost.clone(),
+                cost,
             );
             if !building_queued {
                 // Fail-closed: refund player if PRODUCTION_UPGRADE could not be placed.
@@ -403,11 +402,10 @@ impl<'a> CommandExecutor<'a> {
             }
             if let Some((player, economy_events)) =
                 self.game_logic.player_and_economy_events_mut(player_id)
+                && player.cancel_queued_upgrade(&upgrade_name, &refund, economy_events)
             {
-                if player.cancel_queued_upgrade(&upgrade_name, &refund, economy_events) {
-                    refunded = true;
-                    cancelled_players.push(player_id);
-                }
+                refunded = true;
+                cancelled_players.push(player_id);
             }
         }
         for player_id in cancelled_players {

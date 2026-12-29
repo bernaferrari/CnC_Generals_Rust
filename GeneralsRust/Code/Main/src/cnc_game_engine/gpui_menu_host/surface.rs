@@ -344,10 +344,10 @@ impl Surface {
             [x, y]
         };
         if let Some(texture) = draw.texture {
-            if draw.indices.len() % 6 != 0 {
+            if !draw.indices.len().is_multiple_of(6) {
                 return None;
             }
-            for group in draw.indices.chunks_exact(6) {
+            for group in draw.indices.as_chunks::<6>().0 {
                 let first = vertex(group[0]);
                 let box_ = bounds(group.iter().copied().map(pos));
                 let uv = bounds(group.iter().map(|i| vertex(*i).tex_coord));
@@ -387,7 +387,7 @@ impl Surface {
                         continue;
                     }
                 }
-                for tri in quad.chunks_exact(3) {
+                for tri in quad.as_chunks::<3>().0 {
                     self.next.push((
                         clip,
                         Paint::Triangle([pos(tri[0]), pos(tri[1]), pos(tri[2])], c),

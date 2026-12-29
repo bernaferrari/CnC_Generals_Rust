@@ -178,11 +178,11 @@ fn receiving_pristine_bone_transforms(
     }
     #[cfg(feature = "game_client")]
     {
-        return effects
+        effects
             .view
             .as_deref_mut()
             .ok_or_else(|| "receiving pristine-bone capability unavailable".to_string())?
-            .pristine_client_bone_transforms(source, bone, start, limit);
+            .pristine_client_bone_transforms(source, bone, start, limit)
     }
     #[cfg(not(feature = "game_client"))]
     Err("receiving pristine-bone capability unavailable".to_string())

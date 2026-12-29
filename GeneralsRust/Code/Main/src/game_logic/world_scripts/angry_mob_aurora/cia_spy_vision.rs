@@ -500,31 +500,38 @@ impl GameLogic {
                 if let Some(obj) = self.objects.get_mut(&id) {
                     obj.status.spy_vision.reset_timers = false;
                 }
-                if has_one {
-                    if let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_ONE) {
-                        activate.push((id, spec));
-                    }
+                if has_one
+                    && let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_ONE)
+                {
+                    activate.push((id, spec));
                 }
-                if has_two {
-                    if let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_TWO) {
-                        if let Some(obj) = self.objects.get_mut(&id) {
-                            obj.status.spy_vision.hack_two_wake_frame =
-                                frame.saturating_add(spec.interval_frames);
-                        }
-                    }
+                if has_two
+                    && let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_TWO)
+                    && let Some(obj) = self.objects.get_mut(&id)
+                {
+                    obj.status.spy_vision.hack_two_wake_frame =
+                        frame.saturating_add(spec.interval_frames);
                 }
                 continue;
             }
-            if has_two && wake_two > 0 && frame >= wake_two {
-                if let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_TWO) {
-                    let already_pulsing = self.special_ops.recon.cia_intelligence.active_scans().iter().any(|a| {
+            if has_two
+                && wake_two > 0
+                && frame >= wake_two
+                && let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_TWO)
+            {
+                let already_pulsing = self
+                    .special_ops
+                    .recon
+                    .cia_intelligence
+                    .active_scans()
+                    .iter()
+                    .any(|a| {
                         a.caster_id == Some(id)
                             && a.expires_frame != u32::MAX
                             && !a.is_expired(frame)
                     });
-                    if !already_pulsing {
-                        activate.push((id, spec));
-                    }
+                if !already_pulsing {
+                    activate.push((id, spec));
                 }
             }
         }

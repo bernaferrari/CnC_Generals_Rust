@@ -159,7 +159,7 @@ where
 {
     let mut best = HostEmergencyRepairLevel::One;
     for s in sciences {
-        let n = s.to_ascii_lowercase().replace('_', "").replace('-', "");
+        let n = s.to_ascii_lowercase().replace(['_', '-'], "");
         if n.contains("emergencyrepair3") {
             return HostEmergencyRepairLevel::Three;
         }

@@ -49,9 +49,7 @@ fn missile_goal_object_facts(
             .template
             .draw.receiving_client_template
             .as_ref()
-            .map_or(true, |template| {
-                template.has_behavior_module("PhysicsBehavior")
-            }),
+            .is_none_or(|template| template.has_behavior_module("PhysicsBehavior")),
         immobile: target.is_kind_of(KindOf::Immobile),
     }
 }
@@ -269,10 +267,10 @@ impl CombatSystem {
             if !p.is_homing {
                 continue;
             }
-            if let Some(tid) = p.target_id {
-                if let Some(tgt) = objects.lookup(&tid) {
-                    p.target_position = tgt.get_position();
-                }
+            if let Some(tid) = p.target_id
+                && let Some(tgt) = objects.lookup(&tid)
+            {
+                p.target_position = tgt.get_position();
             }
         }
     }
@@ -450,10 +448,10 @@ impl CombatSystem {
         fx_name: &str,
         fx: &mut dyn FnMut(&str, ProjectileFxObject<'_>),
     ) {
-        if !fx_name.is_empty() {
-            if let Some(building) = objects.lookup(&building_id) {
-                fx(fx_name, ProjectileFxObject::Object(building));
-            }
+        if !fx_name.is_empty()
+            && let Some(building) = objects.lookup(&building_id)
+        {
+            fx(fx_name, ProjectileFxObject::Object(building));
         }
     }
 
@@ -983,7 +981,7 @@ pub(crate) fn splash_from_bounding_sphere_3d(
 }
 
 pub(crate) fn victim_splash_sphere_radius(obj: &Object) -> f32 {
-    let geom = &(*obj.geometry_info());
+    let geom = obj.geometry_info();
     crate::game_logic::host_battlemaster::horde_bounding_sphere_radius(
         geom.authored,
         geom.bounding_sphere_radius(),

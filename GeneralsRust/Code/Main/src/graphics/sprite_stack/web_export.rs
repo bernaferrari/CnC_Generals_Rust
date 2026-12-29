@@ -879,12 +879,11 @@ pub fn export_chrome_bundle(
         if let Ok(read_dir) = fs::read_dir(out_dir) {
             for item in read_dir.flatten() {
                 let path = item.path();
-                if path.extension().and_then(|e| e.to_str()) == Some("png") {
-                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                        if !expected_pngs.contains(name) {
-                            let _ = fs::remove_file(&path);
-                        }
-                    }
+                if path.extension().and_then(|e| e.to_str()) == Some("png")
+                    && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    && !expected_pngs.contains(name)
+                {
+                    let _ = fs::remove_file(&path);
                 }
             }
         }

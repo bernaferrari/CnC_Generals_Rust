@@ -258,7 +258,7 @@ fn vec3_from_coord(coord: &Coord3D) -> Vec3 {
 fn replay_camera_to_message(pose: ReplayCameraPose) -> GameMessage {
     let coord = coord_from_vec3(pose.pos);
     let mut message = GameMessage::with_player(
-        GameMessageType::SetReplayCamera(coord.clone(), pose.yaw, pose.zoom),
+        GameMessageType::SetReplayCamera(coord, pose.yaw, pose.zoom),
         pose.player_index,
     );
     message.append_location_argument(coord);

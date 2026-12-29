@@ -65,17 +65,13 @@ pub const SPECTRE_PREFERRED_ELEVATION: f32 = 120.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
+#[derive(Default)]
 pub enum GunshipCreateLocType {
     EdgeNearSource = 0,
     EdgeFarthestFromSource = 1,
     EdgeNearTarget = 2,
+    #[default]
     EdgeFarthestFromTarget = 3,
-}
-
-impl Default for GunshipCreateLocType {
-    fn default() -> Self {
-        Self::EdgeFarthestFromTarget
-    }
 }
 
 impl GunshipCreateLocType {

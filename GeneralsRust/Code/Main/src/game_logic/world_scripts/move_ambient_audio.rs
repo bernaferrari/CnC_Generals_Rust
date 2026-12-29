@@ -87,10 +87,9 @@ impl GameLogic {
                     effects,
                 )
                 .map_err(generals_sim::GameLogicError::Configuration)?
+            && let Some(jet) = self.objects.get_mut(&id)
         {
-            if let Some(jet) = self.objects.get_mut(&id) {
-                jet.aircraft.jet_ai.engines_stopped = !enabled;
-            }
+            jet.aircraft.jet_ai.engines_stopped = !enabled;
         }
         Ok(())
     }

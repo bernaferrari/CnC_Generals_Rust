@@ -127,7 +127,7 @@ impl GameLogic {
                     rules.update_rate_frames,
                 );
                 let position = object.get_position();
-                let geometry = &(*object.geometry_info());
+                let geometry = object.geometry_info();
                 Some(HordeMember {
                     id: *id,
                     team: object.team,

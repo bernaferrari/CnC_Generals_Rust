@@ -85,14 +85,14 @@ impl GameLogic {
         effect: ChinookEvacuation,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if self.evacuate_chinook_flight_with_effects(id, effects)? {
-            if let Some(obj) = self.objects.get_mut(&id) {
-                let p = obj.get_position();
-                let remaining = obj.contained_unit_ids().len() as u32;
-                if let Some(ai) = obj.aircraft.chinook_ai.as_mut() {
-                    ai.pos = [p.x, p.z, p.y];
-                    let _ = ai.complete_evacuation(effect, remaining);
-                }
+        if self.evacuate_chinook_flight_with_effects(id, effects)?
+            && let Some(obj) = self.objects.get_mut(&id)
+        {
+            let p = obj.get_position();
+            let remaining = obj.contained_unit_ids().len() as u32;
+            if let Some(ai) = obj.aircraft.chinook_ai.as_mut() {
+                ai.pos = [p.x, p.z, p.y];
+                let _ = ai.complete_evacuation(effect, remaining);
             }
         }
         Ok(())

@@ -88,13 +88,13 @@ impl PathfindingGrid {
                     self.occ_pos_unit[idx] = 0;
                     removed += 1;
                 }
-                if layer != PathfindLayerEnum::Ground as u8 {
-                    if let Some(occ) = self.layer_occ.get_mut(&layer) {
-                        let key = (x, y);
-                        if occ.occ_pos_unit.get(&key).copied() == Some(unit_id) {
-                            occ.occ_pos_unit.remove(&key);
-                            removed += 1;
-                        }
+                if layer != PathfindLayerEnum::Ground as u8
+                    && let Some(occ) = self.layer_occ.get_mut(&layer)
+                {
+                    let key = (x, y);
+                    if occ.occ_pos_unit.get(&key).copied() == Some(unit_id) {
+                        occ.occ_pos_unit.remove(&key);
+                        removed += 1;
                     }
                 }
             }
@@ -414,13 +414,13 @@ impl PathfindingGrid {
                 if self.occ_goal_aircraft[idx] == unit_id {
                     self.occ_goal_aircraft[idx] = 0;
                 }
-                if layer != PathfindLayerEnum::Ground as u8 {
-                    if let Some(occupancy) = self.layer_occ.get_mut(&layer) {
-                        let key = (x, y);
-                        if occupancy.occ_goal_unit.get(&key).copied() == Some(unit_id) {
-                            occupancy.occ_goal_unit.remove(&key);
-                            removed += 1;
-                        }
+                if layer != PathfindLayerEnum::Ground as u8
+                    && let Some(occupancy) = self.layer_occ.get_mut(&layer)
+                {
+                    let key = (x, y);
+                    if occupancy.occ_goal_unit.get(&key).copied() == Some(unit_id) {
+                        occupancy.occ_goal_unit.remove(&key);
+                        removed += 1;
                     }
                 }
             }

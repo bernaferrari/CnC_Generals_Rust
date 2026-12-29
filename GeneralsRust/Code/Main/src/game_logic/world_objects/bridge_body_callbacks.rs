@@ -526,7 +526,7 @@ fn point_inside_original_bridge_polygon(point: glam::Vec3, polygon: &[Coord3D; 4
         }
         let r = ((a[1] - c[1]) * (d[0] - c[0]) - (a[0] - c[0]) * (d[1] - c[1])) / denominator;
         let s = ((a[1] - c[1]) * (b[0] - a[0]) - (a[0] - c[0]) * (b[1] - a[1])) / denominator;
-        if 0. <= r && r <= 1. && 0. <= s && s <= 1. {
+        if (0. ..=1.).contains(&r) && (0. ..=1.).contains(&s) {
             intersections += 1;
         }
     }

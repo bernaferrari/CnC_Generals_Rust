@@ -22,15 +22,13 @@ impl GameLogic {
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         let can_construct = unit.can_construct();
-        if can_construct {
-            if let Some(sid) = target {
-                if let Some(st) = self.objects.get_mut(&sid) {
-                    if st.status.under_construction {
-                        // C++ Object::setBuilder (DozerAIUpdate.cpp:1677 / 1986).
-                        st.work.construction.builder_id = Some(id);
-                    }
-                }
-            }
+        if can_construct
+            && let Some(sid) = target
+            && let Some(st) = self.objects.get_mut(&sid)
+            && st.status.under_construction
+        {
+            // C++ Object::setBuilder (DozerAIUpdate.cpp:1677 / 1986).
+            st.work.construction.builder_id = Some(id);
         }
         true
     }
@@ -1072,11 +1070,12 @@ impl GameLogic {
             let frame = self.timing.frame;
             self.special_ops.special_power_strikes
                 .apply_source_override_click(id, location, frame);
-            if let Some(producer) = producer {
-                if producer != id {
-                    self.special_ops.special_power_strikes
-                        .apply_source_override_click(producer, location, frame);
-                }
+            if let Some(producer) = producer
+                && producer != id
+            {
+                self.special_ops
+                    .special_power_strikes
+                    .apply_source_override_click(producer, location, frame);
             }
             // C++ :275-280 — VoiceAttack for the local controlling player.
             let local_owner = self
@@ -1214,10 +1213,10 @@ impl GameLogic {
             }
         }
         self.set_ai_state_decision_aware_with_effects(id, state, effects)?;
-        if let Some(unit) = self.objects.get_mut(&id) {
-            if !unit.movement.path.is_empty() {
-                unit.set_status_moving(true);
-            }
+        if let Some(unit) = self.objects.get_mut(&id)
+            && !unit.movement.path.is_empty()
+        {
+            unit.set_status_moving(true);
         }
         Ok(true)
     }

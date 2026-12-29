@@ -274,10 +274,14 @@ impl GameLogic {
             )
         };
 
-        if let Some(victim) = master_victim {
-            if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-                runtime.state.primary_victim = Some(victim);
-            }
+        if let Some(victim) = master_victim
+            && let Some(runtime) = self
+                .special_ops
+                .unit_abilities
+                .mob_member_slaved_updates
+                .get_valid_mut(id, generation, epoch)
+        {
+            runtime.state.primary_victim = Some(victim);
         }
         let primary_victim = self
             .special_ops.unit_abilities.mob_member_slaved_updates
@@ -386,18 +390,21 @@ impl GameLogic {
         let mut victim = member_victim;
         if may_self_task
             && member_last_source != crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
+            && let Some(new_target) = self.get_next_mood_target(id, false, false)
+            && victim != Some(new_target)
         {
-            if let Some(new_target) = self.get_next_mood_target(id, false, false) {
-                if victim != Some(new_target) {
-                    victim = Some(new_target);
-                    self.mob_member_ai_attack_object(id, new_target, effects)?;
-                    if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-                        runtime.state.mob_state = MobMemberMobState::None;
-                    }
-                    if let Some(object) = self.objects.get_mut(&id) {
-                        object.squad.mob_member_self_tasking = true;
-                    }
-                }
+            victim = Some(new_target);
+            self.mob_member_ai_attack_object(id, new_target, effects)?;
+            if let Some(runtime) = self
+                .special_ops
+                .unit_abilities
+                .mob_member_slaved_updates
+                .get_valid_mut(id, generation, epoch)
+            {
+                runtime.state.mob_state = MobMemberMobState::None;
+            }
+            if let Some(object) = self.objects.get_mut(&id) {
+                object.squad.mob_member_self_tasking = true;
             }
         }
 

@@ -34,11 +34,15 @@ impl GameLogic {
                 // channel without overwriting that new order's target/state.
                 // The normal packed completion path below remains responsible
                 // for putting a completed channel back to Idle.
-                if let Some(object) = self.objects.get_mut(&object_id) {
-                    if object.abilities.interactions.hacker_disable_channel.is_some() {
-                        object.abilities.interactions.hacker_disable_channel = None;
-                        object.set_status_using_ability(false);
-                    }
+                if let Some(object) = self.objects.get_mut(&object_id)
+                    && object
+                        .abilities
+                        .interactions
+                        .hacker_disable_channel
+                        .is_some()
+                {
+                    object.abilities.interactions.hacker_disable_channel = None;
+                    object.set_status_using_ability(false);
                 }
                 self.abort_special_ability_on_new_order_with_effects(object_id, effects);
             }

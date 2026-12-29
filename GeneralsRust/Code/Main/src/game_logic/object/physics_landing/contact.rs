@@ -356,13 +356,13 @@ impl Object {
                     self.model_condition_bits |=
                         1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_STUNNED;
                 }
-                if self.velocity_is_very_small() {
-                    if let Some(request) = self.prepare_resting_kill() {
-                        return ContactStep::Damage {
-                            request,
-                            next: StampContact::AfterRest,
-                        };
-                    }
+                if self.velocity_is_very_small()
+                    && let Some(request) = self.prepare_resting_kill()
+                {
+                    return ContactStep::Damage {
+                        request,
+                        next: StampContact::AfterRest,
+                    };
                 }
             }
             StampContact::AfterRest => {}
@@ -583,20 +583,20 @@ impl Object {
                     impact_vy,
                     bounced: bounce_force.is_some() && self.motion.shock.allow_bounce,
                 };
-                if let Some(force) = bounce_force {
-                    if self.motion.shock.allow_bounce {
-                        // PhysicsUpdate.cpp813: bounce force is admitted after
-                        // this frame's Euler and remains pending for next update.
-                        self.apply_physics_force(force, frame);
-                        if let Some(request) = self.prepare_stun_kill() {
-                            return ContactStep::Damage {
-                                request,
-                                next: MotionContact::AfterBounce(tail),
-                            };
-                        }
-                        if !self.status.destroyed {
-                            self.right_physics_pitch_keep_flip_with_operation(frame, effects);
-                        }
+                if let Some(force) = bounce_force
+                    && self.motion.shock.allow_bounce
+                {
+                    // PhysicsUpdate.cpp813: bounce force is admitted after
+                    // this frame's Euler and remains pending for next update.
+                    self.apply_physics_force(force, frame);
+                    if let Some(request) = self.prepare_stun_kill() {
+                        return ContactStep::Damage {
+                            request,
+                            next: MotionContact::AfterBounce(tail),
+                        };
+                    }
+                    if !self.status.destroyed {
+                        self.right_physics_pitch_keep_flip_with_operation(frame, effects);
                     }
                 }
                 self.begin_motion_landing(tail)
@@ -649,13 +649,14 @@ impl Object {
         }
         self.motion.physics_motion.was_airborne_last_frame = tail.airborne;
         self.stamp_airborne_target_from_locomotor();
-        if !tail.airborne && !tail.bounced {
-            if let Some(request) = self.prepare_resting_kill() {
-                return ContactStep::Damage {
-                    request,
-                    next: MotionContact::AfterRest(tail.bounced),
-                };
-            }
+        if !tail.airborne
+            && !tail.bounced
+            && let Some(request) = self.prepare_resting_kill()
+        {
+            return ContactStep::Damage {
+                request,
+                next: MotionContact::AfterRest(tail.bounced),
+            };
         }
         ContactStep::Complete(tail.bounced)
     }

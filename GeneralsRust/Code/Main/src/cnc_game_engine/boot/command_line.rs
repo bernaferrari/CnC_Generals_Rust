@@ -256,42 +256,38 @@ impl CnCGameEngine {
                     }
                 }
                 "fps" => {
-                    if allow_debug_flags {
-                        if let Some(value) =
+                    if allow_debug_flags
+                        && let Some(value) =
                             Self::consume_startup_value(raw_args, &mut arg_index, inline_value)
-                        {
-                            writable.frames_per_second_limit =
-                                Self::parse_startup_i32_like_atoi(&value);
-                        }
+                    {
+                        writable.frames_per_second_limit =
+                            Self::parse_startup_i32_like_atoi(&value);
                     }
                 }
                 "seed" => {
-                    if allow_debug_flags {
-                        if let Some(value) =
+                    if allow_debug_flags
+                        && let Some(value) =
                             Self::consume_startup_value(raw_args, &mut arg_index, inline_value)
-                        {
-                            writable.fixed_seed = Self::parse_startup_i32_like_atoi(&value);
-                        }
+                    {
+                        writable.fixed_seed = Self::parse_startup_i32_like_atoi(&value);
                     }
                 }
                 "jumptoframe" => {
-                    if allow_debug_flags {
-                        if let Some(value) =
+                    if allow_debug_flags
+                        && let Some(value) =
                             Self::consume_startup_value(raw_args, &mut arg_index, inline_value)
-                        {
-                            writable.no_draw = Self::parse_startup_i32_like_atoi(&value) != 0;
-                            writable.use_fps_limit = false;
-                            writable.frames_per_second_limit = 30000;
-                        }
+                    {
+                        writable.no_draw = Self::parse_startup_i32_like_atoi(&value) != 0;
+                        writable.use_fps_limit = false;
+                        writable.frames_per_second_limit = 30000;
                     }
                 }
                 "netminplayers" => {
-                    if allow_debug_flags {
-                        if let Some(value) =
+                    if allow_debug_flags
+                        && let Some(value) =
                             Self::consume_startup_value(raw_args, &mut arg_index, inline_value)
-                        {
-                            writable.net_min_players = Self::parse_startup_i32_like_atoi(&value);
-                        }
+                    {
+                        writable.net_min_players = Self::parse_startup_i32_like_atoi(&value);
                     }
                 }
                 "playstats" => {

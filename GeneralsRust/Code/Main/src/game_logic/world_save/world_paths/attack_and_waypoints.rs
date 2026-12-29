@@ -171,92 +171,87 @@ impl GameLogic {
         if contact {
             self.pathfinding_system.set_ignore_obstacle(None);
         }
-        if let Some(mut full_path) = path {
-            if full_path.len() >= 2 {
-                if contact {
-                    let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-                    let three = (cell * 3.0) * (cell * 3.0);
-                    let jam = full_path.last().is_some_and(|last| {
-                        let dx = last.x - target_pos.x;
-                        let dz = last.z - target_pos.z;
-                        dx * dx + dz * dz < three
-                    });
-                    if jam {
-                        if let Some(index) = full_path.nodes().len().checked_sub(1) {
-                            full_path.set_node_position(index, target_pos);
-                            full_path
-                                .set_node_layer(index, Some(self.path_layer_for_point(target_pos)));
-                        }
-                    }
-                    let too_short = full_path.last().is_some_and(|last| {
-                        let dx = last.x - from.x;
-                        let dz = last.z - from.z;
-                        dx * dx + dz * dz < cell * cell
-                    });
-                    if too_short {
-                        if let Some(unit) = self.objects.get_mut(&unit_id) {
-                            unit.movement.path.clear();
-                            unit.movement.target_position = None;
-                            unit.movement.path_cursor = unit.movement.path.cursor_start();
-                            unit.set_status_moving(false);
-                        }
-                        return false;
-                    }
+        if let Some(mut full_path) = path
+            && full_path.len() >= 2
+        {
+            if contact {
+                let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
+                let three = (cell * 3.0) * (cell * 3.0);
+                let jam = full_path.last().is_some_and(|last| {
+                    let dx = last.x - target_pos.x;
+                    let dz = last.z - target_pos.z;
+                    dx * dx + dz * dz < three
+                });
+                if jam && let Some(index) = full_path.nodes().len().checked_sub(1) {
+                    full_path.set_node_position(index, target_pos);
+                    full_path.set_node_layer(index, Some(self.path_layer_for_point(target_pos)));
                 }
-                let last_node = full_path.last().copied();
-                if let Some(unit) = self.objects.get_mut(&unit_id) {
-                    unit.movement.path = full_path;
-                    // AIUpdate.cpp:1985 timestamps a computed attack path.
-                    unit.motion.navigation.path_timestamp = self.timing.frame;
-                    unit.motion.blocking.num_frames_blocked = 0;
-                    unit.motion.blocking.is_blocked_and_stuck = false;
-
-                    unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-
-                    unit.movement.target_position = Some(unit.movement.path[1]);
-                    if contact {
-                        unit.motion.navigation.is_attack_path = true;
-                        unit.motion.navigation.path_extra_distance =
-                            10.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-                    } else {
-                        unit.motion.navigation.is_attack_path = false;
-                        // Ranged AIAttackApproachTargetState installs its path
-                        // without entering AIFollowPathState. C++ keeps the
-                        // attack-approach value (0) until a follow-path state
-                        // takes over and computes a waypoint-link offset.
-                        unit.motion.navigation.path_extra_distance = 0.0;
+                let too_short = full_path.last().is_some_and(|last| {
+                    let dx = last.x - from.x;
+                    let dz = last.z - from.z;
+                    dx * dx + dz * dz < cell * cell
+                });
+                if too_short {
+                    if let Some(unit) = self.objects.get_mut(&unit_id) {
+                        unit.movement.path.clear();
+                        unit.movement.target_position = None;
+                        unit.movement.path_cursor = unit.movement.path.cursor_start();
+                        unit.set_status_moving(false);
                     }
-                    unit.set_status_moving(true);
-                    if !matches!(unit.ai_state(), AIState::AttackMoving | AIState::Patrolling) {
-                        unit.set_ai_state(
-                            AIState::Attacking,
-                            self.timing.frame,
-                            &mut crate::game_logic::ObjectAudio::queue(
-                                &mut self.queued_audio_events,
-                            ),
-                        );
-                        if !unit.movement.path.is_empty() {
-                            unit.set_status_moving(true);
-                        }
-                    }
-                    unit.set_status_attacking(true);
-                    {
-                        if let Some(tid) = target_id {
-                            unit.targeting.target = Some(tid);
-                        }
-                    }
-                    self.feedback.movement_events.record(
-                        self.timing.frame,
-                        unit_id,
-                        Some([target_pos.x, target_pos.y, target_pos.z]),
-                    );
+                    return false;
                 }
-                {}
-                if let Some(last) = last_node {
-                    self.register_path_goal(unit_id, last);
-                }
-                return true;
             }
+            let last_node = full_path.last().copied();
+            if let Some(unit) = self.objects.get_mut(&unit_id) {
+                unit.movement.path = full_path;
+                // AIUpdate.cpp:1985 timestamps a computed attack path.
+                unit.motion.navigation.path_timestamp = self.timing.frame;
+                unit.motion.blocking.num_frames_blocked = 0;
+                unit.motion.blocking.is_blocked_and_stuck = false;
+
+                unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
+
+                unit.movement.target_position = Some(unit.movement.path[1]);
+                if contact {
+                    unit.motion.navigation.is_attack_path = true;
+                    unit.motion.navigation.path_extra_distance =
+                        10.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
+                } else {
+                    unit.motion.navigation.is_attack_path = false;
+                    // Ranged AIAttackApproachTargetState installs its path
+                    // without entering AIFollowPathState. C++ keeps the
+                    // attack-approach value (0) until a follow-path state
+                    // takes over and computes a waypoint-link offset.
+                    unit.motion.navigation.path_extra_distance = 0.0;
+                }
+                unit.set_status_moving(true);
+                if !matches!(unit.ai_state(), AIState::AttackMoving | AIState::Patrolling) {
+                    unit.set_ai_state(
+                        AIState::Attacking,
+                        self.timing.frame,
+                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                    );
+                    if !unit.movement.path.is_empty() {
+                        unit.set_status_moving(true);
+                    }
+                }
+                unit.set_status_attacking(true);
+                {
+                    if let Some(tid) = target_id {
+                        unit.targeting.target = Some(tid);
+                    }
+                }
+                self.feedback.movement_events.record(
+                    self.timing.frame,
+                    unit_id,
+                    Some([target_pos.x, target_pos.y, target_pos.z]),
+                );
+            }
+            {}
+            if let Some(last) = last_node {
+                self.register_path_goal(unit_id, last);
+            }
+            return true;
         }
         if !compute_fallback {
             return false;
@@ -265,10 +260,10 @@ impl GameLogic {
         if !contact {
             self.adjust_to_possible_destination(unit_id, &mut dest);
         }
-        if let Some(tid) = target_id {
-            if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.motion.blocking.ignored_obstacle_id = Some(tid);
-            }
+        if let Some(tid) = target_id
+            && let Some(unit) = self.objects.get_mut(&unit_id)
+        {
+            unit.motion.blocking.ignored_obstacle_id = Some(tid);
         }
         if self.assign_unit_path_ignoring(unit_id, dest, &[], target_id) {
             {}
@@ -549,11 +544,9 @@ impl GameLogic {
         }
 
         let had_no_path = current_path.is_empty();
-        if had_no_path {
-            if let Some(target) = current_target {
-                // Preserve an in-flight move even if its route has not been installed.
-                current_path = self.route_for_points(vec![unit_pos, target]);
-            }
+        if had_no_path && let Some(target) = current_target {
+            // Preserve an in-flight move even if its route has not been installed.
+            current_path = self.route_for_points(vec![unit_pos, target]);
         }
         let last_goal = current_path.last().copied().unwrap_or(unit_pos);
 

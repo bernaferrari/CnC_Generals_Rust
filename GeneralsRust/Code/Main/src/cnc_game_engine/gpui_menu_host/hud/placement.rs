@@ -11,7 +11,10 @@ pub(super) struct PlacementHint {
 }
 
 impl PlacementHint {
-    pub(super) fn show_row_controls(&mut self, preview: &crate::cnc_game_engine::PendingStructurePlacement) {
+    pub(super) fn show_row_controls(
+        &mut self,
+        preview: &crate::cnc_game_engine::PendingStructurePlacement,
+    ) {
         let row = preview.row;
         if row.count > 1 {
             let allowed = row.mask.count_ones() as usize;
@@ -25,7 +28,6 @@ impl PlacementHint {
                 format!("Release to queue {allowed} buildings")
             };
         } else if self.blocked {
-            return;
         } else if preview.anchor.is_none() {
             self.text = "R to rotate   ·   Shift-click to queue   ·   Shift-drag for a row".into();
         } else if preview.row_drag {

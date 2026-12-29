@@ -46,10 +46,12 @@ impl PathfindingGrid {
         // Compare the complete layered key so eviction only costs a rescan.
         let mut memo = [None; 256];
         let mut clearance = |cell: Cell| {
-            let index = (cell.pos.x as usize)
-                .wrapping_add((cell.pos.y as usize).wrapping_mul(37)) & 255;
-            if let Some((key, value)) = memo[index] {
-                if key == cell { return value; }
+            let index =
+                (cell.pos.x as usize).wrapping_add((cell.pos.y as usize).wrapping_mul(37)) & 255;
+            if let Some((key, value)) = memo[index]
+                && key == cell
+            {
+                return value;
             }
             let value = self.group_clearance(cell, 6, objects);
             memo[index] = Some((cell, value));

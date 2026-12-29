@@ -390,17 +390,14 @@ impl GameLogic {
         // C++ ActionManager.cpp:458-485 — reject only while the recorded
         // builder is alive and currently DOZER_TASK_BUILD on this structure.
         // A dead or re-tasked exclusive builder must not freeze the scaffold.
-        if let Some(bid) = structure.work.construction.builder_id {
-            if self.builder_is_actively_building(bid, structure_id) {
-                return false;
-            }
+        if let Some(bid) = structure.work.construction.builder_id
+            && self.builder_is_actively_building(bid, structure_id)
+        {
+            return false;
         }
         // ActionManager.cpp463 consults exactly the stored builder's entered
         // task; it does not scan other coincident targets or rewrite provenance.
-        if self.is_enter_target_shrouded_for_action(dozer_id, structure_id) {
-            return false;
-        }
-        true
+        !self.is_enter_target_shrouded_for_action(dozer_id, structure_id)
     }
 
     /// C++ DozerAIUpdate::privateResumeConstruction.

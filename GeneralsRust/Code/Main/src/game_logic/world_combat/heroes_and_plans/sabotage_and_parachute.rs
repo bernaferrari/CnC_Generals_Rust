@@ -37,10 +37,10 @@ impl GameLogic {
             // C++ walks every behavior module and startPowerRecharge()s each
             // SpecialPowerModuleInterface (Spy + Emergency Repair + CIA, etc.).
             for module in &modules {
-                if let Some(power) = module.command_power.as_ref() {
-                    if !recharged.contains(power) {
-                        recharged.push(power.clone());
-                    }
+                if let Some(power) = module.command_power.as_ref()
+                    && !recharged.contains(power)
+                {
+                    recharged.push(power.clone());
                 }
                 let reload = module.reload_time_frames as f32 / 30.0;
                 if module.shared_n_sync {
@@ -80,18 +80,18 @@ impl GameLogic {
                 target.abilities.powers.special_power_cooldown_remaining = target.abilities.powers.special_power_cooldown;
             }
         }
-        if let Some(pid) = owner_id {
-            if let Some(player) = self.get_player_mut(pid) {
-                for (template, reload) in authored_shared {
-                    if let Some(remaining) = player.authored_special_power_timers.get_mut(&template) {
-                        *remaining = reload;
-                    } else {
-                        player.authored_special_power_timers.insert(template, 0.0);
-                    }
+        if let Some(pid) = owner_id
+            && let Some(player) = self.get_player_mut(pid)
+        {
+            for (template, reload) in authored_shared {
+                if let Some(remaining) = player.authored_special_power_timers.get_mut(&template) {
+                    *remaining = reload;
+                } else {
+                    player.authored_special_power_timers.insert(template, 0.0);
                 }
-                for (power, reload) in shared_resets {
-                    player.reset_shared_special_power_timer(&power, reload);
-                }
+            }
+            for (power, reload) in shared_resets {
+                player.reset_shared_special_power_timer(&power, reload);
             }
         }
         let _ = self
@@ -143,10 +143,10 @@ impl GameLogic {
                 occupants.push(*id);
             }
         }
-        if self.apply_owned_hacked_disabled(center_id, until_frame) {
-            if let Some(target) = self.objects.get_mut(&center_id) {
-                target.apply_spy_vision_disabled_until(until_frame);
-            }
+        if self.apply_owned_hacked_disabled(center_id, until_frame)
+            && let Some(target) = self.objects.get_mut(&center_id)
+        {
+            target.apply_spy_vision_disabled_until(until_frame);
         }
 
         // 3) Contained hackers DISABLED_HACKED residual.

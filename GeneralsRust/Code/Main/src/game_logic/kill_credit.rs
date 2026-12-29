@@ -55,15 +55,16 @@ impl GameLogic {
         let scoring = self.is_scoring_enabled();
         // ScoreKeeper handles under-construction and scoring-disabled policy;
         // victim loss precedes relationship/self-kill filtering in Object.cpp.
-        if !under_construction && (is_building || is_unit) && scoring {
-            if let Some(owner) = victim_owner {
-                if let Some(player) = self.roster.players.get_mut(&owner) {
-                    player.statistics.record_lost(&template, &score_kind, false);
-                }
-                // Receiving Player.statistics is canonical; do not
-                // publish into leftover Core PlayerList ScoreKeeper.
-            }
+        if !under_construction
+            && (is_building || is_unit)
+            && scoring
+            && let Some(owner) = victim_owner
+            && let Some(player) = self.roster.players.get_mut(&owner)
+        {
+            player.statistics.record_lost(&template, &score_kind, false);
         }
+        // Receiving Player.statistics is canonical; do not
+        // publish into leftover Core PlayerList ScoreKeeper.
         if !enemy {
             return;
         }
@@ -71,16 +72,17 @@ impl GameLogic {
             return;
         };
         // Preserve scoreTheKill order: destroyed, skill, bounty, then caller XP.
-        if !under_construction && (is_building || is_unit) && scoring {
-            if let Some(player) = self.roster.players.get_mut(&owner) {
-                if let Some(victim_owner) = victim_owner {
-                    player
-                        .statistics
-                        .record_destroyed(&template, &score_kind, victim_owner, false);
-                }
-            }
-            // Destroyed history already on receiving statistics above.
+        if !under_construction
+            && (is_building || is_unit)
+            && scoring
+            && let Some(player) = self.roster.players.get_mut(&owner)
+            && let Some(victim_owner) = victim_owner
+        {
+            player
+                .statistics
+                .record_destroyed(&template, &score_kind, victim_owner, false);
         }
+        // Destroyed history already on receiving statistics above.
         if under_construction {
             return;
         }

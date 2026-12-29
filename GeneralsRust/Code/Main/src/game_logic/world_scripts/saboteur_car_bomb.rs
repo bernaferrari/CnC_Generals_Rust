@@ -726,12 +726,14 @@ impl GameLogic {
         };
         let ai = rider.has_ai_update_interface();
         let mut path = vec![natural];
-        if ai && (rider.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_GROUND) != 0 {
-            if let Some(custom) = custom.and_then(|point| {
-                self.adjust_factory_exit_destination(rider_id, point)
-            }) {
-                path.push(custom)
-            }
+        if ai
+            && (rider.motion.locomotor.locomotor_surfaces
+                & crate::game_logic::object::LOCO_SURFACE_GROUND)
+                != 0
+            && let Some(custom) =
+                custom.and_then(|point| self.adjust_factory_exit_destination(rider_id, point))
+        {
+            path.push(custom)
         }
         if ai {
             if let Some(rider) = self.objects.get_mut(&rider_id) {

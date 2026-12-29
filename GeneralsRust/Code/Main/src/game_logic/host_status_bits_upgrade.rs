@@ -130,7 +130,7 @@ pub fn status_bits_ini_modules_for_template(
     else {
         return Vec::new();
     };
-    status_bits_modules_from_definition(&def, upgrade_name)
+    status_bits_modules_from_definition(def, upgrade_name)
 }
 
 #[cfg(test)]

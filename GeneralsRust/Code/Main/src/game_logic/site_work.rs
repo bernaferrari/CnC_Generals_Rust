@@ -168,7 +168,7 @@ impl Object {
         };
         let action = &tasks.primary.actions[slot];
         (matches!(action.state, ActionState::DoAction { .. }) && action.control.goal_object != 0)
-            .then(|| ObjectId(action.control.goal_object))
+            .then_some(ObjectId(action.control.goal_object))
     }
 }
 

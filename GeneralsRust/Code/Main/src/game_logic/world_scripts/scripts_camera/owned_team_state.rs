@@ -195,10 +195,10 @@ impl GameLogic {
                     Vec::new();
                 let mut ordinal = 0usize;
                 factory.visit_owned_prototype_names(owner, |name| {
-                    if factory.instances().condition_after(name, None).is_some() {
-                        if let Some(proto) = factory.find_team_prototype(name) {
-                            live.push((ordinal, proto));
-                        }
+                    if factory.instances().condition_after(name, None).is_some()
+                        && let Some(proto) = factory.find_team_prototype(name)
+                    {
+                        live.push((ordinal, proto));
                     }
                     ordinal += 1;
                     true
@@ -284,11 +284,13 @@ impl GameLogic {
                         let mut ordinal = 0usize;
                         factory.visit_owned_prototype_names(owner, |proto_name| {
                             if ordinal > current_ordinal
-                                && factory.instances().condition_after(proto_name, None).is_some()
+                                && factory
+                                    .instances()
+                                    .condition_after(proto_name, None)
+                                    .is_some()
+                                && let Some(proto) = factory.find_team_prototype(proto_name)
                             {
-                                if let Some(proto) = factory.find_team_prototype(proto_name) {
-                                    tail.push((ordinal, proto));
-                                }
+                                tail.push((ordinal, proto));
                             }
                             ordinal += 1;
                             true

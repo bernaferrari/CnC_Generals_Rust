@@ -583,7 +583,7 @@ impl GameLogic {
                 if *other_id == id || !other.is_kind_of(KindOf::Structure) {
                     continue;
                 }
-                let geometry = &(*other.geometry_info());
+                let geometry = other.geometry_info();
                 let center = |position: Vec3, geometry: &super::thing::HostGeometryInfo| {
                     let offset = if geometry.geom_type == super::thing::HostGeometryType::Sphere {
                         0.0
@@ -592,7 +592,7 @@ impl GameLogic {
                     };
                     position + Vec3::Y * offset
                 };
-                let distance = (center(position, &(*object.geometry_info()))
+                let distance = (center(position, object.geometry_info())
                     .distance(center(other.get_position(), geometry))
                     - owner_sphere
                     - geometry.bounding_sphere_radius())
@@ -664,15 +664,15 @@ impl GameLogic {
             return Ok(());
         };
         if may_die && position.y < target {
-            if definition.snap_to_ground_on_death || position.y < terrain {
-                if !self.set_owned_object_position_with_effects(
+            if (definition.snap_to_ground_on_death || position.y < terrain)
+                && !self.set_owned_object_position_with_effects(
                     id,
                     Vec3::new(position.x, terrain, position.z),
                     pose_frame,
                     effects,
-                ) {
-                    return Ok(());
-                }
+                )
+            {
+                return Ok(());
             }
             // HeightDie may snap a guided strike to ground before the next
             // flight update. Deliver from the snapped pose before killing it.

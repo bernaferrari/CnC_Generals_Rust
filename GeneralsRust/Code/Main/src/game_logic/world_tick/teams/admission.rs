@@ -375,10 +375,9 @@ impl GameLogic {
         if let Some(team) = lock_factory(&self.team_factory)
             .instances()
             .find_by_id(destination_id)
+            && std::sync::Arc::ptr_eq(&team, &destination)
         {
-            if std::sync::Arc::ptr_eq(&team, &destination) {
-                write_or_recover(&team).set_active();
-            }
+            write_or_recover(&team).set_active();
         }
         Ok(())
     }

@@ -279,16 +279,16 @@ impl GameLogic {
                 u.motion.navigation.requested_destination = None;
             }
         }
-        if !ok && was_idle {
-            if !self
+        if !ok
+            && was_idle
+            && !self
                 .enter_base_ai_idle_owned(
                     unit_id,
                     &mut crate::game_logic::ScriptPresentationEffects::default(),
                 )
                 .is_ok_and(|entered| entered)
-            {
-                return false;
-            }
+        {
+            return false;
         }
         if !ok {
             self.apply_arrival_goal_snap(unit_id, None);
@@ -319,17 +319,13 @@ impl GameLogic {
         u.set_status_force_attack(false);
         u.motion.blocking.ignored_obstacle_id = None;
         let _ = u;
-        if left_attack
+        !(left_attack
             && !self
                 .enter_base_ai_idle_owned(
                     unit_id,
                     &mut crate::game_logic::ScriptPresentationEffects::default(),
                 )
-                .is_ok_and(|entered| entered)
-        {
-            return false;
-        }
-        true
+                .is_ok_and(|entered| entered))
     }
 
     /// C++ AIAttackApproachTargetState::computePath.
@@ -492,10 +488,8 @@ impl GameLogic {
             // 2449–2466) returns after admission. The owned doPathfind phase
             // handles contact rejection and ordinary fallback; an old or empty
             // path here is not the result of this newly queued request.
-            if path_ok {
-                if let Some(u) = self.objects.get_mut(&unit_id) {
-                    u.set_adjust_destinations(true);
-                }
+            if path_ok && let Some(u) = self.objects.get_mut(&unit_id) {
+                u.set_adjust_destinations(true);
             }
             Ok(true)
         } else if let Some(pos) = fixed_pos {
@@ -507,10 +501,8 @@ impl GameLogic {
                 return Ok(true); // fixed positions don't move
             }
             let path_ok = self.request_attack_path(unit_id, None, pos)?;
-            if path_ok {
-                if let Some(u) = self.objects.get_mut(&unit_id) {
-                    u.set_adjust_destinations(true);
-                }
+            if path_ok && let Some(u) = self.objects.get_mut(&unit_id) {
+                u.set_adjust_destinations(true);
             }
             Ok(true)
         } else {
@@ -767,10 +759,14 @@ impl GameLogic {
         } else {
             false
         };
-        if ok && self.objects.get(&id).is_some_and(|obj| obj.motion.navigation.is_final_goal) {
-            if let Some(last) = last_node {
-                self.register_path_goal(id, last);
-            }
+        if ok
+            && self
+                .objects
+                .get(&id)
+                .is_some_and(|obj| obj.motion.navigation.is_final_goal)
+            && let Some(last) = last_node
+        {
+            self.register_path_goal(id, last);
         }
         ok
     }

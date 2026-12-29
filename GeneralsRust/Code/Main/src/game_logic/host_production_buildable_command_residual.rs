@@ -22,9 +22,9 @@ pub const PRODUCTION_MAX_QUEUE_ENTRIES_DEEPEN: usize = 9;
 /// First authored `ProductionUpdate` behavior module on a receiving Object
 /// definition. C++ `getProductionUpdateInterfaceFromObject` also takes the
 /// first module exposing that interface in authored module order.
-pub(crate) fn first_production_update_module<'a>(
-    definition: &'a crate::assets::ObjectDefinition,
-) -> Option<&'a crate::assets::BehaviorModuleDefinition> {
+pub(crate) fn first_production_update_module(
+    definition: &crate::assets::ObjectDefinition,
+) -> Option<&crate::assets::BehaviorModuleDefinition> {
     definition
         .behavior_modules
         .iter()
@@ -69,7 +69,7 @@ pub(crate) fn authored_production_quantity_modifiers(
                 .next()
                 .and_then(|token| token.parse::<i32>().ok())
                 .unwrap_or(QUANTITY_MODIFIER_DEFAULT_COUNT);
-            (quantity > 0).then(|| (template, quantity as u32))
+            (quantity > 0).then_some((template, quantity as u32))
         })
         .collect()
 }

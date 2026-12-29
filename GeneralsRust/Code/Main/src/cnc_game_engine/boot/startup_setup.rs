@@ -31,26 +31,26 @@ impl CnCGameEngine {
         let sounds_3d_on = global.audio.sounds_3d_on;
         drop(global);
 
-        if let Some(manager) = game_engine::common::audio::game_audio::get_global_audio_manager() {
-            if let Ok(mut audio) = manager.lock() {
-                // C++ GameEngine.cpp:537-540 TheAudio->setOn per affect.
-                audio.set_on(
-                    audio_on && music_on,
-                    generals_game_domain::audio::AudioAffect::Music,
-                );
-                audio.set_on(
-                    audio_on && sounds_on,
-                    generals_game_domain::audio::AudioAffect::Sound,
-                );
-                audio.set_on(
-                    audio_on && sounds_3d_on,
-                    generals_game_domain::audio::AudioAffect::Sound3D,
-                );
-                audio.set_on(
-                    audio_on && speech_on,
-                    generals_game_domain::audio::AudioAffect::Speech,
-                );
-            }
+        if let Some(manager) = game_engine::common::audio::game_audio::get_global_audio_manager()
+            && let Ok(mut audio) = manager.lock()
+        {
+            // C++ GameEngine.cpp:537-540 TheAudio->setOn per affect.
+            audio.set_on(
+                audio_on && music_on,
+                generals_game_domain::audio::AudioAffect::Music,
+            );
+            audio.set_on(
+                audio_on && sounds_on,
+                generals_game_domain::audio::AudioAffect::Sound,
+            );
+            audio.set_on(
+                audio_on && sounds_3d_on,
+                generals_game_domain::audio::AudioAffect::Sound3D,
+            );
+            audio.set_on(
+                audio_on && speech_on,
+                generals_game_domain::audio::AudioAffect::Speech,
+            );
         }
 
         if let Some(audio) = subsystem_manager.get_mut::<AudioManagerSubsystem>() {

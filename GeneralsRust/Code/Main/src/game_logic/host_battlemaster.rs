@@ -601,36 +601,34 @@ pub fn template_shadow_size(
     if authored_x > 0.0 || authored_y > 0.0 {
         return (authored_x.max(0.0), authored_y.max(0.0));
     }
-    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
-        if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_effective_template(template_name) {
-                let sx = tmpl.get_shadow_size_x();
-                let sy = tmpl.get_shadow_size_y();
-                if sx > 0.0 || sy > 0.0 {
-                    return (sx, sy);
-                }
-            }
+    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory()
+        && let Some(factory) = guard.as_ref()
+        && let Some(tmpl) = factory.find_effective_template(template_name)
+    {
+        let sx = tmpl.get_shadow_size_x();
+        let sy = tmpl.get_shadow_size_y();
+        if sx > 0.0 || sy > 0.0 {
+            return (sx, sy);
         }
     }
-    if let Some(mgr) = crate::assets::get_asset_manager() {
-        if let Ok(m) = mgr.lock() {
-            if let Some(def) = m.get_object_definition(template_name) {
-                let parse = |key: &str| {
-                    def.attributes
-                        .iter()
-                        .find_map(|(k, v)| {
-                            k.eq_ignore_ascii_case(key)
-                                .then(|| leftover_parse_real_residual(v))
-                                .flatten()
-                        })
-                        .unwrap_or(0.0)
-                };
-                let sx = parse("ShadowSizeX");
-                let sy = parse("ShadowSizeY");
-                if sx > 0.0 || sy > 0.0 {
-                    return (sx, sy);
-                }
-            }
+    if let Some(mgr) = crate::assets::get_asset_manager()
+        && let Ok(m) = mgr.lock()
+        && let Some(def) = m.get_object_definition(template_name)
+    {
+        let parse = |key: &str| {
+            def.attributes
+                .iter()
+                .find_map(|(k, v)| {
+                    k.eq_ignore_ascii_case(key)
+                        .then(|| leftover_parse_real_residual(v))
+                        .flatten()
+                })
+                .unwrap_or(0.0)
+        };
+        let sx = parse("ShadowSizeX");
+        let sy = parse("ShadowSizeY");
+        if sx > 0.0 || sy > 0.0 {
+            return (sx, sy);
         }
     }
     (0.0, 0.0)
@@ -666,39 +664,36 @@ pub fn template_shadow_geometry_extent_from_radii(major: f32, minor: f32) -> (f3
 /// template first, then the lossy INI attribute map). `(0, 0)` when nothing is
 /// authored; `template_blob_shadow_size` owns the never-zero floor.
 pub fn template_shadow_geometry_extent(template_name: &str) -> (f32, f32) {
-    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
-        if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_effective_template(template_name) {
-                let geom = tmpl.get_template_geometry_info();
-                let extent =
-                    template_shadow_geometry_extent_from_radii(geom.width, geom.depth);
-                if extent.0 > 0.0 || extent.1 > 0.0 {
-                    return extent;
-                }
-            }
+    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory()
+        && let Some(factory) = guard.as_ref()
+        && let Some(tmpl) = factory.find_effective_template(template_name)
+    {
+        let geom = tmpl.get_template_geometry_info();
+        let extent = template_shadow_geometry_extent_from_radii(geom.width, geom.depth);
+        if extent.0 > 0.0 || extent.1 > 0.0 {
+            return extent;
         }
     }
-    if let Some(mgr) = crate::assets::get_asset_manager() {
-        if let Ok(m) = mgr.lock() {
-            if let Some(def) = m.get_object_definition(template_name) {
-                let parse = |key: &str| {
-                    def.attributes
-                        .iter()
-                        .find_map(|(k, v)| {
-                            k.eq_ignore_ascii_case(key)
-                                .then(|| leftover_parse_real_residual(v))
-                                .flatten()
-                        })
-                        .unwrap_or(0.0)
-                };
-                let extent = template_shadow_geometry_extent_from_radii(
-                    parse("GeometryMajorRadius"),
-                    parse("GeometryMinorRadius"),
-                );
-                if extent.0 > 0.0 || extent.1 > 0.0 {
-                    return extent;
-                }
-            }
+    if let Some(mgr) = crate::assets::get_asset_manager()
+        && let Ok(m) = mgr.lock()
+        && let Some(def) = m.get_object_definition(template_name)
+    {
+        let parse = |key: &str| {
+            def.attributes
+                .iter()
+                .find_map(|(k, v)| {
+                    k.eq_ignore_ascii_case(key)
+                        .then(|| leftover_parse_real_residual(v))
+                        .flatten()
+                })
+                .unwrap_or(0.0)
+        };
+        let extent = template_shadow_geometry_extent_from_radii(
+            parse("GeometryMajorRadius"),
+            parse("GeometryMinorRadius"),
+        );
+        if extent.0 > 0.0 || extent.1 > 0.0 {
+            return extent;
         }
     }
     (0.0, 0.0)
@@ -743,30 +738,26 @@ pub fn template_shadow_type(template_name: &str, authored: u32) -> u32 {
     if authored != 0 {
         return authored;
     }
-    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
-        if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_effective_template(template_name) {
-                let bits = tmpl.get_shadow_type().bits() as u32;
-                if bits != 0 {
-                    return bits;
-                }
-            }
+    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory()
+        && let Some(factory) = guard.as_ref()
+        && let Some(tmpl) = factory.find_effective_template(template_name)
+    {
+        let bits = tmpl.get_shadow_type().bits() as u32;
+        if bits != 0 {
+            return bits;
         }
     }
-    if let Some(mgr) = crate::assets::get_asset_manager() {
-        if let Ok(m) = mgr.lock() {
-            if let Some(def) = m.get_object_definition(template_name) {
-                if let Some(raw) = def
-                    .attributes
-                    .iter()
-                    .find_map(|(k, v)| k.eq_ignore_ascii_case("Shadow").then_some(v.as_str()))
-                {
-                    return crate::game_logic::host_enum_table_residual::parse_shadow_type_bits(
-                        &raw.replace([',', ';'], " "),
-                    );
-                }
-            }
-        }
+    if let Some(mgr) = crate::assets::get_asset_manager()
+        && let Ok(m) = mgr.lock()
+        && let Some(def) = m.get_object_definition(template_name)
+        && let Some(raw) = def
+            .attributes
+            .iter()
+            .find_map(|(k, v)| k.eq_ignore_ascii_case("Shadow").then_some(v.as_str()))
+    {
+        return crate::game_logic::host_enum_table_residual::parse_shadow_type_bits(
+            &raw.replace([',', ';'], " "),
+        );
     }
     0
 }
@@ -780,33 +771,31 @@ pub fn template_shadow_offset(
     if authored_x != 0.0 || authored_y != 0.0 {
         return (authored_x, authored_y);
     }
-    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
-        if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_effective_template(template_name) {
-                let ox = tmpl.get_shadow_offset_x();
-                let oy = tmpl.get_shadow_offset_y();
-                if ox != 0.0 || oy != 0.0 {
-                    return (ox, oy);
-                }
-            }
+    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory()
+        && let Some(factory) = guard.as_ref()
+        && let Some(tmpl) = factory.find_effective_template(template_name)
+    {
+        let ox = tmpl.get_shadow_offset_x();
+        let oy = tmpl.get_shadow_offset_y();
+        if ox != 0.0 || oy != 0.0 {
+            return (ox, oy);
         }
     }
-    if let Some(mgr) = crate::assets::get_asset_manager() {
-        if let Ok(m) = mgr.lock() {
-            if let Some(def) = m.get_object_definition(template_name) {
-                let parse = |key: &str| {
-                    def.attributes
-                        .iter()
-                        .find_map(|(k, v)| {
-                            k.eq_ignore_ascii_case(key)
-                                .then(|| leftover_parse_real_residual(v))
-                                .flatten()
-                        })
-                        .unwrap_or(0.0)
-                };
-                return (parse("ShadowOffsetX"), parse("ShadowOffsetY"));
-            }
-        }
+    if let Some(mgr) = crate::assets::get_asset_manager()
+        && let Ok(m) = mgr.lock()
+        && let Some(def) = m.get_object_definition(template_name)
+    {
+        let parse = |key: &str| {
+            def.attributes
+                .iter()
+                .find_map(|(k, v)| {
+                    k.eq_ignore_ascii_case(key)
+                        .then(|| leftover_parse_real_residual(v))
+                        .flatten()
+                })
+                .unwrap_or(0.0)
+        };
+        return (parse("ShadowOffsetX"), parse("ShadowOffsetY"));
     }
     (0.0, 0.0)
 }

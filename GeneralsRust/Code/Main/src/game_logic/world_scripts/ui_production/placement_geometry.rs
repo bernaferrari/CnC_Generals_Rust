@@ -51,10 +51,10 @@ impl GameLogic {
     /// used by `iteratePotentialCollisions`, following the same resolution
     /// chain as `structure_place_footprint`.
     pub(crate) fn structure_place_max_height_above(&self, template_name: &str) -> f32 {
-        if let Some(tmpl) = self.definitions.templates.get(template_name) {
-            if tmpl.geometry.geometry_info.authored {
-                return tmpl.geometry.geometry_info.max_height_above_position();
-            }
+        if let Some(tmpl) = self.definitions.templates.get(template_name)
+            && tmpl.geometry.geometry_info.authored
+        {
+            return tmpl.geometry.geometry_info.max_height_above_position();
         }
         if let Some(plan) = self
             .definitions.object_content.receiving_module_content
@@ -72,10 +72,10 @@ impl GameLogic {
     }
 
     pub(crate) fn factory_exit_widths(&self, template_name: &str) -> (f32, f32) {
-        if let Some(template) = self.definitions.templates.get(template_name) {
-            if let Some(widths) = template.factory_exit_widths() {
-                return widths;
-            }
+        if let Some(template) = self.definitions.templates.get(template_name)
+            && let Some(widths) = template.factory_exit_widths()
+        {
+            return widths;
         }
         self.definitions.object_content.receiving_module_content
             .as_ref()
@@ -124,7 +124,7 @@ impl GameLogic {
 
     /// Structure placement radius residual for LBC_OBJECTS_IN_THE_WAY.
     pub(in super::super::super) fn structure_place_radius(obj: &Object) -> f32 {
-        if (*obj.geometry_info()).authored {
+        if obj.geometry_info().authored {
             return (*obj.geometry_info()).bounding_circle_radius().max(1.0);
         }
         if obj.display.selection_radius > 1.0 {

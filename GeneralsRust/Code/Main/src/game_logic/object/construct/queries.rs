@@ -119,10 +119,10 @@ impl Object {
 
         if !self.is_kind_of(KindOf::Structure) {
             let tmpl = self.get_template();
-            if let Some(fallback) = tmpl.classification.is_mobile_name_fallback {
-                if tmpl.matches_name(&self.identity.template_name) {
-                    return fallback;
-                }
+            if let Some(fallback) = tmpl.classification.is_mobile_name_fallback
+                && tmpl.matches_name(&self.identity.template_name)
+            {
+                return fallback;
             }
             if let Some(traits) = tmpl.legacy_traits_for_name(&self.identity.template_name) {
                 return traits.mobile_name_fallback;

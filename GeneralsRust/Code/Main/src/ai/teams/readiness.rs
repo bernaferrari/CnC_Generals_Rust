@@ -137,18 +137,17 @@ impl AIPlayer {
     ) {
         if let Ok(factory) = self.team_factory.lock() {
             for team in factory.instances().snapshot() {
-                if let Ok(mut tg) = team.write() {
-                    if dest_team_id != Some(tg.get_id()) {
-                        tg.remove_member(unit_id.0);
-                    }
+                if let Ok(mut tg) = team.write()
+                    && dest_team_id != Some(tg.get_id())
+                {
+                    tg.remove_member(unit_id.0);
                 }
             }
-            if let Some(id) = dest_team_id {
-                if let Some(arc) = factory.instances().find_by_id(id) {
-                    if let Ok(mut tg) = arc.write() {
-                        tg.add_member(unit_id.0);
-                    }
-                }
+            if let Some(id) = dest_team_id
+                && let Some(arc) = factory.instances().find_by_id(id)
+                && let Ok(mut tg) = arc.write()
+            {
+                tg.add_member(unit_id.0);
             }
         }
         if let Some(obj) = game_logic.host_object_mut(unit_id) {
@@ -240,7 +239,7 @@ impl AIPlayer {
                 Some(other) => (
                     other.ai_state() == AIState::Idle,
                     other.get_position(),
-                    other.ai_state().clone(),
+                    other.ai_state(),
                     other.targeting.target,
                 ),
                 None => return,
@@ -276,42 +275,42 @@ impl AIPlayer {
             return OnCreateIntent::None;
         }
         use generals_sim::scripting::program::ScriptActionType;
-        if let Some(e) = engine {
-            if let Some(script) = e.find_script_clone_by_name(on_create) {
-                let mut act = script.get_action();
-                while let Some(a) = act {
-                    match a.get_action_type() {
-                        ScriptActionType::TeamHunt
-                        | ScriptActionType::NamedHunt
-                        | ScriptActionType::PlayerHunt => {
-                            return OnCreateIntent::Hunt;
-                        }
-                        ScriptActionType::TeamHuntWithCommandButton => {
-                            // C++ doTeamHuntWithCommandButton arms
-                            // CommandButtonHuntUpdate, not groupHunt.
-                            return OnCreateIntent::HuntWithCommandButton;
-                        }
-                        ScriptActionType::TeamGuard | ScriptActionType::NamedGuard => {
-                            return OnCreateIntent::Guard;
-                        }
-                        ScriptActionType::TeamGuardArea
-                        | ScriptActionType::TeamGuardPosition
-                        | ScriptActionType::TeamGuardObject
-                        | ScriptActionType::TeamGuardSupplyCenter
-                        | ScriptActionType::TeamGuardInTunnelNetwork => {
-                            // Leftover run_script queues the scripted anchor.
-                            // Do not collapse to guard-at-current-position.
-                            return OnCreateIntent::None;
-                        }
-                        ScriptActionType::TeamAttackArea
-                        | ScriptActionType::TeamAttackTeam
-                        | ScriptActionType::TeamAttackNamed => {
-                            return OnCreateIntent::AttackMove;
-                        }
-                        _ => {}
+        if let Some(e) = engine
+            && let Some(script) = e.find_script_clone_by_name(on_create)
+        {
+            let mut act = script.get_action();
+            while let Some(a) = act {
+                match a.get_action_type() {
+                    ScriptActionType::TeamHunt
+                    | ScriptActionType::NamedHunt
+                    | ScriptActionType::PlayerHunt => {
+                        return OnCreateIntent::Hunt;
                     }
-                    act = a.get_next();
+                    ScriptActionType::TeamHuntWithCommandButton => {
+                        // C++ doTeamHuntWithCommandButton arms
+                        // CommandButtonHuntUpdate, not groupHunt.
+                        return OnCreateIntent::HuntWithCommandButton;
+                    }
+                    ScriptActionType::TeamGuard | ScriptActionType::NamedGuard => {
+                        return OnCreateIntent::Guard;
+                    }
+                    ScriptActionType::TeamGuardArea
+                    | ScriptActionType::TeamGuardPosition
+                    | ScriptActionType::TeamGuardObject
+                    | ScriptActionType::TeamGuardSupplyCenter
+                    | ScriptActionType::TeamGuardInTunnelNetwork => {
+                        // Leftover run_script queues the scripted anchor.
+                        // Do not collapse to guard-at-current-position.
+                        return OnCreateIntent::None;
+                    }
+                    ScriptActionType::TeamAttackArea
+                    | ScriptActionType::TeamAttackTeam
+                    | ScriptActionType::TeamAttackNamed => {
+                        return OnCreateIntent::AttackMove;
+                    }
+                    _ => {}
                 }
+                act = a.get_next();
             }
         }
         let n = on_create.to_ascii_lowercase();

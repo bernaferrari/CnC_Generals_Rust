@@ -829,21 +829,20 @@ impl ProjectedShroudCache {
         grid: &PresentationFowGrid,
         metadata: ProjectedShroudMetadata,
     ) -> ProjectedShroudSnapshot {
-        if let Some((source, projection)) = &self.previous {
-            if Arc::ptr_eq(&source.cells, &grid.cells)
-                && source.active == grid.active
-                && source.width == grid.width
-                && source.height == grid.height
-                && source.cell_size.to_bits() == grid.cell_size.to_bits()
-                && source.world_origin_xy.map(f32::to_bits) == grid.world_origin_xy.map(f32::to_bits)
-            {
-                let mut previous_levels = projection.metadata;
-                previous_levels.shroud_color_rgb = metadata.shroud_color_rgb;
-                if projection.active && previous_levels == metadata {
-                    let mut projected = projection.clone();
-                    projected.metadata = metadata;
-                    return projected;
-                }
+        if let Some((source, projection)) = &self.previous
+            && Arc::ptr_eq(&source.cells, &grid.cells)
+            && source.active == grid.active
+            && source.width == grid.width
+            && source.height == grid.height
+            && source.cell_size.to_bits() == grid.cell_size.to_bits()
+            && source.world_origin_xy.map(f32::to_bits) == grid.world_origin_xy.map(f32::to_bits)
+        {
+            let mut previous_levels = projection.metadata;
+            previous_levels.shroud_color_rgb = metadata.shroud_color_rgb;
+            if projection.active && previous_levels == metadata {
+                let mut projected = projection.clone();
+                projected.metadata = metadata;
+                return projected;
             }
         }
         let projection = ProjectedShroudSnapshot::from_grid(grid, metadata);
@@ -1004,7 +1003,7 @@ impl FOWRenderingBridge {
         object_id: ObjectID,
     ) -> bool {
         if let Some(shroud_mgr) = shroud {
-            if !shroud_runtime_active(&shroud_mgr, player_id) {
+            if !shroud_runtime_active(shroud_mgr, player_id) {
                 return true;
             }
             // Render if visible or explored (explored objects show as darkened)
@@ -1060,7 +1059,7 @@ impl FOWRenderingBridge {
 
         // When shroud has never updated, fail-open (match unit FOW startup safeguard)
         // so terrain is not painted fully black during boot.
-        if !shroud_runtime_active(&shroud_mgr, player_id) {
+        if !shroud_runtime_active(shroud_mgr, player_id) {
             return PresentationFowGrid::fully_visible_at_origin(
                 width_u,
                 height_u,

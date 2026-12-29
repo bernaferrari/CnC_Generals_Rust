@@ -309,7 +309,7 @@ impl SnapshotBuilder {
         object: &Object,
     ) -> ObjectStatusSnapshot {
         ObjectStatusSnapshot {
-            ai_state: object.ai_state().clone(),
+            ai_state: object.ai_state(),
             destroyed: object.status.destroyed,
             under_construction: game_logic
                 .host_authoritative_construction(object.id)

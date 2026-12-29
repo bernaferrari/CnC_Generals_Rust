@@ -245,14 +245,13 @@ fn mark_missile_detonated(
     projectile: &Projectile,
     collision: bool,
 ) {
-    if let Some(actor) = objects.get_mut(&projectile.id) {
-        if projectile.projectile_actor_birth.map(|birth| birth.0)
+    if let Some(actor) = objects.get_mut(&projectile.id)
+        && projectile.projectile_actor_birth.map(|birth| birth.0)
             == Some(actor.display.visual_object_generation)
-        {
-            actor.set_status_missile_killing_self(true);
-            if collision {
-                actor.status.no_collisions = true;
-            }
+    {
+        actor.set_status_missile_killing_self(true);
+        if collision {
+            actor.status.no_collisions = true;
         }
     }
 }
@@ -514,45 +513,43 @@ impl CombatSystem {
                 return result;
             };
             let contact = impact.contacted_object();
-            if let Some(target_id) = contact {
-                if let Some(flight) = projectile.flight.as_ref() {
-                    if scene.is_some() {
-                        // C++ DumbProjectileBehavior.cpp:483-494 /
-                        // MissileAIUpdate.cpp:341-350: clearing occupants
-                        // subverts the normal explosion; the projectile is
-                        // destroyed without detonating. The GameLogic owner
-                        // executes the victim kills, building FX, and the
-                        // dumb-only academy stat.
-                        if let Some(plan) =
-                            crate::game_logic::weapon_bootstrap::plan_garrison_hit_kill(
-                                objects,
-                                target_id,
-                                projectile.shooter_id,
-                                flight,
-                            )
-                        {
-                            result.garrison_hit_kill = Some(plan);
-                            result.retired.push(proj_id);
-                            return result;
-                        }
-                    } else if crate::game_logic::weapon_bootstrap::apply_garrison_hit_kill(
+            if let Some(target_id) = contact
+                && let Some(flight) = projectile.flight.as_ref()
+            {
+                if scene.is_some() {
+                    // C++ DumbProjectileBehavior.cpp:483-494 /
+                    // MissileAIUpdate.cpp:341-350: clearing occupants
+                    // subverts the normal explosion; the projectile is
+                    // destroyed without detonating. The GameLogic owner
+                    // executes the victim kills, building FX, and the
+                    // dumb-only academy stat.
+                    if let Some(plan) = crate::game_logic::weapon_bootstrap::plan_garrison_hit_kill(
                         objects,
                         target_id,
                         projectile.shooter_id,
                         flight,
-                        ownership_events,
-                    )
-                    .is_some()
-                    {
-                        Self::play_garrison_hit_kill_fx(
-                            objects.read(),
-                            target_id,
-                            flight.garrison_hit_kill_fx(),
-                            &mut |name, object| runtime.fx(name, object),
-                        );
+                    ) {
+                        result.garrison_hit_kill = Some(plan);
                         result.retired.push(proj_id);
                         return result;
                     }
+                } else if crate::game_logic::weapon_bootstrap::apply_garrison_hit_kill(
+                    objects,
+                    target_id,
+                    projectile.shooter_id,
+                    flight,
+                    ownership_events,
+                )
+                .is_some()
+                {
+                    Self::play_garrison_hit_kill_fx(
+                        objects.read(),
+                        target_id,
+                        flight.garrison_hit_kill_fx(),
+                        &mut |name, object| runtime.fx(name, object),
+                    );
+                    result.retired.push(proj_id);
+                    return result;
                 }
             }
             if matches!(

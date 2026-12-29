@@ -247,10 +247,10 @@ impl GameLogic {
         let player_id = obj
             .owner_player_id
             .or_else(|| self.player_id_for_team(obj.team));
-        if let Some(player_id) = player_id {
-            if let Some(player) = self.roster.players.get_mut(&player_id) {
-                player.statistics.record_built(&template, &score_kind);
-            }
+        if let Some(player_id) = player_id
+            && let Some(player) = self.roster.players.get_mut(&player_id)
+        {
+            player.statistics.record_built(&template, &score_kind);
         }
     }
 
@@ -272,10 +272,10 @@ impl GameLogic {
         let player_id = obj
             .owner_player_id
             .or_else(|| self.player_id_for_team(obj.team));
-        if let Some(player_id) = player_id {
-            if let Some(player) = self.roster.players.get_mut(&player_id) {
-                player.statistics.record_built(&template, &score_kind);
-            }
+        if let Some(player_id) = player_id
+            && let Some(player) = self.roster.players.get_mut(&player_id)
+        {
+            player.statistics.record_built(&template, &score_kind);
         }
     }
 

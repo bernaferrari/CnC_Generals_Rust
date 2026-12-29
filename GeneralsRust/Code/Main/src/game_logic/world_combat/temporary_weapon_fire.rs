@@ -141,10 +141,8 @@ impl GameLogic {
         }
         // The legacy pending-death adapter can revisit the same object.
         // Authored die declarations have independent callback receipts instead.
-        if fired {
-            if let Some(object) = self.objects.get_mut(&source) {
-                object.life.death_effects.fire_weapon_when_dead_fired = true;
-            }
+        if fired && let Some(object) = self.objects.get_mut(&source) {
+            object.life.death_effects.fire_weapon_when_dead_fired = true;
         }
         Ok(hits)
     }
@@ -263,14 +261,17 @@ impl GameLogic {
         // Weapon.cpp:2480-2490 latches Leech Range before fireWeaponTemplate;
         // the private FireWeaponUpdate Weapon retains that bit just like a
         // damaged-behavior Weapon does.
-        if fields.defaults.leech_range_weapon {
-            if let Some(NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }) = self
-                .objects.get_mut(&source)
+        if fields.defaults.leech_range_weapon
+            && let Some(NativeLifecycleState::FireWeapon {
+                weapon: Some(weapon),
+                ..
+            }) = self
+                .objects
+                .get_mut(&source)
                 .and_then(|object| object.life.native_lifecycle.as_mut())
                 .and_then(|runtime| runtime.states.get_mut(index))
-            {
-                weapon.leech_weapon_range_active = true;
-            }
+        {
+            weapon.leech_weapon_range_active = true;
         }
         let mut bonus = generals_sim::weapon::WeaponBonus::new();
         if let Some(object) = self.objects.get(&source) {

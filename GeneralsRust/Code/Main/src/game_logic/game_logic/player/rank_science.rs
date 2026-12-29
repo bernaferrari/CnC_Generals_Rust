@@ -159,10 +159,10 @@ impl GameLogic {
                 })?
                 .science_facts();
             for (&science, _) in facts.definitions().iter() {
-                if facts.definitions().is_science_grantable(science) {
-                    if let Some(name) = facts.name(science) {
-                        self.add_receiving_science(id, science, name, interpreter, ui)?;
-                    }
+                if facts.definitions().is_science_grantable(science)
+                    && let Some(name) = facts.name(science)
+                {
+                    self.add_receiving_science(id, science, name, interpreter, ui)?;
                 }
             }
             return Ok(());

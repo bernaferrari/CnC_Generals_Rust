@@ -10,7 +10,7 @@
 
 pub(crate) mod named_script_cache;
 mod prelude;
-pub(self) use prelude::*;
+use prelude::*;
 
 pub(crate) mod ai_group_owner;
 mod ambient_sound_retries;
@@ -35,42 +35,40 @@ mod score_academy;
 mod script_camera;
 pub(crate) use camera_continuation::LogicCameraContinuation;
 
-pub(self) use ambient_sound_retries::AmbientSoundRetries;
+use ambient_sound_retries::AmbientSoundRetries;
 pub(crate) use authority::DestructionEvent;
 pub(crate) use authority::{AcceptedGatherCommand, SupplyDropoffEvent};
 pub use authority::{
     CommandPipelineOp, DirectPlayerOrder, HordeGrantCounter, HostObjectIdOp, HostObjectIdResult,
-    HostStateChange, HostSupportOp, HostSupportResult,
-    ObjectLifecycleOp, ObjectLifecycleResult, ProductionAuthorityOp, ProductionAuthorityResult,
-    SessionControlOp, SpawnedPayloadKind,
+    HostStateChange, HostSupportOp, HostSupportResult, ObjectLifecycleOp, ObjectLifecycleResult,
+    ProductionAuthorityOp, ProductionAuthorityResult, SessionControlOp, SpawnedPayloadKind,
 };
 pub use crate_tick::{
     AICommand, AudioEventRequest, FixedStepDiagnostics, GameMode, PendingSpecialAbility,
     PlayerStatistics, SimTimingSnapshot,
 };
+use generals_sim::airfield_parking::ParkingSlot;
+pub(crate) use generals_sim::object::ActorHandle;
 pub(crate) use generals_sim::terrain::CoarseTerrainHeights as PathfindingHeightSamples;
 pub use host::{CampaignSessionKind, GameLogic, RuntimeWeatherState};
-pub(crate) use generals_sim::object::ActorHandle;
 pub use host_object_store::{HostObjectRead, HostObjectStore};
 pub(crate) use player::PlayerSideRole;
-use generals_sim::airfield_parking::ParkingSlot;
 #[cfg(test)]
 pub(self) use player::capture_upgrade_names_for_team;
-pub(self) use player::{
-    REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC,
-    REBUILD_HOLE_MAX_HEALTH, REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
-    REBUILD_HOLE_WORKER_TEMPLATE,
-    normalize_upgrade_name,
-};
 pub use player::{
-    AuthoredRank, AuthoredRanks, HostAuthoredBuild, Player, PlayerMapSideState, PlayerTemplateIdentity, SkirmishRulesState,
+    AuthoredRank, AuthoredRanks, HostAuthoredBuild, Player, PlayerMapSideState,
+    PlayerTemplateIdentity, SkirmishRulesState,
+};
+use player::{
+    REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC, REBUILD_HOLE_MAX_HEALTH,
+    REBUILD_HOLE_WORKER_RESPAWN_FRAMES, REBUILD_HOLE_WORKER_TEMPLATE, normalize_upgrade_name,
 };
 pub use script_camera::{
     ATTACK_PRIORITY_DISTANCE_MODIFIER, AbleToAttackType, AttackAimResult, AttackFireResult,
     AttackMachineResult, AttackPriorityInfo, CanAttackResult, MoodMatrixAction, find_enemy_flags,
     mood_action_adjust,
 };
-pub(self) use script_camera::{ScriptBroadcast, mission_objective_to_display};
+use script_camera::{ScriptBroadcast, mission_objective_to_display};
 
 // Split `impl GameLogic` chunks as real child modules (type-checked separately).
 // Combat lives in world_combat/*.rs (#[path] because this file is a directory).

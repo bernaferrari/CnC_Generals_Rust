@@ -461,10 +461,14 @@ fn color_rgb_from_multiplayer_index(
         );
     }
 
-    if color_idx >= 0 {
-        if let Some(packed) = multiplayer.get_color_value(color_idx) {
-            return (((packed >> 16) & 255) as u8, ((packed >> 8) & 255) as u8, (packed & 255) as u8);
-        }
+    if color_idx >= 0
+        && let Some(packed) = multiplayer.get_color_value(color_idx)
+    {
+        return (
+            ((packed >> 16) & 255) as u8,
+            ((packed >> 8) & 255) as u8,
+            (packed & 255) as u8,
+        );
     }
     let _ = color_idx;
     FALLBACK[slot_index % FALLBACK.len()]

@@ -97,14 +97,14 @@ impl GameLogic {
             if !unlinked || !self.object_birth_matches(rider, &birth) {
                 continue;
             }
-            if let Some(object) = self.objects.get_mut(&rider) {
-                if object.transit.contained_by == Some(container_id) {
-                    object.finish_containment_reference_with_partition_owner(
-                        None,
-                        false,
-                        &mut self.partition_manager,
-                    );
-                }
+            if let Some(object) = self.objects.get_mut(&rider)
+                && object.transit.contained_by == Some(container_id)
+            {
+                object.finish_containment_reference_with_partition_owner(
+                    None,
+                    false,
+                    &mut self.partition_manager,
+                );
             }
             if self.kill_neutron_target(rider, effects)? {
                 killed = killed.saturating_add(1);

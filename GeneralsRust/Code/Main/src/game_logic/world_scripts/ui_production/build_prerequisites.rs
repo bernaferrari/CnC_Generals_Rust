@@ -353,12 +353,10 @@ impl GameLogic {
             if self.object_counts_toward_max_simultaneous(obj, wanted, template_name) {
                 count = count.saturating_add(1);
             }
-            if check_queue {
-                if let Some(building) = obj.work.building_data.as_ref() {
-                    for item in &building.production_queue {
-                        if item.template_name.eq_ignore_ascii_case(template_name) {
-                            count = count.saturating_add(1);
-                        }
+            if check_queue && let Some(building) = obj.work.building_data.as_ref() {
+                for item in &building.production_queue {
+                    if item.template_name.eq_ignore_ascii_case(template_name) {
+                        count = count.saturating_add(1);
                     }
                 }
             }
@@ -383,12 +381,10 @@ impl GameLogic {
             if self.object_counts_toward_max_simultaneous(obj, wanted, template_name) {
                 count = count.saturating_add(1);
             }
-            if check_queue {
-                if let Some(building) = obj.work.building_data.as_ref() {
-                    for item in &building.production_queue {
-                        if item.template_name.eq_ignore_ascii_case(template_name) {
-                            count = count.saturating_add(1);
-                        }
+            if check_queue && let Some(building) = obj.work.building_data.as_ref() {
+                for item in &building.production_queue {
+                    if item.template_name.eq_ignore_ascii_case(template_name) {
+                        count = count.saturating_add(1);
                     }
                 }
             }
@@ -621,10 +617,10 @@ fn live_or_authored_production_prereqs(
     if let Some(tmpl) = leftover_thing_template(template_name) {
         return tmpl.get_prereqs().to_vec();
     }
-    if let Some(template) = live {
-        if !template.construction.production_prerequisites.is_empty() {
-            return template.construction.production_prerequisites.clone();
-        }
+    if let Some(template) = live
+        && !template.construction.production_prerequisites.is_empty()
+    {
+        return template.construction.production_prerequisites.clone();
     }
     // C++ FactionBuilding.ini / Science-authored `Prerequisites`:
     // retail superweapon + tech-building chains carried by the static sample

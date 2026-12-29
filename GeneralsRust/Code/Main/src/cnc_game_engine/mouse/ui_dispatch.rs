@@ -561,13 +561,19 @@ impl CnCGameEngine {
             return true;
         }
         let name = format!("ControlBar.wnd:ButtonCommand{slot:02}");
-        if self.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
-            hud_input_available(manager) && manager.find_window_by_name(&name)
-                .is_some_and(|win| grid_button_available(&win.borrow()))
-        }) {
-            if let Err(error) = self.activate_gpui_owner_button(&name) {
-                log::warn!("Grid command {name} was not admitted: {error}");
-            }
+        if self
+            .control
+            .game_client
+            .window_manager_owner_ref()
+            .with_manager_ref(|manager| {
+                hud_input_available(manager)
+                    && manager
+                        .find_window_by_name(&name)
+                        .is_some_and(|win| grid_button_available(&win.borrow()))
+            })
+            && let Err(error) = self.activate_gpui_owner_button(&name)
+        {
+            log::warn!("Grid command {name} was not admitted: {error}");
         }
         true
     }
@@ -851,7 +857,7 @@ impl CnCGameEngine {
             MouseButton::Middle => GcMouseButton::Middle,
             MouseButton::Back => GcMouseButton::Other(3),
             MouseButton::Forward => GcMouseButton::Other(4),
-            MouseButton::Other(n) => GcMouseButton::Other(n as u16),
+            MouseButton::Other(n) => GcMouseButton::Other(n),
         };
         if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             let _ = mouse.handle_mouse_button(gc_btn, pressed, Instant::now());

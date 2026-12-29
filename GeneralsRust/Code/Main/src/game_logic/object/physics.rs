@@ -756,10 +756,10 @@ impl Object {
         if !air_surface || crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self) {
             return false;
         }
-        if let Some(last) = self.movement.path.last() {
-            if (*last - destination).length_squared() < 0.25 {
-                return true;
-            }
+        if let Some(last) = self.movement.path.last()
+            && (*last - destination).length_squared() < 0.25
+        {
+            return true;
         }
         if self.is_kind_of(crate::game_logic::KindOf::Aircraft)
             && !self.is_kind_of(crate::game_logic::KindOf::Projectile)

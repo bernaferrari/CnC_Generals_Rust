@@ -18,14 +18,13 @@ impl ThingTemplate {
     /// True when this template authors a behavior module of `class`
     /// (case-insensitive, as C++ INI module names are).
     pub(crate) fn authors_behavior_module(&self, class: &str) -> bool {
-        if let Some(template) = self.draw.receiving_client_template.as_ref() {
-            if template
+        if let Some(template) = self.draw.receiving_client_template.as_ref()
+            && template
                 .behavior_modules()
                 .iter()
                 .any(|entry| entry.name.as_str().eq_ignore_ascii_case(class))
-            {
-                return true;
-            }
+        {
+            return true;
         }
         self.modules.receiving_object_definition
             .as_deref()

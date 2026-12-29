@@ -45,10 +45,9 @@ impl<'a> HostScriptExecutionDriver<'a> {
         if let Some(id) = self
             .world
             .owned_named_script_object(name, this_object.map(ObjectId))
+            && let Some(object) = self.world.host_object_mut(id)
         {
-            if let Some(object) = self.world.host_object_mut(id) {
-                object.set_garrison_evac_disposition(disposition.max(0) as u8);
-            }
+            object.set_garrison_evac_disposition(disposition.max(0) as u8);
         }
         Some(Ok(()))
     }

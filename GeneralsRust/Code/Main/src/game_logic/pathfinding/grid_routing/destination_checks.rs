@@ -39,27 +39,23 @@ impl PathfindingGrid {
             return false;
         }
         // Leftover `check_for_adjust_ex` zone path-exists gate (AIPathfind.cpp:5198-5208).
-        if (surfaces & SURFACE_AIR) == 0 {
-            if let Some(from) = self.query_from {
-                let dest = self.grid_to_world_on_layer(pos, layer, ground_source);
-                let orig = self.query_orig_dest.unwrap_or(dest);
-                let path_exists = self.quick_path_exists_with_ground(
-                    from, orig, surfaces, ground_source,
-                );
-                let adjusted_path_exists = self.quick_path_exists_with_ground(
-                    from, dest, surfaces, ground_source,
-                );
-                let mut ok = adjusted_path_exists;
-                if !path_exists
-                    && self.quick_path_exists_with_ground(
-                        orig, dest, surfaces, ground_source,
-                    )
-                {
-                    ok = true;
-                }
-                if !ok {
-                    return false;
-                }
+        if (surfaces & SURFACE_AIR) == 0
+            && let Some(from) = self.query_from
+        {
+            let dest = self.grid_to_world_on_layer(pos, layer, ground_source);
+            let orig = self.query_orig_dest.unwrap_or(dest);
+            let path_exists =
+                self.quick_path_exists_with_ground(from, orig, surfaces, ground_source);
+            let adjusted_path_exists =
+                self.quick_path_exists_with_ground(from, dest, surfaces, ground_source);
+            let mut ok = adjusted_path_exists;
+            if !path_exists
+                && self.quick_path_exists_with_ground(orig, dest, surfaces, ground_source)
+            {
+                ok = true;
+            }
+            if !ok {
+                return false;
             }
         }
         true

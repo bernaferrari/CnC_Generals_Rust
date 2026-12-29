@@ -38,15 +38,13 @@ pub fn populate_random_start_position_with_player_count(
 ) {
     let starts = crate::game_logic::script_loader::parse_player_start_waypoints(map_name)
         .unwrap_or_default();
-    let num_players = metadata_num_players
-        .filter(|&n| n > 0)
-        .unwrap_or_else(|| {
-            if starts.is_empty() {
-                MAX_SLOTS as i32
-            } else {
-                starts.len() as i32
-            }
-        });
+    let num_players = metadata_num_players.filter(|&n| n > 0).unwrap_or({
+        if starts.is_empty() {
+            MAX_SLOTS as i32
+        } else {
+            starts.len() as i32
+        }
+    });
     if num_players <= 0 {
         return;
     }

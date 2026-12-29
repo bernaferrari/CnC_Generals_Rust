@@ -96,10 +96,10 @@ impl GameLogic {
                 let previous = self
                     .host_object(id)
                     .and_then(|object| object.identity.team_instance_id);
-                if let Some(previous) = previous {
-                    if let Some(source) = lock_factory(&factory).instances().find_by_id(previous) {
-                        write_or_recover(&source).remove_member(id.0);
-                    }
+                if let Some(previous) = previous
+                    && let Some(source) = lock_factory(&factory).instances().find_by_id(previous)
+                {
+                    write_or_recover(&source).remove_member(id.0);
                 }
                 let Some(object) = self.host_object_mut(id) else {
                     continue;

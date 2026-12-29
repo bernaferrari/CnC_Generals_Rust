@@ -199,10 +199,16 @@ fn radar_priority_for_object(obj: &Object) -> RadarPriorityType {
         }
     };
     // C++ Object.cpp:6254-6267 infer only when template is INVALID.
-    if priority == RadarPriorityType::Invalid {
-        if obj.thing().template.transport.garrison_contain_max.is_some() || obj.thing().template.capture.capturable {
-            priority = RadarPriorityType::Structure;
-        }
+    if priority == RadarPriorityType::Invalid
+        && (obj
+            .thing()
+            .template
+            .transport
+            .garrison_contain_max
+            .is_some()
+            || obj.thing().template.capture.capturable)
+    {
+        priority = RadarPriorityType::Structure;
     }
     // C++ Object.cpp:6270 IS_CARBOMB forces UNIT after infer.
     if obj.is_car_bomb() {
@@ -244,12 +250,12 @@ impl GameLogic {
     }
 
     fn host_player_color(&self, player_id: Option<u32>, team: Team) -> u32 {
-        if let Some(id) = player_id {
-            if let Some(player) = self.roster.players.get(&id) {
-                return pack_player_color_argb(
-                    player.house_color_rgb_at(self.lighting_rules().time_of_day),
-                );
-            }
+        if let Some(id) = player_id
+            && let Some(player) = self.roster.players.get(&id)
+        {
+            return pack_player_color_argb(
+                player.house_color_rgb_at(self.lighting_rules().time_of_day),
+            );
         }
         if let Some(player) = self.roster.players.values().find(|p| p.team == team) {
             return pack_player_color_argb(
@@ -306,39 +312,39 @@ impl GameLogic {
         }
 
         let current_owner = obj.owner_player_id;
-        if hide && !self.host_owner_is_ally_of_local(current_owner) {
-            if let Some(original) = obj
-                .work.building_data
+        if hide
+            && !self.host_owner_is_ally_of_local(current_owner)
+            && let Some(original) = obj
+                .work
+                .building_data
                 .as_ref()
                 .filter(|data| data.original_team.is_some())
-            {
-                return match original.original_garrison_player_id {
-                    Some(id) => (
-                        Some(id as i32),
-                        self.roster.players.get(&id).map(|player| {
-                            pack_player_color_argb(
-                                player.house_color_rgb_at(self.lighting_rules().time_of_day),
-                            )
-                        }),
-                    ),
-                    None => (Some(-1), None), // explicitly ownerless original, never guess a faction player
-                };
-            }
+        {
+            return match original.original_garrison_player_id {
+                Some(id) => (
+                    Some(id as i32),
+                    self.roster.players.get(&id).map(|player| {
+                        pack_player_color_argb(
+                            player.house_color_rgb_at(self.lighting_rules().time_of_day),
+                        )
+                    }),
+                ),
+                None => (Some(-1), None), // explicitly ownerless original, never guess a faction player
+            };
         }
 
-        if let Some(pid) = current_owner {
-            if !occupants.is_empty() {
-                let color = self
-                    .roster.players
-                    .get(&pid)
-                    .map(|p| {
-                        pack_player_color_argb(
-                            p.house_color_rgb_at(self.lighting_rules().time_of_day),
-                        )
-                    })
-                    .unwrap_or(owner_color);
-                return (Some(pid as i32), Some(color));
-            }
+        if let Some(pid) = current_owner
+            && !occupants.is_empty()
+        {
+            let color = self
+                .roster
+                .players
+                .get(&pid)
+                .map(|p| {
+                    pack_player_color_argb(p.house_color_rgb_at(self.lighting_rules().time_of_day))
+                })
+                .unwrap_or(owner_color);
+            return (Some(pid as i32), Some(color));
         }
 
         let occupant_owner = occupants.first().copied().and_then(|uid| {
@@ -674,10 +680,14 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if let Some(local_id) = self.host_local_player().map(|local| local.id) {
-            if let Ok(mut shroud) = self.services.world_services.shroud().lock() {
-                shroud.refresh_radar_shroud_for_player_into(local_id, self.timing.frame, &mut self.view.radar);
-            }
+        if let Some(local_id) = self.host_local_player().map(|local| local.id)
+            && let Ok(mut shroud) = self.services.world_services.shroud().lock()
+        {
+            shroud.refresh_radar_shroud_for_player_into(
+                local_id,
+                self.timing.frame,
+                &mut self.view.radar,
+            );
         }
         {
             let objects = &self.objects;

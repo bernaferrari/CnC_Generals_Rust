@@ -276,23 +276,23 @@ impl GameLogic {
 
         // Static template bits: precomputed at admission for retail INI
         // definitions, collapsing 10 template checks into bitwise ORs.
-        if let Some(uncond) = tmpl.classification.static_frame_mask {
-            if tmpl.matches_name(&obj.identity.template_name) {
-                mask |= uncond;
-                let live = tmpl.classification.static_live_frame_mask;
-                if live != 0 {
-                    if !obj.status.effectively_dead {
-                        mask |= live & (Self::BIT_WHOLE_PLAYER_HEAL | Self::BIT_POINT_DEFENSE);
-                    }
-                    if obj.is_alive() {
-                        mask |= live & Self::BIT_AMBULANCE;
-                    }
-                    if !obj.status.destroyed {
-                        mask |= live & Self::BIT_SPAWN_BEHAVIOR;
-                    }
+        if let Some(uncond) = tmpl.classification.static_frame_mask
+            && tmpl.matches_name(&obj.identity.template_name)
+        {
+            mask |= uncond;
+            let live = tmpl.classification.static_live_frame_mask;
+            if live != 0 {
+                if !obj.status.effectively_dead {
+                    mask |= live & (Self::BIT_WHOLE_PLAYER_HEAL | Self::BIT_POINT_DEFENSE);
                 }
-                return mask;
+                if obj.is_alive() {
+                    mask |= live & Self::BIT_AMBULANCE;
+                }
+                if !obj.status.destroyed {
+                    mask |= live & Self::BIT_SPAWN_BEHAVIOR;
+                }
             }
+            return mask;
         }
         if !obj.status.effectively_dead
             && tmpl

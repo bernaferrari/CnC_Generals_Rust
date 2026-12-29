@@ -267,8 +267,8 @@ impl DrivePlan {
         // C++ Locomotor.cpp:1292-1323 reverse / 3pt + turn-speed cap.
         let velocity = obj.physical_velocity();
         let actual_stopped = velocity.x.abs() < 1e-4 && velocity.z.abs() < 1e-4;
-        let major = if (*obj.geometry_info()).authored {
-            (*obj.geometry_info()).major_radius
+        let major = if obj.geometry_info().authored {
+            obj.geometry_info().major_radius
         } else {
             obj.display.selection_radius.max(1.0)
         };

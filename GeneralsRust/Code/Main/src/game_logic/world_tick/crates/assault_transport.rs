@@ -113,10 +113,10 @@ impl GameLogic {
                         continue;
                     }
 
-                    if let Some(unit) = self.objects.get(&mid) {
-                        if unit.targeting.target != Some(target_id) {
-                            let _ = self.apply_engagement_decision_aware(mid, target_id);
-                        }
+                    if let Some(unit) = self.objects.get(&mid)
+                        && unit.targeting.target != Some(target_id)
+                    {
+                        let _ = self.apply_engagement_decision_aware(mid, target_id);
                     }
                 }
             } else if is_attack_move
@@ -222,10 +222,10 @@ impl GameLogic {
             return;
         }
         self.assault_transport_retrieve_members(id);
-        if let Some(c) = self.objects.get_mut(&id) {
-            if let Some(a) = c.transit.passengers.assault_transport.as_mut() {
-                a.clear();
-            }
+        if let Some(c) = self.objects.get_mut(&id)
+            && let Some(a) = c.transit.passengers.assault_transport.as_mut()
+        {
+            a.clear();
         }
     }
 
@@ -251,11 +251,11 @@ impl GameLogic {
                 a.attack_move_goal_pos,
             )
         };
-        if let Some(c) = self.objects.get_mut(&crawler_id) {
-            if let Some(a) = c.transit.passengers.assault_transport.as_mut() {
-                a.final_orders_given = true;
-                a.active = false;
-            }
+        if let Some(c) = self.objects.get_mut(&crawler_id)
+            && let Some(a) = c.transit.passengers.assault_transport.as_mut()
+        {
+            a.final_orders_given = true;
+            a.active = false;
         }
 
         let (members, is_attack_object, is_attack_move, target_raw, goal) = snapshot;
@@ -436,11 +436,11 @@ impl GameLogic {
         if drop.is_empty() {
             return;
         }
-        if let Some(c) = self.objects.get_mut(&crawler_id) {
-            if let Some(a) = c.transit.passengers.assault_transport.as_mut() {
-                for i in drop.into_iter().rev() {
-                    a.remove_member_at(i);
-                }
+        if let Some(c) = self.objects.get_mut(&crawler_id)
+            && let Some(a) = c.transit.passengers.assault_transport.as_mut()
+        {
+            for i in drop.into_iter().rev() {
+                a.remove_member_at(i);
             }
         }
     }
@@ -460,16 +460,16 @@ impl GameLogic {
                 .get(&occ)
                 .map(|u| is_assault_member_wounded(u.active_body_ledger.health.current, u.active_body_ledger.health.maximum))
                 .unwrap_or(false);
-            if let Some(c) = self.objects.get_mut(&crawler_id) {
-                if let Some(a) = c.transit.passengers.assault_transport.as_mut() {
-                    let _ = a.try_add_member(occ.0, wounded);
-                }
+            if let Some(c) = self.objects.get_mut(&crawler_id)
+                && let Some(a) = c.transit.passengers.assault_transport.as_mut()
+            {
+                let _ = a.try_add_member(occ.0, wounded);
             }
         }
-        if let Some(c) = self.objects.get_mut(&crawler_id) {
-            if let Some(a) = c.transit.passengers.assault_transport.as_mut() {
-                a.new_occupants_are_new_members = true;
-            }
+        if let Some(c) = self.objects.get_mut(&crawler_id)
+            && let Some(a) = c.transit.passengers.assault_transport.as_mut()
+        {
+            a.new_occupants_are_new_members = true;
         }
     }
 

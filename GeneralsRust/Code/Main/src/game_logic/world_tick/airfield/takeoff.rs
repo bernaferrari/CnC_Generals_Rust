@@ -474,12 +474,15 @@ impl GameLogic {
                 self.timing.frame,
             );
             let _ = jet;
-            if let Some(position) = takeoff_position {
-                if !self.set_owned_object_position_with_effects(
-                    jet_id, position, self.timing.frame, &mut Default::default(),
-                ) {
-                    return false;
-                }
+            if let Some(position) = takeoff_position
+                && !self.set_owned_object_position_with_effects(
+                    jet_id,
+                    position,
+                    self.timing.frame,
+                    &mut Default::default(),
+                )
+            {
+                return false;
             }
             let Some(jet) = self.objects.get_mut(&jet_id) else { return false };
             let containment_actor_id = jet.id;

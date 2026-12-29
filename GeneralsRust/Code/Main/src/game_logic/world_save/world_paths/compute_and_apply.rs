@@ -162,15 +162,14 @@ impl GameLogic {
             .objects
             .lookup(&unit_id)
             .is_some_and(|unit| unit.motion.blocking.is_blocked_and_stuck)
+            && let Some(unit) = self.objects.get_mut(&unit_id)
         {
-            if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.movement.path.clear();
-                unit.movement.path_cursor = unit.movement.path.cursor_start();
-                unit.movement.target_position = None;
-                unit.motion.navigation.is_attack_path = false;
-                unit.set_locomotor_goal_none();
-                unit.motion.navigation.waiting_for_path = false;
-            }
+            unit.movement.path.clear();
+            unit.movement.path_cursor = unit.movement.path.cursor_start();
+            unit.movement.target_position = None;
+            unit.motion.navigation.is_attack_path = false;
+            unit.set_locomotor_goal_none();
+            unit.motion.navigation.waiting_for_path = false;
         }
 
         let mut goals: Vec<Vec3> = waypoints.to_vec();
@@ -452,11 +451,11 @@ impl GameLogic {
         };
         let no_collide = unit.is_kind_of(crate::game_logic::KindOf::NoCollide);
         let mut full_path = route;
-        if let Some(layer) = updated_layer {
-            if let Some(index) = full_path.nodes().len().checked_sub(1) {
-                full_path.set_node_position(index, destination);
-                full_path.set_node_layer(index, Some(layer));
-            }
+        if let Some(layer) = updated_layer
+            && let Some(index) = full_path.nodes().len().checked_sub(1)
+        {
+            full_path.set_node_position(index, destination);
+            full_path.set_node_layer(index, Some(layer));
         }
         // Safe routes intentionally retain the current locomotor goal.
         if unit.motion.navigation.is_safe_path {

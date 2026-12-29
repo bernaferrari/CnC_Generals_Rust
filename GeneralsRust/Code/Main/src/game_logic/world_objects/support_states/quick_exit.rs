@@ -65,10 +65,10 @@ impl GameLogic {
                         let tunnel = g.is_tunnel_network_style_container();
                         tunnel.then_some(g.tunnel_system_key())
                     });
-                    if let Some(key) = nemesis {
-                        if let Some(enemy) = self.resolved_tunnel_nemesis(key) {
-                            self.engage_guard_target(object_id, enemy, false, effects)?;
-                        }
+                    if let Some(key) = nemesis
+                        && let Some(enemy) = self.resolved_tunnel_nemesis(key)
+                    {
+                        self.engage_guard_target(object_id, enemy, false, effects)?;
                     }
                 }
                 return Ok(true);

@@ -172,12 +172,12 @@ impl GameLogic {
                 let last = path.last().copied().or(last);
                 let _ =
                     self.apply_computed_unit_path(req.unit_id, start, req.destination, path, false);
-                if let Some(last) = last {
-                    if self.objects.get(&req.unit_id).is_some_and(|unit| {
+                if let Some(last) = last
+                    && self.objects.get(&req.unit_id).is_some_and(|unit| {
                         crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
-                    }) {
-                        self.register_path_goal(req.unit_id, last);
-                    }
+                    })
+                {
+                    self.register_path_goal(req.unit_id, last);
                 }
             }
             self.pathfinding_system.set_ignore_obstacle(None);
@@ -284,10 +284,8 @@ impl GameLogic {
                         .get(&req.unit_id)
                         .is_some_and(|unit| unit.movement.path.is_empty());
                     self.note_compute_path_failed(req.unit_id);
-                    if closest_ran {
-                        if let Some(unit) = self.objects.get_mut(&req.unit_id) {
-                            unit.motion.blocking.retry_path = true;
-                        }
+                    if closest_ran && let Some(unit) = self.objects.get_mut(&req.unit_id) {
+                        unit.motion.blocking.retry_path = true;
                     }
                     if self
                         .objects

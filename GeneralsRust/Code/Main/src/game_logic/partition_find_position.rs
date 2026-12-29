@@ -383,7 +383,7 @@ impl GameLogic {
                     &query,
                     angle,
                     object.get_position(),
-                    &object.geometry_info(),
+                    object.geometry_info(),
                     object.get_orientation(),
                 )
             })

@@ -306,7 +306,7 @@ fn route_ahead(unit: &Object, start: Vec2) -> Vec<Vec2> {
 fn shoulder_side(id: ObjectId, offset: f32) -> f32 {
     if offset.abs() > 1. {
         offset.signum()
-    } else if id.0 % 2 == 0 {
+    } else if id.0.is_multiple_of(2) {
         1.
     } else {
         -1.

@@ -925,11 +925,11 @@ impl HostDeliverPayloadRegistry {
 
     /// Credit BuildingPickup residual cash after mission complete.
     pub fn record_cash_credited(&mut self, mission_id: u32, cash_credited: u32) {
-        if let Some(mission) = self.missions.get_mut(&mission_id) {
-            if cash_credited > 0 {
-                mission.cash_credited = mission.cash_credited.saturating_add(cash_credited);
-                self.cash_credited_total = self.cash_credited_total.saturating_add(cash_credited);
-            }
+        if let Some(mission) = self.missions.get_mut(&mission_id)
+            && cash_credited > 0
+        {
+            mission.cash_credited = mission.cash_credited.saturating_add(cash_credited);
+            self.cash_credited_total = self.cash_credited_total.saturating_add(cash_credited);
         }
     }
 

@@ -134,12 +134,12 @@ fn try_dozer_find_position(
         center.y,
         center.z + dist * angle.p_sin(),
     );
-    if let Some(height_at) = query.height_at {
-        if let Some(h) = height_at(pos) {
-            pos.y = h;
-            if !query.airborne && (pos.y - center.y).abs() > DOZER_FIND_POSITION_MAX_Z_DELTA {
-                return None;
-            }
+    if let Some(height_at) = query.height_at
+        && let Some(h) = height_at(pos)
+    {
+        pos.y = h;
+        if !query.airborne && (pos.y - center.y).abs() > DOZER_FIND_POSITION_MAX_Z_DELTA {
+            return None;
         }
     }
     if query.is_cliff.is_some_and(|is_cliff| is_cliff(pos)) {
@@ -160,10 +160,10 @@ fn try_dozer_find_position(
     if query.overlaps_object.is_some_and(|overlaps| overlaps(pos)) {
         return None;
     }
-    if let Some(path_exists) = query.path_exists {
-        if !path_exists(query.source, pos) {
-            return None;
-        }
+    if let Some(path_exists) = query.path_exists
+        && !path_exists(query.source, pos)
+    {
+        return None;
     }
     Some(pos)
 }
@@ -187,10 +187,10 @@ pub fn find_position_around_dozer(
             if let Some(pos) = try_dozer_find_position(center, dist, offset, query) {
                 return Some(pos);
             }
-            if i != 0 {
-                if let Some(pos) = try_dozer_find_position(center, dist, -offset, query) {
-                    return Some(pos);
-                }
+            if i != 0
+                && let Some(pos) = try_dozer_find_position(center, dist, -offset, query)
+            {
+                return Some(pos);
             }
         }
         dist += DOZER_FIND_POSITION_RING_SPACING;

@@ -447,10 +447,10 @@ impl CampaignManager {
             victory_rule_candidates.push(rule);
         }
         for candidate in self.iter_missions() {
-            if map_name_matches_mission(map_name, &candidate.map_name) {
-                if let Some(rule) = candidate.victory_rule.as_ref() {
-                    victory_rule_candidates.push(rule.clone());
-                }
+            if map_name_matches_mission(map_name, &candidate.map_name)
+                && let Some(rule) = candidate.victory_rule.as_ref()
+            {
+                victory_rule_candidates.push(rule.clone());
             }
         }
         CampaignMapContext {
@@ -583,17 +583,17 @@ impl CampaignManager {
         }
 
         // Check rank requirement
-        if let Some(required_rank) = mission_info.required_rank {
-            if self.player_progress.current_rank < required_rank {
-                return false;
-            }
+        if let Some(required_rank) = mission_info.required_rank
+            && self.player_progress.current_rank < required_rank
+        {
+            return false;
         }
 
         // Check honor points requirement
-        if let Some(required_points) = mission_info.required_honor_points {
-            if self.player_progress.total_honor_points < required_points {
-                return false;
-            }
+        if let Some(required_points) = mission_info.required_honor_points
+            && self.player_progress.total_honor_points < required_points
+        {
+            return false;
         }
 
         true

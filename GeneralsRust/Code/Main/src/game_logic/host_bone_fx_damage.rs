@@ -124,11 +124,11 @@ pub(crate) fn retire_particle_ids(
     owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
 ) {
     #[cfg(feature = "game_client")]
-    if let Some(manager) = owner.particle_systems_mut() {
-        if receipt.owner.as_ref() == Some(&manager.runtime_owner()) {
-            for id in receipt.ids {
-                manager.destroy_particle_system(id);
-            }
+    if let Some(manager) = owner.particle_systems_mut()
+        && receipt.owner.as_ref() == Some(&manager.runtime_owner())
+    {
+        for id in receipt.ids {
+            manager.destroy_particle_system(id);
         }
     }
     #[cfg(not(feature = "game_client"))]
@@ -688,14 +688,13 @@ impl crate::game_logic::GameLogic {
         event: &HostBoneFxEvent,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if let Some(system) = play_bone_fx_event_with_effects(self, event, id.0, effects)? {
-            if let Some(bfx) = self
+        if let Some(system) = play_bone_fx_event_with_effects(self, event, id.0, effects)?
+            && let Some(bfx) = self
                 .objects
                 .get_mut(&id)
                 .and_then(|object| object.condition.damage.bone_fx_damage.as_mut())
-            {
-                bfx.track_particle_with_owner(system, effects);
-            }
+        {
+            bfx.track_particle_with_owner(system, effects);
         }
         Ok(())
     }
@@ -710,14 +709,14 @@ fn pristine_bone_local(
         return Ok([0.; 3]);
     }
     let bones = if let Some(assets) = effects.pristine_bones {
-        Some(assets.pristine_bone_transforms(&source, bone, 0, 1))
+        Some(assets.pristine_bone_transforms(source, bone, 0, 1))
     } else {
         #[cfg(feature = "game_client")]
         {
             effects
                 .view
                 .as_deref_mut()
-                .map(|view| view.pristine_client_bone_transforms(&source, bone, 0, 1))
+                .map(|view| view.pristine_client_bone_transforms(source, bone, 0, 1))
         }
         #[cfg(not(feature = "game_client"))]
         {

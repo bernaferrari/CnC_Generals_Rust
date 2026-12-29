@@ -163,10 +163,10 @@ impl HostMissileLauncherBuildingUpdateData {
                 self.timeout_frame = 0;
                 self.timeout_state = HostMissileLauncherDoorState::Open;
                 self.pending_fx = self.ini.open_fx.clone();
-                if let Some(audio) = &self.ini.open_idle_audio {
-                    if !audio.is_empty() {
-                        self.pending_idle_audio = Some(audio.clone());
-                    }
+                if let Some(audio) = &self.ini.open_idle_audio
+                    && !audio.is_empty()
+                {
+                    self.pending_idle_audio = Some(audio.clone());
                 }
             }
             HostMissileLauncherDoorState::WaitingToClose => {
@@ -319,10 +319,10 @@ impl crate::game_logic::Object {
     #[inline]
     pub(crate) fn missile_launcher_ini(&self) -> Option<HostMissileLauncherIni> {
         let tmpl = self.get_template();
-        if tmpl.classification.has_missile_launcher_behavior == Some(false) {
-            if let Some(traits) = tmpl.legacy_traits_for_name(&self.identity.template_name) {
-                return fallback_ini_for_power(traits.missile_launcher.clone()?);
-            }
+        if tmpl.classification.has_missile_launcher_behavior == Some(false)
+            && let Some(traits) = tmpl.legacy_traits_for_name(&self.identity.template_name)
+        {
+            return fallback_ini_for_power(traits.missile_launcher.clone()?);
         }
         missile_launcher_module_data(&self.identity.template_name)
             .or_else(|| fallback_ini_for_power(self.fallback_missile_launcher_power()?))

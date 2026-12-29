@@ -289,7 +289,7 @@ impl GameLogic {
             let Some(size) = motor_size(&p.exhaust_name, p.damage) else { continue };
             if !p.position.is_finite() { continue; }
             let at_nozzle = nozzle(&p.exhaust_name, p.position, p.velocity);
-            let id = p.id.0 as u32;
+            let id = p.id.0;
             if let Some(wake) = self.weapons.gunnery.wakes.iter_mut().find(|w| w.id == id) {
                 if wake.points.last().is_none_or(|(at, _)| at.distance_squared(at_nozzle) > 0.25) {
                     wake.points.push((at_nozzle, now));
@@ -302,8 +302,13 @@ impl GameLogic {
 
     /// Bend an air strike's missile onto its target. Each one picks its own
     /// spot, so a salvo walks over the target instead of one hole.
-    pub(in crate::game_logic) fn steer_strike_missile(&mut self, id: ObjectId, aim: Vec3, effects: &mut super::ScriptPresentationEffects<'_>) {
-        let r = |salt| noise(id.0 as u32, salt);
+    pub(in crate::game_logic) fn steer_strike_missile(
+        &mut self,
+        id: ObjectId,
+        aim: Vec3,
+        effects: &mut super::ScriptPresentationEffects<'_>,
+    ) {
+        let r = |salt| noise(id.0, salt);
         let spot = Vec2::from_angle(std::f32::consts::TAU * r(51)) * (22. * r(52).sqrt());
         let mut aim = aim + Vec3::new(spot.x, 0., spot.y);
         aim.y = self.terrain_ground_height_at(aim).unwrap_or(aim.y);

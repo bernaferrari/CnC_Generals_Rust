@@ -98,7 +98,7 @@ fn asset_definition_move_ambient(
     let definition = guard.get_object_definition(template_name)?;
     let raw = definition.attributes.iter().find_map(|(key, value)| {
         key.eq_ignore_ascii_case(slot.ini_key())
-            .then(|| value.as_str())
+            .then_some(value.as_str())
     })?;
     nonempty_audio_event_name(raw)
 }
@@ -170,7 +170,7 @@ pub fn apply_authored_audio_events(
         definition
             .attributes
             .iter()
-            .find_map(|(attr, value)| attr.eq_ignore_ascii_case(key).then(|| value.as_str()))
+            .find_map(|(attr, value)| attr.eq_ignore_ascii_case(key).then_some(value.as_str()))
     };
     if let Some(v) = attr("SoundMoveStart") {
         template.audio.sound_move_start = nonempty_audio_event_name(v).map(String::into_boxed_str);

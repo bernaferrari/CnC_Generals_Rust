@@ -410,13 +410,12 @@ impl GameLogic {
                 bone_effects.pristine_bones = assets.as_deref().map(|assets| assets as _);
             }
             // With no drawable/content recipient, TransportContain keeps the hull position.
-            if bone_effects.pristine_bones.is_some() || bone_effects.view.is_some() {
-                if let Some(local) = self
+            if (bone_effects.pristine_bones.is_some() || bone_effects.view.is_some())
+                && let Some(local) = self
                     .containment_pristine_bone_local_optional(transport, bone, &mut bone_effects)
                     .map_err(generals_sim::GameLogicError::Configuration)?
-                {
-                    exit_position = plane.get_transform_matrix().transform_point3(local);
-                }
+            {
+                exit_position = plane.get_transform_matrix().transform_point3(local);
             }
         }
         // DeliveringState applies the authored DropOffset Z:-10 to the exiting item.
@@ -544,11 +543,11 @@ impl GameLogic {
         // C++ FadeIn: clear STEALTHED after FadeTime frames.
         let fade_due = self.special_ops.deployments.host_ambushes.take_due_fade_clears(self.timing.frame);
         for id in fade_due {
-            if let Some(o) = self.objects.get_mut(&id) {
-                if o.display.appearance.ambush_fade_in {
-                    o.set_status_stealthed(false);
-                    o.display.appearance.ambush_fade_in = false;
-                }
+            if let Some(o) = self.objects.get_mut(&id)
+                && o.display.appearance.ambush_fade_in
+            {
+                o.set_status_stealthed(false);
+                o.display.appearance.ambush_fade_in = false;
             }
         }
 
@@ -924,13 +923,13 @@ impl GameLogic {
                 None,
                 effects,
             );
-            if let Some(id) = tunnel_id {
-                if let Some(o) = self.objects.get_mut(&id) {
-                    o.set_orientation_with_partition_owner(
-                        plan.placement_angle,
-                        &mut self.partition_manager,
-                    );
-                }
+            if let Some(id) = tunnel_id
+                && let Some(o) = self.objects.get_mut(&id)
+            {
+                o.set_orientation_with_partition_owner(
+                    plan.placement_angle,
+                    &mut self.partition_manager,
+                );
             }
 
             // Shockwave damage is multi-pulse residual (applied above); tunnel spawn

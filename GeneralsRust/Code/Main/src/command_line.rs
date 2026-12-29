@@ -600,29 +600,29 @@ impl CommandLineArgs {
         }
 
         // Validate file paths exist if specified
-        if let Some(ref replay_file) = self.replay_file {
-            if !replay_file.exists() {
-                warn!(
-                    "Replay file does not exist: {:?} (continuing; runtime will handle failure)",
-                    replay_file
-                );
-            }
+        if let Some(ref replay_file) = self.replay_file
+            && !replay_file.exists()
+        {
+            warn!(
+                "Replay file does not exist: {:?} (continuing; runtime will handle failure)",
+                replay_file
+            );
         }
 
-        if let Some(ref config_file) = self.config_file {
-            if !config_file.exists() {
-                warn!(
-                    "Config file does not exist: {:?} (continuing without config override)",
-                    config_file
-                );
-            }
+        if let Some(ref config_file) = self.config_file
+            && !config_file.exists()
+        {
+            warn!(
+                "Config file does not exist: {:?} (continuing without config override)",
+                config_file
+            );
         }
 
         // Validate network options
-        if let Some(port) = self.network_port {
-            if port == 0 {
-                warn!("Network port resolved to 0; continuing with runtime/default port behavior");
-            }
+        if let Some(port) = self.network_port
+            && port == 0
+        {
+            warn!("Network port resolved to 0; continuing with runtime/default port behavior");
         }
 
         Ok(())

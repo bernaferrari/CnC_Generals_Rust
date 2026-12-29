@@ -22,10 +22,10 @@ pub(super) fn garrison_condition_index(
     }
 }
 
-pub(super) fn garrison_points_for_condition<'a>(
-    bd: &'a crate::game_logic::BuildingData,
+pub(super) fn garrison_points_for_condition(
+    bd: &crate::game_logic::BuildingData,
     idx: u8,
-) -> &'a [glam::Vec3] {
+) -> &[glam::Vec3] {
     match idx {
         1 if !bd.garrison_fire_points_damaged.is_empty() => &bd.garrison_fire_points_damaged,
         2 if !bd.garrison_fire_points_really_damaged.is_empty() => {
@@ -211,10 +211,10 @@ pub(super) fn station_occupant_fire_point(
         return (0, fallback);
     }
     for (i, slot) in bd.garrison_point_occupant.iter().enumerate() {
-        if *slot == Some(occupant_id) {
-            if let Some(&pos) = bd.garrison_station_points.get(i) {
-                return (i, pos);
-            }
+        if *slot == Some(occupant_id)
+            && let Some(&pos) = bd.garrison_station_points.get(i)
+        {
+            return (i, pos);
         }
     }
     for (i, pos) in bd.garrison_station_points.iter().enumerate() {

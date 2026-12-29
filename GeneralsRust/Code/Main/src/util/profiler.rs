@@ -31,10 +31,10 @@ impl InitTimer {
 
 impl Drop for InitTimer {
     fn drop(&mut self) {
-        if self.log_on_drop {
-            if let Ok(duration) = self.start.elapsed() {
-                info!("{} completed in {:.2}s", self.label, duration.as_secs_f32());
-            }
+        if self.log_on_drop
+            && let Ok(duration) = self.start.elapsed()
+        {
+            info!("{} completed in {:.2}s", self.label, duration.as_secs_f32());
         }
     }
 }

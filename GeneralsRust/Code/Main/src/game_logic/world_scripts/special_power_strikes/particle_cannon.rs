@@ -412,12 +412,11 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.effects.area_effect.particle_connector_laser {
-                    if let Some(exp) = o.effects.area_effect.particle_connector_laser_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
+                if o.effects.area_effect.particle_connector_laser
+                    && let Some(exp) = o.effects.area_effect.particle_connector_laser_expires_frame
+                    && exp <= frame
+                {
+                    return Some(*id);
                 }
                 None
             })
@@ -523,12 +522,11 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.effects.area_effect.particle_orbital_laser {
-                    if let Some(exp) = o.effects.area_effect.particle_orbital_laser_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
+                if o.effects.area_effect.particle_orbital_laser
+                    && let Some(exp) = o.effects.area_effect.particle_orbital_laser_expires_frame
+                    && exp <= frame
+                {
+                    return Some(*id);
                 }
                 None
             })
@@ -627,12 +625,11 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.effects.area_effect.particle_trail_remnant {
-                    if let Some(exp) = o.effects.area_effect.particle_trail_remnant_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
+                if o.effects.area_effect.particle_trail_remnant
+                    && let Some(exp) = o.effects.area_effect.particle_trail_remnant_expires_frame
+                    && exp <= frame
+                {
+                    return Some(*id);
                 }
                 None
             })

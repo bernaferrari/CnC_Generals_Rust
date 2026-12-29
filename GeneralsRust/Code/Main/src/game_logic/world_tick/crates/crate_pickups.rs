@@ -313,10 +313,10 @@ impl GameLogic {
         if let (Some(killer), Some(victim)) = (
             killer_id.and_then(|id| self.objects.get(&id)),
             self.objects.get(&victim_id),
-        ) {
-            if self.object_relationship(killer, victim) == game_engine::common::game_common::Relationship::Allies {
-                return 0;
-            }
+        ) && self.object_relationship(killer, victim)
+            == game_engine::common::game_common::Relationship::Allies
+        {
+            return 0;
         }
         let victim_vet = self
             .objects
@@ -355,7 +355,7 @@ impl GameLogic {
                 let gameplay = self.services.world_services.common().ini.gameplay_defs.read();
                 let definitions = &gameplay.crate_system;
                 crate::game_logic::host_create_crate_die::try_roll_crate_spawn_gated(
-                    &definitions,
+                    definitions,
                     name,
                     &rng,
                     Some(&gates),
@@ -406,10 +406,10 @@ impl GameLogic {
                     &mut self.partition_manager,
                 );
             }
-            if req.owned_by_maker {
-                if let Some(crate_obj) = self.objects.get_mut(&crate_id) {
-                    crate_obj.owner_player_id = victim_owner;
-                }
+            if req.owned_by_maker
+                && let Some(crate_obj) = self.objects.get_mut(&crate_id)
+            {
+                crate_obj.owner_player_id = victim_owner;
             }
             if let Some(crate_obj) = self.objects.get_mut(&crate_id) {
                 crate_obj.apply_crate_terrain_decal();

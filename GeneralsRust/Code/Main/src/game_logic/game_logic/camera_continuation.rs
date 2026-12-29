@@ -130,46 +130,43 @@ impl GameLogic {
         let camera = SessionCameraState::capture(&self.view.session_view.camera);
         let registers = &self.view.session_view.camera.rotation_registers;
         let state = LogicCameraContinuation {
-            pending_camera_focus: self.mission.script_view.pending_camera_focus.clone(),
-            camera_follow_target: self.view.session_view.scripted.camera_follow_target.clone(),
-            camera_tether_play: self.view.session_view.scripted.camera_tether_play.clone(),
+            pending_camera_focus: self.mission.script_view.pending_camera_focus,
+            camera_follow_target: self.view.session_view.scripted.camera_follow_target,
+            camera_tether_play: self.view.session_view.scripted.camera_tether_play,
             script_default_camera_pitch: self
                 .view.session_view
                 .scripted
-                .script_default_camera_pitch
-                .clone(),
+                .script_default_camera_pitch,
             script_default_camera_angle: self
                 .view.session_view
                 .scripted
-                .script_default_camera_angle
-                .clone(),
+                .script_default_camera_angle,
             script_default_camera_max_height: self
                 .view.session_view
                 .scripted
-                .script_default_camera_max_height
-                .clone(),
+                .script_default_camera_max_height,
             script_camera_freeze_time: self.view.session_view.scripted.script_camera_freeze_time,
-            visual_speed_multiplier: self.mission.script_view.visual_speed_multiplier.clone(),
-            script_time_frozen_by_script: self.mission.script_view.script_time_frozen_by_script.clone(),
-            pending_script_fps_limit: self.mission.script_view.pending_script_fps_limit.clone(),
-            pending_camera_zoom_reset: self.mission.script_view.pending_camera_zoom_reset.clone(),
-            pending_camera_zoom_reset_duration: self.mission.script_view.pending_camera_zoom_reset_duration.clone(),
-            pending_camera_zoom_reset_ease_in: self.mission.script_view.pending_camera_zoom_reset_ease_in.clone(),
-            pending_camera_zoom_reset_ease_out: self.mission.script_view.pending_camera_zoom_reset_ease_out.clone(),
+            visual_speed_multiplier: self.mission.script_view.visual_speed_multiplier,
+            script_time_frozen_by_script: self.mission.script_view.script_time_frozen_by_script,
+            pending_script_fps_limit: self.mission.script_view.pending_script_fps_limit,
+            pending_camera_zoom_reset: self.mission.script_view.pending_camera_zoom_reset,
+            pending_camera_zoom_reset_duration: self.mission.script_view.pending_camera_zoom_reset_duration,
+            pending_camera_zoom_reset_ease_in: self.mission.script_view.pending_camera_zoom_reset_ease_in,
+            pending_camera_zoom_reset_ease_out: self.mission.script_view.pending_camera_zoom_reset_ease_out,
             pending_camera_zoom: self.mission.script_view.pending_camera_zoom.clone(),
             pending_camera_pitch: self.mission.script_view.pending_camera_pitch.clone(),
             pending_camera_rotate: self.mission.script_view.pending_camera_rotate.clone(),
             pending_camera_look_toward: self.mission.script_view.pending_camera_look_toward.clone(),
             pending_camera_slave_mode_enable: self.mission.script_view.pending_camera_slave_mode_enable.clone(),
-            pending_camera_slave_mode_disable: self.mission.script_view.pending_camera_slave_mode_disable.clone(),
+            pending_camera_slave_mode_disable: self.mission.script_view.pending_camera_slave_mode_disable,
             pending_screen_shakes: self.mission.script_view.pending_screen_shakes.clone(),
             pending_camera_add_shakers: self.mission.script_view.pending_camera_add_shakers.clone(),
             pending_view_guardband: self.mission.script_view.pending_view_guardband.clone(),
-            native_view_guardband: self.mission.script_view.native_view_guardband.clone(),
+            native_view_guardband: self.mission.script_view.native_view_guardband,
             pending_camera_bw_mode: self.mission.script_view.pending_camera_bw_mode.clone(),
             pending_camera_motion_blur: self.mission.script_view.pending_camera_motion_blur.clone(),
-            script_skybox_enabled: self.mission.script_hud.script_skybox_enabled.clone(),
-            cinematic_letterbox: self.mission.cinematics.cinematic_letterbox.clone(),
+            script_skybox_enabled: self.mission.script_hud.script_skybox_enabled,
+            cinematic_letterbox: self.mission.cinematics.cinematic_letterbox,
             hooks: self.scenario.scripting.mission_scripts.capture_camera_continuation()?,
             owned_extras: CameraOwnedExtras {
                 #[cfg(feature = "game_client")]

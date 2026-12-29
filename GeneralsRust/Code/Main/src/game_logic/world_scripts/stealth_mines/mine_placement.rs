@@ -580,13 +580,12 @@ impl GameLogic {
                 None => continue,
             };
             let ground_y = self.terrain_height_at(pos).unwrap_or(pos.y);
-            if let Some(obj) = self.objects.get_mut(&id) {
-                if let Some(md) = obj.effects.mine_data.as_mut() {
-                    if let Some(next) = md.tick_scoot(pos, ground_y) {
-                        let _ = obj;
-                        self.set_owned_object_position_with_effects(id, next, tree_move_frame, effects);
-                    }
-                }
+            if let Some(obj) = self.objects.get_mut(&id)
+                && let Some(md) = obj.effects.mine_data.as_mut()
+                && let Some(next) = md.tick_scoot(pos, ground_y)
+            {
+                let _ = obj;
+                self.set_owned_object_position_with_effects(id, next, tree_move_frame, effects);
             }
         }
     }
@@ -726,26 +725,25 @@ impl GameLogic {
                     _ => {}
                 }
             }
-            if BURTON_UNIQUE_CHARGE_TARGETS {
-                if let Some(tid) = attach_to {
-                    let dup = self.objects.registered_values().any(|o| {
-                        o.is_alive()
-                            && o.effects.mine_data
-                                .as_ref()
-                                .map(|m| {
-                                    !m.detonated
-                                        && matches!(
-                                            m.kind,
-                                            HostMineKind::TimedDemoCharge
-                                                | HostMineKind::RemoteDemoCharge
-                                        )
-                                        && m.attached_to == Some(tid)
-                                })
-                                .unwrap_or(false)
-                    });
-                    if dup {
-                        return None;
-                    }
+            if BURTON_UNIQUE_CHARGE_TARGETS && let Some(tid) = attach_to {
+                let dup = self.objects.registered_values().any(|o| {
+                    o.is_alive()
+                        && o.effects
+                            .mine_data
+                            .as_ref()
+                            .map(|m| {
+                                !m.detonated
+                                    && matches!(
+                                        m.kind,
+                                        HostMineKind::TimedDemoCharge
+                                            | HostMineKind::RemoteDemoCharge
+                                    )
+                                    && m.attached_to == Some(tid)
+                            })
+                            .unwrap_or(false)
+                });
+                if dup {
+                    return None;
                 }
             }
         }
@@ -933,15 +931,15 @@ impl GameLogic {
                 }
             }
             obj.apply_mine_innate_stealth();
-            if matches!(kind, crate::game_logic::host_mines::HostMineKind::LandMine) {
-                if let Some(start) = producer_pos {
-                    if let Some(md) = obj.effects.mine_data.as_mut() {
-                        let spawn = md.set_scoot_parms(start, position, dest_ground);
-                        let _ = obj;
-                        if !self.set_owned_object_position_with_effects(id, spawn, tree_move_frame, effects) {
-                            return None;
-                        }
-                    }
+            if matches!(kind, crate::game_logic::host_mines::HostMineKind::LandMine)
+                && let Some(start) = producer_pos
+                && let Some(md) = obj.effects.mine_data.as_mut()
+            {
+                let spawn = md.set_scoot_parms(start, position, dest_ground);
+                let _ = obj;
+                if !self.set_owned_object_position_with_effects(id, spawn, tree_move_frame, effects)
+                {
+                    return None;
                 }
             }
         }
@@ -1158,10 +1156,10 @@ impl GameLogic {
             Ok(Some(receipt)) => receipt,
             Ok(None) => return None,
             Err(error) => {
-                if let Some((created_id, created_birth)) = error.committed {
-                    if self.spawn_identity_matches(created_id, created_birth.0, created_birth.1) {
-                        let _ = self.destroy_object_with_effects(created_id, effects);
-                    }
+                if let Some((created_id, created_birth)) = error.committed
+                    && self.spawn_identity_matches(created_id, created_birth.0, created_birth.1)
+                {
+                    let _ = self.destroy_object_with_effects(created_id, effects);
                 }
                 log::error!("Failed to create StickyBombUpdate charge: {}", error.error);
                 return None;

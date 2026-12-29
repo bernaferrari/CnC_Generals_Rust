@@ -222,13 +222,13 @@ fn build_relative_candidates(input: &str) -> Vec<PathBuf> {
             push_unique(&mut results, stripped_with_ext);
         }
 
-        if base.components().count() == 1 {
-            if let Some(file_name) = base.file_name() {
-                let leaf = file_name.to_string_lossy();
-                let mut nested = PathBuf::from(&sanitized);
-                nested.push(format!("{leaf}.map"));
-                push_unique(&mut results, nested);
-            }
+        if base.components().count() == 1
+            && let Some(file_name) = base.file_name()
+        {
+            let leaf = file_name.to_string_lossy();
+            let mut nested = PathBuf::from(&sanitized);
+            nested.push(format!("{leaf}.map"));
+            push_unique(&mut results, nested);
         }
     }
 

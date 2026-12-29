@@ -201,7 +201,7 @@ impl AIPlayer {
         let mut cost = 0u32;
         for order in orders {
             let unit_cost = game_logic.calc_cost_to_build(self.player_id, &order.template_name);
-            cost = cost.saturating_add(unit_cost.saturating_mul(order.num_required as u32));
+            cost = cost.saturating_add(unit_cost.saturating_mul(order.num_required));
         }
         cost
     }

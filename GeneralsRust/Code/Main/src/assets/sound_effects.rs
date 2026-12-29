@@ -53,12 +53,12 @@ impl SoundEffectsTable {
                 "Data/INI/SoundEffects.ini",
                 "Data/INI/Default/SoundEffects.ini",
             ] {
-                if let Ok(Some(bytes)) = files.read_optional_definition_source(name) {
-                    if let Ok(text) = String::from_utf8(bytes) {
-                        let table = SoundEffectsTable::from_text(&text);
-                        if !table.events.is_empty() {
-                            return Some(table);
-                        }
+                if let Ok(Some(bytes)) = files.read_optional_definition_source(name)
+                    && let Ok(text) = String::from_utf8(bytes)
+                {
+                    let table = SoundEffectsTable::from_text(&text);
+                    if !table.events.is_empty() {
+                        return Some(table);
                     }
                 }
             }
@@ -101,10 +101,10 @@ impl SoundEffectsTable {
             }
 
             if line.eq_ignore_ascii_case("End") {
-                if let Some(event) = current_event.take() {
-                    if !sounds.is_empty() {
-                        table.events.insert(event, sounds.clone());
-                    }
+                if let Some(event) = current_event.take()
+                    && !sounds.is_empty()
+                {
+                    table.events.insert(event, sounds.clone());
                 }
                 continue;
             }

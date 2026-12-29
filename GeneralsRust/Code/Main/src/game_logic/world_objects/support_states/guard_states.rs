@@ -158,10 +158,10 @@ impl GameLogic {
             if owner_off != host_same_map_status_off(cand_pos, world_min, world_max) {
                 continue;
             }
-            if let Some(trigger) = polygon {
-                if !Self::host_point_in_guard_area(trigger, cand_pos) {
-                    continue;
-                }
+            if let Some(trigger) = polygon
+                && !Self::host_point_in_guard_area(trigger, cand_pos)
+            {
+                continue;
             }
             let d_sq = host_guard_xy_dist_sq(scan_anchor, cand_pos);
             if d_sq > radius_sq {
@@ -253,12 +253,10 @@ impl GameLogic {
             .get(&object_id)
             .and_then(|o| o.active_guard_area())
             .filter(|n| !n.is_empty())
+            && let Some((_, poly_r, _)) = self.host_named_guard_area_polygon(name)
+            && poly_r > outer
         {
-            if let Some((_, poly_r, _)) = self.host_named_guard_area_polygon(name) {
-                if poly_r > outer {
-                    outer = poly_r;
-                }
-            }
+            outer = poly_r;
         }
         (inner, outer)
     }
@@ -334,10 +332,9 @@ impl GameLogic {
             .get(&object_id)
             .and_then(|o| o.active_guard_area())
             .filter(|n| !n.is_empty())
+            && let Some((c, _, _)) = self.host_named_guard_area_polygon(name)
         {
-            if let Some((c, _, _)) = self.host_named_guard_area_polygon(name) {
-                anchor = c;
-            }
+            anchor = c;
         }
         let tgt_pos = self
             .objects
@@ -504,14 +501,14 @@ impl GameLogic {
         let ground = self
             .objects
             .get(&object_id)
-            .is_some_and(|o| crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(o));
+            .is_some_and(crate::game_logic::PathfindingGrid::is_doing_ground_movement_full);
         if ground {
             self.adjust_guard_goal(object_id, &mut goal);
         }
         // computePath calls requestPath(&m_goalPosition, getAdjustsDestination())
         // so m_isFinalGoal follows adjustsDestination (AIStates.cpp:1583).
         self.note_move_to_request_path(object_id);
-        let installed = self.path_approach_with_state(object_id, goal, state.clone());
+        let installed = self.path_approach_with_state(object_id, goal, state);
         if let Some(o) = self.objects.get_mut(&object_id) {
             o.set_ai_state(
                 state,
@@ -521,10 +518,8 @@ impl GameLogic {
             o.unit_ai_runtime.set_machine_goal_position(goal);
             o.unit_ai_runtime.enter_guard_return(goal, deadline);
         }
-        if installed {
-            if let Some(o) = self.objects.get_mut(&object_id) {
-                o.motion.blocking.ignored_obstacle_id = None;
-            }
+        if installed && let Some(o) = self.objects.get_mut(&object_id) {
+            o.motion.blocking.ignored_obstacle_id = None;
         }
     }
 
@@ -572,10 +567,9 @@ impl GameLogic {
             .get(&object_id)
             .and_then(|o| o.active_guard_area())
             .filter(|n| !n.is_empty())
+            && let Some((c, _, _)) = self.host_named_guard_area_polygon(name)
         {
-            if let Some((c, _, _)) = self.host_named_guard_area_polygon(name) {
-                anchor = c;
-            }
+            anchor = c;
         }
         let (inner, outer) = self.host_guard_inner_outer_for(object_id, guard_radius);
         let dist_sq = host_guard_xy_dist_sq(anchor, tgt_pos);
@@ -745,17 +739,17 @@ impl GameLogic {
                 )
             {
                 match unit.unit_ai_runtime.guard_phase() {
-                    Some(GuardPhase::Return { goal }) => Some((goal, unit.ai_state().clone())),
+                    Some(GuardPhase::Return { goal }) => Some((goal, unit.ai_state())),
                     _ => None,
                 }
             } else {
                 None
             }
         });
-        if let Some((goal, state)) = repath {
-            if !self.path_approach_with_state(id, goal, state) {
-                return;
-            }
+        if let Some((goal, state)) = repath
+            && !self.path_approach_with_state(id, goal, state)
+        {
+            return;
         }
         let Some(unit) = self.objects.get(&id) else {
             return;

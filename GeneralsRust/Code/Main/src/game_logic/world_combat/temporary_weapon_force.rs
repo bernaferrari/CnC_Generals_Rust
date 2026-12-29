@@ -54,13 +54,18 @@ impl GameLogic {
         let mut fields = TemporaryWeaponStoreFields::from_template(&rule);
         // Weapon.cpp:2480-2490 latches Leech Range inside privateFireWeapon
         // before template effects and damage can reenter the attacking object.
-        if fields.defaults.leech_range_weapon {
-            if let Some(weapon) = self.objects.get_mut(&source)
-                .and_then(|object| object.abilities.powers.temporary_weapon_runtime.damaged.iter_mut()
-                    .find_map(|runtime| runtime.weapon_mut(key)))
-            {
-                weapon.leech_weapon_range_active = true;
-            }
+        if fields.defaults.leech_range_weapon
+            && let Some(weapon) = self.objects.get_mut(&source).and_then(|object| {
+                object
+                    .abilities
+                    .powers
+                    .temporary_weapon_runtime
+                    .damaged
+                    .iter_mut()
+                    .find_map(|runtime| runtime.weapon_mut(key))
+            })
+        {
+            weapon.leech_weapon_range_active = true;
         }
         let frame = self.timing.frame;
         let mut bonus = generals_sim::weapon::WeaponBonus::new();

@@ -28,14 +28,12 @@ impl GameLogic {
             return Ok(false);
         }
         unit.arm_command_button_hunt(mode, frame);
-        if let Some(button) = button {
-            if let Some(hunt) = unit.orders.command_button_hunt.as_mut() {
-                hunt.button_name = button.to_string();
-                hunt.weapon_slot =
-                    crate::game_logic::host_command_button_hunt::weapon_slot_from_button_name(
-                        button,
-                    );
-            }
+        if let Some(button) = button
+            && let Some(hunt) = unit.orders.command_button_hunt.as_mut()
+        {
+            hunt.button_name = button.to_string();
+            hunt.weapon_slot =
+                crate::game_logic::host_command_button_hunt::weapon_slot_from_button_name(button);
         }
         // C++ returns early when there is no AIUpdateInterface. Its behavior
         // component retains the selected button, but no AI command is issued.
@@ -198,13 +196,7 @@ impl GameLogic {
                 if !h.due(frame) {
                     return None;
                 }
-                Some((
-                    *id,
-                    h.clone(),
-                    o.team,
-                    o.get_position(),
-                    o.ai_state().clone(),
-                ))
+                Some((*id, h.clone(), o.team, o.get_position(), o.ai_state()))
             })
             .collect();
         if hunters.is_empty() {

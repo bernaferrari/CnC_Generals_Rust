@@ -88,7 +88,7 @@ impl BattleMix {
         let gain = self.audibility(event, info);
         // Preserve the sharp attack inside the authored near range. Farther
         // out, high frequencies recede and the recording's rumble carries.
-        (gain > 0. && gain < 1.).then(|| 520. + 15_480. * gain * gain)
+        (gain > 0. && gain < 1.).then_some(520. + 15_480. * gain * gain)
     }
 
     fn impact_gain(&self, now: std::time::Instant) -> f32 {
@@ -799,31 +799,27 @@ impl AudioManagerSubsystem {
                             }
                             if let Some(handle) = handle {
                                 self.common_audio_handles.push(handle);
-                                if event.is_looping {
-                                    if let Some(id) = event.object_id {
-                                        self.track_looping_object_audio(
-                                            id.0,
-                                            event.event_type.clone(),
-                                            handle,
-                                        );
-                                    }
-                                }
-                            } else if event.is_looping {
-                                if let Some(id) = event.object_id {
+                                if event.is_looping
+                                    && let Some(id) = event.object_id
+                                {
                                     self.track_looping_object_audio(
                                         id.0,
                                         event.event_type.clone(),
-                                        0,
+                                        handle,
                                     );
                                 }
+                            } else if event.is_looping
+                                && let Some(id) = event.object_id
+                            {
+                                self.track_looping_object_audio(id.0, event.event_type.clone(), 0);
                             }
                         }
                         continue;
                     }
-                    if event.is_looping {
-                        if let Some(id) = event.object_id {
-                            self.track_looping_object_audio(id.0, event.event_type.clone(), 0);
-                        }
+                    if event.is_looping
+                        && let Some(id) = event.object_id
+                    {
+                        self.track_looping_object_audio(id.0, event.event_type.clone(), 0);
                     }
                     let Some(table) = self.sound_effects_table.as_ref() else {
                         continue;
@@ -890,10 +886,10 @@ impl AudioManagerSubsystem {
         sound_effects_table: Option<crate::assets::SoundEffectsTable>,
     ) -> Result<()> {
         self.sound_effects_table = sound_effects_table;
-        if let Some(table) = self.sound_effects_table.as_ref() {
-            if table.is_empty() {
-                self.sound_effects_table = None;
-            }
+        if let Some(table) = self.sound_effects_table.as_ref()
+            && table.is_empty()
+        {
+            self.sound_effects_table = None;
         }
 
         // Runtime producers lend/queue this receiving audio owner explicitly.

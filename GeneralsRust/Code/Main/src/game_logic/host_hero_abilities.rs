@@ -330,7 +330,7 @@ where
 {
     let mut best: u8 = 1;
     for s in sciences {
-        let n = s.to_ascii_lowercase().replace('_', "").replace('-', "");
+        let n = s.to_ascii_lowercase().replace(['_', '-'], "");
         if n.contains("cashhack3") {
             return 3;
         }
@@ -520,15 +520,15 @@ pub fn disable_fx_footprint_area(
     selection_radius: f32,
 ) -> f32 {
     use crate::game_logic::host_partition_collision_physics_residual::geometry_footprint_area;
-    if authored {
-        if let Some(area) = geometry_footprint_area(
+    if authored
+        && let Some(area) = geometry_footprint_area(
             geom_type_u32,
             major_radius,
             minor_radius,
             selection_radius.max(major_radius).max(minor_radius),
-        ) {
-            return area;
-        }
+        )
+    {
+        return area;
     }
     let r = selection_radius.max(0.0);
     std::f32::consts::PI * r * r

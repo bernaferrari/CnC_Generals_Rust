@@ -239,7 +239,7 @@ where
 {
     let mut best = HostFrenzyLevel::One;
     for s in sciences {
-        let n = s.to_ascii_lowercase().replace('_', "").replace('-', "");
+        let n = s.to_ascii_lowercase().replace(['_', '-'], "");
         if n.contains("frenzy3") {
             return HostFrenzyLevel::Three;
         }

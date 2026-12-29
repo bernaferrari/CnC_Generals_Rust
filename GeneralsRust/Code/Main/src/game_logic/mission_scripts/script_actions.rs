@@ -128,20 +128,25 @@ impl ScriptActionHandler for MissionScriptActionHandler {
         // GameClientScriptActionHandler. C++ PLAY_SOUND_EFFECT always reaches
         // TheAudio via doPlaySoundEffect (setIsLogicalAudio + local player).
         // Do not drain a second unlocal world_sfx_event / rodio play.
-        let result = game_client::core::script_action_handler::GameClientScriptActionHandler::for_world(
-            self.world.as_ref().and_then(std::sync::Weak::upgrade).as_ref(),
+
+        game_client::core::script_action_handler::GameClientScriptActionHandler::for_world(
+            self.world
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .as_ref(),
         )
-            .play_sound_effect(sound);
-        result
+        .play_sound_effect(sound)
     }
 
     #[cfg(feature = "game_client")]
     fn play_sound_effect_at(&self, sound: &str, x: f32, y: f32, z: f32) -> GameLogicResult<()> {
-        let result = game_client::core::script_action_handler::GameClientScriptActionHandler::for_world(
-            self.world.as_ref().and_then(std::sync::Weak::upgrade).as_ref(),
+        game_client::core::script_action_handler::GameClientScriptActionHandler::for_world(
+            self.world
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .as_ref(),
         )
-            .play_sound_effect_at(sound, x, y, z);
-        result
+        .play_sound_effect_at(sound, x, y, z)
     }
 
     #[cfg(not(feature = "game_client"))]

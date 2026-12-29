@@ -64,7 +64,7 @@ impl SinkingHulls {
         let phase = sink_phase(now - start, remaining);
         let at = glam::Vec2::new(u.position.x, u.position.z);
         let stir = ground.filter(|g| !g.is_empty()).map_or(0.0, |g| g.sample(at).disturbance);
-        let bow_first = u.id.0 % 2 == 0;
+        let bow_first = u.id.0.is_multiple_of(2);
         let Some(pose) = terrain.sinking_float_pose(
             u.position,
             u.orientation,

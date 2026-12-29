@@ -360,16 +360,16 @@ impl FactionSelectionScreen {
         if self.is_ready_to_start() {
             // Check "Start Game" button
             let start_button_rect = self.get_start_button_rect();
-            if utils::point_in_rect((x, y), start_button_rect) {
-                if let Some(faction) = self.selected_faction {
-                    self.start_click.trigger();
-                    return Some(UIEvent::StartGame {
-                        mode: GameMode::Skirmish,
-                        faction: format!("{:?}", faction),
-                        map: self.selected_map.clone(),
-                        skirmish: None,
-                    });
-                }
+            if utils::point_in_rect((x, y), start_button_rect)
+                && let Some(faction) = self.selected_faction
+            {
+                self.start_click.trigger();
+                return Some(UIEvent::StartGame {
+                    mode: GameMode::Skirmish,
+                    faction: format!("{:?}", faction),
+                    map: self.selected_map.clone(),
+                    skirmish: None,
+                });
             }
         }
 
@@ -530,17 +530,17 @@ impl Interactive for FactionSelectionScreen {
             }
             KeyCode::Enter => {
                 // Start game if ready
-                if self.is_ready_to_start() {
-                    if let Some(faction) = self.selected_faction {
-                        self.pending_events.push(UIEvent::PlayGuiClick);
-                        self.pending_events.push(UIEvent::StartGame {
-                            mode: GameMode::Skirmish,
-                            faction: format!("{:?}", faction),
-                            map: self.selected_map.clone(),
-                            skirmish: None,
-                        });
-                        return true;
-                    }
+                if self.is_ready_to_start()
+                    && let Some(faction) = self.selected_faction
+                {
+                    self.pending_events.push(UIEvent::PlayGuiClick);
+                    self.pending_events.push(UIEvent::StartGame {
+                        mode: GameMode::Skirmish,
+                        faction: format!("{:?}", faction),
+                        map: self.selected_map.clone(),
+                        skirmish: None,
+                    });
+                    return true;
                 }
                 false
             }

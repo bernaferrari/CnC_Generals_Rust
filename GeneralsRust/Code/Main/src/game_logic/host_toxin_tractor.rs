@@ -673,11 +673,11 @@ impl HostToxinTractorRegistry {
     }
 
     pub fn bind_toxin_object(&mut self, zone_id: u32, object_id: ObjectId) -> bool {
-        if let Some(zone) = self.active.iter_mut().find(|z| z.id == zone_id) {
-            if zone.object_id.is_none() {
-                zone.object_id = Some(object_id);
-                return true;
-            }
+        if let Some(zone) = self.active.iter_mut().find(|z| z.id == zone_id)
+            && zone.object_id.is_none()
+        {
+            zone.object_id = Some(object_id);
+            return true;
         }
         false
     }

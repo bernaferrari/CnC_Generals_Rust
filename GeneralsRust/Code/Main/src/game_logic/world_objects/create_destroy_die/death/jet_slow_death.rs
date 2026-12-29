@@ -236,15 +236,13 @@ impl GameLogic {
                 None,
                 effects,
             )?
-        {
-            if let Some(state) = self
+            && let Some(state) = self
                 .objects
                 .get_mut(&id)
                 .and_then(|object| object.life.demise.jet_slow_death.as_mut())
-            {
-                state.death_frame = 0;
-                state.secondary_fired = true;
-            }
+        {
+            state.death_frame = 0;
+            state.secondary_fired = true;
         }
         Ok(base_done)
     }

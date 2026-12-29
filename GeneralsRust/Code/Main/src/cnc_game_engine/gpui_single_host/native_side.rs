@@ -582,7 +582,7 @@ fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
         }
         // Chamfered radar collar and recessed gasket.
         let d = edge.min(y - top).min(bottom - y);
-        if d >= 0. && d < 10. {
+        if (0. ..10.).contains(&d) {
             let corner = edge + (y - top).min(bottom - y);
             if corner < 13. {
                 return steel(if corner < 12. { 41. } else { 146. });

@@ -686,7 +686,7 @@ impl SpriteStackGpu {
             slice_count: strip.meta.slice_count,
             bounds_min: strip.meta.bounds_min,
             bounds_max: strip.meta.bounds_max,
-            alpha: Arc::new(strip.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect()),
+            alpha: Arc::new(strip.rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[3]).collect()),
             slice_width: strip.meta.slice_width,
             slice_height: strip.meta.slice_height,
         };

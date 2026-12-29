@@ -404,7 +404,7 @@ impl GameLogic {
                 Some((
                     *id,
                     dest,
-                    unit.ai_state().clone(),
+                    unit.ai_state(),
                     ignore,
                     unit.motion.navigation.is_approach_path,
                 ))
@@ -414,10 +414,9 @@ impl GameLogic {
             if matches!(
                 task,
                 AIState::Moving | AIState::AttackMoving | AIState::Panic | AIState::Idle
-            ) {
-                if let Some(unit) = self.objects.get_mut(&id) {
-                    unit.motion.navigation.is_final_goal = allows_final_adjustment(unit);
-                }
+            ) && let Some(unit) = self.objects.get_mut(&id)
+            {
+                unit.motion.navigation.is_final_goal = allows_final_adjustment(unit);
             }
             let ok = if approach_path && ignore.is_none() {
                 self.assign_unit_approach_path(id, dest)
@@ -461,10 +460,10 @@ impl GameLogic {
                     if !already {
                         self.set_ai_state_decision_aware_for_ai(id, task)?;
                     }
-                    if let Some(unit) = self.objects.get_mut(&id) {
-                        if !unit.movement.path.is_empty() {
-                            unit.set_status_moving(true);
-                        }
+                    if let Some(unit) = self.objects.get_mut(&id)
+                        && !unit.movement.path.is_empty()
+                    {
+                        unit.set_status_moving(true);
                     }
                 }
             }

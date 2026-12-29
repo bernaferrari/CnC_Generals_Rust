@@ -161,13 +161,12 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         // C++ SUPERWEAPON_EMPPulse DeliverPayload: cargo plane + bomb first.
-        if let Some(cid) = caster_id {
-            if self
+        if let Some(cid) = caster_id
+            && self
                 .spawn_emp_pulse_flight_with_effects(cid, location, player_id, presentation_effects)
                 .is_some()
-            {
-                return true;
-            }
+        {
+            return true;
         }
         self.apply_emp_pulse_at_with_effects(player_id, location, caster_id, presentation_effects)
     }
@@ -412,12 +411,13 @@ impl GameLogic {
             .map(|s| (s.id, s.current_scale))
             .collect();
         for (id, scale) in visual {
-            if let Some(o) = self.objects.get_mut(&id) {
-                if o.effects.area_effect.emp_pulse_spheroid {
-                    // EMPUpdate.cpp:120-121 changes Drawable scale, not physical geometry.
-                    o.display.appearance.drawable_instance_scale = scale;
-                    o.display.visuals.visual_draw_state_revision = o.display.visuals.visual_draw_state_revision.wrapping_add(1);
-                }
+            if let Some(o) = self.objects.get_mut(&id)
+                && o.effects.area_effect.emp_pulse_spheroid
+            {
+                // EMPUpdate.cpp:120-121 changes Drawable scale, not physical geometry.
+                o.display.appearance.drawable_instance_scale = scale;
+                o.display.visuals.visual_draw_state_revision =
+                    o.display.visuals.visual_draw_state_revision.wrapping_add(1);
             }
         }
         let due = self.special_ops.tactical_powers.emp_pulses.due_disable_spheroids(now);
@@ -505,27 +505,25 @@ impl GameLogic {
         // Partition vision residual gates acquire distance.
         let mut best: Option<(ObjectId, f32, f32, f32)> = None; // id, dist, x, z
         if attitude.idle_mood_wait_for_attack() {
-            if let Some(tid) = last_dmg {
-                if tid != cid {
-                    if let Some(other) = self.objects.get(&tid) {
-                        let op = other.get_position();
-                        let dx = op.x - fire_pos.x;
-                        let dz = op.z - fire_pos.z;
-                        let dist = (dx * dx + dz * dz).sqrt();
-                        let is_air =
-                            other.is_kind_of(KindOf::Aircraft) || other.status.airborne_target;
-                        if strategy_center_mood_target_enemy_legal_with_vision(
-                            other.is_alive(),
-                            other.team == team,
-                            other.team == Team::Neutral,
-                            other.status.under_construction,
-                            is_air,
-                            dist,
-                            vision_range,
-                        ) {
-                            best = Some((tid, dist, op.x, op.z));
-                        }
-                    }
+            if let Some(tid) = last_dmg
+                && tid != cid
+                && let Some(other) = self.objects.get(&tid)
+            {
+                let op = other.get_position();
+                let dx = op.x - fire_pos.x;
+                let dz = op.z - fire_pos.z;
+                let dist = (dx * dx + dz * dz).sqrt();
+                let is_air = other.is_kind_of(KindOf::Aircraft) || other.status.airborne_target;
+                if strategy_center_mood_target_enemy_legal_with_vision(
+                    other.is_alive(),
+                    other.team == team,
+                    other.team == Team::Neutral,
+                    other.status.under_construction,
+                    is_air,
+                    dist,
+                    vision_range,
+                ) {
+                    best = Some((tid, dist, op.x, op.z));
                 }
             }
         } else {

@@ -135,7 +135,11 @@ fn convert(from: &Path, to: &Path) -> bool {
 fn develop(width: u32, height: u32, pixels: Vec<u8>) -> io::Result<(Vec<u8>, (u32, u32))> {
     let picture = image::RgbaImage::from_raw(width, height, pixels).ok_or_else(|| io::Error::other("A picture came in pieces."))?;
     // Films want even sides.
-    let shape = if width > WIDEST { (WIDEST, height * WIDEST / width & !1) } else { (width & !1, height & !1) };
+    let shape = if width > WIDEST {
+        (WIDEST, (height * WIDEST / width) & !1)
+    } else {
+        (width & !1, height & !1)
+    };
     let picture = if shape == (width, height) { picture } else { image::imageops::thumbnail(&picture, shape.0, shape.1) };
     let picture = image::DynamicImage::ImageRgba8(picture).into_rgb8();
     let mut jpeg = Vec::new();

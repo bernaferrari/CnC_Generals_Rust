@@ -170,7 +170,7 @@ impl W3DModel {
         let selected_lod_children = selected_lod
             .subobjects
             .iter()
-            .filter_map(|child| pose_for_child(child))
+            .filter_map(&pose_for_child)
             .collect();
         let additional_models = hlod
             .aggregates
@@ -179,7 +179,7 @@ impl W3DModel {
                 aggregates
                     .subobjects
                     .iter()
-                    .filter_map(|child| pose_for_child(child))
+                    .filter_map(pose_for_child)
                     .collect()
             })
             .unwrap_or_default();
@@ -1768,10 +1768,10 @@ impl W3DModel {
         {
             return false;
         }
-        if let W3dAnimationMotion::Compressed(compressed) = &animation.motion {
-            if compressed.get_num_pivots() > hierarchy.pivots.len() {
-                return false;
-            }
+        if let W3dAnimationMotion::Compressed(compressed) = &animation.motion
+            && compressed.get_num_pivots() > hierarchy.pivots.len()
+        {
+            return false;
         }
 
         match binding {

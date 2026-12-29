@@ -463,18 +463,17 @@ pub(super) fn validate_definitions_with_planned_admission(
                 "Saved instance has no loaded map prototype".into(),
             ));
         }
-        if let Some(live) = factory.instances().find_by_id(team.team_id) {
-            if live
+        if let Some(live) = factory.instances().find_by_id(team.team_id)
+            && live
                 .read()
                 .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
                 .get_name()
                 .as_str()
                 != team.team_name
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "Saved instance ID belongs to another prototype".into(),
-                ));
-            }
+        {
+            return Err(SaveLoadError::Corrupted(
+                "Saved instance ID belongs to another prototype".into(),
+            ));
         }
     }
     Ok(())

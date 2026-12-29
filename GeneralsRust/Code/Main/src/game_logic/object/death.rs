@@ -344,14 +344,14 @@ impl Object {
         };
         // CPP applies the named override when death begins, never when the
         // script records it. The driving owner supplies this canonical value.
-        if let Some((sx, sy)) = override_direction {
-            if sx * sx + sy * sy > 1e-12 {
-                dx = sx;
-                dz = sy;
-            }
+        if let Some((sx, sy)) = override_direction
+            && sx * sx + sy * sy > 1e-12
+        {
+            dx = sx;
+            dz = sy;
         }
         let mut data = crate::game_logic::host_structure_topple::HostStructureToppleData::default();
-        let geom = &(*self.geometry_info());
+        let geom = self.geometry_info();
         data.bind_geometry(
             geom.max_height_above_position(),
             geom.major_radius,
@@ -1123,7 +1123,7 @@ impl Object {
         self.ensure_crush_die();
         let kind = if let Some(crusher_xz) = crusher_xz {
             let victim = self.get_position();
-            let geom = &(*self.geometry_info());
+            let geom = self.geometry_info();
             let major = if geom.authored {
                 geom.major_radius
             } else {
@@ -1152,10 +1152,10 @@ impl Object {
         let Some(crush) = self.life.demise.crush_die.as_mut() else {
             return;
         };
-        if let Some(sound) = crush.on_die(kind) {
-            if self.life.death_effects.pending_death_audio.is_none() {
-                self.life.death_effects.pending_death_audio = Some(sound);
-            }
+        if let Some(sound) = crush.on_die(kind)
+            && self.life.death_effects.pending_death_audio.is_none()
+        {
+            self.life.death_effects.pending_death_audio = Some(sound);
         }
     }
 
@@ -1210,10 +1210,10 @@ impl Object {
             Some(rng) => ini.pick_with_random(rng),
             None => ini.pick(self.id.0),
         };
-        if let Some(fx) = burst.fx {
-            if self.life.death_effects.pending_death_fx.is_none() {
-                self.life.death_effects.pending_death_fx = Some(fx);
-            }
+        if let Some(fx) = burst.fx
+            && self.life.death_effects.pending_death_fx.is_none()
+        {
+            self.life.death_effects.pending_death_fx = Some(fx);
         }
         if let Some(ocl) = burst.ocl {
             let templates =
@@ -1340,15 +1340,14 @@ impl Object {
 
     /// Combined presentation lean (tree topple or structure topple).
     pub fn presentation_topple_lean_radians(&self) -> f32 {
-        if let Some(st) = self.display.collapse.structure_topple_data.as_ref() {
-            if st.is_active()
+        if let Some(st) = self.display.collapse.structure_topple_data.as_ref()
+            && (st.is_active()
                 || matches!(
                     st.state,
                     crate::game_logic::host_structure_topple::HostStructureToppleState::Done
-                )
-            {
-                return st.lean_radians;
-            }
+                ))
+        {
+            return st.lean_radians;
         }
         self.display.collapse.topple_data
             .as_ref()

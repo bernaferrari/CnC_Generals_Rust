@@ -47,7 +47,7 @@ pub(super) fn split(mesh: &W3DMesh, bind: &[Mat4]) -> Option<Vec<(Binding, W3DMe
         slicer::gameplay_to_render_axis()
     };
     let mut faces = BTreeMap::<(usize, usize), Vec<usize>>::new();
-    for (face, tri) in mesh.indices.chunks_exact(3).enumerate() {
+    for (face, tri) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let [a, b, c] =
             [tri[0], tri[1], tri[2]].map(|i| joints.get(i as usize).map(|j| j.bone_idx as usize));
         let (a, b, c) = (a?, b?, c?);

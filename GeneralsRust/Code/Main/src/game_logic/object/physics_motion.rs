@@ -135,11 +135,13 @@ impl Object {
             self.motion.movement_yield.move_away_frames -= 1;
             if self.motion.movement_yield.move_away_frames == 0 {
                 let still_on_yield = self.motion.movement_yield.move_away_destination.is_some()
-                    && (self.movement.target_position == self.motion.movement_yield.move_away_destination
-                        || self.movement.path.last().copied() == self.motion.movement_yield.move_away_destination);
-                if self.motion.locomotor.ultra_accurate {
-                    if let Some(goal) = self.motion.movement_yield.move_away_destination {
-                        if crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(
+                    && (self.movement.target_position
+                        == self.motion.movement_yield.move_away_destination
+                        || self.movement.path.last().copied()
+                            == self.motion.movement_yield.move_away_destination);
+                if self.motion.locomotor.ultra_accurate
+                    && let Some(goal) = self.motion.movement_yield.move_away_destination
+                        && crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(
                             self,
                         ) {
                             let us = self.get_position();
@@ -150,8 +152,6 @@ impl Object {
                                 self.motion.navigation.final_position = FinalPosition::new(goal, true);
                             }
                         }
-                    }
-                }
                 self.motion.movement_yield.finish_move_away();
                 self.motion.collision.can_path_through_units = false;
                 if still_on_yield && self.has_errand() {

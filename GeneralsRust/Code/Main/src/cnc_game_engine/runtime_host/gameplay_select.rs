@@ -657,7 +657,7 @@ impl CnCGameEngine {
             // Template residual prefers presentation freeze names.
             let template = candidates
                 .iter()
-                .find(|n| self.presentation_or_boot_has_template(**n))
+                .find(|n| self.presentation_or_boot_has_template(n))
                 .map(|s| (*s).to_string())
                 .unwrap_or(requested);
             // Team via presentation-first local_team_for_ui.

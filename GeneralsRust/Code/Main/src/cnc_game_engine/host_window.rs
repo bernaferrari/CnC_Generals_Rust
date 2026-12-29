@@ -306,13 +306,10 @@ impl GpuiNativeHostWindow {
 
     pub(super) fn offscreen(&self) -> bool {
         #[cfg(target_os = "macos")]
-        if self.wgpu_ns_view.is_some() {
-            return false;
-        }
-        true
+        !self.wgpu_ns_view.is_some()
     }
 
-    /// Attach a layer-backed Metal view below GPUI, leaving hit-testing to GPUI.
+/// Attach a layer-backed Metal view below GPUI, leaving hit-testing to GPUI.
     /// Pass the borrowed handle from `window.window_handle()` on the AppKit
     /// thread. This replaces the raw NSView pointer used by older hosts.
     #[cfg(target_os = "macos")]

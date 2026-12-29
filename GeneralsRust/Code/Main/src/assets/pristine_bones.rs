@@ -270,10 +270,18 @@ fn load_pristine_draw(
     }
     use std::hash::BuildHasher;
     let clip = draw.animations.first().map(|a| a.name.as_str());
-    let sample = (scale.to_bits(), draw.flags & (1 << ACBIT_PRISTINE_BONE_POS_IN_FINAL_FRAME) != 0,
-                  start, limit.min(64));
-    let slot = (game_engine::common::fast_hash::FxBuildHasher::default()
-        .hash_one((draw.model_key.as_str(), clip, prefix, sample)) & 1023) as u16;
+    let sample = (
+        scale.to_bits(),
+        draw.flags & (1 << ACBIT_PRISTINE_BONE_POS_IN_FINAL_FRAME) != 0,
+        start,
+        limit.min(64),
+    );
+    let slot = (game_engine::common::fast_hash::FxBuildHasher.hash_one((
+        draw.model_key.as_str(),
+        clip,
+        prefix,
+        sample,
+    )) & 1023) as u16;
     if let Some(hit) = assets.pristine_poses.get(&slot)
         && hit.sample == sample && hit.model == draw.model_key
         && hit.clip.as_deref() == clip && hit.prefix == prefix
@@ -285,13 +293,13 @@ fn load_pristine_draw(
     if matches!(prototype.kind(), W3dRenderObjectPrototypeKind::Null { .. }) {
         return Ok(Vec::new());
     }
-    if let Some(animation) = draw.animations.first() {
-        if !assets.prewarm_w3d_prototype_animation_binding(&prototype, &animation.name) {
-            return Err(format!(
-                "pristine authored animation unavailable: {}",
-                animation.name
-            ));
-        }
+    if let Some(animation) = draw.animations.first()
+        && !assets.prewarm_w3d_prototype_animation_binding(&prototype, &animation.name)
+    {
+        return Err(format!(
+            "pristine authored animation unavailable: {}",
+            animation.name
+        ));
     }
     let transforms = assets.pristine_bones_for_selected_draw(draw, scale, prefix, start, limit)?;
     assets.pristine_poses.insert(slot, PristineSample {

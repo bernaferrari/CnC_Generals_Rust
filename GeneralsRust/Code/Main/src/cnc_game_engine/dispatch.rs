@@ -624,16 +624,16 @@ impl CnCGameEngine {
             max_fps: None,
         });
 
-        if let Some(descriptor) = campaign_launch {
-            if !descriptor.matches_new_game(
+        if let Some(descriptor) = campaign_launch
+            && !descriptor.matches_new_game(
                 dispatch.game_mode_code,
                 dispatch.difficulty_code,
                 dispatch.rank_points,
                 dispatch.max_fps,
-            ) {
-                warn!("Rejecting NewGame whose owned campaign descriptor mismatches its payload");
-                return None;
-            }
+            )
+        {
+            warn!("Rejecting NewGame whose owned campaign descriptor mismatches its payload");
+            return None;
         }
         #[cfg(feature = "game_client")]
         let campaign_launch_overrides = match Self::campaign_launch_start_overrides_in(

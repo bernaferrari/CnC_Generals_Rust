@@ -679,7 +679,7 @@ fn should_dispatch_live_audio_with_info(
             .map(|i| (i.type_field & ST_WORLD) != 0)
             .unwrap_or(position.is_some());
 
-    let owning = owning_player_index.or_else(|| None);
+    let owning = owning_player_index.or(None);
     let owning_exists = owning.is_some_and(|index| {
         snap.is_some_and(|facts| {
             facts
@@ -697,10 +697,8 @@ fn should_dispatch_live_audio_with_info(
                 .get(&local)
                 .map(|p| p.active)
                 .unwrap_or(s.local_player_active);
-            if !active {
-                if let Some(obs) = s.observer_look_at {
-                    local = obs;
-                }
+            if !active && let Some(obs) = s.observer_look_at {
+                local = obs;
             }
             let local_rec = s.players.get(&local);
             let rel = owning

@@ -18,17 +18,12 @@ use std::collections::HashMap;
 // ---------------------------------------------------------------------------
 
 /// Diplomatic relationship for display purposes (mirrors the GameClient type).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DiplomacyRelation {
     Allied,
+    #[default]
     Neutral,
     Enemy,
-}
-
-impl Default for DiplomacyRelation {
-    fn default() -> Self {
-        Self::Neutral
-    }
 }
 
 impl std::fmt::Display for DiplomacyRelation {
@@ -302,7 +297,7 @@ impl DiplomacyPanel {
         let (px, py, _pw, _ph) = self.panel_rect();
 
         let col_start_x = px + PANEL_PADDING + 260i32; // after name/side/team/status columns
-        let row_y_start = py + PANEL_PADDING as i32 + HEADER_HEIGHT as i32;
+        let row_y_start = py + PANEL_PADDING + HEADER_HEIGHT as i32;
 
         // C++ Diplomacy.cpp grabWindowPointers binds at most one row per
         // Diplomacy.wnd window slot; entries beyond the panel's row capacity

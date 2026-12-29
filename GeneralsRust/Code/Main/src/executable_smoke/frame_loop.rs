@@ -437,7 +437,7 @@ fn smoke_wall_budget_exceeded(
                 result.shell_wnd_ok
             );
         }
-        let _ = write_control(&control_path, &["exit"]);
+        let _ = write_control(control_path, &["exit"]);
         child.kill();
         return true;
     }
@@ -720,7 +720,7 @@ fn smoke_phase_wait_menu(
             result.shell_wnd_ok = st.saw_shell_wnd_ok || live_main_menu_ready;
             result.reached_menu = true;
             result.detail.push_str(" boot_shell_menu_ready;");
-            let _ = write_control(&control_path, &["exit"]);
+            let _ = write_control(control_path, &["exit"]);
             st.commanded_at = Some(Instant::now());
             st.phase = 3;
         } else if launch == ExecutableSmokeLaunch::Windowed
@@ -741,7 +741,7 @@ fn smoke_phase_wait_menu(
             st.phase = 20;
         } else {
             // Soft open Skirmish UI first (override only; WND off).
-            let _ = write_control(&control_path, &["open_skirmish_menu"]);
+            let _ = write_control(control_path, &["open_skirmish_menu"]);
             st.commanded_at = Some(Instant::now());
             st.phase = 10; // wait for Skirmish UI before start_game
         }
@@ -805,7 +805,7 @@ fn smoke_phase_windowed_inject(
             && frame_ready
             && snap.state == "Menu"
         {
-            let _ = write_control(&control_path, &["winit_menu_nav"]);
+            let _ = write_control(control_path, &["winit_menu_nav"]);
             st.windowed_menu_nav_sent = true;
             st.windowed_menu_nav_started = Some(Instant::now());
             st.windowed_inject_step = 1;
@@ -821,7 +821,7 @@ fn smoke_phase_windowed_inject(
                 .unwrap_or(false)
         {
             // Proceed with nav after wait; claim stays false without live_frame.
-            let _ = write_control(&control_path, &["winit_menu_nav"]);
+            let _ = write_control(control_path, &["winit_menu_nav"]);
             st.windowed_menu_nav_sent = true;
             st.windowed_menu_nav_started = Some(Instant::now());
             st.windowed_inject_step = 1;
@@ -837,7 +837,7 @@ fn smoke_phase_windowed_inject(
             && shell_ready
             && navigation_wait == NavigationWait::Retry
         {
-            let _ = write_control(&control_path, &["winit_menu_nav"]);
+            let _ = write_control(control_path, &["winit_menu_nav"]);
             st.windowed_inject_step = st.windowed_inject_step.saturating_add(1);
             st.commanded_at = Some(Instant::now());
             result.detail.push_str(" windowed_winit_menu_nav_retry;");
@@ -852,7 +852,7 @@ fn smoke_phase_windowed_inject(
                 "start_game|mode=skirmish|faction=USA|map={}",
                 map.replace('|', "/")
             );
-            let _ = write_control(&control_path, &[start.as_str()]);
+            let _ = write_control(control_path, &[start.as_str()]);
             st.windowed_start_sent = true;
             st.commanded_at = Some(Instant::now());
             result.detail.push_str(" windowed_start_game_after_nav;");
@@ -867,7 +867,7 @@ fn smoke_phase_windowed_inject(
                 "start_game|mode=skirmish|faction=USA|map={}",
                 map.replace('|', "/")
             );
-            let _ = write_control(&control_path, &[start.as_str()]);
+            let _ = write_control(control_path, &[start.as_str()]);
             st.windowed_start_sent = true;
             st.commanded_at = Some(Instant::now());
             result
@@ -885,7 +885,7 @@ fn smoke_phase_windowed_inject(
                 "start_game|mode=skirmish|faction=USA|map={}",
                 map.replace('|', "/")
             );
-            let _ = write_control(&control_path, &[start.as_str()]);
+            let _ = write_control(control_path, &[start.as_str()]);
             st.windowed_start_sent = true;
             st.commanded_at = Some(Instant::now());
             result.detail.push_str(" windowed_start_game_grace;");
@@ -915,7 +915,7 @@ fn smoke_phase_windowed_inject(
         // Never advance to host-cmd phase until interactive_gameplay or
         // inject budget is exhausted (fifth claim flag is RMB only).
         if !st.windowed_gameplay_order_sent && ready && units_ready {
-            let _ = write_control(&control_path, &["select_local_unit"]);
+            let _ = write_control(control_path, &["select_local_unit"]);
             st.windowed_gameplay_order_sent = true;
             st.windowed_inject_step = 0;
             st.commanded_at = Some(Instant::now());
@@ -929,7 +929,7 @@ fn smoke_phase_windowed_inject(
                 .unwrap_or(false)
             && st.windowed_inject_step < 48
         {
-            if st.windowed_inject_step % 2 == 0 {
+            if st.windowed_inject_step.is_multiple_of(2) {
                 // After first select (step 0 already sent), even steps
                 // re-select when residual is missing/fail; otherwise RMB.
                 if st.windowed_inject_step == 0
@@ -937,14 +937,14 @@ fn smoke_phase_windowed_inject(
                     || snap.last_gameplay_cmd.starts_with("select_ok")
                     || snap.last_gameplay_cmd.starts_with("winit_gameplay_order")
                 {
-                    let _ = write_control(&control_path, &["winit_gameplay_order"]);
+                    let _ = write_control(control_path, &["winit_gameplay_order"]);
                     result.detail.push_str(" windowed_winit_gameplay_order;");
                 } else {
-                    let _ = write_control(&control_path, &["select_local_unit"]);
+                    let _ = write_control(control_path, &["select_local_unit"]);
                     result.detail.push_str(" windowed_select_local_unit;");
                 }
             } else {
-                let _ = write_control(&control_path, &["select_local_unit"]);
+                let _ = write_control(control_path, &["select_local_unit"]);
                 result.detail.push_str(" windowed_select_local_unit;");
             }
             st.windowed_inject_step = st.windowed_inject_step.saturating_add(1);
@@ -998,7 +998,7 @@ fn smoke_phase_skirmish_menu_open(
         // Prefer real SkirmishMenu Start button click.
         // The gameplay chain uses the retail USA Barracks and Ranger buttons.
         let click = format!("click_skirmish_start|faction=USA|map={}", map.replace('|', "/"));
-        let _ = write_control(&control_path, &[click.as_str()]);
+        let _ = write_control(control_path, &[click.as_str()]);
         st.commanded_at = Some(Instant::now());
         st.phase = 1;
     }
@@ -1073,7 +1073,7 @@ fn smoke_phase_skirmish_start_wait(
     if result.reached_ingame {
         if st.map_load_goal {
             result.detail.push_str(" retail_map_ingame;");
-            let _ = write_control(&control_path, &["exit"]);
+            let _ = write_control(control_path, &["exit"]);
             st.commanded_at = Some(Instant::now());
             st.phase = 3;
         } else {
@@ -1090,7 +1090,7 @@ fn smoke_phase_skirmish_start_wait(
                 "start_game|mode=skirmish|faction=USA|map={}",
                 map.replace('|', "/")
             );
-            let _ = write_control(&control_path, &[start.as_str()]);
+            let _ = write_control(control_path, &[start.as_str()]);
             st.commanded_at = Some(Instant::now());
             st.phase = 1; // stay
             result.detail.push_str(" fallback_start_game;");
@@ -1100,7 +1100,7 @@ fn smoke_phase_skirmish_start_wait(
                 "did not reach InGame after start command; state={} phase={}",
                 snap.state, snap.startup_phase
             );
-            let _ = write_control(&control_path, &["exit"]);
+            let _ = write_control(control_path, &["exit"]);
             st.phase = 3;
         }
     }

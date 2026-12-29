@@ -146,10 +146,10 @@ impl GameLogic {
                 }
                 effect => {
                     let repairing = effect.execute(self, player);
-                    if repairing {
-                        if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
-                            ai.dozer_is_repairing = true;
-                        }
+                    if repairing
+                        && let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player)
+                    {
+                        ai.dozer_is_repairing = true;
                     }
                 }
             }

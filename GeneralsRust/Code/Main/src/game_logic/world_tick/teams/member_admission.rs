@@ -120,19 +120,19 @@ impl GameLogic {
             .team_factory
             .lock()
             .map_err(|_| invalid("receiving Team owner is unavailable during admission"))?;
-        if let Some(player) = target.owner.and_then(|id| self.roster.players.get(&id)) {
-            if target.name == self.default_host_team_instance_name(target.owner, target.faction) {
-                super::super::team_membership::ensure_default_team_definition(
-                    &mut factory,
-                    &target.name,
-                    default_team_owner_name(player).ok_or_else(|| {
-                        generals_sim::GameLogicError::Configuration(
-                            "receiving Player has no admitted script identity".into(),
-                        )
-                    })?,
-                    player.id,
-                );
-            }
+        if let Some(player) = target.owner.and_then(|id| self.roster.players.get(&id))
+            && target.name == self.default_host_team_instance_name(target.owner, target.faction)
+        {
+            super::super::team_membership::ensure_default_team_definition(
+                &mut factory,
+                &target.name,
+                default_team_owner_name(player).ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(
+                        "receiving Player has no admitted script identity".into(),
+                    )
+                })?,
+                player.id,
+            );
         }
         // Check capability before constructing a new effectful Team. Existing
         // instances (including a Running synchronous outer creation) remain

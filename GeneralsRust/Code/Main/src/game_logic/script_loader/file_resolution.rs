@@ -23,10 +23,10 @@ fn resolve_with_file_system(path: &Path) -> Option<PathBuf> {
 
     // Before boot there are no virtual mounts. Continue with loose files.
     let services = game_engine::common::common_services::try_common_services()?;
-    if let Ok(file_system) = services.application.file_system.lock() {
-        if file_system.does_file_exist(&normalized) {
-            return Some(PathBuf::from(&normalized));
-        }
+    if let Ok(file_system) = services.application.file_system.lock()
+        && file_system.does_file_exist(&normalized)
+    {
+        return Some(PathBuf::from(&normalized));
     }
 
     None
@@ -152,10 +152,10 @@ fn materialize_to_temporary(path: &str, bytes: &[u8]) -> Option<PathBuf> {
     fs::create_dir_all(&temp_dir).ok()?;
 
     let temp_path = temp_dir.join(format!("{}_{}.{}", base, filename_hash, extension));
-    if let Ok(existing) = fs::metadata(&temp_path) {
-        if existing.len() == bytes.len() as u64 {
-            return Some(temp_path);
-        }
+    if let Ok(existing) = fs::metadata(&temp_path)
+        && existing.len() == bytes.len() as u64
+    {
+        return Some(temp_path);
     }
 
     fs::write(&temp_path, bytes).ok()?;

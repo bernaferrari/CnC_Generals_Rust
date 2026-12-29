@@ -294,10 +294,10 @@ fn fingerprint_lone_eagle_skirmish(
     }
     // CRC-visible order effect: offset player-1 supplies by orders_token.
     // Same token ⇒ same CRC; different tokens diverge without touching peers.
-    if orders_token != 0 {
-        if let Some(player) = logic.get_player_mut(1) {
-            player.resources.supplies = player.resources.supplies.saturating_add(orders_token);
-        }
+    if orders_token != 0
+        && let Some(player) = logic.get_player_mut(1)
+    {
+        player.resources.supplies = player.resources.supplies.saturating_add(orders_token);
     }
     let before = logic.get_frame();
     let mut frame_crcs = Vec::with_capacity(frames as usize);

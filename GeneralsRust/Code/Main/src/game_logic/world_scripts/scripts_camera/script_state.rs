@@ -916,17 +916,18 @@ impl GameLogic {
         let Some(destination_id) = self.host_default_team_id(dest_player) else {
             return Ok(());
         };
-        if let Some(identity) = self.player_template_identity(source_player) {
-            if self
-                .definitions.player_setup.player_template_definitions
+        if let Some(identity) = self.player_template_identity(source_player)
+            && self
+                .definitions
+                .player_setup
+                .player_template_definitions
                 .as_ref()
                 .and_then(|definitions| identity.resolve_in(definitions))
                 .is_none()
-            {
-                return Err(generals_sim::GameLogicError::Configuration(
-                    "player asset transfer requires its source PlayerTemplate".into(),
-                ));
-            }
+        {
+            return Err(generals_sim::GameLogicError::Configuration(
+                "player asset transfer requires its source PlayerTemplate".into(),
+            ));
         }
         let destination = self
             .team_factory
@@ -961,17 +962,17 @@ impl GameLogic {
                 })?;
                 for &raw_id in roster.get_members() {
                     let id = ObjectId(raw_id);
-                    if let Some(object) = self.host_object(id) {
-                        if !crate::command_executor::host_object_is_beacon_for_player(
+                    if let Some(object) = self.host_object(id)
+                        && !crate::command_executor::host_object_is_beacon_for_player(
                             self,
                             id,
                             source_player,
-                        ) {
-                            members.push((
-                                id,
-                                std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
-                            ));
-                        }
+                        )
+                    {
+                        members.push((
+                            id,
+                            std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
+                        ));
                     }
                 }
             }

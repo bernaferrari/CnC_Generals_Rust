@@ -74,28 +74,29 @@ impl GameLogic {
                         .map(|module| module.special_power_template.to_ascii_lowercase()),
                 ))
             });
-            if let Some((pid, template)) = owner_and_template {
-                if let Some(player) = self.get_player_mut(pid) {
-                    if let Some(template) = template {
-                        player.authored_special_power_timers.insert(template, 0.0);
-                    } else {
-                        player.express_shared_special_power_ready_now(&power);
-                    }
+            if let Some((pid, template)) = owner_and_template
+                && let Some(player) = self.get_player_mut(pid)
+            {
+                if let Some(template) = template {
+                    player.authored_special_power_timers.insert(template, 0.0);
+                } else {
+                    player.express_shared_special_power_ready_now(&power);
                 }
             }
         }
         // C++ doSpecialPower* COMMAND_FIRED_BY_SCRIPT — location-only stays swath.
         self.special_ops.special_power_strikes
             .note_script_fired_special_power(id);
-        if let Some(wid) = waypoint_id {
-            if crate::game_logic::special_power_strikes::HostSuperweaponKind::from_command_power(
+        if let Some(wid) = waypoint_id
+            && crate::game_logic::special_power_strikes::HostSuperweaponKind::from_command_power(
                 &power,
             ) == Some(
                 crate::game_logic::special_power_strikes::HostSuperweaponKind::ParticleCannon,
-            ) {
-                self.special_ops.special_power_strikes
-                    .note_scripted_waypoint_special_power(id, wid);
-            }
+            )
+        {
+            self.special_ops
+                .special_power_strikes
+                .note_scripted_waypoint_special_power(id, wid);
         }
         let command = crate::command_system::GameCommand {
             command_type: crate::command_system::CommandType::DoSpecialPower {
@@ -222,12 +223,10 @@ impl GameLogic {
         if matches!(
             comparison,
             Some(ComparisonType::GreaterEqual | ComparisonType::Greater)
-        ) {
-            if let Some(position) =
-                self.host_script_nearest_enemy_group_with_value(controller, origin, value)
-            {
-                destination = position;
-            }
+        ) && let Some(position) =
+            self.host_script_nearest_enemy_group_with_value(controller, origin, value)
+        {
+            destination = position;
         }
         for member in members {
             let _ = self.unit_command_attack_move_to_with_effects(
@@ -348,10 +347,10 @@ impl GameLogic {
                 .find_command_button_resolved(ability)
                 .is_some();
         }
-        if let Some(bar) = self.control_bar_bridge() {
-            if bar.find_command_button_by_name(ability).is_some() {
-                return true;
-            }
+        if let Some(bar) = self.control_bar_bridge()
+            && bar.find_command_button_by_name(ability).is_some()
+        {
+            return true;
         }
         if let Some(bar) = self.world_ini_control_bar() {
             if bar.find_command_button_resolved(ability).is_some() {
@@ -379,15 +378,15 @@ impl GameLogic {
                 .map(|button| SpecialPowerCommandOption::from_bits_truncate(button.options_bits))
                 .unwrap_or_else(|| SpecialPowerCommandOption::from_bits_truncate(0));
         }
-        if let Some(bar) = self.control_bar_bridge() {
-            if let Some(btn) = bar.find_command_button_by_name(ability) {
-                return SpecialPowerCommandOption::from_bits_truncate(btn.get_options_bits());
-            }
+        if let Some(bar) = self.control_bar_bridge()
+            && let Some(btn) = bar.find_command_button_by_name(ability)
+        {
+            return SpecialPowerCommandOption::from_bits_truncate(btn.get_options_bits());
         }
-        if let Some(bar) = self.world_ini_control_bar() {
-            if let Some(btn) = bar.find_command_button_resolved(ability) {
-                return SpecialPowerCommandOption::from_bits_truncate(btn.options_bits);
-            }
+        if let Some(bar) = self.world_ini_control_bar()
+            && let Some(btn) = bar.find_command_button_resolved(ability)
+        {
+            return SpecialPowerCommandOption::from_bits_truncate(btn.options_bits);
         }
         SpecialPowerCommandOption::from_bits_truncate(0)
     }
@@ -615,13 +614,9 @@ impl GameLogic {
             false,
             interpreter,
             ui,
-        )? {
-            if let Some(object) = self.objects.get_mut(&id) {
-                object.set_orientation_with_partition_owner(
-                    request.angle,
-                    &mut self.partition_manager,
-                );
-            }
+        )? && let Some(object) = self.objects.get_mut(&id)
+        {
+            object.set_orientation_with_partition_owner(request.angle, &mut self.partition_manager);
         }
         Ok(())
     }
@@ -645,10 +640,10 @@ impl GameLogic {
         }
         let team_name = request.team;
         let mut pos = Self::host_script_coord_to_world(request.x, request.y, request.z);
-        if request.z == 0.0 {
-            if let Some(h) = self.terrain_height_at(glam::Vec3::new(pos.x, 0.0, pos.z)) {
-                pos.y = h;
-            }
+        if request.z == 0.0
+            && let Some(h) = self.terrain_height_at(glam::Vec3::new(pos.x, 0.0, pos.z))
+        {
+            pos.y = h;
         }
         self.require_owned_team_creation_interpreter(team_name, false, interpreter)
             .ok()?;
@@ -1272,14 +1267,14 @@ impl GameLogic {
                 btn.options_bits,
             );
         }
-        if let Some(bar) = self.control_bar_bridge() {
-            if let Some(btn) = bar.find_command_button_by_name(ability) {
-                return Self::command_type_is_hunt_capable(
-                    btn.get_command_type(),
-                    btn.get_special_power_template().is_some(),
-                    btn.get_options_bits(),
-                );
-            }
+        if let Some(bar) = self.control_bar_bridge()
+            && let Some(btn) = bar.find_command_button_by_name(ability)
+        {
+            return Self::command_type_is_hunt_capable(
+                btn.get_command_type(),
+                btn.get_special_power_template().is_some(),
+                btn.get_options_bits(),
+            );
         }
         if let Some(bar) = self.world_ini_control_bar() {
             if let Some(btn) = bar.find_command_button_resolved(ability) {
@@ -1452,12 +1447,11 @@ impl GameLogic {
             };
             let via = &unit_wps[..unit_wps.len().saturating_sub(1)];
             let adjusts = self.note_move_to_request_path(unit_id);
-            if !exact {
-                if let Some(unit) = self.host_object_mut(unit_id) {
-                    if !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit) {
-                        unit.set_adjust_destinations(false);
-                    }
-                }
+            if !exact
+                && let Some(unit) = self.host_object_mut(unit_id)
+                && !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
+            {
+                unit.set_adjust_destinations(false);
             }
             if let Some(unit) = self.host_object_mut(unit_id) {
                 unit.clear_pending_waypoint_labels();
@@ -1473,12 +1467,11 @@ impl GameLogic {
             if assigned && adjusts {
                 self.register_path_goal(unit_id, goal);
             }
-            if assigned {
-                if let Some(unit) = self.host_object_mut(unit_id) {
-                    if let Some(completion) = completion {
-                        unit.stamp_pending_waypoint(completion.id, completion.labels.clone());
-                    }
-                }
+            if assigned
+                && let Some(unit) = self.host_object_mut(unit_id)
+                && let Some(completion) = completion
+            {
+                unit.stamp_pending_waypoint(completion.id, completion.labels.clone());
             }
         }
     }

@@ -399,20 +399,25 @@ impl GameLogic {
         }
 
         for (i, spawned_id, radius) in work {
-            if let Some(id) = spawned_id {
-                if let Some(obj) = self.objects.get_mut(&id) {
-                    if obj.is_alive() {
-                        obj.set_shroud_clearing_range_with_partition_owner(
-                            radius,
-                            &mut self.partition_manager,
-                        );
-                        obj.sensors.vision.vision_range = SPY_DRONE_VISION_RANGE;
-                        let pos = obj.get_position();
-                        if let Some(act) = self.special_ops.recon.spy_drones.activations_mut().get_mut(i) {
-                            act.location = pos;
-                            act.radius = radius;
-                        }
-                    }
+            if let Some(id) = spawned_id
+                && let Some(obj) = self.objects.get_mut(&id)
+                && obj.is_alive()
+            {
+                obj.set_shroud_clearing_range_with_partition_owner(
+                    radius,
+                    &mut self.partition_manager,
+                );
+                obj.sensors.vision.vision_range = SPY_DRONE_VISION_RANGE;
+                let pos = obj.get_position();
+                if let Some(act) = self
+                    .special_ops
+                    .recon
+                    .spy_drones
+                    .activations_mut()
+                    .get_mut(i)
+                {
+                    act.location = pos;
+                    act.radius = radius;
                 }
             }
             self.special_ops.recon.spy_drones.record_grow_pulse();
@@ -551,12 +556,11 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.effects.area_effect.firewall_segment {
-                    if let Some(exp) = o.effects.area_effect.firewall_segment_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
+                if o.effects.area_effect.firewall_segment
+                    && let Some(exp) = o.effects.area_effect.firewall_segment_expires_frame
+                    && exp <= frame
+                {
+                    return Some(*id);
                 }
                 None
             })
@@ -711,13 +715,13 @@ impl GameLogic {
             })
             .collect();
         for (id, shroud_range) in dynamic_ranges {
-            if let Some(o) = self.objects.get_mut(&id) {
-                if o.is_alive() {
-                    o.set_shroud_clearing_range_with_partition_owner(
-                        shroud_range,
-                        &mut self.partition_manager,
-                    );
-                }
+            if let Some(o) = self.objects.get_mut(&id)
+                && o.is_alive()
+            {
+                o.set_shroud_clearing_range_with_partition_owner(
+                    shroud_range,
+                    &mut self.partition_manager,
+                );
             }
         }
 
@@ -725,12 +729,11 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.effects.area_effect.radar_van_ping {
-                    if let Some(exp) = o.effects.area_effect.radar_van_ping_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
+                if o.effects.area_effect.radar_van_ping
+                    && let Some(exp) = o.effects.area_effect.radar_van_ping_expires_frame
+                    && exp <= frame
+                {
+                    return Some(*id);
                 }
                 None
             })
@@ -870,13 +873,13 @@ impl GameLogic {
             })
             .collect();
         for (id, shroud_range) in dynamic_ranges {
-            if let Some(o) = self.objects.get_mut(&id) {
-                if o.is_alive() {
-                    o.set_shroud_clearing_range_with_partition_owner(
-                        shroud_range,
-                        &mut self.partition_manager,
-                    );
-                }
+            if let Some(o) = self.objects.get_mut(&id)
+                && o.is_alive()
+            {
+                o.set_shroud_clearing_range_with_partition_owner(
+                    shroud_range,
+                    &mut self.partition_manager,
+                );
             }
         }
 
@@ -884,12 +887,11 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.effects.area_effect.spy_satellite_ping {
-                    if let Some(exp) = o.effects.area_effect.spy_satellite_ping_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
+                if o.effects.area_effect.spy_satellite_ping
+                    && let Some(exp) = o.effects.area_effect.spy_satellite_ping_expires_frame
+                    && exp <= frame
+                {
+                    return Some(*id);
                 }
                 None
             })

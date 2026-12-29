@@ -209,14 +209,14 @@ impl PathfindingGrid {
                 continue;
             }
             let parent = GridPos::new(cx, cy);
-            if let Some(link) = self.change_layer_xy(parent) {
-                if !closed.contains(&(link.x, link.y, in_dir)) {
-                    let key = (link.x, link.y, in_dir);
-                    if !g_score.get(&key).is_some_and(|&og| g >= og) {
-                        g_score.insert(key, g);
-                        let f = g + heuristic(link);
-                        open.push(std::cmp::Reverse((f, g, link.x, link.y, in_dir)));
-                    }
+            if let Some(link) = self.change_layer_xy(parent)
+                && !closed.contains(&(link.x, link.y, in_dir))
+            {
+                let key = (link.x, link.y, in_dir);
+                if !g_score.get(&key).is_some_and(|&og| g >= og) {
+                    g_score.insert(key, g);
+                    let f = g + heuristic(link);
+                    open.push(std::cmp::Reverse((f, g, link.x, link.y, in_dir)));
                 }
             }
             let mut neighbor_flags = [false; 8];
@@ -291,13 +291,12 @@ impl PathfindingGrid {
         // obstacle is the ignored structure (AIPathfind.cpp:4836-4838). The
         // structure also stamps a fixed occupant; that bit must not veto the
         // dozer who is allowed to leave the footprint.
-        if let Some(ignore_id) = ignore_obstacle {
-            if ignore_id != 0
-                && self.cell_type(cell) == PathfindCellType::Obstacle
-                && self.obstacle_owner(cell).map(|(id, _, _)| id) == Some(ignore_id)
-            {
-                return true;
-            }
+        if let Some(ignore_id) = ignore_obstacle
+            && ignore_id != 0
+            && self.cell_type(cell) == PathfindCellType::Obstacle
+            && self.obstacle_owner(cell).map(|(id, _, _)| id) == Some(ignore_id)
+        {
+            return true;
         }
         let occupied_by_ignored =
             ignore_obstacle.is_some_and(|id| id != 0 && self.ground_position_unit(cell) == id);

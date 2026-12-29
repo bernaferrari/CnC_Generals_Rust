@@ -107,10 +107,10 @@ impl GameLogic {
             BaseBuildingAction::Wait => {}
             BaseBuildingAction::QueueDozer => self.admit_owned_ai_dozer(player, now),
             BaseBuildingAction::Scaffold(attempt) => {
-                if let Some(object) = attempt.execute_with_effects(self, ui)? {
-                    if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
-                        ai.finish_scaffold_attempt(&attempt, object);
-                    }
+                if let Some(object) = attempt.execute_with_effects(self, ui)?
+                    && let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player)
+                {
+                    ai.finish_scaffold_attempt(&attempt, object);
                 }
             }
         }
@@ -225,10 +225,10 @@ impl GameLogic {
                 .clear_factory_captures(captured);
             attempt
         });
-        if let Some((attempt, queued)) = started {
-            if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
-                ai.finish_dozer_queue(attempt, queued, now);
-            }
+        if let Some((attempt, queued)) = started
+            && let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player)
+        {
+            ai.finish_dozer_queue(attempt, queued, now);
         }
     }
 }

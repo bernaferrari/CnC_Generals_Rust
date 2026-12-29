@@ -431,7 +431,7 @@ impl ReceivingClientTemplate {
         let crate_collides: Vec<_> = template
             .behavior_modules()
             .iter()
-            .filter_map(|entry| AuthoredCrateCollide::from_module_data(entry.name.as_str(), &entry.data))
+            .filter_map(|entry| AuthoredCrateCollide::from_module_data(entry.name.as_str(), entry.data))
             .collect();
         let crate_collides = (!crate_collides.is_empty()).then(|| crate_collides.into());
         let sticky_bomb_offset_z = template.behavior_modules().iter().find_map(|entry| {

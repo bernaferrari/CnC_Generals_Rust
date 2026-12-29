@@ -60,15 +60,15 @@ fn append_attack_lines(
         if !unit.weapon.attacking {
             continue;
         }
-        if let Some(target) = unit.orders.attack_target {
-            if let Some(&position) = positions.get(&target) {
-                push_segment(
-                    vertices,
-                    interp(unit.id, unit.position),
-                    interp(target, position),
-                    color,
-                );
-            }
+        if let Some(target) = unit.orders.attack_target
+            && let Some(&position) = positions.get(&target)
+        {
+            push_segment(
+                vertices,
+                interp(unit.id, unit.position),
+                interp(target, position),
+                color,
+            );
         }
     }
 }
