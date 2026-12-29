@@ -1,3 +1,6 @@
+#[path = "common/player_slots.rs"]
+mod player_slots;
+
 use game_engine::common::system::DataChunkOutput;
 use game_engine::common::game_common::Relationship;
 use generals_sim::scripting::program::{
@@ -24,7 +27,7 @@ fn minimal_map(root: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
-fn world(map: &std::path::Path) -> GameLogic {
+fn world(map: &std::path::Path, faction: Team) -> (GameLogic, u32, u32) {
     let mut world = GameLogic::new();
     world
         .admit_object_ini_sources([(
@@ -35,9 +38,15 @@ fn world(map: &std::path::Path) -> GameLogic {
         .unwrap();
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().unwrap()));
-    world.add_player(Player::new(1, Team::USA, "Local", true).with_script_identity("Local"));
-    world.add_player(Player::new(2, Team::China, "China", false).with_script_identity("China"));
-    world
+    let [viewer, target] = player_slots::free_player_ids(&world);
+    let mut local = Player::new(viewer, Team::USA, "Viewer", true);
+    let mut enemy = Player::new(target, faction, "Target", false);
+    local.set_map_relationship(target, Relationship::Enemies);
+    enemy.set_map_relationship(viewer, Relationship::Enemies);
+    world.add_player(local);
+    world.add_player(enemy);
+    assert!(world.select_local_player(Some(viewer)));
+    (world, viewer, target)
 }
 
 fn reveal_all(world: &mut GameLogic, side: &str) {
@@ -72,14 +81,14 @@ fn live_visibility_keeps_same_id_cloak_and_detection_separate_between_worlds() {
     let peer_map = minimal_map(peer_root.path());
     let target_position = glam::Vec3::new(100.0, 0.0, 100.0);
     let detector_position = target_position + glam::Vec3::X;
-    let mut owner = world(&owner_map);
-    let mut peer = world(&peer_map);
+    let (mut owner, viewer, enemy) = world(&owner_map, Team::China);
+    let (mut peer, peer_viewer, peer_enemy) = world(&peer_map, Team::China);
 
     let owner_target = owner
-        .create_object_for_player("VisibilityTarget", 2, target_position)
+        .create_object_for_player("VisibilityTarget", enemy, target_position)
         .unwrap();
     let peer_target = peer
-        .create_object_for_player("VisibilityTarget", 2, target_position)
+        .create_object_for_player("VisibilityTarget", peer_enemy, target_position)
         .unwrap();
     assert_eq!(
         owner_target, peer_target,
@@ -89,12 +98,12 @@ fn live_visibility_keeps_same_id_cloak_and_detection_separate_between_worlds() {
     // Keep the local player active in the owner match without granting it a
     // detector. Victory processing otherwise eliminates its empty force.
     owner
-        .create_object_for_player("VisibilityDetector", 1, detector_position)
+        .create_object_for_player("VisibilityDetector", viewer, detector_position)
         .unwrap();
     // Give the peer a real receiving detector; Main's detector scan writes the
     // peer target's canonical Object status without a parallel registry.
     let detector = peer
-        .create_object_for_player("VisibilityDetector", 1, detector_position)
+        .create_object_for_player("VisibilityDetector", peer_viewer, detector_position)
         .unwrap();
     peer.host_object_mut(detector)
         .unwrap()
@@ -103,7 +112,7 @@ fn live_visibility_keeps_same_id_cloak_and_detection_separate_between_worlds() {
     reveal_all(&mut peer, "<Local Player>");
     owner.update_with_dt(1.0 / 30.0);
     peer.update_with_dt(1.0 / 30.0);
-    assert!(peer.get_visible_objects(1).contains(&peer_target));
+    assert!(peer.get_visible_objects(peer_viewer).contains(&peer_target));
     for world in [&mut owner, &mut peer] {
         let frame = world.get_frame();
         world.host_object_mut(owner_target).unwrap().apply_grant_stealth(frame);
@@ -125,16 +134,19 @@ fn live_visibility_keeps_same_id_cloak_and_detection_separate_between_worlds() {
     assert!(peer.host_object(peer_target).unwrap().status.detected);
 
     assert!(
-        owner.get_player(1).unwrap().is_alive,
+        owner.get_player(viewer).unwrap().is_alive,
         "viewer must still be active"
     );
-    assert_ne!(owner.player_relationship(2, 1), Relationship::Allies);
+    assert_ne!(
+        owner.player_relationship(enemy, viewer),
+        Relationship::Allies
+    );
     let owner_object = owner.host_object(owner_target).unwrap();
     assert!(owner_object.status.stealthed);
     assert!(!owner_object.status.detected);
     assert!(!owner_object.status.disguised);
-    let owner_visible = owner.get_visible_objects(1);
-    let peer_visible = peer.get_visible_objects(1);
+    let owner_visible = owner.get_visible_objects(viewer);
+    let peer_visible = peer.get_visible_objects(peer_viewer);
     assert!(!owner_visible.contains(&owner_target));
     assert!(peer_visible.contains(&peer_target));
 }
@@ -143,32 +155,18 @@ fn live_visibility_keeps_same_id_cloak_and_detection_separate_between_worlds() {
 fn same_faction_visibility_uses_exact_player_relationships() {
     let root = tempfile::tempdir().unwrap();
     let map = minimal_map(root.path());
-    let mut world = world(&map);
-
-    // Player 1 and the target owner are distinct players on the same faction.
-    // Player 3 is an ally of the target owner; explicit map relationships take
-    // precedence over faction equality for stealth appearance.
-    world.add_player(Player::new(3, Team::USA, "Ally", false).with_script_identity("Ally"));
+    let (mut world, viewer, enemy) = world(&map, Team::USA);
+    let [ally] = player_slots::free_player_ids(&world);
+    let mut allied = Player::new(ally, Team::USA, "Ally", false).with_script_identity("Ally");
+    allied.set_map_relationship(enemy, Relationship::Allies);
+    world.add_player(allied);
     world
-        .get_player_mut(1)
+        .get_player_mut(enemy)
         .unwrap()
-        .set_map_relationship(2, Relationship::Enemies);
-    world.get_player_mut(2).unwrap().team = Team::USA;
-    world
-        .get_player_mut(2)
-        .unwrap()
-        .set_map_relationship(1, Relationship::Enemies);
-    world
-        .get_player_mut(2)
-        .unwrap()
-        .set_map_relationship(3, Relationship::Allies);
-    world
-        .get_player_mut(3)
-        .unwrap()
-        .set_map_relationship(2, Relationship::Allies);
+        .set_map_relationship(ally, Relationship::Allies);
 
     let target = world
-        .create_object_for_player("VisibilityTarget", 2, glam::Vec3::ZERO)
+        .create_object_for_player("VisibilityTarget", enemy, glam::Vec3::ZERO)
         .unwrap();
     reveal_all(&mut world, "<Local Player>");
     reveal_all(&mut world, "Ally");
@@ -177,14 +175,17 @@ fn same_faction_visibility_uses_exact_player_relationships() {
     target_object.set_status_stealthed(true);
     target_object.set_status_detected(false);
 
-    assert_eq!(world.get_player(1).unwrap().team, Team::USA);
-    assert_eq!(world.get_player(2).unwrap().team, Team::USA);
+    assert_eq!(world.get_player(viewer).unwrap().team, Team::USA);
+    assert_eq!(world.get_player(enemy).unwrap().team, Team::USA);
     assert_ne!(
-        world.get_player(1).unwrap().id,
-        world.get_player(2).unwrap().id
+        world.get_player(viewer).unwrap().id,
+        world.get_player(enemy).unwrap().id
     );
-    assert_eq!(world.player_relationship(2, 1), Relationship::Enemies);
-    assert_eq!(world.player_relationship(2, 3), Relationship::Allies);
-    assert!(!world.get_visible_objects(1).contains(&target));
-    assert!(world.get_visible_objects(3).contains(&target));
+    assert_eq!(
+        world.player_relationship(enemy, viewer),
+        Relationship::Enemies
+    );
+    assert_eq!(world.player_relationship(enemy, ally), Relationship::Allies);
+    assert!(!world.get_visible_objects(viewer).contains(&target));
+    assert!(world.get_visible_objects(ally).contains(&target));
 }
