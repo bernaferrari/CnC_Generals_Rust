@@ -93,9 +93,11 @@ impl GameLogic {
                 if id == excluded || !victim.is_alive() || victim.is_eject_invulnerable() {
                     return None;
                 }
+                // A docking order can target a carrier before boarding.
+                // Only actual containment shields the victim at impact.
                 if let Some(occupants) = &sheltered
                     && (occupants.contains(&id)
-                        || victim.container_id().is_some_and(|container| {
+                        || victim.transit.contained_by.is_some_and(|container| {
                             self.objects.get_registered(&id).is_some()
                                 && self
                                     .objects

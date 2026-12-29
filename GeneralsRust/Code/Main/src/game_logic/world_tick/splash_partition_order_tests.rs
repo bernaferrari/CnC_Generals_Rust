@@ -144,6 +144,37 @@ fn cone_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     (world, source, behind, ahead)
 }
 
+#[test]
+fn instant_splash_requires_boarding_before_a_dock_target_provides_cover() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "instant_splash_requires_boarding_before_a_dock_target_provides_cover",
+        || {
+            let (mut world, source, carrier, victim) = cone_world();
+            world.unit_command_set_ai_state(victim, crate::game_logic::AIState::Docked).unwrap();
+            let unit = world.objects.get_mut(&victim).unwrap();
+            unit.targeting.target = Some(carrier);
+            assert_eq!(unit.container_id(), Some(carrier));
+            assert_eq!(unit.transit.contained_by, None);
+
+            let rule = world.rules.combat_rules.weapon_definitions.as_ref().unwrap()
+                .get_shared_by_name("ConeBlast").unwrap().clone();
+            let blast = |world: &mut GameLogic| {
+                world.apply_instant_hit_splash_at(
+                    Vec3::new(50.0, 0.0, 0.0), 25.0, 0.0, 20.0, 0.0,
+                    source, Team::China, ObjectId(0), Some(&rule),
+                ).unwrap()
+            };
+            assert_eq!(blast(&mut world), 1);
+            let health = world.objects[&victim].active_body_ledger.health.current;
+            assert!(health < 500.0);
+            world.objects.get_mut(&victim).unwrap().transit.contained_by = Some(carrier);
+            assert_eq!(blast(&mut world), 0);
+            assert_eq!(world.objects[&victim].active_body_ledger.health.current, health);
+        },
+    );
+}
+
 /// RadiusDamageAngle gates the instant splash route: the victim inside the
 /// source's 45-degree cone takes damage and shock, the rear victim neither.
 #[test]
