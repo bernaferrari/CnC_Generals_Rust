@@ -12,25 +12,19 @@ impl CnCGameEngine {
 
     pub(super) fn spawn_startup_map_load(
         application_assets: Arc<std::sync::Mutex<crate::assets::manager::AssetManager>>,
-        mut simulation_rules: super::startup_definition_source::StartupSimulationRules,
-        receiving_object_sources: Arc<super::object_ini_boot::ObjectSourceSnapshot>,
-        start_in_menu: bool,
-        map_to_load: Option<String>,
-        map_requested_from_cli: bool,
-        map_requested_from_initial_file: bool,
-        replay_to_load: Option<String>,
-        replay_requested_from_cli: bool,
+        definitions: StartupDefinitions,
+        target: StartupTarget,
         player_name: Option<String>,
-        camera_rule_base: game_engine::common::ini::ini_game_data::CameraContentRules,
-        camera_clip_base: game_engine::common::ini::ini_game_data::CameraClipRules,
-        camera_shake_base: game_engine::common::ini::ini_game_data::CameraShakeRules,
-        camera_movement_base: game_engine::common::ini::ini_game_data::CameraMovementRules,
-        camera_input_base: game_engine::common::ini::ini_game_data::CameraInputRules,
-        ocl_application_base: Arc<generals_sim::object_creation_list::ObjectCreationListDefinitions>,
-        terrain_definition_seed: Arc<game_engine::common::ini::ini_terrain::TerrainTypes>,
-        armor_definition_seed: Arc<generals_sim::armor::ArmorDefinitions>,
         mut recorder_inputs: game_engine::common::recorder::RecorderOwnerInputs,
     ) -> StartupLoadState {
+        let StartupDefinitions {
+            simulation: mut simulation_rules,
+            objects: receiving_object_sources,
+            camera,
+            creation_lists: ocl_application_base,
+            terrain: terrain_definition_seed,
+            armor: armor_definition_seed,
+        } = definitions;
         let (sender, receiver) = mpsc::channel();
         let (worker_owner, worker_signal) = super::startup_worker_owner::worker_pair();
         // Re-bind Common / World / Main services on the worker. TLS does not
@@ -49,8 +43,13 @@ impl CnCGameEngine {
                 || -> std::result::Result<StartupPreparedLoadResult, String> {
                     let worker_stop_if_abandoned = || worker_signal.validate();
                     worker_stop_if_abandoned()?;
-                    let mut start_in_menu = start_in_menu;
-                    let mut map_to_load = map_to_load;
+                    let mut start_in_menu = matches!(target, StartupTarget::Menu(_));
+                    let map_requested_from_initial_file = matches!(target, StartupTarget::Map(_));
+                    let (mut map_to_load, replay_to_load) = match target {
+                        StartupTarget::Menu(shell) => (shell, None),
+                        StartupTarget::Map(map) => (Some(map), None),
+                        StartupTarget::Replay(replay) => (None, Some(replay)),
+                    };
                     let replay_startup_requested = replay_to_load.is_some();
                     Self::emit_startup_load_progress(&sender, 0.14, "Startup archives ready");
 
@@ -538,11 +537,7 @@ impl CnCGameEngine {
                     recorder_inputs.seed = game_logic.timing.logic_base_seed;
                     game_logic.timing.replay_pending.reset_recorder_owned(recorder_inputs);
                     game_logic.seed_ocl_application_definitions(ocl_application_base);
-                    game_logic.admit_camera_application_clip(camera_clip_base);
-                    game_logic.admit_camera_application_movement(camera_movement_base);
-                    game_logic.admit_camera_application_input(camera_input_base);
-                    game_logic.admit_camera_application_shake(camera_shake_base)?;
-                    game_logic.admit_camera_application_rules(camera_rule_base)?;
+                    camera.admit(&mut game_logic)?;
                     simulation_rules.admit(&mut game_logic)?;
                     // Explicit engine-content admission before this session loads a map.
                     game_logic.set_ai_definition_base(startup_ai_baseline);
@@ -643,7 +638,8 @@ impl CnCGameEngine {
                         command_map_sources,
                         request: StartupMapAdmissionRequest { map_to_load, player_name },
                         start_in_menu,
-                        map_requested_from_cli,
+                        // An initial file is distinct from a direct -map request.
+                        map_requested_from_cli: false,
                         replay_requested: replay_startup_requested,
                     })
                 },

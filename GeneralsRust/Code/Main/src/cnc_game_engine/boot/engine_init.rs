@@ -7,6 +7,7 @@ use crate::subsystem_manager::{ApplicationServices, SubsystemManager};
 use game_engine::common::common_services::ApplicationChannels;
 use game_engine::common::user_preferences::UserPreferences;
 use super::super::object_ini_boot::ObjectSourceSnapshot;
+use super::super::shell::{StartupCameraRules, StartupDefinitions, StartupTarget};
 
 /// Apply every layer in the admitted order and retain the failing source.
 fn overlay_startup_rules<T: Default, E: std::fmt::Display>(
@@ -35,27 +36,11 @@ struct StartupAudio {
     speaker: game_client::eva::Eva,
 }
 
-/// These five rules come from the same options snapshot. Both the provisional
-/// world and the map worker must start with exactly this camera configuration.
 struct StartupCamera {
-    rules: game_engine::common::ini::ini_game_data::CameraContentRules,
-    clip: game_engine::common::ini::ini_game_data::CameraClipRules,
-    shake: game_engine::common::ini::ini_game_data::CameraShakeRules,
-    movement: game_engine::common::ini::ini_game_data::CameraMovementRules,
-    input: game_engine::common::ini::ini_game_data::CameraInputRules,
+    camera: StartupCameraRules,
     options: UserPreferences,
     options_path: PathBuf,
     replay_fast_forward: bool,
-}
-
-impl StartupCamera {
-    fn admit(&self, game_logic: &mut GameLogic) -> Result<()> {
-        game_logic.admit_camera_application_clip(self.clip);
-        game_logic.admit_camera_application_movement(self.movement);
-        game_logic.admit_camera_application_input(self.input);
-        game_logic.admit_camera_application_shake(self.shake).map_err(anyhow::Error::msg)?;
-        game_logic.admit_camera_application_rules(self.rules).map_err(anyhow::Error::msg)
-    }
 }
 
 impl CnCGameEngine {
@@ -189,7 +174,7 @@ impl CnCGameEngine {
             &application_assets,
             &startup_sources,
         )?;
-        camera_settings.admit(&mut game_logic)?;
+        camera_settings.camera.admit(&mut game_logic).map_err(anyhow::Error::msg)?;
         Self::admit_startup_world_rules(
             &mut game_logic,
             &application_assets,
@@ -568,13 +553,12 @@ impl CnCGameEngine {
             .or(initial_replay.as_ref())
             .cloned()
             .unwrap_or_default();
-        // C++ treats `-file` as the startup initial file, not as a direct `-map` request.
-        let startup_map_requested_from_cli = false;
-        let startup_map_requested_from_initial_file = initial_map.is_some();
-        let startup_replay_requested_from_initial_file = initial_replay.is_some();
-        let start_in_menu = initial_map.is_none() && initial_replay.is_none();
-        let startup_shell_map = Self::configured_startup_shell_map();
-        let map_to_load = if start_in_menu { startup_shell_map } else { initial_map };
+        let target = match (initial_map, initial_replay) {
+            (Some(map), _) => StartupTarget::Map(map),
+            (_, Some(replay)) => StartupTarget::Replay(replay),
+            (None, None) => StartupTarget::Menu(Self::configured_startup_shell_map()),
+        };
+        let start_in_menu = matches!(target, StartupTarget::Menu(_));
 
         // C++ parity (GameEngine.cpp): if intro is disabled by INI/flags, startup enters
         // the post-intro state after shell-map validation.
@@ -585,28 +569,20 @@ impl CnCGameEngine {
         let startup_load_state = if skip_worker {
             StartupLoadState::Complete
         } else {
+            let definitions = StartupDefinitions {
+                simulation: super::super::startup_definition_source::StartupSimulationRules::capture(game_logic),
+                objects: Arc::new(receiving_object_sources),
+                camera: camera_settings.camera,
+                creation_lists: game_logic.ocl_application_definitions(),
+                terrain: Arc::clone(game_logic.effective_terrain_definitions()),
+                armor: game_logic.current_armor_definitions().cloned()
+                    .ok_or_else(|| anyhow::anyhow!("startup armor definitions were not admitted"))?,
+            };
             Self::spawn_startup_map_load(
                 Arc::clone(application_assets),
-                super::super::startup_definition_source::StartupSimulationRules::capture(game_logic),
-                Arc::new(receiving_object_sources),
-                start_in_menu,
-                map_to_load,
-                startup_map_requested_from_cli,
-                startup_map_requested_from_initial_file,
-                initial_replay,
-                startup_replay_requested_from_initial_file,
+                definitions,
+                target,
                 command_line.player_name.clone(),
-                camera_settings.rules,
-                camera_settings.clip,
-                camera_settings.shake,
-                camera_settings.movement,
-                camera_settings.input,
-                game_logic.ocl_application_definitions(),
-                Arc::clone(game_logic.effective_terrain_definitions()),
-                game_logic
-                    .current_armor_definitions()
-                    .cloned()
-                    .expect("application armor admitted"),
                 recorder_inputs,
             )
         };
@@ -1051,11 +1027,13 @@ impl CnCGameEngine {
         }
         camera_rules_timer.finish();
         Ok(StartupCamera {
-            rules: camera_rule_base,
-            clip: camera_clip_base,
-            shake: camera_shake_base,
-            movement: camera_movement_base,
-            input: camera_input_base,
+            camera: StartupCameraRules {
+                rules: camera_rule_base,
+                clip: camera_clip_base,
+                shake: camera_shake_base,
+                movement: camera_movement_base,
+                input: camera_input_base,
+            },
             options: camera_options,
             options_path: camera_options_path,
             replay_fast_forward,
