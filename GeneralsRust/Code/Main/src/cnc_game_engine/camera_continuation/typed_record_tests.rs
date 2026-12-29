@@ -35,6 +35,58 @@ pub(super) fn record_for_camera(state: &CameraState, camera: &SessionCamera) -> 
 }
 
 #[test]
+fn native_axes_keep_positional_order_and_session_report_keeps_flat_keys() {
+    use crate::presentation_frame::camera::{
+        continuation::SessionCameraState,
+        registers::RotationRegisters,
+        rotation::{RotationTime, RotationTiming},
+    };
+
+    let mut camera = SessionCamera::default();
+    camera.camera_zoom = 1.25;
+    camera.camera_zoom_target = Some(1.75);
+    camera.camera_zoom_start = 1.0;
+    camera.camera_zoom_duration = 2.0;
+    camera.camera_zoom_frame = 3;
+    camera.camera_zoom_ease_in = 0.25;
+    camera.camera_zoom_ease_out = 0.125;
+    camera.camera_pitch_radians = 0.5;
+    camera.camera_pitch_target = None;
+    camera.camera_pitch_start = 0.625;
+    camera.camera_pitch_duration = 1.5;
+    camera.camera_pitch_frame = 4;
+    camera.camera_pitch_ease_in = 0.75;
+    camera.camera_pitch_ease_out = 0.375;
+    camera.camera_fx_pitch = 0.875;
+    camera.camera_yaw_radians = -0.25;
+    camera.camera_yaw_frame = 5;
+    camera.rotation_registers = RotationRegisters::import_v7_scalar(-1.0, Some(0.75));
+    camera.rotation = RotationTiming::historical(3.0, 0.125, 0.25, RotationTime::default());
+
+    // This is the pre-component sequence of scalar fields. The pitch effect
+    // occupies its own slot between the pitch motion and the yaw observation.
+    type Axis = (f32, Option<f32>, f32, f32, u32, f32, f32);
+    let legacy: (Axis, Axis, f32, Axis) = (
+        (1.25, Some(1.75), 1.0, 2.0, 3, 0.25, 0.125),
+        (0.5, None, 0.625, 1.5, 4, 0.75, 0.375),
+        0.875,
+        (-0.25, Some(0.75), -1.0, 3.0, 5, 0.125, 0.25),
+    );
+    let bytes = generals_save::codec::encode(&legacy).unwrap();
+    let axes = CameraAxes::capture(&camera);
+    assert_eq!(generals_save::codec::encode(&axes).unwrap(), bytes);
+    let record = SessionCameraState::capture(&camera);
+    let report = serde_json::to_value(&record).unwrap();
+    assert_eq!(report["camera_zoom_target"], 1.75);
+    assert_eq!(report["camera_pitch_frame"], 4);
+    assert_eq!(report["camera_yaw_target"], 0.75);
+    let decoded: SessionCameraState = serde_json::from_value(report).unwrap();
+    let mut restored = SessionCamera::default();
+    decoded.admit(&mut restored);
+    assert_eq!(generals_save::codec::encode(&CameraAxes::capture(&restored)).unwrap(), bytes);
+}
+
+#[test]
 fn native_record_requires_the_completed_matrix_and_signed_limiter() {
     let record = super::tests::complete_record(super::tests::fixture());
     for field in ["completed_view", "fps_limiter"] {
@@ -147,15 +199,15 @@ mod tests {
         let mut state = super::super::tests::fixture();
         state.frame_counter = 777;
         state.look_at = modes.capture_continuation();
-        state.is_mmb_rotating = rotating;
-        state.mmb_anchor = anchor;
+        state.input.is_mmb_rotating = rotating;
+        state.input.mmb_anchor = anchor;
         let record = with_completed_view(&state, state.completed_view(), None);
         let decoded = roundtrip_record(&record).unwrap();
         assert_eq!(decoded.0.frame_counter, 777);
         let mut restored = LookAtHostModes::default();
         restored.admit_continuation(decoded.0.look_at);
         let (mut restored_rotating, mut restored_anchor) =
-            (decoded.0.is_mmb_rotating, decoded.0.mmb_anchor);
+            (decoded.0.input.is_mmb_rotating, decoded.0.input.mmb_anchor);
         let mut recent = |world: &crate::game_logic::GameLogic| {
             let (frame, _, _) = client.split_frame_snow_and_drawable_presence();
             CameraInputLoan::new(

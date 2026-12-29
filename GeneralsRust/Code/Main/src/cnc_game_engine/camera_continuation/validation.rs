@@ -23,20 +23,14 @@ impl NativeCameraContinuation {
             }
         }
         let timing = extras.rotation_timing;
-        if timing.duration_seconds().to_bits() != camera.camera_yaw_duration.to_bits()
-            || timing.ease_in().to_bits() != camera.camera_yaw_ease_in.to_bits()
-            || timing.ease_out().to_bits() != camera.camera_yaw_ease_out.to_bits()
-        {
+        if !camera.axes.yaw.matches_timing(timing) {
             return Err("native rotation observation disagrees with canonical timing".into());
         }
         extras.rotation_registers.validate_timing(timing)?;
-        let (start, target) =
-            crate::presentation_frame::camera::registers::RotationRegisters::restore(
-                extras.rotation_registers.clone(),
-            )
-            .legacy_scalar(camera.camera_yaw_radians);
-        if start.to_bits() != camera.camera_yaw_start.to_bits()
-            || target.map(f32::to_bits) != camera.camera_yaw_target.map(f32::to_bits)
+        if !camera
+            .axes
+            .yaw
+            .matches_registers(&extras.rotation_registers)
         {
             return Err("native camera register projection disagrees".into());
         }
@@ -51,19 +45,11 @@ impl CameraState {
     }
 
     fn validate_with_completed_view(&self, matrix: glam::Mat4) -> Result<(), String> {
-        let inverse =
-            crate::presentation_frame::camera::pose::inverse_camera_transform(matrix)?;
-        let same =
-            |a: Vec3, b: Vec3| a.to_array().map(f32::to_bits) == b.to_array().map(f32::to_bits);
-        let eye = inverse.transform_point3(Vec3::ZERO);
-        let forward = inverse.transform_vector3(Vec3::NEG_Z);
-        let up = inverse.transform_vector3(Vec3::Y);
-        if !eye.is_finite()
-            || !forward.is_finite()
-            || !up.is_finite()
-            || !same(eye, self.completed_eye)
-            || !same(forward, self.completed_forward)
-            || !same(up, self.completed_up)
+        let pose = CompletedPose::capture(matrix)?;
+        if !pose.eye.is_finite()
+            || !pose.forward.is_finite()
+            || !pose.up.is_finite()
+            || !self.pose.matches(pose.eye, pose.forward, pose.up)
         {
             return Err("native camera matrix and pose observations disagree".into());
         }
@@ -72,67 +58,35 @@ impl CameraState {
         NativeDisplayState::validate_continuation(&self.display)?;
         if self.control_group_click.is_some_and(|(group, _)| group > 9)
             || self
-            .cursor
-            .as_deref()
-            .is_some_and(|name| cursor_name(name).is_none())
+                .cursor
+                .as_deref()
+                .is_some_and(|name| cursor_name(name).is_none())
             || self
                 .slave
                 .as_ref()
                 .is_some_and(|(template, bone)| template.len() > 4096 || bone.len() > 4096)
-            || self.keys_pressed.len() > 512
-            || self.selected_objects.len() > 65536
+            || self.input.keys_pressed.len() > 512
+            || self.input.selected_objects.len() > 65536
             || self.script_camera_shakers.len() > 4096
         {
             return Err("invalid camera input or collection bounds".into());
         }
         if !self.camera_position.is_finite()
             || !self.camera_target.is_finite()
-            || !self.camera_zoom.is_finite()
-            || self.camera_zoom_target.is_some_and(|v| !v.is_finite())
-            || !self.camera_zoom_start.is_finite()
-            || !self.camera_zoom_duration.is_finite()
-            || !self.camera_zoom_ease_in.is_finite()
-            || !self.camera_zoom_ease_out.is_finite()
-            || !self.camera_pitch_radians.is_finite()
-            || self.camera_pitch_target.is_some_and(|v| !v.is_finite())
-            || !self.camera_pitch_start.is_finite()
-            || !self.camera_pitch_duration.is_finite()
-            || !self.camera_pitch_ease_in.is_finite()
-            || !self.camera_pitch_ease_out.is_finite()
-            || !self.camera_fx_pitch.is_finite()
-            || !self.camera_yaw_radians.is_finite()
-            || self.camera_yaw_target.is_some_and(|v| !v.is_finite())
-            || !self.camera_yaw_start.is_finite()
-            || !self.camera_yaw_duration.is_finite()
-            || !self.camera_yaw_ease_in.is_finite()
-            || !self.camera_yaw_ease_out.is_finite()
+            || !self.axes.is_finite()
             || !self.camera_shake_offset.is_finite()
             || !self.camera_shake_rotation.is_finite()
             || !self.screen_shake_intensity.is_finite()
             || !self.screen_shake_angle_cos.is_finite()
             || !self.screen_shake_angle_sin.is_finite()
             || !self.camera_follow_factor.is_finite()
-            || !finite_pair(self.mouse_position)
-            || !self.mouse_world_position.is_finite()
-            || self.selection_start.is_some_and(|v| !v.is_finite())
-            || self.selection_start_screen.is_some_and(|v| !finite_pair(v))
-            || self.last_click_position.is_some_and(|v| !finite_pair(v))
-            || self
-                .last_right_click_screen
-                .is_some_and(|v| !finite_pair(v))
-            || self.rmb_scroll_anchor.is_some_and(|v| !finite_pair(v))
-            || self
-                .rmb_deselect_down_screen
-                .is_some_and(|v| !finite_pair(v))
-            || self
-                .rmb_deselect_down_camera
-                .is_some_and(|v| !v.is_finite())
-            || self.mmb_anchor.is_some_and(|v| !finite_pair(v))
+            || !self.input.positions_are_finite()
         {
             return Err("nonfinite camera continuation".into());
         }
-        if self.camera_zoom <= 0.0
+        if self.axes.zoom.value <= 0.0
             || self
+                .input
                 .camera_view_bookmarks
                 .iter()
                 .flatten()
@@ -157,6 +111,28 @@ impl CameraState {
         Ok(())
     }
 }
+
+impl CameraInput {
+    fn positions_are_finite(&self) -> bool {
+        let screen = [
+            Some(self.mouse_position),
+            self.selection_start_screen,
+            self.last_click_position,
+            self.last_right_click_screen,
+            self.rmb_scroll_anchor,
+            self.rmb_deselect_down_screen,
+            self.mmb_anchor,
+        ];
+        let world = [
+            Some(self.mouse_world_position),
+            self.selection_start,
+            self.rmb_deselect_down_camera,
+        ];
+        screen.into_iter().flatten().all(finite_pair)
+            && world.into_iter().flatten().all(|point| point.is_finite())
+    }
+}
+
 fn finite_pair((x, y): (f32, f32)) -> bool {
     x.is_finite() && y.is_finite()
 }

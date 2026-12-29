@@ -20,9 +20,9 @@ fn reflected_view() -> Mat4 {
 fn fixture(view: Mat4) -> CameraState {
     let mut state = super::super::tests::fixture();
     let inverse = view.inverse();
-    state.completed_eye = inverse.transform_point3(Vec3::ZERO);
-    state.completed_forward = inverse.transform_vector3(Vec3::NEG_Z);
-    state.completed_up = inverse.transform_vector3(Vec3::Y);
+    state.pose.eye = inverse.transform_point3(Vec3::ZERO);
+    state.pose.forward = inverse.transform_vector3(Vec3::NEG_Z);
+    state.pose.up = inverse.transform_vector3(Vec3::Y);
     state
 }
 
@@ -46,9 +46,9 @@ fn native_record_preserves_literal_reflection_roll_and_nonuniform_scale() {
     let view = reflected_view();
     let state = fixture(view);
     assert!(view.determinant() < 0.0);
-    assert_eq!(state.completed_eye, Vec3::new(16.0, 32.0, 48.0));
-    assert_eq!(state.completed_forward, Vec3::new(0.0, 0.0, 8.0));
-    assert_eq!(state.completed_up, Vec3::new(4.0, 0.0, 0.0));
+    assert_eq!(state.pose.eye, Vec3::new(16.0, 32.0, 48.0));
+    assert_eq!(state.pose.forward, Vec3::new(0.0, 0.0, 8.0));
+    assert_eq!(state.pose.up, Vec3::new(4.0, 0.0, 0.0));
     let observations = generals_save::codec::encode(&state).unwrap();
     let bytes = with_completed_view(&state, view, filter());
     let decoded = roundtrip_record(&bytes).unwrap();
@@ -72,9 +72,9 @@ fn native_record_preserves_rigid_reflection_and_roll() {
     );
     let state = fixture(view);
     assert_eq!(view.determinant(), -1.0);
-    assert_eq!(state.completed_eye, Vec3::new(16.0, 32.0, 48.0));
-    assert_eq!(state.completed_up, Vec3::X);
-    assert_eq!(state.completed_forward, Vec3::Z);
+    assert_eq!(state.pose.eye, Vec3::new(16.0, 32.0, 48.0));
+    assert_eq!(state.pose.up, Vec3::X);
+    assert_eq!(state.pose.forward, Vec3::Z);
     let bytes = with_completed_view(&state, view, None);
     let decoded = roundtrip_record(&bytes).unwrap();
     assert_eq!(bits(decoded.completed_view()), bits(view));
@@ -88,8 +88,8 @@ fn full_matrix_validation_does_not_require_a_reconstructible_look_at() {
     let view = Mat4::from_translation(Vec3::new(0.0, 0.0, -1.0e20));
     let state = fixture(view);
     assert_eq!(
-        state.completed_eye + state.completed_forward,
-        state.completed_eye
+        state.pose.eye + state.pose.forward,
+        state.pose.eye
     );
     let bytes = with_completed_view(&state, view, None);
     assert_eq!(
@@ -178,14 +178,14 @@ fn full_matrix_pairing_detects_handedness_that_eye_forward_up_cannot() {
     let mut fixture_owner = GameLogic::new();
     super::super::tests::fixture_on_owner(&mut state, &mut fixture_owner);
     fixture_owner.view.session_view.camera.view_matrix = Mat4::IDENTITY;
-    state.completed_eye = Vec3::ZERO;
-    state.completed_forward = Vec3::NEG_Z;
-    state.completed_up = Vec3::Y;
+    state.pose.eye = Vec3::ZERO;
+    state.pose.forward = Vec3::NEG_Z;
+    state.pose.up = Vec3::Y;
     // Match signed-zero observations produced by actual capture.
     let inverse = reflected.inverse();
-    state.completed_eye = inverse.transform_point3(Vec3::ZERO);
-    state.completed_forward = inverse.transform_vector3(Vec3::NEG_Z);
-    state.completed_up = inverse.transform_vector3(Vec3::Y);
+    state.pose.eye = inverse.transform_point3(Vec3::ZERO);
+    state.pose.forward = inverse.transform_vector3(Vec3::NEG_Z);
+    state.pose.up = inverse.transform_vector3(Vec3::Y);
     let bytes = with_completed_view(&state, reflected, None);
     let decoded = roundtrip_record(&bytes).unwrap();
     let owned = GameLogic::decode_camera_continuation(

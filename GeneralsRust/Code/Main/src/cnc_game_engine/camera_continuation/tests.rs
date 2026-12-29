@@ -3,6 +3,7 @@
 use super::*;
 use crate::cnc_game_engine::camera_height::{CameraHeight, HeightRules, HeightStep};
 use crate::cnc_game_engine::camera_motion::{AxisKind, AxisMotion, MotionAdmission, step_axis};
+use crate::presentation_frame::camera::continuation::CameraAxis;
 
 pub(super) fn fixture() -> CameraState {
     let mut height = CameraHeight::new(300.0, 37.5, 0.0);
@@ -11,9 +12,11 @@ pub(super) fn fixture() -> CameraState {
     height.set_zoom_limited(false);
     height.set_height(470.0, 100.0, 500.0);
     CameraState {
-        completed_eye: Vec3::new(0.0, 80.0, 90.0),
-        completed_forward: Vec3::NEG_Z,
-        completed_up: Vec3::Y,
+        pose: CompletedPose {
+            eye: Vec3::new(0.0, 80.0, 90.0),
+            forward: Vec3::NEG_Z,
+            up: Vec3::Y,
+        },
         height: height.capture_continuation(),
         look_at: super::super::mouse::LookAtHostModes::default().capture_continuation(),
         display: NativeDisplayState::new().capture_continuation(0).unwrap(),
@@ -23,28 +26,15 @@ pub(super) fn fixture() -> CameraState {
         camera_position: Vec3::new(0.0, 80.0, 90.0),
         camera_target: Vec3::ZERO,
         scripted_camera_constraint_widen: None,
-        camera_zoom: 1.0,
-        camera_zoom_target: None,
-        camera_zoom_start: 1.0,
-        camera_zoom_duration: 0.0,
-        camera_zoom_frame: 0,
-        camera_zoom_ease_in: 0.0,
-        camera_zoom_ease_out: 0.0,
-        camera_pitch_radians: 0.0,
-        camera_pitch_target: None,
-        camera_pitch_start: 0.0,
-        camera_pitch_duration: 0.0,
-        camera_pitch_frame: 0,
-        camera_pitch_ease_in: 0.0,
-        camera_pitch_ease_out: 0.0,
-        camera_fx_pitch: 1.0,
-        camera_yaw_radians: 0.0,
-        camera_yaw_target: None,
-        camera_yaw_start: 0.0,
-        camera_yaw_duration: 0.0,
-        camera_yaw_frame: 0,
-        camera_yaw_ease_in: 0.0,
-        camera_yaw_ease_out: 0.0,
+        axes: CameraAxes {
+            zoom: CameraAxis {
+                value: 1.0,
+                start: 1.0,
+                ..Default::default()
+            },
+            fx_pitch: 1.0,
+            ..Default::default()
+        },
         camera_shake_offset: Vec3::ZERO,
         camera_shake_rotation: Vec3::ZERO,
         screen_shake_intensity: 0.0,
@@ -52,54 +42,19 @@ pub(super) fn fixture() -> CameraState {
         screen_shake_angle_sin: 0.0,
         script_camera_shakers: Vec::new(),
         camera_follow_factor: 0.0,
-        keys_pressed: Default::default(),
-        mouse_position: (0.0, 0.0),
-        mouse_cursor_seen: false,
-        mouse_world_position: Vec3::ZERO,
-        sticky_waypoint_mode: false,
-        sticky_auto_attack: false,
-        use_alternate_mouse: false,
-        is_dragging: false,
-        selection_start: None,
-        selection_start_screen: None,
-        last_click_position: None,
-        last_right_click_screen: None,
-        left_click_release_behavior: Default::default(),
-        displayed_max_selection_warning: false,
-        lmb_context_started_physically: false,
-        rmb_scroll_anchor: None,
-        is_rmb_scrolling: false,
-        move_rmb_scroll_anchor: false,
-        draw_rmb_scroll_anchor: false,
-        rmb_scroll_started_physically: false,
-        rmb_deselect_down_screen: None,
-        rmb_deselect_down_camera: None,
-        is_mmb_rotating: false,
-        mmb_anchor: None,
-        selected_objects: Vec::new(),
-        camera_view_bookmarks: [None; 8],
-        camera_rotate_left_held: false,
-        camera_rotate_right_held: false,
-        camera_zoom_in_held: false,
-        camera_zoom_out_held: false,
-        camera_tracking_selection: false,
-        replay_fast_forward: false,
-        prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click: false,
+        input: CameraInput::default(),
         frame_counter: 0,
-        script_fps_limit_last_tick_age: None,
-        last_click_time_age: None,
-        last_right_click_time_age: None,
-        rmb_deselect_down_at_age: None,
+        ages: InputAges::default(),
     }
 }
 
 #[test]
 fn detached_validation_accepts_input_ages_from_another_clock_epoch() {
     let mut state = fixture();
-    state.script_fps_limit_last_tick_age = Some(u64::MAX);
-    state.last_click_time_age = Some(u64::MAX);
-    state.last_right_click_time_age = Some(u64::MAX);
-    state.rmb_deselect_down_at_age = Some(u64::MAX);
+    state.ages.script_fps_limit_last_tick_age = Some(u64::MAX);
+    state.ages.last_click_time_age = Some(u64::MAX);
+    state.ages.last_right_click_time_age = Some(u64::MAX);
+    state.ages.rmb_deselect_down_at_age = Some(u64::MAX);
     state.control_group_click = Some((1, u64::MAX));
     assert!(state.validate().is_ok());
 
@@ -115,15 +70,15 @@ pub(super) fn complete_record(state: CameraState) -> NativeCameraContinuation {
     };
     let camera = SessionCamera::default();
     let mut registers = RotationRegisters::default();
-    if state.camera_yaw_start != 0.0 || state.camera_yaw_target.is_some() {
-        registers = RotationRegisters::import_v7_scalar(state.camera_yaw_start, state.camera_yaw_target);
+    if state.axes.yaw.start != 0.0 || state.axes.yaw.target.is_some() {
+        registers = RotationRegisters::import_v7_scalar(state.axes.yaw.start, state.axes.yaw.target);
     }
     let extras = NativeCameraExtras {
         fps_limiter: (false, 0),
         rotation_timing: RotationTiming::historical(
-            state.camera_yaw_duration,
-            state.camera_yaw_ease_in,
-            state.camera_yaw_ease_out,
+            state.axes.yaw.duration,
+            state.axes.yaw.ease_in,
+            state.axes.yaw.ease_out,
             RotationTime::default(),
         ),
         rotation_registers: registers.capture(),
@@ -188,31 +143,26 @@ pub(super) fn fixture_on_owner(state: &mut CameraState, world: &mut crate::game_
     world.view.session_view.target = state.camera_target;
     world.view.session_view.camera.view_matrix = state.completed_view();
     let inverse = world.view.session_view.camera.view_matrix.inverse();
-    state.completed_eye = inverse.transform_point3(Vec3::ZERO);
-    state.completed_forward = inverse.transform_vector3(Vec3::NEG_Z);
-    state.completed_up = inverse.transform_vector3(Vec3::Y);
+    state.pose.eye = inverse.transform_point3(Vec3::ZERO);
+    state.pose.forward = inverse.transform_vector3(Vec3::NEG_Z);
+    state.pose.up = inverse.transform_vector3(Vec3::Y);
+}
+
+fn motion<'a>(axis: &'a mut CameraAxis, fx_pitch: Option<&'a mut f32>) -> AxisMotion<'a> {
+    // Pitch requests animate the FX multiplier while the view keeps its
+    // independent pitch in radians. Zoom and yaw animate their own values.
+    AxisMotion {
+        value: fx_pitch.unwrap_or(&mut axis.value),
+        target: &mut axis.target,
+        frame: &mut axis.frame,
+        start: axis.start,
+        duration_seconds: axis.duration,
+        ease_in_seconds: axis.ease_in,
+        ease_out_seconds: axis.ease_out,
+    }
 }
 
 fn advance(state: &mut CameraState, full: bool, fast: bool, paused: bool) {
-    let result = step_axis(
-        AxisMotion {
-            value: &mut state.camera_zoom,
-            target: &mut state.camera_zoom_target,
-            frame: &mut state.camera_zoom_frame,
-            start: state.camera_zoom_start,
-            duration_seconds: state.camera_zoom_duration,
-            ease_in_seconds: state.camera_zoom_ease_in,
-            ease_out_seconds: state.camera_zoom_ease_out,
-        },
-        AxisKind::ZoomPitch,
-        MotionAdmission {
-            update_views: full,
-            fast_camera_only: fast,
-            paused,
-            debug_frozen: false,
-            disable_camera_movement: false,
-        },
-    );
     let admission = MotionAdmission {
         update_views: full,
         fast_camera_only: fast,
@@ -220,43 +170,25 @@ fn advance(state: &mut CameraState, full: bool, fast: bool, paused: bool) {
         debug_frozen: false,
         disable_camera_movement: false,
     };
+    let axes = &mut state.axes;
+    let zoom = step_axis(motion(&mut axes.zoom, None), AxisKind::ZoomPitch, admission);
     let pitch = step_axis(
-        AxisMotion {
-            value: &mut state.camera_fx_pitch,
-            target: &mut state.camera_pitch_target,
-            frame: &mut state.camera_pitch_frame,
-            start: state.camera_pitch_start,
-            duration_seconds: state.camera_pitch_duration,
-            ease_in_seconds: state.camera_pitch_ease_in,
-            ease_out_seconds: state.camera_pitch_ease_out,
-        },
+        motion(&mut axes.pitch, Some(&mut axes.fx_pitch)),
         AxisKind::ZoomPitch,
         admission,
     );
-    let yaw = step_axis(
-        AxisMotion {
-            value: &mut state.camera_yaw_radians,
-            target: &mut state.camera_yaw_target,
-            frame: &mut state.camera_yaw_frame,
-            start: state.camera_yaw_start,
-            duration_seconds: state.camera_yaw_duration,
-            ease_in_seconds: state.camera_yaw_ease_in,
-            ease_out_seconds: state.camera_yaw_ease_out,
-        },
-        AxisKind::Yaw,
-        admission,
-    );
+    let yaw = step_axis(motion(&mut axes.yaw, None), AxisKind::Yaw, admission);
     if full {
         let mut height = CameraHeight::new(1.0, 37.5, 0.0);
         height.admit_continuation(state.height.clone());
         height.advance(
-            &mut state.camera_zoom,
+            &mut state.axes.zoom.value,
             HeightStep {
                 terrain: 37.0,
                 paused,
                 scrolling: false,
                 scroll_amount: 0.0,
-                scripted: result.was_active || pitch.was_active || yaw.was_active,
+                scripted: zoom.was_active || pitch.was_active || yaw.was_active,
                 replay_camera: false,
                 rules: HeightRules {
                     min: 100.0,
@@ -271,28 +203,26 @@ fn advance(state: &mut CameraState, full: bool, fast: bool, paused: bool) {
     }
 }
 fn roundtrip(state: &CameraState) -> CameraState {
-    roundtrip_record(&complete_record(state.clone()))
-    .unwrap()
-    .0
+    roundtrip_record(&complete_record(state.clone())).unwrap().0
 }
 #[test]
 fn active_axis_height_future_survives_roundtrip_pause_fast_and_peer() {
     let mut uninterrupted = fixture();
-    uninterrupted.camera_zoom_target = Some(1.8);
-    uninterrupted.camera_zoom_duration = 0.66;
-    uninterrupted.camera_zoom_ease_in = 0.09;
-    uninterrupted.camera_zoom_ease_out = 0.12;
-    uninterrupted.camera_pitch_start = 1.0;
-    uninterrupted.camera_pitch_target = Some(1.3);
-    uninterrupted.camera_pitch_duration = 0.99;
-    uninterrupted.camera_yaw_target = Some(6.7);
-    uninterrupted.camera_yaw_duration = 0.825;
+    uninterrupted.axes.zoom.target = Some(1.8);
+    uninterrupted.axes.zoom.duration = 0.66;
+    uninterrupted.axes.zoom.ease_in = 0.09;
+    uninterrupted.axes.zoom.ease_out = 0.12;
+    uninterrupted.axes.pitch.start = 1.0;
+    uninterrupted.axes.pitch.target = Some(1.3);
+    uninterrupted.axes.pitch.duration = 0.99;
+    uninterrupted.axes.yaw.target = Some(6.7);
+    uninterrupted.axes.yaw.duration = 0.825;
     for _ in 0..7 {
         advance(&mut uninterrupted, true, false, false);
     }
     let mut restored = roundtrip(&uninterrupted);
     let mut peer = fixture();
-    peer.camera_zoom = 4.0;
+    peer.axes.zoom.value = 4.0;
     peer.height = CameraHeight::new(990.0, 25.0, 0.0).capture_continuation();
     for (full, fast, paused) in [
         (true, false, true),
@@ -306,46 +236,46 @@ fn active_axis_height_future_survives_roundtrip_pause_fast_and_peer() {
         advance(&mut peer, true, false, false);
         advance(&mut restored, full, fast, paused);
         assert_eq!(
-            restored.camera_zoom.to_bits(),
-            uninterrupted.camera_zoom.to_bits()
+            restored.axes.zoom.value.to_bits(),
+            uninterrupted.axes.zoom.value.to_bits()
         );
-        assert_eq!(restored.camera_zoom_frame, uninterrupted.camera_zoom_frame);
+        assert_eq!(restored.axes.zoom.frame, uninterrupted.axes.zoom.frame);
         assert_eq!(
-            restored.camera_fx_pitch.to_bits(),
-            uninterrupted.camera_fx_pitch.to_bits()
-        );
-        assert_eq!(
-            restored.camera_yaw_radians.to_bits(),
-            uninterrupted.camera_yaw_radians.to_bits()
+            restored.axes.fx_pitch.to_bits(),
+            uninterrupted.axes.fx_pitch.to_bits()
         );
         assert_eq!(
-            restored.camera_pitch_frame,
-            uninterrupted.camera_pitch_frame
+            restored.axes.yaw.value.to_bits(),
+            uninterrupted.axes.yaw.value.to_bits()
         );
-        assert_eq!(restored.camera_yaw_frame, uninterrupted.camera_yaw_frame);
         assert_eq!(
-            restored.camera_zoom_target,
-            uninterrupted.camera_zoom_target
+            restored.axes.pitch.frame,
+            uninterrupted.axes.pitch.frame
+        );
+        assert_eq!(restored.axes.yaw.frame, uninterrupted.axes.yaw.frame);
+        assert_eq!(
+            restored.axes.zoom.target,
+            uninterrupted.axes.zoom.target
         );
         assert_eq!(
             generals_save::codec::encode(&restored.height).unwrap(),
             generals_save::codec::encode(&uninterrupted.height).unwrap()
         );
     }
-    assert!(restored.camera_zoom_target.is_none());
+    assert!(restored.axes.zoom.target.is_none());
 }
 #[test]
 fn native_record_rejects_nonfinite_state_and_unknown_cursor_before_admission() {
     let state = fixture();
     let mut bad = fixture();
-    bad.camera_yaw_radians = f32::NAN;
+    bad.axes.yaw.value = f32::NAN;
     assert!(
         complete_record(bad)
             .validate()
             .is_err()
     );
     let mut bad = fixture();
-    bad.completed_forward = Vec3::splat(f32::MAX);
+    bad.pose.forward = Vec3::splat(f32::MAX);
     assert!(
         complete_record(bad)
             .validate()
@@ -358,11 +288,11 @@ fn native_record_rejects_nonfinite_state_and_unknown_cursor_before_admission() {
             .validate()
             .is_err()
     );
-    assert_eq!(state.camera_zoom.to_bits(), 1.0_f32.to_bits());
+    assert_eq!(state.axes.zoom.value.to_bits(), 1.0_f32.to_bits());
     // Script targets are stored raw, unlike the current visible zoom. Preserve
     // any finite target accepted by the existing request/movement path.
     let mut raw_target = fixture();
-    raw_target.camera_zoom_target = Some(0.0);
+    raw_target.axes.zoom.target = Some(0.0);
     assert!(
         complete_record(raw_target)
             .validate()
@@ -372,22 +302,22 @@ fn native_record_rejects_nonfinite_state_and_unknown_cursor_before_admission() {
 #[test]
 fn raw_pose_and_committed_view_remain_distinct_and_keys_survive() {
     let mut state = fixture();
-    state.camera_yaw_radians = 7.25;
-    state.camera_zoom_frame = 14;
-    state.camera_zoom_target = Some(1.7);
+    state.axes.yaw.value = 7.25;
+    state.axes.zoom.frame = 14;
+    state.axes.zoom.target = Some(1.7);
     state.slave = Some(("CameraActor".into(), "CameraBone".into()));
-    state.keys_pressed.insert(winit::keyboard::Key::Named(
+    state.input.keys_pressed.insert(winit::keyboard::Key::Named(
         winit::keyboard::NamedKey::ArrowLeft,
     ));
-    state
+    state.input
         .keys_pressed
         .insert(winit::keyboard::Key::Character("λ".into()));
     state.cursor = Some("Scroll".into());
     let restored = roundtrip(&state);
-    assert_eq!(restored.keys_pressed, state.keys_pressed);
-    assert_eq!(restored.completed_eye, state.completed_eye);
-    assert_eq!(restored.completed_forward, state.completed_forward);
-    assert_eq!(restored.camera_zoom_frame, 14);
+    assert_eq!(restored.input.keys_pressed, state.input.keys_pressed);
+    assert_eq!(restored.pose.eye, state.pose.eye);
+    assert_eq!(restored.pose.forward, state.pose.forward);
+    assert_eq!(restored.axes.zoom.frame, 14);
     let pose = complete_record(restored).camera_persist();
     assert_eq!(pose.angle, 7.25);
     assert_eq!(pose.position, state.camera_position.to_array());
@@ -470,12 +400,12 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
     let info = archive_info(SaveFileType::Normal);
     let mut world = crate::game_logic::GameLogic::new();
     let mut a = fixture();
-    a.camera_zoom_target = Some(0.7);
-    a.camera_zoom_duration = 3.0;
-    a.camera_zoom_frame = 7;
+    a.axes.zoom.target = Some(0.7);
+    a.axes.zoom.duration = 3.0;
+    a.axes.zoom.frame = 7;
     let mut b = fixture();
     b.camera_target = Vec3::splat(90.0);
-    b.camera_yaw_radians = 1.5;
+    b.axes.yaw.value = 1.5;
     for (name, state) in [("native_a", &mut a), ("native_b", &mut b)] {
         fixture_on_owner(state, &mut world);
         let mut client = game_client::core::game_client::GameClient::new().unwrap();
@@ -520,15 +450,15 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
         peer.world_runtime.camera().unwrap(),
         peer_native.camera_persist()
     );
-    assert_eq!(saved_native.0.camera_zoom_target, Some(0.7));
-    assert_eq!(saved_native.0.camera_zoom_frame, 7);
-    assert_eq!(saved_native.0.camera_zoom_duration, 3.0);
+    assert_eq!(saved_native.0.axes.zoom.target, Some(0.7));
+    assert_eq!(saved_native.0.axes.zoom.frame, 7);
+    assert_eq!(saved_native.0.axes.zoom.duration, 3.0);
     assert_eq!(peer_native.0.camera_target, Vec3::splat(90.0));
     assert_eq!(
         generals_save::codec::encode(&saved_native.0.height).unwrap(),
         generals_save::codec::encode(&a.height).unwrap()
     );
-    assert_eq!(saved_native.0.completed_eye, a.completed_eye);
+    assert_eq!(saved_native.0.pose.eye, a.pose.eye);
 }
 
 #[test]
@@ -544,7 +474,7 @@ fn settling_hag_goal_survives_native_record_instead_of_freezing_visible_height()
     assert_eq!(height.desired(), 470.0);
     // The old pose-only admission froze the current visible height as its goal.
     // At this save point the camera is still settling toward a different goal.
-    height.admit_restored_pose_height(legacy_static_pose.camera_zoom, 37.0);
+    height.admit_restored_pose_height(legacy_static_pose.axes.zoom.value, 37.0);
     assert_ne!(height.desired(), 470.0);
     legacy_static_pose.height = height.capture_continuation();
     for _ in 0..40 {
@@ -552,13 +482,13 @@ fn settling_hag_goal_survives_native_record_instead_of_freezing_visible_height()
         advance(&mut restored, true, false, false);
         advance(&mut legacy_static_pose, true, false, false);
         assert_eq!(
-            restored.camera_zoom.to_bits(),
-            uninterrupted.camera_zoom.to_bits()
+            restored.axes.zoom.value.to_bits(),
+            uninterrupted.axes.zoom.value.to_bits()
         );
     }
     assert_ne!(
-        legacy_static_pose.camera_zoom.to_bits(),
-        uninterrupted.camera_zoom.to_bits(),
+        legacy_static_pose.axes.zoom.value.to_bits(),
+        uninterrupted.axes.zoom.value.to_bits(),
         "the regression must detect replacing the in-flight HAG goal with the visible pose"
     );
 }

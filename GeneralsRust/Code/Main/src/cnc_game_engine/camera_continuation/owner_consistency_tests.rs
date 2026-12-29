@@ -10,9 +10,9 @@ fn pair() -> (GameLogic, NativeCameraContinuation) {
     source.view.session_view.target = state.camera_target;
     // Native capture makes these exact observations from the completed matrix.
     let inverse = source.view.session_view.camera.view_matrix.inverse();
-    state.completed_eye = inverse.transform_point3(Vec3::ZERO);
-    state.completed_forward = inverse.transform_vector3(Vec3::NEG_Z);
-    state.completed_up = inverse.transform_vector3(Vec3::Y);
+    state.pose.eye = inverse.transform_point3(Vec3::ZERO);
+    state.pose.forward = inverse.transform_vector3(Vec3::NEG_Z);
+    state.pose.up = inverse.transform_vector3(Vec3::Y);
     state.validate().unwrap();
     let native = record_for_camera(&state, &source.view.session_view.camera);
     (source, native)
@@ -29,7 +29,7 @@ fn paired_camera_records_validate_complete_overlap_and_leave_owner_unchanged() {
     native.validate_logic_continuation(&logic(&source)).unwrap();
     assert_eq!(source.capture_camera_continuation().unwrap(), before);
     let mut mismatch = native;
-    mismatch.0.camera_yaw_frame += 1;
+    mismatch.0.axes.yaw.frame += 1;
     mismatch.0.validate().unwrap();
     assert!(
         mismatch
@@ -51,7 +51,7 @@ fn paired_camera_records_reject_different_target_height_and_completed_pose() {
                     crate::presentation_frame::camera::height::CameraHeight::new(500., 43., 17.)
                         .capture_continuation()
             }
-            2 => native.0.completed_eye.x += 1.,
+            2 => native.0.pose.eye.x += 1.,
             _ => unreachable!(),
         }
         native.0.validate().unwrap();
@@ -69,7 +69,7 @@ fn mismatched_native_save_rejects_before_splicing_previously_captured_bytes() {
         .create_world_snapshot(&source)
         .unwrap();
     let before = generals_save::codec::encode(&snapshot.camera_continuation).unwrap();
-    native.0.camera_zoom = 2.;
+    native.0.axes.zoom.value = 2.;
     assert!(
         crate::save_load::snapshot::write_native_camera_continuation(&mut snapshot, native)
             .is_err()
