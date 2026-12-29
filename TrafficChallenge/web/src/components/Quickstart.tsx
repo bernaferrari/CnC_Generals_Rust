@@ -1,7 +1,8 @@
-import { Check, Copy, Download, Terminal } from "lucide-react"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible"
+import { ChevronDown, Check, Copy, Download, Terminal } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { Release } from "@/model"
-import { Button } from "./ui/button"
+import { Button, ButtonLink } from "./ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs"
 const commands = [
   {
@@ -23,7 +24,7 @@ python3 scripts/bench.py judge runs/starter.wasm --suite quick`,
 python3 scripts/bench.py pack ../private.json --layouts 8 --orders 2`,
   },
 ]
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, label = "Copy command" }: { text: string; label?: string }) {
   const [state, setState] = useState("Copy")
   useEffect(() => {
     if (state === "Copy") return
@@ -43,7 +44,7 @@ function CopyButton({ text }: { text: string }) {
       variant="ghost"
       size="sm"
       onClick={copy}
-      aria-label="Copy command"
+      aria-label={label}
       className="text-muted-foreground gap-1.5 text-xs"
     >
       {state === "Copied" ? <Check /> : <Copy />}
@@ -65,16 +66,25 @@ export function Quickstart({ release }: { release: Release }) {
           3.10 or later, and Git. The first build downloads dependencies. Edit{" "}
           <code>src/solver.rs</code> to try your own planner.
         </p>
-        <Button asChild className="mt-6 h-11 font-semibold" variant="outline">
-          <a download href={release.archive}>
-            <Download />
-            Download v{release.version}
-          </a>
-        </Button>
-        <details className="text-muted-foreground mt-4 text-xs">
-          <summary className="cursor-pointer">Verify SHA-256</summary>
-          <code className="mt-2 block max-w-sm break-all select-all">{release.digest}</code>
-        </details>
+        <ButtonLink
+          className="mt-6 h-11 font-semibold"
+          variant="outline"
+          download
+          href={release.archive}
+        >
+          <Download />
+          Download v{release.version}
+        </ButtonLink>
+        <Collapsible className="text-muted-foreground mt-2 text-xs">
+          <CollapsibleTrigger className="group flex min-h-11 items-center gap-2 text-sm hover:text-white">
+            Verify SHA-256{" "}
+            <ChevronDown className="size-4 transition-transform group-data-panel-open:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="bg-muted rounded-lg border p-3">
+            <code className="mt-2 block max-w-sm break-all select-all">{release.digest}</code>
+            <CopyButton text={release.digest} label="Copy checksum" />
+          </CollapsibleContent>
+        </Collapsible>
       </div>
       <Tabs defaultValue={commands[0].id} className="min-w-0 gap-0">
         <TabsList
@@ -85,7 +95,7 @@ export function Quickstart({ release }: { release: Release }) {
           {commands.map((item) => (
             <TabsTrigger
               key={item.name}
-              className="after:bg-primary! px-1.5 text-xs max-[375px]:px-1 max-[375px]:text-[11px] sm:px-2 sm:text-sm"
+              className="px-1.5 text-xs max-[375px]:px-1 max-[375px]:text-[11px] sm:px-2 sm:text-sm"
               value={item.id}
             >
               {item.name}

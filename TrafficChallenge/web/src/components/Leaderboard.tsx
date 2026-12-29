@@ -1,15 +1,8 @@
+import { Badge } from "./ui/badge"
+import { Tooltip } from "./ui/tooltip"
+import { planners } from "@/planners"
 import { useState } from "react"
-import {
-  ArrowUpRight,
-  CircleCheck,
-  CircleAlert,
-  Route,
-  Layers,
-  Waves,
-  MoveUpRight,
-  FileJson,
-  ChevronDown,
-} from "lucide-react"
+import { ArrowUpRight, CircleCheck, CircleAlert, FileJson, ChevronDown } from "lucide-react"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs"
 import { PlannerDetails } from "./PlannerDetails"
 import { cn } from "@/lib/utils"
@@ -57,33 +50,6 @@ const suites = {
 } satisfies Record<Workload, { title: string; description: string }>
 const suiteKeys = Object.keys(suites) as Workload[]
 
-const planners = {
-  hybrid: {
-    title: "Hybrid",
-    icon: Layers,
-    color: "#ff844e",
-    strategy: "Combines reservations, flow fields, traffic phases, and parking maneuvers.",
-  },
-  starter: {
-    title: "Starter",
-    icon: Route,
-    color: "#65b5ff",
-    strategy: "Reserves lanes, schedules convoys, and steers around nearby traffic.",
-  },
-  flow: {
-    title: "Flow",
-    icon: Waves,
-    color: "#ae95ff",
-    strategy: "Builds a reverse breadth-first field for each formation.",
-  },
-  direct: {
-    title: "Direct",
-    icon: MoveUpRight,
-    color: "#a5afbd",
-    strategy: "Aims straight at the assigned post and brakes on approach.",
-  },
-}
-
 function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
   const { title, icon: Icon, color, strategy } = planners[row.planner]
   const [open, setOpen] = useState(false)
@@ -95,15 +61,20 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
   const stuck = row.control?.stuck_units.toLocaleString("en-US")
   return (
     <tbody className="border-t text-sm">
-      <tr className="h-[69px] bg-[#12151a] transition-colors hover:bg-[#191d23]">
+      <tr
+        className={cn(
+          "relative h-[69px] bg-[#12151a] transition-colors focus-within:bg-[#191d23] hover:bg-[#191d23]",
+          open && "bg-[#181b21]",
+        )}
+      >
         {!scaling && (
           <td className="text-muted-foreground w-14 text-center font-mono text-[13px] sm:w-20">
             {row.rank ?? "—"}
           </td>
         )}
-        <th scope="row" className={cn("relative pr-2 text-left", scaling && "pl-4 sm:pl-8")}>
+        <th scope="row" className={cn("pr-2 text-left", scaling && "pl-4 sm:pl-8")}>
           <button
-            className="flex min-h-11 items-center gap-2.5 font-semibold sm:text-[15px]"
+            className="flex min-h-11 items-center gap-2.5 font-semibold after:absolute after:inset-0 sm:text-[15px]"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
@@ -158,15 +129,13 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
           {(scaling ? row.worst_peak_ms : row.worst_p95_ms).toFixed(2)} ms
         </td>
         <td className="pr-3 text-right sm:pr-7">
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 text-[13px] font-medium",
-              row.within_budget ? "text-[#68d6a0]" : "text-[#ffae69]",
-            )}
+          <Badge
+            variant={row.within_budget ? "success" : "warning"}
+            className="max-[365px]:border-transparent max-[365px]:bg-transparent max-[365px]:px-0"
           >
-            <Result className="size-4" />
+            <Result />
             {row.within_budget ? "Pass" : "Over"}
-          </span>
+          </Badge>
         </td>
       </tr>
       {open && (
@@ -180,6 +149,16 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
   )
 }
 
+function Metric({ name, help }: { name: string; help: string }) {
+  return (
+    <Tooltip content={help}>
+      <button className="inline-flex min-h-11 items-center tracking-[.08em] uppercase underline decoration-white/30 decoration-dotted underline-offset-4 hover:text-white">
+        {name}
+      </button>
+    </Tooltip>
+  )
+}
+
 export function Leaderboard({ suites: results }: { suites: Release["suites"] }) {
   return (
     <section id="leaderboard" className="py-12 lg:py-16" aria-labelledby="ranking-title">
@@ -190,13 +169,13 @@ export function Leaderboard({ suites: results }: { suites: Release["suites"] }) 
           </h2>
           <TabsList
             aria-label="Benchmark suite"
-            className="grid w-full grid-cols-3 rounded-[9px] border bg-[#15181d] p-1 group-data-[orientation=horizontal]/tabs:h-auto md:grid-cols-9 xl:w-auto"
+            className="grid w-full grid-cols-3 gap-0.5 md:grid-cols-9 xl:w-auto"
           >
             {suiteKeys.map((key) => (
               <TabsTrigger
                 key={key}
                 value={key}
-                className="h-10 min-w-0 px-1 text-xs font-medium text-[#a6afbc] data-[state=active]:border-white/10 data-[state=active]:bg-[#2d333b] data-[state=active]:text-white max-[360px]:text-[11px] sm:text-[13px] md:h-9 md:text-xs lg:text-[13px] xl:px-3"
+                className="px-1 text-xs max-[360px]:text-[11px] sm:text-[13px] md:text-xs lg:text-[13px] xl:px-3"
               >
                 {suites[key].title}
               </TabsTrigger>
@@ -224,12 +203,33 @@ export function Leaderboard({ suites: results }: { suites: Release["suites"] }) 
                       <th className="text-right max-sm:hidden">
                         {scaling ? "Max units" : "Arrivals"}
                       </th>
-                      {!scaling && <th className="text-right max-lg:hidden">Control</th>}
-                      <th className="text-right max-md:hidden">{scaling ? "Tick p99" : "Stuck"}</th>
+                      {!scaling && (
+                        <th className="text-right max-lg:hidden">
+                          <Metric
+                            name="Control"
+                            help="Movement quality out of 100. Stalls, overshoots, slow responses and broken formations reduce this score."
+                          />
+                        </th>
+                      )}
+                      <th className="text-right max-md:hidden">
+                        {scaling ? (
+                          "Tick p99"
+                        ) : (
+                          <Metric
+                            name="Stuck"
+                            help="Total units still stuck at the end of each case, including blocked spawns and units that cannot settle at their posts."
+                          />
+                        )}
+                      </th>
                       <th className="text-right max-md:hidden">
                         {scaling ? "Peak tick" : "Tick p95"}
                       </th>
-                      <th className="pr-3 text-right sm:pr-7">Budget</th>
+                      <th className="pr-3 text-right sm:pr-7">
+                        <Metric
+                          name="Budget"
+                          help="A pass requires a clean terrain check and limits on slow ticks, consecutive delays and peak time. Expand a planner to see which limits it missed."
+                        />
+                      </th>
                     </tr>
                   </thead>
                   {(scaling
@@ -255,7 +255,7 @@ export function Leaderboard({ suites: results }: { suites: Release["suites"] }) 
                 </p>
                 <div className="flex gap-6">
                   <a
-                    className="inline-flex items-center gap-2 hover:text-white"
+                    className="inline-flex min-h-11 items-center gap-2 hover:text-white"
                     href={key + ".json"}
                     download
                   >
@@ -263,7 +263,7 @@ export function Leaderboard({ suites: results }: { suites: Release["suites"] }) 
                     Raw JSON
                   </a>
                   <a
-                    className="text-primary inline-flex items-center gap-1 font-semibold hover:underline"
+                    className="text-primary inline-flex min-h-11 items-center gap-1 font-semibold hover:underline"
                     href={key + ".html"}
                   >
                     Full report

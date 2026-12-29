@@ -105,7 +105,7 @@ export function Gallery({ replays, select }: { replays: Replay[]; select: (id: N
           >
             <div className="relative aspect-[2/1] overflow-hidden border-b bg-[#1c222a] bg-[radial-gradient(#343d49_0.8px,transparent_1px)] bg-size-[15px_15px]">
               <Preview replay={replay} />
-              <div className="group-hover:border-primary group-hover:bg-primary absolute right-4 bottom-4 grid size-11 place-items-center rounded-full border border-white/20 bg-black/65 text-white transition-colors group-hover:text-black">
+              <div className="group-hover:border-primary group-hover:bg-primary group-focus-visible:bg-primary absolute right-4 bottom-4 grid size-11 place-items-center rounded-full border border-white/20 bg-black/65 text-white transition-colors group-hover:text-black group-focus-visible:text-black">
                 <Play fill="currentColor" className="ml-0.5 size-4" />
               </div>
             </div>
@@ -128,7 +128,7 @@ export function Gallery({ replays, select }: { replays: Replay[]; select: (id: N
           {(["starter", "hybrid"] as const).map((id) => (
             <a
               key={id}
-              className="inline-flex items-center gap-2 hover:text-white"
+              className="inline-flex min-h-11 items-center gap-2 hover:text-white"
               download
               href={id + ".replay.html"}
             >
@@ -160,9 +160,9 @@ export function ReplayDialog({
     >
       {selected && (
         <DialogContent
-          onCloseAutoFocus={(e) => {
-            e.preventDefault()
+          finalFocus={() => {
             restoreFocus()
+            return false
           }}
           className="bg-background flex h-[92dvh] w-[96vw] max-w-[96vw] flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[1440px]"
         >

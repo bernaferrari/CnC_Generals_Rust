@@ -30,9 +30,11 @@
   --color-foreground: #f6f7f8;
   --color-primary: #ff733c;
   --color-primary-foreground: #160f0c;
-  --color-muted: #191c21;
+  --color-muted: #181c22;
+  --color-input: #333942;
+  --color-popover: #191e25;
   --color-muted-foreground: #a2a9b6;
-  --color-accent: #252930;
+  --color-accent: #2b323c;
   --color-accent-foreground: #ffffff;
   --color-border: #292e35;
   --color-ring: #fafafa;
@@ -41,6 +43,7 @@
 @layer base {
   html {
     color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
     scroll-padding-top: 78px;
   }
   body {
@@ -49,6 +52,12 @@
   }
   * {
     @apply border-border;
+  }
+  kbd {
+    @apply border-input bg-background text-foreground inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px];
+  }
+  [role="radio"] {
+    cursor: pointer;
   }
   ::selection {
     background: #ff733c55;
@@ -59,6 +68,7 @@
     cursor: pointer;
   }
   a:focus-visible,
+  [role="radio"]:focus-visible,
   button:focus-visible,
   summary:focus-visible {
     outline: 2px solid #fafafa;
@@ -105,5 +115,14 @@
     inset: auto 0 0;
     object-position: center;
     mask-image: linear-gradient(0deg, #000 70%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
   }
 }

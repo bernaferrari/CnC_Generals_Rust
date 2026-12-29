@@ -1,6 +1,7 @@
+import { Badge } from "./ui/badge"
 import { Menu, X, ArrowUpRight } from "lucide-react"
 import { useState, useEffect } from "react"
-import { Button } from "./ui/button"
+import { Button, ButtonLink } from "./ui/button"
 import { cn } from "@/lib/utils"
 
 const sections = ["Overview", "Playground", "Leaderboard", "Replays", "Quickstart"]
@@ -54,30 +55,22 @@ export function Header({ version }: { version: string }) {
       <div className="wrap-site flex h-[68px] items-center justify-between gap-4 md:h-[76px]">
         <div className="flex items-center gap-3" onClick={() => setOpened(false)}>
           <Brand />
-          <span className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-[#bdc3cd] max-[410px]:hidden">
-            v{version}
-          </span>
+          <Badge className="font-mono text-[11px] max-[410px]:hidden">v{version}</Badge>
         </div>
 
         <div className="flex items-center gap-1 lg:order-2">
-          <Button
-            asChild
+          <ButtonLink
             variant="outline"
-            className="h-10 border-white/15 bg-[#13161a] max-sm:size-10"
+            className="h-11 max-sm:size-11 max-sm:px-0"
+            href={repository}
+            aria-label="Source on GitHub"
           >
-            <a href={repository} aria-label="Source on GitHub">
-              <svg
-                className="size-[18px]"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M12 .5a12 12 0 0 0-3.8 23.38c.6.11.82-.26.82-.58v-2.2c-3.35.72-4.05-1.43-4.05-1.43-.54-1.4-1.34-1.76-1.34-1.76-1.09-.74.09-.73.09-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.94 0-1.31.47-2.39 1.24-3.23-.13-.3-.54-1.53.12-3.19 0 0 1.01-.32 3.3 1.23a11.4 11.4 0 0 1 6 0c2.3-1.55 3.3-1.23 3.3-1.23.66 1.66.25 2.89.13 3.19.77.84 1.23 1.92 1.23 3.23 0 4.61-2.81 5.63-5.48 5.93.43.37.82 1.11.82 2.23v3.27c0 .32.21.69.83.58A12 12 0 0 0 12 .5" />
-              </svg>
-              <span className="max-sm:hidden">GitHub</span>
-              <ArrowUpRight className="text-muted-foreground max-sm:hidden" />
-            </a>
-          </Button>
+            <svg className="size-[18px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5a12 12 0 0 0-3.8 23.38c.6.11.82-.26.82-.58v-2.2c-3.35.72-4.05-1.43-4.05-1.43-.54-1.4-1.34-1.76-1.34-1.76-1.09-.74.09-.73.09-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.94 0-1.31.47-2.39 1.24-3.23-.13-.3-.54-1.53.12-3.19 0 0 1.01-.32 3.3 1.23a11.4 11.4 0 0 1 6 0c2.3-1.55 3.3-1.23 3.3-1.23.66 1.66.25 2.89.13 3.19.77.84 1.23 1.92 1.23 3.23 0 4.61-2.81 5.63-5.48 5.93.43.37.82 1.11.82 2.23v3.27c0 .32.21.69.83.58A12 12 0 0 0 12 .5" />
+            </svg>
+            <span className="max-sm:hidden">GitHub</span>
+            <ArrowUpRight className="text-muted-foreground max-sm:hidden" />
+          </ButtonLink>
           <Button
             variant="ghost"
             size="icon-lg"
@@ -94,7 +87,7 @@ export function Header({ version }: { version: string }) {
           id="main-nav"
           aria-label="Main"
           className={cn(
-            "text-sm font-medium lg:order-1 lg:flex lg:h-full lg:gap-8 xl:gap-10",
+            "text-sm font-medium lg:order-1 lg:flex lg:h-full lg:gap-5 xl:gap-9",
             opened
               ? "bg-background absolute inset-x-0 top-full grid gap-0 border-y px-5 py-3 shadow-xl lg:static lg:border-0 lg:p-0"
               : "hidden",

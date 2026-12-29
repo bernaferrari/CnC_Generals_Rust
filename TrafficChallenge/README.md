@@ -197,7 +197,7 @@ Use the same judge and solver binaries for all public reports. After running the
 
 The reference Hybrid module exceeds the 64 MiB Wasm limit on the load suite. The judge returns a nonzero status and saves the disqualification alongside Starter. Check the failure before continuing with the replay commands. The publisher accepts a memory disqualification in a performance suite only when at least one planner completed it. It removes the local backtrace and gives the failed planner no score.
 
-Building the site requires Node.js 24, npm and the Rust target installed by `rustup target add wasm32-unknown-unknown`. The publisher type-checks the React and TypeScript code, compiles Tailwind CSS, and renders the page with public results. The shadcn/ui components live in `web/src/components/ui`. Running the benchmark and opening a published site or replay require no Node.js installation.
+Building the site requires Node.js 24, npm and the Rust target installed by `rustup target add wasm32-unknown-unknown`. The publisher type-checks the React and TypeScript code, compiles Tailwind CSS, and renders the page with public results. The site uses shadcn/ui with Base UI primitives. Shared controls live in `web/src/components/ui`. Running the benchmark and opening a published site or replay require no Node.js installation.
 
 ```sh
 npm ci --prefix web

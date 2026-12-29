@@ -1,44 +1,38 @@
+import { Badge } from "@/components/ui/badge"
 import { useEffect, useRef, useState } from "react"
-import { Pause, Play, RotateCcw, Crosshair } from "lucide-react"
-import { Button } from "../components/ui/button"
+import { CourseSelect, PlannerSelect, policies } from "./Selectors"
+import { Squads } from "./Squads"
+import { Playback, type Preferences, type Stats } from "./Playback"
 import { cn } from "@/lib/utils"
-import { colors } from "./board"
 import { session } from "./session"
 import type { World } from "./engine"
 
-const courses = ["Single gate", "Intersection", "Island bypass", "Evacuation", "Open field"]
-const planners = ["Starter", "Hybrid", "Flow", "Direct"]
-const hints = [
-  "Reserves lanes and steers around nearby units.",
-  "Chooses a strategy from the starting layout and traffic.",
-  "Follows a shared route toward each squad’s destination.",
-  "Heads straight for each post, even when a wall blocks the way.",
-]
-const kinds = ["tanks", "cars", "infantry"]
 const arrows: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 }
-const choice = "min-h-10 cursor-pointer rounded-lg border bg-[#181d24] px-3 text-sm font-medium"
-type Stats = { tick: number; end: number; hz: number; settled: number; stuck: number }
 type Run = ReturnType<typeof session>
 
 function Match({
   course,
   planner,
   restart,
+  preferences,
+  update,
 }: {
   course: number
   planner: number
   restart: () => void
+  preferences: Preferences
+  update: (prefs: Preferences) => void
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<Run | null>(null)
   const [groups, setGroups] = useState<World["groups"]>([])
   const [group, setGroup] = useState(0)
-  const [speed, setSpeed] = useState(1)
+  const initial = useRef(preferences).current
   const [playing, setPlaying] = useState(false)
   const [stats, setStats] = useState<Stats | null>(null)
   const [notice, setNotice] = useState("")
@@ -72,7 +66,9 @@ function Match({
               }
               setStats({ tick, end, hz: world.hz, settled, stuck })
             })
-            const autoplay = !matchMedia("(prefers-reduced-motion: reduce)").matches
+            game.current.speed(initial.speed)
+            const autoplay =
+              initial.playing ?? !matchMedia("(prefers-reduced-motion: reduce)").matches
             game.current.play(autoplay)
             setPlaying(autoplay)
           })
@@ -89,15 +85,17 @@ function Match({
       game.current?.close()
       game.current = null
     }
-  }, [course, planner])
+  }, [course, planner, initial])
   function toggle() {
     if (finished) {
+      update({ ...preferences, playing: true })
       restart()
       return
     }
     setNotice("")
     game.current?.play(!playing)
     setPlaying(!playing)
+    update({ ...preferences, playing: !playing })
   }
   function feedback(ok: boolean | undefined) {
     if (ok === undefined) return
@@ -108,11 +106,11 @@ function Match({
     )
   }
   const total = groups.reduce((n, g) => n + g.count, 0)
-  const action = finished ? "Run again" : playing ? "Pause" : "Play"
+  const policy = policies[planner]
   return (
     <div className="grid overflow-hidden rounded-2xl border bg-[#12161c] lg:grid-cols-[1fr_300px]">
-      <div className="min-w-0">
-        <div className="relative bg-[#10151b] bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,#ffffff05_6px,#ffffff05_7px)]">
+      <div className="flex min-w-0 flex-col">
+        <div className="relative grid flex-1 items-center bg-[#10151b] bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,#ffffff05_6px,#ffffff05_7px)]">
           <canvas
             ref={canvas}
             tabIndex={0}
@@ -154,108 +152,44 @@ function Match({
             </div>
           )}
         </div>
-        <div className="flex min-h-16 flex-wrap items-center gap-1 border-t px-2 py-2 sm:gap-3 sm:px-4">
-          <Button
-            disabled={!stats}
-            onClick={toggle}
-            aria-label={action}
-            className="h-10 gap-2 px-3"
-          >
-            {playing && !finished ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
-            <span className="max-[480px]:hidden">{action}</span>
-          </Button>
-          <Button
-            variant="ghost"
-            className="size-10"
-            title="Restart"
-            aria-label="Restart"
-            onClick={restart}
-          >
-            <RotateCcw />
-          </Button>
-          <select
-            disabled={!stats}
-            aria-label="Simulation speed"
-            className={cn(choice, "px-1.5 font-mono text-xs")}
-            value={speed}
-            onChange={(e) => {
-              const rate = Number(e.target.value)
-              setSpeed(rate)
-              game.current?.speed(rate)
-            }}
-          >
-            {[0.5, 1, 2, 4].map((s) => (
-              <option key={s} value={s}>
-                {s}×
-              </option>
-            ))}
-          </select>
-          <div className="ml-auto flex items-center gap-3 pr-1 font-mono text-xs sm:gap-6 sm:text-sm">
-            <span className="text-muted-foreground max-sm:hidden">
-              {stats
-                ? (stats.tick / stats.hz).toFixed(1) +
-                  " / " +
-                  (stats.end / stats.hz).toFixed(1) +
-                  " s"
-                : "—"}
-            </span>
-            <span className="text-[#79dfb2]">
-              {stats ? stats.settled + "/" + total : "—"} <span className="font-sans">settled</span>
-            </span>
-            <span className={stats?.stuck ? "text-[#ff7580]" : "text-muted-foreground"}>
-              {stats?.stuck ?? "—"} <span className="font-sans">stuck</span>
-            </span>
-          </div>
-        </div>
+        <Playback
+          stats={stats}
+          total={total}
+          playing={playing}
+          toggle={toggle}
+          restart={restart}
+          speed={preferences.speed}
+          changeSpeed={(speed) => {
+            game.current?.speed(speed)
+            update({ ...preferences, speed })
+          }}
+        />
       </div>
-      <div className="flex flex-col gap-3 border-t bg-[#15191f] p-4 sm:p-5 lg:border-t-0 lg:border-l">
-        <div>
-          <div className="label mb-2">Command squad</div>
-          <div className="grid grid-cols-2 gap-1.5 lg:grid-cols-1">
-            {groups.map((g) => (
-              <button
-                key={g.id}
-                aria-label={`Squad ${g.id + 1}, ${g.count} ${kinds[g.kind]}`}
-                aria-pressed={group === g.id}
-                onClick={() => {
-                  setGroup(g.id)
-                  game.current?.select(g.id)
-                  setNotice("")
-                }}
-                className="flex min-h-11 items-center gap-2 rounded-lg border bg-[#101419] px-2.5 text-left text-sm aria-pressed:bg-white/5 max-[400px]:text-xs"
-                style={{ borderColor: g.id === group ? colors[g.id] : undefined }}
-              >
-                <span
-                  className="grid size-5 shrink-0 place-items-center rounded font-mono text-xs font-bold text-black"
-                  style={{ backgroundColor: colors[g.id] }}
-                >
-                  {g.id + 1}
-                </span>
-                <span>
-                  {g.count} {kinds[g.kind]}
-                </span>
-                {g.id === group && (
-                  <Crosshair
-                    className="ml-auto size-4 max-[400px]:hidden"
-                    style={{ color: colors[g.id] }}
-                  />
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div className="flex flex-col gap-4 border-t bg-[#15191f] p-4 sm:p-5 lg:border-t-0 lg:border-l">
+        <Squads
+          groups={groups}
+          selected={group}
+          choose={(id) => {
+            setGroup(id)
+            game.current?.select(id)
+            setNotice("")
+          }}
+        />
         <div id="order-help" className="space-y-2 text-sm leading-relaxed text-[#bbc3ce]">
           <p>
-            Pick a squad, then tap the map to move it. Rings mark its posts. Red outlines flag stuck
-            units.
+            Choose a squad and tap the map to move it. Rings mark destinations. Red outlines flag
+            stuck units.
           </p>
-          <p className="text-muted-foreground hidden text-xs lg:block">
-            On the map, use arrows to aim and Enter to send.
+          <p className="text-muted-foreground hidden items-center gap-1.5 text-xs lg:flex">
+            <kbd>← ↑ ↓ →</kbd> Aim <kbd className="ml-2">Enter</kbd> Move
           </p>
         </div>
-
         <div className="text-muted-foreground mt-auto border-t pt-3 text-sm leading-relaxed">
-          <strong className="text-foreground">{planners[planner]}</strong> · {hints[planner]}
+          <div className="text-foreground mb-1 flex items-center gap-2 font-semibold">
+            <policy.icon className="size-4" style={{ color: policy.color }} />
+            {policy.title}
+          </div>
+          {policy.strategy}
         </div>
       </div>
     </div>
@@ -263,6 +197,7 @@ function Match({
 }
 
 export function Playground() {
+  const [preferences, update] = useState<Preferences>({ speed: 1, playing: null })
   const [course, choose] = useState(0)
   const [planner, change] = useState(0)
   const [round, reset] = useState(0)
@@ -274,48 +209,24 @@ export function Playground() {
             <h2 id="demo-title" className="section-title">
               Playground
             </h2>
-            <span className="flex items-center gap-1.5 rounded border border-emerald-400/20 bg-emerald-400/5 px-2 py-1 font-mono text-[11px] text-emerald-300">
+            <Badge variant="success" className="font-mono text-[11px]">
               <span className="size-1.5 rounded-full bg-current" />
               LIVE WASM
-            </span>
+            </Badge>
           </div>
           <p className="text-muted-foreground mt-2 text-sm">
-            Unranked simulation. Switch courses or planners to start a fresh run.
+            Switch course or planner to start a new unranked run.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 max-sm:w-full">
-          <label className="grid gap-1.5">
-            <span className="label">Course</span>
-            <select
-              className={cn(choice, "min-w-0")}
-              value={course}
-              onChange={(e) => choose(Number(e.target.value))}
-            >
-              {courses.map((v, i) => (
-                <option key={v} value={i}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="grid gap-1.5">
-            <span className="label">Planner</span>
-            <select
-              className={cn(choice, "min-w-0")}
-              value={planner}
-              onChange={(e) => change(Number(e.target.value))}
-            >
-              {planners.map((v, i) => (
-                <option key={v} value={i}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="grid w-full grid-cols-[1.13fr_1fr] gap-2 sm:w-96 sm:gap-3">
+          <CourseSelect value={course} onChange={choose} />
+          <PlannerSelect value={planner} onChange={change} />
         </div>
       </div>
       <Match
         key={[course, planner, round].join("-")}
+        preferences={preferences}
+        update={update}
         course={course}
         planner={planner}
         restart={() => reset((n) => n + 1)}
