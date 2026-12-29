@@ -303,7 +303,7 @@ fn bone_fx_fires_on_body_damage_worsen() {
     o.active_body_ledger.health.maximum = 1000.0;
     o.refresh_model_condition_bits();
     // Actual Body damage owns the transition and its operation-local clock.
-    o.take_damage_from_typed_death_at_frame(
+    o.take_damage_from_typed_death(
         600.0,
         None,
         crate::game_logic::combat::DamageType::Unresistable,
@@ -610,7 +610,7 @@ fn create_object_die_queues_spawns() {
         transfer_previous_health: true,
         fired: false,
     }));
-    o.take_damage_from_typed_death_at_frame(
+    o.take_damage_from_typed_death(
         100.0,
         None,
         crate::game_logic::combat::DamageType::Unresistable,
@@ -753,7 +753,7 @@ fn transition_damage_fx_queues_on_worse_state() {
     o.active_body_ledger.health.maximum = 100.0;
     o.condition.damage.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::generic_structure()));
     o.active_body_ledger.body_damage_state = BodyDamageType::Pristine;
-    o.take_damage_from_typed_death_at_frame(
+    o.take_damage_from_typed_death(
         60.0,
         None,
         crate::game_logic::combat::DamageType::Unresistable,
@@ -780,7 +780,7 @@ fn fx_list_die_queues_on_rubble() {
         death_audio: Some("VehicleDestroyed".into()),
         ..Default::default()
     }));
-    o.take_damage_from_typed_death_at_frame(
+    o.take_damage_from_typed_death(
         100.0,
         None,
         crate::game_logic::combat::DamageType::Unresistable,

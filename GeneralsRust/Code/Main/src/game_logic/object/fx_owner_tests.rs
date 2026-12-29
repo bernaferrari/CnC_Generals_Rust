@@ -258,7 +258,7 @@ fn native_second_life_start_uses_receiving_view_for_normal_and_indestructible_bo
             let damage = world.objects[&id].active_body_ledger.health.current + 100.;
             assert!(
                 with_audio(world, id, &sent, |world, effects| world
-                    .apply_owned_damage_with_killer_team_and_after_fx_with_effects(
+                    .resolve_body_damage(
                         id,
                         damage,
                         None,
@@ -349,7 +349,7 @@ fn body_visual_change_replaces_auto_particles_immediately_in_receiving_world() {
 
     with_audio(&mut owner, id, &sent, |world, effects| {
         world
-            .apply_owned_damage_with_killer_team_and_after_fx_with_effects(
+            .resolve_body_damage(
                 id,
                 // 70 of 100 HP leaves 30%: below the retail UnitReallyDamagedThreshold
                 // (0.35); 60 would stop at Damaged (0.7 > 40% > 0.35).

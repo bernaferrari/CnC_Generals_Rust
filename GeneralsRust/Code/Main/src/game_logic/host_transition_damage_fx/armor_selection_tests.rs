@@ -232,13 +232,15 @@ fn standalone_hive_dispatches_hull_damage_fx() {
                      _: crate::game_logic::object::BodyStateFx,
                      _: Option<&HostDamageFxVictim>| calls += 1;
                 let _ = take_dispatched_armor_damage_fx();
-                let application = hive.begin_damage_with_context_and_effects(
-                    5.,
-                    Some(source.id),
-                    kind,
-                    crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                    None,
-                    100,
+                let application = hive.begin_detached_hit_with_fx(
+                    crate::game_logic::object::BodyHit::new(
+                        5.,
+                        Some(source.id),
+                        kind,
+                        crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                        None,
+                        100,
+                    ),
                     &context,
                     &mut events,
                     None,

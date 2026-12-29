@@ -43,7 +43,7 @@ fn impact_frame_drives_damage_fx_throttle() {
     victim.active_body_ledger.last_damage_fx_done = Some(DamageType::Unresistable);
     victim.active_body_ledger.next_damage_fx_time = impact - 1;
     let _ = take_dispatched_armor_damage_fx();
-    assert!(!victim.take_damage_from_typed_death_at_frame(
+    assert!(!victim.take_damage_from_typed_death(
         1.0,
         None,
         DamageType::Unresistable,
@@ -254,7 +254,7 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
         !b.objects
             .get_mut(&victim_b)
             .unwrap()
-            .take_damage_from_typed_death_at_frame(
+            .take_damage_from_typed_death(
                 200.0,
                 Some(source_b),
                 DamageType::Status,

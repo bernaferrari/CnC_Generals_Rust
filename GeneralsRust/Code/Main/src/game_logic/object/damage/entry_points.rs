@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::{HostHealthEvents, combat::DamageType, host_usa_pilot::HostDeathType};
 
 impl Object {
     pub fn take_damage_from(
@@ -6,55 +7,32 @@ impl Object {
         damage: f32,
         source: Option<ObjectId>,
         frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
     ) -> bool {
-        let context = DamageHitContext::default();
-        let application = self.begin_damage_with_context(
+        self.take_damage_from_typed(
             damage,
             source,
-            crate::game_logic::combat::DamageType::Unresistable,
-            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
-                crate::game_logic::combat::DamageType::Unresistable,
-            ),
-            None,
+            DamageType::Unresistable,
             frame,
-            &context,
             health_events,
-            None,
-        );
-        application.finish_standalone(self, context.source(), &false)
+        )
     }
 
-    /// Superweapon / strike: always mutate host HP (and still log for shadow).
-    /// Combat fire under DAMAGE_AUTHORITY defers HP to GameWorld writeback; strikes
-    /// call this path so host-only update_special_power_strikes still applies damage.
+    /// Superweapons and field strikes apply damage directly to the receiving body.
     pub fn take_damage_from_immediate(
         &mut self,
         damage: f32,
         source: Option<ObjectId>,
         frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
     ) -> bool {
-        let context = DamageHitContext::default();
-        let application = self.begin_damage_from_typed_death_with_effects_with_operation(
+        self.take_damage_from_immediate_typed(
             damage,
             source,
-            crate::game_logic::combat::DamageType::Unresistable,
-            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
-                crate::game_logic::combat::DamageType::Unresistable,
-            ),
-            true, // force host HP apply
-            None,
+            DamageType::Unresistable,
             frame,
-            &context,
             health_events,
-            &mut |_| {},
-            &mut Object::standalone_body_fx,
-            frame,
-            &mut Default::default(),
-            None,
-        );
-        application.finish_standalone(self, context.source(), &false)
+        )
     }
 
     /// Host-only field / strike tick with Armor.ini type (force host HP).
@@ -62,28 +40,18 @@ impl Object {
         &mut self,
         damage: f32,
         source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
+        damage_type: DamageType,
         frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
     ) -> bool {
-        let context = DamageHitContext::default();
-        let application = self.begin_damage_from_typed_death_with_effects_with_operation(
+        self.take_damage_from_immediate_typed_death(
             damage,
             source,
             damage_type,
-            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(damage_type),
-            true,
-            None,
+            HostDeathType::from_host_damage_type(damage_type),
             frame,
-            &context,
             health_events,
-            &mut |_| {},
-            &mut Object::standalone_body_fx,
-            frame,
-            &mut Default::default(),
-            None,
-        );
-        application.finish_standalone(self, context.source(), &false)
+        )
     }
 
     /// C++ Nuke/Medium/SmallRadiationFieldWeapon tick: DAMAGE_RADIATION + NOT_AIRBORNE.
@@ -94,29 +62,17 @@ impl Object {
         damage: f32,
         source: Option<ObjectId>,
         frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
     ) -> bool {
-        if self.is_significantly_above_terrain() {
-            return false;
-        }
-        let context = DamageHitContext::default();
-        let application = self.begin_damage_from_typed_death_with_effects_with_operation(
-            damage,
-            source,
-            crate::game_logic::combat::DamageType::Radiation,
-            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-            true,
-            None,
-            frame,
-            &context,
-            health_events,
-            &mut |_| {},
-            &mut Object::standalone_body_fx,
-            frame,
-            &mut Default::default(),
-            None,
-        );
-        application.finish_standalone(self, context.source(), &false)
+        !self.is_significantly_above_terrain()
+            && self.take_damage_from_immediate_typed_death(
+                damage,
+                source,
+                DamageType::Radiation,
+                HostDeathType::Normal,
+                frame,
+                health_events,
+            )
     }
 
     /// Host-only field tick: armor-typed HP + Weapon.ini DeathType.
@@ -125,24 +81,21 @@ impl Object {
         &mut self,
         damage: f32,
         source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
+        damage_type: DamageType,
+        death_type: HostDeathType,
         frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
     ) -> bool {
         let context = DamageHitContext::default();
-        let application = self.begin_damage_from_typed_death_with_effects_with_operation(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            true,
+        let application = self.begin_hp_damage(
+            BodyHit::new(damage, source, damage_type, death_type, None, frame),
             None,
-            frame,
             &context,
-            health_events,
-            &mut |_| {},
-            &mut Object::standalone_body_fx,
+            dispatch::BodyFeedback {
+                health_events,
+                player_effects: &mut |_| {},
+                body_fx: &mut Object::standalone_body_fx,
+            },
             frame,
             &mut Default::default(),
             None,
@@ -155,23 +108,18 @@ impl Object {
         &mut self,
         damage: f32,
         source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
+        damage_type: DamageType,
         frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
     ) -> bool {
-        let context = DamageHitContext::default();
-        let application = self.begin_damage_with_context(
+        self.take_damage_from_typed_death(
             damage,
             source,
             damage_type,
-            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(damage_type),
-            None,
+            HostDeathType::from_host_damage_type(damage_type),
             frame,
-            &context,
             health_events,
-            None,
-        );
-        application.finish_standalone(self, context.source(), &false)
+        )
     }
 
     /// Apply damage with Armor.ini type residual and Weapon.ini DeathType on kill.
@@ -179,24 +127,20 @@ impl Object {
         &mut self,
         damage: f32,
         source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
+        damage_type: DamageType,
+        death_type: HostDeathType,
         frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
     ) -> bool {
-        let context = DamageHitContext::default();
-        let application = self.begin_damage_with_context(
+        self.take_damage_from_typed_death_fx(
             damage,
             source,
             damage_type,
             death_type,
             None,
             frame,
-            &context,
             health_events,
-            None,
-        );
-        application.finish_standalone(self, context.source(), &false)
+        )
     }
 
     /// Typed death with C++ `DamageInfo.m_damageFXOverride`.
@@ -205,46 +149,15 @@ impl Object {
         &mut self,
         damage: f32,
         source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
+        damage_type: DamageType,
+        death_type: HostDeathType,
+        fx_override: Option<DamageType>,
         frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
     ) -> bool {
         let context = DamageHitContext::default();
-        let application = self.begin_damage_with_context(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            fx_override,
-            frame,
-            &context,
-            health_events,
-            None,
-        );
-        application.finish_standalone(self, context.source(), &false)
-    }
-
-    /// Apply this impact at the driving world's logic frame, without publishing a clock.
-    #[cfg(test)]
-    pub(in crate::game_logic) fn take_damage_from_typed_death_at_frame(
-        &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
-    ) -> bool {
-        let context = DamageHitContext::default();
-        let application = self.begin_damage_with_context(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            None,
-            frame,
+        let application = self.begin_detached_hit(
+            BodyHit::new(damage, source, damage_type, death_type, fx_override, frame),
             &context,
             health_events,
             None,
@@ -253,27 +166,22 @@ impl Object {
     }
 
     /// Standalone Object calls have no world kill-credit owner; finish immediately.
-    /// World combat uses begin_damage_with_context through apply_owned_damage.
+    /// The world dispatches the hit with the receiving player and FX callbacks.
     #[cfg(test)]
     pub(in crate::game_logic) fn take_damage_with_context(
         &mut self,
         damage: f32,
         source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
+        damage_type: DamageType,
+        death_type: HostDeathType,
+        fx_override: Option<DamageType>,
         frame: u32,
         context: &DamageHitContext,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
         ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
     ) -> bool {
-        let application = self.begin_damage_with_context(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            fx_override,
-            frame,
+        let application = self.begin_detached_hit(
+            BodyHit::new(damage, source, damage_type, death_type, fx_override, frame),
             context,
             health_events,
             ownership_events,
@@ -286,21 +194,16 @@ impl Object {
         &mut self,
         damage: f32,
         source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
+        damage_type: DamageType,
+        death_type: HostDeathType,
+        fx_override: Option<DamageType>,
         frame: u32,
         context: &DamageHitContext,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
         ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
     ) -> (bool, f32) {
-        let application = self.begin_damage_with_context(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            fx_override,
-            frame,
+        let application = self.begin_detached_hit(
+            BodyHit::new(damage, source, damage_type, death_type, fx_override, frame),
             context,
             health_events,
             ownership_events,
@@ -311,81 +214,34 @@ impl Object {
     }
 
     /// Mutate one impact and return its owned synchronous completion.
-    pub(in crate::game_logic) fn begin_damage_with_context(
+    pub(in crate::game_logic) fn begin_detached_hit(
         &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        frame: u32,
+        hit: BodyHit,
         context: &DamageHitContext,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
         ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
     ) -> DamageApplication {
-        self.begin_damage_with_context_and_player_effects(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            fx_override,
-            frame,
+        self.begin_detached_hit_with_fx(
+            hit,
             context,
             health_events,
             ownership_events,
             |_| {},
-        )
-    }
-
-    pub(in crate::game_logic) fn begin_damage_with_context_and_player_effects(
-        &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        frame: u32,
-        context: &DamageHitContext,
-        health_events: &mut crate::game_logic::HostHealthEvents,
-        ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
-        mut player_effects: impl FnMut(BodyPlayerEffect),
-    ) -> DamageApplication {
-        self.begin_damage_with_context_and_effects(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            fx_override,
-            frame,
-            context,
-            health_events,
-            ownership_events,
-            player_effects,
             &mut Object::standalone_body_fx,
         )
     }
 
-    pub(in crate::game_logic) fn begin_damage_with_context_and_effects(
+    pub(in crate::game_logic) fn begin_detached_hit_with_fx(
         &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        frame: u32,
+        hit: BodyHit,
         context: &DamageHitContext,
-        health_events: &mut crate::game_logic::HostHealthEvents,
+        health_events: &mut HostHealthEvents,
         ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
-        mut player_effects: impl FnMut(BodyPlayerEffect),
+        player_effects: impl FnMut(BodyPlayerEffect),
         body_fx: &mut BodyStateFxReceiver<'_>,
     ) -> DamageApplication {
-        self.begin_damage_with_context_and_effects_with_operation(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            fx_override,
-            frame,
+        self.dispatch_body_hit(
+            hit,
             context,
             health_events,
             ownership_events,

@@ -234,24 +234,28 @@ impl Object {
         health_events: &mut crate::game_logic::HostHealthEvents,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
-        let decision = generals_sim::object::body_damage::evaluate_subdual_damage(
-            amount,
-            generals_sim::object::body_damage::SubdualBodyFacts {
-                subdual_damage_cap: self.active_body_ledger.subdual_damage_cap,
-                current_subdual_damage: self.active_body_ledger.subdual_damage,
-                maximum_health: self.active_body_ledger.health.maximum,
-            },
-        );
-        let generals_sim::object::body_damage::SubdualDamageDecision::Apply(plan) = decision else {
-            return;
+        use generals_sim::object::body_damage::{
+            ActiveBodySpecialDamageHostFacts, SubdualDamageDecision, evaluate_subdual_damage,
         };
+        if let SubdualDamageDecision::Apply(plan) =
+            evaluate_subdual_damage(amount, self.subdual_body_facts())
+        {
+            self.apply_subdual_plan(plan, health_events, audio);
+        }
+    }
+
+    pub(super) fn apply_subdual_plan(
+        &mut self,
+        plan: generals_sim::object::body_damage::SubdualDamagePlan,
+        health_events: &mut crate::game_logic::HostHealthEvents,
+        audio: &mut crate::game_logic::ObjectAudio<'_>,
+    ) {
         self.active_body_ledger.subdual_damage = plan.new_subdual_damage;
         // Heal rate/amount come from INI module data (0 = no auto-heal).
-        self.active_body_ledger.subdual_heal_countdown = self.active_body_ledger.subdual_heal_rate_frames;
-        if plan.subdual_state_changed {
+        self.active_body_ledger.subdual_heal_countdown =
+            self.active_body_ledger.subdual_heal_rate_frames;
+        if plan.subdual_state_changed || plan.now_subdued {
             self.set_disabled_subdued(plan.now_subdued, health_events, audio);
-        } else if plan.now_subdued {
-            self.set_disabled_subdued(true, health_events, audio);
         }
     }
 
@@ -262,10 +266,6 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
         if self.active_body_ledger.subdual_damage <= 0.0 {
-            if self.status.disabled.subdued && !self.is_emp_disabled() {
-                // Keep subdued clear if no other disable source.
-                // Only clear subdual-driven disable when subdual healed out.
-            }
             return;
         }
         if self.active_body_ledger.subdual_heal_rate_frames == 0 || self.active_body_ledger.subdual_heal_amount <= 0.0 {

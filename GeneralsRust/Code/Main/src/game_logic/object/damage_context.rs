@@ -237,10 +237,6 @@ impl<'a> DamageHitContext<'a> {
     pub(super) fn source(&self) -> Option<&HostDamageFxVictim> {
         self.source.as_ref()
     }
-    #[cfg(test)]
-    pub(in crate::game_logic) fn status(&self) -> Option<ObjectStatusTypes> {
-        self.status
-    }
 
     pub(super) fn status_name(&self) -> Option<&'static str> {
         self.status

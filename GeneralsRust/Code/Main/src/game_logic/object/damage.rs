@@ -3,6 +3,7 @@ use super::*;
 mod application;
 mod body_state;
 mod dispatch;
+pub(in crate::game_logic) use dispatch::BodyHit;
 mod entry_points;
 mod history;
 use application::{ActiveDamageContinuation, HealingContinuation};

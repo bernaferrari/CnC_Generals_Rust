@@ -110,13 +110,15 @@ impl PhysicsDamageServices<'_> {
                 receiving(object, effect, supplied);
             }
         };
-        let application = victim.begin_damage_with_context_and_effects(
-            amount,
-            source,
-            damage_type,
-            death_type,
-            None,
-            self.frame,
+        let application = victim.begin_detached_hit_with_fx(
+            crate::game_logic::object::BodyHit::new(
+                amount,
+                source,
+                damage_type,
+                death_type,
+                None,
+                self.frame,
+            ),
             &context,
             self.health_events,
             None, // Physics supplies only Crush/Falling/Unresistable; no ownership transfer.

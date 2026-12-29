@@ -77,7 +77,7 @@ fn parsed_slow_death_owner() -> (GameLogic, ObjectId, u32) {
     // CPP SlowDeath begins from the lethal ActiveBody/onDie boundary. Exercise
     // the actual damage kernel before the parsed domain callback; no HP writes.
     let (owner, health_events) = world.host_object_and_health_events_mut(id).unwrap();
-    assert!(owner.take_damage_from_typed_death_at_frame(
+    assert!(owner.take_damage_from_typed_death(
         100.0,
         None,
         crate::game_logic::combat::DamageType::Unresistable,

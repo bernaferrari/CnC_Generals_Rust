@@ -485,7 +485,7 @@ impl GameLogic {
             && self.objects.get(&victim_id).is_some_and(|victim| {
                 victim.is_kind_of(crate::game_logic::KindOf::Projectile) && !victim.is_subdued()
             });
-        let result = self.apply_owned_damage_with_killer_team_and_after_fx_with_effects(
+        let result = self.resolve_body_damage(
             victim_id,
             damage,
             source_id,
@@ -540,7 +540,7 @@ impl GameLogic {
         killer_team_override: Option<Team>,
         after_damage_fx: impl FnOnce(&mut Self, ObjectId),
     ) -> generals_sim::GameLogicResult<Option<OwnedDamageResult>> {
-        self.apply_owned_damage_with_killer_team_and_after_fx_with_effects(
+        self.resolve_body_damage(
             victim_id,
             damage,
             source_id,

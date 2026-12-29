@@ -1,9 +1,42 @@
 use super::*;
 
 impl Object {
-    /// C++ ActiveBody.cpp:501-572 lastDamageInfo: amount>0 or kill, after armor.
-    /// Same-or-next-frame overwrites only if new source exists and (old is gone
-    /// or new is VEHICLE/INFANTRY/faction structure).
+    pub(super) fn stop_targeting_on_death(
+        &mut self,
+        frame: u32,
+        body_fx: &mut BodyStateFxReceiver<'_>,
+    ) {
+        self.set_ai_state(
+            AIState::Idle,
+            frame,
+            &mut crate::game_logic::ObjectAudio::callback(&mut |object, request| {
+                body_fx(object, BodyStateFx::MovementStop(request), None)
+            }),
+        );
+        self.targeting.target = None;
+    }
+
+    pub(super) fn body_health_observation(
+        &self,
+    ) -> crate::game_logic::host_damage_log::BodyHealthObservation {
+        let body = &self.active_body_ledger;
+        crate::game_logic::host_damage_log::BodyHealthObservation {
+            current: body.health.current,
+            maximum: if body.health.maximum > 0.0 {
+                body.health.maximum
+            } else {
+                body.max_health.max(0.0)
+            },
+        }
+    }
+
+    pub(super) fn attacked_by_effect(&self) -> BodyPlayerEffect {
+        BodyPlayerEffect::AttackedBy {
+            victim_player: self.owner_player_id,
+            selected_source: self.condition.damage.last_damage_source,
+        }
+    }
+
     pub(in crate::game_logic) fn finish_kill_pilot_after_transition(
         &mut self,
         continuation: &KillPilotContinuation,
@@ -19,14 +52,7 @@ impl Object {
             self.rebuild_model_condition_bits();
         }
         if continuation.action == KillPilotAction::MovingRiderChange {
-            self.set_ai_state(
-                AIState::Idle,
-                continuation.frame,
-                &mut crate::game_logic::ObjectAudio::callback(&mut |object, request| {
-                    body_fx(object, BodyStateFx::MovementStop(request), None)
-                }),
-            );
-            self.targeting.target = None;
+            self.stop_targeting_on_death(continuation.frame, body_fx);
             health_events.record_applied_damage(
                 self.id,
                 if self.active_body_ledger.health.maximum > 0.0 {
@@ -37,14 +63,7 @@ impl Object {
                 continuation.source,
                 true,
                 continuation.damage_type.to_store() as u32,
-                crate::game_logic::host_damage_log::BodyHealthObservation {
-                    current: self.active_body_ledger.health.current,
-                    maximum: if self.active_body_ledger.health.maximum > 0.0 {
-                        self.active_body_ledger.health.maximum
-                    } else {
-                        self.active_body_ledger.max_health.max(0.0)
-                    },
-                },
+                self.body_health_observation(),
             );
         }
         player_effects(BodyPlayerEffect::NeutralVehicleSniped);
@@ -62,10 +81,7 @@ impl Object {
                 continuation.previous,
                 source_template,
             );
-            player_effects(BodyPlayerEffect::AttackedBy {
-                victim_player: self.owner_player_id,
-                selected_source: self.condition.damage.last_damage_source,
-            });
+            player_effects(self.attacked_by_effect());
         }
         body_fx(
             self,
@@ -82,6 +98,9 @@ impl Object {
         );
     }
 
+    /// C++ ActiveBody.cpp:501-572 lastDamageInfo: amount>0 or kill, after armor.
+    /// Same-or-next-frame overwrites only if new source exists and (old is gone
+    /// or new is VEHICLE/INFANTRY/faction structure).
     pub(super) fn stamp_last_damage_cpp(
         &mut self,
         source: Option<ObjectId>,
@@ -118,7 +137,10 @@ impl Object {
     ) {
         // CPP initializes m_lastDamageTimestamp to UINT_MAX. None represents
         // that initial/unknown older-save state without inventing a frame.
-        let timestamp = self.active_body_ledger.last_damage_timestamp.unwrap_or(u32::MAX);
+        let timestamp = self
+            .active_body_ledger
+            .last_damage_timestamp
+            .unwrap_or(u32::MAX);
         let same_or_next = timestamp == frame || timestamp == frame.wrapping_sub(1);
         // CPP copies the entire DamageInfo only on this branch. A raw source
         // ID and a lethal result cannot stand in for current source identity.

@@ -266,13 +266,15 @@ fn callback_completion_rereads_late_values_and_is_consumed_once_before_damage_fx
             let mut object = Object::new(template, ObjectId(77), Team::USA);
             object.active_body_ledger.health.current = 40.;
             let mut health = crate::game_logic::HostHealthEvents::default();
-            let mut application = object.begin_damage_with_context(
-                20.,
-                None,
-                DamageType::Unresistable,
-                HostDeathType::Normal,
-                None,
-                10,
+            let mut application = object.begin_detached_hit(
+                crate::game_logic::object::BodyHit::new(
+                    20.,
+                    None,
+                    DamageType::Unresistable,
+                    HostDeathType::Normal,
+                    None,
+                    10,
+                ),
                 &DamageHitContext::default(),
                 &mut health,
                 None,

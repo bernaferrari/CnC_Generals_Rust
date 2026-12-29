@@ -336,52 +336,24 @@ impl DamageApplication {
         source: Option<&HostDamageFxVictim>,
         body_fx: &mut BodyStateFxReceiver<'_>,
     ) -> DamageAfterFx {
-        if let Self::Active(tail) = &self {
-            assert_eq!(
-                tail.victim_id, victim.id,
-                "damage continuation victim identity changed"
-            );
-            body_fx(
-                victim,
-                BodyStateFx::ArmorDamage {
-                    damage_type: tail.fx_type,
-                    actual_damage: tail.actual_damage,
-                    frame: tail.frame,
-                },
-                source,
-            );
-        }
-        if let Self::Healing(tail) = &self {
-            assert_eq!(tail.victim_id, victim.id);
-            body_fx(
-                victim,
-                BodyStateFx::ArmorDamage {
-                    damage_type: tail.fx_type,
-                    actual_damage: tail.actual_amount,
-                    frame: tail.frame,
-                },
-                source,
-            );
-        }
+        let (id, damage_type, actual_damage, frame) = match &self {
+            Self::Active(tail) => (tail.victim_id, tail.fx_type, tail.actual_damage, tail.frame),
+            Self::Healing(tail) => (tail.victim_id, tail.fx_type, tail.actual_amount, tail.frame),
+            Self::Complete { .. } | Self::KillPilot(_) => return DamageAfterFx(self),
+        };
+        assert_eq!(id, victim.id, "damage continuation victim identity changed");
+        body_fx(
+            victim,
+            BodyStateFx::ArmorDamage { damage_type, actual_damage, frame },
+            source,
+        );
         DamageAfterFx(self)
-    }
-
-    /// Standalone calls supply an explicit inert policy: there is no world to
-    /// discover. The driving-world path observes policy only after actual FX.
-    #[cfg(test)]
-    pub(in crate::game_logic) fn finish(
-        self,
-        victim: &mut Object,
-        source: Option<&HostDamageFxVictim>,
-        enable_repulsors: bool,
-    ) -> bool {
-        self.finish_standalone(victim, source, &enable_repulsors)
     }
 
     /// Detached Body operations observe policy after DamageFX; world callbacks
     /// require the receiving GameLogic and never publish ambient work.
     pub(in crate::game_logic) fn finish_standalone(
-        mut self,
+        self,
         victim: &mut Object,
         source: Option<&HostDamageFxVictim>,
         repulsor_policy: &bool,

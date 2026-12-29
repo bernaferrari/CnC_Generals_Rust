@@ -95,13 +95,15 @@ fn begin_with_context(
     amount: f32,
     context: &DamageHitContext<'_>,
 ) -> damage::DamageApplication {
-    object.begin_damage_with_context(
-        amount,
-        Some(ObjectId(954)),
-        DamageType::Healing,
-        HostDeathType::Normal,
-        None,
-        123,
+    object.begin_detached_hit(
+        crate::game_logic::object::BodyHit::new(
+            amount,
+            Some(ObjectId(954)),
+            DamageType::Healing,
+            HostDeathType::Normal,
+            None,
+            123,
+        ),
         context,
         &mut crate::game_logic::HostHealthEvents::default(),
         None,

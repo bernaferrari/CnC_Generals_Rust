@@ -100,7 +100,7 @@ impl GameLogic {
                 return Ok(None);
             };
             let child_context = context.clone();
-            let child_result = self.apply_owned_damage_with_killer_team_and_after_fx_with_effects(
+            let child_result = self.resolve_body_damage(
                 child_id,
                 damage,
                 source_id,

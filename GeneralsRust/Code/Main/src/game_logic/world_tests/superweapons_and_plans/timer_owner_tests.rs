@@ -195,7 +195,7 @@ fn infect(world: &mut GameLogic, id: ObjectId, amount: f32) {
         "this packet excludes the preexisting frame0 deferred-anchor policy"
     );
     let (owner, health_events) = world.host_object_and_health_events_mut(id).unwrap();
-    assert!(!owner.take_damage_from_typed_death_at_frame(
+    assert!(!owner.take_damage_from_typed_death(
         amount,
         None,
         DamageType::Toxin,
@@ -407,7 +407,7 @@ fn poison_behavior_uses_authored_interval_and_duration() {
         let id = parsed_custom_poison_owner(&mut world, 200, 1000);
         let frame = world.getFrame();
         let (owner, health_events) = world.host_object_and_health_events_mut(id).unwrap();
-        assert!(!owner.take_damage_from_typed_death_at_frame(
+        assert!(!owner.take_damage_from_typed_death(
             10.0,
             None,
             DamageType::Toxin,
@@ -458,7 +458,7 @@ End
             world.update();
             let frame = world.getFrame();
             let (owner, health_events) = world.host_object_and_health_events_mut(id).unwrap();
-            assert!(!owner.take_damage_from_typed_death_at_frame(
+            assert!(!owner.take_damage_from_typed_death(
                 10.0,
                 None,
                 DamageType::Toxin,

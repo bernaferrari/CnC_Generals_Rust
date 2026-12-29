@@ -187,6 +187,53 @@ fn kill_pilot_splits_rider_change_bike() {
 }
 
 #[test]
+fn parked_rider_records_attack_then_armor_fx_then_snipe_without_hp_loss() {
+    let mut bike = vehicle("CombatBike", 221, 150.0);
+    bike.transit.passengers.is_combat_cycle_transport = true;
+    bike.transit.occupants.push(ObjectId(98));
+    let events = std::cell::RefCell::new(Vec::new());
+    let result = bike.begin_detached_hit_with_fx(
+        BodyHit::new(
+            0.0,
+            Some(ObjectId(42)),
+            DamageType::KillPilot,
+            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+            Some(DamageType::Flame),
+            17,
+        ),
+        &DamageHitContext::for_kill(),
+        &mut Default::default(),
+        None,
+        |effect| {
+            events.borrow_mut().push(match effect {
+                BodyPlayerEffect::AttackedBy { .. } => "attacked",
+                BodyPlayerEffect::NeutralVehicleSniped => "sniped",
+            });
+        },
+        &mut |object, effect, _| {
+            if let BodyStateFx::ArmorDamage {
+                damage_type,
+                actual_damage,
+                frame,
+            } = effect
+            {
+                assert!(object.transit.occupants.is_empty());
+                assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(17));
+                assert_eq!(
+                    (damage_type, actual_damage, frame),
+                    (DamageType::Flame, 150.0, 17)
+                );
+                events.borrow_mut().push("fx");
+            }
+        },
+    );
+    assert_eq!(result.actual_damage_dealt(), Some(150.0));
+    assert!(!result.finish_standalone(&mut bike, None, &false));
+    assert_eq!(bike.active_body_ledger.health.current, 150.0);
+    assert_eq!(events.into_inner(), ["attacked", "fx", "sniped"]);
+}
+
+#[test]
 fn take_damage_applies_host_hp_same_frame() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
@@ -669,13 +716,15 @@ fn take_damage_emits_template_voice_fear_to_supplied_receiver() {
                 effect => Object::standalone_body_fx(object, effect, source),
             }
         };
-        let application = ranger.begin_damage_with_context_and_effects(
-            20.0,
-            Some(ObjectId(77)),
-            DamageType::Unresistable,
-            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-            None,
-            0,
+        let application = ranger.begin_detached_hit_with_fx(
+            BodyHit::new(
+                20.0,
+                Some(ObjectId(77)),
+                DamageType::Unresistable,
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                None,
+                0,
+            ),
             &DamageHitContext::default(),
             &mut health_events,
             None,

@@ -101,7 +101,7 @@ mod bonuses;
 mod construct;
 pub(crate) use construct::{parse_auto_acquire_idle_bits, receiving_ai_policy_data};
 mod damage;
-pub(in crate::game_logic) use damage::{BridgeBodyCallbacks, DamageApplication, KillPilotAction};
+pub(in crate::game_logic) use damage::{BodyHit, BridgeBodyCallbacks, DamageApplication, KillPilotAction};
 pub(in crate::game_logic) mod blast;
 mod death;
 pub(in crate::game_logic) use death::lifetime_msec_range_for_template;

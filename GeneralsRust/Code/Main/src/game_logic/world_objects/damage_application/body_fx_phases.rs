@@ -2,20 +2,15 @@
 //! initial `begin_damage`, post-reaction state callbacks + transition FX yield,
 //! and post-`onDie` `DamageFX` + finish with partition updates.
 use super::*;
-use crate::game_logic::object::DamageApplication;
+use crate::game_logic::object::{BodyHit, DamageApplication};
 
 impl GameLogic {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn begin_body_damage_phase(
         &mut self,
         victim_id: ObjectId,
-        damage: f32,
-        source_id: Option<ObjectId>,
+        hit: BodyHit,
         source_players: &[Option<(ObjectId, u32)>; 2],
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        frame: u32,
         callback_player: Option<u32>,
         context: &DamageHitContext,
         #[cfg(feature = "game_client")] begin_armor_source: Option<
@@ -25,6 +20,7 @@ impl GameLogic {
              2],
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<DamageApplication> {
+        let frame = hit.frame;
         #[cfg(feature = "game_client")]
         {
             let begin_player = callback_player;
@@ -55,13 +51,8 @@ impl GameLogic {
                         .get_mut(&victim_id)
                         .expect("validated receiving victim");
                     let players = &mut self.roster.players;
-                    victim.begin_damage_with_context_and_effects_with_operation(
-                        damage,
-                        source_id,
-                        damage_type,
-                        death_type,
-                        fx_override,
-                        frame,
+                    victim.dispatch_body_hit(
+                        hit,
                         context,
                         &mut self.feedback.health_events,
                         Some(&mut self.events.ownership_events),
@@ -148,13 +139,8 @@ impl GameLogic {
             );
             let players = &mut self.players;
             let victim = self.objects.get_mut(&victim_id)?;
-            Some(victim.begin_damage_with_context_and_effects_with_operation(
-                damage,
-                source_id,
-                damage_type,
-                death_type,
-                fx_override,
-                frame,
+            Some(victim.dispatch_body_hit(
+                hit,
                 context,
                 &mut self.health_events,
                 Some(&mut self.ownership_events),

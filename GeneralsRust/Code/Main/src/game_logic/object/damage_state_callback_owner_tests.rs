@@ -42,13 +42,15 @@ fn body() -> Object {
 }
 
 fn begin(object: &mut Object) -> damage::DamageApplication {
-    object.begin_damage_with_context(
-        40.0,
-        None,
-        crate::game_logic::combat::DamageType::Unresistable,
-        crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-        None,
-        123,
+    object.begin_detached_hit(
+        crate::game_logic::object::BodyHit::new(
+            40.0,
+            None,
+            crate::game_logic::combat::DamageType::Unresistable,
+            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+            None,
+            123,
+        ),
         &DamageHitContext::default(),
         &mut crate::game_logic::HostHealthEvents::default(),
         None,
@@ -147,13 +149,15 @@ fn ordinary_damage_within_the_same_body_band_does_not_dispatch_state_effects() {
     transition.enabled = true;
     transition.attached_ids[BodyDamageType::Damaged.ordinal() as usize] = vec![77];
     object.condition.damage.transition_damage_fx = Some(Box::new(transition));
-    let mut application = object.begin_damage_with_context(
-        5.0,
-        None,
-        crate::game_logic::combat::DamageType::Unresistable,
-        crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-        None,
-        124,
+    let mut application = object.begin_detached_hit(
+        crate::game_logic::object::BodyHit::new(
+            5.0,
+            None,
+            crate::game_logic::combat::DamageType::Unresistable,
+            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+            None,
+            124,
+        ),
         &DamageHitContext::default(),
         &mut crate::game_logic::HostHealthEvents::default(),
         None,
