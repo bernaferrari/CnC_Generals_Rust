@@ -1228,8 +1228,8 @@ mod tests {
             (0, 0.75, 999_999.0),
             (0, 1.0, 999_998.5),
         ] {
+            apply_prepared(None, &mut source);
             let actor = source.host_object_mut(id).unwrap();
-            clear_ai_order(actor);
             actor.motion.navigation.queue_for_path_frame = retry;
             actor.motion.locomotor.group_speed_factor = group_speed;
             actor.motion.locomotor.desired_speed = speed;

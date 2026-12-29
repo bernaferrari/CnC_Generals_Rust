@@ -6,7 +6,7 @@ const GROUND: PathfindLayerEnum = PathfindLayerEnum::Ground;
 
 /// The stamp alone identifies discovered cells. Only a successful relaxation
 /// can publish a cell, and every published cell except the start has a parent.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct AttackPathSlot {
     stamp: u32,
     cost: i32,
@@ -33,8 +33,15 @@ impl AttackPathScratch {
             self.stamp = 1;
         }
         self.width = grid.width as usize;
-        self.slots
-            .resize(self.width * grid.height as usize, AttackPathSlot::default());
+        self.slots.resize(
+            self.width * grid.height as usize,
+            AttackPathSlot {
+                stamp: 0,
+                cost: 0,
+                parent: start,
+                closed: false,
+            },
+        );
         self.open.clear();
         self.allocated = 0;
         self.relax(start, start, 0, || 0);
