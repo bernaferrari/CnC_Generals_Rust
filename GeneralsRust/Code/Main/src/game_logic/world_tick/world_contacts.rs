@@ -11,6 +11,22 @@ use generals_sim::pathfinding::PathfindLayerEnum;
 const ELBOW: f32 = 0.3;
 const MARCH_LIMIT: f32 = 1.8;
 
+// A walker caught on a moving bumper must also step toward a shoulder.
+// Otherwise the minimum separating normal carries them in front of the
+// vehicle forever. Keep the normal correction and add at most one stride
+// of lateral movement. Side contacts and receding hulls need no help.
+fn step_off_bumper(push: Vec3, offset: Vec3, stride: Vec3) -> Vec3 {
+    if push.dot(stride) <= 0. {
+        return push;
+    }
+    let distance = stride.length();
+    let forward = stride / distance;
+    let across = Vec3::new(-forward.z, 0., forward.x);
+    let extra = (push.dot(forward) - push.dot(across).abs()).clamp(0., distance);
+    let side = if offset.dot(across) > 0. { across } else { -across };
+    push + side * extra
+}
+
 #[derive(Default)]
 pub(super) struct WorldContacts {
     changes: std::collections::BTreeMap<u32, Correction>,
@@ -305,10 +321,11 @@ impl WorldContacts {
                 }
             }
             (Walker(r), Chassis) => {
-                // Clear at least one ordinary hull stride before the next tick.
-                let limit = (b.physical_velocity().with_y(0.).length()
-                    * generals_sim::time::LOGIC_FRAME_TIMESTEP).clamp(0.8, 4.);
-                self.add(a, Hull::of(b).push_disc(-delta, r), limit);
+                let stride = b.physical_velocity().with_y(0.) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
+                let push = Hull::of(b).push_disc(-delta, r);
+                let step = step_off_bumper(push, -delta, stride);
+                let limit = (stride.length_squared() + (step - push).length_squared()).sqrt().clamp(0.8, 4.);
+                self.add(a, step, limit);
             }
             (Walker(r), FixedStone(s)) => {
                 self.add(
@@ -766,6 +783,9 @@ impl GameLogic {
             && o.get_position() == to
         {
             o.set_ground_height_residual(ground, true);
+            if let Body::Walker(radius) = body {
+                self.fieldcraft.room.note_displacement(o, radius, self.frame);
+            }
             if matches!(body, Body::Loose(_)) {
                 // Carry only accepted travel. Contact adds to existing motion,
                 // while an inertial step replaces it after the collision sweep.
@@ -799,6 +819,22 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_walker_slips_off_a_moving_bumper_without_losing_separation() {
+        for forward in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z] {
+            let side = Vec3::new(-forward.z, 0., forward.x);
+            let nose = forward * 12.;
+            for shoulder in [side, -side] {
+                let push = step_off_bumper(2. * forward, nose + shoulder, forward);
+                assert_eq!(push, 2. * forward + shoulder);
+                assert_eq!(step_off_bumper(shoulder, nose, forward), shoulder);
+            }
+            assert_eq!(step_off_bumper(forward, nose, Vec3::ZERO), forward);
+            assert_eq!(step_off_bumper(forward, nose, -forward), forward);
+            assert_eq!(step_off_bumper(Vec3::ZERO, nose, forward), Vec3::ZERO);
+        }
+    }
 
     #[test]
     fn mixed_parking_and_march_limits_are_independent_of_neighbor_order() {

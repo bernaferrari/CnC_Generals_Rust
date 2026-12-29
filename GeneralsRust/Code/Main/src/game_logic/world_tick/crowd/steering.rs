@@ -413,13 +413,19 @@ impl HeadingSearch<'_> {
         // must not cause a vehicle to ask everyone ahead to step aside.
         if !errand && plan.asked.is_empty() {
             let boxed = crowd.fan[best].2.abs() > 0.7 || free[best] < 0.45 * look;
+            // A driver at the back of a queue cannot reach everyone in
+            // sight. Leave room to start even at rest, but only warn walkers
+            // along the reachable part of the next second of travel.
+            let direct = goal.queue.map_or(free[0], |room| free[0].min(room));
+            let advance = me.velocity.dot(goal.want).max(0.).min(direct);
+            let warn = (advance + 0.2 * pace + me.radius).min(1.5 * pace);
             for &YieldCandidate {
                 distance: way,
                 id,
                 is_walker,
             } in &self.candidates
             {
-                if (is_walker && !me.is_walker && way < pace * 1.5)
+                if (is_walker && !me.is_walker && way < warn)
                     || (boxed
                         && (me.is_walker == is_walker || goal.stalled_walker(me))
                         && way < look)

@@ -363,3 +363,45 @@ fn steering_commits_a_prediction_only_once_and_only_for_the_same_leg() {
         assert!(crowd.requests.is_empty());
     }
 }
+
+#[test]
+fn a_queued_vehicle_only_asks_pedestrians_within_reach() {
+    let world = GameLogic::new();
+    let grid = PathfindingGrid::new(400., 400., 10.);
+    let mut template = ThingTemplate::new("QueuingVehicle");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    let mut driver = Object::new(template, ObjectId(1), Team::USA);
+    driver.loco_appearance = LocomotorAppearance::Treads;
+    driver.set_position(Vec3::new(200., 0., 200.));
+    driver.set_physical_velocity(Vec3::X * 30.);
+    let me = Body::from_object(&world, &driver).unwrap();
+    let crowd = Crowd {
+        fan: steering_fan(),
+        ..Crowd::default()
+    };
+    let mut search = HeadingSearch::new(&crowd, &me, Vec2::X, 30., 45.);
+    let walker = |id, distance| YieldCandidate {
+        id: ObjectId(id),
+        distance,
+        is_walker: true,
+    };
+    search.candidates = vec![walker(2, 6.), walker(3, 20.)];
+    let requests = |queue| {
+        let goal = SteeringGoal {
+            want: Vec2::X,
+            left: 100.,
+            doorway_guided: false,
+            queue,
+            stalled: false,
+            close_pass: false,
+        };
+        let mut plan = Plan::default();
+        search.finish_plan(&crowd, &grid, &driver, &goal, &mut plan);
+        plan.asked
+    };
+    assert_eq!(requests(Some(0.)), [(ObjectId(2), Vec2::X)]);
+    assert_eq!(
+        requests(None),
+        [(ObjectId(2), Vec2::X), (ObjectId(3), Vec2::X)]
+    );
+}

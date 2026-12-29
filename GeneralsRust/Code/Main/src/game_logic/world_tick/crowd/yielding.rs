@@ -135,7 +135,7 @@ impl GameLogic {
         let room = &self.fieldcraft.room;
         if room
             .errand(body.id)
-            .is_some_and(|e| self.frame < e.since + 12)
+            .is_some_and(|e| !e.can_step_aside(self.frame))
         {
             return None;
         }

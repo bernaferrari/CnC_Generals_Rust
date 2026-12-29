@@ -474,15 +474,40 @@ fn displaced_walker_keeps_its_post_until_the_return_trip_ends() {
         Some(home.xz())
     );
 
-    // An unsuccessful return must not reserve the post indefinitely.
-    let unit = world.host_object_mut(id).unwrap();
-    for _ in 0..unit.movement_yield.move_away_frames {
-        unit.tick_move_away_state(None);
+    // A shove can interrupt a return. Retry it, without letting another
+    // driver immediately restart the sidestep or holding the post forever.
+    for now in [82, 122, 162] {
+        let unit = world.host_object_mut(id).unwrap();
+        for _ in 0..unit.movement_yield.move_away_frames {
+            unit.tick_move_away_state(None);
+        }
+        assert!(!world.fieldcraft.room.errand(id).unwrap().can_step_aside(now));
+        world.frame = now;
+        world.go_back();
+        world.trade_places();
+        assert_eq!(world.fieldcraft.room.bound_for(id, home.xz()), now < 162);
     }
-    world.frame = 82;
-    world.go_back();
-    world.trade_places();
-    assert!(!world.fieldcraft.room.bound_for(id, home.xz()));
+}
+
+#[test]
+fn passive_displacement_starts_one_return_to_the_assigned_post() {
+    let mut template = ThingTemplate::new("ShovedWalker");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    let id = ObjectId(1);
+    let mut soldier = Object::new(template, id, Team::USA);
+    let mut room = ElbowRoom::default();
+    let home = Vec2::splat(100.);
+    room.assign([(id, home)].into_iter());
+    for step in 0..=16 {
+        soldier.set_position(Vec3::new(100. + step as f32, 0., 100.));
+        room.note_displacement(&soldier, 3., step);
+    }
+    let return_trip = room.errand(id).unwrap();
+    assert_eq!(return_trip.post, home);
+    assert_eq!(return_trip.since, 7);
+    room.release_post(id);
+    room.note_displacement(&soldier, 3., 17);
+    assert!(room.errand(id).is_none());
 }
 
 #[test]

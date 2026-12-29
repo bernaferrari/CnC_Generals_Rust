@@ -39,6 +39,12 @@ pub(super) struct Errand {
     tries: u8,
 }
 
+impl Errand {
+    pub(super) fn can_step_aside(self, now: u32) -> bool {
+        !self.back && now.wrapping_sub(self.since) >= 12
+    }
+}
+
 /// The post assigned to one member of a group order.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Berth {
@@ -215,6 +221,25 @@ impl ElbowRoom {
             .filter(|post| post.distance_squared(at) <= 48. * 48.)
     }
 
+    /// A contact can move a stationary soldier without a steering request.
+    /// Only the first displacement starts the timer. Further contacts must
+    /// not postpone the return indefinitely or move its destination.
+    pub(super) fn note_displacement(&mut self, unit: &Object, radius: f32, now: u32) {
+        if self.berths.is_empty()
+            || unit.ai_state() != AIState::Idle
+            || unit.movement.target_position.is_some()
+            || self.errands.contains_key(&unit.id)
+        {
+            return;
+        }
+        let at = unit.get_position().xz();
+        if let Some(post) = self.yield_post(unit.id, at)
+            && post.distance_squared(at) > (2. * radius).powi(2)
+        {
+            self.ask(unit.id, post, now);
+        }
+    }
+
     /// Repeated sidesteps preserve the first return destination.
     pub(super) fn ask(&mut self, id: ObjectId, from: Vec2, now: u32) {
         let errand = self.errands.entry(id).or_insert(Errand {
@@ -351,7 +376,12 @@ impl GameLogic {
                 return true;
             }
             let at = o.get_position().xz();
-            if errand.back || errand.tries > 2 || at.distance(errand.post) < 3. {
+            // Being issued a return path does not mean the walker arrived.
+            // A second contact can interrupt that path before completion.
+            if errand.tries >= 3
+                || at.distance(errand.post) < 3.
+                || (errand.back && !self.fieldcraft.room.bound_for(id, errand.post))
+            {
                 return false;
             }
             let taken = |position| self.return_lane_occupied(o, position);

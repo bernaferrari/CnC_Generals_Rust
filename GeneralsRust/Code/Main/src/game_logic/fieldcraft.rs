@@ -145,7 +145,7 @@ pub(crate) struct TrafficExperiment {
 impl Default for TrafficExperiment {
     fn default() -> Self {
         Self {
-            lane_strength: 0.2,
+            lane_strength: 0.125,
             congestion_price: 2.0,
             rank_by_destination: true,
         }
