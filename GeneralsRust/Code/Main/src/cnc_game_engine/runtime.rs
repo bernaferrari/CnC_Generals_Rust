@@ -717,8 +717,7 @@ impl RuntimeHostBridge {
             writeln!(payload, "bootstage.{index}={elapsed_ms}|{state}:{phase}")?;
         }
         let steady_samples = self.update_cpu_samples.saturating_sub(WARMUP_FRAMES);
-        if steady_samples > 0 {
-            let mean_us = self.update_cpu_us_total / steady_samples;
+        if let Some(mean_us) = self.update_cpu_us_total.checked_div(steady_samples) {
             writeln!(payload, "update_cpu_ms={:.3}", mean_us as f64 / 1000.0)?;
         }
         writeln!(payload, "map={}", snapshot.map)?;

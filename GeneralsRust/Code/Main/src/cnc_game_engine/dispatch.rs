@@ -1112,7 +1112,7 @@ impl CnCGameEngine {
     pub(super) fn capture_runtime_world_status(&self) -> RuntimeWorldStatus {
         let logic = self.game_logic.host();
         let (damage, kills) = logic.feedback.health_events.cumulative_totals();
-        let radar_pixels = logic.radar().get_terrain_texture().chunks_exact(4)
+        let radar_pixels = logic.radar().get_terrain_texture().as_chunks::<4>().0.iter()
             .filter(|px| px[0] | px[1] | px[2] != 0)
             .count() as u32;
         RuntimeWorldStatus {
@@ -1202,7 +1202,7 @@ impl CnCGameEngine {
             .simulation
             .sim_worker
             .as_ref()
-            .map(|worker| runtime::WorkerStatus::capture(worker))
+            .map(runtime::WorkerStatus::capture)
             .unwrap_or_default();
 
         RuntimeHostSnapshot {

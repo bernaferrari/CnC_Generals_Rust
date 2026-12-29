@@ -102,6 +102,24 @@ fn cluster_mines_delivery_resumes_after_roundtrip() {
 }
 
 #[test]
+fn wrong_runtime_owner_rejects_the_whole_roster_before_applying_body_state() {
+    let mut world = GameLogic::new();
+    let template = ThingTemplate::new("RuntimeOwner");
+    world.definitions.templates.insert(template.name.clone(), template);
+    let first = world.create_object("RuntimeOwner", Team::USA, Vec3::ZERO).unwrap();
+    let second = world.create_object("RuntimeOwner", Team::USA, Vec3::X).unwrap();
+    let mut snapshot = capture_record(&world).unwrap();
+    let original = world.host_object(first).unwrap().status.weapon.aiming;
+    snapshot.objects.get_mut(&first).unwrap().lifecycle.runtime.aiming_weapon = !original;
+
+    let mut missing = snapshot.objects.remove(&second).unwrap();
+    missing.id = ObjectId(u32::MAX - 1);
+    snapshot.objects.insert(missing.id, missing);
+    assert!(matches!(apply(&snapshot, &mut world), Err(SaveLoadError::Corrupted(_))));
+    assert_eq!(world.host_object(first).unwrap().status.weapon.aiming, original);
+}
+
+#[test]
 fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
     let mut world = GameLogic::new();
     let template = crate::game_logic::ThingTemplate::new("TurretOwner");

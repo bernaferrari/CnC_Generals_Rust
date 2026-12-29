@@ -630,6 +630,12 @@ fn validate_receiving(
     Ok(())
 }
 
+fn receiving_object(game_logic: &mut GameLogic, id: ObjectId) -> SaveLoadResult<&mut Object> {
+    game_logic.objects.get_mut(&id).ok_or_else(|| {
+        SaveLoadError::Corrupted(format!("missing runtime owner for object {}", id.0))
+    })
+}
+
 pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> SaveLoadResult<()> {
     if snapshot.objects.len() != game_logic.host_objects().registered_len() {
         return Err(SaveLoadError::Corrupted(
@@ -644,14 +650,15 @@ pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> Sav
     let records: Vec<_> = game_logic
         .host_objects()
         .registered_keys()
-        .map(|id| &snapshot.objects[id])
-        .collect();
+        .map(|id| {
+            snapshot.objects.get(id).ok_or_else(|| {
+                SaveLoadError::Corrupted(format!("missing runtime record for object {}", id.0))
+            })
+        })
+        .collect::<SaveLoadResult<_>>()?;
     for record in &records {
         let saved = &record.lifecycle.runtime;
-        let object = game_logic
-            .objects
-            .get_mut(&record.id)
-            .expect("validated saved Object owner");
+        let object = receiving_object(game_logic, record.id)?;
         object.active_body_ledger.next_damage_fx_time = saved.body.next_fx_time;
         object.active_body_ledger.last_damage_fx_done = saved.body.last_fx;
         object.targeting.target_location = saved.target_position;
@@ -663,10 +670,7 @@ pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> Sav
     }
     for record in &records {
         let saved = &record.lifecycle.runtime;
-        let object = game_logic
-            .objects
-            .get_mut(&record.id)
-            .expect("validated saved Object owner");
+        let object = receiving_object(game_logic, record.id)?;
         if let Some(topple) = &saved.structure_topple {
             object.restore_owned_structure_topple(
                 topple.runtime.clone(),
@@ -678,12 +682,16 @@ pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> Sav
         object.motion.loose.clone_from(&saved.loose);
     }
     for record in records {
-        apply_clocks(game_logic, record.id, &record.lifecycle.runtime);
+        apply_clocks(game_logic, record.id, &record.lifecycle.runtime)?;
     }
     Ok(())
 }
 
-fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeSnapshot) {
+fn apply_clocks(
+    game_logic: &mut GameLogic,
+    id: ObjectId,
+    entry: &ObjectRuntimeSnapshot,
+) -> SaveLoadResult<()> {
     let selected_locomotor = entry
         .locomotor
         .cur_locomotor_name
@@ -706,60 +714,60 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
         *game_logic
             .objects
             .pilot_find_vehicle_mut(id)
-            .expect("validated receiving pilot module") = saved;
+            .ok_or_else(|| {
+                SaveLoadError::Corrupted(format!("missing pilot module for object {}", id.0))
+            })? = saved;
     }
-    if let Some(object) = game_logic.objects.get_mut(&id) {
-        object.core.script_targetable = entry.script_targetable;
-        object.status.masked = entry.masked;
-        object.armament.bonuses.nationalism = entry.nationalism;
-        object.armament.bonuses.fanaticism = entry.fanaticism;
-        object.core.selectable = entry.selectable;
-        object.core.single_use_command_used = entry.controls.single_use_command_used;
-        object.orders.ai_attitude = entry.controls.ai_attitude;
-        object.display.appearance.custom_indicator_color = entry.controls.custom_indicator_color;
-        object.sensors.vision.vision_range = entry.controls.vision_range;
-        object.sensors.vision.shroud_clearing_range = entry.controls.shroud_clearing_range;
-        object.sensors.vision.shroud_range = entry.controls.shroud_range;
-        object.armament.firing.pre_attack_ready_at = entry.firing.pre_attack_ready_at;
-        object.armament.firing.pre_attack_target = entry.firing.pre_attack_target;
-        object.armament.firing.consecutive_shot_target = entry.firing.consecutive_shot_target;
-        object.armament.firing.max_shots_to_fire = entry.firing.max_shots_to_fire;
-        entry.turret.apply(object);
-        object.armament.bonuses.solo = entry.combat.weapon_bonus_solo;
-        object.armament.bonuses.is_receiving_difficulty_bonus = entry.combat.weapon_bonus_solo != 0;
-        object.transit.passengers.exit_path_cursor =
-            generals_sim::containment_exit::ExitPathCursor::from_saved(
-                entry.combat.which_exit_path,
-            );
-        object.display.appearance.cheer_timer = entry.combat.cheer_timer;
-        set_object_special_cheering(object, entry.combat.special_cheering);
-        for (state, targets) in object
-            .armament
-            .firing
-            .weapon_instances
-            .iter_mut()
-            .zip(&entry.combat.weapon_scatter_targets)
-        {
-            state.restore_scatter_targets(targets.clone());
-        }
-        object.armament.bonuses.horde = entry.combat.weapon_bonus_horde;
-        object.armament.bonuses.enthusiastic = entry.combat.weapon_bonus_enthusiastic;
-        object.armament.bonuses.subliminal = entry.combat.weapon_bonus_subliminal;
-        object.display.appearance.safe_occlusion_frame = entry.combat.safe_occlusion_frame;
-        object.display.appearance.health_box_offset = entry.combat.health_box_offset;
-        object.armament.firing.last_fire_frame = entry.combat.last_fire_frame;
-        object.orders.is_recruitable = entry.navigation.is_recruitable;
-        object.motion.collision.ignore_collisions_until_frame =
-            entry.navigation.ignore_collisions_until_frame;
-        object.motion.navigation.final_position = FinalPosition::new(
-            entry.navigation.final_position,
-            entry.navigation.do_final_position,
-        );
-        object.motion.blocking.ignored_obstacle_id = entry.navigation.ignored_obstacle_id;
-        object.motion.collision.can_path_through_units = entry.navigation.can_path_through_units;
-        object.orders.last_command_source = entry.navigation.last_command_source;
-        entry.locomotor.apply(object, selected_locomotor);
+    let object = receiving_object(game_logic, id)?;
+    object.core.script_targetable = entry.script_targetable;
+    object.status.masked = entry.masked;
+    object.armament.bonuses.nationalism = entry.nationalism;
+    object.armament.bonuses.fanaticism = entry.fanaticism;
+    object.core.selectable = entry.selectable;
+    object.core.single_use_command_used = entry.controls.single_use_command_used;
+    object.orders.ai_attitude = entry.controls.ai_attitude;
+    object.display.appearance.custom_indicator_color = entry.controls.custom_indicator_color;
+    object.sensors.vision.vision_range = entry.controls.vision_range;
+    object.sensors.vision.shroud_clearing_range = entry.controls.shroud_clearing_range;
+    object.sensors.vision.shroud_range = entry.controls.shroud_range;
+    object.armament.firing.pre_attack_ready_at = entry.firing.pre_attack_ready_at;
+    object.armament.firing.pre_attack_target = entry.firing.pre_attack_target;
+    object.armament.firing.consecutive_shot_target = entry.firing.consecutive_shot_target;
+    object.armament.firing.max_shots_to_fire = entry.firing.max_shots_to_fire;
+    entry.turret.apply(object);
+    object.armament.bonuses.solo = entry.combat.weapon_bonus_solo;
+    object.armament.bonuses.is_receiving_difficulty_bonus = entry.combat.weapon_bonus_solo != 0;
+    object.transit.passengers.exit_path_cursor =
+        generals_sim::containment_exit::ExitPathCursor::from_saved(entry.combat.which_exit_path);
+    object.display.appearance.cheer_timer = entry.combat.cheer_timer;
+    set_object_special_cheering(object, entry.combat.special_cheering);
+    for (state, targets) in object
+        .armament
+        .firing
+        .weapon_instances
+        .iter_mut()
+        .zip(&entry.combat.weapon_scatter_targets)
+    {
+        state.restore_scatter_targets(targets.clone());
     }
+    object.armament.bonuses.horde = entry.combat.weapon_bonus_horde;
+    object.armament.bonuses.enthusiastic = entry.combat.weapon_bonus_enthusiastic;
+    object.armament.bonuses.subliminal = entry.combat.weapon_bonus_subliminal;
+    object.display.appearance.safe_occlusion_frame = entry.combat.safe_occlusion_frame;
+    object.display.appearance.health_box_offset = entry.combat.health_box_offset;
+    object.armament.firing.last_fire_frame = entry.combat.last_fire_frame;
+    object.orders.is_recruitable = entry.navigation.is_recruitable;
+    object.motion.collision.ignore_collisions_until_frame =
+        entry.navigation.ignore_collisions_until_frame;
+    object.motion.navigation.final_position = FinalPosition::new(
+        entry.navigation.final_position,
+        entry.navigation.do_final_position,
+    );
+    object.motion.blocking.ignored_obstacle_id = entry.navigation.ignored_obstacle_id;
+    object.motion.collision.can_path_through_units = entry.navigation.can_path_through_units;
+    object.orders.last_command_source = entry.navigation.last_command_source;
+    entry.locomotor.apply(object, selected_locomotor);
+    Ok(())
 }
 
 /// Contact and aiming use squared speeds. Reject values that would overflow

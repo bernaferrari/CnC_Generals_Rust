@@ -77,9 +77,7 @@ impl PresentationFrame {
         // Hidden UI counts cannot establish actual occupancy. A hostless or
         // deserialized frame must not manufacture a containment decision.
         let authoritative_count = target.occupants.normal_enter_authoritative_occupant_count?;
-        let Some(capacity) = target.normal_enter_capacity() else {
-            return None;
-        };
+        let capacity = target.normal_enter_capacity()?;
 
         let same_controller = self.normal_enter_controller_matches_local(target);
         let shared_tracker = target.transport.is_tunnel_network
@@ -895,7 +893,7 @@ impl PresentationFrame {
             crate::game_logic::KindOf::ForceAttackable => obj.selection.is_force_attackable,
             crate::game_logic::KindOf::AlwaysSelectable => obj.selection.always_selectable,
             crate::game_logic::KindOf::RejectUnmanned => obj.capture.reject_unmanned,
-            _ => obj.kind_of.iter().any(|k| *k == kind),
+            _ => obj.kind_of.contains(&kind),
         }
     }
 

@@ -17,10 +17,10 @@ impl NativeCameraContinuation {
         extras.constraints.validate()?;
         extras.camera_settings.validate()?;
         extras.shake_policy.validate()?;
-        if let Some((scroll, previous)) = extras.filter {
-            if !scroll.is_finite() || !previous.is_finite() {
-                return Err("invalid camera filter scroll".into());
-            }
+        if let Some((scroll, previous)) = extras.filter
+            && (!scroll.is_finite() || !previous.is_finite())
+        {
+            return Err("invalid camera filter scroll".into());
         }
         let timing = extras.rotation_timing;
         if !camera.axes.yaw.matches_timing(timing) {

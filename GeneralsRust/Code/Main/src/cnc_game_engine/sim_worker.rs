@@ -273,7 +273,7 @@ impl StepExchange {
             }
             self.late.push_back(sample);
         }
-        let buckets = self.tick_ms.get_or_insert_with(|| [0; TICK_BUCKETS]);
+        let buckets = self.tick_ms.get_or_insert([0; TICK_BUCKETS]);
         let ms = elapsed.as_nanos().div_ceil(1_000_000);
         buckets[ms.min((TICK_BUCKETS - 1) as u128) as usize] += 1;
     }
@@ -1546,7 +1546,7 @@ impl super::CnCGameEngine {
         let client_frame = self.control.game_client.get_frame();
         let pending_gather_attempts = std::mem::take(&mut self.orders.pending_physical_gather_attempts);
         let tracked_carriers = self.orders.physical_gather_carrier_ids.clone();
-        let playability = self.host.interactive_playability.clone();
+        let playability = self.host.interactive_playability;
         let cached_particle_grid = self
             .simulation.last_tick_meta
             .as_ref()
