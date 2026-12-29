@@ -1,3 +1,6 @@
+#[path = "common/player_slots.rs"]
+mod player_slots;
+
 use game_engine::common::system::DataChunkOutput;
 use generals_main::game_logic::{
     AIState, DockKind, GameLogic, GameMode, HostGeometryInfo, HostGeometryType, ObjectId, Player,
@@ -49,7 +52,7 @@ fn map_file(root: &Path, area: (f32, f32), area_name: &str) -> std::path::PathBu
     path
 }
 
-fn world(map: &Path) -> GameLogic {
+fn prepare_world(map: &Path) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     // The live AI state must come from an admitted source so the actual
     // world snapshot can validate and preserve its continuation.
@@ -61,8 +64,9 @@ fn world(map: &Path) -> GameLogic {
         .expect("receiving truck AI source");
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().unwrap()));
+    let [owner] = player_slots::free_player_ids(&world);
     world.add_player(
-        Player::new(1, Team::USA, "Warehouse Owner", true).with_script_identity("Warehouse Owner"),
+        Player::new(owner, Team::USA, "Warehouse Owner", true).with_script_identity("Warehouse Owner"),
     );
 
     let geometry = HostGeometryInfo {
@@ -93,10 +97,6 @@ fn world(map: &Path) -> GameLogic {
     warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
     warehouse.docking.dock_starting_boxes = Some(WAREHOUSE_STOCK);
 
-    world
-}
-
-fn prepare_world(mut world: GameLogic) -> (GameLogic, ObjectId) {
     let warehouse = world
         .create_object(
             "TwitchWarehouse",
@@ -105,7 +105,7 @@ fn prepare_world(mut world: GameLogic) -> (GameLogic, ObjectId) {
         )
         .unwrap();
     let truck = world
-        .create_object_for_player("TwitchTruck", 1, TRUCK_START)
+        .create_object_for_player("TwitchTruck", owner, TRUCK_START)
         .unwrap();
     assert_eq!((warehouse, truck), (ObjectId(1), ObjectId(2)));
     world
@@ -133,7 +133,7 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
     // stream position the due action consumes: polygon coordinates
     // draw nothing, so every prepared world shares the same stream.
     let reference_map = map_file(root.path(), (0.0, 0.0), "ReferenceArea");
-    let (mut reference, _) = prepare_world(world(&reference_map));
+    let (mut reference, _) = prepare_world(&reference_map);
     assert_eq!(reference.update_with_dt(1.0 / 30.0).steps_run, 1);
     let initial = SnapshotBuilder::new()
         .create_world_snapshot(&reference)
@@ -145,6 +145,10 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
         TRUCK_START.x + random.next_int(-4, 4) as f32,
         TRUCK_START.z + random.next_int(-4, 4) as f32,
     );
+    // The failed dock action exhausts this fixture's accessible sources.
+    // Regrouping enters AIIdleState::onEnter (AIStates.cpp:1304), which
+    // draws its initial sleep offset after the two warehouse offsets.
+    random.next_int(0, 60);
     let expected_words = random.seed_words();
 
     let owner_map = map_file(root.path(), expected, "OwnerWarehouseTwitchArea");
@@ -153,8 +157,8 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
         (expected.0 + 70.0, expected.1 + 70.0),
         "PeerWarehouseTwitchArea",
     );
-    let mut owner = prepare_world(world(&owner_map));
-    let mut peer = prepare_world(world(&peer_map));
+    let mut owner = prepare_world(&owner_map);
+    let mut peer = prepare_world(&peer_map);
     assert_eq!(owner.1, peer.1);
 
     for (logic, truck) in [(&mut owner.0, owner.1), (&mut peer.0, peer.1)] {
@@ -191,7 +195,10 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
             None,
             "the failed dock action must release the holder claim"
         );
-        let position = logic.host_object(truck).unwrap().get_position();
+        let unit = logic.host_object(truck).unwrap();
+        assert_eq!(unit.ai_state(), AIState::Idle);
+        assert_eq!(unit.work.supply.truck_state, SupplyTruckState::Regrouping);
+        let position = unit.get_position();
         assert!(
             (position.x - expected.0).abs() < 0.001,
             "{position:?} {expected:?}"
@@ -211,7 +218,7 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
         let snapshot = SnapshotBuilder::new().create_world_snapshot(logic).unwrap();
         assert_eq!(
             snapshot.logic_rng_seed_words, expected_words,
-            "the dock action must consume exactly two integer draws"
+            "two dock offsets and one idle entry must consume exactly three draws"
         );
     }
 
