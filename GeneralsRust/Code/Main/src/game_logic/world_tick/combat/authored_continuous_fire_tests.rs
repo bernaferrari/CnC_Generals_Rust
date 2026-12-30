@@ -2,6 +2,12 @@
 use super::*;
 
 fn world(primary_one: &str, secondary_one: &str, delay: u32, ground_coast: u32) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
+    world_with_primary("TrackerGround", primary_one, secondary_one, delay, ground_coast)
+}
+
+fn world_with_primary(
+    primary: &str, primary_one: &str, secondary_one: &str, delay: u32, ground_coast: u32,
+) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut game = GameLogic::new();
     for (id, team) in [(1, Team::USA), (2, Team::GLA)] {
         let mut player = Player::new(id, team, "Tracker", id == 1);
@@ -23,11 +29,12 @@ Object TrackerSetShooter\n\
  Body = ActiveBody BodyTag\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n";
     game.admit_receiving_module_content(
         crate::assets::ReceivingObjectContent::from_sources([
-            ("tracker-set.ini".into(), objects.into()),
+            ("tracker-set.ini".into(), objects.replace("TrackerGround", primary)),
         ]).unwrap(),
     ).unwrap();
     let ini = format!("Weapon TrackerGround\n PrimaryDamage = 1\n DamageType = UNRESISTABLE\n AttackRange = 150\n DelayBetweenShots = {delay}\n ContinuousFireOne = {primary_one}\n ContinuousFireTwo = 6\n ContinuousFireCoast = {ground_coast}\n WeaponBonus = CONTINUOUS_FIRE_MEAN RATE_OF_FIRE 200%\n WeaponSpeed = 999999\n ProjectileObject = NONE\n AntiGround = Yes\nEnd\n\
 Weapon TrackerAir\n PrimaryDamage = 1\n DamageType = UNRESISTABLE\n AttackRange = 150\n DelayBetweenShots = {delay}\n ContinuousFireOne = {secondary_one}\n ContinuousFireTwo = 8\n ContinuousFireCoast = 2000\n WeaponBonus = CONTINUOUS_FIRE_MEAN RATE_OF_FIRE 200%\n WeaponSpeed = 999999\n ProjectileObject = NONE\n AntiGround = Yes\n AntiAirborneVehicle = Yes\nEnd\n");
+    let ini = ini.replace("TrackerGround", primary);
     let mut definitions = HashMap::new();
     assert_eq!(crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(
         &mut definitions, &ini,
@@ -49,6 +56,23 @@ Weapon TrackerAir\n PrimaryDamage = 1\n DamageType = UNRESISTABLE\n AttackRange 
 fn shot(game: &mut GameLogic, shooter: ObjectId, frame: u32) {
     game.timing.frame = frame;
     game.update_combat(&[shooter], 1.0 / 30.0).unwrap();
+}
+
+#[test]
+fn named_gattling_uses_the_fired_rule_even_outside_a_defense_battery() {
+    let (mut game, id, _, _) = world_with_primary("GattlingBuildingGun", "1", "3", 0, 1000);
+    shot(&mut game, id, 100);
+    shot(&mut game, id, 101);
+    let actor = game.host_object(id).unwrap();
+    assert_eq!(actor.armament.firing.consecutive_shots_at_target, 2);
+    assert_eq!(actor.armament.discharge.continuous_fire_level, 1);
+    assert_eq!(actor.armament.discharge.continuous_fire_coast_until_frame, 131);
+    let next = actor.armament.slot(0).unwrap().next_fire_frame;
+    assert!(game.apply_gattling_chain_guns_upgrade(id));
+    let actor = game.host_object(id).unwrap();
+    assert!(actor.armament.upgrades.weapon_bonus_player_upgrade);
+    let gun = actor.armament.slot(0).unwrap();
+    assert_eq!((gun.damage, gun.range, gun.next_fire_frame), (1., 150., next));
 }
 
 #[test]

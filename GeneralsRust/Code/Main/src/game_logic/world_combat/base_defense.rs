@@ -324,10 +324,10 @@ impl GameLogic {
         } else if !shot.fire_hitscan(self, effects)? {
             return Ok(());
         }
-        if self.objects.resolve(&shot.source).is_none() {
+        let Some(source) = self.objects.resolve(&shot.source) else {
             return Ok(());
-        }
-        if shot.battery == Battery::Gattling {
+        };
+        if shot.battery == Battery::Gattling && (!native || source.uses_legacy_gattling_tracker()) {
             self.advance_gattling_building_continuous_fire(id, Some(target), shot.slot);
         }
         if !native {

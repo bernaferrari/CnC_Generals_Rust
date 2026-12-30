@@ -600,16 +600,7 @@ impl GameLogic {
                 Ok(())
             }
             AuthoredOrderedUpgrade::Named(_, NamedUpgrade::WeaponBonus(_)) => {
-                let changed = self.objects.get_mut(&object_id).is_some_and(|object| {
-                    let changed = !object.armament.upgrades.weapon_bonus_player_upgrade;
-                    object.set_weapon_bonus_player_upgrade(true);
-                    changed
-                });
-                if changed {
-                    // Object.cpp:4650-4672: notify immediately on
-                    // the changed bit, before the next module/OCL.
-                    self.notify_owned_weapon_bonus_change(object_id);
-                }
+                self.enable_player_weapon_bonus(object_id);
                 if let Some(upgrade) = pending_upgrade {
                     self.behavior
                         .upgrade_effects
@@ -650,6 +641,17 @@ impl GameLogic {
                     Ok(())
                 }
             }
+        }
+    }
+
+    /// WeaponBonusUpgrade.cpp:62-68 and Object.cpp:4650-4672 update a
+    /// condition on the existing weapons, notifying only on a bit change.
+    pub(in crate::game_logic) fn enable_player_weapon_bonus(&mut self, id: ObjectId) {
+        if let Some(object) = self.objects.get_mut(&id)
+            && !object.armament.upgrades.weapon_bonus_player_upgrade
+        {
+            object.set_weapon_bonus_player_upgrade(true);
+            self.notify_owned_weapon_bonus_change(id);
         }
     }
 

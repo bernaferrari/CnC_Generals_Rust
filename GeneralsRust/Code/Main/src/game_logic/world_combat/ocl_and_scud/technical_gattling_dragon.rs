@@ -1,5 +1,14 @@
 use super::*;
 
+impl Object {
+    pub(in crate::game_logic) fn uses_legacy_gattling_tracker(&self) -> bool {
+        !self.thing().template.has_receiving_weapon_sets()
+            && crate::game_logic::host_base_defense::is_authored_gattling_building(
+                self.weapon_name_for_slot(0),
+            )
+    }
+}
+
 impl GameLogic {
     /// True when the authored primary weapon is `DragonTankFlameWeapon(/Upgraded)`.
     pub(in super::super::super) fn has_authored_dragon_flame_weapon(obj: &Object) -> bool {
@@ -27,7 +36,11 @@ impl GameLogic {
         }
         obj.armament.upgrades.applied_upgrades
             .insert(UPGRADE_CHINA_BLACK_NAPALM.to_string());
-        let _ = obj.replace_weapon_set_slot(0, Some(dragon_flame_weapon(true)));
+        if obj.thing().template.has_receiving_weapon_sets() {
+            self.enable_player_weapon_bonus(object_id);
+        } else {
+            let _ = obj.replace_weapon_set_slot(0, Some(dragon_flame_weapon(true)));
+        }
         #[cfg(test)] {
         self.observations.combat.dragon_tank_black_napalm_upgrades = self
             .observations.combat.dragon_tank_black_napalm_upgrades
@@ -70,10 +83,12 @@ impl GameLogic {
         };
         obj.armament.upgrades.applied_upgrades
             .insert(UPGRADE_CHINA_CHAIN_GUNS.to_string());
+        if obj.thing().template.has_receiving_weapon_sets() {
+            self.enable_player_weapon_bonus(object_id);
+            return true;
+        }
         let level = GattlingFireLevel::from_u8(obj.armament.discharge.continuous_fire_level);
         if is_tank {
-            // Chain Guns is a C++ WeaponBonusUpgrade, so it must retain the
-            // live weapon/barrel state rather than rebind the WeaponSet.
             obj.armament.weapon = Some(gattling_ground_weapon(level, true));
             obj.armament.secondary_weapon = Some(Box::new(gattling_air_weapon(level, true)));
         } else {

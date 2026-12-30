@@ -175,17 +175,9 @@ impl GameLogic {
             object.stamp_auto_reload_when_idle_from_slot(slot, self.timing.frame);
             return;
         };
-        // C++ has exactly one FiringTracker::shotFired notification per
-        // accepted shot (Object.cpp:1457-1467, FiringTracker.cpp:60-160).
-        // Structure gattling's specialized lane applies that notification in
-        // advance_gattling_building_continuous_fire after this shared shot
-        // operation returns. Running the generic derivation here as well
-        // double-counted the shot and alternately promoted/demoted the same
-        // tracker; leave victim/count/coast/level to that lane.
-        let specialized_structure_gattling =
-            crate::game_logic::host_base_defense::is_authored_gattling_building(
-                object.weapon_name_for_slot(0),
-            );
+        // FiringTracker.cpp:60-160 receives each shot once. Only legacy
+        // defenses without a receiving WeaponSet advance in base_defense.
+        let specialized_structure_gattling = object.uses_legacy_gattling_tracker();
         object.armament.firing.pre_attack_ready_at = 0.0;
         object.stamp_auto_reload_when_idle_from_slot(slot, self.timing.frame);
         if !specialized_structure_gattling {
@@ -209,7 +201,9 @@ impl GameLogic {
                 self.cool_down_owned_firing_tracker(id);
             } else if speed {
                 if level == 1 {
-                    // FAST set while MEAN is still present, then MEAN cleared.
+                    // FiringTracker.cpp:252-260 announces rapid fire before
+                    // setting FAST while MEAN is still present.
+                    self.queue_resolved_per_unit_sound(id, "VoiceRapidFire", true, false, None, 140);
                     if let Some(object) = self.objects.get_mut(&id) {
                         object.armament.discharge.continuous_fire_level = 3;
                     }
