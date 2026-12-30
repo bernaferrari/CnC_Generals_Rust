@@ -113,9 +113,21 @@ impl Object {
         }
     }
 
+    /// An explicit clear also settles other reasons due on this frame.
+    pub fn clear_disabled(&mut self, kind: DisabledType) -> bool {
+        if !self.clear_disable_reason(kind) {
+            return false;
+        }
+        if self.is_disabled() {
+            self.check_disabled_status();
+        }
+        true
+    }
+
     /// C++ Object.cpp:2217–2306. Only a permanent disable is explicitly
     /// cleared on the rider. Finite timers expire on the rider's own update.
-    pub fn clear_disabled(&mut self, kind: DisabledType) -> bool {
+    /// Never rescan timers here. Only the last removal emits the enabled edge.
+    fn clear_disable_reason(&mut self, kind: DisabledType) -> bool {
         let Some(index) = kind.index() else {
             return false;
         };
@@ -145,7 +157,6 @@ impl Object {
         {
             drawable.clear_tint_status(crate::object::drawable::TintStatus::DISABLED);
         }
-        self.check_disabled_status();
         if !self.is_disabled() {
             self.on_disabled_edge(false);
         }
@@ -160,7 +171,7 @@ impl Object {
         for (index, kind) in DisabledType::CONCRETE.into_iter().enumerate() {
             let until = self.disables.until[index];
             if until != NEVER && now >= until {
-                self.clear_disabled(kind);
+                self.clear_disable_reason(kind);
             }
         }
     }
@@ -315,4 +326,51 @@ impl Object {
         }
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::system::engine_stores::new_world_services;
+    use std::sync::atomic::Ordering;
+
+    #[derive(Default)]
+    struct DisableEvents(Vec<bool>);
+
+    impl BehaviorModuleInterface for DisableEvents {
+        fn on_disabled_edge(&mut self, now_disabled: bool) {
+            self.0.push(now_disabled);
+        }
+    }
+
+    #[test]
+    fn simultaneous_expirations_emit_one_enabled_edge() {
+        let world = new_world_services();
+        let frame = &world.session_flags().in_update_frame_plus_one;
+        let mut object = Object::new_test(42, 100.0);
+        object.bind_owner_world_for_test(&world);
+        let events = Arc::new(Mutex::new(DisableEvents::default()));
+        object
+            .installed
+            .behaviors
+            .push(BehaviorInterfaceHandle::injected(events.clone()));
+
+        frame.store(1, Ordering::Relaxed);
+        object.set_disabled_until(DisabledType::Held, 5);
+        object.set_disabled_until(DisabledType::Paralyzed, 5);
+        frame.store(6, Ordering::Relaxed);
+        object.check_disabled_status();
+        assert!(!object.is_disabled());
+        assert_eq!(events.lock().unwrap().0, [true, false]);
+
+        // Clearing a permanent reason must also settle a due timer, even
+        // when the regular update has not run on this frame yet.
+        object.set_disabled(DisabledType::Held);
+        object.set_disabled_until(DisabledType::Paralyzed, 10);
+        frame.store(11, Ordering::Relaxed);
+        assert!(object.clear_disabled(DisabledType::Held));
+        assert!(!object.is_disabled());
+        object.check_disabled_status();
+        assert_eq!(events.lock().unwrap().0, [true, false, true, false]);
+    }
 }
