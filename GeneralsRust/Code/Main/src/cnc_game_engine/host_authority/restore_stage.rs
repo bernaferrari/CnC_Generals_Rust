@@ -556,7 +556,7 @@ impl CnCGameEngine {
             }).map_err(HostLoadFailure::Committed)?;
         }
         let archive_loaded = game_client_archive.is_some();
-        crate::save_load::snapshot::world_runtime_persist::apply_drawable_xfer_with_archive_state(
+        crate::save_load::snapshot::world_runtime_persist::apply_drawable_xfer_to_client(
             &client_persist.drawable_xfer,
             &self.game_logic,
             &mut self.control.game_client,

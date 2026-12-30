@@ -136,6 +136,7 @@ fn pending_stealth_clear_overrides_the_previous_client_pass_after_load() {
         &decoded.world_runtime.drawable_xfer,
         &candidate,
         &mut client,
+        false,
     );
     assert_eq!(
         client

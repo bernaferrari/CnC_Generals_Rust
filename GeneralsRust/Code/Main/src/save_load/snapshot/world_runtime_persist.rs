@@ -937,16 +937,7 @@ pub(super) fn apply_world_runtime(
 /// The logic half above runs against the candidate and never mutates the
 /// still-playable client's drawable map.
 #[cfg(feature = "game_client")]
-pub fn apply_drawable_xfer_to_client(
-    drawables: &[DrawableXferPersist],
-    game_logic: &GameLogic,
-    client: &mut game_client::core::game_client::GameClient,
-) {
-    apply_drawable_xfer_with_archive_state(drawables, game_logic, client, false);
-}
-
-#[cfg(feature = "game_client")]
-pub(crate) fn apply_drawable_xfer_with_archive_state(
+pub(crate) fn apply_drawable_xfer_to_client(
     drawables: &[DrawableXferPersist],
     game_logic: &GameLogic,
     client: &mut game_client::core::game_client::GameClient,
@@ -1146,7 +1137,7 @@ mod tests {
             Some(0.625)
         );
         let mut restored_client = client(id, 0.0);
-        apply_drawable_xfer_to_client(&decoded.drawable_xfer, &candidate, &mut restored_client);
+        apply_drawable_xfer_to_client(&decoded.drawable_xfer, &candidate, &mut restored_client, false);
         assert_eq!(
             restored_client
                 .capture_drawable_xfer_visuals(id.0)
