@@ -186,7 +186,7 @@ pub struct GameLogic {
     frame: Arc<AtomicU32>,
     game_time: f32,
     random_seed: u64,
-    next_object_id: ObjectID,
+    object_ids: Arc<crate::system::engine_stores::ObjectIds>,
     all_objects: Vec<ObjectID>,
     objects: HashMap<ObjectID, Arc<RwLock<Object>>>,
     pathfinding_owner: Option<Arc<EngineStores>>,
@@ -222,7 +222,7 @@ impl GameLogic {
             frame: Arc::default(),
             game_time: 0.0,
             random_seed: 0,
-            next_object_id: 1,
+            object_ids: Arc::default(),
             all_objects: Vec::new(),
             objects: HashMap::new(),
             pathfinding_owner: None,
@@ -250,6 +250,7 @@ impl GameLogic {
     pub fn new_with_engine_stores(engine_stores: Arc<EngineStores>) -> Self {
         let mut logic = Self::with_partition(Arc::clone(&engine_stores.services().logic_managers().partition));
         logic.control_bar_overrides = Arc::clone(engine_stores.services().control_bar_overrides());
+        logic.object_ids = Arc::clone(&engine_stores.services().object_ids);
         logic.frame = Arc::clone(&engine_stores.services().logic_clock);
         logic.pathfinding_owner = Some(engine_stores);
         logic
@@ -258,6 +259,7 @@ impl GameLogic {
     pub(crate) fn new_with_world_services(services: Arc<WorldServices>) -> Self {
         let mut logic = Self::with_partition(Arc::clone(&services.logic_managers().partition));
         logic.control_bar_overrides = Arc::clone(services.control_bar_overrides());
+        logic.object_ids = Arc::clone(&services.object_ids);
         logic.frame = Arc::clone(&services.logic_clock);
         logic.world_services = Some(Arc::downgrade(&services));
         logic
@@ -325,8 +327,8 @@ impl GameLogic {
     pub fn destroy_object(&mut self, _object_id: ObjectID) {}
     pub(crate) fn destroy_object_with_borrowed_owner(&mut self, _object: &mut Object) {}
     pub fn find_object_by_id(&self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.objects.get(&object_id).cloned() }
-    pub fn allocate_object_id(&mut self) -> ObjectID { let id = self.next_object_id; self.next_object_id = id.wrapping_add(1).max(1); id }
-    pub fn get_object_id_counter(&self) -> ObjectID { self.next_object_id }
+    pub fn allocate_object_id(&mut self) -> ObjectID { self.object_ids.allocate() }
+    pub fn get_object_id_counter(&self) -> ObjectID { self.object_ids.next() }
     pub fn get_all_object_ids(&self) -> &[ObjectID] { &self.all_objects }
     pub(crate) fn contains_object_id(&self, object_id: ObjectID) -> bool { self.objects.contains_key(&object_id) }
     pub fn get_object_count(&self) -> usize { self.objects.len() }
@@ -353,7 +355,7 @@ impl GameLogic {
     pub fn get_random_seed(&self) -> u64 { self.random_seed }
     pub fn set_random_seed(&mut self, seed: u64) { self.random_seed = seed; }
     pub fn clear_all_objects(&mut self) { self.all_objects.clear(); self.objects.clear(); }
-    pub fn set_defaults(&mut self, loading_save_game: bool) { self.set_current_frame(0); if !loading_save_game { self.next_object_id = 1; } }
+    pub fn set_defaults(&mut self, loading_save_game: bool) { self.set_current_frame(0); if !loading_save_game { self.object_ids.reset(); } }
     pub fn process_destroy_list(&mut self) -> Result<(), GameLogicError> { Ok(()) }
     pub fn select_object(&mut self, _object_id: ObjectID, _create_new_selection: bool, _player_mask: PlayerMaskType, _affect_client: bool) {}
     pub fn deselect_object(&mut self, _object_id: ObjectID, _player_mask: PlayerMaskType, _affect_client: bool) {}

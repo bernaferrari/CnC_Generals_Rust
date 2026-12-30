@@ -29,6 +29,8 @@ mod weapon_history;
 mod weapon_instance;
 mod weapon_instance_combat;
 mod shell_flight;
+mod streams;
+pub use streams::VisibleProjectileStream;
 pub(crate) use weapon_instance_combat::ShotAim;
 mod weapon_range;
 

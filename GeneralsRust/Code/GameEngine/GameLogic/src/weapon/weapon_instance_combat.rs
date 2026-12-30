@@ -17,6 +17,8 @@ use generals_sim::weapon::{WeaponDeliveryDecision, WeaponDeliveryFacts, evaluate
 use glam::Vec3;
 use std::sync::{Arc, RwLock, Weak};
 
+use super::shell_flight::{Flight, Step};
+
 type Actor = Arc<RwLock<Object>>;
 
 // Only a failure *before* the first damage callback may be retried.
@@ -128,9 +130,30 @@ pub struct WeaponDelayedDamageInfo {
     bonus: WeaponBonus,
 }
 
+impl super::WeaponStore {
+    /// A scripted ground detonation has no launcher or tracked victim.
+    pub fn schedule_ground_impact(
+        &mut self,
+        template: Arc<WeaponTemplate>,
+        point: Coord3D,
+        frame: u32,
+        bonus: WeaponBonus,
+    ) {
+        self.delayed_damage_info.push(WeaponDelayedDamageInfo {
+            frame,
+            template,
+            origin: crate::common::INVALID_ID,
+            launcher: Weak::new(),
+            target: None,
+            point: position(&point),
+            bonus,
+        });
+    }
+}
+
 impl WeaponDelayedDamageInfo {
     pub(crate) fn deliver(
-        world: &WorldServices,
+        world: &Arc<WorldServices>,
         source: &mut Object,
         slot: WeaponSlotType,
         bonus: WeaponBonus,
@@ -175,6 +198,7 @@ impl WeaponDelayedDamageInfo {
             inflict_damage: true,
             current_frame: frame,
         });
+        let mut flight = None;
         let (due, at_source, direct) = match decision {
             WeaponDeliveryDecision::ImmediateDamage {
                 damage_at_source,
@@ -190,8 +214,12 @@ impl WeaponDelayedDamageInfo {
                 (frame, false, direct_object_hit)
             }
             WeaponDeliveryDecision::CreateProjectile => {
-                let frames = super::shell_flight::travel_frames(world, &template, from, point)?;
-                (frame.saturating_add(frames), false, false)
+                let mut launched = Flight::launch(world, &template, from, point)?;
+                if target.is_some() {
+                    launched.set_object_goal();
+                }
+                flight = Some(launched);
+                (frame, false, true)
             }
         };
         if at_source {
@@ -206,7 +234,13 @@ impl WeaponDelayedDamageInfo {
             point,
             bonus,
         };
-        if due == frame {
+        if let Some(flight) = flight {
+            let stream = impact.launch(world, slot, weapon.projectile_stream_id, flight)?;
+            source
+                .get_weapon_in_slot_mut(slot)
+                .ok_or(ObjectError::NoWeapon)?
+                .projectile_stream_id = stream;
+        } else if due == frame {
             impact.apply(world, Some(source))?;
         } else {
             impact.enqueue(world)?;
@@ -220,10 +254,49 @@ impl WeaponDelayedDamageInfo {
         Ok(())
     }
 
-    fn enqueue(mut self, world: &WorldServices) -> Result<(), ObjectError> {
+    fn bind_launcher(&mut self, world: &WorldServices) {
         if let Some(launcher) = world.object_registry().get_object(self.origin) {
             self.launcher = Arc::downgrade(&launcher);
         }
+    }
+
+    fn launch(
+        mut self,
+        world: &Arc<WorldServices>,
+        slot: WeaponSlotType,
+        previous: ObjectID,
+        flight: Flight,
+    ) -> Result<ObjectID, ObjectError> {
+        self.bind_launcher(world);
+        let cell = world.weapon_store();
+        let mut guard = cell.write();
+        let store = guard.as_mut().ok_or_else(|| {
+            ObjectError::WeaponFireFailed("missing receiving weapon store".into())
+        })?;
+        let id = world.allocate_projectile_id();
+        let stream = store.streams.add(
+            world,
+            &self.template,
+            self.origin,
+            slot,
+            previous,
+            id,
+            flight.position(),
+            self.target.as_ref().map(|t| t.id),
+            self.point,
+            self.frame,
+        );
+        store.projectiles.push(LiveProjectile {
+            id,
+            flight,
+            updated: self.frame,
+            payload: Some(self),
+        });
+        Ok(stream)
+    }
+
+    fn enqueue(mut self, world: &WorldServices) -> Result<(), ObjectError> {
+        self.bind_launcher(world);
         let cell = world.weapon_store();
         let mut store = cell.write();
         store
@@ -426,5 +499,77 @@ impl WeaponDelayedDamageInfo {
         info.input.shock_wave_radius = plan.shock_wave_radius;
         info.input.shock_wave_taper_off = plan.shock_wave_taper_off;
         victim.attempt_damage_at(&mut info, self.frame)
+    }
+}
+
+/// A missile can linger for its contrail after detonation. Taking its
+/// payload transfers exactly one impact to the normal damage queue.
+#[derive(Debug)]
+pub(super) struct LiveProjectile {
+    id: ObjectID,
+    flight: Flight,
+    updated: u32,
+    payload: Option<WeaponDelayedDamageInfo>,
+}
+
+impl LiveProjectile {
+    pub(super) fn sample(&self) -> (ObjectID, Vec3) {
+        (self.id, self.flight.position())
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        world: &WorldServices,
+        frame: u32,
+        due: &mut Vec<WeaponDelayedDamageInfo>,
+    ) -> Result<bool, ObjectError> {
+        if self.updated >= frame {
+            return Ok(true);
+        }
+        let actor = self
+            .payload
+            .as_ref()
+            .and_then(|hit| hit.target.as_ref())
+            .and_then(|target| target.resolve(world));
+        let target = actor
+            .as_ref()
+            .map(|actor| actor.try_read())
+            .transpose()
+            .map_err(impact_lock_error)?;
+        let target = target
+            .as_deref()
+            .filter(|unit| !unit.is_destroyed() && !unit.is_effectively_dead());
+        let goal = target.map(|unit| position(unit.get_position()));
+        while self.updated < frame {
+            let step = self.flight.advance(world, goal)?;
+            self.updated += 1;
+            match step {
+                Step::Flying => (),
+                Step::Retire => return Ok(false),
+                Step::Detonate { point, retain } => {
+                    if let Some(mut hit) = self.payload.take() {
+                        hit.point = point;
+                        hit.frame = self.updated;
+                        // Blasts stay centered at the physical detonation. A
+                        // point warhead can hit only the original actor there.
+                        if hit.template.get_primary_damage_radius(&hit.bonus) > 0.0
+                            || hit.template.get_secondary_damage_radius(&hit.bonus) > 0.0
+                            || !target.is_some_and(|unit| {
+                                let radius = unit.get_geometry_info().get_bounding_circle_radius();
+                                position(unit.get_position()).distance_squared(point)
+                                    <= radius * radius
+                            })
+                        {
+                            hit.target = None;
+                        }
+                        due.push(hit);
+                    }
+                    if !retain {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
     }
 }

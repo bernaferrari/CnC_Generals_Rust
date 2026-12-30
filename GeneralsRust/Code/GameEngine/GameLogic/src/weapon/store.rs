@@ -9,6 +9,8 @@ use crate::{GameLogicError, GameLogicResult};
 use super::masks_enums::*;
 use super::template::WeaponTemplate;
 use super::weapon_instance::Weapon;
+use super::weapon_instance_combat::LiveProjectile;
+use crate::system::engine_stores::WorldServices;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 
 /// Host-only admission memo. It follows this exact catalog through replacement;
@@ -24,6 +26,8 @@ enum HostBootstrapAdmission {
 #[derive(Debug)]
 pub struct WeaponStore {
     histories: super::weapon_history::WeaponHistories,
+    pub(super) projectiles: Vec<LiveProjectile>,
+    pub(super) streams: super::streams::Streams,
     pub(crate) weapon_templates: HashMap<String, Arc<WeaponTemplate>>,
     pub(crate) weapon_templates_by_key: HashMap<u32, Arc<WeaponTemplate>>,
     pub(crate) delayed_damage_info: Vec<WeaponDelayedDamageInfo>,
@@ -37,6 +41,8 @@ impl WeaponStore {
     pub fn new() -> Self {
         Self {
             histories: Default::default(),
+            projectiles: Vec::new(),
+            streams: Default::default(),
             weapon_templates: HashMap::new(),
             weapon_templates_by_key: HashMap::new(),
             delayed_damage_info: Vec::new(),
@@ -222,6 +228,8 @@ impl WeaponStore {
         self.weapon_templates.clear();
         self.weapon_templates_by_key.clear();
         self.delayed_damage_info.clear();
+        self.projectiles.clear();
+        self.streams.clear();
         self.last_imported_common_count = 0;
         self.host_bootstrap_admission = HostBootstrapAdmission::Pending;
         Ok(())
@@ -241,24 +249,58 @@ impl WeaponStore {
 
     /// Preserve insertion order and release the definition lock before damage
     /// can dispatch callbacks or schedule a second impact.
-    pub fn resolve_due(
-        world: &crate::system::engine_stores::WorldServices,
-        frame: u32,
-    ) -> GameLogicResult<()> {
-        let due = {
+    pub fn resolve_due(world: &Arc<WorldServices>, frame: u32) -> GameLogicResult<()> {
+        let (mut due, mut flying, has_streams) = {
             let cell = world.weapon_store();
             let mut guard = cell.write();
             let Some(store) = guard.as_mut() else {
                 return Ok(());
             };
-            store
+            let due = store
                 .delayed_damage_info
                 .extract_if(.., |hit| hit.frame <= frame)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (
+                due,
+                std::mem::take(&mut store.projectiles),
+                !store.streams.is_empty(),
+            )
         };
+        let mut result = Ok(());
+        if !flying.is_empty() || has_streams {
+            // A target lookup or a damage callback must not re-enter the store.
+            flying.retain_mut(|shot| match shot.advance(world, frame, &mut due) {
+                Ok(alive) => alive,
+                Err(crate::object::ObjectError::WeaponImpactBusy) => true,
+                Err(err) => {
+                    result = Err(GameLogicError::ModuleError(err.to_string()));
+                    false
+                }
+            });
+            let presentation = {
+                let cell = world.weapon_store();
+                let mut guard = cell.write();
+                let store = guard.as_mut().ok_or_else(|| {
+                    GameLogicError::ModuleError("weapon store removed in flight".into())
+                })?;
+                flying.append(&mut store.projectiles);
+                store.projectiles = flying;
+                (!store.streams.is_empty()).then(|| {
+                    let live = store
+                        .projectiles
+                        .iter()
+                        .map(LiveProjectile::sample)
+                        .collect();
+                    store.streams.refresh(&live, frame)
+                })
+            };
+            if let Some(presentation) = presentation {
+                presentation.publish(world);
+            }
+            due.sort_by_key(|impact| impact.frame);
+        }
         // A contended target can retry after its guard drops. Never replay
         // completed impacts or let one failed hit discard the rest of a volley.
-        let mut result = Ok(());
         let mut deferred = Vec::new();
         for impact in due {
             match impact.resolve(world) {

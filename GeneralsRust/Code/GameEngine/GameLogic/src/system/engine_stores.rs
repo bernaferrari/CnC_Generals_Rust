@@ -147,6 +147,7 @@ pub struct PresentationBridgeStores {
 
 /// Service values shared by Main and the standalone Core runtime. No Core AI.
 pub struct WorldServices {
+    pub(super) object_ids: Arc<ObjectIds>,
     // Standalone hosts supply their own AI. Core objects can reach theirs
     // without retaining the whole engine or selecting the published world.
     core_ai: std::sync::Weak<RwLock<AI>>,
@@ -294,6 +295,7 @@ impl WorldServices {
             radar_updates: Mutex::new(VecDeque::new()),
             session_flags: SessionLogicFlags::default(),
             weapon_bonuses: crate::weapon::WeaponBonusSet::new(),
+            object_ids: Arc::default(),
             logic_clock: Arc::default(),
             locomotor_store: crate::locomotor::new_locomotor_store(common.ini.locomotor_handle()),
             common,
@@ -453,6 +455,17 @@ impl WorldServices {
             + 1;
         generals_sim::scripting::program::ScriptGroup::new(id)
     }
+    pub(crate) fn allocate_projectile_id(&self) -> crate::common::ObjectID {
+        // Imported actors can predate the ID cursor. The factory and weapon
+        // callbacks otherwise draw from one sequence even inside a logic tick.
+        loop {
+            let id = self.object_ids.allocate();
+            if !self.object_registry.contains(id) {
+                return id;
+            }
+        }
+    }
+
     /// C++ `TheGameLogic->getFrame()` of this world: the frame of an update in
     /// flight on it, else its own GameLogic's frame (0 before one is bound).
     pub fn logic_frame(&self) -> u32 {
@@ -1080,24 +1093,28 @@ pub(crate) fn published_core_for_game_logic() -> Option<Arc<EngineStores>> {
         _ => None,
     }
 }
+#[track_caller]
+fn required_owner() -> PublishedOwner {
+    let Some(owner) = published_owner() else {
+        panic!("No world bound. Scope the operation with with_active_stores or with_world_services");
+    };
+    owner
+}
+#[track_caller]
 pub fn active() -> Arc<EngineStores> {
-    match published_owner() {
-        Some(PublishedOwner::Core(core)) => core,
-        Some(PublishedOwner::Services(_)) => {
+    match required_owner() {
+        PublishedOwner::Core(core) => core,
+        PublishedOwner::Services(_) => {
             panic!("Core AI runtime requested from a Main world-services boundary")
         }
-        None => panic!(
-            "EngineStores::active requires with_active_stores / install_active (no process-lifetime fallback bag)"
-        ),
     }
 }
 pub fn try_active_services() -> Option<Arc<WorldServices>> {
     published_owner().map(|owner| Arc::clone(owner.services()))
 }
+#[track_caller]
 pub fn active_services() -> Arc<WorldServices> {
-    try_active_services().expect(
-        "WorldServices::active_services requires with_world_services / install_services (no process bag)",
-    )
+    Arc::clone(required_owner().services())
 }
 fn is_published(owner: &PublishedOwner) -> bool {
     stack_head().is_some_and(|head| head.same(owner))
@@ -1406,6 +1423,29 @@ mod publication_tests {
                 base.services(),
                 &common_services::common_services()
             ));
+        }
+    }
+}
+
+/// Actor creation is also reachable from a firing callback while its GameLogic
+/// guard is held. Share just this world's monotonic C++ object counter.
+#[derive(Debug)]
+pub(super) struct ObjectIds(AtomicU32);
+
+impl Default for ObjectIds {
+    fn default() -> Self { Self(AtomicU32::new(1)) }
+}
+
+impl ObjectIds {
+    pub(super) fn next(&self) -> u32 { self.0.load(std::sync::atomic::Ordering::Relaxed) }
+    pub(super) fn reset(&self) { self.0.store(1, std::sync::atomic::Ordering::Relaxed); }
+    pub(super) fn allocate(&self) -> u32 {
+        use std::sync::atomic::Ordering::Relaxed;
+        loop {
+            let id = self.next();
+            if self.0.compare_exchange_weak(id, id.wrapping_add(1).max(1), Relaxed, Relaxed).is_ok() {
+                return id;
+            }
         }
     }
 }

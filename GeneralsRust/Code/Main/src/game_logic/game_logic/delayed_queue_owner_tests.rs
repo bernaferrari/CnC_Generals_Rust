@@ -96,22 +96,20 @@ fn queue_authored_shot(
 fn live_frame_drains_its_combat_queue_without_driving_legacy_queues() {
     use generals_game_domain::primitives::Coord3D;
     use gamelogic::weapon::{
-        INVALID_OBJECT_ID, WeaponTemplate, with_weapon_store, with_weapon_store_mut,
+        WeaponTemplate, with_weapon_store, with_weapon_store_mut,
     };
     use generals_sim::weapon::WeaponBonus;
 
     fn seed_legacy_queue(world: &GameLogic, entries: usize) {
         world.with_own_services(|| {
             with_weapon_store_mut(|store| {
-                let rule = WeaponTemplate::new("LegacyEngineOnly".into());
+                let rule = std::sync::Arc::new(WeaponTemplate::new("LegacyEngineOnly".into()));
                 for _ in 0..entries {
-                    store.set_delayed_damage_from_template(
-                        &rule,
-                        &Coord3D::new(0.0, 0.0, 0.0),
+                    store.schedule_ground_impact(
+                        rule.clone(),
+                        Coord3D::new(0.0, 0.0, 0.0),
                         0,
-                        INVALID_OBJECT_ID,
-                        INVALID_OBJECT_ID,
-                        &WeaponBonus::new(),
+                        WeaponBonus::new(),
                     );
                 }
             })

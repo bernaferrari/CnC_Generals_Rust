@@ -409,3 +409,133 @@ fn tracker_spins_up_across_targets_then_coasts_and_refills_an_idle_clip() {
         4
     );
 }
+
+fn launch_missile(world: &Arc<WorldServices>, fields: &str) -> (Actor, Actor) {
+    use crate::contain_module_overrides::register_native_module_data_catalog;
+    use game_engine::common::name_key_generator::NameKeyNamespace;
+    use game_engine::common::thing::{module_factory::ModuleFactory, thing_factory::ThingFactory};
+
+    let mut catalog = ModuleFactory::new_receiving(NameKeyNamespace::new());
+    register_native_module_data_catalog(&mut catalog).unwrap();
+    let mut templates = ThingFactory::new();
+    let ini = format!(
+        "Object Missile
+        Behavior = MissileAIUpdate ModuleTag_Flight
+            TryToFollowTarget = Yes
+            KillSelfDelay = 50
+            {fields}
+        End
+    End
+    Object Trail
+        Draw = W3DProjectileStreamDraw ModuleTag_Draw
+            Texture = Trail.tga
+            Width = 4
+            MaxSegments = 5
+        End
+        Behavior = ProjectileStreamUpdate ModuleTag_Stream
+        End
+    End"
+    );
+    assert_eq!(
+        templates.load_ini_text_with_module_factory(&ini, &mut catalog),
+        2
+    );
+    *world.common().thing_factory.lock() = Some(templates);
+    let source = arm(world, |rule| {
+        rule.projectile_name = "Missile".into();
+        rule.projectile_stream_name = "Trail".into();
+        rule.weapon_speed = 10.0;
+        rule.primary_damage_radius = 5.0;
+    });
+    let target = actor(world, 2, 100.0);
+    source
+        .write()
+        .unwrap()
+        .fire_current_weapon_at_target_id(2)
+        .unwrap();
+    (source, target)
+}
+
+#[test]
+fn guided_shot_tracks_the_original_actor_and_releases_one_warhead() {
+    let owner = new_world_services();
+    let peer = new_world_services();
+    let (_source, target) = launch_missile(&owner, "");
+    let old_goal = actor(&owner, 20, 101.0);
+    let other = actor(&peer, 2, 100.0);
+    with_world_services(&peer, || {
+        WeaponStore::resolve_due(&owner, 11).unwrap();
+        target
+            .write()
+            .unwrap()
+            .set_prepared_position(&Coord3D::new(90.0, 60.0, 0.0));
+        WeaponStore::resolve_due(&owner, 14).unwrap();
+        assert_eq!(health(&target), 100.0);
+        assert!(WeaponStore::visible_projectile_streams(&peer).is_empty());
+        // One projectile is a single vertex, not a drawable segment.
+        assert!(WeaponStore::visible_projectile_streams(&owner).is_empty());
+        for frame in 15..40 {
+            WeaponStore::resolve_due(&owner, frame).unwrap();
+        }
+        assert_eq!(health(&target), 75.0);
+        assert_eq!(health(&old_goal), 100.0);
+        assert_eq!(health(&other), 100.0);
+        assert!(WeaponStore::visible_projectile_streams(&owner).is_empty());
+    });
+}
+
+#[test]
+fn fuel_blast_hits_the_midflight_position_even_when_frames_are_skipped() {
+    let world = new_world_services();
+    let (_source, target) = launch_missile(
+        &world,
+        "IgnitionDelay = 50\n FuelLifetime = 50\n DetonateOnNoFuel = Yes",
+    );
+    let near = actor(&world, 20, 20.0);
+    WeaponStore::resolve_due(&world, 13).unwrap();
+    assert_eq!(health(&near), 100.0);
+    WeaponStore::resolve_due(&world, 14).unwrap();
+    assert_eq!(health(&near), 75.0);
+    WeaponStore::resolve_due(&world, 40).unwrap();
+    assert_eq!(health(&near), 75.0);
+    assert_eq!(health(&target), 100.0);
+}
+
+#[test]
+fn resetting_a_weapon_store_clears_live_flights_and_trails() {
+    let world = new_world_services();
+    let (source, target) = launch_missile(&world, "");
+    WeaponStore::resolve_due(&world, 13).unwrap();
+    set_frame(&world, 13);
+    source
+        .write()
+        .unwrap()
+        .fire_current_weapon_at_target_id(2)
+        .unwrap();
+    WeaponStore::resolve_due(&world, 14).unwrap();
+    let trails = WeaponStore::visible_projectile_streams(&world);
+    assert_eq!(trails.len(), 1);
+    assert_eq!(trails[0].target_id, Some(2));
+    assert_eq!(trails[0].geometry.lines[0].len(), 2);
+    world
+        .weapon_store()
+        .write()
+        .as_mut()
+        .unwrap()
+        .reset()
+        .unwrap();
+    WeaponStore::resolve_due(&world, 40).unwrap();
+    assert!(WeaponStore::visible_projectile_streams(&world).is_empty());
+    assert_eq!(health(&target), 100.0);
+}
+
+#[test]
+fn a_missile_cannot_reacquire_a_recycled_target_id() {
+    let world = new_world_services();
+    let (_source, original) = launch_missile(&world, "");
+    WeaponStore::resolve_due(&world, 11).unwrap();
+    let replacement = actor(&world, 2, 90.0);
+    WeaponStore::resolve_due(&world, 40).unwrap();
+    assert_eq!(health(&original), 100.0);
+    assert_eq!(health(&replacement), 100.0);
+}

@@ -6,10 +6,8 @@
 use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::TheGameClient;
-use crate::object::behavior::projectile_stream_update::MAX_PROJECTILE_STREAM;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData};
+use game_engine::common::thing::module::Module;
 use std::any::Any;
 
 pub use game_engine::common::thing::draw_module_data::W3DProjectileStreamDrawModuleData;
@@ -22,10 +20,14 @@ pub struct W3DProjectileStreamDraw {
 
 impl W3DProjectileStreamDraw {
     pub fn new(data: W3DProjectileStreamDrawModuleData) -> Self {
-        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(data))
+        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(
+            data,
+        ))
     }
 
-    pub fn new_with_module_data(data: game_engine::common::thing::module::ModuleDataHandle) -> Self {
+    pub fn new_with_module_data(
+        data: game_engine::common::thing::module::ModuleDataHandle,
+    ) -> Self {
         Self {
             data,
             cached_lines: Vec::new(),
@@ -53,9 +55,18 @@ impl W3DProjectileStreamDraw {
         if let Some(client) = TheGameClient::get() {
             let (texture, width, tile_factor, scroll_rate) = {
                 let guard = self.data.read();
-                let data = guard.as_any().downcast_ref::<W3DProjectileStreamDrawModuleData>()
-                    .expect("W3DProjectileStreamDraw module data");
-                (data.texture_name.clone(), data.width, data.tile_factor, data.scroll_rate)
+                let Some(data) = guard
+                    .as_any()
+                    .downcast_ref::<W3DProjectileStreamDrawModuleData>()
+                else {
+                    return;
+                };
+                (
+                    data.texture_name.clone(),
+                    data.width,
+                    data.tile_factor,
+                    data.scroll_rate,
+                )
             };
             client.set_drawable_projectile_stream(
                 owner_id,
@@ -67,29 +78,21 @@ impl W3DProjectileStreamDraw {
             );
         }
     }
+}
 
-    fn build_lines_from_points(&self, points: &[Coord3D]) -> Vec<Vec<Coord3D>> {
-        let mut lines = Vec::new();
-        let mut staging: Vec<Coord3D> = Vec::with_capacity(MAX_PROJECTILE_STREAM);
-        let zero = Coord3D::origin();
-
-        let mut current = 0usize;
-        while current < points.len() {
-            while current < points.len() && points[current] != zero {
-                staging.push(points[current]);
-                current += 1;
-            }
-
-            if staging.len() > 1 {
-                lines.push(staging.clone());
-            }
-
-            current += 1;
-            staging.clear();
-        }
-
-        lines
-    }
+/// W3DProjectileStreamDraw.cpp:115–159. Cap the ordered points first, so
+/// holes count toward MaxSegments. Never bridge a hole or draw a singleton.
+pub(crate) fn stream_lines(points: &[Coord3D], max_segments: i32) -> Vec<Vec<Coord3D>> {
+    let start = if max_segments > 0 {
+        points.len().saturating_sub(max_segments as usize)
+    } else {
+        0
+    };
+    points[start..]
+        .split(|p| *p == Coord3D::ZERO)
+        .filter(|run| run.len() > 1)
+        .map(<[_]>::to_vec)
+        .collect()
 }
 
 impl Module for W3DProjectileStreamDraw {
@@ -125,7 +128,7 @@ impl DrawModule for W3DProjectileStreamDraw {
     fn do_draw_module(
         &mut self,
         _transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
+        _time: &crate::helpers::DrawTimeObservation,
     ) {
         let Some(owner_id) = self.owner_id else {
             return;
@@ -134,38 +137,36 @@ impl DrawModule for W3DProjectileStreamDraw {
         let Some(object) = crate::helpers::TheGameLogic::find_object_by_id(owner_id) else {
             return;
         };
-        let Ok(obj_guard) = object.read() else {
+        let Ok(obj_guard) = object.try_read() else {
             return;
         };
-
-        let mut update: Option<Vec<crate::common::Coord3D>> = None;
-        if let Some(module) = obj_guard.find_update_module("ProjectileStreamUpdate") {
-            module.with_module(|module| {
-                if let Some(stream) = module.get_projectile_stream_draw_interface() {
-                    update = Some(
-                        stream
-                            .projectile_stream_points()
-                            .into_iter()
-                            .map(crate::common::Coord3D::from_array)
-                            .collect(),
-                    );
-                }
-            });
-        }
-
-        let Some(points) = update else {
+        let Some(module) = obj_guard.find_update_module("ProjectileStreamUpdate") else {
             return;
         };
-
-        let mut points = points;
-        let max_segments = self.data.read().as_any()
-            .downcast_ref::<W3DProjectileStreamDrawModuleData>()
-            .expect("W3DProjectileStreamDraw module data").max_segments;
-        if max_segments > 0 && points.len() > max_segments as usize {
-            points = points[points.len() - max_segments as usize..].to_vec();
-        }
-
-        let lines = self.build_lines_from_points(&points);
+        drop(obj_guard);
+        let Some(Some(points)) = module.try_with_module(|module| {
+            let stream = module.get_projectile_stream_draw_interface()?;
+            Some(
+                stream
+                    .projectile_stream_points()
+                    .into_iter()
+                    .map(Coord3D::from_array)
+                    .collect::<Vec<_>>(),
+            )
+        }) else {
+            return;
+        };
+        let max_segments = {
+            let guard = self.data.read();
+            let Some(data) = guard
+                .as_any()
+                .downcast_ref::<W3DProjectileStreamDrawModuleData>()
+            else {
+                return;
+            };
+            data.max_segments
+        };
+        let lines = stream_lines(&points, max_segments);
         self.cached_lines = lines.clone();
         self.sync_client_projectile_stream(lines);
     }

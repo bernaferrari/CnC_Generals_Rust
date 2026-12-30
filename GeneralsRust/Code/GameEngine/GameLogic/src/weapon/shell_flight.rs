@@ -1,120 +1,260 @@
-//! Fixed-endpoint shell timing (DumbProjectileBehavior.cpp:340-431).
-//! The delayed impact owns the endpoint. No per-frame path allocation is needed.
+//! Legacy actors are Z-up. The shared simulation owns the Y-up flight,
+//! ignition, fuel, target loss and delayed missile retirement rules.
 
-use super::{WeaponTemplate, bezier::BezierSegment};
+mod profile;
+#[cfg(test)]
+mod tests;
+
+use super::WeaponTemplate;
 use crate::object::ObjectError;
 use crate::system::engine_stores::WorldServices;
-use game_engine::common::thing::module::{CapturedModuleData, ModuleData};
-use generals_sim::combat::projectile_lifecycle::{
-    ProjectileLifecycle, optional_percent, optional_real, optional_velocity_per_frame,
-    parse_dumb_projectile_lifecycle,
+use generals_sim::combat::projectile_flight::{
+    MissileIgnition, ProjectileFlight, ProjectileFlightState, ProjectileKinematics, ProjectileStep,
+    VirtualFlightStep, adjust_flight_path_end, missile_fuel_expired,
 };
-use generals_sim::object::dumb_projectile_behavior::DumbProjectileBehaviorModuleData as Shell;
+use generals_sim::combat::projectile_lifecycle::ProjectileLifecycle;
 use generals_sim::terrain::{MAP_XY_FACTOR, TerrainHeightMap};
+use generals_sim::time::{LOGIC_FRAME_TIMESTEP, LOGIC_FRAMES_PER_SECOND};
 use generals_sim::weapon::{WeaponSpeedScalingFacts, center_distance_2d, scaled_weapon_speed};
 use glam::Vec3;
+use profile::Profile;
 
-pub(super) fn travel_frames(
-    world: &WorldServices,
-    rule: &WeaponTemplate,
-    from: Vec3,
-    to: Vec3,
-) -> Result<u32, ObjectError> {
-    let name = rule.projectile_name.trim();
-    let failed =
-        |reason: &str| ObjectError::WeaponFireFailed(format!("projectile {name}: {reason}"));
-    let template = world
-        .common()
-        .thing_factory
-        .try_lock()
-        .ok_or(ObjectError::InvalidState)?
-        .as_ref()
-        .and_then(|factory| factory.find_effective_template(name))
-        .ok_or_else(|| failed("missing template"))?;
-    let module = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| {
-            entry
-                .name
-                .as_str()
-                .eq_ignore_ascii_case("DumbProjectileBehavior")
+#[derive(Debug, PartialEq)]
+pub(super) enum Step {
+    Flying,
+    Detonate { point: Vec3, retain: bool },
+    Retire,
+}
+
+pub(super) struct Flight {
+    rules: ProjectileFlight,
+    lifetime: ProjectileLifecycle,
+    state: ProjectileFlightState,
+    motion: ProjectileKinematics,
+    age: u32,
+    hold_started: Option<u32>,
+}
+
+impl std::fmt::Debug for Flight {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt.debug_struct("Flight")
+            .field("position", &self.position())
+            .field("age", &self.age)
+            .field("lifetime", &self.lifetime)
+            .field("hold_started", &self.hold_started)
+            .finish_non_exhaustive()
+    }
+}
+
+fn swap_yz(p: Vec3) -> Vec3 {
+    Vec3::new(p.x, p.z, p.y)
+}
+
+impl Flight {
+    pub(super) fn launch(
+        world: &WorldServices,
+        rule: &WeaponTemplate,
+        from: Vec3,
+        to: Vec3,
+    ) -> Result<Self, ObjectError> {
+        if !from.distance_squared(to).is_finite() {
+            return Err(ObjectError::TargetInvalid);
+        }
+        let Profile {
+            flight,
+            lifetime,
+            initial_speed,
+        } = Profile::resolve(world, rule)?;
+        let speed = scaled_weapon_speed(WeaponSpeedScalingFacts {
+            weapon_speed: rule.weapon_speed,
+            min_weapon_speed: rule.min_weapon_speed,
+            scale_weapon_speed: rule.is_scale_weapon_speed,
+            unmodified_attack_range: rule.attack_range,
+            authored_minimum_attack_range: rule.minimum_attack_range,
+            center_range: center_distance_2d((from.x, from.y), (to.x, to.y)),
+        });
+        let speed = if generals_sim::combat::is_instant_weapon_speed(speed) && initial_speed > 0.0 {
+            initial_speed
+        } else {
+            speed
+        };
+        let per_second = speed * LOGIC_FRAMES_PER_SECOND;
+        if !per_second.is_finite() || per_second <= 0.0 || !initial_speed.is_finite() {
+            return Err(ObjectError::WeaponFireFailed(
+                "invalid projectile speed".into(),
+            ));
+        }
+        let start = swap_yz(from);
+        let end = swap_yz(to);
+        let mut state = ProjectileFlightState::default();
+        if let ProjectileFlight::Dumb(shell) = &flight {
+            let terrain = world
+                .terrain()
+                .try_read()
+                .map_err(|_| ObjectError::InvalidState)?;
+            let high = terrain_high(terrain.height_map(), from, to);
+            // Sim builds one Vec3 per step. Reject pathological authored speeds
+            // before the underlying C++-style signed segment count can overflow.
+            let bound = from.distance(to) * 3.0
+                + 2.0
+                    * (shell.first_height.abs()
+                        + shell.second_height.abs()
+                        + (high - from.z).abs()
+                        + (high - to.z).abs());
+            let steps = bound / speed;
+            if !steps.is_finite() || steps >= i32::MAX as f32 {
+                return Err(ObjectError::WeaponFireFailed(
+                    "invalid shell path length".into(),
+                ));
+            }
+            state.bind(Some(&flight), start, end, per_second, |_, _| Some(high));
+            // Launch publishes sample zero. The next callback visits the
+            // second sample, or exhausts a one-frame path.
+            state.step = state.path.len().min(1);
+        } else {
+            state.bind(Some(&flight), start, end, per_second, |_, _| None);
+        }
+        Ok(Self {
+            rules: flight,
+            lifetime,
+            state,
+            motion: ProjectileKinematics {
+                position: start,
+                velocity: (end - start).normalize_or_zero()
+                    * (initial_speed * LOGIC_FRAMES_PER_SECOND),
+                goal: end,
+                speed: per_second,
+                homing: false,
+            },
+            age: 0,
+            hold_started: None,
         })
-        .ok_or_else(|| failed("expected an authored DumbProjectileBehavior"))?;
-    let shell = shell_profile(&*module.data.read()).ok_or_else(|| failed("invalid shell data"))?;
-    if shell.flight_path_adjust_dist_per_frame != 0.0 {
-        return Err(failed("target tracking requires live flight"));
     }
-    let speed = scaled_weapon_speed(WeaponSpeedScalingFacts {
-        weapon_speed: rule.weapon_speed,
-        min_weapon_speed: rule.min_weapon_speed,
-        scale_weapon_speed: rule.is_scale_weapon_speed,
-        unmodified_attack_range: rule.attack_range,
-        authored_minimum_attack_range: rule.minimum_attack_range,
-        center_range: center_distance_2d((from.x, from.y), (to.x, to.y)),
-    });
-    if !speed.is_finite() || speed <= 0.0 {
-        return Err(failed("invalid launch speed"));
-    }
-    if !from.distance(to).is_finite() {
-        return Err(ObjectError::TargetInvalid);
-    }
-    let highest = {
-        let terrain = world
-            .terrain()
-            .try_read()
-            .map_err(|_| ObjectError::InvalidState)?;
-        terrain_high(terrain.height_map(), from, to)
-    };
-    let arc = BezierSegment::create_projectile_arc(
-        from,
-        to,
-        shell.first_height,
-        shell.second_height,
-        shell.first_percent_indent,
-        shell.second_percent_indent,
-        highest,
-    );
-    let frames = (arc.get_approximate_length() / speed).ceil();
-    if !frames.is_finite() || frames >= u32::MAX as f32 {
-        return Err(failed("invalid flight duration"));
-    }
-    let frames = frames as u32;
-    if frames > shell.max_lifespan {
-        return Err(failed("in-flight expiry requires live flight"));
-    }
-    Ok(frames)
-}
 
-// Standalone INI loads retain the original fields when no receiving module
-// catalog is installed. Use Sim's field readers, including velocity units.
-fn shell_profile(data: &dyn ModuleData) -> Option<Shell> {
-    if let Some(typed) = data.as_any().downcast_ref::<Shell>() {
-        return Some(typed.clone());
+    pub(super) fn set_object_goal(&mut self) {
+        self.motion.homing = self.lifetime.follows_target();
     }
-    let fields = data.as_any().downcast_ref::<CapturedModuleData>()?;
-    let ProjectileLifecycle::DumbProjectile {
-        max_lifespan_frames,
-        ..
-    } = parse_dumb_projectile_lifecycle(fields)?
-    else {
-        return None;
-    };
-    Some(Shell {
-        max_lifespan: max_lifespan_frames,
-        first_height: optional_real(fields, "FirstHeight")?.unwrap_or_default(),
-        second_height: optional_real(fields, "SecondHeight")?.unwrap_or_default(),
-        first_percent_indent: optional_percent(fields, "FirstPercentIndent")?.unwrap_or_default(),
-        second_percent_indent: optional_percent(fields, "SecondPercentIndent")?.unwrap_or_default(),
-        flight_path_adjust_dist_per_frame: optional_velocity_per_frame(
-            fields,
-            "FlightPathAdjustDistPerSecond",
-        )?
-        .unwrap_or_default(),
-        ..Default::default()
-    })
-}
 
+    pub(super) fn position(&self) -> Vec3 {
+        swap_yz(self.motion.position)
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        world: &WorldServices,
+        target: Option<Vec3>,
+    ) -> Result<Step, ObjectError> {
+        let target = target.map(swap_yz);
+        if target.is_some_and(|p| !p.is_finite()) {
+            return Err(ObjectError::TargetInvalid);
+        }
+        let age = self.age.saturating_add(1);
+        // Take any fallible terrain borrow before advancing this callback.
+        if let ProjectileFlight::Dumb(shell) = &self.rules
+            && shell.flight_path_adjust_per_frame > 0.0
+            && self.state.step < self.state.path.len()
+            && let Some(goal) = target
+        {
+            let terrain = world
+                .terrain()
+                .try_read()
+                .map_err(|_| ObjectError::InvalidState)?;
+            adjust_flight_path_end(&mut self.state, shell, goal, |a, b| {
+                Some(terrain_high(terrain.height_map(), swap_yz(a), swap_yz(b)))
+            });
+        }
+        self.age = age;
+        let was_armed = self.state.missile_armed;
+        match self.state.ignition(Some(&self.rules), age) {
+            MissileIgnition::Waiting => {
+                self.motion.position += self.motion.velocity * LOGIC_FRAME_TIMESTEP;
+                return Ok(Step::Flying);
+            }
+            MissileIgnition::Ignite(_) => {
+                self.state.arm();
+                self.motion.velocity = (self.motion.goal - self.motion.position)
+                    .normalize_or_zero()
+                    * self.motion.speed;
+            }
+            MissileIgnition::Ready => {
+                let lost = self.motion.homing && target.is_none();
+                match self.state.lifecycle_step(
+                    Some(self.lifetime),
+                    Some(&self.rules),
+                    age,
+                    &mut self.hold_started,
+                    lost,
+                ) {
+                    ProjectileStep::Remove => return Ok(Step::Retire),
+                    ProjectileStep::Hold => return Ok(Step::Flying),
+                    ProjectileStep::Detonate { retain_actor, .. } => {
+                        return Ok(Step::Detonate {
+                            point: self.position(),
+                            retain: retain_actor,
+                        });
+                    }
+                    ProjectileStep::Alive => {}
+                }
+            }
+        }
+        if self.motion.homing
+            && let Some(goal) = target
+        {
+            self.motion.goal = goal;
+        }
+        let start = self.motion.position;
+        if missile_fuel_expired(Some(self.lifetime), Some(&self.rules), age) {
+            // No-fuel detonation is handled above. An unpowered missile coasts.
+            self.motion.position += self.motion.velocity * LOGIC_FRAME_TIMESTEP;
+        } else {
+            let result = self.state.advance_virtual(
+                Some(&self.rules),
+                &mut self.motion,
+                LOGIC_FRAME_TIMESTEP,
+                was_armed,
+                target,
+            );
+            match result {
+                VirtualFlightStep::PathExhausted => {
+                    // A single-sample curve has no endpoint sample.
+                    if self.state.path.len() == 1 {
+                        self.motion.position = self.state.path_end;
+                    }
+                    return Ok(Step::Detonate {
+                        point: self.position(),
+                        retain: false,
+                    });
+                }
+                VirtualFlightStep::MissileAtGoal => return Ok(self.detonate()),
+                VirtualFlightStep::Advanced => {}
+            }
+        }
+        // Virtual missile flight has no physics actor to issue the collision
+        // callback. Catch a goal crossed between samples, including lock = 0.
+        if matches!(self.rules, ProjectileFlight::Missile(_)) {
+            let travel = self.motion.position - start;
+            let delta = self.motion.goal - start;
+            let fraction = (delta.dot(travel) / travel.length_squared()).clamp(0.0, 1.0);
+            if delta == Vec3::ZERO || (delta - travel * fraction).length_squared() < 1e-6 {
+                self.motion.position = self.motion.goal;
+                return Ok(self.detonate());
+            }
+        }
+        Ok(Step::Flying)
+    }
+
+    fn detonate(&mut self) -> Step {
+        let retain = self.state.retain_detonated_missile(
+            Some(self.lifetime),
+            self.age,
+            &mut self.hold_started,
+        );
+        Step::Detonate {
+            point: self.position(),
+            retain,
+        }
+    }
+}
 // Sample this world's terrain at map spacing. Bound the walk by the grid
 // dimensions even when the target lies outside the map.
 fn terrain_high(map: &TerrainHeightMap, from: Vec3, to: Vec3) -> f32 {
@@ -129,88 +269,4 @@ fn terrain_high(map: &TerrainHeightMap, from: Vec3, to: Vec3) -> f32 {
         let p = from.lerp(to, step as f32 / steps as f32);
         high.max(map.get_ground_height(p.x, p.y, None))
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::contain_module_overrides::register_native_module_data_catalog;
-    use game_engine::common::name_key_generator::NameKeyNamespace;
-    use game_engine::common::thing::{module_factory::ModuleFactory, thing_factory::ThingFactory};
-
-    fn shell_world(fields: &str) -> WorldServices {
-        let world = WorldServices::new_for_world();
-        let mut catalog = ModuleFactory::new_receiving(NameKeyNamespace::new());
-        register_native_module_data_catalog(&mut catalog).unwrap();
-        let mut templates = ThingFactory::new();
-        let ini = format!(
-            "Object Shell\n Behavior = DumbProjectileBehavior ModuleTag_Flight\n{fields}\n End\nEnd\n"
-        );
-        assert_eq!(
-            templates.load_ini_text_with_module_factory(&ini, &mut catalog),
-            1
-        );
-        *world.common().thing_factory.lock() = Some(templates);
-        world
-    }
-
-    fn weapon() -> WeaponTemplate {
-        let mut rule = WeaponTemplate::new("Artillery".into());
-        rule.projectile_name = "Shell".into();
-        rule.weapon_speed = 10.0;
-        rule
-    }
-
-    #[test]
-    fn shell_uses_world_arc_and_scaled_speed_in_logic_frames() {
-        let flat = shell_world(" FirstHeight = 0");
-        let raised = shell_world(" FirstHeight = 100\n SecondHeight = 100");
-        let mut rule = weapon();
-        let end = Vec3::new(60.0, 80.0, 0.0);
-        let duration =
-            |world, rule: &WeaponTemplate| travel_frames(world, rule, Vec3::ZERO, end).unwrap();
-        assert_eq!(duration(&flat, &rule), 10);
-        assert!(duration(&raised, &rule) > 10);
-        rule.attack_range = 200.0;
-        rule.minimum_attack_range = 0.0;
-        rule.min_weapon_speed = 2.0;
-        rule.is_scale_weapon_speed = true;
-        assert_eq!(duration(&flat, &rule), 17);
-    }
-
-    #[test]
-    fn a_ridge_changes_the_duration_and_premature_expiry_is_rejected() {
-        let world = shell_world(" FirstHeight = 0");
-        let mut rule = weapon();
-        let end = Vec3::X * (4.0 * MAP_XY_FACTOR);
-        let launch = |rule: &WeaponTemplate| travel_frames(&world, rule, Vec3::ZERO, end);
-        let flat = launch(&rule).unwrap();
-        world
-            .terrain()
-            .write()
-            .unwrap()
-            .height_map_mut()
-            .admit(5, 1, 0, vec![0, 0, 160, 0, 0])
-            .unwrap();
-        assert!(launch(&rule).unwrap() > flat);
-        rule.weapon_speed = 0.01;
-        assert!(launch(&rule).unwrap_err().to_string().contains("expiry"));
-        rule.weapon_speed = 0.0;
-        assert!(launch(&rule).unwrap_err().to_string().contains("speed"));
-    }
-
-    #[test]
-    fn unsupported_launches_cannot_become_instant_hits() {
-        let world = shell_world(" FlightPathAdjustDistPerSecond = 30");
-        let mut rule = weapon();
-        let launch = |rule: &WeaponTemplate| travel_frames(&world, rule, Vec3::ZERO, Vec3::X);
-        assert!(launch(&rule).unwrap_err().to_string().contains("tracking"));
-        rule.projectile_name = "Unknown".into();
-        assert!(
-            launch(&rule)
-                .unwrap_err()
-                .to_string()
-                .contains("missing template")
-        );
-    }
 }

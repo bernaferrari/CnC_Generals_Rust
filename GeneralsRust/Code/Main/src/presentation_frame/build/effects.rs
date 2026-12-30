@@ -80,7 +80,7 @@ fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStr
     if logic.rules.motion_rules.enhanced() {
         return Vec::new();
     }
-    logic
+    let mut streams: Vec<_> = logic
         .projectile_stream_snapshot()
         .into_iter()
         .map(|(shooter_id, stream_name, points, target_id)| {
@@ -119,7 +119,28 @@ fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStr
                 scroll_rate,
             }
         })
-        .collect()
+        .collect();
+
+    // The legacy driver publishes completed Z-up ribbons. Never tick its
+    // projectiles here, or connect lines separated by a retarget or death.
+    for ribbon in
+        gamelogic::weapon::WeaponStore::visible_projectile_streams(&logic.services.world_services)
+    {
+        let geometry = ribbon.geometry;
+        for line in geometry.lines {
+            streams.push(PresentationProjectileStream {
+                shooter_id: ObjectId(ribbon.shooter_id),
+                stream_name: ribbon.stream_name.clone(),
+                points: line.into_iter().map(|p| (p.x, p.z, p.y)).collect(),
+                target_id: ribbon.target_id.map(ObjectId),
+                texture_name: geometry.texture_name.as_str().to_owned(),
+                width: Some(geometry.width),
+                tile_factor: Some(geometry.tile_factor),
+                scroll_rate: Some(geometry.scroll_rate),
+            });
+        }
+    }
+    streams
 }
 
 fn freeze_weapon_lasers(logic: &GameLogic) -> Vec<PresentationLaserBeam> {
@@ -240,7 +261,12 @@ pub(super) fn freeze_events(
     }
     // FireSound loop drain is a sibling of attack_log (not nested).
     // Nested drain only ran when attack_log was non-empty and could drop loops.
-    for ev in logic.weapons.combat_system.fire_sound_loop_events.take_completed() {
+    for ev in logic
+        .weapons
+        .combat_system
+        .fire_sound_loop_events
+        .take_completed()
+    {
         if ev.start {
             events.push(PresentationEvent::WeaponFireLoopStarted {
                 unit: ev.unit,
