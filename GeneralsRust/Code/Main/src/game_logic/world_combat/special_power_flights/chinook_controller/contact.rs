@@ -98,6 +98,23 @@ impl GameLogic {
         Ok(())
     }
 
+    /// ChinookAIUpdate.cpp:1072-1086 lands for waiting riders. An approach
+    /// goal from a rider ordered into this aircraft must not make it divert
+    /// at every Enhanced recheck. The initial search still avoids that goal.
+    fn shares_chinook_landing(
+        &self,
+        aircraft: ObjectId,
+        goal_owner: ObjectId,
+        rechecking: bool,
+    ) -> bool {
+        aircraft == goal_owner
+            || (rechecking
+                && self.objects.get(&goal_owner).is_some_and(|unit| {
+                    unit.ai_state() == AIState::Entering
+                        && unit.targeting.target == Some(aircraft)
+                }))
+    }
+
     // Retrying a full pad must not replay entry callbacks or consume another
     // random ring angle. The grid spiral is deterministic around the hover.
     fn choose_landing_site(
@@ -139,18 +156,8 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
             );
             if enhanced {
-                // ChinookAIUpdate.cpp:1072-1086 lands for waiting riders.
-                // During Enhanced rechecks their approach goals must not
-                // chase this aircraft off the pad they were ordered to board.
                 self.pathfinding_system.adjust_landing_where(
-                    |goal| {
-                        goal == id
-                            || (recheck.is_some()
-                                && self.objects.get(&goal).is_some_and(|unit| {
-                                    unit.ai_state() == AIState::Entering
-                                        && unit.targeting.target == Some(id)
-                                }))
-                    },
+                    |goal| self.shares_chinook_landing(id, goal, recheck.is_some()),
                     from,
                     found,
                     radius,
