@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use crate::language_filter::get_language_filter;
 use game_engine::common::common_services::{CommonServices, common_services};
 use game_engine::common::global_data;
-use game_engine::common::language::{LanguageId, get_current_language};
 #[cfg(test)]
 use game_engine::common::language::Language;
+use game_engine::common::language::{LanguageId, get_current_language};
+use game_engine::common::system::big_file_system::BigFile;
 
 const CSF_ID: u32 = u32::from_le_bytes(*b" FSC");
 const CSF_LABEL: u32 = u32::from_le_bytes(*b" LBL");
@@ -151,9 +152,8 @@ impl GameText {
     pub fn load_runtime_strings(&mut self) -> Result<usize, Box<dyn std::error::Error>> {
         // C++ `Language::init` reads `Data\<lang>\generals.csf` through the
         // archive filesystem. Resolve the loose extraction first, then the
-        // virtual/BIG filesystem, then a raw ` FSC` header scan over the
-        // install archives (the shipped repacked BIGs store the CSF at an
-        // offset their entry table does not point at).
+        // virtual filesystem, then the active language's install archives.
+        // Some repacks need recovery when their directory points elsewhere.
         let loose = find_csf_path()
             .and_then(|path| fs::read(&path).ok())
             .and_then(|bytes| parse_csf_strings(&bytes));
@@ -477,16 +477,20 @@ fn find_csf_path() -> Option<PathBuf> {
     candidates.into_iter().find(|candidate| candidate.is_file())
 }
 
-/// C++-parity attempt: read `Data/<lang>/generals.csf` through the engine
-/// virtual filesystem (loose dirs, then BIG archives).
-fn load_csf_through_engine_filesystem() -> Option<HashMap<String, String>> {
-    let language = match get_current_language() {
+fn csf_language() -> &'static str {
+    match get_current_language() {
         LanguageId::German => "german",
         LanguageId::French => "french",
         LanguageId::Spanish => "spanish",
         LanguageId::Italian => "italian",
         _ => "english",
-    };
+    }
+}
+
+/// C++-parity attempt: read `Data/<lang>/generals.csf` through the engine
+/// virtual filesystem (loose dirs, then BIG archives).
+fn load_csf_through_engine_filesystem() -> Option<HashMap<String, String>> {
+    let language = csf_language();
     let virtual_name = format!("Data/{language}/generals.csf");
     let file_system = game_engine::common::system::file_system::get_file_system();
     let mut fs_guard = file_system.lock().ok()?;
@@ -507,18 +511,11 @@ fn is_csf_archive_for_language(name: &str, language: &str) -> bool {
         && !name.starts_with("speech")
 }
 
-/// The shipped repacked `EnglishZH.big` / `W3DEnglishZH.big` carry an intact
-/// `generals.csf` whose entry-table offsets point elsewhere; the real image
-/// still starts with the ` FSC` magic, so scan candidates and keep the
-/// richest parse.
+// The existing recovery policy keeps searching past small tables.
+const CSF_FRAGMENT_LIMIT: usize = 512;
+
 fn parse_csf_from_install_archives() -> Option<HashMap<String, String>> {
-    let language = match get_current_language() {
-        LanguageId::German => "german",
-        LanguageId::French => "french",
-        LanguageId::Spanish => "spanish",
-        LanguageId::Italian => "italian",
-        _ => "english",
-    };
+    let language = csf_language();
     let mut archives: Vec<PathBuf> = Vec::new();
     for root in game_engine::common::system::install_layout::zh_install_roots() {
         let Ok(entries) = fs::read_dir(&root) else {
@@ -548,38 +545,113 @@ fn parse_csf_from_install_archives() -> Option<HashMap<String, String>> {
         (!name.ends_with(&format!("{language}zh.big")), name.len())
     });
 
-    let mut best: Option<HashMap<String, String>> = None;
+    let member = format!("Data/{language}/generals.csf");
+    let mut best = None;
     for path in archives {
-        let Ok(bytes) = fs::read(&path) else {
-            continue;
-        };
-        let mut start = 0usize;
-        let mut attempts = 0usize;
-        while attempts < 32
-            && let Some(offset) = bytes[start..]
-                .windows(4)
-                .position(|window| window == CSF_ID.to_le_bytes())
+        best = prefer_richer_csf(best, load_archive_csf(&path, &member));
+        if best
+            .as_ref()
+            .is_some_and(|table| table.len() > CSF_FRAGMENT_LIMIT)
         {
-            let absolute = start + offset;
-            start = absolute + 1;
-            attempts += 1;
-            if let Some(entries) = parse_csf_strings(&bytes[absolute..])
-                && best.as_ref().is_none_or(|best| entries.len() > best.len())
-            {
-                log::info!(
-                    "GameText: recovered {} CSF labels from {} at offset {}",
-                    entries.len(),
-                    path.display(),
-                    absolute
-                );
-                best = Some(entries);
-            }
-        }
-        if best.as_ref().is_some_and(|entries| entries.len() > 512) {
             break;
         }
     }
     best
+}
+
+fn load_archive_csf(path: &Path, member: &str) -> Option<HashMap<String, String>> {
+    let mut archive = BigFile::new();
+    if archive.open(path).is_ok()
+        && let Some(table) = indexed_archive_csf(&archive, path, member)
+    {
+        return Some(table);
+    }
+
+    // Damaged repacks can contain an unindexed table. Even during recovery,
+    // never import a different language's explicitly named generals.csf.
+    let foreign: Vec<_> = archive
+        .entries()
+        .iter()
+        .filter_map(|entry| {
+            let name = entry.filename.replace('\\', "/").to_ascii_lowercase();
+            let start = u64::from(entry.offset);
+            (name.starts_with("data/")
+                && name.ends_with("/generals.csf")
+                && !name.eq_ignore_ascii_case(member))
+            .then_some(start..start + u64::from(entry.size))
+        })
+        .collect();
+    let bytes = fs::read(path).ok()?;
+    let mut best = None;
+    let mut start = 0;
+    for _ in 0..32 {
+        let Some(offset) = bytes[start..]
+            .windows(4)
+            .position(|window| window == CSF_ID.to_le_bytes())
+        else {
+            break;
+        };
+        let absolute = start + offset;
+        start = absolute + 1;
+        if !foreign
+            .iter()
+            .any(|range| range.contains(&(absolute as u64)))
+        {
+            best = prefer_richer_csf(best, parse_csf_strings(&bytes[absolute..]));
+        }
+    }
+    best
+}
+
+/// Read only the requested member of an intact BIG. A repack can leave a
+/// valid fragment in the directory and the complete table in an unindexed
+/// gap, a member's tail, or beyond the last entry. Recover those by signature.
+fn indexed_archive_csf(
+    archive: &BigFile,
+    path: &Path,
+    member: &str,
+) -> Option<HashMap<String, String>> {
+    let length = fs::metadata(path).ok()?.len();
+    let mut entries: Vec<_> = archive.entries().iter().collect();
+    entries.sort_by_key(|entry| entry.offset);
+
+    // BIGF has a 16-byte header, two u32s and a C string per entry, and
+    // an optional eight-byte directory trailer. Payloads may be word aligned.
+    let directory_end = 16
+        + entries
+            .iter()
+            .map(|entry| 9 + entry.filename.len() as u64)
+            .sum::<u64>();
+    let mut end = directory_end;
+    for (index, entry) in entries.iter().enumerate() {
+        let offset = u64::from(entry.offset);
+        let trailer = if index == 0 { 8 } else { 0 };
+        if offset < end || offset > (end + trailer).next_multiple_of(4) {
+            return None;
+        }
+        end = offset + u64::from(entry.size);
+    }
+    if end != length {
+        return None;
+    }
+
+    let mut best = None;
+    for entry in entries {
+        if !entry
+            .filename
+            .replace('\\', "/")
+            .eq_ignore_ascii_case(member)
+        {
+            continue;
+        }
+        let bytes = archive.extract_file_data_positional(entry).ok()?;
+        let (table, consumed) = parse_csf_prefix(&bytes)?;
+        if consumed != bytes.len() {
+            return None;
+        }
+        best = prefer_richer_csf(best, Some(table));
+    }
+    best.filter(|table| table.len() > CSF_FRAGMENT_LIMIT)
 }
 
 /// C++ `GameTextManager::stripSpaces` (GameText.cpp:415-456), exact port on
@@ -622,6 +694,10 @@ fn strip_spaces(code_units: &mut Vec<u16>) {
 }
 
 fn parse_csf_strings(bytes: &[u8]) -> Option<HashMap<String, String>> {
+    parse_csf_prefix(bytes).map(|(table, _)| table)
+}
+
+fn parse_csf_prefix(bytes: &[u8]) -> Option<(HashMap<String, String>, usize)> {
     let mut cursor = CsfCursor::new(bytes);
     if cursor.read_u32()? != CSF_ID {
         return None;
@@ -632,6 +708,11 @@ fn parse_csf_strings(bytes: &[u8]) -> Option<HashMap<String, String>> {
     let _skip = cursor.read_u32()?;
     let _lang_id = cursor.read_u32()?;
 
+    // A signature in an unrelated payload can be followed by arbitrary
+    // counts. Every label needs at least three u32s before its name.
+    if num_labels > (bytes.len() - cursor.offset) / 12 {
+        return None;
+    }
     let mut entries = HashMap::with_capacity(num_labels);
     for _ in 0..num_labels {
         if cursor.read_u32()? != CSF_LABEL {
@@ -649,6 +730,9 @@ fn parse_csf_strings(bytes: &[u8]) -> Option<HashMap<String, String>> {
             }
 
             let text_len = cursor.read_u32()? as usize;
+            if text_len > (bytes.len() - cursor.offset) / 2 {
+                return None;
+            }
             let mut code_units = Vec::with_capacity(text_len);
             for _ in 0..text_len {
                 code_units.push(!cursor.read_u16()?);
@@ -671,7 +755,7 @@ fn parse_csf_strings(bytes: &[u8]) -> Option<HashMap<String, String>> {
         }
     }
 
-    Some(entries)
+    Some((entries, cursor.offset))
 }
 
 #[cfg(test)]
@@ -702,6 +786,110 @@ mod csf_tests {
         assert_eq!(strip("   "), "");
         // Trailing space after a newline is already gone.
         assert_eq!(strip("ab\n"), "ab\n");
+    }
+
+    fn synthetic_csf(count: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for value in [CSF_ID, 3, count, count, 0, 0] {
+            bytes.extend(value.to_le_bytes());
+        }
+        for n in 0..count {
+            let label = format!("Test:{n}");
+            bytes.extend(CSF_LABEL.to_le_bytes());
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend((label.len() as u32).to_le_bytes());
+            bytes.extend(label.as_bytes());
+            bytes.extend(CSF_STRING.to_le_bytes());
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend((!u16::from(b'A')).to_le_bytes());
+        }
+        bytes
+    }
+
+    fn synthetic_big(members: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut offset = 16
+            + members
+                .iter()
+                .map(|(name, _)| 9 + name.len())
+                .sum::<usize>();
+        let size = offset + members.iter().map(|(_, data)| data.len()).sum::<usize>();
+        let mut bytes = b"BIGF".to_vec();
+        bytes.extend((size as u32).to_le_bytes());
+        bytes.extend((members.len() as u32).to_be_bytes());
+        bytes.extend((offset as u32).to_be_bytes());
+        for (name, data) in members {
+            bytes.extend((offset as u32).to_be_bytes());
+            bytes.extend((data.len() as u32).to_be_bytes());
+            bytes.extend(name.as_bytes());
+            bytes.push(0);
+            offset += data.len();
+        }
+        for (_, data) in members {
+            bytes.extend_from_slice(data);
+        }
+        bytes
+    }
+
+    #[test]
+    fn complete_big_reads_the_richest_indexed_csf_for_the_requested_language() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("EnglishZH.big");
+        let first = synthetic_csf(513);
+        let second = synthetic_csf(514);
+        let other = synthetic_csf(515);
+        fs::write(
+            &path,
+            synthetic_big(&[
+                ("Data/English/generals.csf", &first),
+                (r"DATA\ENGLISH\GENERALS.CSF", &second),
+                ("Data/German/generals.csf", &other),
+            ]),
+        )
+        .unwrap();
+        let entries = load_archive_csf(&path, "Data/english/generals.csf").unwrap();
+        assert_eq!(entries.len(), 514);
+        assert_eq!(entries["Test:513"], "A");
+    }
+
+    #[test]
+    fn recovery_does_not_replace_a_small_table_with_another_language() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("EnglishZH.big");
+        let member = "Data/english/generals.csf";
+        fs::write(
+            &path,
+            synthetic_big(&[
+                (member, &synthetic_csf(1)),
+                (r"DATA\GERMAN\GENERALS.CSF", &synthetic_csf(514)),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(load_archive_csf(&path, member).unwrap().len(), 1);
+        assert!(load_archive_csf(&path, "Data/french/generals.csf").is_none());
+    }
+
+    #[test]
+    fn incomplete_or_invalid_big_entries_recover_the_full_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("EnglishZH.big");
+        let member = "Data/english/generals.csf";
+        let small = synthetic_csf(1);
+        let large = synthetic_csf(513);
+        let full = synthetic_csf(514);
+        let mut unindexed = synthetic_big(&[(member, &large)]);
+        unindexed.extend_from_slice(&full);
+        let mut malformed = small.clone();
+        malformed[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+        for bytes in [
+            unindexed,
+            synthetic_big(&[(member, &[large.as_slice(), full.as_slice()].concat())]),
+            synthetic_big(&[(member, &small), ("other", &full)]),
+            synthetic_big(&[(member, &malformed), ("other", &full)]),
+            synthetic_big(&[("other", &full)]),
+        ] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(load_archive_csf(&path, member).unwrap().len(), 514);
+        }
     }
 
     #[test]
