@@ -32,7 +32,7 @@ pub enum MinimapFowState {
 impl MinimapFowState {
     /// Convert state to texture color value
     /// Used for minimap rendering
-    pub fn to_color_value(&self) -> u8 {
+    pub fn to_color_value(self) -> u8 {
         match self {
             MinimapFowState::Hidden => 0,    // Black
             MinimapFowState::Explored => 85, // Dark gray (33%)

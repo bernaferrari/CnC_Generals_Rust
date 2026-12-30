@@ -22,7 +22,7 @@ use crate::player::player_list;
 pub use crate::waypoint::Waypoint;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::rts::academy_stats::AcademyClassificationType;
-use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataRead, ModuleDataView};
+use game_engine::common::thing::module::{ModuleData, ModuleDataRead};
 use std::fmt;
 use std::sync::Arc;
 
@@ -119,8 +119,7 @@ pub trait SpecialPowerModuleInterface: EngineSpecialPowerModuleInterface {
 #[derive(Clone)]
 pub struct SpecialPowerModule {
     /// Module data
-    module_data: ModuleDataView<SpecialPowerModuleData>,
-    project_mut: for<'a> fn(&'a mut dyn ModuleData) -> &'a mut SpecialPowerModuleData,
+    module_data: Arc<SpecialPowerModuleData>,
 
     /// Owner object ID
     owner_object_id: ObjectId,
@@ -141,25 +140,8 @@ pub struct SpecialPowerModule {
 impl SpecialPowerModule {
     /// Create a new special power module
     pub fn new(owner_object_id: ObjectId, module_data: SpecialPowerModuleData) -> Self {
-        Self::from_shared(
-            owner_object_id,
-            ModuleDataHandle::new(module_data),
-            |data| data.as_any().downcast_ref::<SpecialPowerModuleData>()
-                .expect("SpecialPowerModule requires SpecialPowerModuleData"),
-            |data| (data as &mut dyn std::any::Any).downcast_mut::<SpecialPowerModuleData>()
-                .expect("SpecialPowerModule requires SpecialPowerModuleData"),
-        )
-    }
-
-    pub fn from_shared(
-        owner_object_id: ObjectId,
-        module_data: ModuleDataHandle,
-        project: for<'a> fn(&'a dyn ModuleData) -> &'a SpecialPowerModuleData,
-        project_mut: for<'a> fn(&'a mut dyn ModuleData) -> &'a mut SpecialPowerModuleData,
-    ) -> Self {
         Self {
-            module_data: ModuleDataView::new(module_data, project),
-            project_mut,
+            module_data: Arc::new(module_data),
             owner_object_id,
             available_on_frame: 0,
             paused_count: 0,
@@ -169,16 +151,12 @@ impl SpecialPowerModule {
     }
 
     fn resolve_special_power(&mut self) {
-        let template_name = {
-            let data = self.module_data.read();
-            let Some(template) = data.special_power_template.as_ref() else {
-                return;
-            };
-            AsciiString::from(template.get_name())
+        let Some(template) = &self.module_data.special_power_template else {
+            return;
         };
-        let template = find_or_create_special_power_template(&template_name);
-        let mut data = self.module_data.handle().write();
-        (self.project_mut)(&mut *data).special_power_template = Some(template);
+        let name = AsciiString::from(template.get_name());
+        let resolved = find_or_create_special_power_template(&name);
+        Arc::make_mut(&mut self.module_data).special_power_template = Some(resolved);
     }
 
     /// Initialize the module (called after construction)
@@ -201,7 +179,7 @@ impl SpecialPowerModule {
                 }
 
         // Some powers need to be activated by upgrade
-        if self.module_data.read().starts_paused {
+        if self.module_data.starts_paused {
             SpecialPowerModuleInterface::pause_countdown(self, true);
         }
 
@@ -254,12 +232,12 @@ impl SpecialPowerModule {
     }
 
     /// Get the module data
-    pub fn get_module_data(&self) -> impl std::ops::Deref<Target = SpecialPowerModuleData> + '_ {
-        self.module_data.read()
+    pub fn get_module_data(&self) -> &SpecialPowerModuleData {
+        &self.module_data
     }
 
     fn special_power_template(&self) -> Option<Arc<SpecialPowerTemplate>> {
-        self.module_data.read().special_power_template.clone()
+        self.module_data.special_power_template.clone()
     }
 
     /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
@@ -492,7 +470,7 @@ impl SpecialPowerModule {
             });
             });
 
-        if !valid && self.module_data.read().update_module_starts_attack {
+        if !valid && self.module_data.update_module_starts_attack {
             log::error!(
                 "SpecialPowerModule '{}' missing update module to execute special power.",
                 template.get_name()
@@ -861,7 +839,7 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
                     }
 
         // Some powers start paused (e.g., require upgrade to activate)
-        if self.module_data.read().starts_paused {
+        if self.module_data.starts_paused {
             SpecialPowerModuleInterface::pause_countdown(self, true);
         }
 
@@ -929,7 +907,7 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         // Trigger immediately if update module doesn't start attack
         // Some powers are executed by update modules (like aircraft strikes)
         // Others execute immediately (like emergency repair)
-        if !self.module_data.read().update_module_starts_attack {
+        if !self.module_data.update_module_starts_attack {
             let current_frame = crate::helpers::TheGameLogic::get_frame();
             self.trigger_special_power(None, current_frame);
         }
@@ -961,7 +939,7 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
 
         self.initiate_intent_to_do_special_power(Some(object_id), None, None, command_options);
 
-        if !self.module_data.read().update_module_starts_attack {
+        if !self.module_data.update_module_starts_attack {
             let current_frame = crate::helpers::TheGameLogic::get_frame();
             let target_pos = crate::helpers::TheGameLogic::find_object_by_id(object_id)
                 .and_then(|obj| obj.read().ok().map(|guard| *guard.get_position()));
@@ -996,7 +974,7 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
 
         self.initiate_intent_to_do_special_power(None, Some(location), None, command_options);
 
-        if !self.module_data.read().update_module_starts_attack {
+        if !self.module_data.update_module_starts_attack {
             let current_frame = crate::helpers::TheGameLogic::get_frame();
             self.trigger_special_power(Some(location), current_frame);
         }
@@ -1028,7 +1006,7 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
 
         self.initiate_intent_to_do_special_power(None, None, Some(waypoint), command_options);
 
-        if !self.module_data.read().update_module_starts_attack {
+        if !self.module_data.update_module_starts_attack {
             let current_frame = crate::helpers::TheGameLogic::get_frame();
             self.trigger_special_power(None, current_frame);
         }
@@ -1087,11 +1065,11 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
     }
 
     fn get_initiate_sound(&self) -> AudioEventRts {
-        AudioEventRts::with_event_name(self.module_data.read().initiate_sound.as_str())
+        AudioEventRts::with_event_name(self.module_data.initiate_sound.as_str())
     }
 
     fn is_script_only(&self) -> bool {
-        self.module_data.read().scripted_special_power_only
+        self.module_data.scripted_special_power_only
     }
 
     fn get_reference_thing_template(&self) -> Option<String> {
@@ -1402,11 +1380,11 @@ impl game_engine::common::thing::module::Module for SpecialPowerModule {
         game_engine::common::name_key_generator::NameKeyGenerator::name_to_key("SpecialPowerModule")
     }
     fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        self.module_data.handle().read().get_module_tag_name_key()
+        self.module_data.get_module_tag_name_key()
     }
 
     fn get_module_data(&self) -> ModuleDataRead<'_> {
-        ModuleDataRead::shared(self.module_data.handle())
+        ModuleDataRead::borrowed(self.module_data.as_ref())
     }
 
     fn on_object_created(&mut self) {

@@ -261,13 +261,11 @@ pub(super) fn slow_death_behavior_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    let object_id = resolve_owner_id(&thing);
-    let Some(object) = TheGameLogic::find_object_by_id(object_id) else {
-        return missing_owner_module("SlowDeathBehavior", module_data);
-    };
-    Box::new(
-        SlowDeathBehavior::new(object, module_data)
-            .expect("SlowDeathBehavior failed to initialize from module data"),
+    checked_module::<SlowDeathBehaviorModuleData, _>(
+        "SlowDeathBehavior",
+        module_data,
+        |data| SlowDeathBehavior::new(crate::object::supplied_module_owner(thing.as_ref())?, data),
+        |module, _| Box::new(module),
     )
 }
 

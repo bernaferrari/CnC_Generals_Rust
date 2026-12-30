@@ -89,20 +89,6 @@ pub(crate) use game_engine::common::system::critical_section::{
     lock_or_recover, read_or_recover, unwrap_lock_result, write_or_recover,
 };
 
-#[cfg(test)]
-pub mod test_sync {
-    use std::sync::{Mutex, MutexGuard};
-
-    static GLOBAL_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    pub fn lock() -> MutexGuard<'static, ()> {
-        crate::lock_or_recover(&GLOBAL_TEST_LOCK)
-    }
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod test_process;
-
 // Re-export commonly used types from the AI module
 pub use ai::{
     AI, AiCommandInterface, AiCommandParams, AiCommandType, AiData, AiError, AiGroup, AttitudeType,
@@ -268,4 +254,15 @@ fn update_with_optional_load_screen_hooks(
 /// Get the current version of the game logic system
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
+}
+
+#[cfg(test)]
+pub mod test_sync {
+    use std::sync::{Mutex, MutexGuard};
+
+    static GLOBAL_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    pub fn lock() -> MutexGuard<'static, ()> {
+        crate::lock_or_recover(&GLOBAL_TEST_LOCK)
+    }
 }

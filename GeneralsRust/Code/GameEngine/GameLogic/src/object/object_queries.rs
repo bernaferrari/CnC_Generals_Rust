@@ -794,8 +794,7 @@ impl Object {
         } else {
             let size = (self.pose.geometry.get_major_radius()
                 + self.pose.geometry.get_minor_radius())
-            .min(150.0)
-            .max(20.0);
+            .clamp(20.0, 150.0);
             (3.0, (size * 2.0).max(20.0))
         }
     }

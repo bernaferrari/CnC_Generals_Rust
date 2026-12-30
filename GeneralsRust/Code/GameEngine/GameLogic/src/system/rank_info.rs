@@ -192,13 +192,9 @@ impl RankInfo {
     }
 
     fn get_final_override_mut(&mut self) -> &mut RankInfo {
-        if self.next_override.is_some() {
-            self.next_override
-                .as_mut()
-                .expect("next_override verified Some")
-                .get_final_override_mut()
-        } else {
-            self
+        match self.next_override {
+            Some(ref mut next) => next.get_final_override_mut(),
+            None => self,
         }
     }
 

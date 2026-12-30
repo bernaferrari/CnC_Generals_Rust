@@ -10,6 +10,10 @@ use std::any::Any;
 
 pub use game_engine::common::thing::draw_module_data::W3DScienceModelDrawModuleData;
 
+fn required_science(data: &ModuleDataHandle) -> Option<ScienceType> {
+    Some(draw_data::<W3DScienceModelDrawModuleData>(data)?.required_science)
+}
+
 pub struct W3DScienceModelDraw {
     data: ModuleDataHandle,
     base: W3DModelDraw,
@@ -21,7 +25,6 @@ impl W3DScienceModelDraw {
         Self::new_with_module_data(ModuleDataHandle::new(data))
     }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
-        assert!(data.is::<W3DScienceModelDrawModuleData>());
         Self {
             base: W3DModelDraw::new_with_module_data(data.clone()),
             data,
@@ -33,7 +36,7 @@ impl W3DScienceModelDraw {
         player: Option<&ReceivingSciencePlayer>,
     ) -> Result<(), &'static str> {
         // C++ rejects invalid data before it queries any local player.
-        let required_science = self.data.read().as_any().downcast_ref::<W3DScienceModelDrawModuleData>().expect("W3DScienceModelDraw module data").required_science;
+        let required_science = required_science(&self.data).ok_or("incompatible ScienceModelDraw data")?;
         let hidden = if required_science == SCIENCE_INVALID {
             true
         } else {
@@ -49,6 +52,10 @@ impl W3DScienceModelDraw {
     }
 }
 impl Module for W3DScienceModelDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DScienceModelDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }
@@ -114,15 +121,9 @@ impl DrawModule for W3DScienceModelDraw {
         driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
         time: &crate::helpers::DrawTimeObservation,
     ) {
-        let hidden = match self.receiving_hidden {
-            Some(hidden) => hidden,
-            None => {
-                let required_science = self.data.read().as_any()
-                    .downcast_ref::<W3DScienceModelDrawModuleData>()
-                    .expect("W3DScienceModelDraw module data").required_science;
-                leftover_science_model_should_hide(required_science)
-            }
-        };
+        let hidden = self.receiving_hidden.unwrap_or_else(|| {
+            required_science(&self.data).is_none_or(leftover_science_model_should_hide)
+        });
         if hidden {
             DrawModule::set_hidden(self, true);
             return;
@@ -214,18 +215,10 @@ pub fn tick_live_host_science_model_hide(
     template_name: &str,
     data: Option<&ModuleDataHandle>,
 ) -> bool {
-    let module_data = data
-        .cloned()
-        .or_else(|| leftover_science_model_data(template_name))
-        .unwrap_or_else(|| ModuleDataHandle::new(W3DScienceModelDrawModuleData::new()));
-    let required_science = module_data.read().as_any().downcast_ref::<W3DScienceModelDrawModuleData>().expect("W3DScienceModelDraw module data").required_science;
-    let hide = leftover_science_model_should_hide(required_science);
-    let mut draw = W3DScienceModelDraw::new_with_module_data(module_data);
-    // This unbound hide probe has no receiving View. Science/model draws do
-    // not consume camera freeze; vehicle draw entrypoints require real facts.
-    draw.do_draw_module(
-        &Matrix3D::IDENTITY,
-        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-    );
-    hide
+    // Invalid or missing science hides the model before the local player
+    // query. A visibility query must not issue a second, unbound Draw.
+    match data {
+        Some(data) => required_science(data),
+        None => leftover_science_model_data(template_name).as_ref().and_then(required_science),
+    }.is_none_or(leftover_science_model_should_hide)
 }

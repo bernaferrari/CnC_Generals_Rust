@@ -2,332 +2,172 @@
 
 use super::*;
 
-/// Construct the Unit AI runtime from the same authored module-data precedence
-/// used by ObjectFactory, then apply the primary AI module data before sharing it.
+/// Keep the first authored entry of each kind. Component installation and
+/// primary AI selection must refer to exactly the same definitions.
+#[derive(Default)]
+struct AiDefinitions<'a> {
+    primary: Option<&'a ModuleDataHandle>,
+    railed: Option<&'a ModuleDataHandle>,
+    hack: Option<&'a ModuleDataHandle>,
+    assault: Option<&'a ModuleDataHandle>,
+    deliver: Option<&'a ModuleDataHandle>,
+    deploy: Option<&'a ModuleDataHandle>,
+    chinook: Option<&'a ModuleDataHandle>,
+    jet: Option<&'a ModuleDataHandle>,
+    dozer: Option<&'a ModuleDataHandle>,
+    worker: Option<&'a ModuleDataHandle>,
+    supply: Option<&'a ModuleDataHandle>,
+    transport: Option<&'a ModuleDataHandle>,
+    wander: Option<&'a ModuleDataHandle>,
+}
+
+impl<'a> AiDefinitions<'a> {
+    fn collect(template: &'a dyn ThingTemplate, native: bool) -> Result<Self, String> {
+        let mut definitions = Self::default();
+        if native && template.is_kind_of(KindOf::Harvester) {
+            return Err(
+                "receiving Unit constructor does not admit specialized AI birth callbacks".into(),
+            );
+        }
+        for entry in template.get_behavior_module_info() {
+            let name = entry.name.as_str();
+            if native && name != "AIUpdateInterface" {
+                let data = entry.data.read();
+                if data.is_ai_module_data()
+                    && !(name == "DozerAIUpdate"
+                        && data.downcast_ref::<DozerAIUpdateModuleData>().is_some())
+                {
+                    return Err(
+                        "receiving Unit constructor does not admit specialized AI birth callbacks"
+                            .into(),
+                    );
+                }
+            }
+            let slot = match name {
+                "AIUpdateInterface" => &mut definitions.primary,
+                "RailedTransportAIUpdate" => &mut definitions.railed,
+                "HackInternetAIUpdate" => &mut definitions.hack,
+                "AssaultTransportAIUpdate" => &mut definitions.assault,
+                "DeliverPayloadAIUpdate" => &mut definitions.deliver,
+                "DeployStyleAIUpdate" => &mut definitions.deploy,
+                "ChinookAIUpdate" => &mut definitions.chinook,
+                "JetAIUpdate" => &mut definitions.jet,
+                "DozerAIUpdate" => &mut definitions.dozer,
+                "WorkerAIUpdate" => &mut definitions.worker,
+                "SupplyTruckAIUpdate" => &mut definitions.supply,
+                "TransportAIUpdate" => &mut definitions.transport,
+                "WanderAIUpdate" => &mut definitions.wander,
+                _ => continue,
+            };
+            slot.get_or_insert(&entry.data);
+        }
+        Ok(definitions)
+    }
+
+    /// Preserve factory precedence independently of template order, cloning
+    /// only the selected base rather than every specialized definition.
+    fn primary_data(&self) -> Option<AIUpdateModuleData> {
+        fn base<T: 'static>(
+            data: Option<&ModuleDataHandle>,
+            project: fn(&T) -> &AIUpdateModuleData,
+        ) -> Option<AIUpdateModuleData> {
+            Some(project(data?.read().downcast_ref::<T>()?).clone())
+        }
+
+        base::<AIUpdateModuleData>(self.primary, |data| data)
+            .or_else(|| base::<RailedTransportAIUpdateModuleData>(self.railed, |data| &data.base))
+            .or_else(|| base::<HackInternetAIUpdateModuleData>(self.hack, |data| &data.base))
+            .or_else(|| base::<AssaultTransportAIUpdateModuleData>(self.assault, |data| &data.base))
+            .or_else(|| base::<DeliverPayloadAIUpdateModuleData>(self.deliver, |data| &data.base))
+            .or_else(|| base::<DeployStyleAIUpdateModuleData>(self.deploy, |data| &data.base))
+            .or_else(|| base::<ChinookAIUpdateModuleData>(self.chinook, |data| &data.base))
+            .or_else(|| base::<JetAIUpdateModuleData>(self.jet, |data| &data.base))
+            .or_else(|| base::<DozerAIUpdateModuleData>(self.dozer, |data| &data.base))
+            .or_else(|| base::<WorkerAIUpdateModuleData>(self.worker, |data| &data.base))
+            .or_else(|| base::<SupplyTruckAIUpdateModuleData>(self.supply, |data| &data.base))
+            .or_else(|| base::<TransportAIUpdateModuleData>(self.transport, |data| &data.base))
+            .or_else(|| base::<WanderAIUpdateModuleData>(self.wander, |data| &data.base))
+    }
+}
+
 pub(in crate::object) fn prepare_unit_ai(
-    base_object: &Arc<RwLock<Object>>,
-    template: &dyn ThingTemplate,
-    object_id: ObjectID,
-) -> Arc<Mutex<UnitAIUpdate>> {
-    prepare_unit_ai_impl(base_object, template, object_id, None)
-        .expect("legacy Unit preparation has no fallible receiving catalog")
-}
-pub(in crate::object) fn prepare_unit_ai_with_locomotors(
-    base_object: &Arc<RwLock<Object>>,
-    template: &dyn ThingTemplate,
-    object_id: ObjectID,
-    lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
-) -> Result<Arc<Mutex<UnitAIUpdate>>, String> {
-    prepare_unit_ai_impl(base_object, template, object_id, Some(lookup))
-}
-fn prepare_unit_ai_impl(
     base_object: &Arc<RwLock<Object>>,
     template: &dyn ThingTemplate,
     object_id: ObjectID,
     lookup: Option<&mut crate::locomotor::LocomotorTemplateLookup<'_>>,
 ) -> Result<Arc<Mutex<UnitAIUpdate>>, String> {
-    if lookup.is_some()
-        && (template.is_kind_of(KindOf::Harvester)
-            || template.get_behavior_module_info().iter().any(|entry| {
-                let data = entry.data.read();
-                data.is_ai_module_data()
-                    && !(entry.name.as_str() == "AIUpdateInterface"
-                        || (entry.name.as_str() == "DozerAIUpdate"
-                            && data.downcast_ref::<DozerAIUpdateModuleData>().is_some()))
-            }))
-    {
-        return Err(
-            "receiving Unit constructor does not admit specialized AI birth callbacks".into(),
-        );
-    }
-    let needs_supply_ai = template.is_kind_of(KindOf::Harvester);
-
-    let ai_update_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "AIUpdateInterface")
-        .and_then(|entry| entry.data.read().downcast_ref::<AIUpdateModuleData>().cloned());
-
-    let railed_transport_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "RailedTransportAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<RailedTransportAIUpdateModuleData>().cloned());
-
-    let hack_internet_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "HackInternetAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<HackInternetAIUpdateModuleData>().cloned());
-
-    let assault_transport_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "AssaultTransportAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<AssaultTransportAIUpdateModuleData>().cloned());
-
-    let deliver_payload_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "DeliverPayloadAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<DeliverPayloadAIUpdateModuleData>().cloned());
-
-    let deploy_style_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "DeployStyleAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<DeployStyleAIUpdateModuleData>().cloned());
-
-    let transport_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "TransportAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<TransportAIUpdateModuleData>().cloned());
-    let has_transport_ai = transport_ai_module_data.is_some();
-
-    let wander_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "WanderAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<WanderAIUpdateModuleData>().cloned());
-    let has_wander_ai = wander_ai_module_data.is_some();
-
-    let dozer_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "DozerAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<DozerAIUpdateModuleData>().cloned());
-
-    let chinook_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "ChinookAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<ChinookAIUpdateModuleData>().cloned());
-
-    let jet_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "JetAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<JetAIUpdateModuleData>().cloned());
-
-    let supply_truck_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "SupplyTruckAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<SupplyTruckAIUpdateModuleData>().cloned());
-
-    let worker_ai_module_data = template
-        .get_behavior_module_info()
-        .iter()
-        .find(|entry| entry.name.as_str() == "WorkerAIUpdate")
-        .and_then(|entry| entry.data.read().downcast_ref::<WorkerAIUpdateModuleData>().cloned());
-
-    let needs_worker_ai = template
-        .get_behavior_module_info()
-        .iter()
-        .any(|entry| entry.name.as_str() == "WorkerAIUpdate");
-
-    let needs_dozer_ai = template
-        .get_behavior_module_info()
-        .iter()
-        .any(|entry| entry.name.as_str() == "DozerAIUpdate");
-
-    let needs_chinook_ai = template
-        .get_behavior_module_info()
-        .iter()
-        .any(|entry| entry.name.as_str() == "ChinookAIUpdate");
-
-    let needs_jet_ai = template
-        .get_behavior_module_info()
-        .iter()
-        .any(|entry| entry.name.as_str() == "JetAIUpdate");
-
-    // C++ modules play through the TheAudio of the engine their Object
-    // was assembled in.
-    let object_audio = base_object
-        .read()
-        .ok()
-        .and_then(|obj| crate::helpers::TheAudio::of_object(&obj));
-
-    let supply_ai = if needs_supply_ai {
-        let player_index = base_object
-            .read()
-            .ok()
-            .and_then(|obj| obj.get_controlling_player_id())
-            .unwrap_or(0) as PlayerIndex;
-        {
-            let mut ai = if let Some(entry) = template.get_behavior_module_info().iter()
-                .find(|entry| entry.name.as_str() == "SupplyTruckAIUpdate")
-            {
-                SupplyTruckAIUpdate::new_with_module_data(
-                    entry.data.clone(), object_id, player_index as crate::supply_system::PlayerIndex,
-                )
-            } else {
-                SupplyTruckAIUpdate::new(
-                    SupplyTruckAIUpdateData::default(), object_id,
-                    player_index as crate::supply_system::PlayerIndex,
-                )
-            };
-            ai.bind_owner(base_object);
-            Some(ai)
-        }
-    } else {
-        None
+    let definitions = AiDefinitions::collect(template, lookup.is_some())?;
+    let ai_update_module_data = definitions.primary_data();
+    let (object_audio, player_index, position) = {
+        let owner = base_object.read().map_err(|_| "Unit AI owner poisoned")?;
+        (
+            crate::helpers::TheAudio::of_object(&owner),
+            owner.get_controlling_player_id().unwrap_or(0) as PlayerIndex,
+            *owner.get_position(),
+        )
     };
-
-    let worker_ai = if needs_worker_ai {
-        let player_index = base_object
-            .read()
-            .ok()
-            .and_then(|obj| obj.get_controlling_player_id())
-            .unwrap_or(0) as PlayerIndex;
-        {
-            let entry = template.get_behavior_module_info().iter()
-                .find(|entry| entry.name.as_str() == "WorkerAIUpdate")
-                .expect("worker descriptor selected above");
-            let mut ai = WorkerAIUpdate::new_with_module_data(
-                entry.data.clone(),
+    let supply_player = player_index as crate::supply_system::PlayerIndex;
+    let supply_ai = template.is_kind_of(KindOf::Harvester).then(|| {
+        let mut ai = match definitions.supply {
+            Some(data) => {
+                SupplyTruckAIUpdate::new_with_module_data(data.clone(), object_id, supply_player)
+            }
+            None => SupplyTruckAIUpdate::new(
+                SupplyTruckAIUpdateData::default(),
                 object_id,
-                player_index as crate::supply_system::PlayerIndex,
-            );
-            ai.bind_owner(base_object);
-            Some(ai)
-        }
-    } else {
-        None
-    };
-
-    let dozer_ai = if needs_dozer_ai {
-        template.get_behavior_module_info().iter()
-            .find(|entry| entry.name.as_str() == "DozerAIUpdate")
-            .map(|entry| {
-                let mut ai = DozerAIUpdate::new(entry.data.clone(), object_id);
-                ai.bind_audio(object_audio.clone());
-                ai
-            })
-    } else {
-        None
-    };
-
-    let mut chinook_ai = if needs_chinook_ai {
-        let player_index = base_object
-            .read()
-            .ok()
-            .and_then(|obj| obj.get_controlling_player_id())
-            .unwrap_or(0) as PlayerIndex;
-        template.get_behavior_module_info().iter()
-            .find(|entry| entry.name.as_str() == "ChinookAIUpdate")
-            .map(|entry| ChinookAIUpdate::new(entry.data.clone(), object_id, player_index))
-    } else {
-        None
-    };
-    if let Some(ref mut chinook_ai) = chinook_ai
-        && let Ok(obj_guard) = base_object.read() {
-            chinook_ai.record_original_position(*obj_guard.get_position());
-        }
-
-    let jet_ai = if needs_jet_ai {
-        template.get_behavior_module_info().iter()
-            .find(|entry| entry.name.as_str() == "JetAIUpdate")
-            .map(|entry| {
-                let mut ai = JetAIUpdate::new(entry.data.clone(), object_id);
-                ai.bind_audio(object_audio.clone());
-                ai
-            })
-    } else {
-        None
-    };
-
-    let railed_transport_ai = template.get_behavior_module_info().iter()
-        .find(|entry| entry.name.as_str() == "RailedTransportAIUpdate")
-        .map(|entry| RailedTransportAIUpdate::new(entry.data.clone(), object_id));
-
-    let hack_internet_ai = template.get_behavior_module_info().iter()
-        .find(|entry| entry.name.as_str() == "HackInternetAIUpdate")
-        .map(|entry| {
-            let mut ai = HackInternetAIUpdate::new(entry.data.clone(), object_id);
-            ai.bind_audio(object_audio.clone());
-            ai
-        });
-
-    let assault_transport_ai = template.get_behavior_module_info().iter()
-        .find(|entry| entry.name.as_str() == "AssaultTransportAIUpdate")
-        .map(|entry| AssaultTransportAIUpdate::new(entry.data.clone(), object_id));
-
-    let deliver_payload_ai = template.get_behavior_module_info().iter()
-        .find(|entry| entry.name.as_str() == "DeliverPayloadAIUpdate")
-        .map(|entry| DeliverPayloadAIUpdate::new(entry.data.clone(), object_id));
-
-    let deploy_style_ai = template.get_behavior_module_info().iter()
-        .find(|entry| entry.name.as_str() == "DeployStyleAIUpdate")
-        .map(|entry| {
-            let mut ai = DeployStyleAIUpdate::new(entry.data.clone(), object_id);
-            ai.bind_audio(object_audio.clone());
-            ai
-        });
-
-    let transport_ai = has_transport_ai.then(|| TransportAIUpdate::new(object_id));
-    let wander_ai = has_wander_ai.then(|| WanderAIUpdate::new(object_id));
-
-    let ai_update_module_data = ai_update_module_data.or_else(|| {
-        railed_transport_ai_module_data
-            .as_ref()
-            .map(|data| data.base.clone())
+                supply_player,
+            ),
+        };
+        ai.bind_owner(base_object);
+        ai
     });
-
-    let ai_update_module_data = ai_update_module_data.or_else(|| {
-        hack_internet_ai_module_data
-            .as_ref()
-            .map(|data| data.base.clone())
+    let worker_ai = definitions.worker.map(|data| {
+        let mut ai = WorkerAIUpdate::new_with_module_data(data.clone(), object_id, supply_player);
+        ai.bind_owner(base_object);
+        ai
     });
-
-    let ai_update_module_data = ai_update_module_data.or_else(|| {
-        assault_transport_ai_module_data
-            .as_ref()
-            .map(|data| data.base.clone())
+    let dozer_ai = definitions.dozer.map(|data| {
+        let mut ai = DozerAIUpdate::new(data.clone(), object_id);
+        ai.bind_audio(object_audio.clone());
+        ai
     });
-
-    let ai_update_module_data = ai_update_module_data.or_else(|| {
-        deliver_payload_ai_module_data
-            .as_ref()
-            .map(|data| data.base.clone())
+    let chinook_ai = definitions.chinook.map(|data| {
+        let mut ai = ChinookAIUpdate::new(data.clone(), object_id, player_index);
+        ai.record_original_position(position);
+        ai
     });
-
-    let ai_update_module_data = ai_update_module_data.or_else(|| {
-        deploy_style_ai_module_data
-            .as_ref()
-            .map(|data| data.base.clone())
+    let jet_ai = definitions.jet.map(|data| {
+        let mut ai = JetAIUpdate::new(data.clone(), object_id);
+        ai.bind_audio(object_audio.clone());
+        ai
     });
-
-    let ai_update_module_data = ai_update_module_data.or_else(|| {
-        chinook_ai_module_data
-            .as_ref()
-            .map(|data| data.base.clone())
+    let railed_transport_ai = definitions
+        .railed
+        .map(|data| RailedTransportAIUpdate::new(data.clone(), object_id));
+    let hack_internet_ai = definitions.hack.map(|data| {
+        let mut ai = HackInternetAIUpdate::new(data.clone(), object_id);
+        ai.bind_audio(object_audio.clone());
+        ai
     });
-
-    let ai_update_module_data =
-        ai_update_module_data.or_else(|| jet_ai_module_data.as_ref().map(|data| data.base.clone()));
-
-    let ai_update_module_data = ai_update_module_data
-        .or_else(|| dozer_ai_module_data.as_ref().map(|data| data.base.clone()));
-
-    let ai_update_module_data = ai_update_module_data
-        .or_else(|| worker_ai_module_data.as_ref().map(|data| data.base.clone()));
-
-    let ai_update_module_data = ai_update_module_data.or_else(|| {
-        supply_truck_ai_module_data
-            .as_ref()
-            .map(|data| data.base.clone())
+    let assault_transport_ai = definitions
+        .assault
+        .map(|data| AssaultTransportAIUpdate::new(data.clone(), object_id));
+    let deliver_payload_ai = definitions
+        .deliver
+        .map(|data| DeliverPayloadAIUpdate::new(data.clone(), object_id));
+    let deploy_style_ai = definitions.deploy.map(|data| {
+        let mut ai = DeployStyleAIUpdate::new(data.clone(), object_id);
+        ai.bind_audio(object_audio);
+        ai
     });
-
-    let ai_update_module_data = ai_update_module_data.or_else(|| {
-        transport_ai_module_data
-            .as_ref()
-            .map(|data| data.base.clone())
-    });
-
-    let ai_update_module_data = ai_update_module_data
-        .or_else(|| wander_ai_module_data.as_ref().map(|data| data.base.clone()));
+    let transport_ai = definitions
+        .transport
+        .filter(|data| data.is::<TransportAIUpdateModuleData>())
+        .map(|_| TransportAIUpdate::new(object_id));
+    let wander_ai = definitions
+        .wander
+        .filter(|data| data.is::<WanderAIUpdateModuleData>())
+        .map(|_| WanderAIUpdate::new(object_id));
 
     let mut ai_update = UnitAIUpdate::new_for_object(
         object_id,

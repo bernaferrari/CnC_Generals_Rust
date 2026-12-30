@@ -24,7 +24,6 @@ impl W3DDependencyModelDraw {
         Self::new_with_module_data(ModuleDataHandle::new(data))
     }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
-        assert!(data.is::<W3DDependencyModelDrawModuleData>());
         Self {
             base: W3DModelDraw::new_with_module_data(data.clone()),
             data,
@@ -66,8 +65,9 @@ impl W3DDependencyModelDraw {
         let Some(container_drawable) = container_guard.get_drawable() else {
             return *transform_mtx;
         };
-        let data = self.data.read();
-        let data = data.as_any().downcast_ref::<W3DDependencyModelDrawModuleData>().expect("W3DDependencyModelDraw module data");
+        let Some(data) = draw_data::<W3DDependencyModelDrawModuleData>(&self.data) else {
+            return *transform_mtx;
+        };
         if !data.attach_to_drawable_bone_in_container.is_empty()
             && let Ok(drawable_guard) = container_drawable.read() {
                 if let Some(mtx) = drawable_guard.get_current_worldspace_client_bone_positions(
@@ -81,6 +81,10 @@ impl W3DDependencyModelDraw {
     }
 }
 impl Module for W3DDependencyModelDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DDependencyModelDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }

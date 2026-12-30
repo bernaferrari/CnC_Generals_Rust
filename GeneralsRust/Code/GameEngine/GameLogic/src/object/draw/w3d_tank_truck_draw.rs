@@ -103,8 +103,7 @@ impl W3DTankTruckDraw {
     }
 
     fn update_tread_objects(&mut self) {
-        let guard = self.data.read();
-        let data = (&*guard as &dyn Any).downcast_ref::<W3DTankTruckDrawModuleData>().expect("expected tank truck draw data");
+        let Some(data) = draw_data::<W3DTankTruckDrawModuleData>(&self.data) else {return};
         if data.tread_animation_rate == 0.0 {
             self.tread_uv_offsets.clear();
             self.tread_mesh_names.clear();
@@ -128,12 +127,7 @@ impl W3DTankTruckDraw {
             if self.tread_uv_offsets.len() >= 4 {
                 break;
             }
-            let Some((_, leaf)) = child.name.rsplit_once('.') else {
-                continue;
-            };
-            if leaf.len() < 6 || !leaf[..6].eq_ignore_ascii_case("TREADS") {
-                continue;
-            }
+            let Some(leaf) = super::w3d_tank_draw::tread_leaf_name(&child.name) else { continue };
             if any_linear_offset && !child.uv_animations_disabled {
                 continue;
             }
@@ -154,8 +148,7 @@ impl W3DTankTruckDraw {
         is_motive: bool,
         direction: &Coord3D,
     ) {
-        let guard = self.data.read();
-        let data = (&*guard as &dyn Any).downcast_ref::<W3DTankTruckDrawModuleData>().expect("expected tank truck draw data");
+        let Some(data) = draw_data::<W3DTankTruckDrawModuleData>(&self.data) else {return};
         if data.tread_animation_rate == 0.0 {
             self.last_direction = *direction;
             return;
@@ -242,6 +235,10 @@ impl W3DTankTruckDraw {
 }
 
 impl Module for W3DTankTruckDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DTankTruckDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }

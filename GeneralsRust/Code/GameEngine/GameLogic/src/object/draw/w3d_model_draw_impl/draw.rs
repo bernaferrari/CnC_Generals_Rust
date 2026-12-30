@@ -1,57 +1,37 @@
 use generals_game_domain::math::PortableMath as _;
-fn project_model_data(data: &dyn ModuleData) -> &W3DModelDrawModuleData {
-    let any = data as &dyn Any;
-    macro_rules! project {
-        ($ty:ty, $($field:ident).+) => {
-            if let Some(data) = any.downcast_ref::<$ty>() {
-                return &data.$($field).+;
-            }
-        };
-    }
-    if let Some(data) = any.downcast_ref::<W3DModelDrawModuleData>() {
-        return data;
-    }
-    project!(super::W3DDependencyModelDrawModuleData, base);
-    project!(super::W3DScienceModelDrawModuleData, base);
-    project!(super::W3DSupplyDrawModuleData, base);
-    project!(super::W3DOverlordAircraftDrawModuleData, base);
-    project!(super::W3DTankDrawModuleData, base);
-    project!(super::W3DTruckDrawModuleData, base);
-    project!(super::W3DOverlordTankDrawModuleData, base.base);
-    project!(super::W3DOverlordTruckDrawModuleData, base.base);
-    project!(super::W3DPoliceCarDrawModuleData, base.base);
-    project!(super::W3DTankTruckDrawModuleData, base.base);
-    panic!("W3DModelDraw received incompatible module data")
+// The read path and the copy-on-write path must accept exactly the same
+// derived definitions. Downcast the allocation itself, not a delegated base.
+macro_rules! model_projections {
+    ($($ty:ty => $($field:ident).+),+ $(,)?) => {
+        fn project_model_data(data: &dyn ModuleData) -> Option<&W3DModelDrawModuleData> {
+            let any = data as &dyn Any;
+            $(if let Some(entry) = any.downcast_ref::<$ty>() {
+                return Some(&entry.$($field).+);
+            })+
+            any.downcast_ref()
+        }
+
+        fn project_model_data_mut(data: &mut dyn ModuleData) -> Option<&mut W3DModelDrawModuleData> {
+            let any = data as &mut dyn Any;
+            $(if any.is::<$ty>() {
+                return any.downcast_mut::<$ty>().map(|entry| &mut entry.$($field).+);
+            })+
+            any.downcast_mut()
+        }
+    };
 }
 
-fn project_model_data_mut(data: &mut dyn ModuleData) -> &mut W3DModelDrawModuleData {
-    let any = data as &mut dyn Any;
-    macro_rules! project {
-        ($ty:ty, $($field:ident).+) => {
-            if any.is::<$ty>() {
-                return &mut any
-                    .downcast_mut::<$ty>()
-                    .expect("type verified via Any::is")
-                    .$($field).+;
-            }
-        };
-    }
-    if any.is::<W3DModelDrawModuleData>() {
-        return any
-            .downcast_mut::<W3DModelDrawModuleData>()
-            .expect("type verified via Any::is");
-    }
-    project!(super::W3DDependencyModelDrawModuleData, base);
-    project!(super::W3DScienceModelDrawModuleData, base);
-    project!(super::W3DSupplyDrawModuleData, base);
-    project!(super::W3DOverlordAircraftDrawModuleData, base);
-    project!(super::W3DTankDrawModuleData, base);
-    project!(super::W3DTruckDrawModuleData, base);
-    project!(super::W3DOverlordTankDrawModuleData, base.base);
-    project!(super::W3DOverlordTruckDrawModuleData, base.base);
-    project!(super::W3DPoliceCarDrawModuleData, base.base);
-    project!(super::W3DTankTruckDrawModuleData, base.base);
-    panic!("W3DModelDraw received incompatible module data")
+model_projections! {
+    super::W3DDependencyModelDrawModuleData => base,
+    super::W3DScienceModelDrawModuleData => base,
+    super::W3DSupplyDrawModuleData => base,
+    super::W3DOverlordAircraftDrawModuleData => base,
+    super::W3DTankDrawModuleData => base,
+    super::W3DTruckDrawModuleData => base,
+    super::W3DOverlordTankDrawModuleData => base.base,
+    super::W3DOverlordTruckDrawModuleData => base.base,
+    super::W3DPoliceCarDrawModuleData => base.base,
+    super::W3DTankTruckDrawModuleData => base.base,
 }
 
 use crate::object::draw::client_visual::NativeTerrainTrackBinding;
@@ -165,7 +145,7 @@ pub struct W3DModelDraw {
     last_model_conditions: ModelConditionFlags,
 
     /// First pristine attach-bone result. None means not queried yet.
-    attach_offset_cache: std::sync::Mutex<Option<Coord3D>>,
+    attach_offset_cache: std::sync::OnceLock<Coord3D>,
     /// Owning object ID (used for turret aiming).
     owner_id: Option<ObjectID>,
     /// The driving Drawable's admitted visual world. This replaces the
@@ -219,22 +199,18 @@ impl W3DModelDraw {
             particle_systems: Vec::new(),
             animation_override: AnimationOverride::new(),
             last_model_conditions: ModelConditionFlags::empty(),
-            attach_offset_cache: std::sync::Mutex::new(None),
+            attach_offset_cache: std::sync::OnceLock::new(),
             owner_id: None,
             visual_owner: None,
         }
     }
 
-    fn model_data(&self) -> parking_lot::MappedRwLockReadGuard<'_, W3DModelDrawModuleData> {
-        game_engine::common::thing::module::ModuleDataGuard::map(self.data.read(), |data| {
-            project_model_data(data)
-        })
+    fn model_data(&self) -> Option<parking_lot::MappedRwLockReadGuard<'_, W3DModelDrawModuleData>> {
+        game_engine::common::thing::module::ModuleDataGuard::try_map(self.data.read(), project_model_data)
     }
 
-    fn model_data_mut(&self) -> parking_lot::MappedRwLockWriteGuard<'_, W3DModelDrawModuleData> {
-        parking_lot::MappedRwLockWriteGuard::map(self.data.write(), |data| {
-            project_model_data_mut(data)
-        })
+    fn model_data_mut(&self) -> Option<parking_lot::MappedRwLockWriteGuard<'_, W3DModelDrawModuleData>> {
+        parking_lot::MappedRwLockWriteGuard::try_map(self.data.write(), project_model_data_mut).ok()
     }
 
     fn rebuild_weapon_recoil_info(&mut self, state_ref: Option<ActiveModelState>) {
@@ -275,7 +251,7 @@ impl W3DModelDraw {
         // Both stores use the same driving owner, with no ID lookup.
         self.hex_color = packed_indicator_hex(binding.indicator_color);
         self.apply_receives_dynamic_lights();
-        let default_state = self.model_data().default_state;
+        let Some(default_state) = self.model_data().map(|data| data.default_state) else { return };
         if default_state >= 0 {
             self.set_model_state_for_drawable(default_state as usize, Some(drawable));
         } else if let Some(state_index) = self.find_best_state_index(&ModelConditionFlags::empty())
@@ -310,7 +286,7 @@ impl W3DModelDraw {
     }
 
     fn apply_receives_dynamic_lights(&self) {
-        if self.model_data().receives_dynamic_lights {
+        if self.model_data().is_none_or(|data| data.receives_dynamic_lights) {
             return;
         }
         let Some(owner_id) = self.owner_id else {
@@ -331,7 +307,7 @@ impl W3DModelDraw {
         color: i32,
         drawable: Option<&ModelDrawContext>,
     ) {
-        if !self.model_data().ok_to_change_model_color {
+        if !self.model_data().is_some_and(|data| data.ok_to_change_model_color) {
             return;
         }
         // C++ returns before the store when getRenderObject() is null.
@@ -360,7 +336,7 @@ impl W3DModelDraw {
             }
             ActiveModelState::Transition(index) => {
                 let dest = {
-                    let data = self.model_data();
+                    let Some(data) = self.model_data() else { return };
                     data.transition_states.get(index).and_then(|state| {
                         data.condition_states.iter().position(|candidate| {
                             candidate.transition_key == state.transition_to_key
@@ -472,14 +448,14 @@ impl W3DModelDraw {
     }
 
     fn resolve_state(&self, state_ref: ActiveModelState) -> Option<parking_lot::MappedRwLockReadGuard<'_, ModelConditionInfo>> {
-        parking_lot::MappedRwLockReadGuard::try_map(self.model_data(), |data| match state_ref {
+        parking_lot::MappedRwLockReadGuard::try_map(self.model_data()?, |data| match state_ref {
             ActiveModelState::Condition(index) => data.condition_states.get(index),
             ActiveModelState::Transition(index) => data.transition_states.get(index),
         }).ok()
     }
 
     fn resolve_state_mut(&self, state_ref: ActiveModelState) -> Option<parking_lot::MappedRwLockWriteGuard<'_, ModelConditionInfo>> {
-        parking_lot::MappedRwLockWriteGuard::try_map(self.model_data_mut(), |data| match state_ref {
+        parking_lot::MappedRwLockWriteGuard::try_map(self.model_data_mut()?, |data| match state_ref {
             ActiveModelState::Condition(index) => data.condition_states.get_mut(index),
             ActiveModelState::Transition(index) => data.transition_states.get_mut(index),
         }).ok()
@@ -525,7 +501,7 @@ impl W3DModelDraw {
     }
 
     fn find_best_state_index(&self, conditions: &ModelConditionFlags) -> Option<usize> {
-        let data = self.model_data();
+        let data = self.model_data()?;
         let best_info = data.find_best_info(conditions)?;
         data
             .condition_states
@@ -538,7 +514,7 @@ impl W3DModelDraw {
         from_key: NameKeyType,
         to_key: NameKeyType,
     ) -> Option<usize> {
-        self.model_data().transition_states.iter().position(|state| {
+        self.model_data()?.transition_states.iter().position(|state| {
             state.transition_from_key == from_key && state.transition_to_key == to_key
         })
     }
@@ -623,19 +599,9 @@ impl W3DModelDraw {
         std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
         std::sync::Arc<std::sync::RwLock<crate::object::drawable::Drawable>>,
     )> {
-        let Some(owner_id) = self.owner_id else {
-            return None;
-        };
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return None;
-        };
-        let Ok(obj_guard) = object.read() else {
-            return None;
-        };
-        let Some(drawable) = obj_guard.get_drawable() else {
-            return None;
-        };
-        drop(obj_guard);
+        let owner_id = self.owner_id?;
+        let object = TheGameLogic::find_object_by_id(owner_id)?;
+        let drawable = object.read().ok()?.get_drawable()?;
         Some((owner_id, object, drawable))
     }
 
@@ -655,7 +621,7 @@ impl W3DModelDraw {
             return false;
         }
         let binding = {
-            let data = self.model_data();
+            let Some(data) = self.model_data() else { return false };
             if data.track_file.is_empty() {
                 return false;
             }
@@ -803,16 +769,15 @@ impl W3DModelDraw {
         driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
     ) -> Option<Coord3D> {
         let (bone_name, fallback_offset) = {
-            let data = self.model_data();
+            let data = self.model_data()?;
             (data.attach_to_drawable_bone.clone(), data.attach_to_drawable_bone_offset)
         };
         if bone_name.is_empty() {
             return None;
         }
-        if let Ok(guard) = self.attach_offset_cache.lock()
-            && let Some(cached) = *guard {
-                return Some(cached);
-            }
+        if let Some(cached) = self.attach_offset_cache.get() {
+            return Some(*cached);
+        }
 
         let queried = if let Some(driver) = driver {
             Some(
@@ -836,10 +801,7 @@ impl W3DModelDraw {
         };
         if let Some(pos) = queried {
             let offset = pos.unwrap_or(Coord3D::origin());
-            if let Ok(mut guard) = self.attach_offset_cache.lock() {
-                *guard = Some(offset);
-            }
-            return Some(offset);
+            return Some(*self.attach_offset_cache.get_or_init(|| offset));
         }
 
         Some(fallback_offset)
@@ -1081,7 +1043,8 @@ impl W3DModelDraw {
         if self.track_handle.is_some() {
             return;
         }
-        if self.model_data().track_file.is_empty() {
+        let Some(track_file) = self.model_data().map(|data| data.track_file.clone()) else {return};
+        if track_file.is_empty() {
             return;
         }
         if !game_engine::common::global_data::read().tracks.make_track_marks {
@@ -1096,7 +1059,7 @@ impl W3DModelDraw {
         let handle = visual_hooks.bind_terrain_track(
             owner_id,
             MAP_XY_FACTOR,
-            self.model_data().track_file.as_str(),
+            track_file.as_str(),
         );
         self.track_handle = handle.map(ModelTerrainTrack::Standalone);
     }
@@ -1166,25 +1129,22 @@ impl W3DModelDraw {
         &mut self,
         decal_type: TerrainDecalType,
         owner: &crate::object::Object,
-    ) {
-        if let Some(id) = self.owner_id {
-            assert_eq!(id, owner.get_id(), "terrain-decal model owner mismatch");
+    ) -> bool {
+        if self.owner_id.is_some_and(|id| id != owner.get_id()) {
+            log::error!("terrain-decal model owner mismatch");
+            return false;
         }
         self.terrain_decal = decal_type;
+        true
     }
 
     /// Missing attach-cache query needed by the driving Drawable, outside this entry guard.
     pub(crate) fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
-        if self.model_data().attach_to_drawable_bone.is_empty()
-            || self
-                .attach_offset_cache
-                .lock()
-                .expect("attach-offset cache poisoned")
-                .is_some()
-        {
+        if self.attach_offset_cache.get().is_some() {
             return None;
         }
-        Some(self.model_data().attach_to_drawable_bone.clone())
+        let data = self.model_data()?;
+        (!data.attach_to_drawable_bone.is_empty()).then(|| data.attach_to_drawable_bone.clone())
     }
 
     /// C++ setTerrainDecal/adjustTransformMtx using the actual borrowed owner.
@@ -1196,24 +1156,21 @@ impl W3DModelDraw {
         drawable_transform: &Matrix3D,
         queried_offset: Option<Coord3D>,
     ) -> Option<TerrainDecalDesc> {
-        self.set_terrain_decal_type_for_object(decal_type, owner);
-        if decal_type == TerrainDecalType::None {
+        if !self.set_terrain_decal_type_for_object(decal_type, owner)
+            || decal_type == TerrainDecalType::None
+        {
             return None;
         }
         let mut transform = *drawable_transform;
         let (has_attach_bone, fallback_offset) = {
-            let data = self.model_data();
+            let data = self.model_data()?;
             (!data.attach_to_drawable_bone.is_empty(), data.attach_to_drawable_bone_offset)
         };
         if has_attach_bone {
-            let mut cache = self
-                .attach_offset_cache
-                .lock()
-                .expect("attach-offset cache poisoned");
-            if cache.is_none() {
-                *cache = queried_offset;
+            if let Some(offset) = queried_offset {
+                let _ = self.attach_offset_cache.set(offset);
             }
-            let offset = cache.unwrap_or(fallback_offset);
+            let offset = self.attach_offset_cache.get().copied().unwrap_or(fallback_offset);
             Self::apply_attach_to_drawable_bone_offset(&mut transform, offset);
         }
         let adjust_height = self
@@ -1425,8 +1382,7 @@ impl W3DModelDraw {
         true
     }
 
-    fn owner_should_animate(&self) -> bool {
-        let animations_require_power = self.model_data().animations_require_power;
+    fn owner_should_animate(&self, animations_require_power: bool) -> bool {
         if let Some(should) = self.with_owner_drawable(|drawable| {
             drawable.get_should_animate(animations_require_power)
         }) {
@@ -1452,5 +1408,50 @@ fn packed_indicator_hex(color: crate::common::Color) -> i32 {
         0
     } else {
         (packed | 0xFF00_0000) as i32
+    }
+}
+
+#[cfg(test)]
+mod definition_tests {
+    use super::*;
+    use crate::object::draw::{
+        W3DLaserDraw, W3DOverlordTankDrawModuleData, W3DPropDrawModuleData, W3DTreeDraw,
+    };
+
+    #[test]
+    fn incompatible_draw_definition_does_not_register_or_supply_geometry() {
+        let data = ModuleDataHandle::new(W3DPropDrawModuleData::new());
+        let mut tree = W3DTreeDraw::new_with_module_data(data.clone());
+        assert!(tree.validate_initialization().is_err());
+        assert!(
+            tree.react_to_owned_transform(7, Coord3D::new(2.0, 4.0, 3.0), 0.0, 1.0)
+                .is_none()
+        );
+        assert!(!tree.is_tree_added());
+
+        let laser = W3DLaserDraw::new_with_module_data(data.clone());
+        assert!(laser.validate_initialization().is_err());
+        assert!(laser.get_laser_template_width().is_none());
+
+        let model = W3DModelDraw::new_with_module_data(data);
+        assert!(model.validate_initialization().is_err());
+        assert!(!model.has_render_model());
+    }
+
+    #[test]
+    fn derived_definition_projects_the_same_storage_for_reads_and_writes()
+    -> Result<(), &'static str> {
+        let data = ModuleDataHandle::new(W3DOverlordTankDrawModuleData::new());
+        let model = W3DModelDraw::new_with_module_data(data.clone());
+        assert!(model.validate_initialization().is_ok());
+        model
+            .model_data_mut()
+            .ok_or("missing mutable model")?
+            .initial_recoil = 2.5;
+        let recoil = model.model_data().ok_or("missing model")?.initial_recoil;
+        let derived = draw_data::<W3DOverlordTankDrawModuleData>(&data).ok_or("missing tank")?;
+        assert_eq!(recoil, 2.5);
+        assert_eq!(derived.base.base.initial_recoil, recoil);
+        Ok(())
     }
 }

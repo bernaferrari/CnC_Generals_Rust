@@ -1,28 +1,13 @@
 use game_engine::system::geometry::{GeometryInfo as Shape, GeometryType};
-use generals_sim::pathfinding::{GridCoord, PathfindCellType};
 use gamelogic::ai::pathfind_complete::{PathfindingSystem, UNINITIALIZED_ZONE};
 use gamelogic::common::{
     AsciiString, DefaultThingTemplate, GeometryInfo, KindOf, ObjectStatusMaskType, ThingTemplate,
 };
 use gamelogic::object::Object;
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+use generals_sim::pathfinding::{GridCoord, PathfindCellType};
 use glam::Vec3;
 use std::sync::Arc;
-
-/// Publish a throwaway world for one raw-object harness operation.
-///
-/// The footprint math under test is world-local, but the production `Object`
-/// plumbing the harness drives (`set_geometry_info`, `set_position`) resolves
-/// the C++ legacy singletons through the scoped published world:
-/// `ThePartitionManager` centre index and `TheGameLogic` frame lock the
-/// world's GameLogic mutex, while terrain height, trigger-area tracking, and
-/// the compatibility collision pose read the world's services. There is no
-/// process-wide fallback bag, so an unscoped harness panics. Publishing an
-/// empty world matches the C++ global singletons these paths observe; the
-/// detached objects are never admitted to the world's object registry.
-fn with_published_world(f: impl FnOnce()) {
-    with_world_services(&new_world_services(), f);
-}
 
 #[derive(Debug)]
 struct FenceTemplate(DefaultThingTemplate);
@@ -52,8 +37,8 @@ impl ThingTemplate for FenceTemplate {
 }
 
 #[test]
-fn spherical_structure_matches_the_original_cell_raster() {
-    with_published_world(|| {
+fn spherical_structure_matches_the_original_cell_raster() -> Result<(), String> {
+    with_world_services(&new_world_services(), || {
         let mut template = DefaultThingTemplate::new("RoundStructure".into());
         template.add_kind_of(KindOf::Structure);
         template.add_kind_of(KindOf::Immobile);
@@ -63,9 +48,9 @@ fn spherical_structure_matches_the_original_cell_raster() {
             shape,
             ..GeometryInfo::default()
         });
-        object.set_position(&Vec3::new(55.0, 55.0, 0.0)).unwrap();
+        object.set_position(&Vec3::new(55.0, 55.0, 0.0))?;
         let mut world = PathfindingSystem::new(10, 10);
-        world.classify_object_footprint(&object).unwrap();
+        world.classify_object_footprint(&object)?;
         let expected = [(4, 5), (5, 4), (5, 5), (5, 6), (6, 5)];
         for x in 0..10 {
             for y in 0..10 {
@@ -78,13 +63,14 @@ fn spherical_structure_matches_the_original_cell_raster() {
                 assert_eq!(world.get_cell_type(&pos), Some(cell_type), "cell {x},{y}");
             }
         }
-    });
+        Ok(())
+    })
 }
 
 #[cfg(feature = "internal")]
 #[test]
-fn body_observation_failure_is_returned_before_mutating_the_grid() {
-    with_published_world(|| {
+fn body_observation_failure_is_returned_before_mutating_the_grid() -> Result<(), String> {
+    with_world_services(&new_world_services(), || {
         let mut template = DefaultThingTemplate::new("PoisonedStructure".into());
         template.add_kind_of(KindOf::Structure);
         template.add_kind_of(KindOf::Immobile);
@@ -93,20 +79,27 @@ fn body_observation_failure_is_returned_before_mutating_the_grid() {
             shape: Shape::new(GeometryType::Box, false, 10.0, 10.0, 5.0),
             ..GeometryInfo::default()
         });
-        object.set_position(&Vec3::new(55.0, 55.0, 0.0)).unwrap();
-        let body = object.get_body_module().unwrap();
-        let _ = std::thread::spawn(move || {
-            let _guard = body.lock().unwrap();
+        object.set_position(&Vec3::new(55.0, 55.0, 0.0))?;
+        let body = object.get_body_module().ok_or("missing fixture body")?;
+        let injected = std::thread::spawn(move || {
+            let Ok(_guard) = body.lock() else {
+                return;
+            };
             panic!("inject body lock failure");
         })
         .join();
+        assert!(
+            injected.is_err(),
+            "the body mutex must be poisoned by this test"
+        );
         let mut world = PathfindingSystem::new(10, 10);
         assert!(world.classify_object_footprint(&object).is_err());
         assert_eq!(
             world.get_cell_type(&Vec3::new(55.0, 55.0, 0.0)),
             Some(PathfindCellType::Clear)
         );
-    });
+        Ok(())
+    })
 }
 
 #[test]
@@ -114,3 +107,34 @@ fn uninitialized_zone_matches_the_original_value() {
     assert_eq!(UNINITIALIZED_ZONE, 0);
 }
 
+#[test]
+fn an_authored_fence_blocks_ordinary_units_but_allows_crushers() -> Result<(), String> {
+    use gamelogic::ai::pathfind_complete::{PathRequest, SURFACE_GROUND};
+    with_world_services(&new_world_services(), || {
+        let mut template = DefaultThingTemplate::new("Fence".into());
+        template.add_kind_of(KindOf::Immobile);
+        let mut object = Object::new_raw(
+            Arc::new(FenceTemplate(template)),
+            42,
+            ObjectStatusMaskType::NONE,
+            None,
+        );
+        object.set_geometry_info(GeometryInfo {
+            shape: Shape::new(GeometryType::Box, false, 10.0, 5.0, 25.0),
+            ..GeometryInfo::default()
+        });
+        object.set_position(&Vec3::new(45.0, 25.0, 0.0))?;
+        let mut world = PathfindingSystem::new(9, 5);
+        world.classify_object_footprint(&object)?;
+        world.new_map_from_classified_cells();
+        let mut request = PathRequest::new(
+            GridCoord::new(0, 2).to_world(0.0),
+            GridCoord::new(8, 2).to_world(0.0),
+            SURFACE_GROUND,
+        );
+        assert!(world.find_path(request).is_none());
+        request.is_crusher = true;
+        assert!(world.find_path(request).is_some());
+        Ok(())
+    })
+}

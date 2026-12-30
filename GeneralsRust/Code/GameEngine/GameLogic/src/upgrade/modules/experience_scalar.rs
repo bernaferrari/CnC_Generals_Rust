@@ -25,21 +25,27 @@ pub struct ExperienceScalarUpgrade {
     mux: UpgradeMux,
 }
 
+impl super::upgrade_mux::UpgradeDefinition for ExperienceScalarUpgradeModuleData {
+    fn mux(&self) -> &super::upgrade_mux::UpgradeMuxData {
+        &self.upgrade_mux_data
+    }
+}
+
 impl ExperienceScalarUpgrade {
     /// Create a new ExperienceScalarUpgrade
     /// Matches C++ ExperienceScalarUpgrade::ExperienceScalarUpgrade
-    pub fn new(
+    pub fn try_new(
         module_name_key: NameKeyType,
         data: game_engine::common::thing::module::ModuleDataHandle,
         object_id: ObjectID,
-    ) -> Self {
-        let mux = UpgradeMux::new_shared(game_engine::common::thing::module::ModuleDataView::new(data.clone(), |data| &data.as_any().downcast_ref::<ExperienceScalarUpgradeModuleData>().expect("ExperienceScalarUpgradeModuleData").upgrade_mux_data));
-        Self {
+    ) -> Result<Self, String> {
+        let (data, mux) = super::upgrade_mux::checked_definition::<ExperienceScalarUpgradeModuleData>(data)?;
+        Ok(Self {
             module_name_key,
-            data: game_engine::common::thing::module::ModuleDataView::new(data, |data| data.as_any().downcast_ref::<ExperienceScalarUpgradeModuleData>().expect("ExperienceScalarUpgradeModuleData")),
+            data,
             object_id,
             mux,
-        }
+        })
     }
 
     /// Apply the experience scalar upgrade to the object

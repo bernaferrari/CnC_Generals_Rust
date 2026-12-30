@@ -258,17 +258,7 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
             return 0;
         };
 
-        let mut mods =
-            generals_sim::production::build_cost::PlayerBuildModifiers::default();
-        mods.production_cost_change_percent =
-            player.get_production_cost_change_percent(self.get_name().as_str());
-        mods.handicap_cost_multiplier =
-            player.get_handicap().get_cost_multiplier_for_template(self);
-        mods.production_cost_change_by_kind =
-            player.get_production_cost_change_based_on_kind_of(calc_kind_of_mask(self));
-
-        // CPP calcCostToBuild has no GlobalData dependency; only build time
-        // needs the power/factory rules. Cost reads the borrowed Player alone.
+        let mods = crate::common::types::build_cost_modifiers(self, player, calc_kind_of_mask(self));
         let calc = generals_sim::production::build_cost::BuildCostCalculator::new();
         calc.calc_cost_to_build(base_cost, &mods)
     }
@@ -292,21 +282,7 @@ pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
             return frames.max(0);
         };
 
-        let mut mods =
-            generals_sim::production::build_cost::PlayerBuildModifiers::default();
-        mods.production_time_change_percent =
-            player.get_production_time_change_percent(self.get_name().as_str());
-        mods.handicap_time_multiplier = player
-            .get_handicap()
-            .get_build_time_multiplier_for_template(self);
-        mods.energy_supply_ratio = player.get_energy().supply_ratio();
-        mods.production_cost_change_by_kind =
-            player.get_production_cost_change_based_on_kind_of(calc_kind_of_mask(self));
-        #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
-        {
-            mods.builds_instantly = player.builds_instantly();
-        }
-
+        let mods = crate::common::types::build_time_modifiers(self, player, calc_kind_of_mask(self));
         let global_mods =
             crate::object::production::module_build_rules();
         let calc =
@@ -522,4 +498,33 @@ fn calc_kind_of_mask<T: ThingTemplate + ?Sized>(template: &T) -> KindOfMaskType 
         }
     }
     mask
+}
+
+pub(crate) fn build_cost_modifiers<T: ThingTemplate + ?Sized>(
+    template: &T,
+    player: &crate::player::Player,
+    mask: KindOfMaskType,
+) -> generals_sim::production::build_cost::PlayerBuildModifiers {
+    generals_sim::production::build_cost::PlayerBuildModifiers {
+        production_cost_change_percent: player.get_production_cost_change_percent(template.get_name().as_str()),
+        handicap_cost_multiplier: player.get_handicap().get_cost_multiplier_for_template(template),
+        production_cost_change_by_kind: player.get_production_cost_change_based_on_kind_of(mask),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn build_time_modifiers<T: ThingTemplate + ?Sized>(
+    template: &T,
+    player: &crate::player::Player,
+    mask: KindOfMaskType,
+) -> generals_sim::production::build_cost::PlayerBuildModifiers {
+    generals_sim::production::build_cost::PlayerBuildModifiers {
+        production_time_change_percent: player.get_production_time_change_percent(template.get_name().as_str()),
+        handicap_time_multiplier: player.get_handicap().get_build_time_multiplier_for_template(template),
+        energy_supply_ratio: player.get_energy().supply_ratio(),
+        production_cost_change_by_kind: player.get_production_cost_change_based_on_kind_of(mask),
+        #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
+        builds_instantly: player.builds_instantly(),
+        ..Default::default()
+    }
 }

@@ -605,8 +605,6 @@ pub trait StateImplementation: Any + AsAny + std::fmt::Debug + Send + Sync {
         ))
     }
 
-    /// Serialize state-specific snapshot data (default no-op).
-
     /// Evaluate an opaque transition payload against this concrete state.
     ///
     /// Legacy adapters use this to run strongly typed transition predicates
@@ -1710,26 +1708,6 @@ impl StateMachine {
         // This is used for sleep timing and state transitions
         crate::helpers::TheGameLogic::get_frame()
     }
-
-    /// Calculate CRC for state verification
-    /// Matches C++ StateMachine.cpp lines 788-791
-    ///
-    /// Note: The C++ implementation is empty, which matches expected behavior.
-    /// CRC calculation for state machines is intentionally a no-op as states
-    /// are not typically included in save game CRC validation (only data values are).
-
-    /// Transfer data for save/load
-    /// Matches C++ StateMachine.cpp lines 799-867
-    ///
-    /// Serializes/deserializes the complete state machine state including:
-    /// - Current sleep timer
-    /// - Default state ID
-    /// - Current state ID
-    /// - Current state snapshot (for preserving state-specific data)
-    /// - Goal object ID
-    /// - Goal position
-    /// - Lock status
-    /// - Default state initialization flag
 
     /// Post-process after loading
     /// Matches C++ StateMachine.cpp lines 873-876

@@ -481,9 +481,7 @@ pub trait AiWorld {
         matrix: crate::common::Matrix3D,
         enclosing: bool,
     ) {
-        let mut passenger = passenger
-            .write()
-            .expect("admitted contained object poisoned");
+        let mut passenger = crate::write_or_recover(passenger);
         self.place_contained(&mut passenger, matrix, enclosing);
     }
     fn maintain_contained_partition(

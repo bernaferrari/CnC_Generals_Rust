@@ -239,7 +239,7 @@ impl Drawable {
         binding: &DrawModuleBindingContext,
     ) {
         let (modules, facts, visual_owner) = {
-            let mut draw = drawable.write().expect("bound Drawable poisoned");
+            let mut draw = crate::write_or_recover(drawable);
             draw.install_object_association(binding.owner_id, object);
             (
                 draw.draw_modules(),

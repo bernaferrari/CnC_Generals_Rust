@@ -733,22 +733,22 @@ pub fn load_map_ini_ui_overrides_with_owned_upgrade_definitions(
     if let Some(target) = target {
         *target = ini
             .take_owned_ai_data_store_target()
-            .expect("operation owns AIData draft");
+            .ok_or("map INI lost its AIData draft")?;
     }
     let terrain = ini
         .take_terrain_types_target()
-        .expect("operation owns terrain definition target");
+        .ok_or("map INI lost its terrain definitions")?;
     let armor = ini
         .take_armor_definitions_target()
-        .expect("operation owns armor target");
+        .ok_or("map INI lost its armor definitions")?;
     Ok((
         count_map_ini_blocks(contents, &["CommandButton", "CommandSet", "Upgrade"]),
         terrain,
         ini.take_terrain_roads_target()
-            .expect("operation owns road definition target"),
+            .ok_or("map INI lost its road definitions")?,
         armor,
         ini.take_owned_upgrade_center_target()
-            .expect("operation owns upgrade draft"),
+            .ok_or("map INI lost its upgrade draft")?,
     ))
 }
 

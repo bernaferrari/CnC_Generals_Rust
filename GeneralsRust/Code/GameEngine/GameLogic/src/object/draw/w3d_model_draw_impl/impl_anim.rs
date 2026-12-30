@@ -102,7 +102,7 @@ impl W3DModelDraw {
         mut receiver: Option<&mut dyn ClientParticleStateRuntime>,
     ) {
         let extra_public_bones = {
-            let data = self.model_data();
+            let Some(data) = self.model_data() else { return };
             if state_index >= data.condition_states.len() {
                 return;
             }
@@ -127,8 +127,8 @@ impl W3DModelDraw {
                     .as_ref()
                     .and_then(|hooks| hooks.lookup_pristine_bone(model, scale, frame, bone))
             };
-            self.model_data_mut().condition_states[state_index]
-                .validate_runtime_caches_scaled_with_lookup(&extra_public_bones, scale, &mut lookup);
+            let Some(mut requested) = self.resolve_state_mut(ActiveModelState::Condition(state_index)) else {return};
+            requested.validate_runtime_caches_scaled_with_lookup(&extra_public_bones, scale, &mut lookup);
         }
 
         let mut new_state_ref = ActiveModelState::Condition(state_index);
@@ -146,8 +146,8 @@ impl W3DModelDraw {
                 .map(|state| state.transition_key)
                 .unwrap_or(NAMEKEY_INVALID);
             let (allow_to_finish_key, transition_key) = {
-                let data = self.model_data();
-                let requested_state = &data.condition_states[state_index];
+                let Some(data) = self.model_data() else { return };
+                let Some(requested_state) = data.condition_states.get(state_index) else {return};
                 (requested_state.allow_to_finish_key, requested_state.transition_key)
             };
 
@@ -220,7 +220,7 @@ impl W3DModelDraw {
         let replace_render = match prev_state {
             None => true,
             Some(prev) => {
-                let data = self.model_data();
+                let Some(data) = self.model_data() else { return };
                 let resolve = |state| match state {
                     ActiveModelState::Condition(index) => data.condition_states.get(index),
                     ActiveModelState::Transition(index) => data.transition_states.get(index),
@@ -485,7 +485,7 @@ impl W3DModelDraw {
         }
         self.muzzle_flash_hides.clear();
         let (recoil_damping, max_recoil, recoil_settle) = {
-            let data = self.model_data();
+            let Some(data) = self.model_data() else { return };
             (data.recoil_damping, data.max_recoil, data.recoil_settle)
         };
 
@@ -560,7 +560,7 @@ impl W3DModelDraw {
             let t1 = self.current_state()
                 .and_then(|state| state.animations.first().map(|anim| anim.natural_duration_ms.max(1.0)));
             let t2 = {
-                let data = self.model_data();
+                let Some(data) = self.model_data() else { return };
                 data.condition_states.get(next_state_index)
                     .and_then(|state| state.animations.first())
                     .map(|anim| anim.natural_duration_ms.max(1.0))
@@ -812,17 +812,12 @@ impl W3DModelDraw {
         }
 
         if state.barrels_are_valid() {
-            for wslot in 0..WEAPONSLOT_COUNT {
-                let barrels = &state.weapon_barrels[wslot];
-                let Some(recoils) = self.weapon_recoil_info.get(wslot) else {
-                    continue;
-                };
-                let count = barrels.len().min(recoils.len());
-                for i in 0..count {
-                    let shift = recoils[i].shift;
-                    if barrels[i].recoil_bone != 0 {
+            for (barrels, recoils) in state.weapon_barrels.iter().zip(&self.weapon_recoil_info) {
+                for (barrel, recoil) in barrels.iter().zip(recoils) {
+                    if barrel.recoil_bone != 0 {
+                        let shift = recoil.shift;
                         overrides.push(BoneOverrideState {
-                            bone_index: barrels[i].recoil_bone,
+                            bone_index: barrel.recoil_bone,
                             transform: Matrix3D::from_translation(glam::Vec3::new(
                                 -shift, 0.0, 0.0,
                             )),

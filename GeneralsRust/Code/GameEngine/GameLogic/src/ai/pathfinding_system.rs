@@ -5,7 +5,7 @@
 //! (`ai/pathfind_complete`, C++ AIPathfind.cpp).
 
 use crate::common::{Coord3D, Real};
-use std::f32::INFINITY;
+
 
 /// Movement layers for different unit types
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

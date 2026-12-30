@@ -4,26 +4,32 @@
 //! lease holds the canonical module guard. Independently shared railroad and
 //! injected physics keep their existing shared storage explicitly.
 
-use super::{BehaviorModuleHandle, Module};
 use crate::modules::PhysicsBehavior;
 use crate::object::behavior::physics_update::PhysicsBehaviorUpdate;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError, TryLockError, TryLockResult};
 
-impl super::Object {
+pub(super) type PhysicsModule =
+    crate::contain_module_overrides::ActiveBehaviorModule<PhysicsBehaviorUpdate>;
 
+impl super::Object {
     /// Resolve one installed update proxy from its exact module entry, rejecting
     /// duplicate descriptors and registrations that only share a class name.
     pub(crate) fn installed_update_proxy_named(
         &self,
         name: &str,
     ) -> Result<game_engine::common::thing::update_module::UpdateModulePtr, String> {
-        let mut entries = self.installed.entries.iter().enumerate().filter(|(_, entry)| {
-            entry.name().as_str() == name
-                && (entry.mask().0
-                    & game_engine::common::thing::module::ModuleInterfaceType::UPDATE.0)
-                    != 0
-        });
+        let mut entries = self
+            .installed
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                entry.name().as_str() == name
+                    && (entry.mask().0
+                        & game_engine::common::thing::module::ModuleInterfaceType::UPDATE.0)
+                        != 0
+            });
         let (index, _) = entries.next().ok_or("installed update descriptor absent")?;
         if entries.next().is_some() {
             return Err("duplicate installed update descriptors".into());
@@ -50,7 +56,7 @@ pub struct PhysicsInterfaceHandle {
 
 #[derive(Clone, Debug)]
 enum PhysicsInterfaceKind {
-    Module(BehaviorModuleHandle),
+    Module(Arc<Mutex<PhysicsModule>>),
     Shared(Arc<Mutex<dyn PhysicsBehavior>>),
 }
 
@@ -61,26 +67,8 @@ pub struct PhysicsInterfaceLease<'a> {
 }
 
 enum PhysicsInterfaceLeaseKind<'a> {
-    Module(MutexGuard<'a, Box<dyn Module>>),
+    Module(MutexGuard<'a, PhysicsModule>),
     Shared(MutexGuard<'a, dyn PhysicsBehavior + 'static>),
-}
-
-fn module_physics(module: &dyn Module) -> &(dyn PhysicsBehavior + 'static) {
-    module
-        .as_any()
-        .downcast_ref::<crate::contain_module_overrides::ActiveBehaviorModule<PhysicsBehaviorUpdate>>()
-        .expect("physics descriptor must reference its installed PhysicsBehavior module")
-        .behavior()
-        .physics_interface()
-}
-
-fn module_physics_mut(module: &mut dyn Module) -> &mut (dyn PhysicsBehavior + 'static) {
-    module
-        .as_any_mut()
-        .downcast_mut::<crate::contain_module_overrides::ActiveBehaviorModule<PhysicsBehaviorUpdate>>()
-        .expect("physics descriptor must reference its installed PhysicsBehavior module")
-        .behavior_mut()
-        .physics_interface_mut()
 }
 
 impl Deref for PhysicsInterfaceLease<'_> {
@@ -88,7 +76,7 @@ impl Deref for PhysicsInterfaceLease<'_> {
 
     fn deref(&self) -> &Self::Target {
         match &self.kind {
-            PhysicsInterfaceLeaseKind::Module(module) => module_physics(module.as_ref()),
+            PhysicsInterfaceLeaseKind::Module(module) => module.behavior().physics_interface(),
             PhysicsInterfaceLeaseKind::Shared(physics) => &**physics,
         }
     }
@@ -97,14 +85,16 @@ impl Deref for PhysicsInterfaceLease<'_> {
 impl DerefMut for PhysicsInterfaceLease<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         match &mut self.kind {
-            PhysicsInterfaceLeaseKind::Module(module) => module_physics_mut(module.as_mut()),
+            PhysicsInterfaceLeaseKind::Module(module) => {
+                module.behavior_mut().physics_interface_mut()
+            }
             PhysicsInterfaceLeaseKind::Shared(physics) => &mut **physics,
         }
     }
 }
 
 impl PhysicsInterfaceHandle {
-    pub(super) fn from_module(module: BehaviorModuleHandle) -> Self {
+    pub(super) fn from_module(module: Arc<Mutex<PhysicsModule>>) -> Self {
         Self {
             kind: PhysicsInterfaceKind::Module(module),
         }
@@ -114,10 +104,9 @@ impl PhysicsInterfaceHandle {
     /// does. No independently synchronized interface wrapper is involved.
     pub fn access(&self) -> LockResult<PhysicsInterfaceLease<'_>> {
         match &self.kind {
-            PhysicsInterfaceKind::Module(module) => map_access(
-                module.entry.module.lock(),
-                PhysicsInterfaceLeaseKind::Module,
-            ),
+            PhysicsInterfaceKind::Module(module) => {
+                map_access(module.lock(), PhysicsInterfaceLeaseKind::Module)
+            }
             PhysicsInterfaceKind::Shared(physics) => {
                 map_access(physics.lock(), PhysicsInterfaceLeaseKind::Shared)
             }
@@ -128,28 +117,19 @@ impl PhysicsInterfaceHandle {
     /// velocity or a successful dropped mutation.
     pub fn try_access(&self) -> TryLockResult<PhysicsInterfaceLease<'_>> {
         match &self.kind {
-            PhysicsInterfaceKind::Module(module) => map_try_access(
-                module.entry.module.try_lock(),
-                PhysicsInterfaceLeaseKind::Module,
-            ),
+            PhysicsInterfaceKind::Module(module) => {
+                map_try_access(module.try_lock(), PhysicsInterfaceLeaseKind::Module)
+            }
             PhysicsInterfaceKind::Shared(physics) => {
                 map_try_access(physics.try_lock(), PhysicsInterfaceLeaseKind::Shared)
             }
         }
     }
 
-    /// Single operation on canonical state. Shared fixture/railroad poison is
-    /// recovered as before; module poison retains ModuleEntry's failure policy.
+    /// Keep the same recovery policy as ModuleEntry::with_module.
     pub(crate) fn with_physics<R>(&self, f: impl FnOnce(&mut dyn PhysicsBehavior) -> R) -> R {
-        match &self.kind {
-            PhysicsInterfaceKind::Module(module) => {
-                module.with_module(|module| f(module_physics_mut(module)))
-            }
-            PhysicsInterfaceKind::Shared(physics) => {
-                let mut physics = crate::lock_or_recover(physics);
-                f(&mut *physics)
-            }
-        }
+        let mut lease = self.access().unwrap_or_else(PoisonError::into_inner);
+        f(&mut *lease)
     }
 
     /// CPP reset effects remain synchronous, but wake registration happens
@@ -157,16 +137,9 @@ impl PhysicsInterfaceHandle {
     pub(crate) fn reset_dynamic_physics_borrowed(&self) {
         match &self.kind {
             PhysicsInterfaceKind::Module(module) => {
-                let wake = module.with_module(|module| {
-                    module
-                            .as_any_mut()
-                            .downcast_mut::<crate::contain_module_overrides::ActiveBehaviorModule<
-                                PhysicsBehaviorUpdate,
-                            >>()
-                            .expect("installed PhysicsBehavior descriptor")
-                            .behavior_mut()
-                            .reset_dynamic_physics_borrowed()
-                });
+                let wake = crate::lock_or_recover(module)
+                    .behavior_mut()
+                    .reset_dynamic_physics_borrowed();
                 if let Some(wake) = wake {
                     wake.apply();
                 }
@@ -176,7 +149,6 @@ impl PhysicsInterfaceHandle {
             }
         }
     }
-
 }
 
 fn map_access<'a, G>(

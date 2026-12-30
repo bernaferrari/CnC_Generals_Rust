@@ -161,7 +161,7 @@ impl W3DModelDraw {
         if weapon_slot >= WEAPONSLOT_COUNT || max_shots < shots_remaining {
             return;
         }
-        if (self.model_data().projectile_bone_feedback_enabled_slots & (1u32 << weapon_slot)) == 0 {
+        if self.model_data().is_none_or(|data| (data.projectile_bone_feedback_enabled_slots & (1u32 << weapon_slot)) == 0) {
             return;
         }
         let Some(state) = self.current_state() else {

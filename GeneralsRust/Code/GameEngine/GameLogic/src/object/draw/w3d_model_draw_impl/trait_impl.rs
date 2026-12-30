@@ -1,4 +1,10 @@
 impl Module for W3DModelDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        self.model_data()
+            .map(|_| ())
+            .ok_or_else(|| "incompatible W3DModelDraw definition".into())
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }
@@ -6,7 +12,7 @@ impl Module for W3DModelDraw {
     fn on_drawable_bound_to_object(&mut self) {
         self.seed_hex_color_from_owner();
         self.apply_receives_dynamic_lights();
-        let default_state = self.model_data().default_state;
+        let Some(default_state) = self.model_data().map(|data| data.default_state) else {return};
         if default_state >= 0 {
             self.set_model_state(default_state as usize);
         } else if let Some(state_index) = self.find_best_state_index(&ModelConditionFlags::empty())
@@ -30,9 +36,11 @@ impl Module for W3DModelDraw {
         // `preloadModelAssets(m_modelName)` for `m_conditionStates`.
         // `timeOfDay` and the drawable scale are unused. Transition states
         // and animation names are not preloaded.
-        let models: Vec<_> = self.model_data().condition_states.iter()
+        let Some(data) = self.model_data() else {return};
+        let models: Vec<_> = data.condition_states.iter()
             .map(|state| state.model_name.clone())
             .collect();
+        drop(data);
         for model in models {
             if let Some(visual_hooks) = self.visual_hook_port() {
                 visual_hooks.preload_draw_asset(model.as_str());
@@ -52,7 +60,7 @@ impl Module for W3DModelDraw {
     }
 
     fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.model_data().module_tag_name_key
+        self.data.read().get_module_tag_name_key()
     }
 
     fn get_module_data(&self) -> ModuleDataRead<'_> {
@@ -142,10 +150,10 @@ impl DrawModule for W3DModelDraw {
         time: &crate::helpers::DrawTimeObservation,
     ) {
         // C++: setPauseAnimation(!getDrawable()->getShouldAnimate(m_animationsRequirePower))
-        let animations_require_power = self.model_data().animations_require_power;
+        let Some(animations_require_power) = self.model_data().map(|data| data.animations_require_power) else {return};
         let should_animate = driver
             .map(|drawable| drawable.get_should_animate(animations_require_power))
-            .unwrap_or_else(|| self.owner_should_animate());
+            .unwrap_or_else(|| self.owner_should_animate(animations_require_power));
         self.set_pause_animation(!should_animate);
         let state_context = driver.map(|drawable| ModelDrawContext {
             instance_scale: drawable.get_instance_scale(),
@@ -186,7 +194,7 @@ impl DrawModule for W3DModelDraw {
         }
 
         self.recalc_bones_for_client_particle_systems_for_owner(driver);
-        let particles_attached = self.model_data().particles_attached_to_animated_bones;
+        let particles_attached = self.model_data().is_some_and(|data| data.particles_attached_to_animated_bones);
         if particles_attached {
             let _ = if let Some(driver) = driver {
                 self.update_particle_bones_for_owner(driver)
@@ -494,7 +502,7 @@ impl ObjectDrawInterface for W3DModelDraw {
         // and stop at the first missing name. A later bone does not fill the gap.
         // The miss writes a fallback matrix that is not counted.
         const MAX_BONE_GET: usize = 64;
-        let data = self.model_data();
+        let Some(data) = self.model_data() else {return 0};
         let Some(state) = data.find_best_info(condition) else {
             return 0;
         };
@@ -752,7 +760,7 @@ impl ObjectDrawInterface for W3DModelDraw {
         if (barrel_info.recoil_bone != 0 || barrel_info.muzzle_flash_bone != 0)
             && selected_barrel < self.weapon_recoil_info[weapon_slot].len()
         {
-            let initial_recoil = self.model_data().initial_recoil;
+            let Some(initial_recoil) = self.model_data().map(|data| data.initial_recoil) else {return handled};
             self.weapon_recoil_info[weapon_slot][selected_barrel].start(initial_recoil);
             if barrel_info.muzzle_flash_bone != 0 {
                 self.set_muzzle_flash_hidden(weapon_slot, selected_barrel, false);

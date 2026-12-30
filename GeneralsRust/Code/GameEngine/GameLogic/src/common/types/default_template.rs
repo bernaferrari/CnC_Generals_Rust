@@ -510,17 +510,7 @@ impl ThingTemplate for DefaultThingTemplate {
             return 0;
         };
 
-        let mut mods =
-            generals_sim::production::build_cost::PlayerBuildModifiers::default();
-        mods.production_cost_change_percent =
-            player.get_production_cost_change_percent(self.get_name().as_str());
-        mods.handicap_cost_multiplier =
-            player.get_handicap().get_cost_multiplier_for_template(self);
-        mods.production_cost_change_by_kind =
-            player.get_production_cost_change_based_on_kind_of(self.kind_of_mask());
-
-        // CPP calcCostToBuild has no GlobalData dependency; only build time
-        // needs the power/factory rules. Cost reads the borrowed Player alone.
+        let mods = crate::common::types::build_cost_modifiers(self, player, self.kind_of_mask());
         let calc = generals_sim::production::build_cost::BuildCostCalculator::new();
         calc.calc_cost_to_build(self.get_build_cost(), &mods)
     }
@@ -531,21 +521,7 @@ impl ThingTemplate for DefaultThingTemplate {
                 as Int;
         };
 
-        let mut mods =
-            generals_sim::production::build_cost::PlayerBuildModifiers::default();
-        mods.production_time_change_percent =
-            player.get_production_time_change_percent(self.get_name().as_str());
-        mods.handicap_time_multiplier = player
-            .get_handicap()
-            .get_build_time_multiplier_for_template(self);
-        mods.energy_supply_ratio = player.get_energy().supply_ratio();
-        mods.production_cost_change_by_kind =
-            player.get_production_cost_change_based_on_kind_of(self.kind_of_mask());
-        #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
-        {
-            mods.builds_instantly = player.builds_instantly();
-        }
-
+        let mods = crate::common::types::build_time_modifiers(self, player, self.kind_of_mask());
         let global_mods =
             crate::object::production::module_build_rules();
         let calc =

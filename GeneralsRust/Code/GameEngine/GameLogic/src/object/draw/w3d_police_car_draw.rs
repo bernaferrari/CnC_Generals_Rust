@@ -105,6 +105,10 @@ impl Drop for W3DPoliceCarDraw {
     }
 }
 impl Module for W3DPoliceCarDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DPoliceCarDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }

@@ -276,7 +276,7 @@ mod tests {
                 0,
                 ModuleDataHandle::new(StealthUpdateModuleData::default()),
                 id,
-            );
+            ).expect("valid stealth definition");
             module.on_object_created();
             let identity = DisguiseIdentity {
                 template_name: "ChinaVehicleTroopCrawler".into(),

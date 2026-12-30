@@ -71,10 +71,8 @@ impl TurretStateMachine {
         }
     }
 
-    pub fn turret(&self) -> &TurretAI {
-        self.turret
-            .as_ref()
-            .expect("turret loaned via take_turret without restore")
+    pub fn turret(&self) -> Option<&TurretAI> {
+        self.turret.as_ref()
     }
 
     pub fn take_turret(&mut self) -> Option<TurretAI> {

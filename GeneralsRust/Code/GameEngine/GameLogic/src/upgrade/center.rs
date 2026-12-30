@@ -49,7 +49,7 @@ where
     F: FnOnce(&UpgradeCenter) -> R,
 {
     let center = get_upgrade_center();
-    let center = center.read().expect("UpgradeCenter lock poisoned");
+    let center = crate::read_or_recover(&center);
     f(&center)
 }
 

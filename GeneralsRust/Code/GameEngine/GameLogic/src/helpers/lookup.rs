@@ -484,17 +484,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
             return self.get_build_cost();
         };
 
-        let mut mods =
-            generals_sim::production::build_cost::PlayerBuildModifiers::default();
-        mods.production_cost_change_percent =
-            player.get_production_cost_change_percent(self.get_name().as_str());
-        mods.handicap_cost_multiplier =
-            player.get_handicap().get_cost_multiplier_for_template(self);
-        mods.production_cost_change_by_kind =
-            player.get_production_cost_change_based_on_kind_of(self.kindof_mask);
-
-        // CPP calcCostToBuild has no GlobalData dependency; only build time
-        // needs the power/factory rules. Cost reads the borrowed Player alone.
+        let mods = crate::common::types::build_cost_modifiers(self, player, self.kindof_mask);
         let calc = generals_sim::production::build_cost::BuildCostCalculator::new();
         calc.calc_cost_to_build(self.get_build_cost(), &mods)
     }
@@ -506,21 +496,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
             return frames.max(0);
         };
 
-        let mut mods =
-            generals_sim::production::build_cost::PlayerBuildModifiers::default();
-        mods.production_time_change_percent =
-            player.get_production_time_change_percent(self.get_name().as_str());
-        mods.handicap_time_multiplier = player
-            .get_handicap()
-            .get_build_time_multiplier_for_template(self);
-        mods.energy_supply_ratio = player.get_energy().supply_ratio();
-        mods.production_cost_change_by_kind =
-            player.get_production_cost_change_based_on_kind_of(self.kindof_mask);
-        #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
-        {
-            mods.builds_instantly = player.builds_instantly();
-        }
-
+        let mods = crate::common::types::build_time_modifiers(self, player, self.kindof_mask);
         let global_mods =
             crate::object::production::module_build_rules();
         let calc =
@@ -740,9 +716,7 @@ impl TheThingFactory {
         let Ok(factory_guard) = get_thing_factory() else {
             return None;
         };
-        let Some(factory) = factory_guard.as_ref() else {
-            return None;
-        };
+        let factory = factory_guard.as_ref()?;
         let template = factory.find_by_template_id(id as u16)?;
         Some(Arc::new(EngineThingTemplateAdapter::new(template)))
     }
@@ -952,18 +926,8 @@ impl TheObjectCreationListStore {
         ocl: crate::object_creation_list::store::ObjectCreationList,
     ) -> Arc<crate::object_creation_list::store::ObjectCreationList> {
         let key = normalize_resource_name(name);
-        {
-            let cell = crate::object_creation_list::store::get_object_creation_list_store();
-            if cell.read().as_ref().is_none() {
-                crate::object_creation_list::store::init_object_creation_list_store();
-            }
-        }
-        let store_cell = crate::object_creation_list::store::get_object_creation_list_store_mut();
-        let mut store = store_cell.write();
-        store
-            .as_mut()
-            .expect("ObjectCreationListStore not initialized")
-            .register_ocl(key, ocl)
+        let cell = crate::object_creation_list::store::get_object_creation_list_store_mut();
+        cell.write().get_or_insert_default().register_ocl(key, ocl)
     }
 
 }

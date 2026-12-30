@@ -33,6 +33,10 @@ impl W3DOverlordAircraftDraw {
     }
 }
 impl Module for W3DOverlordAircraftDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DOverlordAircraftDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }

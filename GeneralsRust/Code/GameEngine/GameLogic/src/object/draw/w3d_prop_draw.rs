@@ -18,7 +18,6 @@ impl W3DPropDraw {
         Self::new_with_module_data(ModuleDataHandle::new(data))
     }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
-        assert!(data.is::<W3DPropDrawModuleData>());
         Self {
             data,
             owner_id: None,
@@ -54,20 +53,11 @@ impl W3DPropDraw {
             }
             return;
         };
-        if self
-            .react_to_owned_transform(drawable_id, position, orientation, scale)
-            .is_none()
+        if let Some(request) = self.react_to_owned_transform(drawable_id, position, orientation, scale)
+            && let Some(visual) = TheTerrainVisual::get()
         {
-            return;
-        }
-        if let Some(visual) = TheTerrainVisual::get() {
-            visual.add_prop(
-                drawable_id,
-                position,
-                orientation,
-                scale,
-                self.data.read().as_any().downcast_ref::<W3DPropDrawModuleData>().expect("W3DPropDraw module data").model_name.as_str(),
-            );
+            visual.add_prop(request.drawable_id, request.location, request.orientation,
+                request.scale, &request.model_name);
         }
     }
 
@@ -83,9 +73,8 @@ impl W3DPropDraw {
         if self.prop_added || (position.x == 0.0 && position.y == 0.0) {
             return None;
         }
+        let data = draw_data::<W3DPropDrawModuleData>(&self.data)?;
         self.prop_added = true;
-        let data = self.data.read();
-        let data = data.as_any().downcast_ref::<W3DPropDrawModuleData>().expect("W3DPropDraw module data");
         if data.model_name.is_empty() {
             return None;
         }
@@ -103,6 +92,10 @@ impl W3DPropDraw {
     }
 }
 impl Module for W3DPropDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DPropDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }

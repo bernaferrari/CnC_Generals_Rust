@@ -170,12 +170,14 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
 
     fn set_terrain_decal_for_object(&self, decal_type: TerrainDecalType, owner: &Object) {
         let first = {
-            let mut drawable = self.write().expect("terrain-decal Drawable poisoned");
-            assert_eq!(
-                drawable.object_id,
-                owner.get_id(),
-                "terrain-decal owner mismatch"
-            );
+            let Ok(mut drawable) = self.write() else {
+                log::warn!("Cannot update terrain decal on poisoned Drawable {}", owner.get_id());
+                return;
+            };
+            if drawable.object_id != owner.get_id() {
+                log::warn!("Terrain decal owner mismatch: {} vs {}", drawable.object_id, owner.get_id());
+                return;
+            }
             if drawable.decal.kind == decal_type {
                 return;
             }
@@ -215,10 +217,10 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
         if decal_type == TerrainDecalType::None {
             return;
         }
-        let transform = self
-            .read()
-            .expect("terrain-decal Drawable poisoned")
-            .get_transform_matrix();
+        let Ok(transform) = self.read().map(|drawable| drawable.get_transform_matrix()) else {
+            log::warn!("Cannot read terrain decal pose for object {}", owner.get_id());
+            return;
+        };
         // Query sibling pristine bones only after releasing this draw entry.
         // C++ CACHE_ATTACH_BONE preserves the existing first-query cache.
         let attachment = first.with_module(|module| {
@@ -228,14 +230,18 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
             });
             query
         });
-        let offset = attachment.map(|name| {
-            self.read()
-                .expect("terrain-decal Drawable poisoned")
-                .get_pristine_bone_positions(name.as_str(), 0, 1)
+        let offset = if let Some(name) = attachment {
+            let Ok(drawable) = self.read() else {
+                log::warn!("Cannot read terrain decal attachment for object {}", owner.get_id());
+                return;
+            };
+            Some(drawable.get_pristine_bone_positions(name.as_str(), 0, 1)
                 .into_iter()
                 .next()
-                .unwrap_or(Coord3D::origin())
-        });
+                .unwrap_or(Coord3D::origin()))
+        } else {
+            None
+        };
         let command = first.with_module(|module| {
             let mut command = None;
             with_draw_module_mut(module, |draw| {
@@ -341,7 +347,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
                 let mut width = None;
                 with_draw_module_mut(module, |draw| {
                     if let Some(laser) = draw.get_laser_draw_interface() {
-                        width = Some(laser.get_laser_template_width());
+                        width = laser.get_laser_template_width();
                     }
                 });
                 width

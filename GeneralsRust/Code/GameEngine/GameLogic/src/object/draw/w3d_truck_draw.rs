@@ -27,18 +27,12 @@ pub struct TruckDrawLivePhysics {
 
 pub use game_engine::common::thing::draw_module_data::W3DTruckDrawModuleData;
 
-fn truck_data(data: &dyn ModuleData) -> &W3DTruckDrawModuleData {
+fn truck_data(data: &dyn ModuleData) -> Option<&W3DTruckDrawModuleData> {
     let any = data as &dyn Any;
-    if let Some(data) = any.downcast_ref::<W3DTruckDrawModuleData>() {
-        data
-    } else if let Some(data) = any.downcast_ref::<super::w3d_tank_truck_draw::W3DTankTruckDrawModuleData>() {
-        &data.base
-    } else if let Some(data) = any.downcast_ref::<super::w3d_overlord_truck_draw::W3DOverlordTruckDrawModuleData>() {
-        &data.base
-    } else {
-        &any.downcast_ref::<super::w3d_police_car_draw::W3DPoliceCarDrawModuleData>()
-            .expect("expected truck draw data").base
-    }
+    any.downcast_ref::<W3DTruckDrawModuleData>()
+        .or_else(|| Some(&any.downcast_ref::<super::W3DTankTruckDrawModuleData>()?.base))
+        .or_else(|| Some(&any.downcast_ref::<super::W3DOverlordTruckDrawModuleData>()?.base))
+        .or_else(|| Some(&any.downcast_ref::<super::W3DPoliceCarDrawModuleData>()?.base))
 }
 
 pub struct W3DTruckDraw {
@@ -222,7 +216,7 @@ impl W3DTruckDraw {
         };
         let owner = self.base.owner_id();
         let guard = self.data.read();
-        let data = truck_data(&*guard);
+        let Some(data) = truck_data(&*guard) else {return};
         for (slot, name) in [
             (&mut self.dust_effect, &data.dust_effect_name),
             (&mut self.dirt_effect, &data.dirt_effect_name),
@@ -419,7 +413,7 @@ impl W3DTruckDraw {
         };
         let handle = self.data.clone();
         let guard = handle.read();
-        let data = truck_data(&*guard);
+        let Some(data) = truck_data(&*guard) else {return};
         let conditions = ModelConditionFlags::from_bits_retain(state.condition_flags_bits);
         let Some(info) = data.base.find_best_info(&conditions) else {
             return;
@@ -581,6 +575,12 @@ impl Drop for W3DTruckDraw {
 }
 
 impl Module for W3DTruckDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        truck_data(&*self.data.read())
+            .map(|_| ())
+            .ok_or_else(|| "incompatible W3DTruckDraw definition".into())
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }
@@ -734,7 +734,7 @@ impl DrawModule for W3DTruckDraw {
         // C++ spins wheels from last-frame powerslide, then refreshes emitters.
         let (powerslide_rotation_addition, rotation_speed_multiplier) = {
             let guard = self.data.read();
-            let data = truck_data(&*guard);
+            let Some(data) = truck_data(&*guard) else {return};
             (data.powerslide_rotation_addition, data.rotation_speed_multiplier)
         };
         let signed_speed = if backwards { -speed } else { speed };

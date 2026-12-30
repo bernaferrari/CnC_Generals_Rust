@@ -374,8 +374,7 @@ impl Object {
                     if let Some(proof) = prepared {
                         if let Some(proof) = proof {
                             if let Some(old) = &old_owner {
-                                old.write()
-                                    .expect("capture old radar owner poisoned")
+                                crate::write_or_recover(old)
                                     .remove_radar_owned(proof, &mut **radar);
                                 entry.with_module(|module| {
                                     if let Some(upgrade) = radar_upgrade_mut(module) {
@@ -384,8 +383,7 @@ impl Object {
                                 });
                             }
                             if let Some(new) = &new_owner {
-                                new.write()
-                                    .expect("capture new radar owner poisoned")
+                                crate::write_or_recover(new)
                                     .add_radar_owned(proof, &mut **radar);
                                 entry.with_module(|module| {
                                     if let Some(upgrade) = radar_upgrade_mut(module) {
@@ -533,7 +531,7 @@ impl Object {
     /// Fire object destroyed event
     pub fn fire_destroyed_event(&self, killer_id: Option<ObjectID>) {
         let template_name = self.get_template_name().to_string();
-        let controlling_player_id = self.get_controlling_player_id().map(|id| id);
+        let controlling_player_id = self.get_controlling_player_id();
 
         let mut event = GameEvent::new(
             GameEventType::UnitDestroyed,

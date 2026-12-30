@@ -9,9 +9,7 @@ impl W3DModelDraw {
     }
 
     fn current_state_particle_bones(&self) -> Option<Vec<ParticleSysBoneInfo>> {
-        let Some(state) = self.current_state() else {
-            return None;
-        };
+        let state = self.current_state()?;
         let particle_sys_bones = state.particle_sys_bones.clone();
         if particle_sys_bones.is_empty() {
             return None;
@@ -96,26 +94,37 @@ impl W3DModelDraw {
         self.need_recalc_bone_particle_systems = false;
     }
 
+    /// setModelState already stopped old systems. Publish each new tracker
+    /// after configuration so a failure preserves exactly the successful prefix.
+    fn append_state_particles<E>(
+        &mut self,
+        rows: Vec<ParticleSysBoneInfo>,
+        mut install: impl FnMut(&Self, &ParticleSysBoneInfo) -> Result<Option<(UnsignedInt, i32)>, E>,
+    ) -> Result<(), E> {
+        for info in rows {
+            if info.particle_system.is_empty() {
+                continue;
+            }
+            if let Some((id, bone_index)) = install(self, &info)? {
+                self.particle_systems.push(ParticleSysTracker {
+                    id,
+                    bone_index,
+                    bone_name: info.bone_name,
+                    installed_row: None,
+                });
+            }
+        }
+        Ok(())
+    }
+
     fn recreate_state_particle_rows(
         &mut self,
         driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
     ) {
-        self.recreate_state_particle_rows_with_receiver(driver, None, None)
-            .expect("compatibility particle creation does not return errors");
-    }
-
-    fn recreate_state_particle_rows_with_receiver(
-        &mut self,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        context: Option<&NativeStateParticleContext>,
-        mut receiver: Option<&mut dyn ClientParticleStateRuntime>,
-    ) -> Result<(), String> {
-        let Some(particle_sys_bones) = self.current_state_particle_bones() else {
-            return Ok(());
+        let Some(rows) = self.current_state_particle_bones() else {
+            return;
         };
-        let owner = if let Some(context) = context {
-            Some((context.drawable_id, !context.state_particles))
-        } else if let Some(driver) = driver {
+        let owner = if let Some(driver) = driver {
             Some((
                 driver.get_drawable_id(),
                 driver.test_drawable_status(DRAWABLE_STATUS_NO_STATE_PARTICLES),
@@ -128,114 +137,78 @@ impl W3DModelDraw {
                 )
             })
         };
-        let Some((drawable_id, no_state_particles)) = owner else {
-            return Ok(());
+        let Some((drawable_id, false)) = owner else {
+            return;
         };
-        if no_state_particles {
-            return Ok(());
-        }
-
-        // The compatibility branch alone may resolve the historical manager.
-        let ps_manager = if receiver.is_none() {
-            TheParticleSystemManager::get()
-        } else {
-            None
+        let Some(manager) = TheParticleSystemManager::get() else {
+            return;
         };
-        if receiver.is_none() && ps_manager.is_none() {
-            return Ok(());
-        }
-
-        // C++ does not stop here. setModelState already stopped the old systems.
-        // Recalc only creates and appends.
-
-        let hidden = context
-            .map(|context| context.hidden)
-            .or_else(|| driver.map(|owner| owner.is_drawable_effectively_hidden()))
-            .unwrap_or(self.hidden)
+        let hidden = driver.map_or(self.hidden, |owner| owner.is_drawable_effectively_hidden())
             || self.fully_obscured_by_shroud;
-        for info in particle_sys_bones.iter() {
-            if info.particle_system.is_empty() {
-                continue;
-            }
 
-            let system_id = if let Some(runtime) = receiver.as_mut() {
-                runtime.create_particle_system(
-                    info.particle_system.as_str(),
-                    context.expect("receiving creation context").creation_frame,
-                )?
-            } else {
-                ps_manager.and_then(|manager| {
-                    manager.create_particle_system(Some(info.particle_system.as_str()))
-                })
-            };
-            let Some(system_id) = system_id else {
-                continue;
-            };
-
-            let model_bone = if let Some(runtime) = receiver.as_mut() {
-                let model = self.current_state()
-                    .map(|state| state.model_name.clone())
-                    .unwrap_or_default();
-                // C++ resolves the selected render object's authored name here,
-                // independently of the public/pristine-bone cache.
-                runtime.model_space_bone(model.as_str(), info.bone_name.as_str())
-            } else {
-                self.live_particle_bone_model_space(info.bone_name.as_str(), driver)
+        let Ok(()) =
+            self.append_state_particles::<std::convert::Infallible>(rows, |model, info| {
+                let Some(id) = manager.create_particle_system(Some(info.particle_system.as_str()))
+                else {
+                    return Ok(None);
+                };
+                let name = info.bone_name.as_str();
+                let (index, transform) = model
+                    .live_particle_bone_model_space(name, driver)
                     .or_else(|| {
-                        self.current_state()
-                            .and_then(|state| {
-                                state
-                                    .find_pristine_bone_by_name(info.bone_name.as_str())
-                                    .map(|(_, bone)| (bone.bone_index, bone.transform))
-                            })
+                        let state = model.current_state()?;
+                        let (_, bone) = state.find_pristine_bone_by_name(name)?;
+                        Some((bone.bone_index, bone.transform))
                     })
-            };
-            let (bone_index, bone_transform) = model_bone.unwrap_or((0, Matrix3D::IDENTITY));
-
-            if let Some(runtime) = receiver.as_mut() {
-                runtime.configure_particle_system(
-                    system_id,
-                    drawable_id,
-                    bone_index,
-                    &bone_transform,
-                    hidden,
-                );
-            } else {
-                if bone_index != 0 {
-                    let position = Self::matrix_translation(&bone_transform);
-                    let rotation = Self::matrix_z_rotation(&bone_transform);
-                    ps_manager
-                        .expect("compatibility particle manager")
-                        .set_particle_system_position(system_id, &position);
-                    ps_manager
-                        .expect("compatibility particle manager")
-                        .rotate_particle_system_local_transform_z(system_id, rotation);
+                    .unwrap_or((0, Matrix3D::IDENTITY));
+                if index != 0 {
+                    manager.set_particle_system_position(id, &Self::matrix_translation(&transform));
+                    manager.rotate_particle_system_local_transform_z(
+                        id,
+                        Self::matrix_z_rotation(&transform),
+                    );
                 } else {
-                    ps_manager
-                        .expect("compatibility particle manager")
-                        .set_particle_system_position(system_id, &Coord3D::origin());
+                    manager.set_particle_system_position(id, &Coord3D::origin());
                 }
-
-                ps_manager
-                    .expect("compatibility particle manager")
-                    .attach_particle_system_to_drawable(system_id, drawable_id);
-                ps_manager
-                    .expect("compatibility particle manager")
-                    .set_particle_system_saveable(system_id, false);
+                manager.attach_particle_system_to_drawable(id, drawable_id);
+                manager.set_particle_system_saveable(id, false);
                 if hidden {
-                    ps_manager
-                        .expect("compatibility particle manager")
-                        .stop_particle_system(system_id);
+                    manager.stop_particle_system(id);
                 }
-            }
-            self.particle_systems.push(ParticleSysTracker {
-                id: system_id,
-                bone_index,
-                bone_name: info.bone_name.clone(),
-                installed_row: None,
+                Ok(Some((id, index)))
             });
+    }
+
+    fn recreate_state_particle_rows_with_receiver(
+        &mut self,
+        context: &NativeStateParticleContext,
+        receiver: &mut dyn ClientParticleStateRuntime,
+    ) -> Result<(), String> {
+        let Some(rows) = self.current_state_particle_bones() else {
+            return Ok(());
+        };
+        if !context.state_particles {
+            return Ok(());
         }
-        Ok(())
+        let hidden = context.hidden || self.fully_obscured_by_shroud;
+        self.append_state_particles(rows, |model, info| {
+            let Some(id) = receiver
+                .create_particle_system(info.particle_system.as_str(), context.creation_frame)?
+            else {
+                return Ok(None);
+            };
+            // The receiving render object supplies the current animated pose,
+            // independently of the compatibility pristine-bone cache.
+            let model_name = model
+                .current_state()
+                .map(|state| state.model_name.clone())
+                .unwrap_or_default();
+            let (index, transform) = receiver
+                .model_space_bone(model_name.as_str(), info.bone_name.as_str())
+                .unwrap_or((0, Matrix3D::IDENTITY));
+            receiver.configure_particle_system(id, context.drawable_id, index, &transform, hidden);
+            Ok(Some((id, index)))
+        })
     }
 
     /// Inspect the installed runtime rather than a mirrored count or query clone.
@@ -272,25 +245,36 @@ impl W3DModelDraw {
     /// Transition-bearing emitters use the receiving installed pose. TrackMarks
     /// and animation controls outside this path retain their source requirements.
     pub fn accepts_installed_state_particles(&self) -> bool {
-        let data = self.model_data();
+        let Some(data) = self.model_data() else {
+            return false;
+        };
         data.track_file.is_empty()
             && !data.transition_states.is_empty()
-            && data.transition_states.iter().any(|state| !state.animations.is_empty())
-            && data.condition_states.iter().chain(&data.transition_states).any(|state| {
-                !state.particle_sys_bones.is_empty()
-            })
-            && data.condition_states.iter().chain(&data.transition_states).all(|state| {
-                state.animations.len() <= 1
-                    && state.flags
-                        & ((1 << ACBIT_RANDOMSTART)
-                            | (1 << ACBIT_RESTART_ANIM_WHEN_COMPLETE)
-                            | ALL_MAINTAIN_FRAME_FLAGS)
-                        == 0
-                    && state.anim_min_speed_factor.is_finite()
-                    && state.anim_max_speed_factor.is_finite()
-                    && state.anim_max_speed_factor <= state.anim_min_speed_factor
-                    && state.weapon_recoil_bone.iter().all(|bone| bone.is_empty())
-            })
+            && data
+                .transition_states
+                .iter()
+                .any(|state| !state.animations.is_empty())
+            && data
+                .condition_states
+                .iter()
+                .chain(&data.transition_states)
+                .any(|state| !state.particle_sys_bones.is_empty())
+            && data
+                .condition_states
+                .iter()
+                .chain(&data.transition_states)
+                .all(|state| {
+                    state.animations.len() <= 1
+                        && state.flags
+                            & ((1 << ACBIT_RANDOMSTART)
+                                | (1 << ACBIT_RESTART_ANIM_WHEN_COMPLETE)
+                                | ALL_MAINTAIN_FRAME_FLAGS)
+                            == 0
+                        && state.anim_min_speed_factor.is_finite()
+                        && state.anim_max_speed_factor.is_finite()
+                        && state.anim_max_speed_factor <= state.anim_min_speed_factor
+                        && state.weapon_recoil_bone.iter().all(|bone| bone.is_empty())
+                })
     }
 
     /// C++ setModelState retires the old trackers; doDrawModule creates the
@@ -305,13 +289,18 @@ impl W3DModelDraw {
         if !self.accepts_installed_state_particles() {
             return Err("installed particle pose belongs to an unsupported Draw module".into());
         }
-        let follows_animation = self.model_data().particles_attached_to_animated_bones;
+        let follows_animation = self
+            .model_data()
+            .ok_or("invalid ModelDraw definition")?
+            .particles_attached_to_animated_bones;
         if self.installed_state_particle_row == Some(state) {
             self.set_native_particle_visibility(context.hidden, context.fully_obscured, receiver);
             if let Some(error) = &self.native_state_particle_failure {
                 return Err(error.clone());
             }
-            if follows_animation && !context.hidden && !context.fully_obscured
+            if follows_animation
+                && !context.hidden
+                && !context.fully_obscured
                 && self.particle_systems.iter().any(|tracker| {
                     tracker.bone_index != 0 && receiver.particle_system_exists(tracker.id)
                 })
@@ -392,7 +381,7 @@ impl W3DModelDraw {
         receiver: &mut dyn ClientParticleStateRuntime,
     ) -> Result<NativeStateParticlePreparation, String> {
         {
-            let data = self.model_data();
+            let data = self.model_data().ok_or("invalid ModelDraw definition")?;
             let terrain_tracks = !data.track_file.is_empty();
             let animation_pose = data
                 .condition_states
@@ -455,9 +444,7 @@ impl W3DModelDraw {
         self.hide_all_headlights_with(&mut |model| receiver.sub_object_names(model));
         self.set_native_particle_visibility(context.hidden, context.fully_obscured, receiver);
         if self.need_recalc_bone_particle_systems {
-            if let Err(error) =
-                self.recreate_state_particle_rows_with_receiver(None, Some(context), Some(receiver))
-            {
+            if let Err(error) = self.recreate_state_particle_rows_with_receiver(context, receiver) {
                 self.native_state_particle_failure = Some(error.clone());
                 return Err(error);
             }
@@ -535,8 +522,12 @@ impl W3DModelDraw {
 
     /// C++ W3DModelDraw::doDrawModule follows only authored bone attachments.
     pub fn follows_draw_particle_bones(&self) -> bool {
-        self.particle_systems.iter().any(|tracker| tracker.bone_index != 0)
-            && self.model_data().particles_attached_to_animated_bones
+        self.particle_systems
+            .iter()
+            .any(|tracker| tracker.bone_index != 0)
+            && self
+                .model_data()
+                .is_some_and(|data| data.particles_attached_to_animated_bones)
     }
 
     /// C++ W3DModelDraw.cpp2653: update only this model's admitted trackers.

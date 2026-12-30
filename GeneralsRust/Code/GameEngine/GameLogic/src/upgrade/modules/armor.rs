@@ -24,20 +24,25 @@ pub struct ArmorUpgrade {
     mux: UpgradeMux,
 }
 
+impl super::upgrade_mux::UpgradeDefinition for ArmorUpgradeModuleData {
+    fn mux(&self) -> &super::upgrade_mux::UpgradeMuxData {
+        &self.upgrade_mux_data
+    }
+}
+
 impl ArmorUpgrade {
-    pub fn new(
+    pub fn try_new(
         module_name_key: NameKeyType,
         data: game_engine::common::thing::module::ModuleDataHandle,
         object_id: ObjectID,
-    ) -> Self {
-        let mux = UpgradeMux::new_shared(game_engine::common::thing::module::ModuleDataView::new(data.clone(), |data| &data.as_any().downcast_ref::<ArmorUpgradeModuleData>().expect("ArmorUpgradeModuleData").upgrade_mux_data));
-
-        Self {
+    ) -> Result<Self, String> {
+        let (data, mux) = super::upgrade_mux::checked_definition::<ArmorUpgradeModuleData>(data)?;
+        Ok(Self {
             module_name_key,
-            data: game_engine::common::thing::module::ModuleDataView::new(data, |data| data.as_any().downcast_ref::<ArmorUpgradeModuleData>().expect("ArmorUpgradeModuleData")),
+            data,
             object_id,
             mux,
-        }
+        })
     }
 
     /// Apply the armor upgrade

@@ -843,7 +843,7 @@ impl FoundationValidator {
             .read_arc()
             .economy.supply_build_border;
 
-        if !(border > 0.0) {
+        if border.is_nan() || border <= 0.0 {
             return Ok(());
         }
         let build_geom = template.get_template_geometry_info();

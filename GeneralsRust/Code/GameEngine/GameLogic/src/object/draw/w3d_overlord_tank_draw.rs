@@ -58,6 +58,10 @@ impl W3DOverlordTankDraw {
 }
 
 impl Module for W3DOverlordTankDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DOverlordTankDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }

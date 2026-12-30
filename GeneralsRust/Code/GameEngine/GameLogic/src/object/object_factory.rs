@@ -112,8 +112,6 @@ impl GameObjectInstance {
         }
     }
 
-    /// Update the object for one frame
-
     /// Check if this object is of a specific type
     pub fn is_unit(&self) -> bool {
         matches!(self, GameObjectInstance::Unit(_))
@@ -161,7 +159,10 @@ impl GameObjectInstance {
 // resolving for logic-side users)
 pub use generals_game_domain::primitives::ObjectCreationFlags;
 
+type ModuleCatalogSlot = Arc<parking_lot::Mutex<Option<ModuleFactory>>>;
+
 /// Object Factory responsible for creating all game objects
+#[derive(Default)]
 pub struct ObjectFactory {
     /// Registry of all created objects
     object_registry: HashMap<ObjectID, GameObjectInstance>,
@@ -183,10 +184,9 @@ pub struct ObjectFactory {
     /// Memory pool statistics
     pool_stats: HashMap<ObjectType, PoolStats>,
 
-    /// Receiving module catalog owned by this factory's world. Standalone
-    /// harness factories retain an empty detached slot rather than resolving a
-    /// published world's catalog at object birth.
-    module_factory_slot: Arc<parking_lot::Mutex<Option<ModuleFactory>>>,
+    /// A world always supplies its own slot, even before catalog publication.
+    /// Only a standalone harness starts without a slot.
+    module_factory_slot: Option<ModuleCatalogSlot>,
 }
 
 impl std::fmt::Debug for ObjectFactory {
@@ -208,32 +208,26 @@ pub struct PoolStats {
 }
 
 impl ObjectFactory {
-    /// Create a standalone ObjectFactory. Unlike a world-bound factory it owns
-    /// its module catalog outright; it must never borrow whichever catalog is
-    /// ambiently published during a harness test.
+    /// Standalone construction is inert. Register compatibility constructors
+    /// only if this harness actually needs its own catalog.
     pub fn new() -> Self {
-        let mut catalog = ModuleFactory::new();
-        crate::object::object_lifecycle::configure_harness_module_catalog(&mut catalog)
-            .expect("static harness module constructor registration");
-        Self::with_module_factory_slot(Arc::new(parking_lot::Mutex::new(Some(catalog))))
+        Self::default()
     }
 
-    /// Create the object factory bound to its receiving module catalog slot.
-    /// The slot is shared with the world's CommonServices, so descriptor
-    /// registration and object construction observe the same catalog owner.
-    pub(crate) fn with_module_factory_slot(
-        module_factory_slot: Arc<parking_lot::Mutex<Option<ModuleFactory>>>,
-    ) -> Self {
-        ObjectFactory {
-            object_registry: HashMap::new(),
-            template_cache: HashMap::new(),
-            weapon_template_cache: HashMap::new(),
-            destruction_queue: Vec::new(),
-            total_objects_created: 0,
-            total_objects_destroyed: 0,
-            pool_stats: HashMap::new(),
-            module_factory_slot,
+    pub(crate) fn with_module_factory_slot(slot: ModuleCatalogSlot) -> Self {
+        Self {
+            module_factory_slot: Some(slot),
+            ..Self::default()
         }
+    }
+
+    fn catalog_slot(&mut self) -> Result<&ModuleCatalogSlot, String> {
+        if let Some(ref slot) = self.module_factory_slot {
+            return Ok(slot);
+        }
+        let mut catalog = ModuleFactory::new();
+        crate::object::object_lifecycle::configure_harness_module_catalog(&mut catalog)?;
+        Ok(self.module_factory_slot.insert(Arc::new(parking_lot::Mutex::new(Some(catalog)))))
     }
 
     /// Clear runtime construction state while retaining this factory as the
@@ -450,10 +444,10 @@ impl ObjectFactory {
         // Explicit catalogs are already admitted by their caller. Register
         // manually constructed template descriptors on the fallback factory
         // only when it is the catalog supplying the constructors.
-        let module_factory_slot = Arc::clone(&self.module_factory_slot);
-        let mut receiving_module_catalog = module_factory
-            .is_none()
-            .then(|| module_factory_slot.lock());
+        let mut receiving_module_catalog = match module_factory {
+            Some(_) => None,
+            None => Some(self.catalog_slot()?.lock()),
+        };
         if let Some(factory) = receiving_module_catalog
             .as_mut()
             .and_then(|catalog| catalog.as_mut())
@@ -863,35 +857,32 @@ impl ObjectFactory {
         };
 
         {
-            let mut receiving = self.module_factory_slot.lock();
+            let mut receiving = self.catalog_slot()?.lock();
             let factory = receiving.get_or_insert_with(ModuleFactory::new);
             factory.register_descriptor_set(&template.module_descriptors());
             install_drawable_modules(factory);
         }
 
         if !drawable_modules.is_empty() {
-            match drawable.write() {
-                Ok(mut guard) => {
-                    for (interface_mask, name, tag, module_data, module) in drawable_modules {
-                        let _ = guard.add_module(interface_mask, name, tag, module_data, module);
-                    }
-                }
-                Err(_) => warn!("Drawable lock poisoned while installing draw modules"),
+            let mut guard = drawable.write().map_err(|_| "drawable poisoned during module installation")?;
+            for (interface_mask, name, tag, module_data, module) in drawable_modules {
+                guard.add_module(interface_mask, name, tag, module_data, module);
             }
         }
 
         // Match C++ bindObjectAndDrawable ordering: draw modules are created
         // first, then receive their Object association and bound callback.
         let binding = {
-            let owner = base_object.read().expect("drawable owner poisoned");
+            let owner = base_object.read().map_err(|_| "drawable owner poisoned")?;
             crate::object::draw::draw_module::DrawModuleBindingContext::from_owner(&owner)
         };
         Drawable::bind_to_object_with_context(&drawable, base_object, &binding);
 
         // Associate drawable with object
-        if let Ok(mut obj_guard) = base_object.write() {
-            obj_guard.set_drawable(Some(Arc::clone(&drawable)));
-        }
+        base_object
+            .write()
+            .map_err(|_| "drawable owner poisoned during binding")?
+            .set_drawable(Some(drawable));
 
         Ok(())
     }

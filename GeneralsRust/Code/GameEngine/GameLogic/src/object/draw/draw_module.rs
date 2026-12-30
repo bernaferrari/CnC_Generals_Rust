@@ -22,6 +22,26 @@ pub use projectile_launch::ProjectileLaunchPlan;
 use std::any::Any;
 use std::fmt::Debug;
 
+/// Borrow the installed definition, preserving snapshot and copy-on-write identity.
+/// Derived data sometimes delegates as_any to a base. Check the allocation itself.
+pub(super) fn draw_data<T: ModuleData>(
+    handle: &game_engine::common::thing::module::ModuleDataHandle,
+) -> Option<parking_lot::MappedRwLockReadGuard<'_, T>> {
+    game_engine::common::thing::module::ModuleDataGuard::try_map(handle.read(), |data| {
+        (data as &dyn Any).downcast_ref::<T>()
+    })
+}
+
+pub(super) fn validate_draw_data<T: ModuleData>(
+    handle: &game_engine::common::thing::module::ModuleDataHandle,
+) -> Result<(), String> {
+    if handle.is::<T>() {
+        Ok(())
+    } else {
+        Err(format!("expected draw definition {}", std::any::type_name::<T>()))
+    }
+}
+
 /// Terrain decal types for ground effects
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TerrainDecalType {
@@ -748,7 +768,7 @@ pub trait LaserDrawInterface {
     ///
     /// # Returns
     /// Width of laser beam from template
-    fn get_laser_template_width(&self) -> Real;
+    fn get_laser_template_width(&self) -> Option<Real>;
 
     /// Whether the laser geometry cache needs a fresh update input.
     fn is_self_dirty(&self) -> bool {
@@ -764,9 +784,7 @@ pub trait LaserDrawInterface {
     }
 
     /// Texture name used to query aspect ratio for laser beam geometry.
-    fn laser_texture_name(&self) -> String {
-        String::new()
-    }
+    fn laser_texture_name(&self) -> Option<String>;
 
     /// Recompute laser geometry with caller-supplied texture aspect and terrain height query.
     fn geometry_with_services(

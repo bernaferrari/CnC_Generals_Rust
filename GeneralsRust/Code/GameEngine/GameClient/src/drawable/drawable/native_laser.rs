@@ -76,7 +76,9 @@ impl BasicDrawable {
                 continue;
             };
             let self_dirty = draw.is_self_dirty();
-            let texture_name = draw.laser_texture_name();
+            let texture_name = draw
+                .laser_texture_name()
+                .ok_or_else(|| "LaserDraw has incompatible module data".to_string())?;
             let aspect = if texture_name.is_empty() {
                 1.0
             } else {
@@ -96,10 +98,11 @@ impl BasicDrawable {
                 .and_then(as_draw_module_mut)
                 .and_then(|draw| draw.get_laser_draw_interface_mut())
                 .ok_or_else(|| "actual LaserDraw interface unavailable".to_string())?;
-            if let Some(input) = input {
-                draw.geometry_with_services(input, aspect, terrain_height);
-            }
-            output.extend(draw.current_geometry());
+            output.extend(if let Some(input) = input {
+                draw.geometry_with_services(input, aspect, terrain_height)
+            } else {
+                draw.current_geometry()
+            });
         }
         Ok(output)
     }

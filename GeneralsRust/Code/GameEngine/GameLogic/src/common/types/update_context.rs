@@ -624,8 +624,6 @@ pub trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {
     /// C++ `ParticleSystem::trigger`.
     fn trigger_particle_system(&self, _system_id: ParticleSystemId) {}
 
-    /// Destroy all particle systems attached to the given object (mirrors ParticleSystemManager::destroyAttachedSystems).
-
     /// C++ ParticleSystem::setSystemLifetime.
     fn set_particle_system_lifetime(&self, _system_id: ParticleSystemId, _frames: UnsignedInt) {}
     /// C++ ParticleSystem::setLifetimeRange. Both ends are the same real.

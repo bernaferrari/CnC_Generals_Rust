@@ -144,9 +144,8 @@ impl Drawable {
     }
 }
 
-impl Material {
-    /// Create a default material
-    pub fn default() -> Self {
+impl Default for Material {
+    fn default() -> Self {
         Material {
             diffuse_texture: None,
             normal_texture: None,

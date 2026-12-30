@@ -2,12 +2,12 @@ use game_engine::common::system::upgrade::get_upgrade_center;
 use gamelogic::system::load_map_ini_ui_overrides_from_contents;
 
 #[test]
-fn map_ini_create_overrides_applies_command_set_and_upgrade() {
+fn map_ini_create_overrides_applies_command_set_and_upgrade() -> Result<(), String> {
     use gamelogic::system::engine_stores::{new_for_world, with_active_stores};
-    with_active_stores(&new_for_world(), check_map_overrides);
+    with_active_stores(&new_for_world(), check_map_overrides)
 }
 
-fn check_map_overrides() {
+fn check_map_overrides() -> Result<(), String> {
     {
         let services = game_engine::common::common_services::common_services();
         let mut ui = services.ini.ui_defs.write();
@@ -35,7 +35,7 @@ Weather
 End
 ";
     let applied = load_map_ini_ui_overrides_from_contents(mixed)
-        .expect("map.ini CREATE_OVERRIDES must dispatch CommandSet/Upgrade");
+        .map_err(|error| format!("map.ini CREATE_OVERRIDES dispatch failed: {error}"))?;
     assert!(applied >= 2, "expected CommandSet+Upgrade, got {applied}");
 
     let ui_guard = game_engine::common::common_services::common_services()
@@ -45,7 +45,7 @@ End
     let manager = &ui_guard.command_set;
     let set = manager
         .find_command_set_resolved("MapIniDozerCommandSet")
-        .expect("map.ini CommandSet override must apply");
+        .ok_or("map.ini CommandSet override must apply")?;
     assert_eq!(
         set.get_button_at_position(0).map(String::as_str),
         Some("Command_ConstructAmericaPowerPlant")
@@ -56,10 +56,10 @@ End
     );
 
     let center = get_upgrade_center();
-    let center = center.read().unwrap();
+    let center = center.read().map_err(|_| "upgrade center poisoned")?;
     let upgrade = center
         .find_upgrade("MapIniRangerCapture")
-        .expect("map.ini Upgrade CREATE_OVERRIDES must apply");
+        .ok_or("map.ini Upgrade CREATE_OVERRIDES must apply")?;
     assert_eq!(upgrade.get_display_name().as_str(), "MapOverrideCapture");
 
     // A map.ini-only upgrade gets its own fresh bit from the one canonical
@@ -83,4 +83,5 @@ End
         mask,
         "GameLogic resolves the same store"
     );
+    Ok(())
 }

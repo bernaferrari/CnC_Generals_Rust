@@ -6,12 +6,12 @@
 //! C++ parity note: `LaserUpdate` owns laser position and width lifetime. This
 //! draw module only mirrors that state into beam line geometry.
 
-use generals_game_domain::math::PortableMath as _;
 use super::draw_module::*;
 use crate::common::*;
-use game_engine::common::ini::{FieldParse, INIError, INI};
+use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
 use game_engine::common::thing::module::{Module, ModuleData};
+use generals_game_domain::math::PortableMath as _;
 pub use generals_presentation::draw::LaserDrawInput;
 use std::any::Any;
 
@@ -62,39 +62,20 @@ impl W3DLaserDraw {
     }
 
     /// Get the laser template width (outer beam width)
-    pub fn get_laser_template_width(&self) -> Real {
-        self.data
-            .read()
-            .as_any()
-            .downcast_ref::<W3DLaserDrawModuleData>()
-            .expect("W3DLaserDraw module data")
-            .outer_beam_width
-            * 0.5
+    pub fn get_laser_template_width(&self) -> Option<Real> {
+        Some(draw_data::<W3DLaserDrawModuleData>(&self.data)?.outer_beam_width * 0.5)
     }
 
     pub fn is_self_dirty(&self) -> bool {
         self.self_dirty
     }
 
-    fn ensure_lines_with_aspect(&mut self, aspect: Real) {
-        let guard = self.data.read();
-        let data = guard
-            .as_any()
-            .downcast_ref::<W3DLaserDrawModuleData>()
-            .expect("W3DLaserDraw module data");
-        let total = (data.num_beams.max(1) * data.segments.max(1)) as usize;
-        drop(guard);
-        if self.lines.len() != total {
-            self.lines = vec![LaserLine::default(); total];
-        }
-        self.init_lines_with_aspect(aspect);
-    }
-    fn init_lines_with_aspect(&mut self, aspect: Real) {
-        let guard = self.data.read();
-        let data = guard
-            .as_any()
-            .downcast_ref::<W3DLaserDrawModuleData>()
-            .expect("W3DLaserDraw module data");
+    fn init_lines_with_aspect(
+        &mut self,
+        data: &W3DLaserDrawModuleData,
+        aspect: Real,
+        total: usize,
+    ) {
         self.has_texture = !data.texture_name.is_empty();
         self.texture_aspect_ratio = aspect;
         let (inner_r, inner_g, inner_b, inner_a) = color_components_real(data.inner_color);
@@ -103,8 +84,8 @@ impl W3DLaserDraw {
         let beams = data.num_beams.max(1);
         self.line_beams = beams as usize;
         let segments = data.segments.max(1);
-        let total = (beams * segments) as usize;
         if self.lines.len() != total {
+            self.lines.clear();
             self.lines.resize(total, LaserLine::default());
         }
 
@@ -162,6 +143,10 @@ impl W3DLaserDraw {
 }
 
 impl Module for W3DLaserDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DLaserDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }
@@ -196,23 +181,24 @@ impl W3DLaserDraw {
         texture_aspect: Real,
         terrain_height: &mut dyn FnMut(Real, Real) -> Option<Real>,
     ) -> Vec<SceneLineDesc> {
+        let definition = self.data.clone();
+        let Some(data) = draw_data::<W3DLaserDrawModuleData>(&definition) else {
+            log::warn!("LaserDraw has incompatible module data");
+            return Vec::new();
+        };
+        let beams = data.num_beams.max(1);
+        let segments = data.segments.max(1);
+        let Some(total) = beams.checked_mul(segments) else {
+            log::error!("LaserDraw line count overflow ({beams} beams, {segments} segments)");
+            return Vec::new();
+        };
         self.start_pos = input.start_pos;
         self.end_pos = input.end_pos;
         self.width_scale = input.width_scale;
         self.self_dirty = false;
 
-        self.ensure_lines_with_aspect(texture_aspect);
-        let mut output = Vec::new();
-        let guard = self.data.read();
-        let data = guard
-            .as_any()
-            .downcast_ref::<W3DLaserDrawModuleData>()
-            .expect("W3DLaserDraw module data");
-
-        let beams = data.num_beams.max(1);
-        let segments = data.segments.max(1);
-        let total = (beams * segments) as usize;
-        output.reserve(total);
+        self.init_lines_with_aspect(&data, texture_aspect, total as usize);
+        let mut output = Vec::with_capacity(self.lines.len());
         let use_arc = data.arc_height > 0.0 && segments > 1;
 
         for segment in 0..segments {
@@ -271,15 +257,7 @@ impl W3DLaserDraw {
                 let index = (segment * beams + beam) as usize;
                 let line = &mut self.lines[index];
 
-                let width = if beams == 1 {
-                    data.inner_beam_width * self.width_scale
-                } else {
-                    let scale = beam as Real / (beams - 1) as Real;
-                    (data.inner_beam_width
-                        + scale * (data.outer_beam_width - data.inner_beam_width))
-                        * self.width_scale
-                };
-
+                let width = line.width * self.width_scale;
                 line.start = seg_start;
                 line.end = seg_end;
                 line.width = width;
@@ -291,7 +269,7 @@ impl W3DLaserDraw {
                     line.tile_factor = tile_factor;
                 }
 
-                let desc = Self::line_description(data, self.has_texture, line);
+                let desc = Self::line_description(&data, self.has_texture, line);
                 output.push(desc);
             }
         }
@@ -329,27 +307,21 @@ impl W3DLaserDraw {
     }
     /// Immutable presentation output from the canonical draw module cache.
     pub fn current_geometry(&self) -> Vec<SceneLineDesc> {
-        let guard = self.data.read();
-        let data = guard
-            .as_any()
-            .downcast_ref::<W3DLaserDrawModuleData>()
-            .expect("W3DLaserDraw module data");
-        let beams = self.line_beams;
-        (0..self.lines.len())
-            .map(|ordinal| {
-                let index = ordinal / beams * beams + beams - 1 - ordinal % beams;
-                Self::line_description(data, self.has_texture, &self.lines[index])
-            })
+        let Some(data) = draw_data::<W3DLaserDrawModuleData>(&self.data) else {
+            return Vec::new();
+        };
+        self.lines
+            .chunks(self.line_beams)
+            .flat_map(|beams| beams.iter().rev())
+            .map(|line| Self::line_description(&data, self.has_texture, line))
             .collect()
     }
-    pub fn texture_name(&self) -> parking_lot::MappedRwLockReadGuard<'_, str> {
-        game_engine::common::thing::module::ModuleDataGuard::map(self.data.read(), |data| {
-            data.as_any()
-                .downcast_ref::<W3DLaserDrawModuleData>()
-                .expect("W3DLaserDraw module data")
-                .texture_name
-                .as_str()
-        })
+
+    pub fn texture_name(&self) -> Option<parking_lot::MappedRwLockReadGuard<'_, str>> {
+        let data = draw_data::<W3DLaserDrawModuleData>(&self.data)?;
+        Some(parking_lot::MappedRwLockReadGuard::map(data, |data| {
+            data.texture_name.as_str()
+        }))
     }
     /// Compatibility scene submission shares the receiving geometry kernel.
     /// The owner-aware form binds line lifetime to the driving Drawable's
@@ -365,14 +337,12 @@ impl W3DLaserDraw {
             None => crate::helpers::active_scene_submission(),
         };
         let aspect = {
-            let texture_name = self.texture_name();
+            let Some(texture_name) = self.texture_name() else {
+                return;
+            };
             match visual_world.as_ref() {
                 Some(services) => {
-                    let hook = services
-                        .client_visuals()
-                        .hooks
-                        .lock()
-                        .texture_aspect_hook;
+                    let hook = services.client_visuals().hooks.lock().texture_aspect_hook;
                     hook.and_then(|hook| hook(&texture_name)).unwrap_or(1.0)
                 }
                 None => crate::object::draw::texture_aspect_ratio(&texture_name).unwrap_or(1.0),
@@ -469,7 +439,7 @@ impl DrawModule for W3DLaserDraw {
 }
 
 impl LaserDrawInterface for W3DLaserDraw {
-    fn get_laser_template_width(&self) -> Real {
+    fn get_laser_template_width(&self) -> Option<Real> {
         W3DLaserDraw::get_laser_template_width(self)
     }
 
@@ -485,8 +455,8 @@ impl LaserDrawInterface for W3DLaserDraw {
         W3DLaserDraw::draw_from_update(self, input, driver);
     }
 
-    fn laser_texture_name(&self) -> String {
-        W3DLaserDraw::texture_name(self).to_string()
+    fn laser_texture_name(&self) -> Option<String> {
+        self.texture_name().map(|name| name.to_string())
     }
 
     fn geometry_with_services(

@@ -1492,9 +1492,8 @@ impl ClientControlBarRosterPort {
                 } else if !object.is_kind_of(KindOf::Dozer)
                     || !Self::control_bar_dozer_ai_present(&object)
                     || object.is_dozer_task_pending()
+                    || input.object_template_name.is_empty()
                 {
-                    ClientControlBarCommandAvailability::Restricted
-                } else if input.object_template_name.is_empty() {
                     ClientControlBarCommandAvailability::Restricted
                 } else {
                     let template = TheThingFactory::find_template_in(
@@ -1525,9 +1524,7 @@ impl ClientControlBarRosterPort {
             CommandType::QueueUnitCreate => {
                 if self.control_bar_buildable_hidden(input.object_template_name.as_str(), &player) {
                     ClientControlBarCommandAvailability::Hidden
-                } else if queue_maxed {
-                    ClientControlBarCommandAvailability::Restricted
-                } else if input.object_template_name.is_empty() {
+                } else if queue_maxed || input.object_template_name.is_empty() {
                     ClientControlBarCommandAvailability::Restricted
                 } else {
                     let template = TheThingFactory::find_template_in(

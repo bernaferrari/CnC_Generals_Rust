@@ -428,12 +428,19 @@ fn base_health_percentage(base: Option<Arc<RwLock<Object>>>) -> Real {
     if max > 0.0 { current / max } else { 0.0 }
 }
 
+/// Physics has a second, typed interface. Keep one canonical lock for the
+/// module and that interface, and validate the concrete type at admission.
+enum InstalledModule {
+    General(Mutex<Box<dyn Module>>),
+    Physics(Arc<Mutex<physics_interfaces::PhysicsModule>>),
+}
+
 pub struct ModuleEntry {
     name: AsciiString,
     tag: AsciiString,
     interface_mask: ModuleInterfaceType,
     module_data: ModuleDataHandle,
-    module: Mutex<Box<dyn Module>>,
+    module: InstalledModule,
     has_dock_update: bool,
     has_flight_deck: bool,
     has_stealth: bool,
@@ -457,7 +464,7 @@ impl ModuleEntry {
         interface_mask: ModuleInterfaceType,
         module_data: ModuleDataHandle,
         mut module: Box<dyn Module>,
-    ) -> Self {
+    ) -> Result<Self, String> {
         // The concrete module type never changes after installation. This is
         // immutable interface metadata, not another mutable dock runtime.
         let has_dock_update = module.get_dock_update_interface().is_some();
@@ -471,17 +478,25 @@ impl ModuleEntry {
             || module
                 .as_any()
                 .is::<crate::object::update::spy_vision_update::SpyVisionUpdateModule>();
-        Self {
+        let module = if name == "PhysicsBehavior" {
+            let physics = (module as Box<dyn Any + Send + Sync>)
+                .downcast::<physics_interfaces::PhysicsModule>()
+                .map_err(|_| "PhysicsBehavior requires the installed physics update module")?;
+            InstalledModule::Physics(Arc::new(Mutex::new(*physics)))
+        } else {
+            InstalledModule::General(Mutex::new(module))
+        };
+        Ok(Self {
             name,
             tag,
             interface_mask,
             module_data,
-            module: Mutex::new(module),
+            module,
             has_dock_update,
             has_flight_deck,
             has_stealth,
             has_spy_vision,
-        }
+        })
     }
 
     fn name(&self) -> &AsciiString {
@@ -508,18 +523,20 @@ impl ModuleEntry {
     where
         F: FnOnce(&mut dyn Module) -> R,
     {
-        let mut guard = self.module.lock().expect("behavior module lock poisoned");
-        func(guard.as_mut())
+        match &self.module {
+            InstalledModule::General(module) => func(crate::lock_or_recover(module).as_mut()),
+            InstalledModule::Physics(module) => func(&mut *crate::lock_or_recover(module)),
+        }
     }
 
     fn try_with_module<F, R>(&self, func: F) -> Option<R>
     where
         F: FnOnce(&mut dyn Module) -> R,
     {
-        self.module
-            .try_lock()
-            .ok()
-            .map(|mut guard| func(guard.as_mut()))
+        match &self.module {
+            InstalledModule::General(module) => Some(func(module.try_lock().ok()?.as_mut())),
+            InstalledModule::Physics(module) => Some(func(&mut *module.try_lock().ok()?)),
+        }
     }
 
     /// Get the module name key by querying the module instance

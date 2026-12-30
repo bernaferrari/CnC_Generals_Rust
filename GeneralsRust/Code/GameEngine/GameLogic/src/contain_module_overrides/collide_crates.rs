@@ -161,43 +161,54 @@ pub(super) fn convert_to_car_bomb_crate_collide_data_factory(
 ) -> Box<dyn ModuleData> {
     let mut data = ConvertToCarBombCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse ConvertToCarBombCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse ConvertToCarBombCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
+}
+
+fn crate_module<D: ModuleData>(
+    name: &str,
+    thing: Arc<dyn ModuleThing>,
+    data: ModuleDataHandle,
+) -> Box<dyn Module> {
+    with_module_data::<D>(name, data, |data| {
+        Box::new(NoopCrateCollideModule::new(
+            name,
+            data,
+            resolve_owner_id(&thing),
+        ))
+    })
 }
 
 pub(super) fn convert_to_car_bomb_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(
-        module_data.is::<CrateCollideDataAdapter<ConvertToCarBombCrateCollideModuleData>>(),
-        "invalid module data for ConvertToCarBombCrateCollide"
-    );
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<ConvertToCarBombCrateCollideModuleData>>(
         "ConvertToCarBombCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn convert_to_hijacked_vehicle_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = ConvertToHijackedVehicleCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse ConvertToHijackedVehicleCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse ConvertToHijackedVehicleCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -205,24 +216,23 @@ pub(super) fn convert_to_hijacked_vehicle_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<ConvertToHijackedVehicleCrateCollideModuleData>>(), "invalid module data for ConvertToHijackedVehicleCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<ConvertToHijackedVehicleCrateCollideModuleData>>(
         "ConvertToHijackedVehicleCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn heal_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = HealCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse HealCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse HealCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -230,26 +240,25 @@ pub(super) fn heal_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<HealCrateCollideModuleData>>(), "invalid module data for HealCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<HealCrateCollideModuleData>>(
         "HealCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn sabotage_command_center_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageCommandCenterCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SabotageCommandCenterCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SabotageCommandCenterCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -257,26 +266,25 @@ pub(super) fn sabotage_command_center_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SabotageCommandCenterCrateCollideModuleData>>(), "invalid module data for SabotageCommandCenterCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SabotageCommandCenterCrateCollideModuleData>>(
         "SabotageCommandCenterCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn sabotage_fake_building_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageFakeBuildingCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SabotageFakeBuildingCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SabotageFakeBuildingCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -284,26 +292,25 @@ pub(super) fn sabotage_fake_building_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SabotageFakeBuildingCrateCollideModuleData>>(), "invalid module data for SabotageFakeBuildingCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SabotageFakeBuildingCrateCollideModuleData>>(
         "SabotageFakeBuildingCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn sabotage_internet_center_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageInternetCenterCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SabotageInternetCenterCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SabotageInternetCenterCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -311,26 +318,25 @@ pub(super) fn sabotage_internet_center_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SabotageInternetCenterCrateCollideModuleData>>(), "invalid module data for SabotageInternetCenterCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SabotageInternetCenterCrateCollideModuleData>>(
         "SabotageInternetCenterCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn sabotage_military_factory_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageMilitaryFactoryCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SabotageMilitaryFactoryCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SabotageMilitaryFactoryCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -338,26 +344,25 @@ pub(super) fn sabotage_military_factory_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SabotageMilitaryFactoryCrateCollideModuleData>>(), "invalid module data for SabotageMilitaryFactoryCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SabotageMilitaryFactoryCrateCollideModuleData>>(
         "SabotageMilitaryFactoryCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn sabotage_power_plant_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotagePowerPlantCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SabotagePowerPlantCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SabotagePowerPlantCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -365,26 +370,25 @@ pub(super) fn sabotage_power_plant_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SabotagePowerPlantCrateCollideModuleData>>(), "invalid module data for SabotagePowerPlantCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SabotagePowerPlantCrateCollideModuleData>>(
         "SabotagePowerPlantCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn sabotage_superweapon_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageSuperweaponCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SabotageSuperweaponCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SabotageSuperweaponCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -392,26 +396,25 @@ pub(super) fn sabotage_superweapon_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SabotageSuperweaponCrateCollideModuleData>>(), "invalid module data for SabotageSuperweaponCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SabotageSuperweaponCrateCollideModuleData>>(
         "SabotageSuperweaponCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn sabotage_supply_center_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageSupplyCenterCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SabotageSupplyCenterCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SabotageSupplyCenterCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -419,13 +422,11 @@ pub(super) fn sabotage_supply_center_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SabotageSupplyCenterCrateCollideModuleData>>(), "invalid module data for SabotageSupplyCenterCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SabotageSupplyCenterCrateCollideModuleData>>(
         "SabotageSupplyCenterCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 
 pub(super) fn sabotage_supply_dropzone_crate_collide_data_factory(
@@ -433,13 +434,14 @@ pub(super) fn sabotage_supply_dropzone_crate_collide_data_factory(
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageSupplyDropzoneCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SabotageSupplyDropzoneCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SabotageSupplyDropzoneCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -447,24 +449,23 @@ pub(super) fn sabotage_supply_dropzone_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SabotageSupplyDropzoneCrateCollideModuleData>>(), "invalid module data for SabotageSupplyDropzoneCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SabotageSupplyDropzoneCrateCollideModuleData>>(
         "SabotageSupplyDropzoneCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn money_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MoneyCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse MoneyCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse MoneyCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -472,24 +473,23 @@ pub(super) fn money_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<MoneyCrateCollideModuleData>>(), "invalid module data for MoneyCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<MoneyCrateCollideModuleData>>(
         "MoneyCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn salvage_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = SalvageCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SalvageCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SalvageCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -497,24 +497,23 @@ pub(super) fn salvage_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<SalvageCrateCollideModuleData>>(), "invalid module data for SalvageCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<SalvageCrateCollideModuleData>>(
         "SalvageCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn shroud_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = ShroudCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse ShroudCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse ShroudCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -522,24 +521,19 @@ pub(super) fn shroud_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<ShroudCrateCollideModuleData>(), "invalid module data for ShroudCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
-        "ShroudCrateCollide",
-        module_data,
-        object_id,
-    ))
+    crate_module::<ShroudCrateCollideModuleData>("ShroudCrateCollide", thing, module_data)
 }
 pub(super) fn unit_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = UnitCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse UnitCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse UnitCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -547,24 +541,23 @@ pub(super) fn unit_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<UnitCrateCollideModuleData>>(), "invalid module data for UnitCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<UnitCrateCollideModuleData>>(
         "UnitCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 pub(super) fn veterancy_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = VeterancyCrateCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse VeterancyCrateCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse VeterancyCrateCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -572,13 +565,11 @@ pub(super) fn veterancy_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<VeterancyCrateCollideModuleData>>(), "invalid module data for VeterancyCrateCollide");
-    let object_id = resolve_owner_id(&thing);
-    Box::new(NoopCrateCollideModule::new(
+    crate_module::<CrateCollideDataAdapter<VeterancyCrateCollideModuleData>>(
         "VeterancyCrateCollide",
+        thing,
         module_data,
-        object_id,
-    ))
+    )
 }
 
 struct FireWeaponCollideModule {
@@ -641,13 +632,14 @@ impl Module for FireWeaponCollideModule {
 pub(super) fn fire_weapon_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = FireWeaponCollideModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse FireWeaponCollide module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse FireWeaponCollide module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -655,17 +647,20 @@ pub(super) fn fire_weapon_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<FireWeaponCollideModuleData>(), "invalid module data for FireWeaponCollide");
     let object_id = resolve_owner_id(&thing);
-    let collide = FireWeaponCollide::new(object_id, module_data.clone())
-        .expect("FireWeaponCollide requires a valid collide weapon template");
-    let module_name_key = NameKeyGenerator::name_to_key("FireWeaponCollide");
-    Box::new(FireWeaponCollideModule::new(
-        module_name_key,
+    checked_module::<FireWeaponCollideModuleData, _>(
+        "FireWeaponCollide",
         module_data,
-        collide,
-        object_id,
-    ))
+        |data| Ok(FireWeaponCollide::new(object_id, data)?),
+        |collide, data| {
+            Box::new(FireWeaponCollideModule::new(
+                NameKeyGenerator::name_to_key("FireWeaponCollide"),
+                data,
+                collide,
+                object_id,
+            ))
+        },
+    )
 }
 
 struct SquishCollideModule {
@@ -729,14 +724,15 @@ pub(super) fn squish_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<SquishCollideModuleData>(), "invalid module data for SquishCollide");
-    let object_id = resolve_owner_id(&thing);
-    let collide = SquishCollide::new(object_id, module_data.clone());
-    let module_name_key = NameKeyGenerator::name_to_key("SquishCollide");
-    Box::new(SquishCollideModule::new(
-        module_name_key,
-        module_data,
-        collide,
-        object_id,
-    ))
+    with_module_data::<SquishCollideModuleData>("SquishCollide", module_data, |module_data| {
+        let object_id = resolve_owner_id(&thing);
+        let collide = SquishCollide::new(object_id, module_data.clone());
+        let module_name_key = NameKeyGenerator::name_to_key("SquishCollide");
+        Box::new(SquishCollideModule::new(
+            module_name_key,
+            module_data,
+            collide,
+            object_id,
+        ))
+    })
 }

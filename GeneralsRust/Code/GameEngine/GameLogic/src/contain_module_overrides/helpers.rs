@@ -20,13 +20,13 @@ pub(super) fn resolve_owner_info(thing: &Arc<dyn ModuleThing>) -> (ObjectID, Coo
 
 /// Error carrier for the engine's infallible create-proc ABI. ModuleFactory
 /// rejects it before installation or scheduling; it never substitutes behavior.
-struct MissingOwnerModule {
+struct RejectedModule {
     module_name_key: NameKeyType,
     data: ModuleDataHandle,
     error: String,
 }
 
-impl MissingOwnerModule {
+impl RejectedModule {
     fn new(module_name: &str, data: ModuleDataHandle, error: String) -> Self {
         Self {
             module_name_key: NameKeyGenerator::name_to_key(module_name),
@@ -36,7 +36,7 @@ impl MissingOwnerModule {
     }
 }
 
-impl Module for MissingOwnerModule {
+impl Module for RejectedModule {
     fn validate_initialization(&self) -> Result<(), String> {
         Err(self.error.clone())
     }
@@ -59,7 +59,49 @@ pub(super) fn failed_initialization_module(
     module_data: ModuleDataHandle,
     error: String,
 ) -> Box<dyn Module> {
-    Box::new(MissingOwnerModule::new(module_name, module_data, error))
+    Box::new(RejectedModule::new(module_name, module_data, error))
+}
+
+type ConstructorResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// The registration ABI cannot return Result. Validate the data before
+/// construction, and forward either failure to ModuleFactory's admission gate.
+pub(super) fn with_module_data<D: ModuleData>(
+    name: &str,
+    data: ModuleDataHandle,
+    build: impl FnOnce(ModuleDataHandle) -> Box<dyn Module>,
+) -> Box<dyn Module> {
+    if !data.is::<D>() {
+        return failed_initialization_module(
+            name,
+            data,
+            format!("expected module data {}", std::any::type_name::<D>()),
+        );
+    }
+    build(data)
+}
+
+pub(super) fn checked_module<D: ModuleData, T>(
+    name: &str,
+    data: ModuleDataHandle,
+    create: impl FnOnce(ModuleDataHandle) -> ConstructorResult<T>,
+    wrap: impl FnOnce(T, ModuleDataHandle) -> Box<dyn Module>,
+) -> Box<dyn Module> {
+    with_module_data::<D>(name, data, |data| match create(data.clone()) {
+        Ok(value) => wrap(value, data),
+        Err(error) => failed_initialization_module(name, data, error.to_string()),
+    })
+}
+
+pub(super) fn wrapped_behavior<D: ModuleData, T, M: Module + 'static>(
+    name: &str,
+    data: ModuleDataHandle,
+    create: impl FnOnce(ModuleDataHandle) -> ConstructorResult<T>,
+    wrap: fn(T, &AsciiString, ModuleDataHandle) -> M,
+) -> Box<dyn Module> {
+    checked_module::<D, _>(name, data, create, |behavior, data| {
+        Box::new(wrap(behavior, &AsciiString::from(name), data))
+    })
 }
 
 pub(super) fn missing_owner_module(
@@ -181,32 +223,12 @@ where
     TBehavior: BehaviorModuleInterface + 'static,
     TData: ModuleData + 'static,
 {
-    if !module_data.read().as_any().is::<TData>() {
-        return failed_initialization_module(
-            module_name,
-            module_data,
-            format!("expected module data {}", std::any::type_name::<TData>()),
-        );
-    }
-    // C++ constructs the module for the supplied Thing. A numeric ID cannot
-    // select another match's owner, including when a retired ID is reused.
-    let object = match crate::object::supplied_module_owner(thing.as_ref()) {
-        Ok(object) => object,
-        Err(error) => {
-            return failed_initialization_module(module_name, module_data, error);
-        }
-    };
-    let behavior = match create(object, module_data.clone()) {
-        Ok(behavior) => behavior,
-        Err(err) => {
-            return failed_initialization_module(module_name, module_data, err.to_string());
-        }
-    };
-    Box::new(ActiveBehaviorModule::new(
+    checked_module::<TData, _>(
         module_name,
         module_data,
-        behavior,
-    ))
+        |data| create(crate::object::supplied_module_owner(thing.as_ref())?, data),
+        |behavior, data| Box::new(ActiveBehaviorModule::new(module_name, data, behavior)),
+    )
 }
 
 #[derive(Debug)]
@@ -278,11 +300,13 @@ macro_rules! parsed_create_factories {
             _thing: Arc<dyn ModuleThing>,
             module_data: ModuleDataHandle,
         ) -> Box<dyn Module> {
-            Box::new(ActiveCreateModule::new(
-                $module_name,
-                module_data,
-                NoopCreateModule,
-            ))
+            with_module_data::<$data_ty>($module_name, module_data, |data| {
+                Box::new(ActiveCreateModule::new(
+                    $module_name,
+                    data,
+                    NoopCreateModule,
+                ))
+            })
         }
     };
 }
@@ -297,13 +321,13 @@ macro_rules! empty_create_factories {
             _thing: Arc<dyn ModuleThing>,
             module_data: ModuleDataHandle,
         ) -> Box<dyn Module> {
-            assert!(module_data.read().as_any().is::<CreateModuleData>(), "{} module data type expected", $module_name);
-            let engine_data = module_data;
-            Box::new(ActiveCreateModule::new(
-                $module_name,
-                engine_data,
-                NoopCreateModule,
-            ))
+            with_module_data::<CreateModuleData>($module_name, module_data, |data| {
+                Box::new(ActiveCreateModule::new(
+                    $module_name,
+                    data,
+                    NoopCreateModule,
+                ))
+            })
         }
     };
 }
@@ -376,4 +400,47 @@ macro_rules! active_behavior_factories {
             )
         }
     };
+}
+
+#[test]
+fn factory_rejects_wrong_data_and_retired_owners_before_installation() -> Result<(), String> {
+    use crate::object::{Object, ObjectThingHandle};
+    use game_engine::common::thing::module::ModuleInterfaceType;
+    use game_engine::common::thing::module_factory::ModuleFactory;
+
+    let mut factory = ModuleFactory::new();
+    register_module_overrides(&mut factory)?;
+    let behavior = ModuleType::Behavior;
+    factory.ensure_module_entry(behavior, "TransitionDamageFX", ModuleInterfaceType::DAMAGE);
+
+    let owner = Arc::new(RwLock::new(Object::new_test(7, 100.0)));
+    let thing = Arc::new(ObjectThingHandle::new(&owner));
+    for (name, interface) in [
+        ("ActiveBody", ModuleInterfaceType::BODY),
+        ("OpenContain", ModuleInterfaceType::CONTAIN),
+        ("HealCrateCollide", ModuleInterfaceType::COLLIDE),
+        ("GrantUpgradeCreate", ModuleInterfaceType::CREATE),
+        ("ProductionUpdate", ModuleInterfaceType::UPDATE),
+    ] {
+        factory.ensure_module_entry(behavior, name, interface);
+        let wrong_data = ModuleDataHandle::new(BaseModuleData::new());
+        let error = factory
+            .new_module(thing.clone(), name, wrong_data, behavior)
+            .err()
+            .ok_or_else(|| format!("factory installed {name} with the wrong data"))?;
+        assert!(error.contains("expected module data"), "{name}: {error}");
+    }
+
+    // A live, unpublished owner is enough. Its weak handle must not keep it
+    // alive or let a later module bind to a different object with the same ID.
+    let data = ModuleDataHandle::new(TransitionDamageFXModuleData::default());
+    let _installed =
+        factory.new_module(thing.clone(), "TransitionDamageFX", data.clone(), behavior)?;
+    drop(owner);
+    let error = factory
+        .new_module(thing, "TransitionDamageFX", data, behavior)
+        .err()
+        .ok_or("factory installed damage FX on a retired owner")?;
+    assert!(error.contains("owner has retired"), "{error}");
+    Ok(())
 }

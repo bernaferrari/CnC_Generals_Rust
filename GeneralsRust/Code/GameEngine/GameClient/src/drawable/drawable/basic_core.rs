@@ -1165,7 +1165,7 @@ impl BasicDrawable {
         let obj_arc = OBJECT_REGISTRY.get_object(object_id)?;
         let stealth = obj_arc.read().ok()?.get_stealth()?;
         let stealth = stealth.lock().ok()?;
-        Some((stealth.is_disguised(), stealth.get_friendly_opacity()))
+        Some((stealth.is_disguised(), stealth.get_friendly_opacity()?))
     }
 
     /// Full stealth look logic ported from C++ Drawable::setStealthLook (Drawable.cpp:2527-2606).

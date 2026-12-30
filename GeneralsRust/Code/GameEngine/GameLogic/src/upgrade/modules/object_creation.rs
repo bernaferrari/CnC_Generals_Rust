@@ -33,27 +33,25 @@ pub struct ObjectCreationUpgrade {
     mux: UpgradeMux,
 }
 
+impl super::upgrade_mux::UpgradeDefinition for ObjectCreationUpgradeModuleData {
+    fn mux(&self) -> &super::upgrade_mux::UpgradeMuxData {
+        &self.authored.upgrade_mux_data
+    }
+}
+
 impl ObjectCreationUpgrade {
-    pub fn new(
+    pub fn try_new(
         module_name_key: NameKeyType,
         data: ModuleDataHandle,
         object_id: ObjectID,
-    ) -> Self {
-        let mux = UpgradeMux::new_shared(ModuleDataView::new(data.clone(), |data| {
-            &data.as_any().downcast_ref::<ObjectCreationUpgradeModuleData>()
-                .expect("ObjectCreationUpgrade module data").authored.upgrade_mux_data
-        }));
-        let data = ModuleDataView::new(data, |data| {
-            data.as_any().downcast_ref::<ObjectCreationUpgradeModuleData>()
-                .expect("ObjectCreationUpgrade module data")
-        });
-
-        Self {
+    ) -> Result<Self, String> {
+        let (data, mux) = super::upgrade_mux::checked_definition::<ObjectCreationUpgradeModuleData>(data)?;
+        Ok(Self {
             module_name_key,
             data,
             object_id,
             mux,
-        }
+        })
     }
 
     /// Apply the object creation upgrade

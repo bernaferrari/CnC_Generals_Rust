@@ -26,6 +26,12 @@ pub struct PathfindZoneManager {
     hierarchical_zones: Vec<ZoneStorageType>,
 }
 
+impl Default for PathfindZoneManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PathfindZoneManager {
     /// Create a new PathfindZoneManager
     pub fn new() -> Self {

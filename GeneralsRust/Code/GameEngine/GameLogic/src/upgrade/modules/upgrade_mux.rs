@@ -25,8 +25,37 @@ fn resolve_named_upgrade_mask(name: &str) -> UpgradeMask {
 use crate::common::*;
 pub use game_engine::common::system::upgrade::UpgradeMuxData;
 
-use game_engine::common::thing::module::ModuleDataView;
+use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView};
 use generals_sim::upgrade::UpgradeConditions;
+
+pub(super) trait UpgradeDefinition: ModuleData {
+    fn mux(&self) -> &UpgradeMuxData;
+}
+
+/// Validate once before building both views. An override writes through the
+/// same handle, so the module and its activation masks see the same changes.
+pub(super) fn checked_definition<T: UpgradeDefinition>(
+    handle: ModuleDataHandle,
+) -> Result<(ModuleDataView<T>, UpgradeMux), String> {
+    if !handle.is::<T>() {
+        return Err(format!(
+            "Expected upgrade data {}",
+            std::any::type_name::<T>()
+        ));
+    }
+
+    fn project<T: UpgradeDefinition>(data: &dyn ModuleData) -> &T {
+        let any: &dyn std::any::Any = data;
+        let Some(typed) = any.downcast_ref::<T>() else {
+            unreachable!("ModuleDataHandle writes preserve the validated concrete type");
+        };
+        typed
+    }
+
+    let data = ModuleDataView::new(handle.clone(), project::<T>);
+    let mux = ModuleDataView::new(handle, |data| project::<T>(data).mux());
+    Ok((data, UpgradeMux::new_shared(mux)))
+}
 
 /// Interface for upgrade modules
 /// Matches C++ UpgradeModuleInterface from UpgradeModule.h
@@ -237,5 +266,35 @@ mod tests {
         assert!(mux.reset_upgrade(key));
         assert!(mux.attempt_upgrade_with(key, &mut object, &mut apply));
         assert_eq!(applications, 2);
+    }
+}
+
+#[cfg(test)]
+mod definition_tests {
+    use super::*;
+    use generals_sim::object::upgrade_module_data::{
+        ArmorUpgradeModuleData, WeaponSetUpgradeModuleData,
+    };
+
+    #[test]
+    fn checked_views_reject_wrong_types_and_follow_live_overrides() {
+        let handle = ModuleDataHandle::new(ArmorUpgradeModuleData::default());
+        assert!(checked_definition::<WeaponSetUpgradeModuleData>(handle.clone()).is_err());
+        let (data, mux) = checked_definition::<ArmorUpgradeModuleData>(handle.clone()).unwrap();
+        let before = mux.data_snapshot().definition.requires_all_triggers;
+        {
+            let mut guard = handle.write();
+            let any: &mut dyn std::any::Any = &mut *guard;
+            any.downcast_mut::<ArmorUpgradeModuleData>()
+                .unwrap()
+                .upgrade_mux_data
+                .definition
+                .requires_all_triggers = !before;
+        }
+        assert_eq!(data.read().mux().definition.requires_all_triggers, !before);
+        assert_eq!(
+            mux.data_snapshot().definition.requires_all_triggers,
+            !before
+        );
     }
 }

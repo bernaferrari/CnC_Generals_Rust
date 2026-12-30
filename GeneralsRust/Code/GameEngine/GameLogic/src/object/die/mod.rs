@@ -9,7 +9,7 @@ use crate::damage::DamageInfo;
 use crate::object::Object;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
-    Module, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataRead, ModuleDataView,
+    Module, ModuleDataHandle, ModuleDataRead,
 };
 use std::any::Any;
 use std::sync::{Arc, RwLock};
@@ -102,86 +102,6 @@ pub trait DieModuleInterface: Send + Sync + std::fmt::Debug + AsAny + Any {
     /// Returns true when the module handled the notification.
     fn notify_script_engine_with_player_index(&self, _player_index: Option<usize>) -> bool {
         false
-    }
-}
-
-/// Base struct for die modules with common functionality
-#[derive(Debug)]
-pub struct DieModule<T: EngineModuleData> {
-    pub module_data: ModuleDataView<T>,
-    pub object_id: ObjectID,
-}
-
-impl<T: EngineModuleData> DieModule<T> {
-    /// Create a new die module
-    pub fn new(object: Arc<RwLock<Object>>, module_data: ModuleDataHandle) -> Self {
-        let object_id = object
-            .read()
-            .ok()
-            .map(|g| g.get_id())
-            .unwrap_or(crate::common::INVALID_ID);
-        Self::new_for_object_id(object_id, module_data)
-    }
-
-    pub(crate) fn new_for_object_id(object_id: ObjectID, module_data: ModuleDataHandle) -> Self {
-        Self {
-            module_data: ModuleDataView::new(module_data, |data| {
-                data.as_any()
-                    .downcast_ref::<T>()
-                    .expect("incorrect die module data")
-            }),
-            object_id,
-        }
-    }
-
-    /// Get the shared module data.
-    pub fn get_module_data(&self) -> &ModuleDataView<T> {
-        &self.module_data
-    }
-
-    /// Resolve the owner object for the duration of an op.
-    pub fn get_object_id(&self) -> ObjectID {
-        self.object_id
-    }
-
-    pub fn with_object<R>(&self, f: impl FnOnce(&Object) -> R) -> Option<R> {
-        // Wave 323: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        crate::object::registry::OBJECT_REGISTRY.with_object(id, f)
-    }
-
-    pub fn with_object_mut<R>(&self, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
-        // Wave 323: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        crate::object::registry::OBJECT_REGISTRY.with_object_mut(id, f)
-    }
-
-    /// Short-lived Arc resolve; prefer `with_object` / `get_object_id`.
-    pub fn get_object(&self) -> Option<Arc<RwLock<Object>>> {
-        // Wave 323: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        crate::object::registry::OBJECT_REGISTRY.get_object(id)
     }
 }
 

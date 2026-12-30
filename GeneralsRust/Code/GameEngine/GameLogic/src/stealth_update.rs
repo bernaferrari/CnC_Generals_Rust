@@ -19,7 +19,7 @@ use crate::object::{Object, ObjectScriptStatusBit};
 use crate::player::{player_list, PlayerArcExt};
 use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
 use game_engine::common::thing::module::{
-    Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType, StealthDisguiseControlInterface, Thing,
+    Module, ModuleData, ModuleDataHandle, NameKeyType, StealthDisguiseControlInterface, Thing,
 };
 use std::f32::consts::PI;
 
@@ -50,7 +50,7 @@ const STEALTH_NOT_WHILE_FIRING_WEAPON: u32 = STEALTH_NOT_WHILE_FIRING_PRIMARY
 pub struct StealthController {
     owner: Option<Weak<RwLock<Object>>>,
     native_ready: bool,
-    data: ModuleDataView<StealthUpdateModuleData>,
+    data: ModuleDataHandle,
     object_id: ObjectID,
     runtime: StealthUpdateRuntime,
     disguise_identity: DisguiseIdentityHandle,
@@ -89,38 +89,20 @@ impl std::fmt::Debug for StealthController {
 }
 
 impl StealthController {
-    fn new(data: ModuleDataHandle, object_id: ObjectID) -> Self {
-        Self::new_at(
-            data,
-            object_id,
-            TheGameLogic::get_frame(),
-            crate::system::engine_stores::active_services().client_random_value_real(0.0, PI),
-            true,
-        )
+    fn definition(&self) -> Option<parking_lot::MappedRwLockReadGuard<'_, StealthUpdateModuleData>> {
+        self.data.read().into_downcast()
     }
-    fn new_at(
-        data: ModuleDataHandle,
-        object_id: ObjectID,
-        now: u32,
-        pulse: f32,
-        native_ready: bool,
-    ) -> Self {
-        let data = ModuleDataView::new(data, |data| {
-            data.as_any().downcast_ref::<StealthUpdateModuleData>().expect("incorrect StealthUpdate module data")
-        });
-        let (stealth_delay, starts_enabled) = {
-            let data = data.read();
-            (data.tuning.stealth_delay_frames, !data.tuning.disguises_as_team)
-        };
+
+    fn staged(data: ModuleDataHandle, object_id: ObjectID, definition: &StealthUpdateModuleData) -> Self {
         Self {
             owner: None,
-            native_ready,
+            native_ready: false,
             data,
             object_id,
             runtime: StealthUpdateRuntime {
-                allowed_frame: now.saturating_add(stealth_delay),
-                enabled: starts_enabled,
-                pulse_phase: pulse,
+                allowed_frame: definition.tuning.stealth_delay_frames,
+                enabled: !definition.tuning.disguises_as_team,
+                pulse_phase: 0.0,
                 ..Default::default()
             },
             disguise_identity: Arc::default(),
@@ -184,17 +166,20 @@ impl StealthController {
         Arc::clone(&self.disguise_identity)
     }
 
-    pub fn get_friendly_opacity(&self) -> Real {
-        self.data.read().tuning.friendly_opacity_min
+    pub fn get_friendly_opacity(&self) -> Option<Real> {
+        Some(self.definition()?.tuning.friendly_opacity_min)
     }
 
     pub fn set_disguise(&mut self, identity: Option<DisguiseIdentity>, frame: UnsignedInt) {
         if let Some(identity) = identity {
+            let Some(frames) = self.definition().map(|data| data.tuning.disguise_transition_frames) else {
+                return;
+            };
             *self.disguise_identity.write() = Some(identity);
             self.disguise_reveal_pending = false;
             self.runtime.enabled = true;
             self.transitioning_to_disguise = true;
-            self.disguise_transition_frames = self.data.read().tuning.disguise_transition_frames;
+            self.disguise_transition_frames = frames;
             self.disguise_halfpoint_reached = false;
             let owner = match &self.owner {
                 Some(owner) => owner.upgrade(),
@@ -203,7 +188,7 @@ impl StealthController {
             };
             if let Some(owner) = owner
                 && let Ok(owner) = owner.read() {
-                    owner.reschedule_installed_update(self.data.handle(), frame.saturating_add(1));
+                    owner.reschedule_installed_update(&self.data, frame.saturating_add(1));
                 }
         } else if self.disguised {
             // C++ keeps m_disguised set through the reveal transition and
@@ -213,19 +198,22 @@ impl StealthController {
     }
 
     fn begin_disguise_reveal(&mut self) {
+        let Some(frames) = self.definition().map(|data| data.tuning.disguise_reveal_transition_frames) else {
+            return;
+        };
         *self.disguise_identity.write() = None;
         self.disguise_reveal_pending = true;
-        self.disguise_transition_frames = self.data.read().tuning.disguise_reveal_transition_frames;
+        self.disguise_transition_frames = frames;
         self.transitioning_to_disguise = false;
         self.disguise_halfpoint_reached = false;
     }
 
     pub fn enemy_detection_eva_event(&self) -> Option<String> {
-        self.data.read().enemy_detection_eva_event.clone()
+        self.definition()?.enemy_detection_eva_event.clone()
     }
 
     pub fn own_detection_eva_event(&self) -> Option<String> {
-        self.data.read().own_detection_eva_event.clone()
+        self.definition()?.own_detection_eva_event.clone()
     }
 
     pub fn mark_as_detected_for(&mut self, num_frames: UnsignedInt) {
@@ -233,8 +221,9 @@ impl StealthController {
     }
 
     fn apply_detection(&mut self, num_frames: UnsignedInt) {
-        let owner_id = self.calc_stealth_owner();
-        let (stealth_delay, _, order_idles) = self.stealth_rules_for(owner_id);
+        let Some((stealth_delay, order_idles)) = self.detection_rules() else {
+            return;
+        };
 
         // C++ StealthUpdate.cpp:875-878 calls disguiseAsObject(NULL) whenever
         // a disguise template exists; that call only starts the reveal once
@@ -255,54 +244,29 @@ impl StealthController {
         }
     }
 
-    fn calc_stealth_owner(&self) -> ObjectID {
-        // C++ StealthUpdate.cpp:531-556 — first contained rider when UseRiderStealth.
-        if dual_world_registry_unavailable() || !self.data.read().tuning.use_rider_stealth {
-            return self.object_id;
+    fn detection_rules(&self) -> Option<(UnsignedInt, bool)> {
+        fn rules(data: &StealthUpdateModuleData) -> (UnsignedInt, bool) {
+            (data.tuning.stealth_delay_frames, data.tuning.order_idle_enemies_to_attack_me_upon_reveal)
         }
-        OBJECT_REGISTRY
-            .with_object(self.object_id, |guard| {
-                let Some(contain) = guard.get_contain() else {
-                    return self.object_id;
-                };
-                contain
-                    .lock()
-                    .ok()
-                    .and_then(|contain_guard| {
-                        contain_guard.get_contained_objects().first().copied()
-                    })
-                    .unwrap_or(self.object_id)
-            })
-            .unwrap_or(self.object_id)
-    }
-
-    fn stealth_rules_for(&self, owner_id: ObjectID) -> (UnsignedInt, u32, bool) {
-        let own_rules = || {
-            let data = self.data.read();
-            (
-                data.tuning.stealth_delay_frames,
-                data.tuning.forbidden_conditions.bits(),
-                data.tuning.order_idle_enemies_to_attack_me_upon_reveal,
-            )
+        let (own, use_rider) = {
+            let data = self.definition()?;
+            (rules(&data), data.tuning.use_rider_stealth)
         };
-        if owner_id == self.object_id {
-            return own_rules();
+        // StealthUpdate.cpp:531-556. The first contained rider overrides the
+        // vehicle's rules only when it has a stealth controller of its own.
+        if use_rider && !dual_world_registry_unavailable()
+            && let Some(rider) = OBJECT_REGISTRY.with_object(self.object_id, |owner| {
+                let contain = owner.get_contain()?;
+                contain.lock().ok()?.get_contained_objects().first().copied()
+            }).flatten()
+            && rider != self.object_id
+            && let Some(handle) = OBJECT_REGISTRY.with_object(rider, Object::get_stealth).flatten()
+            && let Ok(controller) = handle.lock()
+            && let Some(data) = controller.definition()
+        {
+            return Some(rules(&data));
         }
-        OBJECT_REGISTRY
-            .with_object(owner_id, |owner| {
-                owner.get_stealth().and_then(|handle| {
-                    handle.lock().ok().map(|guard| {
-                        let data = guard.data.read();
-                        (
-                            data.tuning.stealth_delay_frames,
-                            data.tuning.forbidden_conditions.bits(),
-                            data.tuning.order_idle_enemies_to_attack_me_upon_reveal,
-                        )
-                    })
-                })
-            })
-            .flatten()
-            .unwrap_or_else(own_rules)
+        Some(own)
     }
 
     fn order_idle_enemies_to_attack(&self) {
@@ -356,7 +320,7 @@ impl StealthController {
             return Ok(());
         }
 
-        if self.data.read().tuning.disguises_as_team {
+        if self.definition().ok_or_else(|| StealthUpdateError::new("invalid stealth definition"))?.tuning.disguises_as_team {
             return Ok(());
         }
 
@@ -365,7 +329,7 @@ impl StealthController {
             if let Some(object) = TheGameLogic::find_object_by_id(self.object_id)
                 .or_else(|| OBJECT_REGISTRY.get_object(self.object_id))
                 && let Ok(guard) = object.read() {
-                    guard.reschedule_installed_update(self.data.handle(), current_frame.saturating_add(1));
+                    guard.reschedule_installed_update(&self.data, current_frame.saturating_add(1));
                 }
             self.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true)?;
             self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
@@ -405,7 +369,9 @@ impl StealthController {
 
     pub fn allowed_to_stealth(&self, object: &Object) -> bool {
         let status = object.get_status_bits();
-        let data = self.data.read();
+        let Some(data) = self.definition() else {
+            return false;
+        };
         status.contains(ObjectStatusMaskType::from_bits_retain(data.tuning.required_status))
             && !status.intersects(ObjectStatusMaskType::from_bits_retain(data.tuning.forbidden_status))
     }
@@ -415,7 +381,7 @@ impl StealthController {
 /// Module wrapper that binds the controller to the object module system.
 pub struct StealthUpdateModule {
     module_name_key: NameKeyType,
-    data: ModuleDataView<StealthUpdateModuleData>,
+    data: ModuleDataHandle,
     controller: StealthUpdateHandle,
     object_id: ObjectID,
     next_call_frame_and_phase: UnsignedInt,
@@ -426,25 +392,12 @@ impl StealthUpdateModule {
         module_name_key: NameKeyType,
         data: ModuleDataHandle,
         object_id: ObjectID,
-    ) -> Self {
-        let controller = Arc::new(Mutex::new(StealthController::new(data.clone(), object_id)));
-        let now = TheGameLogic::get_frame();
-        let data = ModuleDataView::new(data, |data| {
-            data.as_any().downcast_ref::<StealthUpdateModuleData>().expect("incorrect StealthUpdate module data")
-        });
-        let wake = if data.read().tuning.granted_by_special_power {
-            crate::modules::UpdateSleepTime::Forever.to_u32()
-        } else {
-            now.saturating_add(1)
-        };
-        Self {
-            module_name_key,
-            data,
-            controller,
-            object_id,
-            next_call_frame_and_phase: wake,
-        }
+    ) -> Result<Self, String> {
+        let mut module = Self::new_staged(module_name_key, data, object_id)?;
+        module.activate(None, false)?;
+        Ok(module)
     }
+
     pub fn initial_wake_frame(&self) -> UnsignedInt {
         self.next_call_frame_and_phase
     }
@@ -479,12 +432,12 @@ impl Module for StealthUpdateModule {
     }
 
     fn get_module_data(&self) -> game_engine::common::thing::module::ModuleDataRead<'_> {
-        game_engine::common::thing::module::ModuleDataRead::shared(self.data.handle())
+        game_engine::common::thing::module::ModuleDataRead::shared(&self.data)
     }
 
     fn on_object_created(&mut self) {
         self.register_with_object();
-        if self.data.read().tuning.innate_stealth
+        if self.data.read().downcast_ref::<StealthUpdateModuleData>().is_some_and(|data| data.tuning.innate_stealth)
             && let Ok(guard) = self.controller.lock() {
                 let _ = guard.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true);
             }

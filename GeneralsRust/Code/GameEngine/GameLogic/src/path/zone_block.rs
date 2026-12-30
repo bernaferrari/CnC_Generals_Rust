@@ -22,6 +22,12 @@ pub struct ZoneBlock {
     marked_passable: bool,
 }
 
+impl Default for ZoneBlock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ZoneBlock {
     /// Create a new ZoneBlock
     pub fn new() -> Self {

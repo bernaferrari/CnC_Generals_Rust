@@ -10,9 +10,7 @@ pub(crate) fn retire_object_drawable(
     drawable: &Arc<RwLock<Drawable>>,
     object_world: Option<Arc<crate::system::engine_stores::WorldServices>>,
 ) {
-    let Ok(state) = drawable.read() else {
-        return;
-    };
+    let state = crate::read_or_recover(drawable);
     let id = state.get_drawable_id();
     let world = match state.visual_owner.as_ref() {
         Some(owner) => owner.world_services(),
@@ -61,19 +59,21 @@ pub(crate) fn retire_object_drawable(
         };
         let owner_id = with_deleting_model(&entry, |model| model.owner_id());
         if let Some(id) = owner_id
-            && let Some(client) = decal_client() {
-                client.release_unit_shadow(id);
-            }
-        with_deleting_model(&entry, |model| model.finish_template_shadow_deletion());
-        let owner_id = with_deleting_model(&entry, |model| model.owner_id());
+            && let Some(client) = decal_client()
+        {
+            client.release_unit_shadow(id);
+        }
+        let owner_id = with_deleting_model(&entry, |model| {
+            model.finish_template_shadow_deletion();
+            model.owner_id()
+        });
         if let Some(id) = owner_id
-            && let Some(client) = decal_client() {
-                client.release(id);
-            }
+            && let Some(client) = decal_client()
+        {
+            client.release(id);
+        }
     }
-    if let Ok(mut drawable) = drawable.write() {
-        drawable.modules.clear();
-    }
+    crate::write_or_recover(drawable).modules.clear();
     if let Some(world) = world {
         crate::helpers::TheGameClient::remove_bound_drawable_in(&world, id, drawable);
     }
@@ -81,13 +81,16 @@ pub(crate) fn retire_object_drawable(
 
 fn with_deleting_model<R>(
     entry: &DrawableModuleHandle,
-    operation: impl FnOnce(&mut crate::object::draw::W3DModelDraw) -> R,
-) -> R {
+    operation: impl FnOnce(&mut crate::object::draw::W3DModelDraw) -> Option<R>,
+) -> Option<R> {
     entry.with_module(|module| {
-        let model = module
+        let Some(model) = module
             .as_any_mut()
             .downcast_mut::<crate::object::draw::W3DModelDraw>()
-            .expect("prepared deletion changed model kind");
+        else {
+            log::error!("Drawable model changed kind during deletion");
+            return None;
+        };
         operation(model)
     })
 }

@@ -50,6 +50,12 @@ impl HostTeamDeletion {
     }
 }
 
+impl Default for TeamFactory {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TeamFactory {
     /// Create new team factory
     pub fn new() -> Self {

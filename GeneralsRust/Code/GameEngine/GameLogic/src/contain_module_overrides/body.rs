@@ -4,44 +4,6 @@
 use super::helpers::*;
 use super::*;
 
-trait BindBodyData {
-    fn bind_body_data(&mut self, data: ModuleDataHandle);
-}
-
-impl BindBodyData for InactiveBody {
-    fn bind_body_data(&mut self, _data: ModuleDataHandle) {}
-}
-
-impl BindBodyData for ActiveBody {
-    fn bind_body_data(&mut self, data: ModuleDataHandle) {
-        self.bind_module_data(data);
-    }
-}
-
-macro_rules! bind_nested_active_body {
-    ($($body:ty),+ $(,)?) => {$(
-        impl BindBodyData for $body {
-            fn bind_body_data(&mut self, data: ModuleDataHandle) {
-                self.active_body_mut().bind_module_data(data);
-            }
-        }
-    )+};
-}
-
-bind_nested_active_body!(StructureBody, HighlanderBody, ImmortalBody);
-
-macro_rules! bind_derived_body {
-    ($($body:ty),+ $(,)?) => {$(
-        impl BindBodyData for $body {
-            fn bind_body_data(&mut self, data: ModuleDataHandle) {
-                self.bind_module_data(data);
-            }
-        }
-    )+};
-}
-
-bind_derived_body!(HiveStructureBody, UndeadBody);
-
 struct BodyBindingModule<T, B>
 where
     T: ModuleData + Clone + Send + Sync + std::fmt::Debug + 'static,
@@ -56,28 +18,28 @@ where
 impl<T, B> BodyBindingModule<T, B>
 where
     T: ModuleData + Clone + Send + Sync + std::fmt::Debug + 'static,
-    B: BodyModuleInterface + BindBodyData + 'static,
+    B: BodyModuleInterface + 'static,
 {
-    fn new(
+    fn create(
         module_name: &str,
         owner_id: ObjectID,
         data: ModuleDataHandle,
-        create_body: fn(T, ObjectID) -> Arc<Mutex<B>>,
-    ) -> Self {
-        let body = {
-            let guard = data.read();
-            let typed = guard.as_any().downcast_ref::<T>()
-                .unwrap_or_else(|| panic!("{module_name} module data type mismatch"));
-            create_body(typed.clone(), owner_id)
+        create_body: fn(T, ObjectID) -> B,
+    ) -> Box<dyn Module> {
+        let typed = data.read().downcast_ref::<T>().cloned();
+        let Some(typed) = typed else {
+            return failed_initialization_module(
+                module_name,
+                data,
+                format!("expected module data {}", std::any::type_name::<T>()),
+            );
         };
-        body.lock().expect("body lock poisoned during construction")
-            .bind_body_data(data.clone());
-        Self {
+        Box::new(Self {
             module_name_key: NameKeyGenerator::name_to_key(module_name),
-            body,
+            body: Arc::new(Mutex::new(create_body(typed, owner_id))),
             data,
             data_type: std::marker::PhantomData,
-        }
+        })
     }
 
     fn snapshot_body(&self) -> Result<std::sync::MutexGuard<'_, B>, String> {
@@ -90,7 +52,7 @@ where
 impl<T, B> Module for BodyBindingModule<T, B>
 where
     T: ModuleData + Clone + Send + Sync + std::fmt::Debug + 'static,
-    B: BodyModuleInterface + BindBodyData + 'static,
+    B: BodyModuleInterface + 'static,
 {
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
@@ -160,55 +122,6 @@ pub(crate) fn install_body_for_module_with_definitions(
     );
     install_body!(UndeadBodyModuleData, UndeadBody, active_body_mut);
     Ok(false)
-}
-
-pub(super) fn inactive_body_instance(
-    data: BodyModuleData,
-    owner_id: ObjectID,
-) -> Arc<Mutex<InactiveBody>> {
-    Arc::new(Mutex::new(InactiveBody::new_with_owner(data, owner_id)))
-}
-
-pub(super) fn active_body_instance(
-    data: ActiveBodyModuleData,
-    owner_id: ObjectID,
-) -> Arc<Mutex<ActiveBody>> {
-    Arc::new(Mutex::new(ActiveBody::new_with_owner(data, owner_id)))
-}
-
-pub(super) fn structure_body_instance(
-    data: StructureBodyModuleData,
-    owner_id: ObjectID,
-) -> Arc<Mutex<StructureBody>> {
-    Arc::new(Mutex::new(StructureBody::new(data, owner_id)))
-}
-
-pub(super) fn highlander_body_instance(
-    data: ActiveBodyModuleData,
-    owner_id: ObjectID,
-) -> Arc<Mutex<HighlanderBody>> {
-    Arc::new(Mutex::new(HighlanderBody::new(data, owner_id)))
-}
-
-pub(super) fn immortal_body_instance(
-    data: ActiveBodyModuleData,
-    owner_id: ObjectID,
-) -> Arc<Mutex<ImmortalBody>> {
-    Arc::new(Mutex::new(ImmortalBody::new(data, owner_id)))
-}
-
-pub(super) fn hive_structure_body_instance(
-    data: HiveStructureBodyModuleData,
-    owner_id: ObjectID,
-) -> Arc<Mutex<HiveStructureBody>> {
-    Arc::new(Mutex::new(HiveStructureBody::new(data, owner_id)))
-}
-
-pub(super) fn undead_body_instance(
-    data: UndeadBodyModuleData,
-    owner_id: ObjectID,
-) -> Arc<Mutex<UndeadBody>> {
-    Arc::new(Mutex::new(UndeadBody::new(data, owner_id)))
 }
 
 pub(super) fn parse_active_body_data(
@@ -284,12 +197,12 @@ macro_rules! body_factories {
             thing: Arc<dyn ModuleThing>,
             module_data: ModuleDataHandle,
         ) -> Box<dyn Module> {
-            Box::new(BodyBindingModule::new(
+            BodyBindingModule::create(
                 $module_name,
                 resolve_owner_id(&thing),
                 module_data,
                 $body_ctor,
-            ))
+            )
         }
     };
 }
@@ -299,7 +212,7 @@ body_factories!(
     inactive_body_module_factory,
     BodyModuleData,
     "InactiveBody",
-    inactive_body_instance,
+    InactiveBody::new_with_owner,
     None::<fn(&mut INI, &mut BodyModuleData) -> Result<(), String>>
 );
 body_factories!(
@@ -307,7 +220,7 @@ body_factories!(
     active_body_module_factory,
     ActiveBodyModuleData,
     "ActiveBody",
-    active_body_instance,
+    ActiveBody::new_with_owner,
     Some(parse_active_body_data)
 );
 body_factories!(
@@ -315,7 +228,7 @@ body_factories!(
     structure_body_module_factory,
     StructureBodyModuleData,
     "StructureBody",
-    structure_body_instance,
+    StructureBody::new,
     Some(parse_structure_body_data)
 );
 body_factories!(
@@ -323,7 +236,7 @@ body_factories!(
     highlander_body_module_factory,
     ActiveBodyModuleData,
     "HighlanderBody",
-    highlander_body_instance,
+    HighlanderBody::new,
     Some(parse_active_body_data)
 );
 body_factories!(
@@ -331,7 +244,7 @@ body_factories!(
     immortal_body_module_factory,
     ActiveBodyModuleData,
     "ImmortalBody",
-    immortal_body_instance,
+    ImmortalBody::new,
     Some(parse_active_body_data)
 );
 body_factories!(
@@ -339,7 +252,7 @@ body_factories!(
     hive_structure_body_module_factory,
     HiveStructureBodyModuleData,
     "HiveStructureBody",
-    hive_structure_body_instance,
+    HiveStructureBody::new,
     Some(parse_hive_structure_body_data)
 );
 body_factories!(
@@ -347,7 +260,7 @@ body_factories!(
     undead_body_module_factory,
     UndeadBodyModuleData,
     "UndeadBody",
-    undead_body_instance,
+    UndeadBody::new,
     Some(parse_undead_body_data)
 );
 

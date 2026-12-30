@@ -7,49 +7,72 @@ impl StealthUpdateModule {
         key: NameKeyType,
         data: ModuleDataHandle,
         id: ObjectID,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, String> {
+        let controller = {
+            let definition = data
+                .read()
+                .into_downcast::<StealthUpdateModuleData>()
+                .ok_or("StealthUpdate requires its authored module data")?;
+            StealthController::staged(data.clone(), id, &definition)
+        };
+        Ok(Self {
             module_name_key: key,
-            controller: Arc::new(Mutex::new(StealthController::new_at(
-                data.clone(),
-                id,
-                0,
-                0.0,
-                false,
-            ))),
-            data: ModuleDataView::new(data, |data| {
-                data.as_any().downcast_ref::<StealthUpdateModuleData>().expect("incorrect StealthUpdate module data")
-            }),
+            controller: Arc::new(Mutex::new(controller)),
+            data,
             object_id: id,
             next_call_frame_and_phase: 0,
-        }
+        })
     }
+
     pub(crate) fn bind_construction_owner(
         &mut self,
         owner: &Arc<RwLock<Object>>,
         unpublished: bool,
-    ) -> StealthUpdateHandle {
+    ) -> Result<StealthUpdateHandle, String> {
+        self.activate(Some(owner), unpublished)?;
+        Ok(Arc::clone(&self.controller))
+    }
+
+    pub(super) fn activate(
+        &mut self,
+        owner: Option<&Arc<RwLock<Object>>>,
+        unpublished: bool,
+    ) -> Result<(), String> {
         let mut controller = self
             .controller
             .lock()
-            .expect("new stealth controller poisoned");
-        controller.owner = Some(Arc::downgrade(owner));
-        if !unpublished && !controller.native_ready {
-            let frame = TheGameLogic::get_frame();
-            controller.initialize_at(frame, crate::system::engine_stores::active_services().client_random_value_real(0.0, PI));
-            self.next_call_frame_and_phase = if self.data.read().tuning.granted_by_special_power {
-                crate::modules::UpdateSleepTime::Forever.to_u32()
-            } else {
-                frame.wrapping_add(1)
-            };
+            .map_err(|_| "new stealth controller poisoned")?;
+        controller.owner = owner.map(Arc::downgrade);
+        if unpublished || controller.native_ready {
+            return Ok(());
         }
-        Arc::clone(&self.controller)
-    }
-}
-impl StealthController {
-    fn initialize_at(&mut self, frame: u32, pulse: f32) {
-        self.runtime.allowed_frame = frame.wrapping_add(self.data.read().tuning.stealth_delay_frames);
-        self.runtime.pulse_phase = pulse;
-        self.native_ready = true;
+        let (delay, granted) = {
+            let definition = controller
+                .definition()
+                .ok_or("invalid StealthUpdate definition")?;
+            (
+                definition.tuning.stealth_delay_frames,
+                definition.tuning.granted_by_special_power,
+            )
+        };
+        let frame = TheGameLogic::get_frame();
+        // Legacy direct construction saturates. Native frame counters wrap.
+        let after = |frames| {
+            if owner.is_some() {
+                frame.wrapping_add(frames)
+            } else {
+                frame.saturating_add(frames)
+            }
+        };
+        controller.runtime.allowed_frame = after(delay);
+        controller.runtime.pulse_phase =
+            crate::system::engine_stores::active_services().client_random_value_real(0.0, PI);
+        controller.native_ready = true;
+        self.next_call_frame_and_phase = if granted {
+            crate::modules::UpdateSleepTime::Forever.to_u32()
+        } else {
+            after(1)
+        };
+        Ok(())
     }
 }

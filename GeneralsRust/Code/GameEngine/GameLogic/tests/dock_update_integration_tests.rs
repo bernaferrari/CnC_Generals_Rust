@@ -143,8 +143,10 @@ mod dock_integration_tests {
 
     #[test]
     fn test_dock_approach_positions() {
-        let mut data = DockUpdateData::default();
-        data.number_approach_positions_data = 5; // 5 queue spots
+        let data = DockUpdateData {
+            number_approach_positions_data: 5,
+            ..Default::default()
+        };
 
         let pos = coord(700.0, 700.0, 0.0);
         let dock = DockUpdate::new(data, 7, &pos);

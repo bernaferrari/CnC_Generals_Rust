@@ -349,11 +349,13 @@ impl Team {
                 self.creation_phase = TeamCreationPhase::Running { depth: 1 }
             }
             TeamCreationPhase::Running { depth } => {
-                *depth = depth
-                    .checked_add(1)
-                    .expect("Team creation nesting exhausted")
+                if let Some(next) = depth.checked_add(1) {
+                    *depth = next;
+                } else {
+                    self.creation_phase = TeamCreationPhase::Failed("Team creation nesting exhausted".into());
+                }
             }
-            TeamCreationPhase::Failed(_) => panic!("failed Team creation cannot restart"),
+            TeamCreationPhase::Failed(_) => {}
         }
     }
     pub fn finish_creation_actions(&mut self, result: Result<(), String>) {

@@ -286,20 +286,16 @@ impl TheGameLogic {
     /// Prepare for a new game (matches C++ GameLogic::prepareNewGame).
     /// Data-only headless preparation has no presentation capability.
     pub fn prepare_new_game(game_mode: Int, difficulty: Int, rank_points: Int) {
-        Self::prepare_new_game_with_load_screen_hooks(game_mode, difficulty, rank_points, None)
-            .expect("headless preparation has no fallible UI operations");
+        Self::begin_preparation(difficulty);
+        Self::configure_game_mode(game_mode, rank_points);
     }
-    pub fn prepare_new_game_with_load_screen_hooks(
-        game_mode: Int,
-        difficulty: Int,
-        rank_points: Int,
-        mut hooks: Option<&mut dyn LoadScreenHooks>,
-    ) -> Result<(), String> {
+
+    fn begin_preparation(difficulty: Int) {
         TheScriptEngine::set_global_difficulty(difficulty);
         Self::clear_start_new_game_request();
-        if let Some(hooks) = hooks.as_deref_mut() {
-            hooks.ensure_background_window()?;
-        }
+    }
+
+    fn configure_game_mode(game_mode: Int, rank_points: Int) {
         if let Ok(mut logic) = crate::system::game_logic::get_game_logic().lock() {
             logic.set_game_mode(game_mode);
         }
@@ -311,6 +307,19 @@ impl TheGameLogic {
             }
         }
         Self::set_rank_points_to_add_at_game_start(rank_points);
+    }
+
+    pub fn prepare_new_game_with_load_screen_hooks(
+        game_mode: Int,
+        difficulty: Int,
+        rank_points: Int,
+        mut hooks: Option<&mut dyn LoadScreenHooks>,
+    ) -> Result<(), String> {
+        Self::begin_preparation(difficulty);
+        if let Some(hooks) = hooks.as_deref_mut() {
+            hooks.ensure_background_window()?;
+        }
+        Self::configure_game_mode(game_mode, rank_points);
         if game_mode != crate::system::game_logic::GAME_SHELL
             && let Some(hooks) = hooks {
                 hooks.hide_shell()?;

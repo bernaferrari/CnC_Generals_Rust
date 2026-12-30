@@ -161,12 +161,13 @@ impl Module for ContainBindingModule {
 
     fn on_object_created(&mut self) {
         if let Ok(mut contain_guard) = self.contain.lock()
-            && let Err(err) = contain_guard.on_owner_created() {
-                warn!(
-                    "Contain module on_owner_created failed for object {}: {}",
-                    self.owner_id, err
-                );
-            }
+            && let Err(err) = contain_guard.on_owner_created()
+        {
+            warn!(
+                "Contain module on_owner_created failed for object {}: {}",
+                self.owner_id, err
+            );
+        }
     }
 
     fn get_create_interface(&self) -> Option<&dyn CreateInterface> {
@@ -180,34 +181,37 @@ impl Module for ContainBindingModule {
 
     fn on_delete(&mut self) {
         if let Ok(mut contain_guard) = self.contain.lock()
-            && let Err(err) = contain_guard.on_delete() {
-                warn!(
-                    "Contain module on_delete failed for object {}: {}",
-                    self.owner_id, err
-                );
-            }
+            && let Err(err) = contain_guard.on_delete()
+        {
+            warn!(
+                "Contain module on_delete failed for object {}: {}",
+                self.owner_id, err
+            );
+        }
     }
 }
 
 impl CreateInterface for ContainBindingModule {
     fn on_create(&self) {
         if let Ok(mut contain_guard) = self.contain.lock()
-            && let Err(err) = contain_guard.on_create() {
-                warn!(
-                    "CaveContain on_create failed for object {}: {}",
-                    self.owner_id, err
-                );
-            }
+            && let Err(err) = contain_guard.on_create()
+        {
+            warn!(
+                "CaveContain on_create failed for object {}: {}",
+                self.owner_id, err
+            );
+        }
     }
 
     fn on_build_complete(&self) {
         if let Ok(mut contain_guard) = self.contain.lock()
-            && let Err(err) = contain_guard.on_build_complete() {
-                warn!(
-                    "CaveContain on_build_complete failed for object {}: {}",
-                    self.owner_id, err
-                );
-            }
+            && let Err(err) = contain_guard.on_build_complete()
+        {
+            warn!(
+                "CaveContain on_build_complete failed for object {}: {}",
+                self.owner_id, err
+            );
+        }
     }
 
     fn should_do_on_build_complete(&self) -> bool {
@@ -242,13 +246,14 @@ pub(super) fn build_contain_module(
 pub(super) fn open_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = OpenContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse OpenContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse OpenContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -256,26 +261,25 @@ pub(super) fn open_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<OpenContainModuleData>("OpenContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match OpenContain::new_for_owner(owner_id, module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("OpenContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("OpenContain", thing, module_data, contain)
+    checked_contain::<OpenContainModuleData, _, _>(
+        "OpenContain",
+        thing,
+        module_data,
+        OpenContain::new_for_owner,
+    )
 }
 
 pub(super) fn transport_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = TransportContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse TransportContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse TransportContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -283,26 +287,25 @@ pub(super) fn transport_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<TransportContainModuleData>("TransportContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match TransportContain::new_for_owner(owner_id, module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("TransportContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("TransportContain", thing, module_data, contain)
+    checked_contain::<TransportContainModuleData, _, _>(
+        "TransportContain",
+        thing,
+        module_data,
+        TransportContain::new_for_owner,
+    )
 }
 
 pub(super) fn garrison_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = GarrisonContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse GarrisonContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse GarrisonContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -310,26 +313,25 @@ pub(super) fn garrison_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<GarrisonContainModuleData>("GarrisonContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match GarrisonContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("GarrisonContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("GarrisonContain", thing, module_data, contain)
+    checked_contain::<GarrisonContainModuleData, _, _>(
+        "GarrisonContain",
+        thing,
+        module_data,
+        |id, data| GarrisonContain::new(owner_weak(id), data),
+    )
 }
 
 pub(super) fn tunnel_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = TunnelContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse TunnelContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse TunnelContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -337,26 +339,25 @@ pub(super) fn tunnel_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<TunnelContainModuleData>("TunnelContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match TunnelContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("TunnelContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("TunnelContain", thing, module_data, contain)
+    checked_contain::<TunnelContainModuleData, _, _>(
+        "TunnelContain",
+        thing,
+        module_data,
+        |id, data| TunnelContain::new(owner_weak(id), data),
+    )
 }
 
 pub(super) fn overlord_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = OverlordContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse OverlordContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse OverlordContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -364,26 +365,25 @@ pub(super) fn overlord_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<OverlordContainModuleData>("OverlordContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match OverlordContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("OverlordContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("OverlordContain", thing, module_data, contain)
+    checked_contain::<OverlordContainModuleData, _, _>(
+        "OverlordContain",
+        thing,
+        module_data,
+        |id, data| OverlordContain::new(owner_weak(id), data),
+    )
 }
 
 pub(super) fn helix_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = HelixContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse HelixContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse HelixContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -391,14 +391,12 @@ pub(super) fn helix_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<HelixContainModuleData>("HelixContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match HelixContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("HelixContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("HelixContain", thing, module_data, contain)
+    checked_contain::<HelixContainModuleData, _, _>(
+        "HelixContain",
+        thing,
+        module_data,
+        |id, data| HelixContain::new(owner_weak(id), data),
+    )
 }
 
 pub(super) fn railed_transport_contain_module_data_factory(
@@ -406,13 +404,14 @@ pub(super) fn railed_transport_contain_module_data_factory(
 ) -> Box<dyn ModuleData> {
     let mut data = RailedTransportContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse RailedTransportContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse RailedTransportContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -420,14 +419,12 @@ pub(super) fn railed_transport_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<RailedTransportContainModuleData>("RailedTransportContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match RailedTransportContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("RailedTransportContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("RailedTransportContain", thing, module_data, contain)
+    checked_contain::<RailedTransportContainModuleData, _, _>(
+        "RailedTransportContain",
+        thing,
+        module_data,
+        |id, data| RailedTransportContain::new(owner_weak(id), data),
+    )
 }
 
 pub(super) fn rider_change_contain_module_data_factory(
@@ -435,13 +432,14 @@ pub(super) fn rider_change_contain_module_data_factory(
 ) -> Box<dyn ModuleData> {
     let mut data = RiderChangeContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse RiderChangeContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse RiderChangeContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -449,14 +447,12 @@ pub(super) fn rider_change_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<RiderChangeContainModuleData>("RiderChangeContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match RiderChangeContain::new_for_owner(owner_id, module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("RiderChangeContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("RiderChangeContain", thing, module_data, contain)
+    checked_contain::<RiderChangeContainModuleData, _, _>(
+        "RiderChangeContain",
+        thing,
+        module_data,
+        RiderChangeContain::new_for_owner,
+    )
 }
 
 pub(super) fn internet_hack_contain_module_data_factory(
@@ -464,13 +460,14 @@ pub(super) fn internet_hack_contain_module_data_factory(
 ) -> Box<dyn ModuleData> {
     let mut data = InternetHackContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse InternetHackContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse InternetHackContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -478,26 +475,25 @@ pub(super) fn internet_hack_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<InternetHackContainModuleData>("InternetHackContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match InternetHackContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("InternetHackContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("InternetHackContain", thing, module_data, contain)
+    checked_contain::<InternetHackContainModuleData, _, _>(
+        "InternetHackContain",
+        thing,
+        module_data,
+        |id, data| InternetHackContain::new(owner_weak(id), data),
+    )
 }
 
 pub(super) fn heal_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = HealContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse HealContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse HealContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -505,26 +501,22 @@ pub(super) fn heal_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<HealContainModuleData>("HealContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match HealContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("HealContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("HealContain", thing, module_data, contain)
+    checked_contain::<HealContainModuleData, _, _>("HealContain", thing, module_data, |id, data| {
+        HealContain::new(owner_weak(id), data)
+    })
 }
 
 pub(super) fn cave_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = CaveContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse CaveContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse CaveContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -532,40 +524,55 @@ pub(super) fn cave_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<CaveContainModuleData>("CaveContain", &module_data);
-    let owner = match crate::object::supplied_module_owner(thing.as_ref()) {
-        Ok(owner) => owner,
-        Err(error) => return failed_initialization_module("CaveContain", module_data, error),
-    };
-    // C++ CaveContain resolves TheCaveSystem of the GameLogic that owns this
-    // entrance (CaveContain.cpp:45-312). Without the receiving world's cave
-    // system the module fails initialization instead of borrowing whichever
-    // world happens to be published.
-    let Some(world) = crate::object::supplied_module_world(thing.as_ref()) else {
-        return failed_initialization_module(
-            "CaveContain",
-            module_data,
-            "CaveContain requires its receiving world's CaveSystem".to_string(),
-        );
-    };
-    let contain = match CaveContain::new(Arc::downgrade(&owner), module_data.clone(), world) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("CaveContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("CaveContain", thing, module_data, contain)
+    with_module_data::<ContainModuleDataAdapter<CaveContainModuleData>>(
+        "CaveContain",
+        module_data,
+        |module_data| {
+            let owner = match crate::object::supplied_module_owner(thing.as_ref()) {
+                Ok(owner) => owner,
+                Err(error) => {
+                    return failed_initialization_module("CaveContain", module_data, error);
+                }
+            };
+            // C++ CaveContain resolves TheCaveSystem of the GameLogic that owns this
+            // entrance (CaveContain.cpp:45-312). Without the receiving world's cave
+            // system the module fails initialization instead of borrowing whichever
+            // world happens to be published.
+            let Some(world) = crate::object::supplied_module_world(thing.as_ref()) else {
+                return failed_initialization_module(
+                    "CaveContain",
+                    module_data,
+                    "CaveContain requires its receiving world's CaveSystem".to_string(),
+                );
+            };
+            let contain = match CaveContain::new(Arc::downgrade(&owner), module_data.clone(), world)
+            {
+                Ok(contain) => contain,
+                Err(error) => {
+                    return failed_initialization_module(
+                        "CaveContain",
+                        module_data,
+                        error.to_string(),
+                    );
+                }
+            };
+            let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
+            build_contain_module("CaveContain", thing, module_data, contain)
+        },
+    )
 }
 
 pub(super) fn parachute_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = ParachuteContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse ParachuteContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse ParachuteContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -573,26 +580,25 @@ pub(super) fn parachute_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<ParachuteContainModuleData>("ParachuteContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match ParachuteContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("ParachuteContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("ParachuteContain", thing, module_data, contain)
+    checked_contain::<ParachuteContainModuleData, _, _>(
+        "ParachuteContain",
+        thing,
+        module_data,
+        |id, data| ParachuteContain::new(owner_weak(id), data),
+    )
 }
 
 pub(super) fn mob_nexus_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MobNexusContainModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse MobNexusContain module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse MobNexusContain module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -600,22 +606,29 @@ pub(super) fn mob_nexus_contain_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    require_contain_data::<MobNexusContainModuleData>("MobNexusContain", &module_data);
-    let owner_id = resolve_owner_id(&thing);
-    let contain = match MobNexusContain::new(owner_weak(owner_id), module_data.clone()) {
-        Ok(contain) => contain,
-        Err(error) => return failed_initialization_module("MobNexusContain", module_data, error.to_string()),
-    };
-    let contain: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(contain));
-    build_contain_module("MobNexusContain", thing, module_data, contain)
+    checked_contain::<MobNexusContainModuleData, _, _>(
+        "MobNexusContain",
+        thing,
+        module_data,
+        |id, data| MobNexusContain::new(owner_weak(id), data),
+    )
 }
 
-fn require_contain_data<T>(module_name: &str, module_data: &ModuleDataHandle)
+fn checked_contain<D, T, E>(
+    name: &str,
+    thing: Arc<dyn ModuleThing>,
+    data: ModuleDataHandle,
+    create: impl FnOnce(ObjectID, ModuleDataHandle) -> Result<T, E>,
+) -> Box<dyn Module>
 where
-    T: Clone + Send + Sync + std::fmt::Debug + 'static,
+    D: Clone + Send + Sync + std::fmt::Debug + 'static,
+    T: ContainModuleInterface + 'static,
+    E: std::fmt::Display,
 {
-    assert!(
-        module_data.is::<ContainModuleDataAdapter<T>>(),
-        "{module_name} module data adapter expected"
-    );
+    with_module_data::<ContainModuleDataAdapter<D>>(name, data, |data| {
+        match create(resolve_owner_id(&thing), data.clone()) {
+            Ok(contain) => build_contain_module(name, thing, data, Arc::new(Mutex::new(contain))),
+            Err(error) => failed_initialization_module(name, data, error.to_string()),
+        }
+    })
 }

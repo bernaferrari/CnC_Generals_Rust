@@ -347,9 +347,7 @@ fn build_from_ini_special_power(
 
     if let Some(value) = props.get("SharedSyncedTimer") {
         template = template.with_shared_n_sync(parse_bool_property(value));
-    } else if ini_template.shared_synced_timer {
-        template = template.with_shared_n_sync(true);
-    } else if !ini_template.shared_sync_group.is_empty() {
+    } else if ini_template.shared_synced_timer || !ini_template.shared_sync_group.is_empty() {
         template = template.with_shared_n_sync(true);
     }
 

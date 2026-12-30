@@ -53,9 +53,9 @@ impl TreadObjectInfo {
 
 }
 
-fn tread_leaf_name(full_name: &str) -> Option<&str> {
+pub(super) fn tread_leaf_name(full_name: &str) -> Option<&str> {
     let leaf = full_name.rsplit_once('.').map(|(_, leaf)| leaf)?;
-    if leaf.len() >= 6 && leaf[..6].eq_ignore_ascii_case("TREADS") {
+    if leaf.get(..6)?.eq_ignore_ascii_case("TREADS") {
         Some(leaf)
     } else {
         None
@@ -72,14 +72,11 @@ fn classify_tread_leaf(leaf: &str) -> TreadType {
 
 pub use game_engine::common::thing::draw_module_data::W3DTankDrawModuleData;
 
-fn tank_data(data: &dyn ModuleData) -> &W3DTankDrawModuleData {
+fn tank_data(data: &dyn ModuleData) -> Option<&W3DTankDrawModuleData> {
     let any = data as &dyn Any;
-    if let Some(data) = any.downcast_ref::<W3DTankDrawModuleData>() {
-        data
-    } else {
-        &any.downcast_ref::<super::w3d_overlord_tank_draw::W3DOverlordTankDrawModuleData>()
-            .expect("expected tank draw data").base
-    }
+    any.downcast_ref::<W3DTankDrawModuleData>().or_else(|| {
+        Some(&any.downcast_ref::<super::W3DOverlordTankDrawModuleData>()?.base)
+    })
 }
 
 /// W3DTankDraw module instance
@@ -179,7 +176,7 @@ impl W3DTankDraw {
             TheGameClient::get().is_some_and(|client| client.find_drawable_by_id(id).is_some())
         });
         let guard = self.data.read();
-        let data = tank_data(&*guard);
+        let Some(data) = tank_data(&*guard) else {return};
 
         if self.tread_debris_left.is_none() && !data.tread_debris_name_left.is_empty()
             && let Some(id) =
@@ -324,7 +321,7 @@ impl W3DTankDraw {
     ///
     /// Finds tread sub-objects in the model and caches them for animation.
     fn update_tread_objects(&mut self) {
-        if tank_data(&*self.data.read()).tread_animation_rate == 0.0 {
+        if tank_data(&*self.data.read()).is_none_or(|data| data.tread_animation_rate == 0.0) {
             self.treads.clear();
             return;
         }
@@ -416,7 +413,7 @@ impl W3DTankDraw {
     ) {
         let handle = self.data.clone();
         let guard = handle.read();
-        let data = tank_data(&*guard);
+        let Some(data) = tank_data(&*guard) else {return};
         if data.tread_animation_rate == 0.0 {
             self.last_direction = *direction;
             return;
@@ -467,6 +464,12 @@ impl Drop for W3DTankDraw {
 }
 
 impl Module for W3DTankDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        tank_data(&*self.data.read())
+            .map(|_| ())
+            .ok_or_else(|| "incompatible W3DTankDraw definition".into())
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }

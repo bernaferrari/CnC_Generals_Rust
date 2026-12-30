@@ -63,7 +63,6 @@ impl W3DTreeDraw {
         Self::new_with_module_data(ModuleDataHandle::new(data))
     }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
-        assert!(data.is::<W3DTreeDrawModuleData>());
         Self {
             data,
             drawable_id: 0,
@@ -102,13 +101,8 @@ impl W3DTreeDraw {
         if self.is_tree_added() || (position.x == 0.0 && position.y == 0.0) {
             return None;
         }
+        let parameters = draw_data::<W3DTreeDrawModuleData>(&self.data)?.terrain_parameters();
         self.registration = Some(TreeRegistrationOwner::ReceivingTerrain);
-        let data = self.data.read();
-        let parameters = data
-            .as_any()
-            .downcast_ref::<W3DTreeDrawModuleData>()
-            .expect("W3DTreeDraw module data")
-            .terrain_parameters();
         Some(TerrainTreeAddRequest {
             drawable_id,
             position,
@@ -129,11 +123,10 @@ impl W3DTreeDraw {
         let Some(client) = TheGameClient::get() else {
             return;
         };
-        // C++ sets `m_treeAdded` before `addTree`.
+        let Some(data) = draw_data::<W3DTreeDrawModuleData>(&self.data) else { return };
+        // C++ sets m_treeAdded before addTree.
         self.registration = Some(TreeRegistrationOwner::Compatibility);
-        let data = self.data.read();
-        let data = data.as_any().downcast_ref::<W3DTreeDrawModuleData>().expect("W3DTreeDraw module data");
-        client.add_tree(self.drawable_id, &location, scale, angle, 0.0, data);
+        client.add_tree(self.drawable_id, &location, scale, angle, 0.0, &data);
     }
 
     fn register_from_current_drawable(&mut self) {
@@ -151,6 +144,10 @@ impl W3DTreeDraw {
 }
 
 impl Module for W3DTreeDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DTreeDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }

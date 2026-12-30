@@ -250,27 +250,12 @@ impl InstalledModules {
             }
         }
 
-        // Object.cpp:430–436. Retain the entry that supplied the bound interface.
-        for entry in self
-            .entries
-            .iter()
-            .filter(|entry| entry.name() == "PhysicsBehavior")
-        {
-            let installed = entry.with_module(|module| {
-                let Some(module) = module
-                    .as_any_mut()
-                    .downcast_mut::<crate::contain_module_overrides::ActiveBehaviorModule<
-                    crate::object::behavior::physics_update::PhysicsBehaviorUpdate,
-                >>() else {
-                    return false;
-                };
-                module.behavior_mut().bind_construction_owner(object, id);
-                true
-            });
-            if installed {
-                self.physics = Some(PhysicsInterfaceHandle::from_module(
-                    BehaviorModuleHandle::new(Arc::clone(entry)),
-                ));
+        // Object.cpp:430–436. The update proxy and physics interface borrow
+        // precisely the same module, even when their parent Object is unlocked.
+        for entry in &self.entries {
+            if let InstalledModule::Physics(module) = &entry.module {
+                crate::lock_or_recover(module).behavior_mut().bind_construction_owner(object, id);
+                self.physics = Some(PhysicsInterfaceHandle::from_module(Arc::clone(module)));
             }
         }
 
@@ -282,7 +267,7 @@ impl InstalledModules {
                         .downcast_mut::<crate::stealth_update::StealthUpdateModule>()?;
                     Some(module.bind_construction_owner(object, unpublished))
                 })
-                .ok_or("stealth metadata does not match installed module")?;
+                .ok_or("stealth metadata does not match installed module")??;
             self.stealth = Some(InstalledStealth::new(handle));
         }
         Ok(())
@@ -869,7 +854,7 @@ impl Object {
                             interface_mask,
                             module_data_for_entry,
                             module,
-                        )));
+                        )?));
                     }
                     Err(err) => {
                         if unpublished {
@@ -948,21 +933,12 @@ impl Object {
                 .read()
                 .map_err(|_| "object lock poisoned before AI preparation")?
                 .id;
-            let ai = match lookup {
-                Some(lookup) => {
-                    crate::object::object_factory::factory_ai::prepare_unit_ai_with_locomotors(
-                        object,
-                        thing_template,
-                        object_id,
-                        lookup,
-                    )?
-                }
-                None => crate::object::object_factory::factory_ai::prepare_unit_ai(
-                    object,
-                    thing_template,
-                    object_id,
-                ),
-            };
+            let ai = crate::object::object_factory::factory_ai::prepare_unit_ai(
+                object,
+                thing_template,
+                object_id,
+                lookup,
+            )?;
             let mut owner = object
                 .write()
                 .map_err(|_| "object lock poisoned during AI installation")?;
@@ -1090,46 +1066,27 @@ impl Object {
     // C++ Reference: Object.cpp getProjectileUpdateInterface, etc.
     // ========================================================================
 
+    pub(super) fn find_behavior_interface(
+        &self,
+        mut matches: impl FnMut(&mut dyn BehaviorModuleInterface) -> bool,
+    ) -> Option<BehaviorInterfaceHandle> {
+        self.installed.behaviors.iter().find_map(|behavior| {
+            let mut handle = behavior.clone();
+            let found = matches(&mut *handle.access().ok()?);
+            found.then_some(handle)
+        })
+    }
+
     pub fn get_projectile_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(mut guard) = behavior.access() else {
-                continue;
-            };
-            if guard.get_projectile_update_interface().is_some() {
-                drop(guard);
-                return Some(behavior);
-            }
-        }
-        None
+        self.find_behavior_interface(|behavior| behavior.get_projectile_update_interface().is_some())
     }
 
     pub fn get_production_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(mut guard) = behavior.access() else {
-                continue;
-            };
-            if guard.get_production_update_interface().is_some() {
-                drop(guard);
-                return Some(behavior);
-            }
-        }
-        None
+        self.find_behavior_interface(|behavior| behavior.get_production_update_interface().is_some())
     }
 
     pub fn get_dock_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(mut guard) = behavior.access() else {
-                continue;
-            };
-            if guard.get_dock_update_interface().is_some() {
-                drop(guard);
-                return Some(behavior);
-            }
-        }
-        None
+        self.find_behavior_interface(|behavior| behavior.get_dock_update_interface().is_some())
     }
 
 }

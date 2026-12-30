@@ -67,16 +67,19 @@ active_behavior_factories!(
     FireWeaponUpdate,
     "FireWeaponUpdate"
 );
-pub(super) fn dynamic_geometry_info_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
+pub(super) fn dynamic_geometry_info_update_data_factory(
+    ini: Option<&mut INI>,
+) -> Box<dyn ModuleData> {
     let mut data = DynamicGeometryInfoUpdateModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse DynamicGeometryInfoUpdate module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse DynamicGeometryInfoUpdate module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -117,13 +120,14 @@ active_behavior_factories!(
 pub(super) fn minefield_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MinefieldBehaviorModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse MinefieldBehavior module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse MinefieldBehavior module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -131,20 +135,18 @@ pub(super) fn minefield_behavior_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<MinefieldBehaviorModuleData>());
-    let object = match crate::object::supplied_module_owner(thing.as_ref()) {
-        Ok(object) => object,
-        Err(error) => return failed_initialization_module("MinefieldBehavior", module_data, error),
-    };
-    let frame = crate::object::supplied_module_birth_frame(thing.as_ref());
-    let behavior = MinefieldBehavior::new_with_birth_frame(object, module_data.clone(), frame)
-        .expect("MinefieldBehavior failed to initialize");
-    let module_name = AsciiString::from("MinefieldBehavior");
-    Box::new(MinefieldBehaviorModule::new(
-        behavior,
-        &module_name,
+    wrapped_behavior::<MinefieldBehaviorModuleData, _, _>(
+        "MinefieldBehavior",
         module_data,
-    ))
+        |data| {
+            MinefieldBehavior::new_with_birth_frame(
+                crate::object::supplied_module_owner(thing.as_ref())?,
+                data,
+                crate::object::supplied_module_birth_frame(thing.as_ref()),
+            )
+        },
+        MinefieldBehaviorModule::new,
+    )
 }
 
 active_behavior_factories!(
@@ -188,13 +190,14 @@ pub(super) fn missile_launcher_building_update_data_factory(
 ) -> Box<dyn ModuleData> {
     let mut data = MissileLauncherBuildingUpdateModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse MissileLauncherBuildingUpdate module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse MissileLauncherBuildingUpdate module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -202,19 +205,17 @@ pub(super) fn missile_launcher_building_update_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<MissileLauncherBuildingUpdateModuleData>());
-    let owner_id = resolve_owner_id(&thing);
-    let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-        // Wave 449: missing owner → no-op module.
-        return missing_owner_module_auto("MissileLauncherBuildingUpdate", &module_data);
-    };
-    let behavior = MissileLauncherBuildingUpdate::new(object, module_data.clone())
-        .expect("MissileLauncherBuildingUpdate failed to initialize");
-    Box::new(MissileLauncherBuildingUpdateModule::new(
-        behavior,
-        &AsciiString::from("MissileLauncherBuildingUpdate"),
+    wrapped_behavior::<MissileLauncherBuildingUpdateModuleData, _, _>(
+        "MissileLauncherBuildingUpdate",
         module_data,
-    ))
+        |data| {
+            MissileLauncherBuildingUpdate::new(
+                crate::object::supplied_module_owner(thing.as_ref())?,
+                data,
+            )
+        },
+        MissileLauncherBuildingUpdateModule::new,
+    )
 }
 
 active_behavior_factories!(
@@ -248,9 +249,10 @@ active_behavior_factories!(
 pub(super) fn radar_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = RadarUpdateModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!("Failed to parse RadarUpdate data: {err}");
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!("Failed to parse RadarUpdate data: {err}");
+    }
     Box::new(data)
 }
 
@@ -258,13 +260,14 @@ pub(super) fn radar_update_module_factory(
     _thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<RadarUpdateModuleData>());
-    Box::new(
-        crate::object::behavior::radar_update::RadarUpdateModule::new_with_module_data(
-            &AsciiString::from("RadarUpdate"),
-            module_data,
-        ),
-    )
+    with_module_data::<RadarUpdateModuleData>("RadarUpdate", module_data, |module_data| {
+        Box::new(
+            crate::object::behavior::radar_update::RadarUpdateModule::new_with_module_data(
+                &AsciiString::from("RadarUpdate"),
+                module_data,
+            ),
+        )
+    })
 }
 
 active_behavior_factories!(
@@ -284,13 +287,14 @@ active_behavior_factories!(
 pub(super) fn stealth_detector_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = StealthDetectorUpdateModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse StealthDetectorUpdate module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse StealthDetectorUpdate module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -298,24 +302,29 @@ pub(super) fn stealth_detector_update_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<StealthDetectorUpdateModuleData>());
-    let Some(object) = TheGameLogic::find_object_by_id(resolve_owner_id(&thing)) else {
-        return missing_owner_module("StealthDetectorUpdate", module_data);
-    };
-    let behavior = match StealthDetectorUpdate::new(object, module_data.clone()) {
-        Ok(behavior) => behavior,
-        Err(err) => {
-            warn!("StealthDetectorUpdate init failed: {err}; installing no-op module");
-            return missing_owner_module("StealthDetectorUpdate", module_data);
-        }
-    };
-    // C++ StealthDetectorUpdate.h: UpdateModule + StealthDetectorInterface
-    // are views of this one behavior, including its wake frame and Xfer.
-    Box::new(StealthDetectorUpdateModule::new(
-        behavior,
-        &AsciiString::from("StealthDetectorUpdate"),
+    with_module_data::<StealthDetectorUpdateModuleData>(
+        "StealthDetectorUpdate",
         module_data,
-    ))
+        |module_data| {
+            let Some(object) = TheGameLogic::find_object_by_id(resolve_owner_id(&thing)) else {
+                return missing_owner_module("StealthDetectorUpdate", module_data);
+            };
+            let behavior = match StealthDetectorUpdate::new(object, module_data.clone()) {
+                Ok(behavior) => behavior,
+                Err(err) => {
+                    warn!("StealthDetectorUpdate init failed: {err}; installing no-op module");
+                    return missing_owner_module("StealthDetectorUpdate", module_data);
+                }
+            };
+            // C++ StealthDetectorUpdate.h: UpdateModule + StealthDetectorInterface
+            // are views of this one behavior, including its wake frame and Xfer.
+            Box::new(StealthDetectorUpdateModule::new(
+                behavior,
+                &AsciiString::from("StealthDetectorUpdate"),
+                module_data,
+            ))
+        },
+    )
 }
 active_behavior_factories!(
     tech_building_behavior_data_factory,
@@ -341,13 +350,14 @@ active_behavior_factories!(
 pub(super) fn physics_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = PhysicsBehaviorModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse PhysicsBehavior module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse PhysicsBehavior module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -355,23 +365,25 @@ pub(super) fn physics_behavior_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<PhysicsBehaviorModuleData>());
-    let owner_id = resolve_owner_id(&thing);
-    if owner_id == crate::common::INVALID_ID {
-        return missing_owner_module("PhysicsBehavior", module_data);
-    }
-    let behavior = match PhysicsBehaviorUpdate::new_for_owner_id(owner_id, module_data.clone()) {
-        Ok(behavior) => behavior,
-        Err(err) => {
-            warn!("PhysicsBehavior init failed: {err}; installing no-op module");
+    with_module_data::<PhysicsBehaviorModuleData>("PhysicsBehavior", module_data, |module_data| {
+        let owner_id = resolve_owner_id(&thing);
+        if owner_id == crate::common::INVALID_ID {
             return missing_owner_module("PhysicsBehavior", module_data);
         }
-    };
-    Box::new(ActiveBehaviorModule::new(
-        "PhysicsBehavior",
-        module_data,
-        behavior,
-    ))
+        let behavior = match PhysicsBehaviorUpdate::new_for_owner_id(owner_id, module_data.clone())
+        {
+            Ok(behavior) => behavior,
+            Err(err) => {
+                warn!("PhysicsBehavior init failed: {err}; installing no-op module");
+                return missing_owner_module("PhysicsBehavior", module_data);
+            }
+        };
+        Box::new(ActiveBehaviorModule::new(
+            "PhysicsBehavior",
+            module_data,
+            behavior,
+        ))
+    })
 }
 active_behavior_factories!(
     flammable_update_data_factory,
@@ -384,13 +396,14 @@ active_behavior_factories!(
 pub(super) fn special_ability_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = SpecialAbilityUpdateModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse SpecialAbilityUpdate module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse SpecialAbilityUpdate module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -398,31 +411,37 @@ pub(super) fn special_ability_update_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<SpecialAbilityUpdateModuleData>());
-    let owner_id = resolve_owner_id(&thing);
-    let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-        // Wave 449: missing owner → no-op module.
-        return missing_owner_module_auto("SpecialAbilityUpdate", &module_data);
-    };
-    let behavior = SpecialAbilityUpdate::new(Arc::downgrade(&object), module_data.clone());
-    let module_name = AsciiString::from("SpecialAbilityUpdate");
-    Box::new(SpecialAbilityUpdateModule::new(
-        behavior,
-        &module_name,
+    with_module_data::<SpecialAbilityUpdateModuleData>(
+        "SpecialAbilityUpdate",
         module_data,
-    ))
+        |module_data| {
+            let owner_id = resolve_owner_id(&thing);
+            let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
+                // Wave 449: missing owner → no-op module.
+                return missing_owner_module_auto("SpecialAbilityUpdate", &module_data);
+            };
+            let behavior = SpecialAbilityUpdate::new(Arc::downgrade(&object), module_data.clone());
+            let module_name = AsciiString::from("SpecialAbilityUpdate");
+            Box::new(SpecialAbilityUpdateModule::new(
+                behavior,
+                &module_name,
+                module_data,
+            ))
+        },
+    )
 }
 
 pub(super) fn missile_ai_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MissileAIUpdateModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse MissileAIUpdate module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse MissileAIUpdate module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -441,13 +460,14 @@ pub(super) fn missile_ai_update_module_factory(
 pub(super) fn railroad_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = RailroadBehaviorModuleData::default();
     if let Some(ini) = ini
-        && let Err(err) = data.parse_from_ini(ini) {
-            warn!(
-                "Failed to parse RailroadBehavior module data at line {}: {}",
-                ini.get_line_num(),
-                err
-            );
-        }
+        && let Err(err) = data.parse_from_ini(ini)
+    {
+        warn!(
+            "Failed to parse RailroadBehavior module data at line {}: {}",
+            ini.get_line_num(),
+            err
+        );
+    }
     Box::new(data)
 }
 
@@ -455,15 +475,16 @@ pub(super) fn railroad_behavior_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<RailroadBehaviorModuleData>());
-    let owner_id = resolve_owner_id(&thing);
-    let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-        // Wave 449: missing owner → no-op module.
-        return missing_owner_module_auto("RailroadBehavior", &module_data);
-    };
-    let module_name_key = NameKeyGenerator::name_to_key("RailroadBehavior");
-    Box::new(
-        RailroadBehaviorModule::new(module_name_key, module_data, object)
-            .expect("RailroadBehavior init failed"),
+    checked_module::<RailroadBehaviorModuleData, _>(
+        "RailroadBehavior",
+        module_data,
+        |data| {
+            RailroadBehaviorModule::new(
+                NameKeyGenerator::name_to_key("RailroadBehavior"),
+                data,
+                crate::object::supplied_module_owner(thing.as_ref())?,
+            )
+        },
+        |module, _| Box::new(module),
     )
 }

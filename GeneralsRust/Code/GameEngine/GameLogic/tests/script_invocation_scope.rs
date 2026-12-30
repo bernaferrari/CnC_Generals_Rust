@@ -33,17 +33,13 @@ impl ScriptExecutionDriver for SideDriver {
     }
 }
 
-fn install_side_script(engine: &ScriptEngine) {
+fn install_side_script(engine: &ScriptEngine) -> GameLogicResult<()> {
     let mut action = ScriptAction::new(ScriptActionType::SetFlag);
-    action
-        .add_parameter(Parameter::with_string(
-            ParameterType::Flag,
-            "RanSide".into(),
-        ))
-        .unwrap();
-    action
-        .add_parameter(Parameter::with_int(ParameterType::Boolean, 1))
-        .unwrap();
+    action.add_parameter(Parameter::with_string(
+        ParameterType::Flag,
+        "RanSide".into(),
+    ))?;
+    action.add_parameter(Parameter::with_int(ParameterType::Boolean, 1))?;
     let mut condition = OrCondition::new();
     condition.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
     let mut script = Script::new();
@@ -53,8 +49,41 @@ fn install_side_script(engine: &ScriptEngine) {
     script.append_action(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    engine
-        .set_script_list_for_player(1, Some(Box::new(list)))
-        .unwrap();
+    engine.set_script_list_for_player(1, Some(Box::new(list)))
 }
 
+#[test]
+fn a_side_script_clears_its_player_before_the_team_phase_and_restores_it_on_error()
+-> GameLogicResult<()> {
+    use generals_sim::scripting::context::ScriptContext;
+    for fail in [false, true] {
+        let engine = ScriptEngine::new()?;
+        install_side_script(&engine)?;
+        engine
+            .interpreter()
+            .set_current_player(Some("Caller".into()));
+        let mut driver = SideDriver {
+            fail,
+            team_phase_player: None,
+        };
+        let outcome = engine.update_with_driver(ScriptContext::at_frame(1), &mut driver);
+        assert_eq!(
+            engine.get_flag("RanSide").map(|flag| flag.value),
+            Some(true)
+        );
+        if fail {
+            assert!(
+                matches!(outcome, Err(GameLogicError::Configuration(ref error))
+                if error == "side callback rejected"),
+                "{outcome:?}"
+            );
+            assert_eq!(engine.get_current_player_name().as_deref(), Some("Caller"));
+            assert_eq!(driver.team_phase_player, None);
+        } else {
+            outcome?;
+            assert_eq!(engine.get_current_player_name(), None);
+            assert_eq!(driver.team_phase_player, Some(None));
+        }
+    }
+    Ok(())
+}

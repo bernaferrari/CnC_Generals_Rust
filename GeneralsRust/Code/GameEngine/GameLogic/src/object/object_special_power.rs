@@ -474,45 +474,31 @@ impl Object {
     // C++ Reference: Object.cpp findSpecialPowerModuleInterface, etc.
     // ========================================================================
 
+    fn find_power_matching(
+        &self,
+        matches: impl Fn(&SpecialPowerTemplate) -> bool,
+    ) -> Option<BehaviorInterfaceHandle> {
+        self.find_behavior_interface(|behavior| {
+            behavior.get_special_power_module_interface()
+                .and_then(|power| power.get_special_power_template())
+                .is_some_and(|template| template.downcast_ref::<SpecialPowerTemplate>().is_some_and(&matches))
+        })
+    }
+
     pub fn find_special_power_module_interface(
         &self,
         special_power_type: SpecialPowerType,
     ) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(mut guard) = behavior.access() else {
-                continue;
-            };
-            if let Some(sp) = guard.get_special_power_module_interface()
-                && let Some(template_any) = sp.get_special_power_template()
-                    && let Some(template) = template_any.downcast_ref::<SpecialPowerTemplate>()
-                        && (template.get_special_power_type() == special_power_type
-                            || special_power_type == SpecialPowerType::Invalid)
-                        {
-                            drop(guard);
-                            return Some(behavior);
-                        }
-        }
-        None
+        self.find_power_matching(|template| {
+            special_power_type == SpecialPowerType::Invalid
+                || template.get_special_power_type() == special_power_type
+        })
     }
 
     pub fn find_any_shortcut_special_power_module_interface(
         &self,
     ) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(mut guard) = behavior.access() else {
-                continue;
-            };
-            if let Some(sp) = guard.get_special_power_module_interface()
-                && let Some(template_any) = sp.get_special_power_template()
-                    && let Some(template) = template_any.downcast_ref::<SpecialPowerTemplate>()
-                        && template.is_shortcut_power() {
-                            drop(guard);
-                            return Some(behavior);
-                        }
-        }
-        None
+        self.find_power_matching(SpecialPowerTemplate::is_shortcut_power)
     }
 
     pub fn has_any_special_power(&self) -> bool {

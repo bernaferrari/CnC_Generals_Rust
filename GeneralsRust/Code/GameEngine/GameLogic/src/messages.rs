@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use std::ops::{Deref, DerefMut};
 
 /// Game message structure
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct GameMessage {
     pub id: u32,
     pub content: String,
@@ -160,27 +160,21 @@ impl GameMessageQueue {
 ///
 #[derive(Debug)]
 pub struct MessageBuilder<'a> {
-    message: Option<GameMessage>,
+    message: GameMessage,
     queue: &'a mut GameMessageQueue,
 }
 
 impl<'a> MessageBuilder<'a> {
     fn new_owned(message_type: MessageType, queue: &'a mut GameMessageQueue) -> Self {
         Self {
-            message: Some(GameMessage::new(message_type)),
+            message: GameMessage::new(message_type),
             queue,
         }
     }
 
-    fn push_into_sink(&mut self, msg: GameMessage) {
-        self.queue.push(msg);
-    }
-
-    /// Explicitly commit the message to the queue.
-    pub fn commit(mut self) {
-        if let Some(msg) = self.message.take() {
-            self.push_into_sink(msg);
-        }
+    /// End the exclusive queue borrow now. Drop is the sole commit path.
+    pub fn commit(self) {
+        drop(self);
     }
 }
 
@@ -188,24 +182,18 @@ impl Deref for MessageBuilder<'_> {
     type Target = GameMessage;
 
     fn deref(&self) -> &Self::Target {
-        self.message
-            .as_ref()
-            .expect("Attempted to dereference consumed message")
+        &self.message
     }
 }
 
 impl DerefMut for MessageBuilder<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.message
-            .as_mut()
-            .expect("Attempted to mutably dereference consumed message")
+        &mut self.message
     }
 }
 
 impl Drop for MessageBuilder<'_> {
     fn drop(&mut self) {
-        if let Some(msg) = self.message.take() {
-            self.push_into_sink(msg);
-        }
+        self.queue.push(std::mem::take(&mut self.message));
     }
 }

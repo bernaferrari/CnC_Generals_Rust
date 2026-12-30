@@ -155,9 +155,7 @@ impl ThePartitionManager {
         max_radius: Real,
         result: &mut Coord3D,
     ) -> bool {
-        let mut options = FindPositionOptions::default();
-        options.min_radius = min_radius;
-        options.max_radius = max_radius;
+        let options = FindPositionOptions { min_radius, max_radius, ..Default::default() };
         self.find_position_around_with_options(center, &options, result)
     }
 

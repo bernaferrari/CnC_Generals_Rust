@@ -18,7 +18,6 @@ impl W3DSupplyDraw {
         Self::new_with_module_data(ModuleDataHandle::new(data))
     }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
-        assert!(data.is::<W3DSupplyDrawModuleData>());
         Self {
             base: W3DModelDraw::new_with_module_data(data.clone()),
             data,
@@ -35,6 +34,10 @@ impl W3DSupplyDraw {
     }
 }
 impl Module for W3DSupplyDraw {
+    fn validate_initialization(&self) -> Result<(), String> {
+        validate_draw_data::<W3DSupplyDrawModuleData>(&self.data)
+    }
+
     fn draw_module_cast_token(&self) -> Option<&'static dyn Any> {
         crate::object::draw::draw_module_cast_token::<Self>()
     }
@@ -284,7 +287,8 @@ impl ObjectDrawInterface for W3DSupplyDraw {
         if max_supply <= 0 {
             return;
         }
-        let prefix = self.data.read().as_any().downcast_ref::<W3DSupplyDrawModuleData>().expect("W3DSupplyDraw module data").supply_bone_prefix.clone();
+        let Some(prefix) = draw_data::<W3DSupplyDrawModuleData>(&self.data)
+            .map(|data| data.supply_bone_prefix.clone()) else {return};
         if self.total_bones == -1 {
             let mut positions = vec![Coord3D::origin(); 1024];
             let mut transforms = vec![Matrix3D::IDENTITY; 1024];

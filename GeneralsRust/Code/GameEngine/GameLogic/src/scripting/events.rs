@@ -342,7 +342,7 @@ impl EventManager {
 
         // Sort events by priority
         let mut sorted_events = events_to_process;
-        sorted_events.sort_by(|a, b| b.priority.cmp(&a.priority));
+        sorted_events.sort_by_key(|event| std::cmp::Reverse(event.priority));
 
         // Process each event
         for event in sorted_events {

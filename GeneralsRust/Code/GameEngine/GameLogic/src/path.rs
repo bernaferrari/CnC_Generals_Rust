@@ -62,8 +62,6 @@ impl LocomotorSet {
 
 }
 
-/// Inline helper functions matching C++ implementation
-
 /// Convert world coordinates to pathfinding grid coordinates
 pub fn world_to_grid(pos: &Coord3D) -> ICoord2D {
     ICoord2D::new(

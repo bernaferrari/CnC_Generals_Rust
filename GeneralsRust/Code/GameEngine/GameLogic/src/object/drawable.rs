@@ -280,7 +280,7 @@ impl DrawModuleEntry {
     where
         F: FnOnce(&mut dyn Module) -> R,
     {
-        let mut guard = self.module.lock().expect("draw module lock poisoned");
+        let mut guard = crate::lock_or_recover(&self.module);
         func(guard.as_mut())
     }
 
