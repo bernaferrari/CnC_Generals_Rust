@@ -519,7 +519,6 @@ fn prepared_cash_matches_executed_original_cpp_component() {
     let path = std::env::var("GENERALS_CPP_PLAYER_CASH_ORACLE")
         .expect("executed original C++ oracle path is required");
     let cases = std::fs::read_to_string(path).unwrap();
-    let mut world = configured(10_000);
     let mut count = 0;
     for line in cases.lines() {
         let fields: Vec<_> = line.split(',').collect();
@@ -528,11 +527,14 @@ fn prepared_cash_matches_executed_original_cpp_component() {
         let template_cash: u32 = fields[1].parse().unwrap();
         let deposit: i32 = fields[2].parse().unwrap();
         let expected: u32 = fields[3].parse().unwrap();
-        let mut config = golden_skirmish_config("StartingCashAdmission.map");
-        config.rules.starting_cash = cash as i32;
-        apply_skirmish_config(&mut world, &config).unwrap();
-        let mut ini = game_engine::common::ini::INI::new();
-        ini.with_inline_source(&format!("PlayerTemplate FactionCivilian\n Side = Civilian\n BaseSide = Civilian\n StartMoney = {template_cash}\nEnd\n"), |ini| ini.parse_current_file()).unwrap();
+        // Each original execution starts with a fresh template and cash balance.
+        // Resolve the lobby indices against the same catalog that prepares the sides.
+        let mut world = configured_with(
+            cash as i32,
+            &format!(
+                "PlayerTemplate FactionCivilian\n Side = Civilian\n BaseSide = Civilian\n StartMoney = {template_cash}\nEnd\n"
+            ),
+        );
         let input = rows_for(&world, "Civilian", Some(deposit));
         let id = prepare(&mut world, &input);
         assert_eq!(
