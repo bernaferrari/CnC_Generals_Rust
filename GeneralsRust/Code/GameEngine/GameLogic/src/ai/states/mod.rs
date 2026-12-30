@@ -6,12 +6,7 @@
     ambiguous_glob_reexports
 )]
 
-//! Slim zero-logic stub for `ai::states`.
-//!
-//! Heavyweight state implementations were deleted while preserving every
-//! externally referenced type, enum, field, trait, and method signature.
-//! `attack_machine.rs` and `attack_entry_aim.rs` remain unmounted on disk
-//! solely for `object/object_combat.rs` `#[cfg(test)]` `include_str!` checks.
+//! Legacy AI states and adapters for the parent state machine.
 
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
@@ -126,7 +121,7 @@ impl AICommandParms {
     }
 }
 
-/// Stubbed `AIStateMachine` data.
+/// AI state machine goals and temporary state.
 #[derive(Debug, Default)]
 pub(super) struct AIStateMachineData {
     goal_path: Vec<Coord3D>,
@@ -151,14 +146,36 @@ impl<'a> AIStateMachineDriver<'a> {
 }
 
 impl AIStateMachineDriver<'_> {
-    pub(crate) fn clear(&mut self) {}
+    pub(crate) fn clear(&mut self) {
+        self.base.clear();
+    }
 
-    pub(crate) fn set_state(&mut self, _new_state_id: u32) -> StateReturnType {
-        StateReturnType::Continue
+    pub(crate) fn set_state(&mut self, id: u32) -> StateReturnType {
+        if self.base.is_locked() {
+            return StateReturnType::Blocked;
+        }
+        if id == AIStateType::Idle as u32 {
+            self.clear();
+            return StateReturnType::Continue;
+        }
+        let states = [
+            AIStateType::AttackObject,
+            AIStateType::ForceAttackObject,
+            AIStateType::AttackAndFollowObject,
+            AIStateType::AttackPosition,
+        ];
+        let Some(state) = states.into_iter().find(|state| *state as u32 == id) else {
+            return StateReturnType::Failure;
+        };
+        match self.start_attack(state, None) {
+            Ok(()) => StateReturnType::Continue,
+            Err(_) => StateReturnType::Failure,
+        }
     }
 
     pub(crate) fn set_goal_object(&mut self, obj_id: ObjectID) {
-        self.base.set_goal_object_by_id(Some(obj_id));
+        let goal = attack_machine::resolve_goal(self.base, obj_id);
+        self.base.set_goal_object(goal.as_ref().map(Arc::downgrade));
     }
 
     pub(crate) fn set_goal_position(&mut self, pos: Coord3D) {
@@ -173,8 +190,24 @@ impl AIStateMachineDriver<'_> {
         StateReturnType::Continue
     }
 
-    pub(crate) fn ai_do_command(&mut self, _params: &AiCommandParams) -> Result<(), crate::ai::AiError> {
-        Ok(())
+    pub(crate) fn ai_do_command(
+        &mut self,
+        params: &AiCommandParams,
+    ) -> Result<(), crate::ai::AiError> {
+        let state = match params.cmd {
+            AiCommandType::AttackObject => AIStateType::AttackObject,
+            AiCommandType::ForceAttackObject => AIStateType::ForceAttackObject,
+            AiCommandType::AttackPosition => AIStateType::AttackPosition,
+            AiCommandType::Idle => {
+                if self.base.is_locked() {
+                    return Err(crate::ai::AiError::LockFailed);
+                }
+                self.clear();
+                return Ok(());
+            }
+            _ => return Err(crate::ai::AiError::InvalidCommand),
+        };
+        self.start_attack(state, Some(params))
     }
 
     pub(crate) fn get_current_state_id(&self) -> Option<u32> {
@@ -182,7 +215,7 @@ impl AIStateMachineDriver<'_> {
     }
 
     pub(crate) fn get_goal_object(&self) -> Option<Arc<RwLock<Object>>> {
-        None
+        attack_machine::resolve_goal(self.base, self.get_goal_object_id())
     }
 
     pub(crate) fn get_goal_object_id(&self) -> ObjectID {
@@ -194,15 +227,15 @@ impl AIStateMachineDriver<'_> {
     }
 
     pub(crate) fn is_busy(&self) -> bool {
-        false
+        !self.is_idle()
     }
 
     pub(crate) fn is_idle(&self) -> bool {
-        false
+        self.get_current_state_id().is_none()
     }
 
     pub(crate) fn is_in_attack_state(&self) -> bool {
-        self.base.is_in_attack_state()
+        !self.is_idle() && self.base.is_in_attack_state()
     }
 
     pub(crate) fn is_in_guard_idle_state(&self) -> bool {
@@ -230,7 +263,7 @@ impl AIStateMachineDriver<'_> {
     }
 }
 
-/// Stubbed AI state machine preserving exact external fields and method signatures.
+/// Parent AI state machine. Attack orders share the same driver as nested states.
 #[derive(Debug)]
 pub struct AIStateMachine {
     pub(crate) base: StateMachine,
@@ -249,7 +282,27 @@ impl AIStateMachine {
         }
     }
 
-    pub fn clear(&mut self) {}
+    pub fn clear(&mut self) {
+        self.driver().clear();
+    }
+
+    pub fn update(&mut self) -> StateReturnType {
+        if self.is_idle() {
+            return StateReturnType::Success;
+        }
+        let Some(owner) = self.base.get_owner() else {
+            return StateReturnType::Failure;
+        };
+        let Ok(owner) = owner.try_read() else {
+            return StateReturnType::Blocked;
+        };
+        let Some(world) = owner.owning_world_services() else {
+            return StateReturnType::Failure;
+        };
+        drop(owner);
+        self.base
+            .update_with_owner_at_frame(&mut (), world.logic_frame())
+    }
 
     pub fn get_current_state_id(&self) -> Option<u32> {
         self.base.get_current_state_id()
@@ -259,8 +312,8 @@ impl AIStateMachine {
         Some(self.base.get_goal_position())
     }
 
-    pub fn set_state(&mut self, _new_state_id: u32) -> StateReturnType {
-        StateReturnType::Continue
+    pub fn set_state(&mut self, id: u32) -> StateReturnType {
+        self.driver().set_state(id)
     }
 
     pub fn lock(&mut self) {
@@ -276,7 +329,7 @@ impl AIStateMachine {
     }
 
     pub fn set_goal_object(&mut self, obj_id: ObjectID) {
-        self.base.set_goal_object_by_id(Some(obj_id));
+        self.driver().set_goal_object(obj_id);
     }
 
     pub fn set_goal_position(&mut self, pos: Coord3D) {
@@ -284,7 +337,7 @@ impl AIStateMachine {
     }
 
     pub fn get_goal_object(&self) -> Option<Arc<RwLock<Object>>> {
-        None
+        attack_machine::resolve_goal(&self.base, self.get_goal_object_id())
     }
 
     pub fn get_goal_object_id(&self) -> ObjectID {
@@ -292,15 +345,15 @@ impl AIStateMachine {
     }
 
     pub fn is_idle(&self) -> bool {
-        false
+        self.get_current_state_id().is_none()
     }
 
     pub fn is_busy(&self) -> bool {
-        false
+        !self.is_idle()
     }
 
     pub fn is_in_attack_state(&self) -> bool {
-        self.base.is_in_attack_state()
+        !self.is_idle() && self.base.is_in_attack_state()
     }
 
     pub fn is_in_guard_idle_state(&self) -> bool {
@@ -322,12 +375,11 @@ impl AIStateMachine {
     ) -> StateReturnType {
         StateReturnType::Continue
     }
-
 }
 
 impl AiCommandInterface for AIStateMachine {
-    fn ai_do_command(&mut self, _params: &AiCommandParams) -> Result<(), crate::ai::AiError> {
-        Ok(())
+    fn ai_do_command(&mut self, params: &AiCommandParams) -> Result<(), crate::ai::AiError> {
+        self.driver().ai_do_command(params)
     }
 }
 
@@ -383,27 +435,7 @@ impl AIMoveToState {
 
 impl_noop_state!(AIMoveToState, base);
 
-/// Stubbed `AIAttackObjectState`.
-#[derive(Debug)]
-pub struct AIAttackObjectState {
-    pub(crate) base: State,
-    pub(crate) target_id: ObjectID,
-    pub(crate) preset_owner: Option<Arc<RwLock<Object>>>,
-    pub(crate) preset_goal_id: ObjectID,
-}
-
-impl AIAttackObjectState {
-    pub fn new(machine: &StateMachine, _force_attack: Bool, _follow_target: Bool) -> Self {
-        Self {
-            base: State::new(machine, "AIAttackObject"),
-            target_id: INVALID_ID,
-            preset_owner: None,
-            preset_goal_id: INVALID_ID,
-        }
-    }
-}
-
-impl_noop_state!(AIAttackObjectState, base);
+pub use attack_machine::AIAttackObjectState;
 
 /// Stubbed `AIPickUpCrateState`.
 #[derive(Debug)]
@@ -471,97 +503,7 @@ pub mod helpers {
     }
 }
 
-pub mod attack_machine {
-    use super::*;
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum AttackSubStateId {
-        PursueTarget = 0,
-        ApproachTarget = 1,
-        AimAtTarget = 2,
-        FireWeapon = 3,
-    }
-
-    pub trait AttackExitConditionsInterface: Send + Sync {
-        fn should_exit(&self, machine: &StateMachine) -> bool;
-    }
-
-    pub struct AttackStateMachine {
-        pub(crate) base: StateMachine,
-        pub(crate) exit_conditions: Option<Box<dyn AttackExitConditionsInterface>>,
-        pub(crate) follow: Bool,
-        pub(crate) attacking_object: Bool,
-        pub(crate) force_attacking: Bool,
-    }
-
-    impl std::fmt::Debug for AttackStateMachine {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.debug_struct("AttackStateMachine")
-                .field("base", &self.base)
-                .field("follow", &self.follow)
-                .field("attacking_object", &self.attacking_object)
-                .field("force_attacking", &self.force_attacking)
-                .finish()
-        }
-    }
-
-    impl AttackStateMachine {
-        pub fn new(
-            owner: Weak<RwLock<Object>>,
-            name: &str,
-            follow: Bool,
-            attacking_object: Bool,
-            force_attacking: Bool,
-        ) -> Self {
-            Self {
-                base: StateMachine::new(Some(owner), name),
-                exit_conditions: None,
-                follow,
-                attacking_object,
-                force_attacking,
-            }
-        }
-
-        pub fn should_exit_attack(&self) -> bool {
-            false
-        }
-
-        pub fn set_goal_object(&mut self, obj_id: Option<ObjectID>) {
-            self.base.set_goal_object_by_id(obj_id);
-        }
-
-        pub fn get_goal_object_id(&self) -> ObjectID {
-            self.base.get_goal_object_id()
-        }
-
-        pub fn set_goal_position(&mut self, pos: Coord3D) {
-            self.base.set_goal_position(pos);
-        }
-
-        pub fn set_state(&mut self, _state: AttackSubStateId) -> StateReturnType {
-            StateReturnType::Continue
-        }
-
-        pub fn update(&mut self) -> StateReturnType {
-            StateReturnType::Continue
-        }
-
-        pub fn update_with_ai(
-            &mut self,
-            _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-        ) -> StateReturnType {
-            StateReturnType::Continue
-        }
-
-        pub fn halt(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-            Ok(())
-        }
-
-        pub fn load_post_process(&mut self) -> Result<(), String> {
-            Ok(())
-        }
-    }
-}
+pub mod attack_machine;
 
 pub mod follow_path {
     use super::*;
@@ -583,7 +525,6 @@ pub mod follow_path {
         pub fn set_path(&mut self, path: Vec<Coord3D>) {
             self.path = path;
         }
-
     }
 
     impl_noop_state!(AIFollowPathState, base.base);

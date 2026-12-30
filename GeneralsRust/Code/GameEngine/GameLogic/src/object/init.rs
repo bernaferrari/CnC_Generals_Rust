@@ -73,7 +73,7 @@ impl Object {
             }
         }
 
-        let _ = self.refresh_weapon_set();
+        self.install_template_weapons();
 
         if self.is_kind_of(KindOf::Mine)
             || self.is_kind_of(KindOf::BoobyTrap)

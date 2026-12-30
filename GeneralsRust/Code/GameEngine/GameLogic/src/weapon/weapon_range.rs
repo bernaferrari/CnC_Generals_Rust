@@ -1,131 +1,92 @@
-//! C++ `Weapon::isWithinAttackRange` (Weapon.cpp:2135-2207).
-
-use crate::common::{Coord3D, GeometryInfo, KindOf};
-use crate::helpers::ThePartitionManager;
+//! Pitch and terrain sight checks. Ground range is evaluated together with
+//! the other borrowed weapon eligibility facts in weapon_set_able.
+use super::helpers::ObjectId;
+use super::weapon_instance::Weapon;
+use crate::common::{Coord3D, GeometryInfo};
+use crate::object::Object;
+use crate::object::collide::partition_manager::PartitionManager;
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::terrain::BridgeAttackInfo;
 use generals_sim::weapon::{
-    boundary_distance_2d, bridge_abutment_distance_2d, within_attack_range_exact,
+    WeaponPitchPoint, WeaponTargetPitchFacts, target_pitch_is_limited, within_target_pitch,
 };
 
-use super::helpers::{ObjectId, dual_world_registry_unavailable};
-use super::masks_enums::{WeaponBonus, WeaponBonusConditionFlags};
-use super::weapon_instance::Weapon;
-
 impl Weapon {
-    pub fn is_within_attack_range(
-        &self,
-        source_obj: ObjectId,
-        target_obj: Option<ObjectId>,
-        target_pos: Option<&Coord3D>,
-    ) -> bool {
-        let Some((source_pos, source_geom)) = Self::range_source(source_obj) else {
-            return false;
-        };
-        let source_radius = source_geom.get_bounding_circle_radius();
-        let bonus = self.compute_bonus(source_obj, WeaponBonusConditionFlags::new());
-        self.is_within_attack_range_from_source(
-            &source_pos,
-            source_radius,
-            &source_geom,
-            &bonus,
-            target_obj,
-            target_pos,
+    pub(super) fn pitch_limited(&self) -> bool {
+        target_pitch_is_limited(
+            self.template.min_target_pitch,
+            self.template.max_target_pitch,
         )
     }
 
-    pub fn is_within_attack_range_from_source(
+    pub fn is_within_target_pitch(&self, source: ObjectId, target: ObjectId) -> bool {
+        if self.is_contact_weapon() || !self.pitch_limited() {
+            return true;
+        }
+        let Some((source_pos, source_geometry)) = Self::range_source(source) else {
+            return false;
+        };
+        let Some((target_pos, target_geometry)) = Self::range_source(target) else {
+            return false;
+        };
+        self.pitch_allows(&source_pos, &source_geometry, &target_pos, &target_geometry)
+    }
+
+    pub(crate) fn is_within_target_pitch_for_objects(
         &self,
-        source_pos: &Coord3D,
-        source_radius: f32,
-        source_geom: &GeometryInfo,
-        bonus: &WeaponBonus,
-        target_obj: Option<ObjectId>,
-        target_pos: Option<&Coord3D>,
+        source: &Object,
+        target: &Object,
     ) -> bool {
-        let max_range = self.template.get_attack_range(bonus);
-        let min_range = self.template.get_minimum_attack_range();
-        let source = (source_pos.x, source_pos.y);
-        let in_range = |distance| within_attack_range_exact(distance, min_range, max_range, false);
+        self.pitch_allows(
+            source.get_position(),
+            source.get_geometry_info(),
+            target.get_position(),
+            target.get_geometry_info(),
+        )
+    }
 
-        if let Some(pos) = target_pos {
-            return in_range(boundary_distance_2d(
-                source,
-                source_radius,
-                (pos.x, pos.y),
-                0.0,
-            ));
-        }
+    fn pitch_allows(
+        &self,
+        source: &Coord3D,
+        source_geometry: &GeometryInfo,
+        target: &Coord3D,
+        target_geometry: &GeometryInfo,
+    ) -> bool {
+        within_target_pitch(WeaponTargetPitchFacts {
+            source_position: WeaponPitchPoint::new(source.x, source.y, source.z),
+            source_center_height: source_geometry.get_z_delta_to_center_position(),
+            target_position: WeaponPitchPoint::new(target.x, target.y, target.z),
+            target_height_above: target_geometry.get_max_height_above_position(),
+            target_height_below: target_geometry.get_max_height_below_position(),
+            minimum_pitch: self.template.min_target_pitch,
+            maximum_pitch: self.template.max_target_pitch,
+            contact_weapon: self.is_contact_weapon(),
+        })
+    }
 
-        let Some(target_id) = target_obj else {
+    /// Weapon.cpp:3034–3106 tests from the top of the source at the
+    /// proposed destination to the target's center, independent of muzzle pose.
+    pub fn is_clear_goal_firing_line_of_sight_terrain(
+        &self,
+        source: ObjectId,
+        goal: &Coord3D,
+        target: ObjectId,
+    ) -> bool {
+        let Some((_, source_geometry)) = Self::range_source(source) else {
             return false;
         };
-
-        let Some((target_pos, target_radius, is_bridge, is_structure)) =
-            Self::range_target(target_id)
-        else {
+        let Some((mut center, target_geometry)) = Self::range_source(target) else {
             return false;
         };
-
-        let distance = if is_bridge {
-            let mut info = BridgeAttackInfo::new();
-            if let Ok(terrain) = crate::terrain::get_terrain_logic().try_read() {
-                terrain.get_bridge_attack_points(target_id, &mut info);
-            }
-            bridge_abutment_distance_2d(
-                source,
-                source_radius,
-                (info.attack_point1.x, info.attack_point1.y),
-                (info.attack_point2.x, info.attack_point2.y),
-                max_range,
-            )
-        } else {
-            boundary_distance_2d(
-                source,
-                source_radius,
-                (target_pos.x, target_pos.y),
-                target_radius,
-            )
-        };
-
-        if !in_range(distance) {
-            return false;
-        }
-
-        if self.is_contact_weapon() && is_structure {
-            return ThePartitionManager::get().is_some_and(|partition| {
-                partition
-                    .iterate_potential_collisions_with_borrowed_positions(
-                        source_pos,
-                        source_geom,
-                        0.0,
-                        &[],
-                    )
-                    .contains(&target_id)
-            });
-        }
-
-        true
+        let mut origin = *goal;
+        origin.z += source_geometry.get_max_height_above_position();
+        center.z += target_geometry.get_z_delta_to_center_position();
+        PartitionManager::is_clear_line_of_sight_terrain(None, &origin, None, &center)
     }
 
     fn range_source(id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-        OBJECT_REGISTRY.with_object(id, |source| {
-            (*source.get_position(), *source.get_geometry_info())
-        })
-    }
-
-    fn range_target(id: ObjectId) -> Option<(Coord3D, f32, bool, bool)> {
-        OBJECT_REGISTRY.with_object(id, |target| {
-            (
-                *target.get_position(),
-                target.get_geometry_info().get_bounding_circle_radius(),
-                target.is_kind_of(KindOf::Bridge),
-                target.is_kind_of(KindOf::Structure),
-            )
-        })
+        let object = OBJECT_REGISTRY.get_object(id)?;
+        let source = object.try_read().ok()?;
+        Some((*source.get_position(), *source.get_geometry_info()))
     }
 }
 
@@ -136,26 +97,15 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn position_range_uses_current_source_radius_and_inclusive_ground_bounds() {
-        let mut template = WeaponTemplate::new("Mortar".into());
-        template.minimum_attack_range = 10.0;
+    fn pitch_uses_vertical_z_and_accepts_ground_targets() {
+        let mut template = WeaponTemplate::new("Cannon".into());
         template.attack_range = 100.0;
+        template.min_target_pitch = -0.05;
+        template.max_target_pitch = 0.05;
         let weapon = Weapon::new(Arc::new(template), WeaponSlotType::Primary);
-        let in_range = |radius, x| {
-            weapon.is_within_attack_range_from_source(
-                &Coord3D::ZERO,
-                radius,
-                &GeometryInfo::default(),
-                &WeaponBonus::new(),
-                None,
-                Some(&Coord3D::new(x, 0.0, 50.0)),
-            )
-        };
-        // A 2.5 radius exactly offsets the quarter-cell range adjustment.
-        assert!(!in_range(2.5, 9.99));
-        assert!(in_range(2.5, 10.0));
-        assert!(in_range(2.5, 100.0));
-        assert!(!in_range(2.5, 100.01));
-        assert!(!in_range(0.0, 100.0));
+        let geometry = GeometryInfo::default();
+        let allows = |target| weapon.pitch_allows(&Coord3D::ZERO, &geometry, &target, &geometry);
+        assert!(allows(Coord3D::new(40.0, 80.0, 0.0)));
+        assert!(!allows(Coord3D::new(40.0, 0.0, 80.0)));
     }
 }

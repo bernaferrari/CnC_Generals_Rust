@@ -241,10 +241,6 @@ impl AIUpdateInterface for UnitAIUpdate {
     }
 }
 
-/// Proof token carried by aim-targeter signatures.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct BaseAimTargeter<'a>(PhantomData<&'a ()>);
-
 /// Stubbed synchronous loan of an AI runtime to its executing state.
 pub(crate) struct UnitAiStateLoan<'runtime, 'world>(
     PhantomData<(&'runtime mut (), &'world mut ())>,

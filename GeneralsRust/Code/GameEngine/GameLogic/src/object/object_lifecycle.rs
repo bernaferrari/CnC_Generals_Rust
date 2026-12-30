@@ -340,24 +340,22 @@ impl Object {
         self.init_object_cpp_sequence(None);
     }
 
-    fn install_template_weapons(&mut self) {
-        if self.weapon_set.has_weapon_template_sets() {
-            return;
-        }
-        for engine_set in self.thing_template.weapon_template_sets() {
-            let Ok(set) = crate::weapon::WeaponTemplateSet::from_engine_set(engine_set, |name| {
-                crate::weapon::with_weapon_store(|store| {
-                    store.find_weapon_template(name.as_str()).cloned()
-                })
-                .ok()
-                .flatten()
-            }) else {
-                continue;
-            };
-            self.weapon_set.add_weapon_template_set(set);
+    pub(super) fn install_template_weapons(&mut self) {
+        let world = self.owning_world_services();
+        let sets = self.thing_template.weapon_template_sets();
+        if !self.weapon_set.has_weapon_template_sets()
+            && !sets.is_empty()
+            && let Some(owner) = &world
+        {
+            let store = owner.weapon_store();
+            let definitions = store.read();
+            if let Some(store) = definitions.as_ref() {
+                self.weapon_set.install_template_sets(sets, store, self.id);
+            }
         }
         if self.weapon_set.has_weapon_template_sets() {
-            let _ = self.refresh_weapon_set();
+            self.weapon_set
+                .refresh(world.map_or(0, |owner| owner.logic_frame()));
         }
     }
 
@@ -1377,9 +1375,11 @@ impl Object {
         use crate::object::body::active_body::{ActiveBody, ActiveBodyModuleData};
 
         let mut obj = Self::new_raw(template, id, ObjectStatusMaskType::none(), None);
-        let mut data = ActiveBodyModuleData::default();
-        data.max_health = max_health;
-        data.initial_health = max_health;
+        let data = ActiveBodyModuleData {
+            max_health,
+            initial_health: max_health,
+            ..Default::default()
+        };
         obj.installed.body = Some(Arc::new(Mutex::new(ActiveBody::new_with_owner(data, id))));
         obj.install_ctor_helpers(None);
         obj

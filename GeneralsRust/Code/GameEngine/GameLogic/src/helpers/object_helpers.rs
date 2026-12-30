@@ -1,7 +1,6 @@
 // FiringTracker, ObjectHeldHelper, and ObjectDisabledHelper
 //
 // Split from `helpers.rs` for module-size parity.
-// Observable behavior is unchanged.
 
 /// Firing tracker for weapon firing statistics (matching C++ FiringTracker).
 #[derive(Debug)]
@@ -31,7 +30,6 @@ impl Drop for FiringTracker {
 }
 
 impl FiringTracker {
-
     pub fn new(object_id: ObjectID) -> Self {
         Self {
             object_id,
@@ -47,8 +45,99 @@ impl FiringTracker {
         }
     }
 
-    /// C++ FiringTracker::xfer: version + UpdateModule base + 3 runtime fields.
+    pub(crate) fn last_shot_frame(&self) -> u32 {
+        self.last_shot_frame
+    }
 
+    pub(crate) fn shots_at(&self, victim: ObjectID) -> i32 {
+        if self.victim_id == victim {
+            self.consecutive_shots
+        } else {
+            0
+        }
+    }
+
+    /// FiringTracker.cpp:60-162. A change of target preserves spin only while coasting.
+    pub(crate) fn shot_fired(
+        &mut self,
+        owner: &mut Object,
+        rule: &crate::weapon::WeaponTemplate,
+        victim: ObjectID,
+        marked: bool,
+        now: u32,
+        next: u32,
+    ) {
+        use crate::common::ModelConditionFlags as Model;
+        use crate::common::types::{
+            WeaponBonusConditionFlags as Flags, WeaponBonusConditionType as Bonus,
+        };
+        if marked {
+            owner.set_weapon_bonus_condition(Bonus::TargetFaerieFire);
+        } else {
+            owner.clear_weapon_bonus_condition(Bonus::TargetFaerieFire);
+        }
+        self.last_shot_frame = now;
+        self.consecutive_shots = if self.victim_id == victim || now < self.frame_to_start_cooldown {
+            self.consecutive_shots.saturating_add(1)
+        } else {
+            1
+        };
+        self.victim_id = victim;
+        if rule.auto_reload_when_idle_frames > 0 {
+            self.frame_to_force_reload = now.saturating_add(rule.auto_reload_when_idle_frames);
+        }
+        self.frame_to_start_cooldown = match rule.continuous_fire_coast_frames {
+            0 => 0,
+            coast => next.saturating_add(coast),
+        };
+        let flags = owner.get_weapon_bonus_condition();
+        let mean = flags.contains(Flags::CONTINUOUS_FIRE_MEAN);
+        let fast = flags.contains(Flags::CONTINUOUS_FIRE_FAST);
+        let one = rule.continuous_fire_one_shots_needed;
+        let two = rule.continuous_fire_two_shots_needed;
+        if (mean && self.consecutive_shots < one) || (fast && self.consecutive_shots < two) {
+            self.cool_down(owner);
+        } else if !fast && self.consecutive_shots > if mean { two } else { one } {
+            let (bonus, model) = if mean {
+                owner.clear_weapon_bonus_condition(Bonus::ContinuousFireMean);
+                (Bonus::ContinuousFireFast, Model::CONTINUOUS_FIRE_FAST)
+            } else {
+                (Bonus::ContinuousFireMean, Model::CONTINUOUS_FIRE_MEAN)
+            };
+            owner.set_weapon_bonus_condition(bonus);
+            owner.clear_model_condition_state(
+                Model::CONTINUOUS_FIRE_MEAN | Model::CONTINUOUS_FIRE_SLOW,
+            );
+            owner.set_model_condition_state(model);
+        }
+
+        if !rule.fire_sound.is_empty()
+            && let Some(audio) = TheAudio::of_object(owner)
+        {
+            let looping = rule.fire_sound_loop_time > 0;
+            if !looping
+                || self.frame_to_stop_looping_sound == 0
+                || !audio.is_currently_playing(self.audio_handle)
+            {
+                let event = game_engine::common::audio::AudioEventRts::with_object_id(
+                    rule.fire_sound.name(),
+                    self.object_id,
+                );
+                let handle = audio.add_audio_event(&event);
+                if looping {
+                    self.audio_handle = handle;
+                    self.audio = Some(audio);
+                }
+            }
+            self.frame_to_stop_looping_sound = if looping {
+                now.saturating_add(rule.fire_sound_loop_time)
+            } else {
+                0
+            };
+        }
+    }
+
+    // C++ FiringTracker::xfer persists the tracker counters and deadlines.
     #[cfg(test)]
     pub(crate) fn set_xfer_test_state(
         &mut self,
@@ -77,10 +166,10 @@ impl FiringTracker {
     }
 
     pub fn update(&mut self) -> crate::modules::UpdateSleepTime {
-        if let Some(owner) = TheGameLogic::find_object_by_id(self.object_id) {
-            if let Ok(mut guard) = owner.write() {
-                return self.update_for_owner(&mut guard, TheGameLogic::get_frame());
-            }
+        if let Some(owner) = TheGameLogic::find_object_by_id(self.object_id)
+            && let Ok(mut guard) = owner.try_write()
+        {
+            return self.update_for_owner(&mut guard, TheGameLogic::get_frame());
         }
         self.calc_time_to_sleep(TheGameLogic::get_frame())
     }
@@ -203,6 +292,12 @@ pub struct ObjectHeldHelper {
     holder_id: ObjectID,
 }
 
+impl Default for ObjectHeldHelper {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ObjectHeldHelper {
     pub fn new() -> Self {
         Self {
@@ -220,4 +315,3 @@ impl ObjectHeldHelper {
         self.holder_id = if held { holder_id } else { INVALID_ID };
     }
 }
-

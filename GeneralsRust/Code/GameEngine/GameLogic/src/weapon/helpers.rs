@@ -1,6 +1,6 @@
 //! Shared leftover helpers extracted from weapon/mod.rs.
 
-use super::masks_enums::{WeaponBonusConditionFlags, WeaponBonusConditionType, WeaponSlotType};
+use super::masks_enums::WeaponBonusConditionFlags;
 
 /// Wave 265: host-only path has no dual-world factory objects.
 #[inline]
@@ -17,90 +17,22 @@ pub const INVALID_OBJECT_ID: ObjectId = 0;
 pub(crate) fn map_common_bonus_flags(
     flags: crate::common::types::WeaponBonusConditionFlags,
 ) -> WeaponBonusConditionFlags {
-    let mut mapped = WeaponBonusConditionFlags::new();
+    flags.simulation_flags()
+}
 
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::GARRISONED) {
-        mapped.set(WeaponBonusConditionType::Garrisoned);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::HORDE) {
-        mapped.set(WeaponBonusConditionType::Horde);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::CONTINUOUS_FIRE_MEAN) {
-        mapped.set(WeaponBonusConditionType::ContinuousFireMean);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::CONTINUOUS_FIRE_FAST) {
-        mapped.set(WeaponBonusConditionType::ContinuousFireFast);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::NATIONALISM) {
-        mapped.set(WeaponBonusConditionType::Nationalism);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::PLAYER_UPGRADE) {
-        mapped.set(WeaponBonusConditionType::PlayerUpgrade);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::DRONE_SPOTTING) {
-        mapped.set(WeaponBonusConditionType::DroneSpotting);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::DEMORALIZED) {
-        mapped.set(WeaponBonusConditionType::Demoralized);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::ENTHUSIASTIC) {
-        mapped.set(WeaponBonusConditionType::Enthusiastic);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::VETERAN) {
-        mapped.set(WeaponBonusConditionType::Veteran);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::ELITE) {
-        mapped.set(WeaponBonusConditionType::Elite);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::HERO) {
-        mapped.set(WeaponBonusConditionType::Hero);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::BATTLEPLAN_BOMBARDMENT) {
-        mapped.set(WeaponBonusConditionType::BattleplanBombardment);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::BATTLEPLAN_HOLDTHELINE) {
-        mapped.set(WeaponBonusConditionType::BattleplanHoldtheLine);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::BATTLEPLAN_SEARCHANDDESTROY)
-    {
-        mapped.set(WeaponBonusConditionType::BattleplanSearchAndDestroy);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::SUBLIMINAL) {
-        mapped.set(WeaponBonusConditionType::Subliminal);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::SOLO_HUMAN_EASY) {
-        mapped.set(WeaponBonusConditionType::SoloHumanEasy);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::SOLO_HUMAN_NORMAL) {
-        mapped.set(WeaponBonusConditionType::SoloHumanNormal);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::SOLO_HUMAN_HARD) {
-        mapped.set(WeaponBonusConditionType::SoloHumanHard);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::SOLO_AI_EASY) {
-        mapped.set(WeaponBonusConditionType::SoloAiEasy);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::SOLO_AI_NORMAL) {
-        mapped.set(WeaponBonusConditionType::SoloAiNormal);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::SOLO_AI_HARD) {
-        mapped.set(WeaponBonusConditionType::SoloAiHard);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::TARGET_FAERIE_FIRE) {
-        mapped.set(WeaponBonusConditionType::TargetFaerieFire);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::FANATICISM) {
-        mapped.set(WeaponBonusConditionType::Fanaticism);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::FRENZY_ONE) {
-        mapped.set(WeaponBonusConditionType::FrenzyOne);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::FRENZY_TWO) {
-        mapped.set(WeaponBonusConditionType::FrenzyTwo);
-    }
-    if flags.contains(crate::common::types::WeaponBonusConditionFlags::FRENZY_THREE) {
-        mapped.set(WeaponBonusConditionType::FrenzyThree);
-    }
+#[test]
+fn bonus_masks_preserve_each_named_condition_across_the_reserved_crc_bit() {
+    use super::{WEAPON_BONUS_NAMES, WeaponBonusConditionType};
+    use crate::common::types::WeaponBonusConditionFlags as ObjectFlags;
 
-    mapped
+    for name in WEAPON_BONUS_NAMES {
+        let condition = WeaponBonusConditionType::from_ini(name).unwrap();
+        let object_mask = ObjectFlags::from_name(name).unwrap();
+        assert_eq!(ObjectFlags::for_condition(condition), object_mask, "{name}");
+        assert_eq!(
+            map_common_bonus_flags(object_mask).bits(),
+            1 << condition as u8,
+            "{name}"
+        );
+    }
 }

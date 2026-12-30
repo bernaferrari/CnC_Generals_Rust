@@ -3,23 +3,25 @@
 use std::sync::{Arc, RwLock, Weak};
 
 use crate::common::Coord3D;
+use crate::common::KindOf;
 use crate::common::Relationship;
 use crate::common::{INVALID_ID, ObjectID, Real};
-use crate::common::KindOf;
 use crate::common::{Matrix3D, TurretType};
 use crate::damage::{DamageType, DeathType};
 use crate::effects::ObjectCreationList;
-use crate::helpers::{TheGameLogic, TheObjectCreationListStore, TheThingFactory, get_game_logic_random_value};
+use crate::helpers::{
+    TheGameLogic, TheObjectCreationListStore, TheThingFactory, get_game_logic_random_value,
+};
 use crate::object::collide::GameObject;
 use crate::object::drawable::DrawableArcExt;
 use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::ini_particle_sys::{IniParticleSys, ParticleSystemTemplate};
 
-use generals_sim::weapon::WeaponDefinition;
 use super::helpers::{INVALID_OBJECT_ID, ObjectId};
 use super::masks_enums::*;
 use super::store::with_weapon_store;
+use generals_sim::weapon::WeaponDefinition;
 
 /// Legacy runtime handles and identity attached to authored weapon data.
 #[derive(Debug, Clone)]
@@ -55,7 +57,6 @@ impl std::ops::DerefMut for WeaponTemplate {
 }
 
 impl WeaponTemplate {
-
     fn projectile_template(&self) -> Option<Arc<dyn crate::common::ThingTemplate>> {
         let name = self.projectile_name.trim();
         if name.is_empty() || name.eq_ignore_ascii_case("NONE") {
@@ -190,7 +191,7 @@ impl WeaponTemplate {
         self.estimate_weapon_template_damage_for_object(source_id, &victim_guard, bonus)
     }
 
-    fn estimate_weapon_template_damage_for_object(
+    pub(super) fn estimate_weapon_template_damage_for_object(
         &self,
         source_id: crate::common::ObjectID,
         victim_guard: &crate::object::Object,
@@ -255,25 +256,22 @@ fn estimate_weapon_targetability_specials(
             0.0
         });
     }
-    if victim.is_kind_of(KindOf::Structure) && damage_type == DamageType::Sniper {
-        if let Some(contain) = victim.get_contain() {
-            if let Ok(guard) = contain.try_lock() {
-                if guard.get_contained_count() == 0 {
-                    return Some(0.0);
-                }
-            }
+    let sniper = damage_type == DamageType::Sniper && victim.is_kind_of(KindOf::Structure);
+    let clears_building = damage_type == DamageType::Surrender || allow_attack_garrisoned_bldgs;
+    if (sniper || clears_building)
+        && let Some(contain) = victim.get_contain()
+        && let Ok(guard) = contain.try_lock()
+    {
+        let occupied = guard.get_contained_count() > 0;
+        if sniper && !occupied {
+            return Some(0.0);
         }
-    }
-    if damage_type == DamageType::Surrender || allow_attack_garrisoned_bldgs {
-        if let Some(contain) = victim.get_contain() {
-            if let Ok(guard) = contain.try_lock() {
-                if guard.get_contained_count() > 0
-                    && guard.is_garrisonable()
-                    && !guard.is_immune_to_clear_building_attacks()
-                {
-                    return Some(1.0);
-                }
-            }
+        if clears_building
+            && occupied
+            && guard.is_garrisonable()
+            && !guard.is_immune_to_clear_building_attacks()
+        {
+            return Some(1.0);
         }
     }
     if damage_type == DamageType::Disarm {

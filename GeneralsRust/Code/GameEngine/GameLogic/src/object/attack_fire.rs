@@ -9,7 +9,7 @@ pub(crate) struct AttackFireState {
     has_secondary: bool,
     primary_enabled: bool,
     secondary_enabled: bool,
-    current_victim: Option<ObjectID>,
+    pub(crate) current_victim: Option<ObjectID>,
     pub(crate) original_victim_pos: Option<Coord3D>,
     pub(crate) last_command_source: CommandSourceType,
     /// The parent machine observes this ID after releasing the fire callback's owner lock.

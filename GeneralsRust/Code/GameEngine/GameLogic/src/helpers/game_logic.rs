@@ -508,14 +508,6 @@ impl TheGameLogic {
         session().session_flags().game_start_rank_points.load(Ordering::Relaxed)
     }
 
-    /// Get the global weapon bonus set used by all weapons.
-    pub fn get_global_weapon_bonus_set() -> Option<WeaponBonusSet> {
-        crate::system::game_logic::get_game_logic()
-            .lock()
-            .ok()
-            .map(|logic| logic.get_global_weapon_bonus_set().clone())
-    }
-
     /// Find object by ID using the global registry (mirrors C++ TheGameLogic::findObjectByID).
     pub fn find_object_by_id(
         id: ObjectID,

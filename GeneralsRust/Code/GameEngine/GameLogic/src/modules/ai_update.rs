@@ -8,7 +8,6 @@
 #[derive(Clone, Copy)]
 pub struct AiCommandTarget<'a> {
     pub(crate) object: &'a crate::object::Object,
-    pub(crate) base_targeter: Option<crate::object::unit::BaseAimTargeter<'a>>,
 }
 
 /// Ephemeral completion handoff from the installed Dozer tick to its owning

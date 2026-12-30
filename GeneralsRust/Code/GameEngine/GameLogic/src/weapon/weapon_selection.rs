@@ -6,13 +6,11 @@ use super::{WeaponChoiceCriteria, WeaponSet, WeaponSlotType, WeaponStatus};
 use crate::common::{CommandSourceType, ObjectID};
 use crate::object::Object;
 use generals_sim::weapon::{
-    WeaponSelectionDecision, WeaponSelectionHost, WeaponSelectionQuery,
-    WeaponSelectionVictimFacts, WeaponSlotSelectionFacts, command_source_mask_allows_weapon,
-    evaluate_weapon_selection,
+    WeaponSelectionDecision, WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,
+    WeaponSlotSelectionFacts, command_source_mask_allows_weapon, evaluate_weapon_selection,
 };
 
 impl WeaponSet {
-
     /// Apply the sim decision after the caller's immutable borrow ends.
     pub(crate) fn apply_weapon_selection(&mut self, selection: (WeaponSlotType, bool)) -> bool {
         self.current_weapon = selection.0;
@@ -31,11 +29,7 @@ impl WeaponSet {
         if self.is_current_weapon_locked() {
             return;
         }
-        for slot in [
-            WeaponSlotType::Tertiary,
-            WeaponSlotType::Secondary,
-            WeaponSlotType::Primary,
-        ] {
+        for slot in Self::SLOTS.into_iter().rev() {
             if !self.slot_passes_auto_choose(slot, command_source) {
                 continue;
             }
@@ -50,7 +44,7 @@ impl WeaponSet {
         slot: WeaponSlotType,
         command_source: CommandSourceType,
     ) -> bool {
-        match &self.current_weapon_template_set {
+        match self.selected_template() {
             Some(template_set) => command_source_mask_allows_weapon(
                 template_set.get_auto_choose_mask(slot),
                 command_source as u32,
@@ -61,13 +55,9 @@ impl WeaponSet {
 
     fn selection_slot_facts(&self) -> [Option<WeaponSlotSelectionFacts>; 3] {
         std::array::from_fn(|index| {
-            let slot = match index {
-                0 => WeaponSlotType::Primary,
-                1 => WeaponSlotType::Secondary,
-                _ => WeaponSlotType::Tertiary,
-            };
+            let slot = Self::SLOTS[index];
             let weapon = self.get_weapon_in_slot(slot)?;
-            let template_set = self.current_weapon_template_set.as_ref();
+            let template_set = self.selected_template();
             Some(WeaponSlotSelectionFacts {
                 command_source_mask: template_set
                     .map(|set| set.get_auto_choose_mask(slot))
@@ -82,7 +72,7 @@ impl WeaponSet {
         })
     }
 
-    pub(super) fn select_weapon_inner(
+    pub(crate) fn select_weapon_inner(
         &self,
         source_obj: ObjectID,
         target_obj: ObjectID,
@@ -111,7 +101,13 @@ impl WeaponSet {
         };
 
         let world = ai.and_then(|ai| ai.world());
-        let frame = world.map_or_else(crate::helpers::TheGameLogic::get_frame, |w| w.frame());
+        let frame = match (world, objects) {
+            (Some(world), _) => world.frame(),
+            (None, Some((source, _))) => source
+                .owning_world_services()
+                .map_or(0, |world| world.logic_frame()),
+            (None, None) => crate::helpers::TheGameLogic::get_frame(),
+        };
         let query = WeaponSelectionQuery {
             criteria,
             command_source,
@@ -241,20 +237,21 @@ impl WeaponSelectionHost for LegacySelectionHost<'_> {
     }
 
     fn weapon_slot_turret_aiming_at_target(&mut self, slot: WeaponSlotType) -> bool {
-        if self.objects.is_some() {
-            self.ai.is_some_and(|ai| {
-                ai.is_weapon_slot_on_turret_and_aiming_at_target(slot, self.target_obj)
-            })
-        } else {
-            crate::object::registry::OBJECT_REGISTRY
-                .with_object(self.source_obj, |source| {
-                    source.get_ai().is_some_and(|ai| {
-                        ai.lock().ok().is_some_and(|ai| {
-                            ai.is_weapon_slot_on_turret_and_aiming_at_target(slot, self.target_obj)
-                        })
-                    })
+        if let Some(ai) = self.ai {
+            return ai.is_weapon_slot_on_turret_and_aiming_at_target(slot, self.target_obj);
+        }
+        let aiming = |source: &Object| {
+            source.get_ai().is_some_and(|ai| {
+                ai.try_lock().is_ok_and(|ai| {
+                    ai.is_weapon_slot_on_turret_and_aiming_at_target(slot, self.target_obj)
                 })
-                .unwrap_or(false)
+            })
+        };
+        match self.objects {
+            Some((source, _)) => aiming(source),
+            None => crate::object::registry::OBJECT_REGISTRY
+                .with_object(self.source_obj, aiming)
+                .unwrap_or(false),
         }
     }
 }

@@ -3,10 +3,12 @@
 //! This module provides weapon set management functionality matching the C++ implementation,
 //! including weapon selection, locking, bonus coordination, and multi-weapon targeting logic.
 
-use super::{DamageType, Weapon, WeaponSlotType, WeaponStatus, WeaponTemplate};
+use super::{
+    DamageType, Weapon, WeaponSlotType, WeaponStatus, WeaponTemplate,
+    dual_world_registry_unavailable,
+};
 use crate::GameLogicResult;
 use crate::common::{CommandSourceType, ObjectID, WEAPONSLOT_COUNT};
-use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::kind_of::KindOfMask;
 use game_engine::thing::thing_template::WeaponTemplateSet as EngineWeaponTemplateSet;
 use std::cmp::Reverse;
@@ -18,12 +20,6 @@ mod weapon_selection;
 #[path = "weapon_set_able.rs"]
 mod weapon_set_able;
 pub use weapon_set_able::{apparent_controller_blocks_player, get_victim_anti_mask};
-
-/// Wave 419: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
 
 pub use generals_sim::weapon::{
     WeaponChoiceCriteria, WeaponLockType, WeaponSetFlags, WeaponSetType,
@@ -68,12 +64,7 @@ impl WeaponTemplateSet {
 
     /// Clear all weapon template data
     pub fn clear(&mut self) {
-        self.conditions.clear_all();
-        self.weapon_templates = [None, None, None];
-        self.auto_choose_mask = [0xffffffff; 3];
-        self.preferred_against = [KindOfMask::empty(); 3];
-        self.is_reload_time_shared = false;
-        self.is_weapon_lock_shared_across_sets = false;
+        *self = Self::new();
     }
 
     /// Build a game-logic weapon template set from an engine weapon set definition.
@@ -82,7 +73,7 @@ impl WeaponTemplateSet {
         mut resolver: F,
     ) -> Result<Self, WeaponSetConversionError>
     where
-        F: FnMut(&AsciiString) -> Option<Arc<WeaponTemplate>>,
+        F: FnMut(&str) -> Option<Arc<WeaponTemplate>>,
     {
         let mut result = WeaponTemplateSet::new();
         let engine_flags = engine_set.types();
@@ -99,13 +90,17 @@ impl WeaponTemplateSet {
         }
 
         for slot_index in 0..WEAPONSLOT_COUNT {
-            if let Some(name) = engine_set.weapon_template_name(slot_index) {
-                if !name.is_empty() {
-                    let ascii_name = AsciiString::from(name.as_str());
-                    if let Some(weapon) = resolver(&ascii_name) {
-                        result.weapon_templates[slot_index] = Some(weapon);
-                    }
+            if let Some(name) = engine_set.weapon_template_name(slot_index)
+                && !name.is_empty()
+                && !name.as_str().eq_ignore_ascii_case("NONE")
+            {
+                let template = resolver(name);
+                if template.is_none() {
+                    log::warn!(
+                        "Weapon set slot {slot_index} references unavailable weapon '{name}'"
+                    );
                 }
+                result.weapon_templates[slot_index] = template;
             }
 
             result.auto_choose_mask[slot_index] = engine_set.auto_choose_mask(slot_index);
@@ -151,18 +146,15 @@ impl Default for WeaponTemplateSet {
     }
 }
 
-// DamageTypeFlags is defined in src/damage.rs
-// Import with: use crate::damage::DamageTypeFlags;
-
 /// Main weapon set managing multiple weapons and their coordination
 #[derive(Debug)]
 pub struct WeaponSet {
-    /// Current active weapon template set
-    current_weapon_template_set: Option<Arc<WeaponTemplateSet>>,
-    /// All available weapon template sets
-    weapon_template_sets: Vec<Arc<WeaponTemplateSet>>,
-    /// Actual weapon instances
-    weapons: [Option<Weapon>; 3], // PRIMARY, SECONDARY, TERTIARY
+    /// Append-only, in authored order. The index survives vector growth.
+    weapon_template_sets: Vec<WeaponTemplateSet>,
+    selected_set: Option<usize>,
+    /// Only an armed set needs per-slot ammo, barrel and shot clocks.
+    weapons: Option<Box<[Option<Weapon>; WEAPONSLOT_COUNT]>>,
+    conditions: WeaponSetFlags,
     /// Currently selected weapon
     current_weapon: WeaponSlotType,
     /// Current weapon lock status
@@ -172,9 +164,10 @@ pub struct WeaponSet {
 impl WeaponSet {
     pub fn new() -> Self {
         Self {
-            current_weapon_template_set: None,
+            selected_set: None,
             weapon_template_sets: Vec::new(),
-            weapons: [None, None, None],
+            weapons: None,
+            conditions: WeaponSetFlags::new(),
             current_weapon: WeaponSlotType::Primary,
             current_weapon_locked_status: WeaponLockType::NotLocked,
         }
@@ -182,30 +175,146 @@ impl WeaponSet {
 
     /// Add a weapon template set
     pub fn add_weapon_template_set(&mut self, template_set: WeaponTemplateSet) {
-        self.weapon_template_sets.push(Arc::new(template_set));
+        self.weapon_template_sets.push(template_set);
+    }
+
+    pub(crate) fn install_template_sets(
+        &mut self,
+        sets: &[EngineWeaponTemplateSet],
+        store: &super::WeaponStore,
+        object: ObjectID,
+    ) {
+        self.weapon_template_sets.reserve_exact(sets.len());
+        for definition in sets {
+            match WeaponTemplateSet::from_engine_set(definition, |name| {
+                store.find_weapon_template_ci(name).cloned()
+            }) {
+                Ok(set) => self.add_weapon_template_set(set),
+                Err(error) => log::warn!("Object {object} weapon set skipped: {error}"),
+            }
+        }
     }
 
     pub fn has_weapon_template_sets(&self) -> bool {
         !self.weapon_template_sets.is_empty()
     }
 
-    /// C++ SparseMatchFinder::findBestInfoSlow: maximize matched bits, then
-    /// minimize missing bits. On a tie the first authored set wins.
+    fn selected_template(&self) -> Option<&WeaponTemplateSet> {
+        self.weapon_template_sets.get(self.selected_set?)
+    }
+
     pub fn find_weapon_template_set(
         &self,
         conditions: &WeaponSetFlags,
-    ) -> Option<Arc<WeaponTemplateSet>> {
+    ) -> Option<&WeaponTemplateSet> {
+        Self::best_match(&self.weapon_template_sets, *conditions).map(|(_, set)| set)
+    }
+
+    /// SparseMatchFinder::findBestInfoSlow maximizes matched bits, then
+    /// minimizes missing bits. On a tie the first authored set wins.
+    fn best_match(
+        sets: &[WeaponTemplateSet],
+        conditions: WeaponSetFlags,
+    ) -> Option<(usize, &WeaponTemplateSet)> {
         let available = conditions.bits();
-        self.weapon_template_sets
-            .iter()
-            .min_by_key(|set| {
-                let required = set.conditions.bits();
-                (
-                    Reverse((required & available).count_ones()),
-                    (required & !available).count_ones(),
-                )
-            })
-            .cloned()
+        sets.iter().enumerate().min_by_key(|(_, set)| {
+            let required = set.conditions.bits();
+            (
+                Reverse((required & available).count_ones()),
+                (required & !available).count_ones(),
+            )
+        })
+    }
+
+    pub(crate) const SLOTS: [WeaponSlotType; WEAPONSLOT_COUNT] = [
+        WeaponSlotType::Primary,
+        WeaponSlotType::Secondary,
+        WeaponSlotType::Tertiary,
+    ];
+
+    pub(crate) fn test_condition(&self, condition: WeaponSetType) -> bool {
+        self.conditions.test(condition)
+    }
+
+    pub(crate) fn set_condition(&mut self, condition: WeaponSetType, enabled: bool, frame: u32) {
+        if enabled {
+            self.conditions.set(condition);
+        } else {
+            self.conditions.clear(condition);
+        }
+        self.refresh(frame);
+    }
+
+    /// WeaponSet.cpp:275. An unchanged match keeps all per-instance state.
+    /// A new, unshared set starts on primary even for secondary-only spells.
+    pub(crate) fn refresh(&mut self, frame: u32) {
+        let Some((index, set)) = Self::best_match(&self.weapon_template_sets, self.conditions)
+        else {
+            return;
+        };
+        if self.selected_set == Some(index) {
+            return;
+        }
+        if !set.is_weapon_lock_shared_across_sets {
+            self.current_weapon_locked_status = WeaponLockType::NotLocked;
+            self.current_weapon = WeaponSlotType::Primary;
+        }
+        if set.has_any_weapons() {
+            let weapons = self.weapons.get_or_insert_with(Default::default);
+            for slot in Self::SLOTS.into_iter().rev() {
+                weapons[slot as usize] = set.get_weapon_template(slot).map(|template| {
+                    let mut weapon = Weapon::new(Arc::clone(template), slot);
+                    weapon.load_ammo_at(frame);
+                    weapon
+                });
+            }
+        } else {
+            self.weapons = None;
+        }
+        self.selected_set = Some(index);
+    }
+
+    pub(crate) fn is_reload_time_shared(&self) -> bool {
+        self.selected_template()
+            .is_some_and(|set| set.is_reload_time_shared)
+    }
+
+    /// Reloading the set and changing a bonus visit slots in order. Each
+    /// changed shared clock affects the next slot before it is evaluated.
+    pub(crate) fn update_reload_clocks(
+        &mut self,
+        mut update: impl FnMut(&mut Weapon, bool) -> bool,
+    ) {
+        let shared = self.is_reload_time_shared();
+        for slot in Self::SLOTS {
+            let Some(weapon) = self.get_weapon_in_slot_mut(slot) else {
+                continue;
+            };
+            if update(weapon, shared) && shared {
+                // Weapon.cpp:1961 forces a clip reload even when a bonus
+                // restarted a delay between shots.
+                weapon.set_status(WeaponStatus::ReloadingClip);
+                self.share_reload_from(slot);
+            }
+        }
+    }
+
+    /// A shared set copies the firing slot's deadline and status, never
+    /// the other slots' ammo, barrel counters or reload start times.
+    pub(crate) fn share_reload_from(&mut self, slot: WeaponSlotType) {
+        if !self.is_reload_time_shared() {
+            return;
+        }
+        let Some(weapons) = self.weapons.as_deref_mut() else {
+            return;
+        };
+        let (before, rest) = weapons.split_at_mut(slot as usize);
+        let Some((Some(source), after)) = rest.split_first_mut() else {
+            return;
+        };
+        for peer in before.iter_mut().chain(after).flatten() {
+            peer.share_reload_from(source);
+        }
     }
 
     /// Choose best weapon for target using the shared borrowed/registry selector.
@@ -230,76 +339,32 @@ impl WeaponSet {
         Ok(self.apply_weapon_selection(selection))
     }
 
-    /// Set weapon lock for specific weapon
-    ///
-    /// Matches C++ WeaponSet::setWeaponLock() from WeaponSet.cpp lines 1035-1065
-    ///
-    /// Logic:
-    /// - NOT_LOCKED: invalid call, returns false (use release_weapon_lock instead)
-    /// - LOCKED_PERMANENTLY: always sets weapon and lock, overriding any existing lock
-    /// - LOCKED_TEMPORARILY: only sets if current lock is NOT LOCKED_PERMANENTLY
+    /// WeaponSet.cpp:1035. A temporary request for a populated slot is
+    /// valid even when a permanent lock prevents switching to it.
     pub fn set_weapon_lock(
         &mut self,
         weapon_slot: WeaponSlotType,
         lock_type: WeaponLockType,
     ) -> bool {
-        // C++ line 1037-1041: NOT_LOCKED is invalid for set
-        if lock_type == WeaponLockType::NotLocked {
-            log::warn!("set_weapon_lock called with NotLocked; use release_weapon_lock instead");
+        if lock_type == WeaponLockType::NotLocked || self.get_weapon_in_slot(weapon_slot).is_none()
+        {
             return false;
         }
-
-        // C++ line 1045: Verify weapon exists in the requested slot
-        if self.get_weapon_in_slot(weapon_slot).is_none() {
-            return false;
-        }
-
-        // C++ lines 1047-1063: Apply lock based on type
-        if lock_type == WeaponLockType::LockedPermanently {
-            // Permanent lock always wins (C++ line 1047-1051)
+        if lock_type == WeaponLockType::LockedPermanently
+            || self.current_weapon_locked_status != WeaponLockType::LockedPermanently
+        {
             self.current_weapon = weapon_slot;
             self.current_weapon_locked_status = lock_type;
-            true
-        } else if lock_type == WeaponLockType::LockedTemporarily {
-            // Temporary lock only if not permanently locked (C++ line 1053-1055).
-            // The slot exists, so C++ still returns true when the permanent lock wins.
-            if self.current_weapon_locked_status != WeaponLockType::LockedPermanently {
-                self.current_weapon = weapon_slot;
-                self.current_weapon_locked_status = lock_type;
-            }
-            true
-        } else {
-            false
         }
+        true
     }
 
-    /// Release weapon lock
-    /// C++ Reference: WeaponSet.cpp:1070-1090
-    ///
-    /// - LOCKED_PERMANENTLY: releases ALL locks regardless of current lock type
-    /// - LOCKED_TEMPORARILY: only releases if current lock is temporary
+    /// WeaponSet.cpp:1070. A permanent release also clears temporary locks.
     pub fn release_weapon_lock(&mut self, lock_type: WeaponLockType) {
-        if self.current_weapon_locked_status == WeaponLockType::NotLocked {
-            return; // Nothing to do
-        }
-
-        if lock_type == WeaponLockType::LockedPermanently {
-            // All locks released (matches C++ WeaponSet.cpp:1075-1078)
+        if lock_type == WeaponLockType::LockedPermanently
+            || lock_type == self.current_weapon_locked_status
+        {
             self.current_weapon_locked_status = WeaponLockType::NotLocked;
-        } else if lock_type == WeaponLockType::LockedTemporarily {
-            // Only unlocked if the current lock is temporary
-            // (matches C++ WeaponSet.cpp:1080-1084)
-            if self.current_weapon_locked_status == WeaponLockType::LockedTemporarily {
-                self.current_weapon_locked_status = WeaponLockType::NotLocked;
-            }
-        } else {
-            debug_assert!(
-                false,
-                "release_weapon_lock called with NotLocked; this matches invalid C++ call path"
-            );
-            log::warn!(
-                "release_weapon_lock called with NotLocked; call site should pass Temporary or Permanent"
-            );
         }
     }
 
@@ -310,7 +375,7 @@ impl WeaponSet {
 
     /// Get weapon in specific slot
     pub fn get_weapon_in_slot(&self, slot: WeaponSlotType) -> Option<&Weapon> {
-        self.weapons.get(slot as usize)?.as_ref()
+        self.weapons.as_deref()?[slot as usize].as_ref()
     }
 
     /// Get weapon in weapon slot (alias for compatibility)
@@ -320,7 +385,7 @@ impl WeaponSet {
 
     /// Get mutable weapon in specific slot
     pub fn get_weapon_in_slot_mut(&mut self, slot: WeaponSlotType) -> Option<&mut Weapon> {
-        self.weapons.get_mut(slot as usize)?.as_mut()
+        self.weapons.as_deref_mut()?[slot as usize].as_mut()
     }
 
     /// Get current weapon
@@ -336,12 +401,12 @@ impl WeaponSet {
 
     /// Filled slots in primary, secondary, tertiary order.
     pub(crate) fn equipped(&self) -> impl Iterator<Item = &Weapon> {
-        self.weapons.iter().flatten()
+        self.weapons.as_deref().into_iter().flatten().flatten()
     }
 
     /// Check if weapon set has any weapons
     pub fn has_any_weapon(&self) -> bool {
-        self.weapons.iter().any(Option::is_some)
+        self.weapons.is_some()
     }
 
     /// Legacy alias used by object code during the C++ parity port.
@@ -363,17 +428,23 @@ impl WeaponSet {
     /// True when every filled slot is OUT_OF_AMMO. Empty slots do not count.
     /// An all-empty set is true, matching WeaponSet.cpp:968-980.
     pub fn is_out_of_ammo(&self) -> bool {
-        self.equipped().all(|weapon| {
-            weapon.peek_status_at(crate::helpers::TheGameLogic::get_frame())
-                == WeaponStatus::OutOfAmmo
-        })
+        self.equipped()
+            .all(|weapon| weapon.get_status() == WeaponStatus::OutOfAmmo)
     }
 
     /// C++ WeaponSet.cpp:1011-1029: unsigned percent 0..100, truncated, stop at 100.
     pub fn get_most_percent_ready_to_fire_any_weapon(&self) -> u32 {
+        self.most_ready(Weapon::get_percent_ready_to_fire)
+    }
+
+    pub(crate) fn most_ready_at(&self, frame: u32) -> u32 {
+        self.most_ready(|weapon| weapon.get_percent_ready_to_fire_at(frame))
+    }
+
+    fn most_ready(&self, readiness: impl Fn(&Weapon) -> f32) -> u32 {
         let mut most_ready = 0;
         for weapon in self.equipped() {
-            most_ready = most_ready.max((weapon.get_percent_ready_to_fire() * 100.0) as u32);
+            most_ready = most_ready.max((readiness(weapon) * 100.0) as u32);
             if most_ready >= 100 {
                 break;
             }
@@ -383,7 +454,7 @@ impl WeaponSet {
 
     /// Clear leech range mode for all weapons
     pub fn clear_leech_range_mode_for_all_weapons(&mut self) {
-        for weapon in self.weapons.iter_mut().flatten() {
+        for weapon in self.weapons.as_deref_mut().into_iter().flatten().flatten() {
             weapon.set_leech_range_active(false);
         }
     }
@@ -409,7 +480,14 @@ mod tests {
         template.primary_damage = 10.0;
         assert!(!object.has_any_weapon());
         assert!(!object.is_out_of_ammo());
-        object.weapon_set.weapons[slot as usize] = Some(Weapon::new(Arc::new(template), slot));
+        let mut base = WeaponTemplateSet::new();
+        base.weapon_templates[slot as usize] = Some(Arc::new(template));
+        object.weapon_set.add_weapon_template_set(base);
+        let mut disarmed = WeaponTemplateSet::new();
+        disarmed.conditions.set(WeaponSetType::PlayerUpgrade);
+        object.weapon_set.add_weapon_template_set(disarmed);
+        object.refresh_weapon_set().unwrap();
+        assert!(object.get_current_weapon().is_none());
         assert!(object.has_any_weapon());
         assert!(object.has_any_damage_weapon());
         assert!(object.has_weapon_to_deal_damage_type(DamageType::SmallArms));
@@ -418,10 +496,124 @@ mod tests {
         assert_eq!(object.get_current_weapon().unwrap().0.get_name(), "Sidearm");
         object.release_weapon_lock(WeaponLockType::LockedTemporarily);
         assert!(!object.weapon_set.is_current_weapon_locked());
-        object.weapon_set.weapons[slot as usize] = None;
+        object.set_weapon_set_flag(WeaponSetType::PlayerUpgrade);
+        assert!(object.weapon_set.weapons.is_none());
         assert!(!object.has_any_weapon());
         assert!(!object.has_any_damage_weapon());
         assert!(object.get_current_weapon().is_none());
+    }
+
+    #[test]
+    fn typed_sets_resolve_in_the_owner_and_refresh_only_on_a_different_match() {
+        use crate::weapon::{WeaponBonus, WeaponStore};
+        use game_engine::thing::thing_template::ThingTemplate;
+
+        let slot = WeaponSlotType::Secondary;
+        let mut template = ThingTemplate::new();
+        let mut base = EngineWeaponTemplateSet::new();
+        base.set_weapon_template_name(slot as usize, Some("sidearm".into()));
+        template.add_weapon_template_set(base);
+        let mut upgrade = EngineWeaponTemplateSet::new();
+        upgrade
+            .types_mut()
+            .set(WeaponSetType::PlayerUpgrade as usize, true);
+        upgrade.set_weapon_template_name(slot as usize, Some("Rifle".into()));
+        upgrade.set_weapon_lock_shared_across_sets(true);
+        template.add_weapon_template_set(upgrade);
+        let mut object = Object::new_test_from_template(
+            19,
+            100.0,
+            crate::helpers::adapt_owned_thing_template(Arc::new(template)),
+        );
+        let owner = crate::system::engine_stores::new_world_services();
+        object.bind_owner_world_for_test(&owner);
+        let mut store = WeaponStore::new();
+        let mut sidearm = WeaponTemplate::new("Sidearm".into());
+        sidearm.clip_size = 3;
+        sidearm.is_shows_ammo_pips = true;
+        store.add_weapon_template(sidearm);
+        store.add_weapon_template(WeaponTemplate::new("Rifle".into()));
+        *owner.weapon_store().write() = Some(store);
+
+        object.run_on_create();
+        assert_eq!(object.get_ammo_pip_info(), (3, 3));
+        assert!(object.set_weapon_lock(slot, WeaponLockType::LockedPermanently));
+        let weapon = object.get_weapon_in_slot_mut(slot).unwrap();
+        weapon.commit_accepted_shot(0, &WeaponBonus::new(), |lo, _| lo);
+        object.refresh_weapon_set().unwrap();
+        object.set_weapon_set_flag(WeaponSetType::Hero);
+        assert_eq!(object.get_ammo_pip_info(), (3, 2));
+        assert!(object.weapon_set.is_current_weapon_locked());
+
+        object.set_weapon_set_flag(WeaponSetType::PlayerUpgrade);
+        assert!(object.test_weapon_set_flag(WeaponSetType::PlayerUpgrade));
+        assert_eq!(object.get_current_weapon().unwrap().0.get_name(), "Rifle");
+        assert!(object.weapon_set.is_current_weapon_locked());
+        object.clear_weapon_set_flag(WeaponSetType::PlayerUpgrade);
+        assert!(!object.weapon_set.is_current_weapon_locked());
+        assert!(object.get_current_weapon().is_none());
+        assert_eq!(object.get_ammo_pip_info(), (3, 3));
+    }
+
+    #[test]
+    fn shared_reload_copies_the_last_slots_clock_without_copying_ammo() {
+        use crate::weapon::WeaponBonus;
+
+        let mut object = Object::new_test(91, 100.0);
+        let mut set = WeaponTemplateSet::new();
+        set.is_reload_time_shared = true;
+        for (index, size, reload) in [(0, 7, 4), (2, 3, 12)] {
+            let mut gun = WeaponTemplate::new(format!("Weapon{index}"));
+            gun.clip_size = size;
+            gun.clip_reload_time = reload;
+            gun.min_delay_between_shots = 6;
+            gun.max_delay_between_shots = 6;
+            set.weapon_templates[index] = Some(Arc::new(gun));
+        }
+        object.weapon_set.add_weapon_template_set(set);
+        object.refresh_weapon_set().unwrap();
+        assert!(object.set_weapon_lock(WeaponSlotType::Primary, WeaponLockType::LockedPermanently));
+        assert!(
+            object.set_weapon_lock(WeaponSlotType::Tertiary, WeaponLockType::LockedTemporarily)
+        );
+        object.release_weapon_lock(WeaponLockType::NotLocked);
+        object.release_weapon_lock(WeaponLockType::LockedTemporarily);
+        assert!(object.weapon_set.is_current_weapon_locked());
+        let (weapon, slot) = object.get_current_weapon().unwrap();
+        assert_eq!(slot, WeaponSlotType::Primary);
+        assert_eq!(weapon.get_remaining_ammo_at(0), 7);
+        object
+            .get_weapon_in_slot_mut(slot)
+            .unwrap()
+            .commit_accepted_shot(0, &WeaponBonus::new(), |lo, _| lo);
+        object.weapon_set.share_reload_from(slot);
+        let peer = object.get_weapon_in_slot(WeaponSlotType::Tertiary).unwrap();
+        assert_eq!(peer.peek_status_at(5), WeaponStatus::BetweenFiringShots);
+        assert_eq!(peer.get_remaining_ammo_at(5), 3);
+        assert_eq!(
+            object
+                .get_current_weapon()
+                .unwrap()
+                .0
+                .get_remaining_ammo_at(5),
+            6
+        );
+        object.reload_all_ammo(false).unwrap();
+        assert_eq!(object.weapon_set.most_ready_at(6), 50);
+        for weapon in object.weapon_set.equipped() {
+            assert_eq!(weapon.peek_status_at(11), WeaponStatus::ReloadingClip);
+            assert_eq!(weapon.peek_status_at(12), WeaponStatus::ReadyToFire);
+        }
+        object.reload_all_ammo(true).unwrap();
+        assert_eq!(object.get_most_percent_ready_to_fire_any_weapon(), 100);
+        assert_eq!(
+            object
+                .get_current_weapon()
+                .unwrap()
+                .0
+                .get_remaining_ammo_at(0),
+            7
+        );
     }
 
     #[test]
@@ -435,12 +627,12 @@ mod tests {
         weapons.add_weapon_template_set(WeaponTemplateSet::new());
         weapons.add_weapon_template_set(partial);
         let selected = weapons.find_weapon_template_set(&available).unwrap();
-        assert!(Arc::ptr_eq(&selected, &weapons.weapon_template_sets[1]));
+        assert!(std::ptr::eq(selected, &weapons.weapon_template_sets[1]));
         let mut exact = WeaponTemplateSet::new();
         exact.conditions = available;
         weapons.add_weapon_template_set(exact.clone());
         weapons.add_weapon_template_set(exact);
         let selected = weapons.find_weapon_template_set(&available).unwrap();
-        assert!(Arc::ptr_eq(&selected, &weapons.weapon_template_sets[2]));
+        assert!(std::ptr::eq(selected, &weapons.weapon_template_sets[2]));
     }
 }

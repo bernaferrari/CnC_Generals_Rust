@@ -26,7 +26,6 @@ use crate::object::drawable::{Drawable, DrawableArcExt, DrawableThingHandle, Dra
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::SpecialPowerTemplate;
 use crate::object::{Object, WEAPONSLOT_COUNT};
-use crate::weapon::WeaponBonusSet;
 use game_engine::common::audio::audio_event_rts::{
     AudioEventOwnerResolver, register_audio_event_owner_resolver,
 };

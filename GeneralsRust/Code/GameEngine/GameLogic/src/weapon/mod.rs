@@ -28,6 +28,8 @@ pub(crate) mod weapon_bonus;
 mod weapon_history;
 mod weapon_instance;
 mod weapon_instance_combat;
+mod shell_flight;
+pub(crate) use weapon_instance_combat::ShotAim;
 mod weapon_range;
 
 // One runtime stack: `template`, `weapon_instance`, and `store` provide

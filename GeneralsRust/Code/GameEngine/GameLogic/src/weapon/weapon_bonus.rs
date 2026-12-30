@@ -1,6 +1,5 @@
 //! C++ `Weapon::computeBonus` (Weapon.cpp:1797-1816).
 
-use crate::helpers::TheGameLogic;
 use crate::object::registry::OBJECT_REGISTRY;
 
 use generals_sim::weapon::{
@@ -54,8 +53,8 @@ impl Weapon {
 
     /// Same bonus math as `compute_bonus`, but the caller already holds the object.
     pub(crate) fn bonus_from_flags(&self, flags: WeaponBonusConditionFlags) -> WeaponBonus {
-        let global = TheGameLogic::get_global_weapon_bonus_set();
-        self.bonus_from_supplied_flags(flags, global.as_ref())
+        let world = crate::system::engine_stores::try_active_services();
+        self.bonus_from_supplied_flags(flags, world.as_ref().map(|w| w.global_weapon_bonus_set()))
     }
 
     /// Original bonus composition, with effective match definitions supplied.

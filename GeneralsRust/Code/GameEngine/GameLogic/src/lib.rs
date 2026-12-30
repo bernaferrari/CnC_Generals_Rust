@@ -252,14 +252,8 @@ fn update_with_optional_load_screen_hooks(
         GameLogicError::SystemNotInitialized(format!("GameLogic update failed: {}", e))
     })?;
 
-    // Get current frame for AI update
-    let frame = {
-        let mutex = get_game_logic();
-        let logic = mutex.lock().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire GameLogic lock: {}", e))
-        })?;
-        logic.get_frame()
-    };
+    let world = crate::system::engine_stores::active_services();
+    let frame = world.logic_frame();
 
     // Update AI system
     the_ai()
@@ -268,13 +262,7 @@ fn update_with_optional_load_screen_hooks(
         .update(frame)
         .map_err(GameLogicError::Ai)?;
 
-    // Update weapon system. Fire after the store lock drops.
-    let due = with_weapon_store_mut(|store| store.take_due_delayed_damage())?;
-    for info in due {
-        crate::weapon::WeaponStore::apply_delayed_damage(info)?;
-    }
-
-    Ok(())
+    crate::weapon::WeaponStore::resolve_due(&world, frame)
 }
 
 /// Get the current version of the game logic system

@@ -159,6 +159,11 @@ pub struct WorldServices {
     session_flags: SessionLogicFlags,
     /// Per-world Common TheXxx bag (RNG, ThingFactory, CRC flags).
     common: Arc<CommonServices>,
+    /// Immutable match definitions, also available while the logic driver is borrowed.
+    weapon_bonuses: crate::weapon::WeaponBonusSet,
+    // Shared with this world's driver. An object can fire while that driver
+    // is already mutably borrowed, so reading time must not re-lock it.
+    pub(super) logic_clock: Arc<AtomicU32>,
     /// This world's client-visual random stream (C++ GameClientRandomValue for
     /// logic-side draws); isolated per world, not Common's shared stream.
     client_random: parking_lot::Mutex<game_engine::common::random_value::RandomState>,
@@ -288,6 +293,8 @@ impl WorldServices {
             terrain: Arc::new(RwLock::new(crate::terrain::TerrainLogic::new())),
             radar_updates: Mutex::new(VecDeque::new()),
             session_flags: SessionLogicFlags::default(),
+            weapon_bonuses: crate::weapon::WeaponBonusSet::new(),
+            logic_clock: Arc::default(),
             locomotor_store: crate::locomotor::new_locomotor_store(common.ini.locomotor_handle()),
             common,
             core_ai: std::sync::Weak::new(),
@@ -456,10 +463,7 @@ impl WorldServices {
         if plus != 0 {
             return plus - 1;
         }
-        self.object_registry
-            .owning_logic()
-            .and_then(|logic| logic.lock().ok().map(|logic| logic.get_frame()))
-            .unwrap_or(0)
+        self.logic_clock.load(std::sync::atomic::Ordering::Relaxed)
     }
     /// C++ `TheGameLogic->destroyObject(obj)` on this world's own GameLogic.
     pub(crate) fn destroy_logic_object(
@@ -756,6 +760,10 @@ impl WorldServices {
             |stores| &mut stores.rank_info_store,
         )
     }
+    pub(crate) fn global_weapon_bonus_set(&self) -> &crate::weapon::WeaponBonusSet {
+        &self.weapon_bonuses
+    }
+
     pub(crate) fn weapon_store(
         &self,
     ) -> ProjectedRwLock<WorldDefStores, Option<crate::weapon::WeaponStore>> {

@@ -49,13 +49,6 @@ pub(crate) trait AiStateRuntime {
         None
     }
 
-    fn base_aim_targeter_for(
-        &self,
-        _firing_owner: &std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-    ) -> Option<crate::object::unit::BaseAimTargeter<'_>> {
-        None
-    }
-
     fn command_target_matching(&self, id: ObjectID) -> Option<&crate::object::Object> {
         self.command_target().filter(|target| target.get_id() == id)
     }

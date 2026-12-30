@@ -1,14 +1,11 @@
-//! Leftover WeaponStore (canonical crate::weapon::WeaponStore) extracted from weapon/mod.rs.
+//! Per-world weapon definitions and scheduled impacts.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
-use crate::common::Coord3D;
 use crate::damage::{DamageType, DeathType};
-use crate::helpers::TheGameLogic;
 use crate::{GameLogicError, GameLogicResult};
 
-use super::helpers::{INVALID_OBJECT_ID, ObjectId};
 use super::masks_enums::*;
 use super::template::WeaponTemplate;
 use super::weapon_instance::Weapon;
@@ -34,16 +31,7 @@ pub struct WeaponStore {
     host_bootstrap_admission: HostBootstrapAdmission,
 }
 
-/// Delayed damage information
-#[derive(Debug)]
-pub struct WeaponDelayedDamageInfo {
-    pub(crate) delayed_weapon: Arc<WeaponTemplate>,
-    pub(crate) delay_damage_pos: Coord3D,
-    pub(crate) delay_damage_frame: u32,
-    pub(crate) delay_source_id: ObjectId,
-    pub(crate) delay_intended_victim_id: ObjectId,
-    pub(crate) bonus: WeaponBonus,
-}
+pub use super::weapon_instance_combat::WeaponDelayedDamageInfo;
 
 impl WeaponStore {
     pub fn new() -> Self {
@@ -174,34 +162,26 @@ impl WeaponStore {
             template.fire_ocl_names = source.fire_ocl.clone();
             template.projectile_detonation_ocl_names = source.projectile_detonate_ocl.clone();
             template.projectile_exhaust_names = source.projectile_exhaust.clone();
-            let mut bonus_set = WeaponBonusSet::new();
             for (condition, row) in source.weapon_bonus.iter().enumerate() {
+                let Some(condition) = bonus_condition_from_index(condition) else {
+                    continue;
+                };
                 let mut bonus = WeaponBonus::new();
                 let mut used = false;
                 for (field, value) in row.iter().copied().enumerate() {
-                    if (value - 1.0).abs() > f32::EPSILON {
-                        if let Some(field) = bonus_field_from_index(field) {
-                            bonus.set_field(field, value);
-                            used = true;
-                        }
+                    if (value - 1.0).abs() > f32::EPSILON
+                        && let Some(field) = bonus_field_from_index(field)
+                    {
+                        bonus.set_field(field, value);
+                        used = true;
                     }
                 }
                 if used {
-                    if let Some(condition) = bonus_condition_from_index(condition) {
-                        bonus_set.set_bonus(condition, bonus);
-                    }
+                    template
+                        .extra_bonus
+                        .get_or_insert_with(WeaponBonusSet::new)
+                        .set_bonus(condition, bonus);
                 }
-            }
-            if bonus_set
-                .get_bonus(WeaponBonusConditionType::Garrisoned)
-                .is_some()
-                || source
-                    .weapon_bonus
-                    .iter()
-                    .flatten()
-                    .any(|value| (*value - 1.0).abs() > f32::EPSILON)
-            {
-                template.extra_bonus = Some(bonus_set);
             }
             self.add_weapon_template(template);
         }
@@ -259,26 +239,47 @@ impl WeaponStore {
         self.host_bootstrap_admission = HostBootstrapAdmission::Complete;
     }
 
-    /// Pull hits that are due. Callers must fire them after releasing the store lock.
-    /// `private_fire_weapon` queues projectileless damage through `with_weapon_store_mut`.
-    pub fn take_due_delayed_damage(&mut self) -> Vec<WeaponDelayedDamageInfo> {
-        let current_frame = TheGameLogic::get_frame();
-        let mut due = Vec::new();
-        let mut i = 0;
-        while i < self.delayed_damage_info.len() {
-            if self.delayed_damage_info[i].delay_damage_frame <= current_frame {
-                due.push(self.delayed_damage_info.remove(i));
-            } else {
-                i += 1;
+    /// Preserve insertion order and release the definition lock before damage
+    /// can dispatch callbacks or schedule a second impact.
+    pub fn resolve_due(
+        world: &crate::system::engine_stores::WorldServices,
+        frame: u32,
+    ) -> GameLogicResult<()> {
+        let due = {
+            let cell = world.weapon_store();
+            let mut guard = cell.write();
+            let Some(store) = guard.as_mut() else {
+                return Ok(());
+            };
+            store
+                .delayed_damage_info
+                .extract_if(.., |hit| hit.frame <= frame)
+                .collect::<Vec<_>>()
+        };
+        // A contended target can retry after its guard drops. Never replay
+        // completed impacts or let one failed hit discard the rest of a volley.
+        let mut result = Ok(());
+        let mut deferred = Vec::new();
+        for impact in due {
+            match impact.resolve(world) {
+                Ok(()) => (),
+                Err(crate::object::ObjectError::WeaponImpactBusy) => deferred.push(impact),
+                Err(error) if result.is_ok() => {
+                    result = Err(GameLogicError::ModuleError(error.to_string()))
+                }
+                Err(error) => log::warn!("additional weapon impact failed: {error}"),
             }
         }
-        due
-    }
-
-    /// Update the weapon store (process delayed damage).
-    /// Firing happens outside the store lock. This only drains due entries.
-    pub fn update(&mut self) -> GameLogicResult<Vec<WeaponDelayedDamageInfo>> {
-        Ok(self.take_due_delayed_damage())
+        if !deferred.is_empty() {
+            let cell = world.weapon_store();
+            let mut guard = cell.write();
+            let store = guard.as_mut().ok_or_else(|| {
+                GameLogicError::ModuleError("weapon store removed during delivery".into())
+            })?;
+            deferred.append(&mut store.delayed_damage_info);
+            store.delayed_damage_info = deferred;
+        }
+        result
     }
 
     /// Find weapon template by name.
@@ -316,7 +317,10 @@ impl WeaponStore {
     }
 
     /// Add a new weapon template. Assigns a NameKey when the leftover key is 0.
-    pub fn add_weapon_template(&mut self, template: impl Into<WeaponTemplate>) -> Arc<WeaponTemplate> {
+    pub fn add_weapon_template(
+        &mut self,
+        template: impl Into<WeaponTemplate>,
+    ) -> Arc<WeaponTemplate> {
         let mut template = template.into();
         if template.name_key == 0 && !template.name.is_empty() {
             template.name_key = NameKeyGenerator::name_to_key(&template.name);
@@ -325,12 +329,9 @@ impl WeaponStore {
         if template.historic_bonus_weapon.is_none()
             && !template.historic_bonus_weapon_name.is_empty()
         {
-            if let Some(bonus) = self
+            template.historic_bonus_weapon = self
                 .find_weapon_template_ci(&template.historic_bonus_weapon_name)
-                .cloned()
-            {
-                template.historic_bonus_weapon = Some(Arc::downgrade(&bonus));
-            }
+                .map(Arc::downgrade);
         }
         let name = template.name.clone();
         let name_key = template.name_key;
@@ -357,59 +358,6 @@ impl WeaponStore {
     pub fn get_template_names(&self) -> Vec<String> {
         self.weapon_templates.keys().cloned().collect()
     }
-
-    /// Set delayed damage
-    pub(crate) fn set_delayed_damage(
-        &mut self,
-        weapon: &Arc<WeaponTemplate>,
-        pos: &Coord3D,
-        which_frame: u32,
-        source_id: ObjectId,
-        victim_id: ObjectId,
-        bonus: &WeaponBonus,
-    ) {
-        let damage_info = WeaponDelayedDamageInfo {
-            delayed_weapon: Arc::clone(weapon),
-            delay_damage_pos: *pos,
-            delay_damage_frame: which_frame,
-            delay_source_id: source_id,
-            delay_intended_victim_id: victim_id,
-            bonus: bonus.clone(),
-        };
-
-        self.delayed_damage_info.push(damage_info);
-    }
-
-    /// Set delayed damage when only a template reference is available.
-    pub fn set_delayed_damage_from_template(
-        &mut self,
-        weapon: &WeaponTemplate,
-        pos: &Coord3D,
-        which_frame: u32,
-        source_id: ObjectId,
-        victim_id: ObjectId,
-        bonus: &WeaponBonus,
-    ) {
-        let weapon = Arc::new(weapon.clone());
-        self.set_delayed_damage(&weapon, pos, which_frame, source_id, victim_id, bonus);
-    }
-
-    /// Process delayed damage
-    pub fn apply_delayed_damage(damage_info: WeaponDelayedDamageInfo) -> GameLogicResult<()> {
-        let mut temp_weapon = Weapon::new(damage_info.delayed_weapon, WeaponSlotType::Primary);
-        let victim = (damage_info.delay_intended_victim_id != INVALID_OBJECT_ID)
-            .then_some(damage_info.delay_intended_victim_id);
-        temp_weapon
-            .deal_damage_internal(
-                damage_info.delay_source_id,
-                victim,
-                &damage_info.delay_damage_pos,
-                &damage_info.bonus,
-                false,
-            )
-            .map_err(|err| GameLogicError::ModuleError(err.to_string()))?;
-        Ok(())
-    }
 }
 
 impl Default for WeaponStore {
@@ -424,8 +372,7 @@ fn try_weapon_store_cell() -> Option<
         Option<WeaponStore>,
     >,
 > {
-    crate::system::engine_stores::try_active_services()
-        .map(|services| services.weapon_store())
+    crate::system::engine_stores::try_active_services().map(|services| services.weapon_store())
 }
 
 fn weapon_store_cell() -> GameLogicResult<

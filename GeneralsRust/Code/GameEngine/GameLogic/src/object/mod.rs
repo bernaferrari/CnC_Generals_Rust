@@ -989,6 +989,9 @@ pub enum ObjectError {
     #[error("Target is invalid or destroyed")]
     TargetInvalid,
 
+    #[error("A weapon impact is waiting for an object borrow")]
+    WeaponImpactBusy,
+
     #[error("Weapon fire failed: {0}")]
     WeaponFireFailed(String),
 

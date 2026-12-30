@@ -1,23 +1,430 @@
-//! Minimal no-op stubs for `Weapon` combat/firing/FX helpers.
+//! Legacy object delivery. Sim decides travel, blast eligibility and damage.
+//! The receiving world owns target identities and the deferred impact queue.
 
-use std::sync::{Arc, RwLock};
+use super::{WeaponAffectsMask, WeaponBonus, WeaponSlotType, WeaponTemplate};
+use crate::common::KindOf;
+use crate::common::{Coord3D, ObjectID, ObjectStatusTypes, PlayerMaskType};
+use crate::damage::DamageInfo;
+use crate::object::{Object, ObjectError};
+use crate::path::PathfindLayerEnum;
+use crate::system::engine_stores::WorldServices;
+use game_engine::common::common_services::{LogicRandom, ReceivingLogicRandom};
+use generals_sim::combat::damage_admission::{
+    DamageHitWeaponFacts, DamageSourceFacts, RadiusVictimAdmission, build_damage_victim_hit,
+    evaluate_radius_victim_admission, radius_damage_cone_allows,
+};
+use generals_sim::weapon::{WeaponDeliveryDecision, WeaponDeliveryFacts, evaluate_weapon_delivery};
+use glam::Vec3;
+use std::sync::{Arc, RwLock, Weak};
 
-use crate::common::Coord3D;
+type Actor = Arc<RwLock<Object>>;
 
-use super::helpers::ObjectId;
-use super::masks_enums::{WeaponBonus, WeaponError};
-use super::weapon_instance::Weapon;
+// Only a failure *before* the first damage callback may be retried.
+fn impact_lock_error<T>(err: std::sync::TryLockError<T>) -> ObjectError {
+    match err {
+        std::sync::TryLockError::WouldBlock => ObjectError::WeaponImpactBusy,
+        std::sync::TryLockError::Poisoned(_) => ObjectError::LockPoisoned,
+    }
+}
 
-impl Weapon {
-    pub(crate) fn deal_damage_internal(
-        &mut self,
-        _source_obj_id: ObjectId,
-        _target_obj_id: Option<ObjectId>,
-        _impact_pos: &Coord3D,
-        _bonus: &WeaponBonus,
-        _is_projectile_detonation: bool,
-    ) -> Result<u32, WeaponError> {
-        Ok(0)
+fn position(p: &Coord3D) -> Vec3 {
+    Vec3::new(p.x, p.y, p.z)
+}
+
+/// A delayed shot must never follow a recycled numeric ID into a new unit.
+#[derive(Debug)]
+struct Recipient {
+    id: ObjectID,
+    actor: Weak<RwLock<Object>>,
+}
+
+impl Recipient {
+    fn resolve(&self, world: &WorldServices) -> Option<Actor> {
+        let actor = world.object_registry().get_object(self.id)?;
+        self.actor.ptr_eq(&Arc::downgrade(&actor)).then_some(actor)
+    }
+}
+
+/// Snapshot the aim while the target is read-locked. Release that borrow
+/// before the same target may need a write lock for immediate damage.
+pub(crate) struct ShotAim {
+    point: Vec3,
+    target: Option<Recipient>,
+    layer: PathfindLayerEnum,
+    infantry: bool,
+}
+
+impl ShotAim {
+    pub(crate) fn ground(point: &Coord3D) -> Self {
+        Self {
+            point: position(point),
+            target: None,
+            layer: PathfindLayerEnum::Ground,
+            infantry: false,
+        }
     }
 
+    pub(crate) fn object(actor: &Actor, target: &Object) -> Self {
+        Self {
+            point: position(target.get_position()),
+            target: Some(Recipient {
+                id: target.get_id(),
+                actor: Arc::downgrade(actor),
+            }),
+            layer: PathfindLayerEnum::from_u32(target.get_layer() as u32),
+            infantry: target.is_kind_of(KindOf::Infantry),
+        }
+    }
+
+    fn offset(&mut self, world: &WorldServices, offset: glam::Vec2) -> Result<(), ObjectError> {
+        self.point.x += offset.x;
+        self.point.y += offset.y;
+        self.point.z = world
+            .terrain()
+            .try_read()
+            .map_err(|_| ObjectError::InvalidState)?
+            .get_layer_height(self.point.x, self.point.y, self.layer, None, true);
+        Ok(())
+    }
+
+    /// Weapon.cpp:950-1008. Projectileless non-laser hits still use victimPos.
+    fn scatter(
+        &mut self,
+        world: &WorldServices,
+        rule: &WeaponTemplate,
+        random: &mut impl LogicRandom,
+    ) -> Result<f32, ObjectError> {
+        let radius = rule.scatter_radius
+            + if self.infantry {
+                rule.infantry_inaccuracy_dist.max(0.0)
+            } else {
+                0.0
+            };
+        if radius <= 0.0 {
+            return Ok(0.0);
+        }
+        let distance = random.next_real(0.0, radius);
+        let angle = random.next_real(0.0, std::f32::consts::TAU);
+        if rule.is_laser() || has_projectile(rule) {
+            self.offset(world, glam::Vec2::from_angle(angle) * distance)?;
+        }
+        Ok(distance)
+    }
+}
+
+fn has_projectile(rule: &WeaponTemplate) -> bool {
+    let name = rule.projectile_name.trim();
+    !name.is_empty() && !name.eq_ignore_ascii_case("none")
+}
+
+#[derive(Debug)]
+pub struct WeaponDelayedDamageInfo {
+    pub(super) frame: u32,
+    template: Arc<WeaponTemplate>,
+    origin: ObjectID,
+    launcher: Weak<RwLock<Object>>,
+    target: Option<Recipient>,
+    point: Vec3,
+    bonus: WeaponBonus,
+}
+
+impl WeaponDelayedDamageInfo {
+    pub(crate) fn deliver(
+        world: &WorldServices,
+        source: &mut Object,
+        slot: WeaponSlotType,
+        bonus: WeaponBonus,
+        mut aim: ShotAim,
+        frame: u32,
+    ) -> Result<(), ObjectError> {
+        let weapon = source
+            .get_weapon_in_slot(slot)
+            .ok_or(ObjectError::NoWeapon)?;
+        let template = Arc::clone(weapon.get_template());
+        let mut random = ReceivingLogicRandom::new(world.common());
+        // Pick from a tentative sequence. Rejected shots retain their pattern.
+        let mut pattern = (!template.scatter_targets.is_empty()).then(|| weapon.instance.clone());
+        if let Some(offset) = pattern.as_mut().and_then(|p| {
+            p.take_scatter_offset(&template, |last| random.next_int(0, last) as usize)
+        }) {
+            aim.target = None;
+            aim.infantry = false;
+            aim.layer = PathfindLayerEnum::Ground;
+            aim.offset(world, offset)?;
+        }
+        let from = position(source.get_position());
+        let distance = from.distance(aim.point);
+        let scatter_radius = aim.scatter(world, &template, &mut random)?;
+        let ShotAim {
+            mut point, target, ..
+        } = aim;
+        if !distance.is_finite() {
+            return Err(ObjectError::TargetInvalid);
+        }
+        let decision = evaluate_weapon_delivery(WeaponDeliveryFacts {
+            has_projectile_template: has_projectile(&template),
+            is_projectile_detonation: false,
+            is_laser: template.is_laser(),
+            scatter_radius,
+            primary_damage_radius: template.get_primary_damage_radius(&bonus),
+            secondary_damage_radius: template.get_secondary_damage_radius(&bonus),
+            damage_dealt_at_self_position: template.damage_dealt_at_self_position,
+            source_victim_distance: distance,
+            weapon_speed: template.weapon_speed,
+            victim_exists: target.is_some(),
+            inflict_damage: true,
+            current_frame: frame,
+        });
+        let (due, at_source, direct) = match decision {
+            WeaponDeliveryDecision::ImmediateDamage {
+                damage_at_source,
+                damage_id_is_victim,
+            } => (frame, damage_at_source, damage_id_is_victim),
+            WeaponDeliveryDecision::DelayedDamage {
+                damage_frame,
+                damage_at_source,
+                damage_id_is_victim,
+                ..
+            } => (damage_frame, damage_at_source, damage_id_is_victim),
+            WeaponDeliveryDecision::Laser { direct_object_hit } => {
+                (frame, false, direct_object_hit)
+            }
+            WeaponDeliveryDecision::CreateProjectile => {
+                let frames = super::shell_flight::travel_frames(world, &template, from, point)?;
+                (frame.saturating_add(frames), false, false)
+            }
+        };
+        if at_source {
+            point = from;
+        }
+        let impact = Self {
+            frame: due,
+            template,
+            origin: source.get_id(),
+            launcher: Weak::new(),
+            target: target.filter(|_| direct),
+            point,
+            bonus,
+        };
+        if due == frame {
+            impact.apply(world, Some(source))?;
+        } else {
+            impact.enqueue(world)?;
+        }
+        if let Some(pattern) = pattern {
+            source
+                .get_weapon_in_slot_mut(slot)
+                .ok_or(ObjectError::NoWeapon)?
+                .instance = pattern;
+        }
+        Ok(())
+    }
+
+    fn enqueue(mut self, world: &WorldServices) -> Result<(), ObjectError> {
+        if let Some(launcher) = world.object_registry().get_object(self.origin) {
+            self.launcher = Arc::downgrade(&launcher);
+        }
+        let cell = world.weapon_store();
+        let mut store = cell.write();
+        store
+            .as_mut()
+            .ok_or_else(|| ObjectError::WeaponFireFailed("missing receiving weapon store".into()))?
+            .delayed_damage_info
+            .push(self);
+        Ok(())
+    }
+
+    pub(super) fn resolve(&self, world: &WorldServices) -> Result<(), ObjectError> {
+        let launcher = world
+            .object_registry()
+            .get_object(self.origin)
+            .filter(|actor| self.launcher.ptr_eq(&Arc::downgrade(actor)));
+        let mut source = launcher
+            .as_ref()
+            .map(|actor| actor.try_write())
+            .transpose()
+            .map_err(impact_lock_error)?;
+        self.apply(world, source.as_deref_mut())
+    }
+
+    fn apply(&self, world: &WorldServices, source: Option<&mut Object>) -> Result<(), ObjectError> {
+        let primary = self
+            .target
+            .as_ref()
+            .and_then(|target| target.resolve(world).map(|actor| (target.id, actor)));
+        let radius = self
+            .template
+            .get_primary_damage_radius(&self.bonus)
+            .max(self.template.get_secondary_damage_radius(&self.bonus));
+        let kills_self = self
+            .template
+            .affects_mask
+            .contains(WeaponAffectsMask::KILLS_SELF);
+        if radius <= 0.0 {
+            if kills_self {
+                if let Some(source) = source {
+                    self.hit(source, None, 0.0, true)?;
+                }
+            } else if let Some((_, victim)) = primary {
+                let mut victim = victim.try_write().map_err(impact_lock_error)?;
+                self.hit(&mut victim, source.as_deref(), 0.0, false)?;
+            }
+            return Ok(());
+        }
+
+        let mut center = self.point;
+        if let Some((_, actor)) = &primary {
+            let victim = actor.try_read().map_err(impact_lock_error)?;
+            center = position(victim.get_position());
+        }
+        // Borrow the shooter directly. The attack machine already holds its
+        // write lock, so even an incidental registry read of it would deadlock.
+        let registry = world.object_registry();
+        let mut ids = registry.get_all_object_ids();
+        ids.sort_unstable();
+        let mut candidates = Vec::new();
+        for id in ids {
+            if id == self.origin {
+                continue;
+            }
+            let Some(actor) = registry.get_object(id) else {
+                continue;
+            };
+            let victim = actor.try_read().map_err(impact_lock_error)?;
+            let distance_sq = position(victim.get_position()).distance_squared(center);
+            if distance_sq > radius * radius {
+                continue;
+            }
+            let admission = evaluate_radius_victim_admission(
+                self.template.affects_mask.bits(),
+                source.is_some(),
+                self.origin,
+                id,
+                primary.as_ref().is_some_and(|(primary, _)| id == *primary),
+                source.as_deref().map(Object::get_producer_id),
+                || {
+                    source
+                        .as_deref()
+                        .is_some_and(|s| s.get_template_name() == victim.get_template_name())
+                },
+                || {
+                    source
+                        .as_deref()
+                        .map_or(crate::common::Relationship::Neutral, |s| {
+                            s.relationship_to(&victim)
+                        })
+                },
+                || victim.is_significantly_above_terrain(),
+                || {
+                    source
+                        .as_deref()
+                        .map_or(crate::common::Relationship::Neutral, |s| {
+                            victim.relationship_to(s)
+                        })
+                },
+            );
+            if admission == RadiusVictimAdmission::Admit {
+                drop(victim);
+                candidates.push((actor, distance_sq));
+            }
+        }
+        // Reserve all admitted victims before mutating the first one. A busy
+        // object must never turn a rejected shot into a partial blast.
+        let victims = candidates
+            .iter()
+            .map(|(actor, distance)| {
+                actor
+                    .try_write()
+                    .map(|victim| (victim, *distance))
+                    .map_err(impact_lock_error)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for (mut victim, distance_sq) in victims {
+            self.hit(&mut victim, source.as_deref(), distance_sq, false)?;
+        }
+        if let Some(source) = source {
+            let distance_sq = position(source.get_position()).distance_squared(center);
+            if distance_sq <= radius * radius
+                && (kills_self || self.template.affects_mask.contains(WeaponAffectsMask::SELF))
+            {
+                self.hit(source, None, distance_sq, kills_self)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn hit(
+        &self,
+        victim: &mut Object,
+        source: Option<&Object>,
+        distance_sq: f32,
+        kill: bool,
+    ) -> Result<(), ObjectError> {
+        if victim.is_destroyed()
+            || victim.is_effectively_dead()
+            || victim.get_body_module().is_none()
+        {
+            return Ok(());
+        }
+        let rule = &self.template;
+        let source_facts = source.map(|source| {
+            let (x, y) = source.get_unit_direction_vector_2d();
+            DamageSourceFacts {
+                position: position(source.get_position()),
+                x_axis: Vec3::new(x, y, 0.0),
+                producer_id: Some(source.get_producer_id()),
+                controlling_player_mask: source
+                    .get_controlling_player_id()
+                    .and_then(|id| 1u32.checked_shl(id))
+                    .unwrap_or(0),
+                projectile_launcher_id: None,
+            }
+        });
+        let victim_pos = position(victim.get_position());
+        if !kill
+            && !radius_damage_cone_allows(
+                rule.radius_damage_angle,
+                source_facts.map(|s| s.position),
+                source_facts.map(|s| s.x_axis),
+                victim_pos,
+            )
+        {
+            return Ok(());
+        }
+        let plan = build_damage_victim_hit(
+            victim.get_id(),
+            victim_pos,
+            distance_sq,
+            kill,
+            source_facts,
+            DamageHitWeaponFacts {
+                source_id: self.origin,
+                primary_damage: rule.get_primary_damage(&self.bonus),
+                secondary_damage: rule.get_secondary_damage(&self.bonus),
+                primary_radius: rule.get_primary_damage_radius(&self.bonus),
+                shock_wave_amount: rule.shock_wave_amount,
+                shock_wave_radius: rule.shock_wave_radius,
+                shock_wave_taper_off: rule.shock_wave_taper_off,
+            },
+        );
+        let mut info = DamageInfo::with_simple(
+            plan.amount,
+            plan.attributed_source_id,
+            rule.damage_type,
+            rule.death_type,
+        );
+        info.input.source_template = source.map(|s| Arc::clone(s.get_template()));
+        info.input.source_player_mask = PlayerMaskType::from_bits_retain(plan.source_player_mask);
+        info.input.kill = plan.kill_self;
+        info.input.damage_status_type = ObjectStatusTypes::from_u32(rule.damage_status_type.bits());
+        info.input.shock_wave_vector = Coord3D::new(
+            plan.shock_wave_vector.x,
+            plan.shock_wave_vector.y,
+            plan.shock_wave_vector.z,
+        );
+        info.input.shock_wave_amount = rule.shock_wave_amount;
+        info.input.shock_wave_radius = plan.shock_wave_radius;
+        info.input.shock_wave_taper_off = plan.shock_wave_taper_off;
+        victim.attempt_damage_at(&mut info, self.frame)
+    }
 }

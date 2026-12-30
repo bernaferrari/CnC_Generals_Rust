@@ -1,11 +1,5 @@
-//! Object body subsystem (gutted shell; authored `*ModuleData` live in `generals_sim`).
-//!
-//! `body_module.rs` is kept intact for shared `BodyModule` / `BodyModuleData` /
-//! `BodyModuleInterface` types. All `*ModuleData` types are re-exported verbatim
-//! from `generals_sim::object::{active_body,structure_body,hive_structure_body,undead_body}`
-//! so `TypeId` and `Main` INI parsing stay identical. Heavyweight runtime structs
-//! are minimal zero-logic stubs matching every externally referenced type,
-//! constructor, method, and trait implementation.
+//! Legacy body adapters. Active bodies own a simulation ledger and the last
+//! hit packet. Authored module data stays shared with the main simulation.
 
 #![allow(dead_code, unused_imports, unused_variables)]
 
@@ -180,89 +174,7 @@ macro_rules! impl_stub_body_interface {
     };
 }
 
-pub mod active_body {
-    use super::*;
-
-    pub use generals_sim::object::active_body::*;
-
-    pub struct BodyDefinitionCatalog;
-
-    impl BodyDefinitionCatalog {
-        pub fn new(
-            _rules: Option<&game_engine::common::global_data::GlobalData>,
-            _armor: HashMap<String, Arc<ArmorTemplate>>,
-            _damage_fx: HashMap<String, Arc<DamageFX>>,
-        ) -> Result<Self, String> {
-            Ok(Self)
-        }
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct OwnedDamageObservation {
-        pub frame: u32,
-        pub is_structure: bool,
-        pub incoming_source_preferred: Option<bool>,
-        pub previous_source_exists: bool,
-    }
-
-    pub struct OwnedDamageOutcome {
-        pub transition: super::body_module::OwnerHealthTransition,
-        pub previous_health: f32,
-        pub current_health: f32,
-        pub max_health: f32,
-        pub last_source: ObjectId,
-        pub damaged: bool,
-        pub applied: bool,
-        pub processed: bool,
-        pub start_second_life: bool,
-    }
-
-    #[derive(Debug, Default, Clone, Copy)]
-    pub struct ActiveBody;
-
-    impl ActiveBody {
-        pub fn new(_module_data: ActiveBodyModuleData) -> Self {
-            Self
-        }
-
-        pub fn new_with_owner(_module_data: ActiveBodyModuleData, _owner_id: ObjectId) -> Self {
-            Self
-        }
-
-        pub fn bind_module_data(&mut self, _data: ModuleDataHandle) {}
-
-        pub(crate) fn bind_compatibility_object_template(
-            &mut self,
-            _template: Arc<dyn ThingTemplate>,
-            _world: Option<Arc<WorldServices>>,
-        ) -> BodyResult<()> {
-            Ok(())
-        }
-
-        pub(crate) fn bind_object_template_with_definitions(
-            &mut self,
-            _template: Arc<dyn ThingTemplate>,
-            _definitions: Arc<BodyDefinitionCatalog>,
-        ) -> BodyResult<()> {
-            Ok(())
-        }
-
-        #[cfg(test)]
-        pub(crate) fn validate_native_restore_particles(&self) -> Result<(), String> {
-            Ok(())
-        }
-
-        #[cfg(test)]
-        pub(crate) fn is_bound_to_template_for_test(
-            &self,
-            _template: &Arc<dyn ThingTemplate>,
-        ) -> bool {
-            false
-        }
-    }
-
-    impl_stub_body_interface!(ActiveBody);
-}
+pub mod active_body;
 
 pub mod inactive_body {
     use super::*;
@@ -289,15 +201,15 @@ pub mod structure_body {
 
     pub use generals_sim::object::structure_body::*;
 
-    #[derive(Debug, Default, Clone, Copy)]
+    #[derive(Debug, Default, Clone)]
     pub struct StructureBody {
         active_body: ActiveBody,
     }
 
     impl StructureBody {
-        pub fn new(_module_data: StructureBodyModuleData, _owner_id: ObjectId) -> Self {
+        pub fn new(data: StructureBodyModuleData, owner_id: ObjectId) -> Self {
             Self {
-                active_body: ActiveBody,
+                active_body: ActiveBody::new_with_owner(data.base, owner_id),
             }
         }
 
@@ -309,23 +221,21 @@ pub mod structure_body {
             &mut self.active_body
         }
     }
-
-    impl_stub_body_interface!(StructureBody);
 }
 
 pub mod highlander_body {
     use super::active_body::{ActiveBody, ActiveBodyModuleData};
     use super::*;
 
-    #[derive(Debug, Default, Clone, Copy)]
+    #[derive(Debug, Default, Clone)]
     pub struct HighlanderBody {
         active_body: ActiveBody,
     }
 
     impl HighlanderBody {
-        pub fn new(_module_data: ActiveBodyModuleData, _owner_id: ObjectId) -> Self {
+        pub fn new(data: ActiveBodyModuleData, owner_id: ObjectId) -> Self {
             Self {
-                active_body: ActiveBody,
+                active_body: ActiveBody::new_with_owner(data, owner_id),
             }
         }
 
@@ -337,23 +247,21 @@ pub mod highlander_body {
             &mut self.active_body
         }
     }
-
-    impl_stub_body_interface!(HighlanderBody);
 }
 
 pub mod immortal_body {
     use super::active_body::{ActiveBody, ActiveBodyModuleData};
     use super::*;
 
-    #[derive(Debug, Default, Clone, Copy)]
+    #[derive(Debug, Default, Clone)]
     pub struct ImmortalBody {
         active_body: ActiveBody,
     }
 
     impl ImmortalBody {
-        pub fn new(_module_data: ActiveBodyModuleData, _owner_id: ObjectId) -> Self {
+        pub fn new(data: ActiveBodyModuleData, owner_id: ObjectId) -> Self {
             Self {
-                active_body: ActiveBody,
+                active_body: ActiveBody::new_with_owner(data, owner_id),
             }
         }
 
@@ -365,8 +273,6 @@ pub mod immortal_body {
             &mut self.active_body
         }
     }
-
-    impl_stub_body_interface!(ImmortalBody);
 }
 
 pub mod hive_structure_body {
@@ -375,15 +281,15 @@ pub mod hive_structure_body {
 
     pub use generals_sim::object::hive_structure_body::*;
 
-    #[derive(Debug, Default, Clone, Copy)]
+    #[derive(Debug, Default, Clone)]
     pub struct HiveStructureBody {
         structure_body: StructureBody,
     }
 
     impl HiveStructureBody {
-        pub fn new(_module_data: HiveStructureBodyModuleData, _owner_id: ObjectId) -> Self {
+        pub fn new(data: HiveStructureBodyModuleData, owner_id: ObjectId) -> Self {
             Self {
-                structure_body: StructureBody::default(),
+                structure_body: StructureBody::new(data.base, owner_id),
             }
         }
 
@@ -407,15 +313,15 @@ pub mod undead_body {
 
     pub use generals_sim::object::undead_body::*;
 
-    #[derive(Debug, Default, Clone, Copy)]
+    #[derive(Debug, Default, Clone)]
     pub struct UndeadBody {
         active_body: ActiveBody,
     }
 
     impl UndeadBody {
-        pub fn new(_module_data: UndeadBodyModuleData, _owner_id: ObjectId) -> Self {
+        pub fn new(data: UndeadBodyModuleData, owner_id: ObjectId) -> Self {
             Self {
-                active_body: ActiveBody,
+                active_body: ActiveBody::new_with_owner(data.base, owner_id),
             }
         }
 

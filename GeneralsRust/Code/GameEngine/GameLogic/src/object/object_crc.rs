@@ -45,7 +45,7 @@ impl Object {
 /// C++ `Object::crc` -> `Weapon::crc`.
 fn write_weapon_crc(crc: &mut WordCrc, weapon: &crate::weapon::Weapon) {
     let snap = weapon.crc_snapshot_fields();
-    crc.write_ascii(&snap.template_name);
+    crc.write_ascii(snap.template_name);
     crc.write_bytes(&snap.wslot.to_ne_bytes());
 
     crc.write_u32(snap.ammo_in_clip);
@@ -62,7 +62,7 @@ fn write_weapon_crc(crc: &mut WordCrc, weapon: &crate::weapon::Weapon) {
     crc.write_i32(snap.num_shots_for_cur_barrel);
 
     crc.write_u16(snap.scatter_targets_unused.len() as u16);
-    for &target in &snap.scatter_targets_unused {
+    for &target in snap.scatter_targets_unused {
         crc.write_i32(target);
     }
 

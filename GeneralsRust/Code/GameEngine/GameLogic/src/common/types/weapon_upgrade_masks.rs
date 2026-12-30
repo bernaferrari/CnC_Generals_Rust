@@ -46,43 +46,24 @@ impl WeaponBonusConditionFlags {
         Self::from_bits_truncate(0)
     }
 
-    /// Clear specific condition flag(s) from the mask
-    pub fn clear(&mut self, condition: WeaponBonusConditionType) {
-        // Convert WeaponBonusConditionType to the appropriate flag and remove it
-        let flag = match condition {
-            WeaponBonusConditionType::Garrisoned => Self::GARRISONED,
-            WeaponBonusConditionType::Horde => Self::HORDE,
-            WeaponBonusConditionType::ContinuousFireMean => Self::CONTINUOUS_FIRE_MEAN,
-            WeaponBonusConditionType::ContinuousFireFast => Self::CONTINUOUS_FIRE_FAST,
-            WeaponBonusConditionType::Nationalism => Self::NATIONALISM,
-            WeaponBonusConditionType::PlayerUpgrade => Self::PLAYER_UPGRADE,
-            WeaponBonusConditionType::DroneSpotting => Self::DRONE_SPOTTING,
-            WeaponBonusConditionType::Demoralized => Self::DEMORALIZED,
-            WeaponBonusConditionType::Elite => Self::ELITE,
-            WeaponBonusConditionType::Veteran => Self::VETERAN,
-            WeaponBonusConditionType::Enthusiastic => Self::ENTHUSIASTIC,
-            WeaponBonusConditionType::Hero => Self::HERO,
-            WeaponBonusConditionType::BattleplanBombardment => Self::BATTLEPLAN_BOMBARDMENT,
-            WeaponBonusConditionType::BattleplanHoldtheLine => Self::BATTLEPLAN_HOLDTHELINE,
-            WeaponBonusConditionType::BattleplanSearchAndDestroy => {
-                Self::BATTLEPLAN_SEARCHANDDESTROY
-            }
-            WeaponBonusConditionType::Subliminal => Self::SUBLIMINAL,
-            WeaponBonusConditionType::SoloHumanEasy => Self::SOLO_HUMAN_EASY,
-            WeaponBonusConditionType::SoloHumanNormal => Self::SOLO_HUMAN_NORMAL,
-            WeaponBonusConditionType::SoloHumanHard => Self::SOLO_HUMAN_HARD,
-            WeaponBonusConditionType::SoloAiEasy => Self::SOLO_AI_EASY,
-            WeaponBonusConditionType::SoloAiNormal => Self::SOLO_AI_NORMAL,
-            WeaponBonusConditionType::SoloAiHard => Self::SOLO_AI_HARD,
-            WeaponBonusConditionType::TargetFaerieFire => Self::TARGET_FAERIE_FIRE,
-            WeaponBonusConditionType::Fanaticism => Self::FANATICISM,
-            WeaponBonusConditionType::FrenzyOne => Self::FRENZY_ONE,
-            WeaponBonusConditionType::FrenzyTwo => Self::FRENZY_TWO,
-            WeaponBonusConditionType::FrenzyThree => Self::FRENZY_THREE,
-        };
-        self.remove(flag);
+    // The object CRC mask reserves bit 8. The simulation's enum is dense.
+    const RESERVED_BIT: u32 = 1 << WeaponBonusConditionType::Enthusiastic as u8;
+
+    pub(crate) fn for_condition(condition: WeaponBonusConditionType) -> Self {
+        let bit = 1 << condition as u8;
+        Self::from_bits_retain(if bit < Self::RESERVED_BIT { bit } else { bit << 1 })
     }
 
+    pub(crate) fn simulation_flags(self) -> generals_sim::weapon::WeaponBonusConditionFlags {
+        let lower = Self::RESERVED_BIT - 1;
+        let bits = self.intersection(Self::all()).bits();
+        let dense = (bits & lower) | ((bits >> 1) & !lower);
+        generals_sim::weapon::WeaponBonusConditionFlags::from_bits(u64::from(dense))
+    }
+
+    pub fn clear(&mut self, condition: WeaponBonusConditionType) {
+        self.remove(Self::for_condition(condition));
+    }
 }
 
 bitflags! {

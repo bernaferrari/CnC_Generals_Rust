@@ -26,7 +26,6 @@ use crate::system::engine_stores::{EngineStores, WorldServices};
 use crate::team::Team;
 use crate::terrain::TerrainLogic;
 use crate::upgrade::UpgradeCenter;
-use crate::weapon::WeaponBonusSet;
 use game_engine::System::CampaignManagerXferState;
 use game_engine::common::audio::AudioEventRts;
 use game_engine::common::common_services::LogicRandom;
@@ -38,6 +37,7 @@ use game_engine::common::thing::update_module::{
     MinefieldFootprint, MinefieldServiceError, UpgradeProductionObservation,
 };
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak};
 
 pub use crate::object::collide::partition_manager::PartitionManager;
@@ -183,7 +183,7 @@ impl PartitionManager {
 pub struct GameLogic {
     width: Real,
     height: Real,
-    frame: UnsignedInt,
+    frame: Arc<AtomicU32>,
     game_time: f32,
     random_seed: u64,
     next_object_id: ObjectID,
@@ -203,7 +203,6 @@ pub struct GameLogic {
     show_dynamic_lod: Bool,
     standalone_rank_level_limit: Int,
     buildable_status_overrides: HashMap<String, Int>,
-    global_weapon_bonus_set: WeaponBonusSet,
     pub(crate) control_bar_overrides: ControlBarOverrides,
     pub last_update_was_empty_noop: bool,
     pub empty_world_tick: UnsignedInt,
@@ -220,7 +219,7 @@ impl GameLogic {
         Self {
             width: 0.0,
             height: 0.0,
-            frame: 0,
+            frame: Arc::default(),
             game_time: 0.0,
             random_seed: 0,
             next_object_id: 1,
@@ -240,7 +239,6 @@ impl GameLogic {
             show_dynamic_lod: true,
             standalone_rank_level_limit: crate::player::DEFAULT_RANK_LEVEL_LIMIT,
             buildable_status_overrides: HashMap::new(),
-            global_weapon_bonus_set: WeaponBonusSet::new(),
             control_bar_overrides: Default::default(),
             last_update_was_empty_noop: false,
             empty_world_tick: 0,
@@ -252,6 +250,7 @@ impl GameLogic {
     pub fn new_with_engine_stores(engine_stores: Arc<EngineStores>) -> Self {
         let mut logic = Self::with_partition(Arc::clone(&engine_stores.services().logic_managers().partition));
         logic.control_bar_overrides = Arc::clone(engine_stores.services().control_bar_overrides());
+        logic.frame = Arc::clone(&engine_stores.services().logic_clock);
         logic.pathfinding_owner = Some(engine_stores);
         logic
     }
@@ -259,6 +258,7 @@ impl GameLogic {
     pub(crate) fn new_with_world_services(services: Arc<WorldServices>) -> Self {
         let mut logic = Self::with_partition(Arc::clone(&services.logic_managers().partition));
         logic.control_bar_overrides = Arc::clone(services.control_bar_overrides());
+        logic.frame = Arc::clone(&services.logic_clock);
         logic.world_services = Some(Arc::downgrade(&services));
         logic
     }
@@ -295,9 +295,14 @@ impl GameLogic {
     }
     pub fn find_buildable_status_override(&self, template_name: &str) -> Option<Int> { self.buildable_status_overrides.get(template_name).copied() }
     pub fn init(&mut self) {}
-    pub fn reset(&mut self) { self.frame = 0; self.game_time = 0.0; self.game_mode = GAME_NONE; self.last_update_was_empty_noop = false; self.empty_world_tick = 0; }
+    pub fn reset(&mut self) { self.set_current_frame(0); self.game_time = 0.0; self.game_mode = GAME_NONE; self.last_update_was_empty_noop = false; self.empty_world_tick = 0; }
 
-    pub fn update(&mut self, _frame: u32, _observe_camera: impl FnOnce() -> Option<CameraTimeObservation>) -> Result<(), GameLogicError> { Ok(()) }
+    pub fn update(&mut self, frame: u32, _observe_camera: impl FnOnce() -> Option<CameraTimeObservation>) -> Result<(), GameLogicError> {
+        if !self.game_paused {
+            self.set_current_frame(u64::from(frame));
+        }
+        Ok(())
+    }
 
     pub fn clear_frame_events(&mut self) -> Result<(), GameLogicError> { Ok(()) }
     pub fn partition_manager(&self) -> RwLockReadGuard<'_, PartitionManager> { crate::read_or_recover(&self.partition) }
@@ -325,7 +330,7 @@ impl GameLogic {
     pub fn get_all_object_ids(&self) -> &[ObjectID] { &self.all_objects }
     pub(crate) fn contains_object_id(&self, object_id: ObjectID) -> bool { self.objects.contains_key(&object_id) }
     pub fn get_object_count(&self) -> usize { self.objects.len() }
-    pub fn get_frame(&self) -> UnsignedInt { self.frame }
+    pub fn get_frame(&self) -> UnsignedInt { self.frame.load(Ordering::Relaxed) }
     pub fn set_dimensions(&mut self, width: Real, height: Real) { self.width = width; self.height = height; }
     pub fn get_width(&self) -> Real { self.width }
     pub fn get_height(&self) -> Real { self.height }
@@ -343,13 +348,12 @@ impl GameLogic {
     pub fn get_object_mut(&mut self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.objects.get(&object_id).cloned() }
     pub fn get_player(&self, _player_id: u32) -> Option<Arc<RwLock<Player>>> { None }
     pub fn get_player_mut(&mut self, _player_id: u32) -> Option<Arc<RwLock<Player>>> { None }
-    pub fn get_current_frame(&self) -> u64 { self.frame as u64 }
-    pub fn set_current_frame(&mut self, frame: u64) { self.frame = frame as UnsignedInt; }
+    pub fn get_current_frame(&self) -> u64 { u64::from(self.get_frame()) }
+    pub fn set_current_frame(&mut self, frame: u64) { self.frame.store(frame as u32, Ordering::Relaxed); }
     pub fn get_random_seed(&self) -> u64 { self.random_seed }
     pub fn set_random_seed(&mut self, seed: u64) { self.random_seed = seed; }
     pub fn clear_all_objects(&mut self) { self.all_objects.clear(); self.objects.clear(); }
-    pub fn get_global_weapon_bonus_set(&self) -> &WeaponBonusSet { &self.global_weapon_bonus_set }
-    pub fn set_defaults(&mut self, loading_save_game: bool) { self.frame = 0; if !loading_save_game { self.next_object_id = 1; } }
+    pub fn set_defaults(&mut self, loading_save_game: bool) { self.set_current_frame(0); if !loading_save_game { self.next_object_id = 1; } }
     pub fn process_destroy_list(&mut self) -> Result<(), GameLogicError> { Ok(()) }
     pub fn select_object(&mut self, _object_id: ObjectID, _create_new_selection: bool, _player_mask: PlayerMaskType, _affect_client: bool) {}
     pub fn deselect_object(&mut self, _object_id: ObjectID, _player_mask: PlayerMaskType, _affect_client: bool) {}
@@ -369,7 +373,7 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn admit_radar_owner_for_test(&mut self, _owner: &Arc<RwLock<Object>>) {}
     #[cfg(test)]
-    pub(crate) fn run_normal_updates_for_test(&mut self, frame: u32) { self.frame = frame; }
+    pub(crate) fn run_normal_updates_for_test(&mut self, frame: u32) { self.set_current_frame(frame.into()); }
 }
 
 fn try_game_logic_mutex() -> Option<Arc<Mutex<GameLogic>>> {
@@ -393,16 +397,9 @@ pub fn try_get_game_logic() -> Option<Arc<Mutex<GameLogic>>> {
 }
 
 pub fn try_current_frame() -> Result<UnsignedInt, String> {
-    if let Some(services) = crate::system::engine_stores::try_active_services() {
-        let plus = services.session_flags().in_update_frame_plus_one.load(std::sync::atomic::Ordering::Relaxed);
-        if plus != 0 {
-            return Ok(plus - 1);
-        }
-    }
-    let mutex = try_game_logic_mutex().ok_or_else(|| {
-        "GameLogic mutex requires with_active_stores / with_world_services (no process bag)".to_string()
-    })?;
-    mutex.lock().map(|logic| logic.get_frame()).map_err(|_| "GameLogic mutex poisoned".to_string())
+    crate::system::engine_stores::try_active_services()
+        .map(|services| services.logic_frame())
+        .ok_or_else(|| "a current frame requires a receiving match".to_owned())
 }
 
 pub fn current_frame() -> UnsignedInt {
@@ -425,14 +422,16 @@ pub fn reset_game_logic() -> Result<(), String> {
 
 pub fn update_game_logic_with_load_screen_hooks(
     _hooks: &mut dyn LoadScreenHooks,
-    _observe_camera: impl FnOnce() -> Option<CameraTimeObservation>,
+    observe_camera: impl FnOnce() -> Option<CameraTimeObservation>,
 ) -> Result<(), String> {
-    Ok(())
+    update_game_logic(observe_camera)
 }
 
 pub fn update_game_logic(
-    _observe_camera: impl FnOnce() -> Option<CameraTimeObservation>,
+    observe_camera: impl FnOnce() -> Option<CameraTimeObservation>,
 ) -> Result<(), String> {
-    Ok(())
+    let driver = try_game_logic_mutex().ok_or("missing receiving match")?;
+    let mut logic = driver.lock().map_err(|_| "GameLogic mutex poisoned")?;
+    let frame = logic.get_frame().wrapping_add(1);
+    logic.update(frame, observe_camera).map_err(|err| err.to_string())
 }
-
