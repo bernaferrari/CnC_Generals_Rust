@@ -43,9 +43,9 @@ impl DisableState {
         power.is_empty()
     }
 
-    fn set(&mut self, kind: DisabledType, index: usize, until: UnsignedInt, enabled: bool) {
+    fn set(&mut self, kind: DisabledType, index: usize, until: UnsignedInt) {
         self.until[index] = until;
-        if enabled {
+        if until != NEVER {
             self.flags.set_disabled(kind);
         } else {
             self.flags.clear(kind);
@@ -77,6 +77,12 @@ impl Object {
     /// unmanned effects even when the timer is unchanged.
     pub fn set_disabled_until(&mut self, kind: DisabledType, frame: UnsignedInt) {
         let Some(index) = kind.index() else { return };
+        // An elapsed deadline ends an existing reason. Starting a pause here
+        // would leave no active flag for expiry to clear and resume later.
+        if frame == NEVER || frame <= self.observation_frame() {
+            self.clear_disabled(kind);
+            return;
+        }
         let was_disabled = self.is_disabled();
         let unmanned = kind == DisabledType::DisabledUnmanned && !self.is_kind_of(KindOf::Drone);
         if unmanned {
@@ -93,10 +99,8 @@ impl Object {
             if kind != DisabledType::Held && !self.is_disabled_by_type(kind) {
                 self.pause_all_special_powers(true);
             }
-            let now = self.observation_frame();
-            self.disables.set(kind, index, frame, frame > now);
-            if self.is_disabled()
-                && !DisableState::UNTINTED.test(kind)
+            self.disables.set(kind, index, frame);
+            if !DisableState::UNTINTED.test(kind)
                 && let Some(drawable) = &self.drawable
                 && let Ok(mut drawable) = drawable.write()
             {
@@ -146,7 +150,7 @@ impl Object {
             });
         }
         self.notify_spawn_disables(kind, None);
-        self.disables.set(kind, index, NEVER, false);
+        self.disables.set(kind, index, NEVER);
         if self
             .disables
             .flags
@@ -343,17 +347,46 @@ mod tests {
         }
     }
 
-    #[test]
-    fn simultaneous_expirations_emit_one_enabled_edge() {
-        let world = new_world_services();
-        let frame = &world.session_flags().in_update_frame_plus_one;
+    fn observed_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+    ) -> (Object, Arc<Mutex<DisableEvents>>) {
         let mut object = Object::new_test(42, 100.0);
-        object.bind_owner_world_for_test(&world);
+        object.bind_owner_world_for_test(world);
         let events = Arc::new(Mutex::new(DisableEvents::default()));
         object
             .installed
             .behaviors
             .push(BehaviorInterfaceHandle::injected(events.clone()));
+        (object, events)
+    }
+
+    #[test]
+    fn elapsed_deadlines_cannot_start_or_strand_a_disable() {
+        let world = new_world_services();
+        world
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(6, Ordering::Relaxed);
+        let (mut object, events) = observed_object(&world);
+
+        for deadline in [4, 5, NEVER] {
+            object.set_disabled_until(DisabledType::Paralyzed, deadline);
+        }
+        assert!(!object.is_disabled());
+        assert!(events.lock().unwrap().0.is_empty());
+
+        object.set_disabled_until(DisabledType::Paralyzed, 10);
+        object.set_disabled_until(DisabledType::Paralyzed, 5);
+        assert!(!object.is_disabled());
+        object.check_disabled_status();
+        assert_eq!(events.lock().unwrap().0, [true, false]);
+    }
+
+    #[test]
+    fn simultaneous_expirations_emit_one_enabled_edge() {
+        let world = new_world_services();
+        let frame = &world.session_flags().in_update_frame_plus_one;
+        let (mut object, events) = observed_object(&world);
 
         frame.store(1, Ordering::Relaxed);
         object.set_disabled_until(DisabledType::Held, 5);
