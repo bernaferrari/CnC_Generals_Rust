@@ -45,7 +45,32 @@ fn definitions(money: u32) -> PlayerTemplateStore {
 }
 
 fn world(start_money: u32, map: &std::path::Path) -> GameLogic {
+    start_world(GameLogic::new(), start_money, map)
+}
+
+fn visual_world(start_money: u32, map: &std::path::Path, pitch: f32) -> GameLogic {
+    let mut catalog = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
+    for (name, stiffness) in [("CarrierHover", pitch), ("AlternateHover", 3.75)] {
+        catalog
+            .apply_source(&format!(
+                "Locomotor {name}\n Surfaces = GROUND\n Speed = 30\n Appearance = HOVER\n PitchStiffness = {stiffness}\nEnd\n"
+            ))
+            .unwrap();
+    }
     let mut world = GameLogic::new();
+    world.admit_locomotor_definitions(catalog).unwrap();
+    start_world(world, start_money, map)
+}
+
+fn select_hover(world: &mut GameLogic, id: generals_main::game_logic::ObjectId, name: &str) {
+    let binding = world.locomotor_catalog().binding(name).unwrap();
+    let carrier = world.host_object_mut(id).unwrap();
+    carrier.motion.locomotor.cur_locomotor_name = Some(name.into());
+    // The frame only needs authored facts. Starting movement also draws a wander phase.
+    generals_main::game_logic::locomotor_bootstrap::apply_host_locomotor_facts(carrier, &binding);
+}
+
+fn start_world(mut world: GameLogic, start_money: u32, map: &std::path::Path) -> GameLogic {
     world
         .admit_object_ini_sources([(
             "Selected.ini".into(),
@@ -172,11 +197,6 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .push(selected);
     let object = first.host_object_mut(selected).unwrap();
     object.status.selected = true;
-    let first_frame =
-        generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
-    assert_eq!(first_frame.selected_command_set_name(), Some("SharedSet"));
-    let peer_frame =
-        generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut peer, 1).unwrap();
     // A foreign Core object under the same numeric registry key must not
     // decide this host object's selection or command set.
     let foreign_object = gamelogic::object::Object::new(
@@ -199,6 +219,11 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     };
     gamelogic::object::registry::OBJECT_REGISTRY
         .register_object(selected.0, &foreign_entry.installed);
+    let first_frame =
+        generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
+    assert_eq!(first_frame.selected_command_set_name(), Some("SharedSet"));
+    let peer_frame =
+        generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut peer, 1).unwrap();
     let mut first_bar = game_client::gui::control_bar::ControlBar::new();
     let mut peer_bar = game_client::gui::control_bar::ControlBar::new();
     let actions = |path: &std::path::Path| {
@@ -671,8 +696,8 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     // Same visual template name, different admitted Draw modules. A rider is
     // visible only through the session whose container actually owns the
     // Overlord Draw, even though the common name contains "Overlord".
-    let mut visual_owner = world(1200, &first_map);
-    let mut visual_peer = world(2200, &peer_map);
+    let mut visual_owner = visual_world(1200, &first_map, 1.25);
+    let mut visual_peer = visual_world(2200, &peer_map, 9.5);
     let attach_rider = |world: &mut GameLogic| {
         let carrier = world
             .create_object_for_player("OwnedOverlordVisual", 1, position)
@@ -692,23 +717,8 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     let (peer_carrier, peer_rider) = attach_rider(&mut visual_peer);
     assert_eq!(carrier, peer_carrier);
     assert_eq!(rider, peer_rider);
-    use generals_main::game_logic::locomotor_bootstrap::{
-        BASIC_HUMAN_LOCOMOTOR, apply_host_locomotor_binding, fixture_locomotor_binding,
-    };
-    let mut owner_locomotor = fixture_locomotor_binding(BASIC_HUMAN_LOCOMOTOR).unwrap();
-    let selected = std::sync::Arc::make_mut(&mut owner_locomotor);
-    selected.appearance = generals_main::game_logic::LocomotorAppearance::Hover;
-    selected.visual_physics.pitch_stiffness = 1.25;
-    let mut peer_locomotor = owner_locomotor.clone();
-    std::sync::Arc::make_mut(&mut peer_locomotor).visual_physics.pitch_stiffness = 9.5;
-    apply_host_locomotor_binding(
-        visual_owner.host_object_mut(carrier).unwrap(),
-        &owner_locomotor,
-    );
-    apply_host_locomotor_binding(
-        visual_peer.host_object_mut(peer_carrier).unwrap(),
-        &peer_locomotor,
-    );
+    select_hover(&mut visual_owner, carrier, "CarrierHover");
+    select_hover(&mut visual_peer, peer_carrier, "CarrierHover");
     let visual_frame = generals_main::presentation_frame::PresentationFrame::try_build_from_logic(
         &mut visual_owner,
         1,
@@ -759,11 +769,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         }
         gamelogic::helpers::TheGameClient.destroy_drawable(foreign_drawable);
     });
-    std::sync::Arc::make_mut(&mut owner_locomotor).visual_physics.pitch_stiffness = 3.75;
-    apply_host_locomotor_binding(
-        visual_owner.host_object_mut(carrier).unwrap(),
-        &owner_locomotor,
-    );
+    select_hover(&mut visual_owner, carrier, "AlternateHover");
     let switched_frame = generals_main::presentation_frame::PresentationFrame::try_build_from_logic(
         &mut visual_owner,
         1,
