@@ -193,6 +193,10 @@ fn world_with_options(
     if armed {
         let mut weapon = generals_sim::weapon::WeaponDefinition::new("GroupFixtureWeapon".into());
         weapon.primary_damage = 1.0;
+        // Give Guard a tick to consume each hit before the next discharge
+        // can publish another last-attacker event in the combat phase.
+        weapon.min_delay_between_shots = 30;
+        weapon.max_delay_between_shots = 30;
         weapon.attack_range = 200.0;
         weapon.projectile_name = "NONE".into();
         weapons.push(("GroupFixtureWeapon".into(), weapon));

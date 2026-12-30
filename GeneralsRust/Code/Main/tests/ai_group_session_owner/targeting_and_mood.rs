@@ -1,5 +1,11 @@
 use super::*;
 
+// A shot can enter and exit FIRE in the same tick. These fixtures
+// start with fresh actors, so an accepted shot remains observable after exit.
+fn has_fired(world: &GameLogic, actor: ObjectId) -> bool {
+    world.host_object(actor).unwrap().weapon_discharge_marker().sequence != 0
+}
+
 #[test]
 fn firing_publishes_a_team_target_without_overwriting_an_existing_one() {
     use generals_main::save_load::snapshot::{
@@ -85,13 +91,13 @@ fn firing_publishes_a_team_target_without_overwriting_an_existing_one() {
     for _ in 0..120 {
         owner.tick_logic_frame(1.0 / 30.0, None, Some(1));
         peer.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if target(&owner) == Some(victim.0) {
+        if target(&owner) == Some(victim.0) && has_fired(&peer, peer_first) {
             break;
         }
     }
     assert!(owner.host_object(other).unwrap().status.effectively_dead);
     assert_eq!(target(&owner), Some(victim.0));
-    assert!(peer.host_object(first).unwrap().status.weapon.firing);
+    assert!(has_fired(&peer, peer_first));
     assert_eq!(
         target(&peer),
         Some(other.0),
@@ -146,7 +152,7 @@ fn team_common_target_respects_controller_difficulty_and_peer_reset() {
     for _ in 0..120 {
         for (i, session) in [&mut hard, &mut easy, &mut human].into_iter().enumerate() {
             session.tick_logic_frame(1.0 / 30.0, None, Some(1));
-            fired[i] |= session.host_object(actor).unwrap().status.weapon.firing;
+            fired[i] = has_fired(session, actor);
         }
         if fired.iter().all(|value| *value) {
             break;
@@ -226,7 +232,7 @@ fn changed_sleep_mood_is_rechecked_on_firing_except_for_humans_and_mobs() {
     for _ in 0..120 {
         for (i, world) in [&mut ai, &mut human, &mut mob].into_iter().enumerate() {
             world.tick_logic_frame(1.0 / 30.0, None, Some(1));
-            fired[i] |= world.host_object(actor).unwrap().status.weapon.firing;
+            fired[i] = has_fired(world, actor);
         }
         if fired[1] && fired[2] {
             break;
