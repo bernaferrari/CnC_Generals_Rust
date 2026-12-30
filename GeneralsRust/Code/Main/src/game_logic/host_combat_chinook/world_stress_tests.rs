@@ -507,3 +507,62 @@ fn world_stress_synthetic_deck_landing_respects_height() {
         },
     );
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn enhanced_chinook_rechecks_its_boarding_party_without_losing_the_pad() {
+    isolated_in(
+        module_path!(),
+        "enhanced_chinook_rechecks_its_boarding_party_without_losing_the_pad",
+        || {
+            use crate::game_logic::{AIState, ObjectAudio};
+            let mut world = flight_world();
+            world.rules.motion_rules = MotionRules::Enhanced;
+            let transport = world
+                .create_object(
+                    "Hq46k12CombatChinook",
+                    Team::USA,
+                    Vec3::new(200., 100., 200.),
+                )
+                .unwrap();
+            let rider = world
+                .create_object("Hq46k12Rappeller", Team::USA, Vec3::new(80., 0., 80.))
+                .unwrap();
+            let unit = world.host_object_mut(rider).unwrap();
+            unit.targeting.target = Some(transport);
+            unit.set_ai_state(
+                AIState::Entering,
+                0,
+                &mut ObjectAudio::record(&mut Vec::new()),
+            );
+            world
+                .update_owned_partition_with_effects(&mut Default::default())
+                .unwrap();
+            world.tick_chinook_ai(1. / 30.).unwrap();
+            let pad = |world: &GameLogic| {
+                let ai = world
+                    .host_object(transport)
+                    .unwrap()
+                    .aircraft
+                    .chinook_ai
+                    .as_ref()
+                    .unwrap();
+                assert!(ai.pad_search_applied);
+                let [x, z, y] = ai.dest;
+                Vec3::new(x, y, z)
+            };
+            let site = pad(&world);
+            let grid = &mut world.pathfinding_system.grid;
+            grid.update_ground_goal_cell(rider.0, 1., false, (-1, -1), site);
+            world.set_current_frame(u64::from(transport.0));
+            world.tick_chinook_ai(1. / 30.).unwrap();
+            assert_eq!(pad(&world), site, "the passenger is walking to this pad");
+
+            // Same reservation, different order. The next recheck must divert.
+            world.host_object_mut(rider).unwrap().targeting.target = None;
+            world.set_current_frame(u64::from(transport.0 + generals_sim::time::LOGIC_HZ / 2));
+            world.tick_chinook_ai(1. / 30.).unwrap();
+            assert_ne!(pad(&world), site);
+        },
+    );
+}

@@ -328,7 +328,7 @@ jobs:
             every_tick_restore_replays_a_river_barrage retaliation_includes_incoming \
             tank_at_sight_edge retained_visibility_restores pathfinding:: sim_worker:: \
             factory_weapon_tests:: research_replay_uses named_gattling_uses \
-            scope_exit_keeps span_protection_reaches drawable_continuation_tests::
+            enhanced_chinook_rechecks scope_exit_keeps span_protection_reaches drawable_continuation_tests::
 
       - name: Run selected non-network headless gates
         run: Code/Main/playability_gate.sh headless

@@ -139,8 +139,18 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
             );
             if enhanced {
+                // ChinookAIUpdate.cpp:1072-1086 lands for waiting riders.
+                // During Enhanced rechecks their approach goals must not
+                // chase this aircraft off the pad they were ordered to board.
                 self.pathfinding_system.adjust_landing_where(
-                    id,
+                    |goal| {
+                        goal == id
+                            || (recheck.is_some()
+                                && self.objects.get(&goal).is_some_and(|unit| {
+                                    unit.ai_state() == AIState::Entering
+                                        && unit.targeting.target == Some(id)
+                                }))
+                    },
                     from,
                     found,
                     radius,

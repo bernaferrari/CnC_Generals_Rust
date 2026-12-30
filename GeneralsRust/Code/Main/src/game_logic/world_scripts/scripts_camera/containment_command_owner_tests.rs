@@ -222,10 +222,10 @@ fn retail_shell_chinook_unloads_all_four_riders_before_script_deletes_it() {
             continue;
         };
         let Some(chinook) = world.host_object(id) else {
-            assert!(departure_distance > 1., "no lateral climb after unload: {departure_distance}");
-            eprintln!("Chinook translated {departure_distance} while climbing");
             assert_eq!(boarded.len(), 4, "the retail reinforcement team boarded");
             assert_eq!(unloaded, boarded, "all riders exited before the authored deletion");
+            assert!(departure_distance > 1., "no lateral climb after unload: {departure_distance}");
+            eprintln!("Chinook translated {departure_distance} while climbing");
             eprintln!("ShellMapMD deleted the empty Chinook at logic frame {}", world.get_current_frame());
             return;
         };

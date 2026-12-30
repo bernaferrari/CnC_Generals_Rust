@@ -322,7 +322,7 @@ fn landing_checks_ground_goals_without_the_previous_routes_ignore() {
     system.grid.mark_occupancy(requested, true, reserved_by.0, PathfindLayerEnum::Ground);
     system.set_ignore_obstacle(Some(reserved_by));
     let available = |id| system.grid.check_for_landing(
-        requested, PathfindLayerEnum::Ground, 0, true, Some(id),
+        requested, PathfindLayerEnum::Ground, 0, true, |goal| goal == id,
     );
     assert!(available(reserved_by));
     assert!(!available(ObjectId(18)));

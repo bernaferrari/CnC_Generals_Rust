@@ -70,7 +70,7 @@ impl PathfindingGrid {
         layer: PathfindLayerEnum,
         radius: i32,
         center_in_cell: bool,
-        owner: Option<ObjectId>,
+        shares_landing: impl Fn(ObjectId) -> bool,
     ) -> bool {
         if !self.is_valid_pos(cell) {
             return false;
@@ -81,9 +81,8 @@ impl PathfindingGrid {
             }
             _ => {}
         }
-        // Classic checkDestination(NULL) rejects every ground goal. Enhanced
-        // revalidates a live reservation, including one restored from a save.
-        // Only the actual owner can reuse it, independent of route ignores.
+        // checkDestination(NULL) rejects every ground goal. Enhanced checks
+        // the current landing participants, independent of route ignores.
         let mut num_above = radius;
         if center_in_cell {
             num_above += 1;
@@ -103,7 +102,7 @@ impl PathfindingGrid {
                     _ => {}
                 }
                 if let Some((_, goal)) = self.occupancy_unit_ids(p, layer)
-                    && goal != 0 && Some(ObjectId(goal)) != owner
+                    && goal != 0 && !shares_landing(ObjectId(goal))
                 {
                     return false;
                 }
@@ -131,7 +130,7 @@ impl PathfindingGrid {
         center_in_cell: bool,
     ) -> Option<GridPos> {
         destination_spiral(dest, max_cells).find(|&cell| {
-            self.check_for_landing(cell, layer, radius, center_in_cell, None)
+            self.check_for_landing(cell, layer, radius, center_in_cell, |_| false)
         })
     }
 
