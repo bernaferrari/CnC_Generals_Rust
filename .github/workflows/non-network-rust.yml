@@ -321,6 +321,7 @@ jobs:
       - name: Run world scheduling, local visibility and continuation regressions
         run: |
           cargo test --locked -p generals-sim --lib -- object::roster:: shroud::
+          cargo test --locked -p generals-sim --test weapon_rows -- --ignored
           cargo test --locked -p gamelogic --lib -- publication_tests::
           cargo test --locked -p generals_main --lib -- \
             one_scout_only_refreshes_targets_in_changed_cells sleeping_sentries_still_find \
