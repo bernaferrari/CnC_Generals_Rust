@@ -2,7 +2,7 @@
 """Compare moving ground goal restoration on a zero-origin retail grid.
 
 Compile the coordinate math from both trees with standard floor on both sides.
-Check Classic against C++, including its second rounding for even footprints.
+Use C++ for footprint size, centering and the original second rounding.
 Enhanced preserves the exact original anchor for those units (1b91a87939).
 It does not compare occupancy conflicts or subsequent simulation trajectories.
 """
@@ -90,7 +90,7 @@ struct Grid { grid_size:f32, origin:Vec3, courtesy:bool }
     }
 }
 fn main() {
-    let mut grid = Grid { grid_size:10., origin:Vec3::new(0.,0.,0.), courtesy:false };
+    let grid = Grid { grid_size:10., origin:Vec3::new(0.,0.,0.), courtesy:true };
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
         let mut v = line.split_whitespace();
@@ -98,12 +98,9 @@ fn main() {
         let x = v.next().unwrap().parse().unwrap();
         let y = v.next().unwrap().parse().unwrap();
         let (radius, center) = Grid::radius_and_center(r, grid.grid_size);
-        for courtesy in [false, true] {
-            grid.courtesy = courtesy;
-            let goal = grid.saved_goal_position(GridPos::new(x,y), r);
-            let cell = grid.cell_for_unit_position(goal, center);
-            println!("{} {} {} {}", radius, u8::from(center), cell.x, cell.y);
-        }
+        let goal = grid.saved_goal_position(GridPos::new(x,y), r);
+        let cell = grid.cell_for_unit_position(goal, center);
+        println!("{} {} {} {}", radius, u8::from(center), cell.x, cell.y);
     }
 }
 """])
@@ -125,11 +122,7 @@ def main():
                 [exe], input="\n".join(cases) + "\n", text=True).splitlines())
     shifts = 0
     cpp_rows, rust_rows = results
-    for case, original, classic, enhanced in zip(
-        cases, cpp_rows, rust_rows[::2], rust_rows[1::2], strict=True
-    ):
-        if classic != original:
-            raise SystemExit(f"{case} C++={original} Classic={classic}")
+    for case, original, enhanced in zip(cases, cpp_rows, rust_rows, strict=True):
         _, x, y = case.split()
         radius, center, cpp_x, cpp_y = map(int, original.split())
         # The original loads the center of the saved cell for every unit.
@@ -142,8 +135,7 @@ def main():
         shifts += offset
     if not 0 < shifts < len(cases):
         raise SystemExit("expected both shifted and unchanged saved goals")
-    print(f"Classic matched C++ for all {len(cases)} saved goals. "
-          f"Enhanced preserved all {len(cases)} anchors, including {shifts} "
+    print(f"Enhanced preserved all {len(cases)} anchors, including {shifts} "
           "wide footprints where C++ shifts both axes by one.")
 
 

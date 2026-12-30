@@ -111,7 +111,10 @@ jobs:
           python3 Code/Main/scripts/verify_name_key_parity.py
           python3 Code/Main/scripts/verify_pathfinding_open_list_parity.py --cxx c++
 
-      - name: Compare Classic saved goals with C++ and verify Enhanced anchors
+      - name: Compare C++ upgrade triggers and conflicts with the simulation
+        run: python3 Code/Main/scripts/verify_upgrade_parity.py
+
+      - name: Verify Enhanced saved goal anchors against C++ footprint rules
         run: python3 Code/Main/scripts/verify_saved_goal_parity.py
 
       - name: Compare original C++ and Rust OCL force vectors and RNG draws
@@ -318,10 +321,13 @@ jobs:
       - name: Run world scheduling, local visibility and continuation regressions
         run: |
           cargo test --locked -p generals-sim --lib -- object::roster:: shroud::
+          cargo test --locked -p gamelogic --lib -- publication_tests::
           cargo test --locked -p generals_main --lib -- \
             one_scout_only_refreshes_targets_in_changed_cells sleeping_sentries_still_find \
             every_tick_restore_replays_a_river_barrage retaliation_includes_incoming \
-            tank_at_sight_edge retained_visibility_restores pathfinding:: sim_worker::
+            tank_at_sight_edge retained_visibility_restores pathfinding:: sim_worker:: \
+            factory_weapon_tests:: research_replay_uses named_gattling_uses \
+            scope_exit_keeps span_protection_reaches drawable_continuation_tests::
 
       - name: Run selected non-network headless gates
         run: Code/Main/playability_gate.sh headless
