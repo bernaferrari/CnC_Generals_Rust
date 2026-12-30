@@ -970,15 +970,6 @@ impl PublishedOwner {
             }
         }
     }
-    fn uninstall_common(&self) {
-        // Release this engine's slots while its Common is still current, then
-        // pop the Common itself.
-        if let Self::Core(core) = self {
-            common_upgrade::uninstall_upgrade_center_if_current(core.upgrade_center());
-            ini_ai_data::uninstall_ai_data_store_if_current(core.ai_data());
-        }
-        common_services::remove_common_services(self.services().common());
-    }
 }
 
 // Built-in per-thread publication stack for transitional free-function bridges.
@@ -1016,20 +1007,6 @@ fn stack_remove_last(owner: &PublishedOwner) {
         Some(active.remove(index))
     });
     drop(removed);
-}
-fn stack_retain_not(owner: &PublishedOwner) {
-    // Removed owners are dropped after the borrow ends (see `stack_remove_last`).
-    let removed: Vec<PublishedOwner> = SCOPED_ACTIVE.with(|stack| {
-        let mut active = stack.borrow_mut();
-        let (removed, kept) = std::mem::take(&mut *active)
-            .into_iter()
-            .partition(|entry| entry.same(owner));
-        *active = kept;
-        removed
-    });
-    for entry in removed {
-        common_services::remove_common_services(entry.services().common());
-    }
 }
 fn stack_prior_core_ai_data() -> Option<Arc<RwLock<AIDataStore>>> {
     SCOPED_ACTIVE.with(|stack| {
@@ -1140,41 +1117,51 @@ pub fn install_active(core: Arc<EngineStores>) -> Option<Arc<EngineStores>> {
 pub fn install_services(services: Arc<WorldServices>) {
     let _ = install(PublishedOwner::Services(services));
 }
-fn uninstall(owner: &PublishedOwner) -> bool {
-    let was_head = stack_head().is_some_and(|head| head.same(owner));
-    let restored = if was_head {
-        stack_remove_last(owner);
-        stack_head()
-    } else {
-        stack_retain_not(owner);
-        None
-    };
-    if was_head {
-        owner.uninstall_common();
-        if let Some(restored) = restored
-            && common_services::published_common_services()
-                .is_some_and(|common| Arc::ptr_eq(&common, restored.services().common()))
-        {
-            // Popping the Common binding already exposed the preceding owner.
-            // Only the parser and upgrade slots need to be rebound.
-            restored.bind_common_slots();
-            // Main services do not own the Common AI parser slot. If a Core
-            // owner was popped above them, restore the still-installed Core
-            // parser below them without selecting/constructing a runtime.
-            if matches!(owner, PublishedOwner::Core(_))
-                && matches!(restored, PublishedOwner::Services(_))
-            {
-                if let Some(prior_data) = stack_prior_core_ai_data() {
-                    ini_ai_data::install_ai_data_store(prior_data);
-                }
-            }
-        }
+fn rebind_exposed_services() {
+    if let Some(restored) = stack_head()
+        && common_services::published_common_services()
+            .is_some_and(|common| Arc::ptr_eq(&common, restored.services().common()))
+    {
+        // Common is already exposed. Only the parser and upgrade slots need rebinding.
+        restored.bind_common_slots();
     }
-    was_head
 }
+
+/// End one active installation. An owner buried by a replacement is retired.
 pub fn uninstall_services(services: &Arc<WorldServices>) -> bool {
-    uninstall(&PublishedOwner::Services(Arc::clone(services)))
+    let owner = PublishedOwner::Services(Arc::clone(services));
+    if !is_published(&owner) {
+        retire_services(services);
+        return false;
+    }
+    stack_remove_last(&owner);
+    common_services::remove_common_services(services.common());
+    rebind_exposed_services();
+    true
 }
+
+/// GameLogic destruction ends every installation of this world. In particular,
+/// switching A -> B -> A must not resurrect A when B later leaves the stack.
+pub fn retire_services(services: &Arc<WorldServices>) {
+    let (was_head, count) = SCOPED_ACTIVE.with(|stack| {
+        let mut active = stack.borrow_mut();
+        let belongs_to_world = |entry: &PublishedOwner| {
+            matches!(entry, PublishedOwner::Services(world) if Arc::ptr_eq(world, services))
+        };
+        let was_head = active.last().is_some_and(belongs_to_world);
+        let before = active.len();
+        // The caller holds the world alive until the stack borrow has ended.
+        active.retain(|entry| !belongs_to_world(entry));
+        (was_head, before - active.len())
+    });
+    for _ in 0..count {
+        common_services::remove_common_services(services.common());
+    }
+    if was_head {
+        rebind_exposed_services();
+    }
+}
+
 fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
     struct RestoreScope {
         owner: PublishedOwner,
@@ -1346,6 +1333,28 @@ mod publication_tests {
         });
         assert_current(&persistent);
         assert!(uninstall_services(&persistent));
+        assert_eq!(stack_depth(), depth);
+        assert!(Arc::ptr_eq(base.services(), &common_services::common_services()));
+    }
+
+    #[test]
+    fn retirement_clears_every_installation_but_a_single_pop_preserves_the_previous_one() {
+        let base = common_services::CommonServicesScope::new();
+        let first = new_world_services();
+        let second = new_world_services();
+        let depth = stack_depth();
+        install_services(Arc::clone(&first));
+        install_services(Arc::clone(&second));
+        install_services(Arc::clone(&first));
+        assert!(uninstall_services(&first));
+        assert_current(&second);
+        assert_eq!(stack_depth(), depth + 2);
+
+        install_services(Arc::clone(&first));
+        retire_services(&first);
+        assert_current(&second);
+        assert_eq!(stack_depth(), depth + 1);
+        retire_services(&second);
         assert_eq!(stack_depth(), depth);
         assert!(Arc::ptr_eq(base.services(), &common_services::common_services()));
     }

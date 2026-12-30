@@ -438,11 +438,8 @@ impl Drop for GameLogic {
         // direct-delete residuals. Drop never needs an Object operation loan.
         crate::lock_or_recover(self.services.world_services.shroud()).clear_host_scalar_grid();
         // C++ TheUpgradeCenter/TheAI live and die with the owning world.
-        // Pop this world's bundle only while it still heads the active
-        // stack; the bundle it displaced is reinstated, and a world that
-        // died while a newer one was live only drops its buried entry so no
-        // later pop can reinstate it.
-        gamelogic::system::engine_stores::uninstall_services(&self.services.world_services);
+        // A retired match can never be restored, even after repeated switches.
+        gamelogic::system::engine_stores::retire_services(&self.services.world_services);
         crate::main_services::retire_main_services(&self.services.main_services);
     }
 }
