@@ -90,7 +90,7 @@ pub(super) fn resolve_drawable_id(thing: &Arc<dyn ModuleThing>) -> u32 {
 pub(super) fn owner_weak(owner_id: ObjectID) -> Weak<RwLock<crate::object::Object>> {
     TheGameLogic::find_object_by_id(owner_id)
         .map(|arc| Arc::downgrade(&arc))
-        .unwrap_or_else(Weak::new)
+        .unwrap_or_default()
 }
 
 #[derive(Debug)]

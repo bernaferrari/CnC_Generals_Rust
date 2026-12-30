@@ -171,11 +171,9 @@ impl StealthController {
         if let Some(drawable) = OBJECT_REGISTRY
             .with_object(self.object_id, |obj| obj.get_drawable())
             .flatten()
-        {
-            if let Ok(mut draw) = drawable.write() {
+            && let Ok(mut draw) = drawable.write() {
                 draw.set_effective_opacity(pulse, explicit);
             }
-        }
     }
 
     pub fn is_disguised(&self) -> bool {
@@ -203,11 +201,10 @@ impl StealthController {
                 None => TheGameLogic::find_object_by_id(self.object_id)
                     .or_else(|| OBJECT_REGISTRY.get_object(self.object_id)),
             };
-            if let Some(owner) = owner {
-                if let Ok(owner) = owner.read() {
+            if let Some(owner) = owner
+                && let Ok(owner) = owner.read() {
                     owner.reschedule_installed_update(self.data.handle(), frame.saturating_add(1));
                 }
-            }
         } else if self.disguised {
             // C++ keeps m_disguised set through the reveal transition and
             // clears it only in the halfpoint visual swap.
@@ -334,15 +331,14 @@ impl StealthController {
                 continue;
             }
             let _ = player.iterate_objects(|enemy| {
-                if let Ok(enemy_guard) = enemy.read() {
-                    if enemy_guard.get_ai().is_some() {
+                if let Ok(enemy_guard) = enemy.read()
+                    && enemy_guard.get_ai().is_some() {
                         let vision = enemy_guard.get_vision_range();
                         let delta = *enemy_guard.get_position() - self_pos;
                         if delta.length() <= vision {
                             TheGameLogic::set_wake_frame(enemy_guard.get_id(), UPDATE_SLEEP_NONE);
                         }
                     }
-                }
                 Ok(())
             });
         }
@@ -368,11 +364,9 @@ impl StealthController {
             self.runtime.grant(current_frame, frames);
             if let Some(object) = TheGameLogic::find_object_by_id(self.object_id)
                 .or_else(|| OBJECT_REGISTRY.get_object(self.object_id))
-            {
-                if let Ok(guard) = object.read() {
+                && let Ok(guard) = object.read() {
                     guard.reschedule_installed_update(self.data.handle(), current_frame.saturating_add(1));
                 }
-            }
             self.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true)?;
             self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
         } else {
@@ -383,11 +377,9 @@ impl StealthController {
             if let Some(drawable) = OBJECT_REGISTRY
                 .with_object(self.object_id, |obj_guard| obj_guard.get_drawable())
                 .flatten()
-            {
-                if let Ok(mut draw_guard) = drawable.write() {
+                && let Ok(mut draw_guard) = drawable.write() {
                     draw_guard.set_effective_opacity(1.0, None);
                 }
-            }
         }
         if let Some(rider_id) = OBJECT_REGISTRY
             .with_object(self.object_id, |obj_guard| {
@@ -401,11 +393,10 @@ impl StealthController {
             .flatten()
         {
             let _ = OBJECT_REGISTRY.with_object_mut(rider_id, |rider_guard| {
-                if let Some(stealth) = rider_guard.get_stealth() {
-                    if let Ok(mut stealth_guard) = stealth.lock() {
+                if let Some(stealth) = rider_guard.get_stealth()
+                    && let Ok(mut stealth_guard) = stealth.lock() {
                         let _ = stealth_guard.receive_grant(grant, frames, current_frame);
                     }
-                }
             });
         }
 
@@ -493,11 +484,10 @@ impl Module for StealthUpdateModule {
 
     fn on_object_created(&mut self) {
         self.register_with_object();
-        if self.data.read().tuning.innate_stealth {
-            if let Ok(guard) = self.controller.lock() {
+        if self.data.read().tuning.innate_stealth
+            && let Ok(guard) = self.controller.lock() {
                 let _ = guard.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true);
             }
-        }
     }
 
     fn get_stealth_disguise_control_interface(

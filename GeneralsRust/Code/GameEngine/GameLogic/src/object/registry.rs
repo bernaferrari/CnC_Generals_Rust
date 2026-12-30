@@ -116,11 +116,10 @@ impl ObjectRegistry {
         let Some(scripts) = self.owning_scripts.get().and_then(WeakScriptEngineHandle::upgrade) else {
             return;
         };
-        if let Ok(mut engine_guard) = scripts.try_write() {
-            if let Some(engine) = engine_guard.as_mut() {
+        if let Ok(mut engine_guard) = scripts.try_write()
+            && let Some(engine) = engine_guard.as_mut() {
                 engine.clear_object_attack_priority_set(id);
             }
-        }
     }
 
     #[inline]
@@ -160,13 +159,11 @@ impl ObjectRegistry {
     /// Retrieve a strong reference to an object by identifier.
     pub fn get_object(&self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
         // Wave 247: host path (empty registry) skips RwLock entirely.
-        if !self.is_empty() {
-            if let Ok(guard) = self.store.read() {
-                if let Some(arc) = guard.get(id) {
+        if !self.is_empty()
+            && let Ok(guard) = self.store.read()
+                && let Some(arc) = guard.get(id) {
                     return Some(arc);
                 }
-            }
-        }
         // C++ has no dual-world skip: the owning GameLogic.objects is the authority.
         match self.owning_logic()?.try_lock() {
             Ok(logic) => logic.find_object_by_id(id),
@@ -192,11 +189,10 @@ impl ObjectRegistry {
         if self.is_empty() {
             return false;
         }
-        if let Ok(guard) = self.store.read() {
-            if guard.contains(id) {
+        if let Ok(guard) = self.store.read()
+            && guard.contains(id) {
                 return true;
             }
-        }
         // C++ GameLogic.objects is the authority when the factory registry is empty.
         let Some(owning_logic) = self.owning_logic() else {
             return false;
@@ -266,8 +262,8 @@ impl ObjectRegistry {
     /// Retrieve all registered objects.
     pub fn get_all_objects(&self) -> Vec<Arc<RwLock<Object>>> {
         // Wave 247: host path short-circuit when both registry and GameLogic empty.
-        if self.live_count.load(Ordering::Acquire) == 0 {
-            if let Some(Ok(logic)) = self.owning_logic().as_deref().map(Mutex::try_lock) {
+        if self.live_count.load(Ordering::Acquire) == 0
+            && let Some(Ok(logic)) = self.owning_logic().as_deref().map(Mutex::try_lock) {
                 if logic.get_object_count() == 0 {
                     return Vec::new();
                 }
@@ -279,7 +275,6 @@ impl ObjectRegistry {
                 result.sort_by_key(|obj| obj.read().map(|o| o.get_id()).unwrap_or(0));
                 return result;
             }
-        }
         if let Ok(guard) = self.store.read() {
             let mut result: Vec<Arc<RwLock<Object>>> = guard.objects.values().cloned().collect();
             result.sort_by_key(|obj| obj.read().map(|o| o.get_id()).unwrap_or(0));

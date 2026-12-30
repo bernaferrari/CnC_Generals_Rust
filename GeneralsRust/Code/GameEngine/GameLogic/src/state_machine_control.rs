@@ -58,15 +58,13 @@ impl StateMachineControl {
     }
 
     pub(super) fn internal_set_goal_object(&mut self, obj: Option<Weak<RwLock<Object>>>) {
-        if let Some(weak) = obj {
-            if let Some(strong) = weak.upgrade() {
-                if let Ok(guard) = strong.read() {
+        if let Some(weak) = obj
+            && let Some(strong) = weak.upgrade()
+                && let Ok(guard) = strong.read() {
         self.goal_object_id = guard.get_id();
         self.internal_set_goal_position(*guard.get_position());
         return;
                 }
-            }
-        }
 
         self.goal_object_id = crate::common::INVALID_ID;
     }
@@ -127,10 +125,8 @@ impl StateMachineControl {
                 self.goal_object_id = id;
                 if let Some(arc) = crate::helpers::TheGameLogic::find_object_by_id(id)
                     .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(id))
-                {
-                if let Ok(guard) = arc.read() {
+                && let Ok(guard) = arc.read() {
                     self.internal_set_goal_position(*guard.get_position());
-                }
                 }
             }
             _ => {

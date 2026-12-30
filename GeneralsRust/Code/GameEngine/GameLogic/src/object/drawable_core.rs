@@ -279,11 +279,10 @@ impl Drawable {
             _ => self.clear_model_condition_state(ModelConditionFlags::NIGHT),
         }
 
-        if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
-            if let Ok(obj_guard) = object.read() {
+        if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
+            && let Ok(obj_guard) = object.read() {
                 self.start_ambient_sound(&obj_guard, time_of_day);
             }
-        }
     }
 
     pub fn set_indicator_color(&mut self, color: Color) {

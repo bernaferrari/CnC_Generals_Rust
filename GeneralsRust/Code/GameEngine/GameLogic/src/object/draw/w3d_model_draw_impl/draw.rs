@@ -239,13 +239,12 @@ impl W3DModelDraw {
 
     fn rebuild_weapon_recoil_info(&mut self, state_ref: Option<ActiveModelState>) {
         let mut target_counts = [0usize; WEAPONSLOT_COUNT];
-        if let Some(state_ref) = state_ref {
-            if let Some(state) = self.resolve_state(state_ref) {
+        if let Some(state_ref) = state_ref
+            && let Some(state) = self.resolve_state(state_ref) {
                 for (slot, count) in target_counts.iter_mut().enumerate() {
                     *count = state.weapon_barrels[slot].len();
                 }
             }
-        }
 
         for (slot, target_count) in target_counts.iter().copied().enumerate() {
             if let Some(recoils) = self.weapon_recoil_info.get_mut(slot) {
@@ -606,8 +605,8 @@ impl W3DModelDraw {
         }
         drop(state);
 
-        if let Some(mut state) = self.resolve_state_mut(state_ref) {
-            if let Some(anim) = state.animations.get_mut(anim_index) {
+        if let Some(mut state) = self.resolve_state_mut(state_ref)
+            && let Some(anim) = state.animations.get_mut(anim_index) {
                 if anim.natural_duration_ms <= 0.0 {
                     anim.natural_duration_ms = metadata.duration_ms;
                 }
@@ -615,7 +614,6 @@ impl W3DModelDraw {
                     anim.num_frames = metadata.num_frames;
                 }
             }
-        }
     }
 
     fn owner_drawable_handles(
@@ -811,11 +809,10 @@ impl W3DModelDraw {
         if bone_name.is_empty() {
             return None;
         }
-        if let Ok(guard) = self.attach_offset_cache.lock() {
-            if let Some(cached) = *guard {
+        if let Ok(guard) = self.attach_offset_cache.lock()
+            && let Some(cached) = *guard {
                 return Some(cached);
             }
-        }
 
         let queried = if let Some(driver) = driver {
             Some(
@@ -1067,8 +1064,8 @@ impl W3DModelDraw {
             .current_state()
             .map(|state| test_flag_bit(state.flags, ACBIT_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT))
             .unwrap_or(false);
-        if adjust_height {
-            if let Some(owner_id) = self.owner_id {
+        if adjust_height
+            && let Some(owner_id) = self.owner_id {
                 let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |obj| {
                     let pct = obj.get_construction_percent() as Real;
                     let height = obj.get_geometry_info().get_max_height_above_position();
@@ -1077,7 +1074,6 @@ impl W3DModelDraw {
                     }
                 });
             }
-        }
         mtx
     }
 
@@ -1159,11 +1155,10 @@ impl W3DModelDraw {
     }
 
     fn unbind_terrain_track(&mut self) {
-        if let Some(handle) = self.take_terrain_track_for_deletion() {
-            if let Some(visual_hooks) = self.visual_hook_port() {
+        if let Some(handle) = self.take_terrain_track_for_deletion()
+            && let Some(visual_hooks) = self.visual_hook_port() {
                 visual_hooks.unbind_terrain_track(handle);
             }
-        }
     }
 
     /// Preserve requested draw state even when there is no visual client/resource.
@@ -1225,14 +1220,13 @@ impl W3DModelDraw {
             .current_state()
             .map(|state| test_flag_bit(state.flags, ACBIT_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT))
             .unwrap_or(false);
-        if adjust_height {
-            if let Some(dz) = Self::construction_percent_z_delta(
+        if adjust_height
+            && let Some(dz) = Self::construction_percent_z_delta(
                 owner.get_construction_percent() as Real,
                 owner.get_geometry_info().get_max_height_above_position(),
             ) {
                 Self::translate_z(&mut transform, dz);
             }
-        }
         let template = owner.get_template();
         let texture = if decal_type == TerrainDecalType::ShadowTexture {
             template.get_shadow_texture_name().to_owned()
@@ -1390,11 +1384,10 @@ impl W3DModelDraw {
         if fx_bone == 0 {
             return None;
         }
-        if self.hidden {
-            if let Some(source) = source_pose {
+        if self.hidden
+            && let Some(source) = source_pose {
                 return Some((source.position, source.transform));
             }
-        }
         if let Some(world) = live_bone {
             return Some((Self::matrix_translation(world), *world));
         }

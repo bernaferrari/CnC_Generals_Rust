@@ -434,11 +434,10 @@ impl AIInternalMoveToState {
 
     fn start_move_sound(&mut self, owner_guard: &Object) {
         let mut use_damaged = false;
-        if let Some(body) = owner_guard.get_body_module() {
-            if let Ok(body_guard) = body.lock() {
+        if let Some(body) = owner_guard.get_body_module()
+            && let Ok(body_guard) = body.lock() {
                 use_damaged = body_guard.get_damage_state() > BodyDamageType::Damaged;
             }
-        }
 
         let template = owner_guard.get_template();
         let mut start_sound = if use_damaged {
@@ -486,11 +485,10 @@ impl AIInternalMoveToState {
     }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
-        if let Ok(owner) = self.get_machine_owner() {
-            if let Ok(owner_guard) = owner.read() {
+        if let Ok(owner) = self.get_machine_owner()
+            && let Ok(owner_guard) = owner.read() {
                 self.start_move_sound(&owner_guard);
             }
-        }
         Ok(())
     }
 
@@ -540,20 +538,17 @@ impl AIInternalMoveToState {
         if !self.adjusts_destination {
             return false;
         }
-        if let Ok(owner) = self.get_machine_owner() {
-            if let Ok(guard) = owner.read() {
+        if let Ok(owner) = self.get_machine_owner()
+            && let Ok(guard) = owner.read() {
                 if guard.test_status(ObjectStatusTypes::Parachuting) {
                     return false;
                 }
-                if let Some(ai) = guard.get_ai_update_interface() {
-                    if let Ok(ai_guard) = ai.lock() {
-                        if !ai_guard.is_allowed_to_adjust_destination() {
+                if let Some(ai) = guard.get_ai_update_interface()
+                    && let Ok(ai_guard) = ai.lock()
+                        && !ai_guard.is_allowed_to_adjust_destination() {
                             return false;
                         }
-                    }
-                }
             }
-        }
         true
     }
 

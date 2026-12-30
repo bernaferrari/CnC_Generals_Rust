@@ -170,22 +170,18 @@ impl ClientSelectionPort {
             CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
         ) {
             if let Some(slave_id) = Self::closest_spawn_slave_id_for_position(attacker, target_pos)
-            {
-                if let Some(slave_arc) = self.stores.object_registry().get_object(slave_id) {
-                    if let Ok(slave_guard) = slave_arc.read() {
+                && let Some(slave_arc) = self.stores.object_registry().get_object(slave_id)
+                    && let Ok(slave_guard) = slave_arc.read() {
                         result = slave_guard.get_able_to_attack_specific_object(
                             AbleToAttackType::NewTargetForced,
                             target,
                             crate::ai::CommandSourceType::FromPlayer,
                         );
                     }
-                }
-            }
         } else if let Some(rider_id) =
             self.closest_contained_rider_id_for_position(attacker, target_pos)
-        {
-            if let Some(rider_arc) = self.stores.object_registry().get_object(rider_id) {
-                if let Ok(rider_guard) = rider_arc.read() {
+            && let Some(rider_arc) = self.stores.object_registry().get_object(rider_id)
+                && let Ok(rider_guard) = rider_arc.read() {
                     let rider_result = rider_guard.get_able_to_attack_specific_object(
                         AbleToAttackType::NewTargetForced,
                         target,
@@ -195,8 +191,6 @@ impl ClientSelectionPort {
                         return rider_result;
                     }
                 }
-            }
-        }
         result
     }
 
@@ -235,13 +229,12 @@ impl ClientSelectionPort {
                     pos,
                     crate::ai::CommandSourceType::FromPlayer,
                 );
-                if result != CanAttackResult::Possible {
-                    if let Some(rider_id) =
+                if result != CanAttackResult::Possible
+                    && let Some(rider_id) =
                         self.closest_contained_rider_id_for_position(attacker, pos)
                     {
                         test_attacker = rider_id;
                     }
-                }
             }
         }
 

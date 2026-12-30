@@ -373,9 +373,9 @@ impl W3DLaserDraw {
                         .hooks
                         .lock()
                         .texture_aspect_hook;
-                    hook.and_then(|hook| hook(&*texture_name)).unwrap_or(1.0)
+                    hook.and_then(|hook| hook(&texture_name)).unwrap_or(1.0)
                 }
-                None => crate::object::draw::texture_aspect_ratio(&*texture_name).unwrap_or(1.0),
+                None => crate::object::draw::texture_aspect_ratio(&texture_name).unwrap_or(1.0),
             }
         };
         let terrain_world = visual_world

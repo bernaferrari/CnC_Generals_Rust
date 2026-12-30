@@ -30,8 +30,8 @@ impl MaxHealthUpgrade {
     }
 
     fn upgrade_implementation(&mut self, object: &mut Object) {
-        if let Some(body) = object.get_body() {
-            if let Ok(mut body_guard) = body.lock() {
+        if let Some(body) = object.get_body()
+            && let Ok(mut body_guard) = body.lock() {
                 let current_max = body_guard.get_max_health();
                 let (health_bonus, change_type) = {
                     let data = self.data.read();
@@ -46,7 +46,6 @@ impl MaxHealthUpgrade {
                     self.object_id
                 );
             }
-        }
     }
 }
 

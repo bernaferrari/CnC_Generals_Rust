@@ -90,7 +90,7 @@ impl FogOfWar {
         let index = y * self.width + x;
         self.visibility
             .get(&player_index)
-            .map(|grid| grid.get(index).map_or(false, |&v| v > 0))
+            .map(|grid| grid.get(index).is_some_and(|&v| v > 0))
             .unwrap_or(false)
     }
 
@@ -119,22 +119,20 @@ impl FogOfWar {
 
         let index = y * self.width + x;
 
-        if let Some(grid) = self.visibility.get_mut(&player_index) {
-            if let Some(cell) = grid.get_mut(index) {
+        if let Some(grid) = self.visibility.get_mut(&player_index)
+            && let Some(cell) = grid.get_mut(index) {
                 if visible {
                     *cell = (*cell).saturating_add(1);
 
                     // Mark as explored
-                    if let Some(explored_grid) = self.explored.get_mut(&player_index) {
-                        if let Some(explored_cell) = explored_grid.get_mut(index) {
+                    if let Some(explored_grid) = self.explored.get_mut(&player_index)
+                        && let Some(explored_cell) = explored_grid.get_mut(index) {
                             *explored_cell = true;
                         }
-                    }
                 } else {
                     *cell = (*cell).saturating_sub(1);
                 }
             }
-        }
     }
 
     /// Reveal area around a point

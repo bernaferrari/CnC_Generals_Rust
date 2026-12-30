@@ -74,14 +74,13 @@ impl TheInGameUI {
                 if local_index != crate::player::PLAYER_INDEX_INVALID {
                     let selection_manager = crate::commands::selection::get_selection_manager();
                     let manager_lock = selection_manager.write();
-                    if let Ok(mut manager) = manager_lock {
-                        if let Some(selection) = manager.get_player_selection(local_index) {
+                    if let Ok(mut manager) = manager_lock
+                        && let Some(selection) = manager.get_player_selection(local_index) {
                             let _ = selection.select_objects(
                                 vec![object_id],
                                 crate::commands::selection::SelectionType::Add,
                             );
                         }
-                    }
                 }
             }
         }
@@ -105,14 +104,13 @@ impl TheInGameUI {
                 if local_index != crate::player::PLAYER_INDEX_INVALID {
                     let selection_manager = crate::commands::selection::get_selection_manager();
                     let manager_lock = selection_manager.write();
-                    if let Ok(mut manager) = manager_lock {
-                        if let Some(selection) = manager.get_player_selection(local_index) {
+                    if let Ok(mut manager) = manager_lock
+                        && let Some(selection) = manager.get_player_selection(local_index) {
                             let _ = selection.select_objects(
                                 vec![object_id],
                                 crate::commands::selection::SelectionType::Remove,
                             );
                         }
-                    }
                 }
             }
         }
@@ -489,13 +487,12 @@ impl game_engine::common::system::radar::RadarEventOwner for VictimRadarOwner {
         }
     }
     fn play_radar_audio(&mut self, event_name: &str, player_index: i32) {
-        if let Some(world) = self.0.as_ref() {
-            if let Some(event) =
+        if let Some(world) = self.0.as_ref()
+            && let Some(event) =
                 radar_notify_audio_event_for_world(world, event_name, player_index)
             {
                 TheAudio::of(world).add_audio_event(&event);
             }
-        }
     }
 }
 
@@ -789,7 +786,7 @@ impl TheEva {
         world: &crate::system::engine_stores::WorldServices,
     ) -> Result<Vec<EvaEvent>, GameError> {
         let mut guard = world.eva().lock().map_err(|_| GameError::LockError)?;
-        Ok(guard.queued.drain(..).collect())
+        Ok(std::mem::take(&mut guard.queued))
     }
 
 }

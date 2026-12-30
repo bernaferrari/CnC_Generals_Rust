@@ -142,11 +142,10 @@ impl W3DModelDraw {
         // `robj->Get_Name()`. Decal shadows stay empty so the client can
         // substitute `shadow.tga`.
         const SHADOW_PROJECTION: u32 = 0x0000_0004;
-        if shadow_type == SHADOW_PROJECTION && texture_name.is_empty() {
-            if let Some(state) = self.current_state() {
+        if shadow_type == SHADOW_PROJECTION && texture_name.is_empty()
+            && let Some(state) = self.current_state() {
                 texture_name = state.model_name.as_str().to_string();
             }
-        }
         let (size_x, size_y) = self.resolve_projected_decal_size(
             shadow_type,
             tmpl.as_ref().get_shadow_size_x(),
@@ -176,11 +175,10 @@ impl W3DModelDraw {
     }
 
     fn release_template_shadow(&mut self) {
-        if let Some(owner_id) = self.owner_id {
-            if let Some(visual_hooks) = self.visual_hook_port() {
+        if let Some(owner_id) = self.owner_id
+            && let Some(visual_hooks) = self.visual_hook_port() {
                 visual_hooks.release_unit_shadow(owner_id);
             }
-        }
         self.shadow_allocated = false;
     }
 }

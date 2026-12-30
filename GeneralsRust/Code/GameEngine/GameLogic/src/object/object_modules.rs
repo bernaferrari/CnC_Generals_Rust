@@ -661,8 +661,7 @@ impl Object {
                         ),
                         Some(crate::contain_module_overrides::ContainModuleDataKind::Cave(_))
                     )
-                {
-                    if let (Some(system), Some(contain)) = (
+                    && let (Some(system), Some(contain)) = (
                         cave_system.as_deref_mut(),
                         crate::contain_module_overrides::contain_handle_for_module(module),
                     ) {
@@ -680,12 +679,10 @@ impl Object {
                         }
                         return Ok(());
                     }
-                }
-                if unpublished {
-                    if let Some(contain) =
+                if unpublished
+                    && let Some(contain) =
                         crate::contain_module_overrides::contain_handle_for_module(module)
-                    {
-                        if contain
+                        && contain
                             .lock()
                             .map_err(|_| "construction contain poisoned")?
                             .owned_tunnel_creation_needed()
@@ -695,8 +692,6 @@ impl Object {
                             // Preserve its pending creation edge for the native callback.
                             return Ok(());
                         }
-                    }
-                }
                 module.on_object_created();
                 Ok(())
             })?;
@@ -1002,13 +997,12 @@ impl Object {
                 .unwrap_or(false);
             if battle_plans_active {
                 drop(obj_guard);
-                if let Some(player_arc) = player_arc {
-                    if let (Ok(player_guard), Ok(mut obj_guard)) =
+                if let Some(player_arc) = player_arc
+                    && let (Ok(player_guard), Ok(mut obj_guard)) =
                         (player_arc.read(), object.write())
                     {
                         player_guard.apply_battle_plan_bonuses_for_object(&mut obj_guard);
                     }
-                }
             }
         }
 
@@ -1026,11 +1020,10 @@ impl Object {
         let mut func = func;
         for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
-            if let Ok(mut guard) = behavior.access() {
-                if let Some(parking) = guard.get_parking_place_behavior_interface() {
+            if let Ok(mut guard) = behavior.access()
+                && let Some(parking) = guard.get_parking_place_behavior_interface() {
                     return Some(func(parking));
                 }
-            }
         }
 
         for entry in &self.installed.entries {
@@ -1061,11 +1054,10 @@ impl Object {
         let mut func = func;
         for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
-            if let Ok(mut guard) = behavior.access() {
-                if let Some(control) = guard.get_parking_place_owner_control_interface() {
+            if let Ok(mut guard) = behavior.access()
+                && let Some(control) = guard.get_parking_place_owner_control_interface() {
                     return Some(func(control));
                 }
-            }
         }
 
         for entry in &self.installed.entries {

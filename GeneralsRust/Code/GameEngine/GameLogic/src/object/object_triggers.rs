@@ -233,11 +233,10 @@ impl Object {
         height: Real,
     ) -> (bool, bool) {
         let changed = self.pose.commit(matrix, cached_pose, height);
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut drawable) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut drawable) = drawable.write() {
                 drawable.set_transform(*matrix);
             }
-        }
         changed
     }
 
@@ -482,13 +481,12 @@ impl Object {
             }
         }
 
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut drawable) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut drawable) = drawable.write() {
                 let mut matrix = crate::drawable::Drawable::get_transform(&*drawable);
                 matrix.w_axis = glam::Vec4::new(position.x, position.y, position.z, 1.0);
                 drawable.set_transform(matrix);
             }
-        }
         if moved {
             self.set_trigger_area_flags_for_change_in_position();
             self.react_contain_to_transform();
@@ -542,25 +540,20 @@ impl Object {
         };
         let position = self.pose.geometry.position;
         if let Some(bones) = bones {
-            if let Some(contain) = &self.installed.contain {
-                if let Ok(mut guard) = contain.try_lock() {
-                    if let Some(hidden) = guard.drawable_hidden_after_transform() {
-                        if let Some(drawable) = self.get_drawable() {
+            if let Some(contain) = &self.installed.contain
+                && let Ok(mut guard) = contain.try_lock() {
+                    if let Some(hidden) = guard.drawable_hidden_after_transform()
+                        && let Some(drawable) = self.get_drawable() {
                             drawable.set_drawable_hidden(hidden);
                         }
-                    }
                     guard.redeploy_riders_at(&position, &bones);
                 }
-            }
-        } else if let Some(contain) = &self.installed.contain {
-            if let Ok(guard) = contain.try_lock() {
-                if let Some(hidden) = guard.drawable_hidden_after_transform() {
-                    if let Some(drawable) = self.get_drawable() {
+        } else if let Some(contain) = &self.installed.contain
+            && let Ok(guard) = contain.try_lock()
+                && let Some(hidden) = guard.drawable_hidden_after_transform()
+                    && let Some(drawable) = self.get_drawable() {
                         drawable.set_drawable_hidden(hidden);
                     }
-                }
-            }
-        }
     }
 
     /// Update trigger area flags when object position changes.

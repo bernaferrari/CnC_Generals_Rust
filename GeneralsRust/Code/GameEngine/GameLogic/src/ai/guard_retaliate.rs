@@ -35,6 +35,12 @@ impl GuardRetaliateExitConditions {
 
 }
 
+impl Default for GuardRetaliateExitConditions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AttackExitConditionsInterface for GuardRetaliateExitConditions {
     fn should_exit(&self, machine: &StateMachine) -> bool {
         GuardRetaliateExitConditions::should_exit(self, machine)

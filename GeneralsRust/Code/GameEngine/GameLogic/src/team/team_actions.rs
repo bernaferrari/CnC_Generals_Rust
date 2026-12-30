@@ -99,13 +99,12 @@ impl Team {
             self.members.retain(|id| !moved_set.contains(id));
             self.script_state.cur_units = self.members.len() as Int;
 
-            if let Some(neutral_team) = neutral_default_team {
-                if let Ok(mut neutral_guard) = neutral_team.write() {
+            if let Some(neutral_team) = neutral_default_team
+                && let Ok(mut neutral_guard) = neutral_team.write() {
                     for object_id in moved_to_neutral {
                         neutral_guard.add_member(object_id);
                     }
                 }
-            }
         }
     }
 

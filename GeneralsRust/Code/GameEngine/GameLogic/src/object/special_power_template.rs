@@ -305,11 +305,10 @@ fn build_from_ini_special_power(
     let mut template = SpecialPowerTemplate::new(name.to_string(), id);
     let props = &ini_template.properties;
 
-    if let Some(enum_value) = props.get("Enum") {
-        if let Some(kind) = parse_special_power_enum(enum_value) {
+    if let Some(enum_value) = props.get("Enum")
+        && let Some(kind) = parse_special_power_enum(enum_value) {
             template = template.with_power_type(kind);
         }
-    }
 
     if let Some(reload) = props
         .get("ReloadTime")
@@ -385,11 +384,10 @@ fn build_from_ini_special_power(
         template = template.with_view_object_range(ini_template.range);
     }
 
-    if let Some(value) = props.get("RadiusCursorRadius") {
-        if let Ok(radius) = value.parse::<f32>() {
+    if let Some(value) = props.get("RadiusCursorRadius")
+        && let Ok(radius) = value.parse::<f32>() {
             template = template.with_radius_cursor_radius(radius);
         }
-    }
 
     if let Some(value) = props.get("AcademyClassify") {
         template = template.with_academy_classification(parse_academy_classification(value));

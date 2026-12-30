@@ -65,15 +65,14 @@ impl Module for NeutronMissileUpdate {
 
 pub fn neutron_missile_update_data_factory(ini: Option<&mut INI>) -> Box<dyn EngineModuleData> {
     let mut data = NeutronMissileUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse NeutronMissileUpdate data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 

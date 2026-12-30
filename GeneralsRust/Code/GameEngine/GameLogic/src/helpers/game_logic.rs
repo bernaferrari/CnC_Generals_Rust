@@ -311,11 +311,10 @@ impl TheGameLogic {
             }
         }
         Self::set_rank_points_to_add_at_game_start(rank_points);
-        if game_mode != crate::system::game_logic::GAME_SHELL {
-            if let Some(hooks) = hooks.as_deref_mut() {
+        if game_mode != crate::system::game_logic::GAME_SHELL
+            && let Some(hooks) = hooks {
                 hooks.hide_shell()?;
             }
-        }
         Ok(())
     }
 
@@ -386,8 +385,8 @@ impl TheGameLogic {
             initialize_game_with_load_screen_hooks(params, hooks.as_mut().map(|hook| &mut **hook as &mut dyn crate::helpers::LoadScreenHooks))
                 .map(|_| ())
                 .map_err(|err| format!("Game initialization failed: {}", err));
-            if init_result.is_ok() {
-                if let Some(hooks) = hooks
+            if init_result.is_ok()
+                && let Some(hooks) = hooks
                     .as_mut()
                     .map(|hook| &mut **hook as &mut dyn crate::helpers::LoadScreenHooks)
                 {
@@ -396,7 +395,6 @@ impl TheGameLogic {
                     )?;
                     hooks.run_load_screen_completion_transition(is_load_game)?;
                 }
-            }
 
             init_result
         })();
@@ -452,7 +450,7 @@ impl TheGameLogic {
 
     fn detect_player_count_for_init() -> usize {
         if let Ok(sides_guard) = session().sides().read() {
-            let count = sides_guard.get_num_sides().max(1) as usize;
+            let count = sides_guard.get_num_sides().max(1);
             return count.min(crate::system::player_init::MAX_PLAYER_COUNT);
         }
 
@@ -489,11 +487,10 @@ impl TheGameLogic {
         let has_initial_file = get_engine_global_data()
             .map(|data| !data.read().files.initial_file.is_empty())
             .unwrap_or(false);
-        if has_initial_file {
-            if let Some(engine) = get_game_engine() {
+        if has_initial_file
+            && let Some(engine) = get_game_engine() {
                 engine.lock().set_quitting(true);
             }
-        }
 
         Ok(())
     }
@@ -601,17 +598,15 @@ impl TheGameLogic {
                 } else if player.remove_object_from_current_selection(object_id) {
                     actually_removed = true;
                 }
-                if actually_removed && affect_client {
-                    if let Some(drawable) = object.get_drawable() {
+                if actually_removed && affect_client
+                    && let Some(drawable) = object.get_drawable() {
                         TheInGameUI::deselect_drawable(object.owning_world_services().as_deref(), &drawable);
                     }
-                }
             });
-            if actually_removed {
-                if let Some(selection) = manager.get_player_selection(player_index) {
+            if actually_removed
+                && let Some(selection) = manager.get_player_selection(player_index) {
                     selection.select_objects(vec![object_id], SelectionType::Remove);
                 }
-            }
         }
         Ok(())
     }
@@ -684,16 +679,14 @@ impl TheGameLogic {
                     added_to_group = true;
                 }
             });
-            if added_to_group || (legacy_obj.is_none() && can_add_to_group) {
-                if let Some(selection) = manager.get_player_selection(player_index) {
+            if (added_to_group || (legacy_obj.is_none() && can_add_to_group))
+                && let Some(selection) = manager.get_player_selection(player_index) {
                     selection.select_objects(vec![object_id], selection_type);
                 }
-            }
-            if affect_client {
-                if let Some(drawable) = object.get_drawable() {
+            if affect_client
+                && let Some(drawable) = object.get_drawable() {
                     TheInGameUI::select_drawable(object.owning_world_services().as_deref(), &drawable);
                 }
-            }
         }
 
         Ok(())
@@ -753,22 +746,20 @@ impl TheGameLogic {
             return;
         };
         let Some(instance_arc) = manager.get_object(object_id) else {
-            if let Some(object_arc) = Self::find_object_by_id(object_id) {
-                if let Ok(mut object) = object_arc.write() {
+            if let Some(object_arc) = Self::find_object_by_id(object_id)
+                && let Ok(mut object) = object_arc.write() {
                     object.wake_update_modules_after(current_frame, sleep_time);
                 }
-            }
             return;
         };
-        let instance_lock = &*instance_arc;
+        let instance_lock = instance_arc;
         if let Ok(mut instance) = instance_lock.write() {
             instance.wake_all_update_modules_after(current_frame, sleep_time);
         };
 
-        if let Some(object_arc) = Self::find_object_by_id(object_id) {
-            if let Ok(mut object) = object_arc.write() {
+        if let Some(object_arc) = Self::find_object_by_id(object_id)
+            && let Ok(mut object) = object_arc.write() {
                 object.wake_update_modules_after(current_frame, sleep_time);
             }
-        }
     }
 }

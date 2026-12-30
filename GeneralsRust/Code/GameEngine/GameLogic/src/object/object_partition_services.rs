@@ -45,7 +45,7 @@ impl VisionMasks {
             }
         };
         for player in players.iter() {
-            if Arc::ptr_eq(&player, controller_identity) {
+            if Arc::ptr_eq(player, controller_identity) {
                 // The native caller already loans this exact player. Reading
                 // its RwLock again could deadlock behind a queued writer.
                 admit(controller);

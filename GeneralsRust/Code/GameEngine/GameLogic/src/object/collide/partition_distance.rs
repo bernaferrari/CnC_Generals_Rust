@@ -9,8 +9,10 @@ pub const HUGE_DIST: f32 = 1_000_000.0;
 /// C++ `DistanceCalculationType` (`PartitionManager.h:121-127`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
+#[derive(Default)]
 pub enum DistanceCalculationType {
     /// `FROM_CENTER_2D` — object center, XY only.
+    #[default]
     FromCenter2D = 0,
     /// `FROM_CENTER_3D` — object center, XYZ.
     FromCenter3D = 1,
@@ -20,11 +22,6 @@ pub enum DistanceCalculationType {
     FromBoundingSphere3D = 3,
 }
 
-impl Default for DistanceCalculationType {
-    fn default() -> Self {
-        Self::FromCenter2D
-    }
-}
 
 /// Distance from `center` to a candidate (no source object).
 ///

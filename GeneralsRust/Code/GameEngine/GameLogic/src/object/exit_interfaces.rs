@@ -212,30 +212,27 @@ impl ModuleExitSource {
 impl ExitInterface for BehaviorExitSource {
     fn can_exit(&self, object_id: ObjectID) -> bool {
         let mut behavior = self.behavior.clone();
-        if let Ok(mut guard) = behavior.access() {
-            if let Some(exit_interface) = guard.get_update_exit_interface() {
+        if let Ok(mut guard) = behavior.access()
+            && let Some(exit_interface) = guard.get_update_exit_interface() {
                 return exit_interface.can_exit(object_id);
             }
-        }
         false
     }
 
     fn exit(&mut self, object_id: ObjectID) -> bool {
-        if let Ok(mut guard) = self.behavior.access() {
-            if let Some(exit_interface) = guard.get_update_exit_interface() {
+        if let Ok(mut guard) = self.behavior.access()
+            && let Some(exit_interface) = guard.get_update_exit_interface() {
                 return exit_interface.exit(object_id);
             }
-        }
         false
     }
 
     fn get_rally_point(&self) -> Result<Option<Coord3D>, Box<dyn std::error::Error + Send + Sync>> {
         let mut behavior = self.behavior.clone();
-        if let Ok(mut guard) = behavior.access() {
-            if let Some(exit_interface) = guard.get_update_exit_interface() {
+        if let Ok(mut guard) = behavior.access()
+            && let Some(exit_interface) = guard.get_update_exit_interface() {
                 return exit_interface.get_rally_point();
             }
-        }
         Ok(None)
     }
 
@@ -244,20 +241,18 @@ impl ExitInterface for BehaviorExitSource {
         spawner: Option<&crate::object::Object>,
         spawn: Option<&crate::object::Object>,
     ) -> crate::modules::ExitDoorType {
-        if let Ok(mut guard) = self.behavior.access() {
-            if let Some(exit_interface) = guard.get_update_exit_interface() {
+        if let Ok(mut guard) = self.behavior.access()
+            && let Some(exit_interface) = guard.get_update_exit_interface() {
                 return exit_interface.reserve_door_for_exit(spawner, spawn);
             }
-        }
         crate::modules::DOOR_NONE_AVAILABLE
     }
 
     fn unreserve_door_for_exit(&mut self, door: crate::modules::ExitDoorType) {
-        if let Ok(mut guard) = self.behavior.access() {
-            if let Some(exit_interface) = guard.get_update_exit_interface() {
+        if let Ok(mut guard) = self.behavior.access()
+            && let Some(exit_interface) = guard.get_update_exit_interface() {
                 exit_interface.unreserve_door_for_exit(door);
             }
-        }
     }
 
     fn exit_object_via_door(
@@ -277,11 +272,10 @@ impl ExitInterface for BehaviorExitSource {
             return Ok(());
         }
 
-        if let Ok(mut guard) = self.behavior.access() {
-            if let Some(exit_interface) = guard.get_update_exit_interface() {
+        if let Ok(mut guard) = self.behavior.access()
+            && let Some(exit_interface) = guard.get_update_exit_interface() {
                 return exit_interface.exit_object_via_door(obj_id, door);
             }
-        }
         Ok(())
     }
 
@@ -298,11 +292,10 @@ impl ExitInterface for BehaviorExitSource {
             return Ok(());
         };
 
-        if let Ok(mut guard) = self.behavior.access() {
-            if let Some(exit_interface) = guard.get_update_exit_interface() {
+        if let Ok(mut guard) = self.behavior.access()
+            && let Some(exit_interface) = guard.get_update_exit_interface() {
                 return exit_interface.exit_object_in_a_hurry(obj_id);
             }
-        }
         Ok(())
     }
 
@@ -320,11 +313,10 @@ impl ExitInterface for BehaviorExitSource {
             return Ok(());
         };
 
-        if let Ok(mut guard) = self.behavior.access() {
-            if let Some(exit_interface) = guard.get_update_exit_interface() {
+        if let Ok(mut guard) = self.behavior.access()
+            && let Some(exit_interface) = guard.get_update_exit_interface() {
                 return exit_interface.exit_object_by_budding(obj_id, host_id);
             }
-        }
         Ok(())
     }
 }

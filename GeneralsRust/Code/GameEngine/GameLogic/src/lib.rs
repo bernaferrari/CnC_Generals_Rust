@@ -243,7 +243,7 @@ fn update_with_optional_load_screen_hooks(
 ) -> GameLogicResult<()> {
     // Update core GameLogic system (this handles the main game loop). The
     // callback remains borrowed and cannot outlive this synchronous call.
-    let update_result = if let Some(hooks) = hooks.as_deref_mut() {
+    let update_result = if let Some(hooks) = hooks {
         update_game_logic_with_load_screen_hooks(hooks, observe_camera)
     } else {
         update_game_logic(observe_camera)

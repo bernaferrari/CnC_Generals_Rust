@@ -126,9 +126,7 @@ impl AIPlayer {
 
     pub fn repair_structure(&mut self, structure_id: ObjectID) -> Result<(), AiError> {
         let count = self.structures_in_queue as usize;
-        if self.structures_to_repair[..count]
-            .iter()
-            .any(|s| *s == Some(structure_id))
+        if self.structures_to_repair[..count].contains(&Some(structure_id))
             || count >= self.structures_to_repair.len()
         {
             return Ok(());
@@ -579,7 +577,7 @@ impl IntegratedAiPlayer {
             IntegratedAiPlayer::Standard(_) => None,
             IntegratedAiPlayer::Skirmish(player) => player
                 .get_ai_enemy()
-                .and_then(|arc| arc.read().ok().map(|guard| guard.get_player_index() as i32)),
+                .and_then(|arc| arc.read().ok().map(|guard| guard.get_player_index())),
         }
     }
 
@@ -740,9 +738,9 @@ impl AiIntegrationManager {
         }
 
         let ai_store = the_ai();
-        if let Ok(ai_guard) = ai_store.read() {
-            if let Some(pathfinder) = ai_guard.pathfinder() {
-                if let Ok(mut pf) = pathfinder.write() {
+        if let Ok(ai_guard) = ai_store.read()
+            && let Some(pathfinder) = ai_guard.pathfinder()
+                && let Ok(mut pf) = pathfinder.write() {
                     if let Ok(terrain) = get_terrain_logic().read() {
                         pf.rebuild_from_terrain(&terrain);
                     }
@@ -759,19 +757,15 @@ impl AiIntegrationManager {
                         let Ok(obj_guard) = obj_arc.read() else {
                             continue;
                         };
-                        if obj_guard.is_kind_of(KindOf::Structure)
+                        if (obj_guard.is_kind_of(KindOf::Structure)
                             || obj_guard.is_kind_of(KindOf::Building)
                             || obj_guard.is_kind_of(KindOf::Bridge)
-                            || obj_guard.is_kind_of(KindOf::Barrier)
-                        {
-                            if let Err(error) = pf.classify_object_footprint(&obj_guard) {
+                            || obj_guard.is_kind_of(KindOf::Barrier))
+                            && let Err(error) = pf.classify_object_footprint(&obj_guard) {
                                 log::error!("Cannot classify object {obj_id}: {error}");
                             }
-                        }
                     }
                 }
-            }
-        }
         Ok(())
     }
 
@@ -782,6 +776,12 @@ impl AiIntegrationManager {
     /// Get number of active AI players
     pub fn get_ai_player_count(&self) -> usize {
         self.ai_players.len()
+    }
+}
+
+impl Default for AiIntegrationManager {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

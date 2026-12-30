@@ -265,11 +265,10 @@ impl TerrainLogic {
         }
 
         let configured = self.map.finalize(map_name, definitions);
-        if configured {
-            if let Some(deliver) = deliver {
+        if configured
+            && let Some(deliver) = deliver {
                 deliver(self.map.regions.water_grid_state());
             }
-        }
     }
 
     pub fn has_height_map(&self) -> bool {
@@ -369,19 +368,17 @@ impl TerrainLogic {
         the_ai()
             .read()
             .ok()
-            .and_then(|ai| Some(&*ai.get_ai_data()).map(|data| data.wall_height))
+            .and_then(|ai| Some(ai.get_ai_data()).map(|data| data.wall_height))
             .unwrap_or(0.0)
     }
 
     pub(super) fn is_point_on_wall(&self, pos: &Coord3D) -> bool {
         let ai_store = the_ai();
-        if let Ok(ai_guard) = ai_store.read() {
-            if let Some(pathfinder) = ai_guard.pathfinder() {
-                if let Ok(pathfinder_guard) = pathfinder.read() {
+        if let Ok(ai_guard) = ai_store.read()
+            && let Some(pathfinder) = ai_guard.pathfinder()
+                && let Ok(pathfinder_guard) = pathfinder.read() {
                     return pathfinder_guard.is_point_on_wall(pos);
                 }
-            }
-        }
         self.is_point_on_wall_fallback(pos)
     }
 
@@ -582,5 +579,11 @@ impl TerrainLogic {
     /// Get source filename
     pub fn get_source_filename(&self) -> &AsciiString {
         &self.filename_string
+    }
+}
+
+impl Default for TerrainLogic {
+    fn default() -> Self {
+        Self::new()
     }
 }

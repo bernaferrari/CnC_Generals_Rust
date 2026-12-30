@@ -221,11 +221,10 @@ fn prepare_unit_ai_impl(
     } else {
         None
     };
-    if let Some(ref mut chinook_ai) = chinook_ai {
-        if let Ok(obj_guard) = base_object.read() {
+    if let Some(ref mut chinook_ai) = chinook_ai
+        && let Ok(obj_guard) = base_object.read() {
             chinook_ai.record_original_position(*obj_guard.get_position());
         }
-    }
 
     let jet_ai = if needs_jet_ai {
         template.get_behavior_module_info().iter()

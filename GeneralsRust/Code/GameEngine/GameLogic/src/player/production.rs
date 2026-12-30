@@ -47,11 +47,7 @@ impl Player {
             }
         }
 
-        if !self.can_build_more_of_type(template) {
-            return false;
-        }
-
-        true
+        self.can_build_more_of_type(template)
     }
 
     pub(super) fn is_production_prerequisite_satisfied(
@@ -173,11 +169,10 @@ impl Player {
                 teams.extend(factory.instances().snapshot_for_prototype(prototype.get_name().as_str()));
             }
         }
-        if teams.is_empty() {
-            if let Some(team) = &self.default_team {
+        if teams.is_empty()
+            && let Some(team) = &self.default_team {
                 teams.push(Arc::clone(team));
             }
-        }
 
         let mut member_ids: Vec<ObjectID> = Vec::new();
         for team in &teams {
@@ -208,11 +203,10 @@ impl Player {
             else {
                 continue;
             };
-            if let Ok(mut contain_guard) = contain_arc.lock() {
-                if contain_guard.get_contain_count() > 0 {
+            if let Ok(mut contain_guard) = contain_arc.lock()
+                && contain_guard.get_contain_count() > 0 {
                     let _ = contain_guard.remove_all_contained(false);
                 }
-            }
         }
 
         // Mark dead so OCLs don't spawn useful units.

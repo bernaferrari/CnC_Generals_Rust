@@ -24,11 +24,10 @@ impl Object {
 
         for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
-            if let Ok(mut guard) = behavior.access() {
-                if let Some(sp) = guard.get_special_power_module_interface() {
+            if let Ok(mut guard) = behavior.access()
+                && let Some(sp) = guard.get_special_power_module_interface() {
                     sp.pause_countdown(pausing);
                 }
-            }
         }
     }
 
@@ -64,12 +63,11 @@ impl Object {
             }
         }
 
-        if let Some(contain) = &self.installed.contain {
-            if let Ok(mut contain_guard) = contain.lock() {
+        if let Some(contain) = &self.installed.contain
+            && let Ok(mut contain_guard) = contain.lock() {
                 contain_guard.set_rally_point(*pos);
                 applied = true;
             }
-        }
 
         applied
     }
@@ -190,11 +188,10 @@ impl Object {
             }
             CommandType::QueueUpgrade => {
                 if let Some(upgrade) = command_button.get_upgrade_template() {
-                    if upgrade.get_upgrade_type() == crate::upgrade::UpgradeType::Object {
-                        if self.has_upgrade(upgrade) || !self.affected_by_upgrade(upgrade) {
+                    if upgrade.get_upgrade_type() == crate::upgrade::UpgradeType::Object
+                        && (self.has_upgrade(upgrade) || !self.affected_by_upgrade(upgrade)) {
                             return Ok(());
                         }
-                    }
 
                     if self.queue_upgrade_via_production(upgrade) {
                         return Ok(());
@@ -202,21 +199,19 @@ impl Object {
                 }
             }
             CommandType::QueueUnitCreate | CommandType::DozerConstruct => {
-                if let Some(template) = command_button.get_thing_template() {
-                    if self.command_button_dozer_construct_no_target(template) {
+                if let Some(template) = command_button.get_thing_template()
+                    && self.command_button_dozer_construct_no_target(template) {
                         return Ok(());
                     }
-                }
             }
             CommandType::InternetHack => {
-                if let Some(ai) = ai {
-                    if let Ok(mut guard) = ai.try_lock() {
+                if let Some(ai) = ai
+                    && let Ok(mut guard) = ai.try_lock() {
                         let params = AiCommandParams::new(AiCommandType::HackInternet, source);
                         self.forward_command_to_flight_deck(&params);
                         let _ = guard.execute_command(&params);
                         return Ok(());
                     }
-                }
             }
             CommandType::Sell => {
                 if let Some(mut assistant) =
@@ -333,11 +328,10 @@ impl Object {
             let Ok(mut behavior_lock) = behavior_arc.access() else {
                 continue;
             };
-            if let Some(sp_module) = behavior_lock.get_special_power_module_interface() {
-                if sp_module.get_power_name() == template_name {
+            if let Some(sp_module) = behavior_lock.get_special_power_module_interface()
+                && sp_module.get_power_name() == template_name {
                     return Some(func(sp_module));
                 }
-            }
         }
 
         let mut callback = Some(func);
@@ -367,21 +361,19 @@ impl Object {
             let Ok(behavior_lock) = behavior_arc.access() else {
                 continue;
             };
-            if let Some(sp_module) = behavior_lock.get_special_power_module_interface_const() {
-                if sp_module.get_power_name() == template_name {
+            if let Some(sp_module) = behavior_lock.get_special_power_module_interface_const()
+                && sp_module.get_power_name() == template_name {
                     return Some(func(sp_module));
                 }
-            }
         }
 
         for module_handle in self.modules_with_interface(ModuleInterfaceType::SPECIAL_POWER) {
             let mut result = None;
             module_handle.with_module(|module| {
-                if let Some(sp_module) = Self::module_special_power_interface(module) {
-                    if sp_module.get_power_name() == template_name {
+                if let Some(sp_module) = Self::module_special_power_interface(module)
+                    && sp_module.get_power_name() == template_name {
                         result = Some(func(sp_module));
                     }
-                }
             });
             if result.is_some() {
                 return result;
@@ -491,19 +483,15 @@ impl Object {
             let Ok(mut guard) = behavior.access() else {
                 continue;
             };
-            if let Some(sp) = guard.get_special_power_module_interface() {
-                if let Some(template_any) = sp.get_special_power_template() {
-                    if let Some(template) = template_any.downcast_ref::<SpecialPowerTemplate>()
-                    {
-                        if template.get_special_power_type() == special_power_type
-                            || special_power_type == SpecialPowerType::Invalid
+            if let Some(sp) = guard.get_special_power_module_interface()
+                && let Some(template_any) = sp.get_special_power_template()
+                    && let Some(template) = template_any.downcast_ref::<SpecialPowerTemplate>()
+                        && (template.get_special_power_type() == special_power_type
+                            || special_power_type == SpecialPowerType::Invalid)
                         {
                             drop(guard);
                             return Some(behavior);
                         }
-                    }
-                }
-            }
         }
         None
     }
@@ -516,17 +504,13 @@ impl Object {
             let Ok(mut guard) = behavior.access() else {
                 continue;
             };
-            if let Some(sp) = guard.get_special_power_module_interface() {
-                if let Some(template_any) = sp.get_special_power_template() {
-                    if let Some(template) = template_any.downcast_ref::<SpecialPowerTemplate>()
-                    {
-                        if template.is_shortcut_power() {
+            if let Some(sp) = guard.get_special_power_module_interface()
+                && let Some(template_any) = sp.get_special_power_template()
+                    && let Some(template) = template_any.downcast_ref::<SpecialPowerTemplate>()
+                        && template.is_shortcut_power() {
                             drop(guard);
                             return Some(behavior);
                         }
-                    }
-                }
-            }
         }
         None
     }

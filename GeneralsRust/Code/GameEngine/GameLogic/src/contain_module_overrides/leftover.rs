@@ -7,15 +7,14 @@ use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 
 pub(super) fn ai_update_interface_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = AIUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse AIUpdateInterface module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -325,15 +324,14 @@ pub(super) fn baikonur_launch_power_module_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = BaikonurLaunchPowerModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse BaikonurLaunchPower module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 

@@ -47,10 +47,12 @@ pub enum CommandKind {
 /// This ensures critical commands (like pause) execute before
 /// gameplay commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Default)]
 pub enum CommandPriority {
     /// Low priority - execute after normal commands
     Low = 0,
     /// Normal priority - default for most gameplay commands
+    #[default]
     Normal = 1,
     /// High priority - execute before normal commands (system commands)
     High = 2,
@@ -58,11 +60,6 @@ pub enum CommandPriority {
     Critical = 3,
 }
 
-impl Default for CommandPriority {
-    fn default() -> Self {
-        CommandPriority::Normal
-    }
-}
 
 /// Simplified command payload used by the dispatch system
 ///
@@ -380,7 +377,7 @@ impl GameLogicDispatch {
         // Store processed commands for verification
         let processed_count = context.processed_count();
         let processed = std::mem::take(&mut context.processed);
-        self.processed_batches.extend(processed.into_iter());
+        self.processed_batches.extend(processed);
 
         trace!(
             "GameLogicDispatch::update(frame={}) complete - {} commands executed",
@@ -421,11 +418,10 @@ impl GameLogicDispatch {
             command.player_index, command.frame
         );
 
-        if let Some(payload) = &command.payload {
-            if !payload.is_empty() {
+        if let Some(payload) = &command.payload
+            && !payload.is_empty() {
                 trace!("  payload: {} bytes", payload.len());
             }
-        }
 
         Ok(())
     }
@@ -440,11 +436,10 @@ impl GameLogicDispatch {
             command.player_index, command.frame
         );
 
-        if let Some(payload) = &command.payload {
-            if !payload.is_empty() {
+        if let Some(payload) = &command.payload
+            && !payload.is_empty() {
                 trace!("  payload: {} bytes", payload.len());
             }
-        }
 
         Ok(())
     }
@@ -475,11 +470,10 @@ impl GameLogicDispatch {
             command.player_index, command.frame
         );
 
-        if let Some(payload) = &command.payload {
-            if !payload.is_empty() {
+        if let Some(payload) = &command.payload
+            && !payload.is_empty() {
                 trace!("  payload: {} bytes", payload.len());
             }
-        }
 
         Ok(())
     }

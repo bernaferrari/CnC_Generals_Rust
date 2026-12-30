@@ -24,11 +24,10 @@ impl LegacyObjectRegistry {
     }
 
     fn get_and_prune(&mut self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
-        if let Some(entry) = self.objects.get(&id) {
-            if let Some(obj) = entry.upgrade() {
+        if let Some(entry) = self.objects.get(&id)
+            && let Some(obj) = entry.upgrade() {
                 return Some(obj);
             }
-        }
         self.objects.retain(|_, handle| handle.strong_count() > 0);
         None
     }
@@ -78,12 +77,11 @@ fn legacy() -> Arc<LegacyObjectRegistryFacade> {
 
 pub fn register_legacy_object(object: &Arc<RwLock<Object>>) {
     let registry = legacy();
-    if let Ok(mut guard) = registry.store.write() {
-        if let Ok(obj_guard) = object.read() {
+    if let Ok(mut guard) = registry.store.write()
+        && let Ok(obj_guard) = object.read() {
             guard.register(obj_guard.get_id(), object);
             registry.set_live_count(guard.len());
         }
-    }
 }
 
 pub fn unregister_legacy_object(object_id: ObjectID) {

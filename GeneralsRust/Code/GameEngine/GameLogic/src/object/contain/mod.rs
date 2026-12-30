@@ -83,11 +83,10 @@ pub mod transport_contain {
     /// Object.cpp:3336: query the selected locomotor using the AI loan the
     /// exit operation already owns; AirborneTarget is a targeting-height status.
     pub(crate) fn selected_locomotor_is_airborne(ai: &dyn AIUpdateInterface) -> bool {
-        if let Some(services) = crate::system::engine_stores::try_active_services() {
-            if let Some(locomotor_set) = ai.get_locomotor_set_clone() {
+        if let Some(services) = crate::system::engine_stores::try_active_services()
+            && let Some(locomotor_set) = ai.get_locomotor_set_clone() {
                 services.set_reentrant_locomotor_snapshot(Some(locomotor_set));
             }
-        }
         let mut airborne = false;
         ai.with_cur_locomotor(&mut |locomotor| {
             airborne = locomotor.get_legal_surfaces() & SURFACE_AIR != 0

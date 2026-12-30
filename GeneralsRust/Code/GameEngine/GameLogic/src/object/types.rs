@@ -26,7 +26,7 @@ impl LegacyObjectTypes for ObjectTypes {
     fn prep_for_player_counting(&self) -> (Vec<Arc<dyn ThingTemplate>>, Vec<Int>) {
         let templates: Vec<_> = self
             .iter()
-            .filter_map(|name| TheThingFactory::find_template(name))
+            .filter_map(TheThingFactory::find_template)
             .collect();
         let counts = vec![0; templates.len()];
         (templates, counts)
@@ -35,11 +35,10 @@ impl LegacyObjectTypes for ObjectTypes {
     /// Check whether the player can build any template named in this list.
     fn can_build_any(&self, player: &Player) -> Bool {
         for name in self.iter() {
-            if let Some(template) = TheThingFactory::find_template(name) {
-                if player.can_build_template(template.as_ref()) {
+            if let Some(template) = TheThingFactory::find_template(name)
+                && player.can_build_template(template.as_ref()) {
                     return true;
                 }
-            }
         }
         false
     }

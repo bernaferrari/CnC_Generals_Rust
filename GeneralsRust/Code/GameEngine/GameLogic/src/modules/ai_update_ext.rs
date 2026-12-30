@@ -389,8 +389,8 @@ impl AIUpdateInterfaceExt for Arc<Mutex<dyn AIUpdateInterface>> {
         cmd_source: CommandSourceType,
     ) {
         // C++ Reference: AIUpdateInterface::aiAttackTeam()
-        if let Ok(team_guard) = team.read() {
-            if let Ok(mut guard) = self.try_lock() {
+        if let Ok(team_guard) = team.read()
+            && let Ok(mut guard) = self.try_lock() {
                 let mut params = crate::ai::AiCommandParams::new(
                     crate::ai::AiCommandType::AttackTeam,
                     cmd_source,
@@ -399,7 +399,6 @@ impl AIUpdateInterfaceExt for Arc<Mutex<dyn AIUpdateInterface>> {
                 params.int_value = max_shots_to_fire;
                 let _ = guard.execute_command(&params);
             }
-        }
     }
 
     fn ai_attack_follow_waypoint_path(
@@ -773,11 +772,10 @@ impl AIUpdateInterfaceExt for Arc<Mutex<dyn AIUpdateInterface>> {
     }
 
     fn get_path(&self) -> Option<()> {
-        if let Ok(guard) = self.try_lock() {
-            if guard.get_path_destination().is_some() {
+        if let Ok(guard) = self.try_lock()
+            && guard.get_path_destination().is_some() {
                 return Some(());
             }
-        }
         None
     }
 

@@ -118,16 +118,14 @@ impl W3DTracerDraw {
 
         // C++ `pos.Translate(Vector3(m_speedInDistPerFrame, 0, 0))` on the Line3D
         // transform — local X, including the first draw.
-        if self.speed_in_dist_per_frame != 0.0 {
-            if let Some(ref mut xf) = self.line_transform {
-                *xf = *xf
-                    * Matrix3D::from_translation(glam::Vec3::new(
+        if self.speed_in_dist_per_frame != 0.0
+            && let Some(ref mut xf) = self.line_transform {
+                *xf *= Matrix3D::from_translation(glam::Vec3::new(
                         self.speed_in_dist_per_frame,
                         0.0,
                         0.0,
                     ));
             }
-        }
 
         let xf = self.line_transform.unwrap_or(*transform_mtx);
         let (start, end) = Self::world_line_from_transform(&xf, self.length);
@@ -256,15 +254,14 @@ impl Module for W3DTracerDraw {
 
     fn on_drawable_bound_to_object(&mut self) {}
     fn on_delete(&mut self) {
-        if let Some(id) = self.scene_line_id.take() {
-            if let Some(submission) = self
+        if let Some(id) = self.scene_line_id.take()
+            && let Some(submission) = self
                 .scene_line_submission
                 .as_ref()
                 .and_then(std::sync::Weak::upgrade)
             {
                 submission.remove_line(id);
             }
-        }
         self.scene_line_submission = None;
     }
     fn get_module_name_key(&self) -> NameKeyType {

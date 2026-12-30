@@ -19,11 +19,10 @@ impl Module for W3DModelDraw {
         self.stop_client_particle_systems();
         self.unbind_terrain_track();
         self.release_template_shadow();
-        if let Some(owner_id) = self.owner_id {
-            if let Some(visual_hooks) = self.visual_hook_port() {
+        if let Some(owner_id) = self.owner_id
+            && let Some(visual_hooks) = self.visual_hook_port() {
                 visual_hooks.release_terrain_decal(owner_id);
             }
-        }
     }
 
     fn preload_assets(&mut self, _time_of_day: TimeOfDay) {
@@ -244,22 +243,20 @@ impl DrawModule for W3DModelDraw {
         if self.terrain_decal == TerrainDecalType::None {
             return;
         }
-        if let Some(owner_id) = self.owner_id {
-            if let Some(visual_hooks) = self.visual_hook_port() {
+        if let Some(owner_id) = self.owner_id
+            && let Some(visual_hooks) = self.visual_hook_port() {
                 visual_hooks.set_terrain_decal_size(owner_id, x, y);
             }
-        }
     }
 
     fn set_terrain_decal_opacity(&mut self, opacity: Real) {
         if self.terrain_decal == TerrainDecalType::None {
             return;
         }
-        if let Some(owner_id) = self.owner_id {
-            if let Some(visual_hooks) = self.visual_hook_port() {
+        if let Some(owner_id) = self.owner_id
+            && let Some(visual_hooks) = self.visual_hook_port() {
                 visual_hooks.set_terrain_decal_opacity(owner_id, opacity);
             }
-        }
     }
 
     fn set_hidden(&mut self, hidden: bool) {
@@ -281,11 +278,10 @@ impl DrawModule for W3DModelDraw {
         if self.fully_obscured_by_shroud != fully_obscured {
             self.fully_obscured_by_shroud = fully_obscured;
             self.do_start_or_stop_particle_sys();
-            if let Some(owner_id) = self.owner_id {
-                if let Some(visual_hooks) = self.visual_hook_port() {
+            if let Some(owner_id) = self.owner_id
+                && let Some(visual_hooks) = self.visual_hook_port() {
                     visual_hooks.set_terrain_decal_shrouded(owner_id, fully_obscured);
                 }
-            }
         }
     }
 

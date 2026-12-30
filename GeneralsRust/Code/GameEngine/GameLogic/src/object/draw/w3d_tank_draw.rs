@@ -181,37 +181,33 @@ impl W3DTankDraw {
         let guard = self.data.read();
         let data = tank_data(&*guard);
 
-        if self.tread_debris_left.is_none() && !data.tread_debris_name_left.is_empty() {
-            if let Some(id) =
+        if self.tread_debris_left.is_none() && !data.tread_debris_name_left.is_empty()
+            && let Some(id) =
                 ps_manager.create_particle_system(Some(data.tread_debris_name_left.as_str()))
             {
-                if drawable_attached {
-                    if let Some(owner_id) = owner_id {
+                if drawable_attached
+                    && let Some(owner_id) = owner_id {
                         ps_manager.attach_particle_system_to_drawable(id, owner_id);
                     }
-                }
                 // C++ marks these do-not-save and creates them stopped.
                 ps_manager.set_particle_system_saveable(id, false);
                 ps_manager.stop_particle_system(id);
                 self.tread_debris_left = Some(id);
             }
-        }
 
-        if self.tread_debris_right.is_none() && !data.tread_debris_name_right.is_empty() {
-            if let Some(id) =
+        if self.tread_debris_right.is_none() && !data.tread_debris_name_right.is_empty()
+            && let Some(id) =
                 ps_manager.create_particle_system(Some(data.tread_debris_name_right.as_str()))
             {
-                if drawable_attached {
-                    if let Some(owner_id) = owner_id {
+                if drawable_attached
+                    && let Some(owner_id) = owner_id {
                         ps_manager.attach_particle_system_to_drawable(id, owner_id);
                     }
-                }
                 // C++ marks these do-not-save and creates them stopped.
                 ps_manager.set_particle_system_saveable(id, false);
                 ps_manager.stop_particle_system(id);
                 self.tread_debris_right = Some(id);
             }
-        }
     }
 
     /// Destroy tread debris emitters
@@ -608,24 +604,22 @@ impl DrawModule for W3DTankDraw {
                     direction = Coord3D::new(dir_x, dir_y, 0.0);
                 }
 
-                if let Some(physics) = owner_guard.get_physics() {
-                    if let Ok(physics_guard) = physics.access() {
+                if let Some(physics) = owner_guard.get_physics()
+                    && let Ok(physics_guard) = physics.access() {
                         let velocity = physics_guard.get_velocity();
                         self.current_velocity =
                             (velocity.x * velocity.x + velocity.y * velocity.y).sqrt();
                         turning = physics_guard.get_turning();
                         is_motive = physics_guard.is_motive();
                     }
-                }
 
-                if let Some(ai) = owner_guard.get_ai_update_interface() {
-                    if let Ok(ai_guard) = ai.lock() {
+                if let Some(ai) = owner_guard.get_ai_update_interface()
+                    && let Ok(ai_guard) = ai.lock() {
                         let locomotor_speed = owner_guard.cur_locomotor_speed_with_ai(&*ai_guard);
                         if locomotor_speed > 0.0 {
                             self.max_velocity = locomotor_speed;
                         }
                     }
-                }
             });
         }
 

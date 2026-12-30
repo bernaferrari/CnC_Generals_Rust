@@ -98,11 +98,10 @@ fn prepare_upgrade_module(
         cost_modifier_upgrade_mut,
         CostModifier
     );
-    if let Some(upgrade) = compat_upgrade_interface_mut(module) {
-        if upgrade.can_upgrade(mask) {
+    if let Some(upgrade) = compat_upgrade_interface_mut(module)
+        && upgrade.can_upgrade(mask) {
             let _ = upgrade.apply_upgrade(mask);
         }
-    }
     None
 }
 
@@ -162,24 +161,22 @@ impl Object {
             let Ok(mut guard) = behavior_arc.access() else {
                 continue;
             };
-            if guard.get_module_name_key() == key {
-                if let Some(f) = func.take() {
+            if guard.get_module_name_key() == key
+                && let Some(f) = func.take() {
                     return (&mut *guard as &mut dyn std::any::Any)
                         .downcast_mut::<T>()
                         .map(f);
                 }
-            }
         }
 
         for entry in &self.installed.entries {
             let result = entry.with_module(|module| {
-                if module.get_module_name_key() == key {
-                    if let Some(f) = func.take() {
+                if module.get_module_name_key() == key
+                    && let Some(f) = func.take() {
                         return (module as &mut dyn std::any::Any)
                             .downcast_mut::<T>()
                             .map(f);
                     }
-                }
                 None
             });
             if result.is_some() {
@@ -291,23 +288,20 @@ impl Object {
                 } else if let Some(power_plant) = module
                     .as_any()
                     .downcast_ref::<crate::object::upgrade::power_plant_upgrade::PowerPlantUpgrade>()
-                {
-                    if power_plant.is_applied() {
+                    && power_plant.is_applied() {
                         power_bonus_applied = true;
                     }
-                }
             });
         }
 
-        if let Some(disable_proof) = radar_disable_proof {
-            if let Ok(mut player_guard) = player.write() {
+        if let Some(disable_proof) = radar_disable_proof
+            && let Ok(mut player_guard) = player.write() {
                 if becoming_disabled {
                     player_guard.remove_radar(disable_proof);
                 } else {
                     player_guard.add_radar(disable_proof);
                 }
             }
-        }
 
         let mut power_to_adjust = self.get_template().get_energy_production();
         if power_to_adjust > 0 {
@@ -328,8 +322,8 @@ impl Object {
                     }
                 }
                 for behavior in &mut self.installed.behaviors {
-                    if let Ok(guard) = behavior.access() {
-                        if let Some(overcharge) = guard
+                    if let Ok(guard) = behavior.access()
+                        && let Some(overcharge) = guard
                             .as_any()
                             .downcast_ref::<crate::object::behavior::overcharge_behavior::OverchargeBehavior>()
                         {
@@ -338,7 +332,6 @@ impl Object {
                             }
                             break;
                         }
-                    }
                 }
             }
             if let Ok(mut player_guard) = player.write() {
@@ -363,14 +356,13 @@ impl Object {
     /// each upgrade module `wouldUpgrade` (`can_upgrade`).
     pub fn affected_by_upgrade(&self, upgrade_template: &UpgradeTemplate) -> bool {
         let mut mask_to_check = UpgradeMaskType::none();
-        if let Some(player) = self.get_controlling_player() {
-            if let Ok(player) = player.read() {
+        if let Some(player) = self.get_controlling_player()
+            && let Ok(player) = player.read() {
                 mask_to_check = player.get_completed_upgrade_mask();
             }
-        }
-        mask_to_check = mask_to_check | self.construction.upgrades;
+        mask_to_check |= self.construction.upgrades;
         let upgrade_bits = UpgradeMaskType::from_bits_retain(upgrade_template.mask().bits());
-        mask_to_check = mask_to_check | upgrade_bits;
+        mask_to_check |= upgrade_bits;
         if mask_to_check.is_empty() {
             return false;
         }
@@ -392,11 +384,10 @@ impl Object {
             let Ok(mut guard) = behavior.access() else {
                 continue;
             };
-            if let Some(upgrade) = guard.get_upgrade() {
-                if upgrade.can_upgrade(mask_to_check) {
+            if let Some(upgrade) = guard.get_upgrade()
+                && upgrade.can_upgrade(mask_to_check) {
                     return true;
                 }
-            }
         }
         false
     }
@@ -649,8 +640,8 @@ impl Object {
         &self,
         template: &Arc<dyn crate::common::ThingTemplate>,
     ) -> (crate::common::Int, u32) {
-        if let Some(player_arc) = self.get_controlling_player() {
-            if let Ok(player_guard) = player_arc.read() {
+        if let Some(player_arc) = self.get_controlling_player()
+            && let Ok(player_guard) = player_arc.read() {
                 let player: &crate::player::Player = &player_guard;
                 let player_any = Some(player as &dyn std::any::Any);
                 return (
@@ -658,7 +649,6 @@ impl Object {
                     template.calc_time_to_build(player_any).max(0) as u32,
                 );
             }
-        }
         (
             template.calc_cost_to_build(None),
             template.calc_time_to_build(None).max(0) as u32,
@@ -835,11 +825,10 @@ impl Object {
                 return kind.cancel_upgrade(&upgrade_name);
             }
 
-            if let Some(prod) = behavior_guard.get_production_update_interface() {
-                if prod.cancel_production(0).is_ok() {
+            if let Some(prod) = behavior_guard.get_production_update_interface()
+                && prod.cancel_production(0).is_ok() {
                     return true;
                 }
-            }
         }
 
         false
@@ -958,11 +947,10 @@ impl Object {
             let Some(button) = command_set.get_command_button(index) else {
                 continue;
             };
-            if let Some(template) = button.get_upgrade_template() {
-                if template.get_name() == upgrade.get_name() {
+            if let Some(template) = button.get_upgrade_template()
+                && template.get_name() == upgrade.get_name() {
                     return true;
                 }
-            }
         }
         false
     }

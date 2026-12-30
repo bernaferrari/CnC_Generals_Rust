@@ -62,11 +62,10 @@ impl CrateSystem {
         // that were themselves overrides. We keep non-override entries.
         let mut to_remove = Vec::new();
         for name in &self.template_order {
-            if let Some(tmpl) = self.templates.get(name) {
-                if tmpl.is_override {
+            if let Some(tmpl) = self.templates.get(name)
+                && tmpl.is_override {
                     to_remove.push(name.clone());
                 }
-            }
         }
         for name in &to_remove {
             self.templates.remove(name);

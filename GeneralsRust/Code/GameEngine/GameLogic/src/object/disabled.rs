@@ -290,16 +290,12 @@ impl Object {
                         .get_last_damage_info()
                         .map(|info| info.input.source_id)
                 });
-            if let Some(sniper_id) = sniper_id {
-                if sniper_id != INVALID_ID {
-                    if let Some(sniper) = crate::helpers::TheGameLogic::find_object_by_id(sniper_id)
-                    {
-                        if let Ok(mut sniper_guard) = sniper.write() {
+            if let Some(sniper_id) = sniper_id
+                && sniper_id != INVALID_ID
+                    && let Some(sniper) = crate::helpers::TheGameLogic::find_object_by_id(sniper_id)
+                        && let Ok(mut sniper_guard) = sniper.write() {
                             sniper_guard.score_the_kill(self);
                         }
-                    }
-                }
-            }
             self.kill(None, None);
             return;
         }

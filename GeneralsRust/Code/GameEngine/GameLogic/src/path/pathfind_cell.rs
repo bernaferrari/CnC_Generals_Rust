@@ -4,7 +4,9 @@
 /// Cell type enumeration matching C++ `PathfindCell::CellType`.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 #[repr(u8)]
+#[derive(Default)]
 pub enum PathfindCellType {
+    #[default]
     Clear = 0x00,            // clear, unobstructed ground
     Water = 0x01,            // water area
     Cliff = 0x02,            // steep altitude change
@@ -12,10 +14,4 @@ pub enum PathfindCellType {
     Obstacle = 0x04,         // Occupied by a structure
     BridgeImpassable = 0x05, // Piece of a bridge that is impassable
     Impassable = 0x06,       // Just plain impassable except for aircraft
-}
-
-impl Default for PathfindCellType {
-    fn default() -> Self {
-        PathfindCellType::Clear
-    }
 }

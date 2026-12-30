@@ -55,6 +55,12 @@ impl PathNode {
 
 }
 
+impl Default for PathNode {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Copy, Clone, Debug)]
 pub struct ClosestPointOnPathInfo {
     pub dist_along_path: f32,
@@ -109,6 +115,12 @@ impl Path {
 
     pub fn peek_cached_point_on_path(&self) -> Coord3D {
         Coord3D::new(0.0, 0.0, 0.0)
+    }
+}
+
+impl Default for Path {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

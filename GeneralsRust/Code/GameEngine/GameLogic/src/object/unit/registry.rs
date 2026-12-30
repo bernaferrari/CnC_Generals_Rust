@@ -33,11 +33,10 @@ impl UnitRegistry {
         if id == INVALID_ID {
             return None;
         }
-        if let Some(weak) = self.units.get(&id) {
-            if let Some(arc) = weak.upgrade() {
+        if let Some(weak) = self.units.get(&id)
+            && let Some(arc) = weak.upgrade() {
                 return Some(arc);
             }
-        }
         self.units.retain(|_, w| w.strong_count() > 0);
         None
     }

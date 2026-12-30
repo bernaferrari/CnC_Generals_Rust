@@ -927,13 +927,11 @@ impl ClientSelectionPort {
             ) {
                 return false;
             }
-            if let Some(contain) = target.get_contain() {
-                if let Ok(contain_guard) = contain.lock() {
-                    if contain_guard.is_heal_contain() {
+            if let Some(contain) = target.get_contain()
+                && let Ok(contain_guard) = contain.lock()
+                    && contain_guard.is_heal_contain() {
                         return false;
                     }
-                }
-            }
             true
         })
     }
@@ -1245,17 +1243,15 @@ impl ClientSelectionPort {
         local_player: Int,
         shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
     ) -> bool {
-        if local_player >= 0 {
-            if let Some(shroud) = shroud_visibility {
-                if shroud
+        if local_player >= 0
+            && let Some(shroud) = shroud_visibility
+                && shroud
                     .cell_state(local_player as u32, position)
                     .map(|state| state != generals_sim::shroud::ShroudState::Visible)
                     .unwrap_or(false)
                 {
                     return true;
                 }
-            }
-        }
 
         let registry = self.stores.object_registry();
         let Ok(terrain_guard) = self.stores.terrain().read() else {

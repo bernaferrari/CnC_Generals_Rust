@@ -186,7 +186,7 @@ impl ObjectThingHandle {
     {
         self.object
             .upgrade()
-            .and_then(|arc| arc.read().ok().map(|guard| f(&*guard)))
+            .and_then(|arc| arc.read().ok().map(|guard| f(&guard)))
     }
 }
 
@@ -212,11 +212,10 @@ impl ModuleObjectTrait for ObjectThingHandle {
     }
 
     fn init_object(&self) {
-        if let Some(arc) = self.object.upgrade() {
-            if let Ok(guard) = arc.write() {
-                let _ = guard.init_object();
+        if let Some(arc) = self.object.upgrade()
+            && let Ok(guard) = arc.write() {
+                guard.init_object();
             }
-        }
     }
 
     fn upgrade_handle(&self) -> Option<Arc<RwLock<dyn engine_module::Object>>> {
@@ -237,11 +236,10 @@ impl ModuleObjectTrait for ObjectThingHandle {
             return;
         }
 
-        if let Some(arc) = self.object.upgrade() {
-            if let Ok(mut guard) = arc.write() {
+        if let Some(arc) = self.object.upgrade()
+            && let Ok(mut guard) = arc.write() {
                 guard.remove_upgrade_mask(mask_bits);
             }
-        }
     }
 }
 
@@ -398,13 +396,12 @@ impl ObjectArcExt for Arc<std::sync::RwLock<Object>> {
     fn is_special_zero_slot_container(&self) -> bool {
         if let Ok(guard) = self.read() {
             // Check if this object has a contain module
-            if let Some(contain) = &guard.installed.contain {
-                if let Ok(contain_guard) = contain.lock() {
+            if let Some(contain) = &guard.installed.contain
+                && let Ok(contain_guard) = contain.lock() {
                     // A zero-slot container has a max capacity of 0
                     // This is typical for parachute containers
                     return contain_guard.get_max_capacity() == 0;
                 }
-            }
         }
         false
     }

@@ -210,6 +210,12 @@ impl StateTransitionUserData {
     }
 }
 
+impl Default for StateTransitionUserData {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// State condition information
 #[derive(Debug, Clone)]
 pub struct StateConditionInfo {
@@ -727,14 +733,13 @@ impl State {
     }
 
     pub fn get_machine_goal_object_id(&self) -> Option<crate::common::ObjectID> {
-        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade()) {
-            if let Ok(guard) = machine.try_lock() {
+        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade())
+            && let Ok(guard) = machine.try_lock() {
                 let id = guard.get_goal_object_id();
                 if id != crate::common::INVALID_ID {
                     return Some(id);
                 }
             }
-        }
         if self.goal_object_id == crate::common::INVALID_ID {
             None
         } else {
@@ -746,14 +751,13 @@ impl State {
         if self.owner.is_some() {
             return (self.owner_id != crate::common::INVALID_ID).then_some(self.owner_id);
         }
-        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade()) {
-            if let Ok(guard) = machine.try_lock() {
+        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade())
+            && let Ok(guard) = machine.try_lock() {
                 let id = guard.get_owner_id();
                 if id != crate::common::INVALID_ID {
                     return Some(id);
                 }
             }
-        }
         if self.owner_id == crate::common::INVALID_ID {
             None
         } else {
@@ -784,29 +788,26 @@ impl State {
 
     /// Set machine goal object through the attached state machine.
     pub fn set_goal_object(&self, obj: Option<Weak<RwLock<Object>>>) {
-        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade()) {
-            if let Ok(mut guard) = machine.lock() {
+        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade())
+            && let Ok(mut guard) = machine.lock() {
                 guard.set_goal_object(obj);
             }
-        }
     }
 
     /// ID-first goal object through attached state machine.
     pub fn set_goal_object_by_id(&self, object_id: Option<crate::common::ObjectID>) {
-        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade()) {
-            if let Ok(mut guard) = machine.lock() {
+        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade())
+            && let Ok(mut guard) = machine.lock() {
                 guard.set_goal_object_by_id(object_id);
             }
-        }
     }
 
     /// Set machine goal position through the attached state machine.
     pub fn set_goal_position(&self, pos: Coord3D) {
-        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade()) {
-            if let Ok(mut guard) = machine.lock() {
+        if let Some(machine) = self.machine.as_ref().and_then(|weak| weak.upgrade())
+            && let Ok(mut guard) = machine.lock() {
                 guard.set_goal_position(pos);
             }
-        }
     }
 
     /// Handle state exit - called when leaving this state
@@ -1034,8 +1035,8 @@ impl StateMachine {
                 );
                 (freeze_parent, status)
             };
-            if let Some(state_id) = self.control.current_state_id {
-                if let Some((pos, clear_object)) = self
+            if let Some(state_id) = self.control.current_state_id
+                && let Some((pos, clear_object)) = self
                     .state_map
                     .get_mut(&state_id)
                     .and_then(|state| state.take_published_goal())
@@ -1045,7 +1046,6 @@ impl StateMachine {
                         self.set_goal_object_by_id(None);
                     }
                 }
-            }
             if freeze_parent {
                 self.control.locked = machine_locked;
             }
@@ -1122,12 +1122,11 @@ impl StateMachine {
             return;
         }
         self.control.goal_object_id = id;
-        if let Some(arc) = lookup(id) {
-            if let Ok(guard) = arc.read() {
+        if let Some(arc) = lookup(id)
+            && let Ok(guard) = arc.read() {
                 self.control
                     .internal_set_goal_position(*guard.get_position());
             }
-        }
     }
 
     pub fn clear(&mut self) {
@@ -1142,8 +1141,8 @@ impl StateMachine {
             return;
         }
 
-        if let Some(current_id) = self.control.current_state_id {
-            if let Some(current_state) = self.state_map.get_mut(&current_id) {
+        if let Some(current_id) = self.control.current_state_id
+            && let Some(current_state) = self.state_map.get_mut(&current_id) {
                 current_state.on_exit_with_control(
                     &mut self.control,
                     StateExitType::Reset,
@@ -1151,7 +1150,6 @@ impl StateMachine {
                     &mut (),
                 );
             }
-        }
 
         self.control.current_state_id = None;
         self.control.sleep_till = 0;
@@ -1325,8 +1323,8 @@ impl StateMachine {
                 );
                 (locks_machine, status)
             };
-            if let Some(id) = self.control.current_state_id {
-                if let Some((pos, clear_object)) = self
+            if let Some(id) = self.control.current_state_id
+                && let Some((pos, clear_object)) = self
                     .state_map
                     .get_mut(&id)
                     .and_then(|state| state.take_published_goal())
@@ -1336,7 +1334,6 @@ impl StateMachine {
                         self.set_goal_object_by_id(None);
                     }
                 }
-            }
             if locks_machine
                 && (self.control.current_state_id != Some(state_before_enter)
                     || matches!(status, StateReturnType::Failure))
@@ -1554,21 +1551,19 @@ impl StateMachine {
 
     /// Check if in attack state
     pub fn is_in_attack_state(&self) -> bool {
-        if let Some(state_id) = self.control.current_state_id {
-            if let Some(state) = self.state_map.get(&state_id) {
+        if let Some(state_id) = self.control.current_state_id
+            && let Some(state) = self.state_map.get(&state_id) {
                 return state.is_attack();
             }
-        }
         true
     }
 
     /// Check if in guard idle state  
     pub fn is_in_guard_idle_state(&self) -> bool {
-        if let Some(state_id) = self.control.current_state_id {
-            if let Some(state) = self.state_map.get(&state_id) {
+        if let Some(state_id) = self.control.current_state_id
+            && let Some(state) = self.state_map.get(&state_id) {
                 return state.is_guard_idle();
             }
-        }
         false
     }
 
@@ -1683,11 +1678,10 @@ impl StateMachine {
     /// Reset the state machine
     pub fn reset(&mut self) {
         // Exit current state with reset type
-        if let Some(current_id) = self.control.current_state_id {
-            if let Some(current_state) = self.state_map.get_mut(&current_id) {
+        if let Some(current_id) = self.control.current_state_id
+            && let Some(current_state) = self.state_map.get_mut(&current_id) {
                 current_state.on_exit(StateExitType::Reset);
             }
-        }
 
         self.clear();
     }
@@ -1751,14 +1745,13 @@ impl StateMachine {
     pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // C++ StateMachine::loadPostProcess is empty. Per-state loadPostProcess
         // still runs from the snapshot walker. Call it on the restored state.
-        if let Some(id) = self.control.current_state_id {
-            if let Some(state) = self.state_map.get_mut(&id) {
+        if let Some(id) = self.control.current_state_id
+            && let Some(state) = self.state_map.get_mut(&id) {
                 state.load_post_process().map_err(|e| {
-                    Box::new(std::io::Error::new(std::io::ErrorKind::Other, e))
+                    Box::new(std::io::Error::other(e))
                         as Box<dyn std::error::Error + Send + Sync>
                 })?;
             }
-        }
         Ok(())
     }
 
@@ -1769,14 +1762,13 @@ impl StateMachine {
         &mut self,
         owner: &mut dyn std::any::Any,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(id) = self.control.current_state_id {
-            if let Some(state) = self.state_map.get_mut(&id) {
+        if let Some(id) = self.control.current_state_id
+            && let Some(state) = self.state_map.get_mut(&id) {
                 state.load_post_process_with_owner(owner).map_err(|e| {
-                    Box::new(std::io::Error::new(std::io::ErrorKind::Other, e))
+                    Box::new(std::io::Error::other(e))
                         as Box<dyn std::error::Error + Send + Sync>
                 })?;
             }
-        }
         Ok(())
     }
 }

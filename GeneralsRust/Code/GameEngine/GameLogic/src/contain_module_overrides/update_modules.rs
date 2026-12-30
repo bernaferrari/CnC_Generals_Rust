@@ -42,15 +42,14 @@ active_behavior_factories!(
 
 pub(super) fn battle_plan_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = BattlePlanUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse BattlePlanUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -75,15 +74,14 @@ pub(super) fn battle_plan_update_module_factory(
 
 pub(super) fn cleanup_hazard_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = CleanupHazardUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse CleanupHazardUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -110,15 +108,14 @@ pub(super) fn command_button_hunt_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = CommandButtonHuntUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse CommandButtonHuntUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -138,15 +135,14 @@ pub(super) fn command_button_hunt_update_module_factory(
 
 pub(super) fn spy_vision_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = SpyVisionUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SpyVisionUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -164,15 +160,14 @@ pub(super) fn spy_vision_update_module_factory(
 
 pub(super) fn slaved_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = SlavedUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SlavedUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -193,15 +188,14 @@ pub(super) fn slaved_update_module_factory(
 
 pub(super) fn mob_member_slaved_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MobMemberSlavedUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse MobMemberSlavedUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -226,15 +220,14 @@ pub(super) fn mob_member_slaved_update_module_factory(
 
 pub(super) fn fire_spread_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = FireSpreadUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse FireSpreadUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -253,15 +246,14 @@ pub(super) fn fire_spread_update_module_factory(
 
 pub(super) fn rebuild_hole_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = RebuildHoleBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse RebuildHoleBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -280,15 +272,14 @@ pub(super) fn rebuild_hole_behavior_module_factory(
 
 pub(super) fn overcharge_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = OverchargeBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse OverchargeBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -307,15 +298,14 @@ pub(super) fn overcharge_behavior_module_factory(
 
 pub(super) fn auto_heal_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = AutoHealBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse AutoHealBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -361,15 +351,14 @@ fn auto_heal_behavior_module_factory_inert(
 
 pub(super) fn countermeasures_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = CountermeasuresBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse CountermeasuresBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -394,15 +383,14 @@ pub(super) fn countermeasures_behavior_module_factory(
 
 pub(super) fn dumb_projectile_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = DumbProjectileBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse DumbProjectileBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -427,15 +415,14 @@ pub(super) fn dumb_projectile_behavior_module_factory(
 
 pub(super) fn bridge_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = BridgeBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse BridgeBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -460,15 +447,14 @@ pub(super) fn bridge_behavior_module_factory(
 
 pub(super) fn bridge_scaffold_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = BridgeScaffoldBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse BridgeScaffoldBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -493,15 +479,14 @@ pub(super) fn bridge_scaffold_behavior_module_factory(
 
 pub(super) fn bridge_tower_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = BridgeTowerBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse BridgeTowerBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -526,15 +511,14 @@ pub(super) fn bridge_tower_behavior_module_factory(
 
 pub(super) fn structure_collapse_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = StructureCollapseUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse StructureCollapseUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -564,15 +548,14 @@ pub(super) fn structure_collapse_update_module_factory(
 
 pub(super) fn structure_topple_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = StructureToppleUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse StructureToppleUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -602,15 +585,14 @@ pub(super) fn structure_topple_update_module_factory(
 
 pub(super) fn grant_stealth_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = GrantStealthBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse GrantStealthBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -640,15 +622,14 @@ pub(super) fn grant_stealth_behavior_module_factory(
 
 pub(super) fn stealth_update_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = StealthUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse StealthUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -670,15 +651,14 @@ pub(super) fn transition_damage_fx_module_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = TransitionDamageFXModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse TransitionDamageFX module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -703,15 +683,14 @@ pub(super) fn transition_damage_fx_module_factory(
 
 pub(super) fn emp_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = EMPUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse EMPUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -739,15 +718,14 @@ pub(super) fn emp_update_module_factory(
 
 pub(super) fn bone_fx_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = BoneFXUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse BoneFXUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -785,15 +763,14 @@ pub(super) fn bone_fx_damage_module_factory(
 
 pub(super) fn spawn_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = SpawnBehaviorModuleData::new();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SpawnBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -821,15 +798,14 @@ pub(super) fn particle_uplink_cannon_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = ParticleUplinkCannonUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse ParticleUplinkCannonUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 

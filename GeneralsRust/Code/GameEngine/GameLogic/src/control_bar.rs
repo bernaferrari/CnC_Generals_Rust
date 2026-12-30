@@ -132,11 +132,10 @@ impl ControlBarBridge {
                 let mut command_set = CommandSet::new(name.clone());
 
                 for index in 0..MAX_COMMANDS_PER_SET {
-                    if let Some(button_name) = set.get_button_at_position(index) {
-                        if let Some(button) = buttons_by_name.get(button_name) {
+                    if let Some(button_name) = set.get_button_at_position(index)
+                        && let Some(button) = buttons_by_name.get(button_name) {
                             command_set.set_command_button(index, Some(button.clone()));
                         }
-                    }
                 }
 
                 command_sets.insert(name.clone(), command_set);

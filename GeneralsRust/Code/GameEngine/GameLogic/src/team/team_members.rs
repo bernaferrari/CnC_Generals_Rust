@@ -225,15 +225,10 @@ impl Team {
         for &object_id in &self.members {
             if OBJECT_REGISTRY
                 .with_object(object_id, |object_guard| {
-                    if object_guard.is_effectively_dead()
+                    !(object_guard.is_effectively_dead()
                         || object_guard.is_destroyed()
                         || object_guard.is_kind_of(KindOf::Projectile)
-                        || object_guard.is_kind_of(KindOf::Inert)
-                        || object_guard.is_kind_of(KindOf::Mine)
-                    {
-                        return false;
-                    }
-                    true
+                        || object_guard.is_kind_of(KindOf::Inert) || object_guard.is_kind_of(KindOf::Mine))
                 })
                 .unwrap_or(false)
             {

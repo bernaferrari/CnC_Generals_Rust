@@ -1,5 +1,4 @@
 use gamelogic::scripting::engine::ScriptEngine;
-use generals_sim::scripting::context::ScriptContext;
 use gamelogic::{GameLogicError, GameLogicResult};
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::interpreter::ScriptInterpreter;

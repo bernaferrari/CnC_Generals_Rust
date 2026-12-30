@@ -49,23 +49,21 @@ impl Object {
                 }
             }
 
-            if let Ok(player_guard) = controller.read() {
-                if player_guard.get_num_battle_plans_active() > 0 {
+            if let Ok(player_guard) = controller.read()
+                && player_guard.get_num_battle_plans_active() > 0 {
                     player_guard.apply_battle_plan_bonuses_for_object(self);
                 }
-            }
         }
 
         self.fill_special_power_bits_from_modules();
 
         if !self.is_kind_of(KindOf::Projectile) && !self.is_kind_of(KindOf::Inert) {
-            if let Some(logic) = receiving.as_deref_mut() {
+            if let Some(logic) = receiving {
                 let scripts = logic.script_engine_slot();
-                if let Ok(engine) = scripts.write() {
-                    if let Some(engine) = engine.as_ref() {
+                if let Ok(engine) = scripts.write()
+                    && let Some(engine) = engine.as_ref() {
                         engine.set_frame_object_count_changed(logic.get_frame());
                     }
-                }
                 logic.update_objects_changed_trigger_areas();
             } else {
                 crate::helpers::TheScriptEngine::notify_of_object_creation_or_destruction();
@@ -83,13 +81,11 @@ impl Object {
                 .owning_world_services()
                 .map(|world| Arc::clone(world.players()))
                 .unwrap_or_else(player_list);
-            if let Ok(list) = players.read() {
-                if let Some(neutral) = list.get_neutral_player() {
-                    if let Ok(mut player_guard) = neutral.write() {
+            if let Ok(list) = players.read()
+                && let Some(neutral) = list.get_neutral_player()
+                    && let Ok(mut player_guard) = neutral.write() {
                         player_guard.get_academy_stats_mut().record_mine();
                     }
-                }
-            }
         }
     }
 
@@ -155,9 +151,9 @@ impl Object {
             .map(|data| data.solo_player_health_bonus(type_idx, diff_idx))
             .unwrap_or(1.0);
 
-        if (health_factor - 1.0).abs() > f32::EPSILON {
-            if let Some(body) = &self.installed.body {
-                if let Ok(mut body_guard) = body.lock() {
+        if (health_factor - 1.0).abs() > f32::EPSILON
+            && let Some(body) = &self.installed.body
+                && let Ok(mut body_guard) = body.lock() {
                     let max_health = body_guard.get_max_health();
                     let new_max = if apply {
                         max_health * health_factor
@@ -168,8 +164,6 @@ impl Object {
                     };
                     let _ = body_guard.set_max_health(new_max, MaxHealthChangeType::PreserveRatio);
                 }
-            }
-        }
 
         let bonus = match (type_idx, diff_idx) {
             (0, 0) => WeaponBonusConditionType::SoloHumanEasy,

@@ -16,6 +16,12 @@ impl PlayerRelationMap {
     }
 }
 
+impl Default for PlayerRelationMap {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Special power ready timer (matching C++ SpecialPowerReadyTimerType)
 #[derive(Debug, Clone)]
 pub struct SpecialPowerReadyTimer {
@@ -34,6 +40,12 @@ impl SpecialPowerReadyTimer {
     pub fn clear(&mut self) {
         self.ready_frame = 0xffffffff;
         self.template_id = INVALID_ID;
+    }
+}
+
+impl Default for SpecialPowerReadyTimer {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

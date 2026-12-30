@@ -199,11 +199,10 @@ impl W3DDebrisDraw {
         if !self.shadow_allocated {
             return;
         }
-        if let Some(owner_id) = self.owner_id {
-            if let Some(visual_hooks) = self.visual_hook_port() {
+        if let Some(owner_id) = self.owner_id
+            && let Some(visual_hooks) = self.visual_hook_port() {
                 visual_hooks.release_unit_shadow(owner_id);
             }
-        }
         self.shadow_allocated = false;
     }
 
@@ -329,11 +328,10 @@ impl W3DDebrisDraw {
         };
         let mut scale = 1.0;
         let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-            if let Some(drawable) = owner_guard.get_drawable() {
-                if let Ok(drawable_guard) = drawable.read() {
+            if let Some(drawable) = owner_guard.get_drawable()
+                && let Ok(drawable_guard) = drawable.read() {
                     scale = drawable_guard.get_instance_scale();
                 }
-            }
         });
         let world_transform = if (scale - 1.0).abs() < f32::EPSILON {
             *transform_mtx
@@ -435,15 +433,14 @@ impl DrawModule for W3DDebrisDraw {
         let _ = time;
 
         let old_state = self.current_state;
-        if let Some((is_above_terrain, owner_pos)) = self.owner_terrain_state() {
-            if Self::should_transition_to_final(
+        if let Some((is_above_terrain, owner_pos)) = self.owner_terrain_state()
+            && Self::should_transition_to_final(
                 self.current_state,
                 self.state_frame_count,
                 is_above_terrain,
             ) {
                 self.transition_to_final(&owner_pos, transform_mtx);
             }
-        }
         if self.current_state != DebrisAnimState::Final && self.is_animation_complete() {
             if self.current_state == DebrisAnimState::Initial {
                 self.transition_to_flying();
@@ -465,13 +462,11 @@ impl DrawModule for W3DDebrisDraw {
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.shadow_enabled = enable;
-        if self.shadow_allocated {
-            if let Some(owner_id) = self.owner_id {
-                if let Some(visual_hooks) = self.visual_hook_port() {
+        if self.shadow_allocated
+            && let Some(owner_id) = self.owner_id
+                && let Some(visual_hooks) = self.visual_hook_port() {
                     visual_hooks.set_terrain_blob_render(owner_id, enable && !self.hidden);
                 }
-            }
-        }
     }
 
     fn release_shadows(&mut self) {
@@ -484,24 +479,20 @@ impl DrawModule for W3DDebrisDraw {
 
     fn set_hidden(&mut self, hidden: bool) {
         self.hidden = hidden;
-        if self.shadow_allocated {
-            if let Some(owner_id) = self.owner_id {
-                if let Some(visual_hooks) = self.visual_hook_port() {
+        if self.shadow_allocated
+            && let Some(owner_id) = self.owner_id
+                && let Some(visual_hooks) = self.visual_hook_port() {
                     visual_hooks.set_terrain_blob_render(owner_id, !hidden && self.shadow_enabled);
                 }
-            }
-        }
     }
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         self.fully_obscured_by_shroud = fully_obscured;
-        if self.shadow_allocated {
-            if let Some(owner_id) = self.owner_id {
-                if let Some(visual_hooks) = self.visual_hook_port() {
+        if self.shadow_allocated
+            && let Some(owner_id) = self.owner_id
+                && let Some(visual_hooks) = self.visual_hook_port() {
                     visual_hooks.set_terrain_decal_shrouded(owner_id, fully_obscured);
                 }
-            }
-        }
     }
     fn react_to_transform_change(
         &mut self,
@@ -516,14 +507,13 @@ impl DrawModule for W3DDebrisDraw {
             return;
         };
         let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-            if let Some(drawable) = owner_guard.get_drawable() {
-                if let Ok(drawable_guard) = drawable.read() {
+            if let Some(drawable) = owner_guard.get_drawable()
+                && let Ok(drawable_guard) = drawable.read() {
                     let transform = drawable_guard.get_transform_matrix();
                     drop(drawable_guard);
                     self.submit_mesh(&transform);
                     self.sync_debris_shadow_pose(&transform);
                 }
-            }
         });
     }
     fn react_to_geometry_change(&mut self) {}

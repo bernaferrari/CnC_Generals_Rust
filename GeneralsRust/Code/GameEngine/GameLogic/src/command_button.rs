@@ -341,22 +341,19 @@ impl CommandButton {
                 .with_special_power_module_interface_by_name(name, |module| {
                     module.get_percent_ready() >= 1.0
                 })
-            {
-                if ready {
+                && ready {
                     return true;
                 }
-            }
         }
 
-        if let Some(upgrade) = self.upgrade_template.as_ref() {
-            if source_obj.can_produce_upgrade(upgrade)
+        if let Some(upgrade) = self.upgrade_template.as_ref()
+            && source_obj.can_produce_upgrade(upgrade)
                 && !has_upgrade_in_production_queue(source_obj, upgrade.get_name().as_str())
                 && source_obj.affected_by_upgrade(upgrade)
                 && !source_obj.has_upgrade(upgrade)
             {
                 return true;
             }
-        }
 
         false
     }

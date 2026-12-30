@@ -253,7 +253,7 @@ impl EconomyManager {
         let resources = self
             .player_resources
             .get(&player_id)
-            .ok_or_else(|| GameLogicError::InvalidObject(player_id))?;
+            .ok_or(GameLogicError::InvalidObject(player_id))?;
 
         Ok(resources.resources.clone())
     }

@@ -60,18 +60,16 @@ pub(crate) fn retire_object_drawable(
                 .and_then(|world| world.terrain_decal_client().lock().clone())
         };
         let owner_id = with_deleting_model(&entry, |model| model.owner_id());
-        if let Some(id) = owner_id {
-            if let Some(client) = decal_client() {
+        if let Some(id) = owner_id
+            && let Some(client) = decal_client() {
                 client.release_unit_shadow(id);
             }
-        }
         with_deleting_model(&entry, |model| model.finish_template_shadow_deletion());
         let owner_id = with_deleting_model(&entry, |model| model.owner_id());
-        if let Some(id) = owner_id {
-            if let Some(client) = decal_client() {
+        if let Some(id) = owner_id
+            && let Some(client) = decal_client() {
                 client.release(id);
             }
-        }
     }
     if let Ok(mut drawable) = drawable.write() {
         drawable.modules.clear();

@@ -79,10 +79,10 @@ impl DrawModule for W3DOverlordAircraftDraw {
         drawable: &ModelDrawContext,
     ) -> bool {
         self.owner_id = Some(binding.owner_id);
-        let handled = self
+
+        self
             .base
-            .on_drawable_bound_to_object_with_context(binding, drawable);
-        handled
+            .on_drawable_bound_to_object_with_context(binding, drawable)
     }
 
     fn do_draw_module(

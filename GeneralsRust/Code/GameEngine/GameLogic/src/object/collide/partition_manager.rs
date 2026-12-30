@@ -687,8 +687,8 @@ impl PartitionManager {
                     return Some(pos);
                 }
                 // Try the other side (skip duplicate at i==0)
-                if i != 0 {
-                    if let Some(pos) = self.try_position(
+                if i != 0
+                    && let Some(pos) = self.try_position(
                         center,
                         dist,
                         start_angle - angle_spacing * i as f32,
@@ -696,7 +696,6 @@ impl PartitionManager {
                     ) {
                         return Some(pos);
                     }
-                }
             }
 
             dist += RING_SPACING;
@@ -771,14 +770,12 @@ impl PartitionManager {
                         .and_then(|pf| pf.get_cell_type(&snapped_pf))
                 })
             });
-            if cell_type == Some(PathfindCellType::Impassable)
+            if (cell_type == Some(PathfindCellType::Impassable)
                 || cell_type.is_none()
-                    && options.flags.contains(FindPositionFlags::CLEAR_CELLS_ONLY)
-            {
-                if cell_type == Some(PathfindCellType::Impassable) {
+                    && options.flags.contains(FindPositionFlags::CLEAR_CELLS_ONLY))
+                && cell_type == Some(PathfindCellType::Impassable) {
                     return None;
                 }
-            }
             if options.flags.contains(FindPositionFlags::CLEAR_CELLS_ONLY)
                 && cell_type != Some(PathfindCellType::Clear)
             {
@@ -903,8 +900,8 @@ impl PartitionManager {
             }
         }
 
-        if let Some(source_id) = options.source_to_path_to_dest {
-            if let Some(src) = self.objects.get(&source_id) {
+        if let Some(source_id) = options.source_to_path_to_dest
+            && let Some(src) = self.objects.get(&source_id) {
                 use crate::ai::the_ai;
                 let src_pos = src.position;
                 let ai_store = the_ai();
@@ -934,7 +931,6 @@ impl PartitionManager {
                     return None;
                 }
             }
-        }
 
         Some(pos)
     }

@@ -363,7 +363,7 @@ impl GameObjectInstance {
     pub fn get_geometry_info(&self) -> crate::common::GeometryInfo {
         self.base()
             .read()
-            .map(|base| base.get_geometry_info().clone())
+            .map(|base| *base.get_geometry_info())
             .unwrap_or_default()
     }
 
@@ -375,8 +375,8 @@ impl GameObjectInstance {
     /// Get owning team
     pub fn get_team(&self) -> Option<Arc<RwLock<Team>>> {
         let object = self.base_object()?;
-        let team = object.read().ok()?.get_team();
-        team
+
+        object.read().ok()?.get_team()
     }
 
     /// Check if object has specific status bit
@@ -557,8 +557,8 @@ impl GameObjectInstance {
     /// Get the controlling player for this object
     pub fn get_controlling_player(&self) -> Option<Arc<RwLock<crate::player::Player>>> {
         let object = self.base_object()?;
-        let player = object.read().ok()?.get_controlling_player();
-        player
+
+        object.read().ok()?.get_controlling_player()
     }
 
     /// Run `f` with the base object's controlling player (scoped access; no
@@ -695,16 +695,15 @@ impl SpatialPartition {
         let cell = self.position_to_cell(position);
 
         // Remove from old cell if it exists
-        if let Some(old_cell) = self.object_cells.get(&object_id) {
-            if let Some(objects) = self.grid.get_mut(old_cell) {
+        if let Some(old_cell) = self.object_cells.get(&object_id)
+            && let Some(objects) = self.grid.get_mut(old_cell) {
                 objects.retain(|&id| id != object_id);
             }
-        }
 
         // Add to new cell
         self.grid
             .entry(cell)
-            .or_insert_with(Vec::new)
+            .or_default()
             .push(object_id);
         self.object_cells.insert(object_id, cell);
         self.object_positions.insert(object_id, position);
@@ -713,12 +712,11 @@ impl SpatialPartition {
     /// Remove object from spatial partition
     pub fn remove_object(&mut self, object_id: ObjectID) -> bool {
         self.object_positions.remove(&object_id);
-        if let Some(cell) = self.object_cells.remove(&object_id) {
-            if let Some(objects) = self.grid.get_mut(&cell) {
+        if let Some(cell) = self.object_cells.remove(&object_id)
+            && let Some(objects) = self.grid.get_mut(&cell) {
                 objects.retain(|&id| id != object_id);
                 return true;
             }
-        }
         false
     }
 
@@ -968,21 +966,19 @@ impl ObjectManager {
             OBJECT_REGISTRY.unregister_object(object_id);
             unregister_legacy_object(object_id);
         }
-        if let Some(slot) = self.objects.get(&object_id) {
-            if let Ok(obj) = slot.read() {
+        if let Some(slot) = self.objects.get(&object_id)
+            && let Ok(obj) = slot.read() {
                 let base = obj.base();
                 bind_crate_object(object_id, &base);
                 register_legacy_object(&base);
                 self.register_player_ownership(&obj);
             }
-        }
         self.update_order.push(object_id);
 
-        if let Ok(mut engine_guard) = crate::scripting::engine::get_script_engine().write() {
-            if let Some(ref mut engine) = *engine_guard {
-                engine.set_frame_object_count_changed(TheGameLogic::get_frame() as u32);
+        if let Ok(mut engine_guard) = crate::scripting::engine::get_script_engine().write()
+            && let Some(ref mut engine) = *engine_guard {
+                engine.set_frame_object_count_changed(TheGameLogic::get_frame());
             }
-        }
 
         Ok(object_id)
     }
@@ -1037,11 +1033,10 @@ impl ObjectManager {
         F: FnMut(ObjectID, &GameObjectInstance),
     {
         for &id in &self.update_order {
-            if let Some(slot) = self.objects.get(&id) {
-                if let Ok(guard) = slot.read() {
+            if let Some(slot) = self.objects.get(&id)
+                && let Ok(guard) = slot.read() {
                     f(id, &guard);
                 }
-            }
         }
     }
 
@@ -1085,7 +1080,7 @@ impl ObjectManager {
 
     /// Process objects scheduled for destruction
     fn process_destroy_queue(&mut self) {
-        let pending: Vec<_> = self.destroy_queue.drain(..).collect();
+        let pending: Vec<_> = std::mem::take(&mut self.destroy_queue);
         for object_id in pending {
             if let Some(slot) = self.objects.remove(&object_id) {
                 let mut object = slot.into_inner();
@@ -1103,11 +1098,9 @@ impl ObjectManager {
                 self.update_order.retain(|&id| id != object_id);
 
                 if let Ok(mut engine_guard) = crate::scripting::engine::get_script_engine().write()
-                {
-                    if let Some(ref mut engine) = *engine_guard {
-                        engine.set_frame_object_count_changed(TheGameLogic::get_frame() as u32);
+                    && let Some(ref mut engine) = *engine_guard {
+                        engine.set_frame_object_count_changed(TheGameLogic::get_frame());
                     }
-                }
             }
         }
     }
@@ -1177,15 +1170,12 @@ impl ObjectManager {
         let mut owned_objects = Vec::new();
 
         self.for_each_object_instance(|obj_id, obj_guard| {
-            if let Some(team_arc) = obj_guard.get_team() {
-                if let Ok(team_guard) = team_arc.read() {
-                    if let Some(controlling_player) = team_guard.get_controlling_player_id() {
-                        if controlling_player == player_id {
+            if let Some(team_arc) = obj_guard.get_team()
+                && let Ok(team_guard) = team_arc.read()
+                    && let Some(controlling_player) = team_guard.get_controlling_player_id()
+                        && controlling_player == player_id {
                             owned_objects.push(obj_id);
                         }
-                    }
-                }
-            }
         });
 
         owned_objects

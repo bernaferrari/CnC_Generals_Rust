@@ -341,7 +341,7 @@ impl GameObject for Arc<RwLock<Object>> {
 
     fn get_status_bits(&self) -> ObjectStatusMask {
         self.read()
-            .map(|obj| ObjectStatusMask(obj.get_status_bits().bits() as u64))
+            .map(|obj| ObjectStatusMask(obj.get_status_bits().bits()))
             .unwrap_or_else(|_| ObjectStatusMask::empty())
     }
 
@@ -553,13 +553,11 @@ impl CollisionManager {
                 .cloned()
                 .or_else(|| crate::helpers::TheGameLogic::find_object_by_id(object_id));
             for module in object_modules.iter_mut() {
-                if let Some(handle) = &object_handle {
-                    if let Ok(obj_guard) = handle.read() {
-                        if obj_guard.test_status(ObjectStatusTypes::NoCollisions) {
+                if let Some(handle) = &object_handle
+                    && let Ok(obj_guard) = handle.read()
+                        && obj_guard.test_status(ObjectStatusTypes::NoCollisions) {
                             break;
                         }
-                    }
-                }
                 module.on_collide(other, loc, normal)?;
             }
         }
@@ -632,21 +630,17 @@ fn dispatch_behavior_collides_for_owner(
         let obj = owner
             .cloned()
             .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(object_id));
-        if let Some(obj) = obj {
-            if let Ok(guard) = obj.try_read() {
-                if guard.test_status(ObjectStatusTypes::NoCollisions) {
+        if let Some(obj) = obj
+            && let Ok(guard) = obj.try_read()
+                && guard.test_status(ObjectStatusTypes::NoCollisions) {
                     break;
                 }
-            }
-        }
         if let (Some(physics), Some(owner), Some(other)) =
             (physics.as_deref_mut(), owner, other_owner.as_ref())
-        {
-            if behavior.ground_obstacle_contact(owner, other, physics) {
+            && behavior.ground_obstacle_contact(owner, other, physics) {
                 physics.handled_ground_contact = true;
                 continue;
             }
-        }
         let Ok(mut module) = behavior.try_access() else {
             continue;
         };
@@ -660,11 +654,10 @@ fn dispatch_behavior_collides_for_owner(
             .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(object_id));
         if let Some(obj) = obj {
             let contain = obj.try_read().ok().and_then(|guard| guard.get_contain());
-            if let Some(contain) = contain {
-                if let Ok(mut contain_guard) = contain.try_lock() {
+            if let Some(contain) = contain
+                && let Ok(mut contain_guard) = contain.try_lock() {
                     let _ = contain_guard.on_collide_enter(other_id);
                 }
-            }
         }
     }
 }

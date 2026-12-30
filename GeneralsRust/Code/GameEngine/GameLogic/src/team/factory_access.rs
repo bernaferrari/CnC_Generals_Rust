@@ -213,11 +213,10 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
                 let mut ordinal = 0usize;
                 factory.visit_owned_prototype_names(Some(controller), |name| {
                     let after = after_ordinal.is_none_or(|prev| ordinal > prev);
-                    if after && factory.instances().condition_after(name, None).is_some() {
-                        if let Some(proto) = factory.find_team_prototype(name) {
+                    if after && factory.instances().condition_after(name, None).is_some()
+                        && let Some(proto) = factory.find_team_prototype(name) {
                             out.push((ordinal, proto));
                         }
-                    }
                     ordinal += 1;
                     true
                 });

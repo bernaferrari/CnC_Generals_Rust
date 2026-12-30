@@ -61,14 +61,13 @@ impl TunnelTracker {
                     self.nemesis_timestamp = current_frame;
                 }
             }
-        } else if self.get_cur_nemesis_id()?.is_some() {
-            if let Some(target_ref) = target {
+        } else if self.get_cur_nemesis_id()?.is_some()
+            && let Some(target_ref) = target {
                 // Update timestamp if target matches our current nemesis by ID
                 if target_ref.get_id() == self.cur_nemesis_id {
                     self.nemesis_timestamp = current_frame;
                 }
             }
-        }
 
         Ok(())
     }

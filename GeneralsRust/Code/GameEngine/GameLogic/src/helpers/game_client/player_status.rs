@@ -64,7 +64,7 @@ impl ClientPlayerStatusPort {
         self.local_player()?
             .read()
             .ok()
-            .map(|player| player.get_science_purchase_points() as i32)
+            .map(|player| player.get_science_purchase_points())
     }
 
     /// C++ local `Player::isPlayerObserver` for control-bar scheme selection.

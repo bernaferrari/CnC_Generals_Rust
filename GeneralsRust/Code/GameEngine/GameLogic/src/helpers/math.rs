@@ -25,7 +25,7 @@ impl TheTerrainLogic {
     ) -> bool {
         let terrain = crate::terrain::get_terrain_logic();
         if let Ok(guard) = terrain.try_read() {
-            return guard.is_underwater(_x as f32, _y as f32, water_z, terrain_z);
+            return guard.is_underwater(_x, _y, water_z, terrain_z);
         }
         if let Some(wz) = water_z {
             *wz = 0.0;
@@ -39,7 +39,7 @@ impl TheTerrainLogic {
     pub fn is_cliff_cell(&self, _x: Real, _y: Real) -> bool {
         let terrain = crate::terrain::get_terrain_logic();
         if let Ok(guard) = terrain.try_read() {
-            return guard.is_cliff_cell(_x as f32, _y as f32);
+            return guard.is_cliff_cell(_x, _y);
         }
         false
     }
@@ -122,7 +122,7 @@ impl TheTerrainLogic {
             }
             return 0.0;
         };
-        guard.get_ground_height(x, y, normal.as_deref_mut())
+        guard.get_ground_height(x, y, normal)
     }
 
     pub fn is_clear_line_of_sight(&self, from: &Coord3D, to: &Coord3D) -> bool {

@@ -69,15 +69,14 @@ active_behavior_factories!(
 );
 pub(super) fn dynamic_geometry_info_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = DynamicGeometryInfoUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse DynamicGeometryInfoUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -117,15 +116,14 @@ active_behavior_factories!(
 );
 pub(super) fn minefield_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MinefieldBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse MinefieldBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -189,15 +187,14 @@ pub(super) fn missile_launcher_building_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = MissileLauncherBuildingUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse MissileLauncherBuildingUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -250,11 +247,10 @@ active_behavior_factories!(
 );
 pub(super) fn radar_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = RadarUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!("Failed to parse RadarUpdate data: {err}");
         }
-    }
     Box::new(data)
 }
 
@@ -287,15 +283,14 @@ active_behavior_factories!(
 );
 pub(super) fn stealth_detector_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = StealthDetectorUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse StealthDetectorUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -345,15 +340,14 @@ active_behavior_factories!(
 );
 pub(super) fn physics_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = PhysicsBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse PhysicsBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -389,15 +383,14 @@ active_behavior_factories!(
 
 pub(super) fn special_ability_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = SpecialAbilityUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SpecialAbilityUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -422,15 +415,14 @@ pub(super) fn special_ability_update_module_factory(
 
 pub(super) fn missile_ai_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MissileAIUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse MissileAIUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -448,15 +440,14 @@ pub(super) fn missile_ai_update_module_factory(
 
 pub(super) fn railroad_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = RailroadBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse RailroadBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 

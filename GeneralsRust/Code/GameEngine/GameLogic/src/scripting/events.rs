@@ -256,20 +256,18 @@ impl EventFilter {
         }
 
         // Check player
-        if let Some(filter_player) = self.player_id {
-            if event.player_id != Some(filter_player) {
+        if let Some(filter_player) = self.player_id
+            && event.player_id != Some(filter_player) {
                 return false;
             }
-        }
 
         // Check object
-        if let Some(filter_object) = self.object_id {
-            if event.source_object != Some(filter_object)
+        if let Some(filter_object) = self.object_id
+            && event.source_object != Some(filter_object)
                 && event.target_object != Some(filter_object)
             {
                 return false;
             }
-        }
 
         // Check priority
         if event.priority < self.min_priority {
@@ -825,16 +823,14 @@ impl AreaTracker {
         object_id: u32,
         position: [f32; 3],
     ) -> GameLogicResult<Vec<GameEvent>> {
-        if let Some(obj_arc) = crate::helpers::TheGameLogic::find_object_by_id(object_id) {
-            if let Ok(obj_guard) = obj_arc.try_read() {
-                if obj_guard.is_kind_of(crate::common::KindOf::Projectile)
-                    || obj_guard.is_kind_of(crate::common::KindOf::Inert)
+        if let Some(obj_arc) = crate::helpers::TheGameLogic::find_object_by_id(object_id)
+            && let Ok(obj_guard) = obj_arc.try_read()
+                && (obj_guard.is_kind_of(crate::common::KindOf::Projectile)
+                    || obj_guard.is_kind_of(crate::common::KindOf::Inert))
                 {
                     return Ok(Vec::new());
                 }
-            }
-        }
-        let frame = crate::helpers::TheGameLogic::get_frame() as u32;
+        let frame = crate::helpers::TheGameLogic::get_frame();
         let mut state_guard = self.state.write().map_err(|e| {
             GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
         })?;
@@ -888,13 +884,11 @@ impl AreaTracker {
                 if let Some(obj_arc) = crate::helpers::TheGameLogic::find_object_by_id(object_id) {
                     // Avoid self-deadlock when called from Object::set_position while that object
                     // is already write-locked by the caller.
-                    if let Ok(obj_guard) = obj_arc.try_read() {
-                        if let Some(team_arc) = obj_guard.get_team() {
-                            if let Ok(mut team_guard) = team_arc.write() {
+                    if let Ok(obj_guard) = obj_arc.try_read()
+                        && let Some(team_arc) = obj_guard.get_team()
+                            && let Ok(mut team_guard) = team_arc.write() {
                                 team_guard.set_entered_exited();
                             }
-                        }
-                    }
                 }
 
                 let event = GameEvent::new(
@@ -922,13 +916,11 @@ impl AreaTracker {
                 if let Some(obj_arc) = crate::helpers::TheGameLogic::find_object_by_id(object_id) {
                     // Avoid self-deadlock when called from Object::set_position while that object
                     // is already write-locked by the caller.
-                    if let Ok(obj_guard) = obj_arc.try_read() {
-                        if let Some(team_arc) = obj_guard.get_team() {
-                            if let Ok(mut team_guard) = team_arc.write() {
+                    if let Ok(obj_guard) = obj_arc.try_read()
+                        && let Some(team_arc) = obj_guard.get_team()
+                            && let Ok(mut team_guard) = team_arc.write() {
                                 team_guard.set_entered_exited();
                             }
-                        }
-                    }
                 }
 
                 let event = GameEvent::new(

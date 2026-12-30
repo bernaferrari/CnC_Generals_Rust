@@ -39,19 +39,17 @@ impl Object {
     //=========================================================================
 
     pub fn set_model_condition_state(&mut self, flag: ModelConditionFlags) {
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut drawable) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut drawable) = drawable.write() {
                 drawable.set_model_condition_state(flag);
             }
-        }
     }
 
     pub fn clear_model_condition_state(&mut self, flag: ModelConditionFlags) {
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut drawable) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut drawable) = drawable.write() {
                 drawable.clear_model_condition_state(flag);
             }
-        }
     }
 
     /// Primary per-frame update hook (ports C++ Object::Update).
@@ -63,13 +61,11 @@ impl Object {
         self.expire_disables(current_frame);
         self.update_firing_tracker(current_frame);
 
-        if let Some(contain) = &self.installed.contain {
-            if let Ok(mut contain_guard) = contain.lock() {
-                if let Err(err) = contain_guard.update() {
+        if let Some(contain) = &self.installed.contain
+            && let Ok(mut contain_guard) = contain.lock()
+                && let Err(err) = contain_guard.update() {
                     log::warn!("Object {} contain update failed: {}", self.id, err);
                 }
-            }
-        }
 
         // Clear repulsor status once the helper's wake frame is reached.
         let mut should_clear_repulsor = false;
@@ -127,11 +123,10 @@ impl Object {
                     sound,
                     || self.friend_set_undetected_defector(false),
                     || {
-                        if let Some(drawable) = &drawable {
-                            if let Ok(mut draw_guard) = drawable.write() {
+                        if let Some(drawable) = &drawable
+                            && let Ok(mut draw_guard) = drawable.write() {
                                 draw_guard.flash_as_selected();
                             }
-                        }
                     },
                     |sound| {
                         if let Some(audio) = &audio {
@@ -168,19 +163,17 @@ impl Object {
         }
 
         let mut status_helper = self.installed.helpers.status_damage.take();
-        if let Some(helper) = status_helper.as_mut() {
-            if helper.has_active_status() && helper.get_frame_to_heal() <= current_frame {
+        if let Some(helper) = status_helper.as_mut()
+            && helper.has_active_status() && helper.get_frame_to_heal() <= current_frame {
                 let _ = helper.update_in_owner(current_frame, self);
             }
-        }
         self.installed.helpers.status_damage = status_helper;
 
         let mut temp_helper = self.installed.helpers.temp_weapon_bonus.take();
-        if let Some(helper) = temp_helper.as_mut() {
-            if helper.has_active_bonus() && helper.get_frame_to_remove() <= current_frame {
+        if let Some(helper) = temp_helper.as_mut()
+            && helper.has_active_bonus() && helper.get_frame_to_remove() <= current_frame {
                 let _ = helper.update_in_owner(current_frame, self);
             }
-        }
         self.installed.helpers.temp_weapon_bonus = temp_helper;
 
         if self.get_last_shot_fired_frame() == current_frame {
@@ -259,21 +252,19 @@ impl Object {
 
     /// Check if object is moving
     pub fn is_moving(&self) -> bool {
-        if let Some(ai) = &self.installed.ai {
-            if let Ok(ai_guard) = ai.lock() {
+        if let Some(ai) = &self.installed.ai
+            && let Ok(ai_guard) = ai.lock() {
                 return ai_guard.is_moving();
             }
-        }
         false
     }
 
     /// Check if object is idle
     pub fn is_idle(&self) -> bool {
-        if let Some(ai) = &self.installed.ai {
-            if let Ok(ai_guard) = ai.lock() {
+        if let Some(ai) = &self.installed.ai
+            && let Ok(ai_guard) = ai.lock() {
                 return ai_guard.is_idle();
             }
-        }
         !self.is_moving()
     }
 
@@ -324,12 +315,11 @@ impl Object {
             _ => true,
         };
 
-        if owners_differ {
-            if let Some(ai) = &self.installed.ai {
+        if owners_differ
+            && let Some(ai) = &self.installed.ai {
                 log::debug!("Object {} AI going idle due to capture", self.id);
                 ai.ai_idle(CommandSourceType::FromAi);
             }
-        }
 
         self.on_capture_award_score(&new_owner);
 
@@ -342,8 +332,8 @@ impl Object {
         }
 
         let mut contain_notified = false;
-        if let Some(contain) = &self.installed.contain {
-            if let Ok(mut contain_guard) = contain.lock() {
+        if let Some(contain) = &self.installed.contain
+            && let Ok(mut contain_guard) = contain.lock() {
                 if let Err(err) =
                     contain_guard.on_capture(self, old_owner.as_ref(), new_owner.as_ref())
                 {
@@ -351,14 +341,13 @@ impl Object {
                 }
                 contain_notified = true;
             }
-        }
 
         for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             if let Ok(mut behavior_guard) = behavior.access() {
                 behavior_guard.on_capture(old_owner.as_ref(), new_owner.as_ref());
-                if !contain_notified {
-                    if let Some(contain) = behavior_guard.get_contain() {
+                if !contain_notified
+                    && let Some(contain) = behavior_guard.get_contain() {
                         if let Err(err) =
                             contain.on_capture(self, old_owner.as_ref(), new_owner.as_ref())
                         {
@@ -370,7 +359,6 @@ impl Object {
                         }
                         contain_notified = true;
                     }
-                }
             }
         }
 
@@ -502,11 +490,10 @@ impl Object {
     ///
     /// Reference: C++ Drawable.h:469 - setAnimationLoopDuration
     pub fn set_animation_loop_duration(&mut self, num_frames: u32) {
-        if let Some(ref drawable) = self.drawable {
-            if let Ok(mut guard) = drawable.write() {
+        if let Some(ref drawable) = self.drawable
+            && let Ok(mut guard) = drawable.write() {
                 guard.set_animation_loop_duration(num_frames);
             }
-        }
     }
 
     /// Set animation completion time
@@ -517,11 +504,10 @@ impl Object {
     ///
     /// Reference: C++ Drawable.h:475 - setAnimationCompletionTime
     pub fn set_animation_completion_time(&mut self, num_frames: u32) {
-        if let Some(ref drawable) = self.drawable {
-            if let Ok(mut guard) = drawable.write() {
+        if let Some(ref drawable) = self.drawable
+            && let Ok(mut guard) = drawable.write() {
                 guard.set_animation_completion_time(num_frames);
             }
-        }
     }
 
     /// Set animation frame manually
@@ -530,11 +516,10 @@ impl Object {
     ///
     /// Reference: C++ Drawable.h:478 - setAnimationFrame
     pub fn set_animation_frame(&mut self, frame: i32) {
-        if let Some(ref drawable) = self.drawable {
-            if let Ok(mut guard) = drawable.write() {
+        if let Some(ref drawable) = self.drawable
+            && let Ok(mut guard) = drawable.write() {
                 guard.set_animation_frame(frame);
             }
-        }
     }
 
     /// Fire an object event to the scripting system
@@ -548,7 +533,7 @@ impl Object {
     /// Fire object destroyed event
     pub fn fire_destroyed_event(&self, killer_id: Option<ObjectID>) {
         let template_name = self.get_template_name().to_string();
-        let controlling_player_id = self.get_controlling_player_id().map(|id| id as u32);
+        let controlling_player_id = self.get_controlling_player_id().map(|id| id);
 
         let mut event = GameEvent::new(
             GameEventType::UnitDestroyed,
@@ -594,13 +579,12 @@ impl Object {
     ) -> Result<(), String> {
         // Update drawable model condition flags if drawable exists
         // Matches C++ Object::clearAndSetModelConditionFlags behavior
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut drawable_guard) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut drawable_guard) = drawable.write() {
                 // Clear the flags first, then set new ones
                 drawable_guard.clear_model_condition_state(clear);
                 drawable_guard.set_model_condition_state(set);
             }
-        }
         Ok(())
     }
 
@@ -612,11 +596,10 @@ impl Object {
     ) -> Result<(), String> {
         // Update drawable model condition flags if drawable exists
         // Matches C++ behavior by delegating to drawable
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut drawable_guard) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut drawable_guard) = drawable.write() {
                 drawable_guard.clear_model_condition_state(clear);
             }
-        }
         Ok(())
     }
 
@@ -625,11 +608,10 @@ impl Object {
     pub fn set_model_condition_flags(&mut self, set: ModelConditionFlags) -> Result<(), String> {
         // Update drawable model condition flags if drawable exists
         // Matches C++ Object::setModelConditionFlags behavior
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut drawable_guard) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut drawable_guard) = drawable.write() {
                 drawable_guard.set_model_condition_state(set);
             }
-        }
         Ok(())
     }
 
@@ -741,22 +723,19 @@ impl Object {
             drawable.is_some(),
             || self.defect_play_voice(),
             || {
-                if let Some(drawable) = &drawable {
-                    if let Ok(mut draw_guard) = drawable.write() {
+                if let Some(drawable) = &drawable
+                    && let Ok(mut draw_guard) = drawable.write() {
                         draw_guard.flash_as_selected();
                     }
-                }
             },
             || self.defect_play_timer_tick(),
         );
 
-        if let Some(contain) = self.get_contain() {
-            if let Ok(mut contain_guard) = contain.lock() {
-                if contain_guard.is_kick_out_on_capture() {
+        if let Some(contain) = self.get_contain()
+            && let Ok(mut contain_guard) = contain.lock()
+                && contain_guard.is_kick_out_on_capture() {
                     let _ = contain_guard.remove_all_contained(true);
                 }
-            }
-        }
 
         let detection_time = defection_type as UnsignedInt;
         let _ = self.with_parking_place_owner_control(|parking| {

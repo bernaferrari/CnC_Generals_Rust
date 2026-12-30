@@ -31,9 +31,6 @@ pub trait ResultExt<T, E> {
 
 impl<T, E> ResultExt<T, E> for Result<T, E> {
     fn ok(self) -> Option<T> {
-        match self {
-            Ok(val) => Some(val),
-            Err(_) => None,
-        }
+        self.ok()
     }
 }

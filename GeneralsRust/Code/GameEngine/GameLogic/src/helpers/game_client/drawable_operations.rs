@@ -12,7 +12,7 @@ impl TheGameClient {
         let (dir_x, dir_y) = object.get_unit_direction_vector_2d();
         let geom = object.get_geometry_info();
         TerrainUnitMovedInfo {
-            object_id: object.get_id() as u32,
+            object_id: object.get_id(),
             x: pos.x,
             y: pos.y,
             z: pos.z,
@@ -84,11 +84,10 @@ impl TheGameClient {
         let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.position = *position;
-            if let Some(drawable) = state.drawable.as_ref() {
-                if let Ok(mut guard) = drawable.write() {
+            if let Some(drawable) = state.drawable.as_ref()
+                && let Ok(mut guard) = drawable.write() {
                     guard.set_transform(Matrix3D::from_translation(*position));
                 }
-            }
         }
     }
 
@@ -243,13 +242,12 @@ impl TheGameClient {
             }
         }
 
-        if !drawable_modules.is_empty() {
-            if let Ok(mut guard) = drawable.write() {
+        if !drawable_modules.is_empty()
+            && let Ok(mut guard) = drawable.write() {
                 for (interface_mask, name, tag, module_data, module) in drawable_modules {
                     let _ = guard.add_module(interface_mask, name, tag, module_data, module);
                 }
             }
-        }
         let mut map = visuals.drawables.lock();
         map.insert(
             id,
@@ -345,11 +343,10 @@ impl TheGameClient {
             .and_then(|state| state.drawable)
             .and_then(|drawable| drawable.read().ok().map(|guard| guard.get_object_id()));
 
-        if let Some(object_id) = removed_drawable {
-            if object_id != INVALID_ID {
+        if let Some(object_id) = removed_drawable
+            && object_id != INVALID_ID {
                 visuals.model_draw_frames.lock().remove(&object_id);
             }
-        }
 
         let mut tree_map = visuals.terrain_trees.lock();
         let removed = tree_map.remove(&id).is_some();
@@ -369,11 +366,10 @@ impl TheGameClient {
         let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.indicator_color = color;
-            if let Some(drawable) = state.drawable.as_ref() {
-                if let Ok(mut guard) = drawable.write() {
+            if let Some(drawable) = state.drawable.as_ref()
+                && let Ok(mut guard) = drawable.write() {
                     guard.set_indicator_color(color);
                 }
-            }
         }
     }
 
@@ -383,11 +379,10 @@ impl TheGameClient {
         let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.position = *position;
-            if let Some(drawable) = state.drawable.as_ref() {
-                if let Ok(mut guard) = drawable.write() {
+            if let Some(drawable) = state.drawable.as_ref()
+                && let Ok(mut guard) = drawable.write() {
                     guard.set_transform(Matrix3D::from_translation(*position));
                 }
-            }
         }
     }
 
@@ -397,8 +392,8 @@ impl TheGameClient {
         let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.orientation = orientation;
-            if let Some(drawable) = state.drawable.as_ref() {
-                if let Ok(mut guard) = drawable.write() {
+            if let Some(drawable) = state.drawable.as_ref()
+                && let Ok(mut guard) = drawable.write() {
                     let translation = guard.get_position();
                     let rotation = glam::Quat::from_rotation_z(orientation);
                     let transform = Matrix3D::from_scale_rotation_translation(
@@ -408,7 +403,6 @@ impl TheGameClient {
                     );
                     guard.set_transform(transform);
                 }
-            }
         }
     }
 
@@ -591,7 +585,7 @@ impl TheGameClient {
             let object_guard = object.read().ok()?;
             (
                 object_guard.get_drawable()?,
-                object_guard.get_geometry_info().clone(),
+                *object_guard.get_geometry_info(),
                 *object_guard.get_position(),
                 object_guard.get_orientation(),
             )
@@ -681,11 +675,10 @@ impl TheGameClient {
         let Some(mut state) = map.remove(&from) else {
             return;
         };
-        if let Some(drawable) = state.drawable.as_ref() {
-            if let Ok(mut guard) = drawable.write() {
+        if let Some(drawable) = state.drawable.as_ref()
+            && let Ok(mut guard) = drawable.write() {
                 guard.set_drawable_id(to);
             }
-        }
         map.insert(to, state);
         Drawable::retain_restored_drawable_id(stores, to);
     }
@@ -720,14 +713,13 @@ impl TheGameClient {
             return;
         };
         restored.position = state.position;
-        if let Some(drawable) = restored.drawable.as_ref() {
-            if let Ok(mut guard) = drawable.write() {
+        if let Some(drawable) = restored.drawable.as_ref()
+            && let Ok(mut guard) = drawable.write() {
                 guard.set_transform(Matrix3D::from_translation(state.position));
             }
-        }
         restored.orientation = state.orientation;
-        if let Some(drawable) = restored.drawable.as_ref() {
-            if let Ok(mut guard) = drawable.write() {
+        if let Some(drawable) = restored.drawable.as_ref()
+            && let Ok(mut guard) = drawable.write() {
                 let translation = guard.get_position();
                 let rotation = glam::Quat::from_rotation_z(state.orientation);
                 guard.set_transform(Matrix3D::from_scale_rotation_translation(
@@ -736,7 +728,6 @@ impl TheGameClient {
                     glam::Vec3::new(translation.x, translation.y, translation.z),
                 ));
             }
-        }
         restored.shroud_status_object_id = state.shroud_status_object_id;
         if let (Some(start), Some(end)) = (state.beam_start, state.beam_end) {
             restored.beam_start = Some(start);
@@ -773,8 +764,8 @@ impl TheGameClient {
         }
         let map = visuals.drawables.lock();
         let state = map.get(&id)?;
-        if let Some(drawable) = state.drawable.as_ref() {
-            if let Ok(guard) = drawable.try_read() {
+        if let Some(drawable) = state.drawable.as_ref()
+            && let Ok(guard) = drawable.try_read() {
                 let pos = guard.get_position();
                 let transform = guard.get_transform_matrix();
                 let (_, rotation, _) = transform.to_scale_rotation_translation();
@@ -782,7 +773,6 @@ impl TheGameClient {
                 let scale = guard.get_instance_scale();
                 return Some((pos, angle, scale));
             }
-        }
         Some((state.position, state.orientation, 1.0))
     }
 
@@ -841,11 +831,10 @@ impl TheGameClient {
             let expired: Vec<u32> = map
                 .iter()
                 .filter_map(|(id, state)| {
-                    if let Some(expiration) = state.expiration_frame {
-                        if frame >= expiration {
+                    if let Some(expiration) = state.expiration_frame
+                        && frame >= expiration {
                             return Some(*id);
                         }
-                    }
                     None
                 })
                 .collect();

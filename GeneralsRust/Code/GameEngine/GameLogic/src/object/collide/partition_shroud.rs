@@ -199,11 +199,10 @@ impl PartitionShroudGrid {
         if idx >= MAX_PLAYER_COUNT {
             return;
         }
-        if let Some(row) = self.active_shroud.get_mut(&(x, y)) {
-            if row[idx] > 0 {
+        if let Some(row) = self.active_shroud.get_mut(&(x, y))
+            && row[idx] > 0 {
                 row[idx] -= 1;
             }
-        }
     }
 
     pub fn cover_circle(&mut self, center: &Coord3D, radius: f32, player_mask: u32) {

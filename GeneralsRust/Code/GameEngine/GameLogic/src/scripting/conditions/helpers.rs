@@ -66,7 +66,7 @@ impl HostScriptQuery {
         match self.world.as_deref() {
             Some(world) => {
                 let mut slot = crate::lock_or_recover(world.host_script_query());
-                f(&mut *slot)
+                f(&mut slot)
             }
             None => f(&mut HostScriptQuerySnapshot::default()),
         }
@@ -187,15 +187,14 @@ impl HostScriptQuery {
                 })
                 .unwrap_or_default()
         });
-        if ids.is_empty() {
-            if let Ok(factory) = crate::team::get_team_factory().lock() {
+        if ids.is_empty()
+            && let Ok(factory) = crate::team::get_team_factory().lock() {
                 for team in factory.instances().snapshot_for_prototype(team_name) {
                     if let Ok(team_guard) = team.read() {
                         ids.extend(team_guard.get_members().iter().copied());
                     }
                 }
             }
-        }
         if ids.is_empty() {
             let ord = match team_name.to_ascii_lowercase().as_str() {
                 "gla" => 0,

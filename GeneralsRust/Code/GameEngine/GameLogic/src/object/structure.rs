@@ -281,7 +281,7 @@ impl Structure {
 
         let object_id = base_object
             .read()
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error.to_string()))?
+            .map_err(|error| std::io::Error::other(error.to_string()))?
             .get_id();
 
         Ok(Structure {
@@ -407,11 +407,10 @@ impl Structure {
             self.construction_progress = 0.0;
 
             // Set initial health to a small value
-            if let Some(base_arc) = self.get_base_object() {
-                if let Ok(mut obj_guard) = base_arc.write() {
+            if let Some(base_arc) = self.get_base_object()
+                && let Ok(mut obj_guard) = base_arc.write() {
                     let _ = obj_guard.set_health(1.0);
                 }
-            }
         }
         Ok(())
     }
@@ -424,11 +423,10 @@ impl Structure {
         self.construction_progress = 1.0;
 
         // Set to full health
-        if let Some(base_arc) = self.get_base_object() {
-            if let Ok(mut obj_guard) = base_arc.write() {
+        if let Some(base_arc) = self.get_base_object()
+            && let Ok(mut obj_guard) = base_arc.write() {
                 let _ = obj_guard.heal_completely();
             }
-        }
 
         // Initialize resource production
         self.initialize_resource_production()?;
@@ -541,13 +539,12 @@ impl Structure {
                 }
 
                 // Update health based on construction progress
-                if let Some(base_arc) = self.get_base_object() {
-                    if let Ok(mut obj_guard) = base_arc.write() {
+                if let Some(base_arc) = self.get_base_object()
+                    && let Ok(mut obj_guard) = base_arc.write() {
                         let max_health = obj_guard.get_max_health();
                         let target_health = max_health * self.construction_progress;
                         let _ = obj_guard.set_health(target_health);
                     }
-                }
             }
         }
         Ok(())
@@ -558,8 +555,8 @@ impl Structure {
         delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let can_produce = self.can_produce();
-        if let Some(current_item) = self.production_queue.front_mut() {
-            if !current_item.is_paused && can_produce {
+        if let Some(current_item) = self.production_queue.front_mut()
+            && !current_item.is_paused && can_produce {
                 current_item.progress +=
                     (delta_time * self.production_rate_multiplier) / current_item.build_time;
 
@@ -570,7 +567,6 @@ impl Structure {
                     }
                 }
             }
-        }
         Ok(())
     }
 
@@ -626,7 +622,7 @@ impl Structure {
         &mut self,
         delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        for (_, power_data) in &mut self.special_powers {
+        for power_data in self.special_powers.values_mut() {
             if power_data.cooldown_remaining > 0.0 {
                 power_data.cooldown_remaining -= delta_time;
                 if power_data.cooldown_remaining <= 0.0 {
@@ -712,14 +708,13 @@ impl Structure {
             let o = arc.read().ok()?;
             o.get_player_id().map(|pid| pid.get())
         }) {
-            for (_resource_type, cost) in &item.build_cost {
+            for cost in item.build_cost.values() {
                 let refund_amount = (*cost as f32 * refund_percentage) as u32;
-                if refund_amount > 0 {
-                    if let Some(lock) = crate::player::player_list().write().ok() {
+                if refund_amount > 0
+                    && let Ok(lock) = crate::player::player_list().write() {
                         let mut manager = lock;
                         manager.modify_player_resources(owner as Int, refund_amount as Int, 0);
                     }
-                }
             }
         }
     }
@@ -763,8 +758,8 @@ impl Structure {
                     new_id,
                     exit_pos
                 );
-                if let (Some(rally), Some(player_id)) = (self.rally_point, controlling_player) {
-                    if let Err(err) = move_objects_to_position(
+                if let (Some(rally), Some(player_id)) = (self.rally_point, controlling_player)
+                    && let Err(err) = move_objects_to_position(
                         vec![new_id],
                         rally,
                         player_id as i32,
@@ -777,7 +772,6 @@ impl Structure {
                             err
                         );
                     }
-                }
             } else {
                 log::warn!(
                     "Failed to spawn produced item '{}' at {:?}",
@@ -808,14 +802,13 @@ impl Structure {
             obj.get_controlling_player()
         });
 
-        if let Some(base_arc) = self.get_base_object() {
-            if let Ok(mut obj_guard) = base_arc.write() {
+        if let Some(base_arc) = self.get_base_object()
+            && let Ok(mut obj_guard) = base_arc.write() {
                 let _ = obj_guard.set_team(new_team);
                 obj_guard.set_captured(true);
                 let new_owner = obj_guard.get_controlling_player();
                 obj_guard.on_capture(old_owner, new_owner);
             }
-        }
 
         self.capture_progress = 0.0;
         self.capturing_player = None;

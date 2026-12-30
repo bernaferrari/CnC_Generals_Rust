@@ -83,6 +83,12 @@ pub mod object_defection_helper {
             false
         }
     }
+
+    impl Default for ObjectDefectionHelper {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
 }
 
 pub mod object_helper {
@@ -112,6 +118,12 @@ pub mod object_repulsor_helper {
             false
         }
     }
+
+    impl Default for ObjectRepulsorHelper {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
 }
 
 pub mod object_smc_helper {
@@ -121,6 +133,12 @@ pub mod object_smc_helper {
     impl ObjectSMCHelper {
         pub fn new() -> Self {
             Self
+        }
+    }
+
+    impl Default for ObjectSMCHelper {
+        fn default() -> Self {
+            Self::new()
         }
     }
 }

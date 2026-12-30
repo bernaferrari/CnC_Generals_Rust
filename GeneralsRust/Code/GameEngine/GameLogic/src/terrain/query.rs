@@ -11,13 +11,7 @@ impl TerrainLogic {
     ///
     /// Uses ray casting algorithm for polygon containment test
     fn is_point_in_bridge(&self, x: f32, y: f32) -> Option<&crate::system::map_loader::BridgeData> {
-        for bridge in self.map.authored_bridges() {
-            if self.point_in_polygon(x, y, &bridge.polygon) {
-                return Some(bridge);
-            }
-        }
-
-        None
+        self.map.authored_bridges().iter().find(|&bridge| self.point_in_polygon(x, y, &bridge.polygon)).map(|v| v as _)
     }
 
     /// Point-in-polygon test using ray casting algorithm
@@ -93,9 +87,9 @@ impl TerrainLogic {
         // Convert to degrees
         // C++ TerrainLogic.cpp line 206
         let slope_radians = gradient_magnitude.p_atan();
-        let slope_degrees = slope_radians.to_degrees();
 
-        slope_degrees
+
+        slope_radians.to_degrees()
     }
 
     /// Get surface type at world position

@@ -208,6 +208,12 @@ impl AcademyStats {
     }
 }
 
+impl Default for AcademyStats {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Score keeping system (matching C++ ScoreKeeper)
 #[derive(Debug, Clone)]
 pub struct ScoreKeeper {
@@ -356,23 +362,21 @@ impl ScoreKeeper {
         valid_mask: &ScoreKindOfMaskType,
         invalid_mask: &ScoreKindOfMaskType,
     ) -> Int {
-        if let Ok(factory_guard) = game_engine::common::thing::thing_factory::get_thing_factory() {
-            if let Some(factory) = factory_guard.as_ref() {
+        if let Ok(factory_guard) = game_engine::common::thing::thing_factory::get_thing_factory()
+            && let Some(factory) = factory_guard.as_ref() {
                 let mut total: Int = 0;
                 for (template_name, count) in &self.objects_built {
-                    if let Some(template) = factory.find_effective_template(template_name) {
-                        if Self::kindof_matches_multi(
+                    if let Some(template) = factory.find_effective_template(template_name)
+                        && Self::kindof_matches_multi(
                             template.get_kindof_mask(),
                             valid_mask,
                             invalid_mask,
                         ) {
                             total += *count;
                         }
-                    }
                 }
                 return total;
             }
-        }
         // C++ has no units_built fallback. Factory-less tests still walk nothing.
         0
     }
@@ -500,6 +504,12 @@ impl ScoreKeeper {
                 object.get_score_template_name(),
             );
         }
+    }
+}
+
+impl Default for ScoreKeeper {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

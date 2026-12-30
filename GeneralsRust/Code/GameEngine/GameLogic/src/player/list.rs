@@ -129,6 +129,12 @@ impl PlayerList {
     }
 }
 
+impl Default for PlayerList {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // Provide PlayerManager operations directly on PlayerList for systems that hold the list lock.
 impl crate::commands::command_processor::PlayerManager for PlayerList {
     fn get_player_resources(
@@ -145,8 +151,8 @@ impl crate::commands::command_processor::PlayerManager for PlayerList {
     }
 
     fn modify_player_resources(&mut self, player_id: Int, supplies: Int, power: Int) {
-        if let Some(player_arc) = self.get_player(player_id).cloned() {
-            if let Ok(mut player) = player_arc.write() {
+        if let Some(player_arc) = self.get_player(player_id).cloned()
+            && let Ok(mut player) = player_arc.write() {
                 let facts = crate::helpers::capture_player_audio_locality(&player, self);
                 player
                     .get_money_mut_with_locality(facts)
@@ -157,7 +163,6 @@ impl crate::commands::command_processor::PlayerManager for PlayerList {
                     player.add_power_consumption(-power);
                 }
             }
-        }
     }
 
     fn can_player_afford(
@@ -165,11 +170,10 @@ impl crate::commands::command_processor::PlayerManager for PlayerList {
         player_id: Int,
         cost: &crate::commands::command_processor::ResourceCost,
     ) -> bool {
-        if let Some(player_arc) = self.get_player(player_id).cloned() {
-            if let Ok(player) = player_arc.read() {
+        if let Some(player_arc) = self.get_player(player_id).cloned()
+            && let Ok(player) = player_arc.read() {
                 return player.get_money().can_afford(cost.supplies);
             }
-        }
         false
     }
 }
@@ -328,8 +332,8 @@ impl PlayerArcExt for Arc<RwLock<Player>> {
             let mask_bit = UpgradeMaskType::from_bits_retain(
                 crate::upgrade::upgrade_mask_for_name(upgrade_name.as_str()).bits(),
             );
-            guard.upgrades_in_progress = guard.upgrades_in_progress & !mask_bit;
-            guard.upgrades_completed = guard.upgrades_completed & !mask_bit;
+            guard.upgrades_in_progress &= !mask_bit;
+            guard.upgrades_completed &= !mask_bit;
         }
     }
 
@@ -431,12 +435,12 @@ impl Player {
         // Update the appropriate mask based on status
         match status {
             crate::upgrade::UpgradeStatus::InProduction => {
-                self.upgrades_in_progress = self.upgrades_in_progress | mask_bit;
+                self.upgrades_in_progress |= mask_bit;
             }
             crate::upgrade::UpgradeStatus::Complete => {
-                self.upgrades_completed = self.upgrades_completed | mask_bit;
+                self.upgrades_completed |= mask_bit;
                 // Remove from in-progress if it was there
-                self.upgrades_in_progress = self.upgrades_in_progress & !mask_bit;
+                self.upgrades_in_progress &= !mask_bit;
                 // Live leftover add_upgrade notify (host upgrade complete).
                 self.academy_stats.record_upgrade(upgrade_template, false);
                 // Keep PlayerUpgradeManager.active_upgrades in sync: the

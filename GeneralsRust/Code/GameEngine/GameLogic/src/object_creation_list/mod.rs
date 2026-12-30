@@ -200,11 +200,10 @@ impl GameLogicContext for LiveGameLogicContext {
         };
         let mut random =
             game_engine::common::common_services::ReceivingLogicRandom::new(world.common());
-        if let Ok(mut logic) = logic.lock() {
-            if let Err(error) = logic.set_ocl_lifetime_range(object, min, max, &mut random) {
+        if let Ok(mut logic) = logic.lock()
+            && let Err(error) = logic.set_ocl_lifetime_range(object, min, max, &mut random) {
                 log::debug!("OCL lifetime override unavailable: {error}");
             }
-        }
     }
 }
 

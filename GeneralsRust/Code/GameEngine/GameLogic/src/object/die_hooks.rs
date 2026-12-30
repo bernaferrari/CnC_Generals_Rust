@@ -19,7 +19,7 @@ impl Object {
             return;
         }
         if let Ok(mut radar) = game_engine::common::system::radar::get_radar_system().write() {
-            let _ = radar.remove_object(self.id as u32);
+            let _ = radar.remove_object(self.id);
         }
         // C++ deleteFromList: friend_setRadarData(NULL) before the node is freed.
         self.radar_data = None;
@@ -27,11 +27,10 @@ impl Object {
 
     /// C++ `draw->setTerrainDecalFadeTarget(0.0f, -0.03f)`.
     pub(super) fn on_die_fade_terrain_decal(&self) {
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut guard) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut guard) = drawable.write() {
                 guard.set_terrain_decal_fade_target(0.0, -0.03);
             }
-        }
     }
 
     /// C++ `TheRadar->tryEvent(RADAR_EVENT_FAKE, getPosition())` on local infantry/vehicle loss.
@@ -65,11 +64,10 @@ impl Object {
         };
         if let Ok(mut hole_guard) = hole.write() {
             for mut behavior in hole_guard.installed.behaviors.clone() {
-                if let Ok(mut bg) = behavior.access() {
-                    if let Some(rhbi) = bg.get_rebuild_hole_behavior_interface() {
+                if let Ok(mut bg) = behavior.access()
+                    && let Some(rhbi) = bg.get_rebuild_hole_behavior_interface() {
                         rhbi.start_rebuild_process(template.clone(), dead_id);
                     }
-                }
             }
         }
         Self::transfer_attackers_between(dead_id, hole_id);
@@ -77,11 +75,10 @@ impl Object {
 
     fn transfer_attackers_between(from_id: ObjectID, to_id: ObjectID) {
         let mut ids = OBJECT_REGISTRY.get_all_object_ids();
-        if ids.is_empty() {
-            if let Ok(logic) = crate::system::game_logic::get_game_logic().try_lock() {
+        if ids.is_empty()
+            && let Ok(logic) = crate::system::game_logic::get_game_logic().try_lock() {
                 ids = logic.get_all_object_ids().to_vec();
             }
-        }
         for object_id in ids {
             if object_id == from_id {
                 continue;
@@ -93,11 +90,10 @@ impl Object {
             let Ok(guard) = obj.read() else {
                 continue;
             };
-            if let Some(ai) = guard.get_ai_update_interface() {
-                if let Ok(mut ai_guard) = ai.try_lock() {
+            if let Some(ai) = guard.get_ai_update_interface()
+                && let Ok(mut ai_guard) = ai.try_lock() {
                     ai_guard.transfer_attack(from_id, to_id);
                 }
-            }
         }
     }
 }

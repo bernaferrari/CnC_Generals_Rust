@@ -569,17 +569,14 @@ impl TeamFactory {
         on_create: &mut Vec<String>,
     ) -> Option<Arc<RwLock<Team>>> {
         let prototype = self.find_team_prototype(name);
-        if prototype.is_none() {
-            return None;
-        }
-        if prototype.as_ref().is_some_and(|p| p.is_singleton()) {
-            if let Some(existing) = self.find_existing_team_by_name(name) {
+        prototype.as_ref()?;
+        if prototype.as_ref().is_some_and(|p| p.is_singleton())
+            && let Some(existing) = self.find_existing_team_by_name(name) {
                 if let Some(prototype) = prototype.as_deref() {
                     Self::collect_create_effects(prototype, on_create);
                 }
                 return Some(existing);
             }
-        }
 
         let team_id = self.team_ids.mint();
 
@@ -727,24 +724,21 @@ impl TeamFactory {
                 let _ = other_guard.remove_override_team_relationship(team_id);
             }
         }
-        if let (Some(team_arc), Ok(list)) = (&team_arc, player_list().read()) {
-            if let Ok(team_guard) = team_arc.read() {
+        if let (Some(team_arc), Ok(list)) = (&team_arc, player_list().read())
+            && let Ok(team_guard) = team_arc.read() {
                 for player_arc in list.iter() {
                     if let Ok(mut player) = player_arc.write() {
                         let _ = player.remove_team_relationship(&team_guard);
                     }
                 }
             }
-        }
 
         // C++ Team::~Team — notify scripts, then every Player::preTeamDestroy.
-        if let Some(name) = &team_name {
-            if let Ok(mut engine) = get_script_engine().write() {
-                if let Some(engine) = engine.as_mut() {
+        if let Some(name) = &team_name
+            && let Ok(mut engine) = get_script_engine().write()
+                && let Some(engine) = engine.as_mut() {
                     engine.notify_of_team_destruction(team_id);
                 }
-            }
-        }
         // Live host AIPlayer queues are not leftover IntegratedAiPlayer.
         // C++ Player::preTeamDestroy walks every player; drain on the host tick.
         self.host_pre_team_destroy
@@ -863,11 +857,10 @@ fn execute_pending_team_create_action_scripts(script_names: Vec<String>) {
         let Some(action) = action else {
             continue;
         };
-        if let Ok(mut eng) = script_engine.write() {
-            if let Some(e) = eng.as_mut() {
+        if let Ok(mut eng) = script_engine.write()
+            && let Some(e) = eng.as_mut() {
                 e.friend_execute_action(&action, None);
             }
-        }
     }
 }
 
@@ -939,11 +932,10 @@ fn execute_pending_team_generic_script_evals_with_engine(
             Ok(true) => {
                 // CPP Team.cpp:2519 consumes this Team's one-shot before
                 // the synchronous action can observe or revisit the slot.
-                if script.is_one_shot() {
-                    if let Ok(mut team_guard) = pending.team.write() {
+                if script.is_one_shot()
+                    && let Ok(mut team_guard) = pending.team.write() {
                         team_guard.disable_generic_script_attempt(pending.script_index);
                     }
-                }
                 if let Some(action) = script.get_action() {
                     // C++ friend_executeAction(action, this) — team-scoped.
                     engine.friend_execute_action_with_driver(

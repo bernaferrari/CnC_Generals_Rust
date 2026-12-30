@@ -61,7 +61,7 @@ impl EngineThingTemplateAdapter {
             crate::common::AsciiString::from(inner.get_command_set_string().as_str());
         let geo = inner.get_template_geometry_info();
         let geometry = crate::common::GeometryInfo {
-            shape: geo.clone(),
+            shape: *geo,
             ..Default::default()
         };
 
@@ -143,7 +143,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
     }
 
     fn get_template_geometry_info(&self) -> crate::common::GeometryInfo {
-        self.geometry.clone()
+        self.geometry
     }
 
     fn get_template_geometry_type(&self) -> Option<game_engine::system::geometry::GeometryType> {
@@ -619,11 +619,10 @@ impl TheThingFactory {
                 } else {
                     get_game_logic_random_value(0, max)
                 } as usize;
-                if let Some(candidate) = variations.get(index) {
-                    if let Some(variation) = Self::find_template(candidate.as_str()) {
+                if let Some(candidate) = variations.get(index)
+                    && let Some(variation) = Self::find_template(candidate.as_str()) {
                         template_name = variation.get_name().to_string();
                     }
-                }
             }
         }
         template_name

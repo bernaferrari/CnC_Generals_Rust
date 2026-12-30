@@ -73,8 +73,8 @@ pub trait ObjectCreationNugget: Send + Sync {
                 self.create_with_angle(
                     ctx,
                     Some(primary),
-                    &primary_pos,
-                    &secondary_pos,
+                    primary_pos,
+                    secondary_pos,
                     INVALID_ANGLE,
                     lifetime_frames,
                 )
@@ -82,7 +82,7 @@ pub trait ObjectCreationNugget: Send + Sync {
             None => self.create_without_secondary(
                 ctx,
                 Some(primary),
-                &primary_pos,
+                primary_pos,
                 INVALID_ANGLE,
                 lifetime_frames,
             ),

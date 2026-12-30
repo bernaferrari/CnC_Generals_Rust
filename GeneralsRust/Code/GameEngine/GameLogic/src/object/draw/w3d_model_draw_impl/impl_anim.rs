@@ -88,12 +88,11 @@ impl W3DModelDraw {
             self.resolve_state(state_ref)
                 .and_then(|state| state.pristine_bones.get(&key).cloned())
         });
-        if let Some(mut state) = self.resolve_state_mut(state_ref) {
-            if !state.barrels_are_valid() {
+        if let Some(mut state) = self.resolve_state_mut(state_ref)
+            && !state.barrels_are_valid() {
                 state.weapon_barrels = barrels;
                 state.valid_stuff |= MODEL_CONDITION_BARRELS_VALID;
             }
-        }
     }
 
     fn set_model_state_with_receiver(
@@ -165,14 +164,12 @@ impl W3DModelDraw {
             if new_state_ref != cur_state_ref
                 && cur_transition_key != NAMEKEY_INVALID
                 && transition_key != NAMEKEY_INVALID
-            {
-                if let Some(transition_index) = self
+                && let Some(transition_index) = self
                     .find_transition_state_index(cur_transition_key, transition_key)
                 {
                     new_state_ref = ActiveModelState::Transition(transition_index);
                     pending_next_state = Some(state_index);
                 }
-            }
         }
 
         if let Some(runtime) = receiver.as_mut() {
@@ -428,8 +425,8 @@ impl W3DModelDraw {
             if let Some(owner_id) = self.owner_id {
                 let _ =
                     crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |obj_guard| {
-                        if let Some(ai) = obj_guard.get_ai_update_interface() {
-                            if let Ok(ai_guard) = ai.lock() {
+                        if let Some(ai) = obj_guard.get_ai_update_interface()
+                            && let Ok(ai_guard) = ai.lock() {
                                 let turret_type = if index == 0 {
                                     TurretType::Primary
                                 } else {
@@ -442,7 +439,6 @@ impl W3DModelDraw {
                                     turret_pitch = pitch;
                                 }
                             }
-                        }
                     });
             }
 

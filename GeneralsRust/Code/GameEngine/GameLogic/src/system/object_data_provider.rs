@@ -101,11 +101,11 @@ impl ObjectDataProvider for GameLogicObjectDataProvider {
         let Some(target_arc) = object_arc(target) else {
             return Relationship::Neutral;
         };
-        let relationship = match (source_arc.read(), target_arc.read()) {
+
+        match (source_arc.read(), target_arc.read()) {
             (Ok(source_obj), Ok(target_obj)) => source_obj.relationship_to(&target_obj),
             _ => Relationship::Neutral,
-        };
-        relationship
+        }
     }
 
     fn get_team_relationship(&self, source: ObjectHandle, player_id: u32) -> Relationship {

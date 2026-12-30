@@ -443,7 +443,7 @@ impl ThingTemplate for DefaultThingTemplate {
     }
 
     fn get_template_geometry_info(&self) -> GeometryInfo {
-        self.geometry_info.clone()
+        self.geometry_info
     }
 
     fn calc_vision_range(&self) -> Real {

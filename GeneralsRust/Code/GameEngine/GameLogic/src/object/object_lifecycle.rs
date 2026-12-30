@@ -54,11 +54,10 @@ fn release_destroy_container(owner: &mut DeleteOwner<'_>) {
         return;
     };
     let _ = crate::object::registry::OBJECT_REGISTRY.with_object(container_id, |container| {
-        if let Some(contain) = container.get_contain() {
-            if let Ok(mut contain) = contain.lock() {
+        if let Some(contain) = container.get_contain()
+            && let Ok(mut contain) = contain.lock() {
                 let _ = contain.release_object(object_id);
             }
-        }
     });
     owner.with_mut(|object| {
         let _ = object.on_removed_from(container_id);
@@ -560,11 +559,10 @@ impl Object {
 
         let _ = self.set_team(None);
 
-        if let Some(group) = self.get_group() {
-            if let Ok(mut group_guard) = group.write() {
+        if let Some(group) = self.get_group()
+            && let Ok(mut group_guard) = group.write() {
                 let _ = group_guard.remove(self.id);
             }
-        }
         self.group_id = None;
 
         // C++ module destructors run here, after team/group cleanup and
@@ -589,16 +587,14 @@ impl Object {
         self.id = INVALID_ID;
         if let Some(world) = self.owning_world_services() {
             let scripts = world.scripts();
-            if let Ok(mut engine) = scripts.engine().write() {
-                if let Some(engine) = engine.as_mut() {
+            if let Ok(mut engine) = scripts.engine().write()
+                && let Some(engine) = engine.as_mut() {
                     engine.notify_of_object_destruction_in(object_id, scripts.named_objects());
                 }
-            }
-        } else if let Ok(mut engine) = crate::scripting::engine::get_script_engine().write() {
-            if let Some(engine) = engine.as_mut() {
+        } else if let Ok(mut engine) = crate::scripting::engine::get_script_engine().write()
+            && let Some(engine) = engine.as_mut() {
                 engine.notify_of_object_destruction(object_id);
             }
-        }
 
         crate::control_bar::mark_ui_dirty_for(self);
     }
@@ -730,8 +726,8 @@ impl Object {
         team: Option<Arc<RwLock<Team>>>,
         restoring: bool,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if restoring {
-            if let Some(world) = self.owning_world_services() {
+        if restoring
+            && let Some(world) = self.owning_world_services() {
                 let players = world
                     .players()
                     .read()
@@ -744,7 +740,6 @@ impl Object {
                     None,
                 );
             }
-        }
         self.set_or_restore_team_with_radar_services(team, restoring, None, None, None)
     }
 
@@ -872,8 +867,8 @@ impl Object {
         let new_team = self.get_team();
         let new_team_id = self.get_team_id();
         let mut new_membership_changed = true;
-        if power.is_some() {
-            if let Some(new) = &new_team {
+        if power.is_some()
+            && let Some(new) = &new_team {
                 // CPP Object.cpp852 prepends before the arrival energy callback.
                 let mut new = new.write().map_err(|_| "power arrival team poisoned")?;
                 new_membership_changed = !new.get_members().contains(&self.id);
@@ -881,7 +876,6 @@ impl Object {
                     new.add_member(self.id);
                 }
             }
-        }
 
         let new_player_id = new_team
             .as_ref()
@@ -931,16 +925,14 @@ impl Object {
         // Use non-blocking team locks to avoid lock inversion with callers that already
         // hold team write locks while changing object ownership.
         if power.is_none() {
-            if let Some(old_team_ref) = old_team {
-                if let Ok(mut old_team_guard) = old_team_ref.try_write() {
+            if let Some(old_team_ref) = old_team
+                && let Ok(mut old_team_guard) = old_team_ref.try_write() {
                     old_team_guard.remove_member(self.id);
                 }
-            }
-            if let Some(new_team_ref) = new_team {
-                if let Ok(mut new_team_guard) = new_team_ref.try_write() {
+            if let Some(new_team_ref) = new_team
+                && let Ok(mut new_team_guard) = new_team_ref.try_write() {
                     new_team_guard.add_member(self.id);
                 }
-            }
         }
 
         self.finish_team_switch_with_services(
@@ -991,7 +983,7 @@ impl Object {
         if old_team_id.is_some() && new_team_id.is_some() && !restoring {
             if let Some(radar) = radar {
                 self.on_capture_with_radar_services(old_owner, new_owner, Some(radar));
-            } else if let Some(power) = power.as_deref_mut() {
+            } else if let Some(power) = power {
                 self.on_capture_with_radar_services(
                     old_owner,
                     new_owner,
@@ -1043,11 +1035,10 @@ impl Object {
             return;
         };
 
-        if let Some(ai) = self.get_ai_update_interface() {
-            if let Ok(mut ai_guard) = ai.lock() {
+        if let Some(ai) = self.get_ai_update_interface()
+            && let Ok(mut ai_guard) = ai.lock() {
                 let _ = ai_guard.set_attitude(attitude);
             }
-        }
     }
 
     pub(super) fn set_id(&mut self, id: ObjectID) {
@@ -1127,11 +1118,10 @@ impl Object {
             });
             if let Some(contain) = contain {
                 authored_contain = true;
-                if let Ok(mut contain) = contain.lock() {
-                    if let Err(error) = contain.on_die_with_owner(self, damage_info) {
+                if let Ok(mut contain) = contain.lock()
+                    && let Err(error) = contain.on_die_with_owner(self, damage_info) {
                         log::warn!("Object {} contain on_die failed: {}", self.id, error);
                     }
-                }
                 continue;
             }
             let destroys_actor = entry.with_module(|module| {
@@ -1172,15 +1162,12 @@ impl Object {
         }
         // Unauthored helper fixtures have no tag to visit. Factory-installed
         // containment always took its original authored position above.
-        if !authored_contain {
-            if let Some(contain) = self.installed.contain.clone() {
-                if let Ok(mut contain) = contain.lock() {
-                    if let Err(error) = contain.on_die_with_owner(self, damage_info) {
+        if !authored_contain
+            && let Some(contain) = self.installed.contain.clone()
+                && let Ok(mut contain) = contain.lock()
+                    && let Err(error) = contain.on_die_with_owner(self, damage_info) {
                         log::warn!("Object {} contain on_die failed: {}", self.id, error);
                     }
-                }
-            }
-        }
     }
 
     /// Check health and trigger death if needed

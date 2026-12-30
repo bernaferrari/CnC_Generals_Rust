@@ -179,14 +179,12 @@ impl Object {
 
         // Stealth/Detection status side effects (C++ lines 972-980).
         // Partition vision only when shroud-reveal-to-all is actually used.
-        if object_status.test_status(ObjectStatusTypes::Stealthed)
+        if (object_status.test_status(ObjectStatusTypes::Stealthed)
             || object_status.test_status(ObjectStatusTypes::Detected)
-            || object_status.test_status(ObjectStatusTypes::Disguised)
-        {
-            if self.get_template().get_shroud_reveal_to_all_range() > 0.0 {
+            || object_status.test_status(ObjectStatusTypes::Disguised))
+            && self.get_template().get_shroud_reveal_to_all_range() > 0.0 {
                 self.handle_partition_cell_maintenance();
             }
-        }
 
         // Under construction status side effects (C++ lines 985-1031).
         // Potential-collision iterate; enemies detonate; allies/neutrals silent destroy.
@@ -197,7 +195,7 @@ impl Object {
             != old_status.test_status(ObjectStatusTypes::UnderConstruction)
         {
             let position = *self.get_position();
-            let geometry = self.get_geometry_info().clone();
+            let geometry = *self.get_geometry_info();
             let orientation = self.get_orientation();
 
             let world = self.owning_world_services();
@@ -548,8 +546,8 @@ impl Object {
             return false;
         }
 
-        if let Some(contain) = self.get_contain() {
-            if let Ok(guard) = contain.lock() {
+        if let Some(contain) = self.get_contain()
+            && let Ok(guard) = contain.lock() {
                 for &contained_id in guard.get_contained_objects().iter() {
                     if OBJECT_REGISTRY
                         .with_object(contained_id, |obj_guard| obj_guard.is_kind_of(KindOf::Hero))
@@ -559,7 +557,6 @@ impl Object {
                     }
                 }
             }
-        }
         self.is_kind_of(KindOf::Hero)
     }
 }

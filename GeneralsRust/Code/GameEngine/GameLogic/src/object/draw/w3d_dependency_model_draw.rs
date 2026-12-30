@@ -68,8 +68,8 @@ impl W3DDependencyModelDraw {
         };
         let data = self.data.read();
         let data = data.as_any().downcast_ref::<W3DDependencyModelDrawModuleData>().expect("W3DDependencyModelDraw module data");
-        if !data.attach_to_drawable_bone_in_container.is_empty() {
-            if let Ok(drawable_guard) = container_drawable.read() {
+        if !data.attach_to_drawable_bone_in_container.is_empty()
+            && let Ok(drawable_guard) = container_drawable.read() {
                 if let Some(mtx) = drawable_guard.get_current_worldspace_client_bone_positions(
                     data.attach_to_drawable_bone_in_container.as_str(),
                 ) {
@@ -77,7 +77,6 @@ impl W3DDependencyModelDraw {
                 }
                 return drawable_guard.get_transform_matrix();
             }
-        }
         *transform_mtx
     }
 }
@@ -127,10 +126,10 @@ impl DrawModule for W3DDependencyModelDraw {
         binding: &DrawModuleBindingContext,
         drawable: &ModelDrawContext,
     ) -> bool {
-        let handled = self
+
+        self
             .base
-            .on_drawable_bound_to_object_with_context(binding, drawable);
-        handled
+            .on_drawable_bound_to_object_with_context(binding, drawable)
     }
 
     fn do_draw_module(
@@ -153,34 +152,25 @@ impl DrawModule for W3DDependencyModelDraw {
         let adjusted = self.adjusted_transform(transform_mtx);
         self.base.do_draw_module_for_owner(&adjusted, driver, time);
         self.dependency_cleared = false;
-        if let Some(owner) = self.base.owner_id().and_then(find_object) {
-            if let Ok(owner_guard) = owner.read() {
-                if let Some(container) = owner_guard.get_contained_by() {
-                    if let Some(container_arc) = find_object(container) {
-                        if let Ok(container_guard) = container_arc.read() {
-                            if let Some(contain) = container_guard.get_contain() {
-                                if let Ok(contain_guard) = contain.lock() {
-                                    if contain_guard.is_enclosing_container_for(&owner_guard) {
+        if let Some(owner) = self.base.owner_id().and_then(find_object)
+            && let Ok(owner_guard) = owner.read()
+                && let Some(container) = owner_guard.get_contained_by()
+                    && let Some(container_arc) = find_object(container)
+                        && let Ok(container_guard) = container_arc.read() {
+                            if let Some(contain) = container_guard.get_contain()
+                                && let Ok(contain_guard) = contain.lock()
+                                    && contain_guard.is_enclosing_container_for(&owner_guard) {
                                         return;
                                     }
-                                }
-                            }
-                            if let Some(container_drawable) = container_guard.get_drawable() {
-                                if let (Some(my_drawable), Ok(container_drawable_guard)) =
+                            if let Some(container_drawable) = container_guard.get_drawable()
+                                && let (Some(my_drawable), Ok(container_drawable_guard)) =
                                     (owner_guard.get_drawable(), container_drawable.read())
-                                {
-                                    if let Ok(mut my_drawable_guard) = my_drawable.try_write() {
+                                    && let Ok(mut my_drawable_guard) = my_drawable.try_write() {
                                         my_drawable_guard.set_stealth_look(
                                             container_drawable_guard.get_stealth_look(),
                                         );
                                     }
-                                }
-                            }
                         }
-                    }
-                }
-            }
-        }
     }
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);

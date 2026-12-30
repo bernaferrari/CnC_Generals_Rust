@@ -55,7 +55,7 @@ impl Drawable {
         }
 
         // Each invocation at a flash boundary emits a pulse.
-        if self.tint.flash_count > 0 && client_frame % 15 == 0 {
+        if self.tint.flash_count > 0 && client_frame.is_multiple_of(15) {
             self.color_flash(Some(self.tint.flash_color), 4, 0, false);
             self.tint.flash_count -= 1;
         }
@@ -385,14 +385,14 @@ impl Drawable {
         &mut self,
         delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(anim_name) = &self.animation.current_animation.clone() {
-            if let Some(clip) = self.animation.clips.get(anim_name).cloned() {
+        if let Some(anim_name) = &self.animation.current_animation.clone()
+            && let Some(clip) = self.animation.clips.get(anim_name).cloned() {
                 self.animation.time += delta_time * self.animation.speed;
 
                 // Handle looping
                 if self.animation.time >= clip.duration {
                     if clip.loop_animation {
-                        self.animation.time = self.animation.time % clip.duration;
+                        self.animation.time %= clip.duration;
                     } else {
                         self.animation.time = clip.duration;
                         // Animation finished - could trigger callback here
@@ -402,7 +402,6 @@ impl Drawable {
                 // Update bone transforms based on current animation time
                 self.update_bone_transforms(&clip)?;
             }
-        }
 
         // Update animation blends
         self.animation.blend_animations.retain_mut(|blend| {
@@ -545,8 +544,8 @@ impl Drawable {
                 continue;
             };
 
-            if let Some(bone_transform) = self.get_bone_transform(&bone_name) {
-                if let Some(attachment) = self.effects.attachments.get_mut(&key) {
+            if let Some(bone_transform) = self.get_bone_transform(&bone_name)
+                && let Some(attachment) = self.effects.attachments.get_mut(&key) {
                     let attachment_transform =
                         bone_transform * Matrix3D::from_translation(attachment.offset);
 
@@ -564,7 +563,6 @@ impl Drawable {
                         }
                     }
                 }
-            }
         }
         for (key, id) in expired_attachments {
             if let Some(client) = crate::helpers::TheGameClient::get() {

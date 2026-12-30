@@ -483,9 +483,9 @@ impl ClientControlBarRosterPort {
         let store = &gameplay.rts_science;
         Some(ClientPurchaseSciencePresentation {
             available_points: player.get_science_purchase_points(),
-            rank1_buttons: Self::purchase_science_rows_for_set(&player, &store, set1, 4),
-            rank3_buttons: Self::purchase_science_rows_for_set(&player, &store, set3, 15),
-            rank8_buttons: Self::purchase_science_rows_for_set(&player, &store, set8, 4),
+            rank1_buttons: Self::purchase_science_rows_for_set(&player, store, set1, 4),
+            rank3_buttons: Self::purchase_science_rows_for_set(&player, store, set3, 15),
+            rank8_buttons: Self::purchase_science_rows_for_set(&player, store, set8, 4),
         })
     }
 
@@ -837,8 +837,8 @@ impl ClientControlBarRosterPort {
     ) -> Option<ClientControlBarProductionScan> {
         self.stores.object_registry().with_object(id, |object| {
             for mut module in object.get_behavior_modules() {
-                if let Ok(mut guard) = module.access() {
-                    if let Some(production) = guard.get_production_update_interface() {
+                if let Ok(mut guard) = module.access()
+                    && let Some(production) = guard.get_production_update_interface() {
                         let entries = production
                             .get_queue_entries()
                             .into_iter()
@@ -861,7 +861,6 @@ impl ClientControlBarRosterPort {
                             entries,
                         };
                     }
-                }
             }
             ClientControlBarProductionScan::default()
         })
@@ -1179,7 +1178,7 @@ impl ClientControlBarRosterPort {
             {
                 let inverse_clock_percent = (status == crate::weapon::WeaponStatus::ReloadingClip)
                     .then(|| {
-                        (Self::control_bar_weapon_percent_ready_at(&weapon, current_frame) * 100.0)
+                        (Self::control_bar_weapon_percent_ready_at(weapon, current_frame) * 100.0)
                             .clamp(0.0, 100.0) as u8
                     });
                 return ClientControlBarCommandAvailabilityResult {
@@ -1428,8 +1427,8 @@ impl ClientControlBarRosterPort {
         {
             disabled = false;
         }
-        if disabled && !force_disabled_evaluation {
-            if !Self::control_bar_command_evaluable_when_disabled(input.command_type) {
+        if disabled && !force_disabled_evaluation
+            && !Self::control_bar_command_evaluable_when_disabled(input.command_type) {
                 if matches!(input.command_type, CommandType::DozerConstruct | CommandType::QueueUnitCreate)
                     && self.control_bar_buildable_hidden(input.object_template_name.as_str(), &player)
                 {
@@ -1443,10 +1442,9 @@ impl ClientControlBarRosterPort {
                     inverse_clock_percent: None,
                 });
             }
-        }
 
-        if (input.options & Self::CONTROL_BAR_NEED_UPGRADE) != 0 {
-            if let Some(upgrade) = self.control_bar_resolved_upgrade_template(input) {
+        if (input.options & Self::CONTROL_BAR_NEED_UPGRADE) != 0
+            && let Some(upgrade) = self.control_bar_resolved_upgrade_template(input) {
                 let has_upgrade = match upgrade.get_upgrade_type() {
                     crate::upgrade::UpgradeType::Player => player
                         .read()
@@ -1461,7 +1459,6 @@ impl ClientControlBarRosterPort {
                     });
                 }
             }
-        }
 
         let production_present = Self::control_bar_with_production(&object, |_| ()).is_some();
         let production_count = Self::control_bar_with_production(&object, |production| {

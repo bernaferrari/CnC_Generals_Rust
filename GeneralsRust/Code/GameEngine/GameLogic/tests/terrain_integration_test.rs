@@ -2,7 +2,7 @@
 //! Verifies TerrainQuery implementation and PhysicsEngine integration
 
 use gamelogic::common::Coord3D;
-use gamelogic::physics::{PhysicsState, PhysicsType, TerrainQuery};
+use gamelogic::physics::TerrainQuery;
 use gamelogic::terrain::{TerrainLogic, TerrainQueryWrapper};
 
 #[test]

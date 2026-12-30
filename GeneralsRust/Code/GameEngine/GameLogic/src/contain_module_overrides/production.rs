@@ -8,15 +8,14 @@ pub(super) fn default_production_exit_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = DefaultProductionExitModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse DefaultProductionExitUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -37,15 +36,14 @@ pub(super) fn queue_production_exit_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = QueueProductionExitModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse QueueProductionExitUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -66,15 +64,14 @@ pub(super) fn spawn_point_production_exit_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SpawnPointProductionExitModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SpawnPointProductionExitUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -95,15 +92,14 @@ pub(super) fn supply_center_production_exit_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SupplyCenterProductionExitModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SupplyCenterProductionExitUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -122,15 +118,14 @@ pub(super) fn supply_center_production_exit_update_module_factory(
 
 pub(super) fn flight_deck_behavior_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = FlightDeckBehaviorModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse FlightDeckBehavior module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -149,15 +144,14 @@ pub(super) fn flight_deck_behavior_module_factory(
 
 pub(super) fn production_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = ProductionUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse ProductionUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -177,15 +171,14 @@ pub(super) fn production_update_module_factory(
 
 pub(super) fn repair_dock_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = RepairDockUpdateData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse RepairDockUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -207,15 +200,14 @@ pub(super) fn railed_transport_dock_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = RailedTransportDockUpdateData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse RailedTransportDockUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -235,15 +227,14 @@ pub(super) fn railed_transport_dock_update_module_factory(
 
 pub(super) fn supply_center_dock_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = SupplyCenterDockUpdateData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SupplyCenterDockUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -265,15 +256,14 @@ pub(super) fn supply_warehouse_dock_update_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SupplyWarehouseDockUpdateData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SupplyWarehouseDockUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 

@@ -274,10 +274,10 @@ impl<'a> ClientMetaEventPort<'a> {
         };
         for object_id in self.selected_objects(player_id) {
             let Some(result) = self.stores.object_registry().with_object_mut(object_id, |object| {
-                let old_geometry = object.get_geometry_info().clone();
-                let mut new_geometry = old_geometry.clone();
+                let old_geometry = *object.get_geometry_info();
+                let mut new_geometry = old_geometry;
                 new_geometry.tweak_extents(kind, amount);
-                object.set_geometry_info(new_geometry.clone());
+                object.set_geometry_info(new_geometry);
                 format!(
                     "Extent {} --> {}   {} {}",
                     old_geometry.get_descriptive_string(),
@@ -444,41 +444,37 @@ impl<'a> ClientMetaEventPort<'a> {
             .local_allied_victory
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.set_local_player_defeated(false);
-        if let Ok(engine_guard) = self.stores.scripts().engine().read() {
-            if let Some(engine) = engine_guard.as_ref() {
+        if let Ok(engine_guard) = self.stores.scripts().engine().read()
+            && let Some(engine) = engine_guard.as_ref() {
                 engine.start_end_game_timer();
                 return true;
             }
-        }
         false
     }
 
     pub fn run_script(&self, script_name: &str) -> bool {
-        if let Ok(engine_guard) = self.stores.scripts().engine().read() {
-            if let Some(engine) = engine_guard.as_ref() {
+        if let Ok(engine_guard) = self.stores.scripts().engine().read()
+            && let Some(engine) = engine_guard.as_ref() {
                 return engine.execute_subroutine_by_name(script_name).unwrap_or(false);
             }
-        }
         false
     }
 
     pub fn script_freeze_time(&self) -> bool {
-        if let Ok(engine_guard) = self.stores.scripts().engine().read() {
-            if let Some(engine) = engine_guard.as_ref() {
+        if let Ok(engine_guard) = self.stores.scripts().engine().read()
+            && let Some(engine) = engine_guard.as_ref() {
                 engine.do_freeze_time();
                 return true;
             }
-        }
         false
     }
 
     pub fn script_unfreeze_time(&self) -> bool {
-        if let Ok(engine_guard) = self.stores.scripts().engine().read() {
-            if let Some(engine) = engine_guard.as_ref() {
+        if let Ok(engine_guard) = self.stores.scripts().engine().read()
+            && let Some(engine) = engine_guard.as_ref() {
                 engine.do_unfreeze_time();
                 return true;
             }
-        }
         false
     }
 

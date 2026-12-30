@@ -121,6 +121,12 @@ impl PlayerEnergy {
     }
 }
 
+impl Default for PlayerEnergy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Resource snapshot exposed to high-level managers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlayerResources {
@@ -214,5 +220,11 @@ impl PlayerHandicap {
         } else {
             self.build_time_generic
         }
+    }
+}
+
+impl Default for PlayerHandicap {
+    fn default() -> Self {
+        Self::new()
     }
 }

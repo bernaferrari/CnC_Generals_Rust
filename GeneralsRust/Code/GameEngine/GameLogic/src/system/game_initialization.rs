@@ -99,7 +99,7 @@ fn skirmish_difficulty_from_int(value: i32) -> Option<Difficulty> {
 /// Lobby/map cash is applied separately after Player::init when set.
 pub fn default_starting_cash() -> u32 {
     game_engine::common::ini::get_global_data()
-        .map(|data| data.read().balance.default_starting_cash.max(0) as u32)
+        .map(|data| data.read().balance.default_starting_cash)
         .filter(|&cash| cash > 0)
         .unwrap_or(0)
 }
@@ -231,7 +231,7 @@ impl GameInitializer {
         // Run scripts, position camera, init fog of war, generate minimap, start AI
         // Matches C++ startup sequence from GameLogic.cpp and GameClient.cpp
         Self::execute_start_sequence(&mut game_state, &params)?;
-        if let Some(hooks) = load_screen_hooks.as_deref_mut() {
+        if let Some(hooks) = load_screen_hooks {
             hooks
                 .update_load_screen(LOAD_PROGRESS_POST_STARTING_CAMERA_2)
                 .map_err(std::io::Error::other)?;
@@ -568,15 +568,14 @@ impl GameInitializer {
 
         if let Err(err) = load_map_ini_create_overrides_from_path(&path, None) {
             log::warn!("Failed to load map override INI '{}': {}", path, err);
-            if let Some(contents) = Self::read_text_file(&path) {
-                if let Err(err) = load_map_ini_ui_overrides_from_contents(&contents) {
+            if let Some(contents) = Self::read_text_file(&path)
+                && let Err(err) = load_map_ini_ui_overrides_from_contents(&contents) {
                     log::warn!(
                         "map.ini CommandSet/CommandButton/Upgrade fallback failed for '{}': {}",
                         path,
                         err
                     );
                 }
-            }
         }
     }
 
@@ -834,7 +833,7 @@ fn count_map_ini_blocks(contents: &str, block_names: &[&str]) -> usize {
     contents
         .lines()
         .filter(|line| {
-            line.trim().split_whitespace().next().is_some_and(|token| {
+            line.split_whitespace().next().is_some_and(|token| {
                 block_names
                     .iter()
                     .any(|name| token.eq_ignore_ascii_case(name))
@@ -1117,8 +1116,8 @@ impl GameInitializer {
                         .set_money(lobby_or_default as i32);
                 }
             }
-            if let Ok(sides_guard) = sides.read() {
-                if let Some(side_info) = sides_guard.get_side_info(system_player.index as usize) {
+            if let Ok(sides_guard) = sides.read()
+                && let Some(side_info) = sides_guard.get_side_info(system_player.index) {
                     let dict = side_info.get_dict();
                     logic_player.apply_handicap_from_dict(dict);
                     if dict.get_type(key_player_start_money()).is_some() {
@@ -1126,16 +1125,12 @@ impl GameInitializer {
                         logic_player.get_money_mut().deposit_money(money);
                     }
                 }
-            }
 
-            if let Ok(mut sides_guard) = sides.write() {
-                if let Some(side_info) = sides_guard.get_side_info_mut(system_player.index as usize)
-                {
-                    if let Some(build_list) = side_info.take_build_list() {
+            if let Ok(mut sides_guard) = sides.write()
+                && let Some(side_info) = sides_guard.get_side_info_mut(system_player.index)
+                    && let Some(build_list) = side_info.take_build_list() {
                         logic_player.set_build_list(Some(*build_list));
                     }
-                }
-            }
 
             let arc = std::sync::Arc::new(std::sync::RwLock::new(logic_player));
             logic_list.add_player(std::sync::Arc::clone(&arc));
@@ -1146,7 +1141,7 @@ impl GameInitializer {
             logic_list.set_local_player_index(local_index as i32);
             let __w3d_ghosts = crate::object::the_w3d_ghost_object_manager();
             let mut manager = __w3d_ghosts.write();
-            manager.set_local_player_index(local_index as usize);
+            manager.set_local_player_index(local_index);
         }
 
         let system_players = system_list.get_all_players();
@@ -1199,7 +1194,7 @@ impl GameInitializer {
         let store = get_player_template_store();
 
         for player in system_list.get_all_players_mut() {
-            let side_index = player.index as usize;
+            let side_index = player.index;
             let player_name = match sides_guard.get_side_info(side_index) {
                 Some(side_info) => side_info.get_dict().get_ascii_string(key_player_name()),
                 None => continue,
@@ -1221,12 +1216,11 @@ impl GameInitializer {
                     let template_name = skirmish_side
                         .get_dict()
                         .get_ascii_string(key_player_faction());
-                    if let Some(template) = store.find_template(&template_name) {
-                        if template.side == player.template.side {
+                    if let Some(template) = store.find_template(&template_name)
+                        && template.side == player.template.side {
                             found = true;
                             break;
                         }
-                    }
                 }
                 if !found {
                     player.is_skirmish = false;
@@ -1247,16 +1241,15 @@ impl GameInitializer {
                         let template_name = skirmish_side
                             .get_dict()
                             .get_ascii_string(key_player_faction());
-                        if let Some(template) = store.find_template(&template_name) {
-                            if template.side == "Civilian" {
+                        if let Some(template) = store.find_template(&template_name)
+                            && template.side == "Civilian" {
                                 civ_index = Some(sp_idx);
                                 break;
                             }
-                        }
                     }
 
-                    if let Some(skirmish_idx) = civ_index {
-                        if let Some(qual_template_player_name) = sides_guard
+                    if let Some(skirmish_idx) = civ_index
+                        && let Some(qual_template_player_name) = sides_guard
                             .get_skirmish_side_info(skirmish_idx)
                             .map(|skirmish_side| {
                                 format!(
@@ -1281,13 +1274,11 @@ impl GameInitializer {
                             } else {
                                 None
                             };
-                            if let Some(scripts) = duplicated_scripts {
-                                if let Some(side_info) = sides_guard.get_side_info_mut(side_index) {
+                            if let Some(scripts) = duplicated_scripts
+                                && let Some(side_info) = sides_guard.get_side_info_mut(side_index) {
                                     side_info.set_script_list(Some(scripts));
                                 }
-                            }
                         }
-                    }
                 }
 
                 player.is_skirmish = false;
@@ -1306,12 +1297,11 @@ impl GameInitializer {
                 let template_name = skirmish_side
                     .get_dict()
                     .get_ascii_string(key_player_faction());
-                if let Some(template) = store.find_template(&template_name) {
-                    if template.side == player.template.side {
+                if let Some(template) = store.find_template(&template_name)
+                    && template.side == player.template.side {
                         skirmish_index = Some(sp_idx);
                         break;
                     }
-                }
             }
 
             let Some(skirmish_index) = skirmish_index else {
@@ -1346,11 +1336,10 @@ impl GameInitializer {
             } else {
                 None
             };
-            if let Some(scripts) = duplicated_scripts {
-                if let Some(side_info) = sides_guard.get_side_info_mut(side_index) {
+            if let Some(scripts) = duplicated_scripts
+                && let Some(side_info) = sides_guard.get_side_info_mut(side_index) {
                     side_info.set_script_list(Some(scripts));
                 }
-            }
 
             player.name = qual_template_player_name;
 
@@ -1446,7 +1435,7 @@ impl GameInitializer {
         };
 
         for player in system_list.get_all_players_mut() {
-            let side_index = player.index as usize;
+            let side_index = player.index;
             let Some(side_info) = sides_guard.get_side_info(side_index) else {
                 continue;
             };
@@ -1507,20 +1496,17 @@ impl GameInitializer {
 
             let Some(team_arc) = team else { continue };
 
-            if let Ok(mut team_guard) = team_arc.write() {
-                if !owner.is_empty() {
+            if let Ok(mut team_guard) = team_arc.write()
+                && !owner.is_empty() {
                     let __player_list_arc = ThePlayerList();
-        if let Ok(player_list) = __player_list_arc.read() {
-                        if let Some(player_arc) = player_list.find_player_by_name(&owner) {
-                            if let Ok(player_guard) = player_arc.read() {
+        if let Ok(player_list) = __player_list_arc.read()
+                        && let Some(player_arc) = player_list.find_player_by_name(&owner)
+                            && let Ok(player_guard) = player_arc.read() {
                                 team_guard.set_controlling_player_id(Some(
                                     player_guard.get_player_index() as u32,
                                 ));
                             }
-                        }
-                    }
-                }
-            };
+                };
         }
 
         let __player_list_arc = ThePlayerList();
@@ -1641,8 +1627,7 @@ impl GameInitializer {
                 println!("[INIT] Startup scripts executed successfully");
             }
             ScriptResult::Failed(reason) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
+                return Err(io::Error::other(
                     format!("Startup script failed: {}", reason),
                 ));
             }

@@ -24,11 +24,10 @@ impl TerrainLogic {
         object_id: ObjectID,
         state: BodyDamageType,
     ) {
-        if self.map.geometry.bridges.write_damage_state(object_id, state) {
-            if let Some(radar) = crate::helpers::TheRadar::get() {
+        if self.map.geometry.bridges.write_damage_state(object_id, state)
+            && let Some(radar) = crate::helpers::TheRadar::get() {
                 radar.queue_terrain_refresh();
             }
-        }
     }
 
     /// CPP TerrainLogic::update clears this gate after the early script pass.
@@ -97,12 +96,7 @@ impl TerrainLogic {
             return None;
         }
 
-        for bridge in self.map.geometry.bridges.iter() {
-            if bridge.get_layer() == layer && (!clip || bridge.is_point_on_bridge(location)) {
-                return Some(bridge);
-            }
-        }
-        None
+        self.map.geometry.bridges.iter().find(|&bridge| bridge.get_layer() == layer && (!clip || bridge.is_point_on_bridge(location))).map(|v| v as _)
     }
 
     /// Determines whether the object interacts with the bridge on specified layer.
@@ -295,14 +289,13 @@ impl TerrainLogic {
 
         // Fallback: C++ TerrainLogic.cpp:1936-1937 uses the bridge OBJECT position,
         // not the map origin, when no Bridge list entry matches the object ID.
-        if let Some(bridge_obj) = crate::helpers::TheGameLogic::find_object_by_id(bridge_id) {
-            if let Ok(guard) = bridge_obj.read() {
+        if let Some(bridge_obj) = crate::helpers::TheGameLogic::find_object_by_id(bridge_id)
+            && let Ok(guard) = bridge_obj.read() {
                 let pos = *guard.get_position();
                 attack_info.attack_point1 = pos;
                 attack_info.attack_point2 = pos;
                 return;
             }
-        }
         attack_info.attack_point1 = Coord3D::origin();
         attack_info.attack_point2 = Coord3D::origin();
     }

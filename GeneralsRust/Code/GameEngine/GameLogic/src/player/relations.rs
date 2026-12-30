@@ -16,25 +16,23 @@ impl Player {
     /// Matches C++ Player.cpp:542-572 Player::getRelationship(const Team*)
     pub fn get_relationship_with_team(&self, that_team: &Team) -> Relationship {
         // Check for team-specific relationship override
-        if let Some(ref team_relations) = self.team_relations {
-            if let Some(&relationship) = team_relations.map.get(&that_team.get_id()) {
+        if let Some(ref team_relations) = self.team_relations
+            && let Some(&relationship) = team_relations.map.get(&that_team.get_id()) {
                 return relationship;
             }
-        }
 
         // Check for player relationship override.
         // C++ Player.cpp:557-568 consults only m_playerRelations: self is normally
         // present as ALLIES (seeded at init per PlayerList.cpp:197) but an explicit
         // override making a player hostile/neutral toward its own team must win.
-        if let Some(controlling_player_id) = that_team.get_controlling_player_id() {
-            if let Some(&relationship) = self
+        if let Some(controlling_player_id) = that_team.get_controlling_player_id()
+            && let Some(&relationship) = self
                 .player_relations
                 .map
                 .get(&(controlling_player_id as PlayerIndex))
             {
                 return relationship;
             }
-        }
 
         Relationship::Neutral
     }
@@ -236,13 +234,11 @@ impl Player {
         }
 
         if !is_projectile {
-            if bonus.armor_scalar != 1.0 {
-                if let Some(body) = obj.get_body_module() {
-                    if let Ok(mut body_guard) = body.lock() {
+            if bonus.armor_scalar != 1.0
+                && let Some(body) = obj.get_body_module()
+                    && let Ok(mut body_guard) = body.lock() {
                         let _ = body_guard.apply_damage_scalar(bonus.armor_scalar);
                     }
-                }
-            }
             if bonus.sight_range_scalar != 1.0 {
                 let new_range = obj.get_vision_range() * bonus.sight_range_scalar;
                 let new_shroud = obj.get_shroud_clearing_range() * bonus.sight_range_scalar;

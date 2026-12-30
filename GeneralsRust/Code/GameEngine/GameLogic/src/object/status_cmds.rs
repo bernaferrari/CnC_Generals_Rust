@@ -20,11 +20,10 @@ impl Object {
         if self.partition_data.is_some() {
             self.replace_partition_geometry();
         }
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut draw_guard) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut draw_guard) = drawable.write() {
                 draw_guard.react_to_geometry_change();
             }
-        }
     }
 
     fn replace_partition_geometry(&mut self) {
@@ -69,21 +68,19 @@ impl Object {
     /// C++ `Object::setGeometryInfoZ` (Object.cpp:764-770).
     pub fn set_geometry_info_z(&mut self, new_z: Real) {
         self.pose.geometry.set_max_height_above_position(new_z);
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut draw_guard) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut draw_guard) = drawable.write() {
                 draw_guard.react_to_geometry_change();
             }
-        }
     }
 
     /// C++ `Object::setSelectable` (Object.cpp:2991-2997).
     pub fn set_selectable(&mut self, selectable: bool) {
         self.flags.selectable = selectable;
-        if let Some(drawable) = &self.drawable {
-            if let Ok(mut draw_guard) = drawable.write() {
+        if let Some(drawable) = &self.drawable
+            && let Ok(mut draw_guard) = drawable.write() {
                 draw_guard.set_selectable(selectable);
             }
-        }
     }
 
     /// C++ `Object::hasSingleUseCommandBeenUsed`.

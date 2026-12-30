@@ -30,17 +30,14 @@ pub const KIND_OF_MASK_NONE: KindOfMaskType = 0;
 
 /// Game difficulty levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub enum GameDifficulty {
     Easy,
+    #[default]
     Medium,
     Hard,
 }
 
-impl Default for GameDifficulty {
-    fn default() -> Self {
-        GameDifficulty::Medium
-    }
-}
 
 /// Area type for geographical regions
 #[derive(Debug, Clone)]
@@ -62,7 +59,9 @@ impl Area {
 
 /// Terrain type enumeration
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub enum TerrainType {
+    #[default]
     Grass,
     Sand,
     Rock,
@@ -73,11 +72,6 @@ pub enum TerrainType {
     // Add more as needed
 }
 
-impl Default for TerrainType {
-    fn default() -> Self {
-        TerrainType::Grass
-    }
-}
 
 // DamageTypeFlags is defined in src/damage.rs and re-exported via common module
 // Use crate::damage::DamageTypeFlags or crate::common::DamageTypeFlags
@@ -394,11 +388,10 @@ impl RadiusDecal {
     }
 
     fn release_projected(&mut self) {
-        if let Some(id) = self.projected_id.take() {
-            if let Some(hooks) = projected_radius_decal_hooks() {
+        if let Some(id) = self.projected_id.take()
+            && let Some(hooks) = projected_radius_decal_hooks() {
                 (hooks.release)(id);
             }
-        }
     }
 
     fn ensure_projected(&mut self) {

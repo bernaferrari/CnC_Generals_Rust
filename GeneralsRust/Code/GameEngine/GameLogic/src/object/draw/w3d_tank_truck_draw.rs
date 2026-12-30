@@ -377,22 +377,20 @@ impl DrawModule for W3DTankTruckDraw {
                 if dir_x != 0.0 || dir_y != 0.0 {
                     direction = Coord3D::new(dir_x, dir_y, 0.0);
                 }
-                if let Some(physics) = owner_guard.get_physics() {
-                    if let Ok(physics_guard) = physics.access() {
+                if let Some(physics) = owner_guard.get_physics()
+                    && let Ok(physics_guard) = physics.access() {
                         let velocity = physics_guard.get_velocity();
                         self.current_velocity =
                             (velocity.x * velocity.x + velocity.y * velocity.y).sqrt();
                         is_motive = self.current_velocity > 0.0;
                     }
-                }
-                if let Some(ai) = owner_guard.get_ai_update_interface() {
-                    if let Ok(ai_guard) = ai.lock() {
+                if let Some(ai) = owner_guard.get_ai_update_interface()
+                    && let Ok(ai_guard) = ai.lock() {
                         let locomotor_speed = owner_guard.cur_locomotor_speed_with_ai(&*ai_guard);
                         if locomotor_speed > 0.0 {
                             self.max_velocity = locomotor_speed;
                         }
                     }
-                }
             });
         }
         if self.max_velocity <= 0.0 {

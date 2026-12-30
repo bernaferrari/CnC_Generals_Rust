@@ -95,6 +95,12 @@ impl WeaponSetFlags {
     }
 }
 
+impl Default for WeaponSetFlags {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 bitflags! {
     /// Upgrade mask (matching C++ UpgradeMaskType)
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]

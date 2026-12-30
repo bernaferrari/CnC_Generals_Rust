@@ -55,7 +55,7 @@ impl FXList {
     fn fx_manager()
     -> Result<std::sync::Arc<dyn FXListManagerInterface>, Box<dyn std::error::Error + Send + Sync>> {
         crate::helpers::get_fx_list_manager().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::Other, "FXListManager not registered").into()
+            io::Error::other("FXListManager not registered").into()
         })
     }
 
@@ -81,7 +81,7 @@ impl FXList {
         let object_id = {
             let guard = object
                 .read()
-                .map_err(|_| io::Error::new(io::ErrorKind::Other, "Object lock poisoned"))?;
+                .map_err(|_| io::Error::other("Object lock poisoned"))?;
             guard.get_id()
         };
         let source_id = match source {
@@ -145,7 +145,7 @@ impl ObjectCreationList {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let owner_guard = owner
             .read()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "Owner lock poisoned"))?;
+            .map_err(|_| io::Error::other("Owner lock poisoned"))?;
         let _primary_pos = owner_guard.get_position();
 
         let ctx = crate::object_creation_list::live_creation_context();

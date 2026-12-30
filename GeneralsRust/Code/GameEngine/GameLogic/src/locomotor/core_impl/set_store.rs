@@ -60,6 +60,12 @@ impl LocomotorSet {
     pub fn is_empty(&self) -> bool { self.locomotors.is_empty() }
 }
 
+impl Default for LocomotorSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub type LocomotorDefinitions = game_engine::common::owned_lock::ProjectedRwLock<
     game_engine::common::ini_stores::WorldIniDefs,
     game_engine::common::ini::ini_locomotor::LocomotorStore,
@@ -87,11 +93,10 @@ impl LocomotorStore {
     }
 
     pub fn get_template(&self, name: &str) -> Option<Arc<LocomotorTemplate>> {
-        if let Ok(templates) = self.templates.read() {
-            if let Some(found) = templates.get(name).cloned() {
+        if let Ok(templates) = self.templates.read()
+            && let Some(found) = templates.get(name).cloned() {
                 return Some(found);
             }
-        }
         let converted = {
             let definitions = self.definitions.as_ref()?.read();
             crate::locomotor::ini_bridge::convert_named(&definitions, name)?
@@ -106,6 +111,12 @@ impl LocomotorStore {
         crate::locomotor::ini_bridge::sync_common_store_into(&definitions, self);
     }
 
+}
+
+impl Default for LocomotorStore {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 pub fn new_locomotor_store(definitions: LocomotorDefinitions) -> Arc<LocomotorStore> {

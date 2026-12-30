@@ -264,31 +264,26 @@ impl Team {
         // C++ Team.cpp:1447-1474 checks the override maps first with no same-team
         // shortcut: a scripted override targeting a same-TeamID team must win.
         // Check for team-specific relationship override first
-        if let Some(ref relations) = self.team_relations {
-            if let Some(&relationship) = relations.map.get(&that_team.get_id()) {
+        if let Some(ref relations) = self.team_relations
+            && let Some(&relationship) = relations.map.get(&that_team.get_id()) {
                 return relationship;
             }
-        }
 
         // Check for player-specific override
-        if let Some(ref player_relations) = self.player_relations {
-            if let Some(that_player_id) = that_team.get_controlling_player_id() {
-                if let Some(&relationship) = player_relations.get(&(that_player_id as Int)) {
+        if let Some(ref player_relations) = self.player_relations
+            && let Some(that_player_id) = that_team.get_controlling_player_id()
+                && let Some(&relationship) = player_relations.get(&(that_player_id as Int)) {
                     return relationship;
                 }
-            }
-        }
 
         // Fall back to controlling player's relationship with that team.
         if let Some(my_player_id) = self.get_controlling_player_id() {
             let __player_list_arc = player_list();
-            if let Ok(players) = __player_list_arc.read() {
-                if let Some(my_player_arc) = players.get_player(my_player_id as Int).cloned() {
-                    if let Ok(my_player) = my_player_arc.read() {
+            if let Ok(players) = __player_list_arc.read()
+                && let Some(my_player_arc) = players.get_player(my_player_id as Int).cloned()
+                    && let Ok(my_player) = my_player_arc.read() {
                         return my_player.get_relationship_with_team(that_team);
                     }
-                }
-            }
         }
 
         Relationship::Neutral
@@ -297,26 +292,23 @@ impl Team {
     /// Get relationship between this team and a player
     pub fn get_relationship_with_player(&self, player_index: Int) -> Relationship {
         // Check for player-specific override
-        if let Some(ref player_relations) = self.player_relations {
-            if let Some(&relationship) = player_relations.get(&player_index) {
+        if let Some(ref player_relations) = self.player_relations
+            && let Some(&relationship) = player_relations.get(&player_index) {
                 return relationship;
             }
-        }
 
         if let Some(my_player_id) = self.get_controlling_player_id() {
             let __player_list_arc = player_list();
-            if let Ok(players) = __player_list_arc.read() {
-                if let (Some(my_player_arc), Some(that_player_arc)) = (
+            if let Ok(players) = __player_list_arc.read()
+                && let (Some(my_player_arc), Some(that_player_arc)) = (
                     players.get_player(my_player_id as Int).cloned(),
                     players.get_player(player_index).cloned(),
-                ) {
-                    if let (Ok(my_player), Ok(that_player)) =
+                )
+                    && let (Ok(my_player), Ok(that_player)) =
                         (my_player_arc.read(), that_player_arc.read())
                     {
                         return my_player.get_relationship(&that_player);
                     }
-                }
-            }
         }
 
         Relationship::Neutral
@@ -429,18 +421,15 @@ impl Team {
     /// Explicit `m_teamRelations` / `m_playerRelations` only (C++ Team.cpp:1449-1471).
     /// Does not fall back to the controlling player's relationship.
     pub fn override_relationship_with_team(&self, that_team: &Team) -> Option<Relationship> {
-        if let Some(ref relations) = self.team_relations {
-            if let Some(&relationship) = relations.map.get(&that_team.get_id()) {
+        if let Some(ref relations) = self.team_relations
+            && let Some(&relationship) = relations.map.get(&that_team.get_id()) {
                 return Some(relationship);
             }
-        }
-        if let Some(ref player_relations) = self.player_relations {
-            if let Some(that_player_id) = that_team.get_controlling_player_id() {
-                if let Some(&relationship) = player_relations.get(&(that_player_id as Int)) {
+        if let Some(ref player_relations) = self.player_relations
+            && let Some(that_player_id) = that_team.get_controlling_player_id()
+                && let Some(&relationship) = player_relations.get(&(that_player_id as Int)) {
                     return Some(relationship);
                 }
-            }
-        }
         None
     }
 

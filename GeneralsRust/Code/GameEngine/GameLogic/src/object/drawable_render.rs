@@ -46,7 +46,7 @@ impl crate::drawable::Drawable for Drawable {
 
         let mut transform_mtx = transform.copied().unwrap_or(self.pose.transform);
         if let Some(instance_mtx) = self.pose.instance_matrix {
-            transform_mtx = transform_mtx * instance_mtx;
+            transform_mtx *= instance_mtx;
         }
         // C++ Drawable.cpp:2649 — applyPhysicsXform after instance, before modules.
         // Calc lives in GameClient (crate cycle). Nested Overlord rider draws

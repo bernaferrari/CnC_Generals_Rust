@@ -45,20 +45,17 @@ impl ArmorUpgrade {
     fn upgrade_implementation(mux: &UpgradeMux, object: &mut Object) {
         // C++ behavior: set the player upgrade armor set flag. Weapon/armor selection
         // logic handles the actual damage scaling.
-        if let Some(body) = object.get_body() {
-            if let Ok(mut body_guard) = body.lock() {
+        if let Some(body) = object.get_body()
+            && let Ok(mut body_guard) = body.lock() {
                 let _ = body_guard.set_armor_set_flag(ArmorSetType::PlayerUpgrade);
             }
-        }
 
         // Unique case for America Chemical Suits: apply the chem suit decal.
-        if mux.is_triggered_by("Upgrade_AmericaChemicalSuits") {
-            if let Some(drawable) = object.get_drawable() {
-                if let Ok(mut guard) = drawable.write() {
+        if mux.is_triggered_by("Upgrade_AmericaChemicalSuits")
+            && let Some(drawable) = object.get_drawable()
+                && let Ok(mut guard) = drawable.write() {
                     guard.set_terrain_decal(TerrainDecalType::ChemSuit);
                 }
-            }
-        }
     }
 }
 

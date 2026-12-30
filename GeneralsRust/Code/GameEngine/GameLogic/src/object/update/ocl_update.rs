@@ -147,15 +147,14 @@ impl OclUpdateControlInterface for OCLUpdateModule {
 
 pub fn ocl_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = OCLUpdateModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse OCLUpdate module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 

@@ -99,11 +99,9 @@ impl ObjectCreationList {
         for nugget in &self.nuggets {
             if let Some(obj) =
                 nugget.create_without_secondary(ctx, primary_obj, primary, angle, lifetime_frames)
-            {
-                if first_object.is_none() {
+                && first_object.is_none() {
                     first_object = Some(obj);
                 }
-            }
         }
         first_object
     }
@@ -236,11 +234,10 @@ impl ObjectCreationList {
                 secondary,
                 angle,
                 lifetime_frames,
-            ) {
-                if first_object.is_none() {
+            )
+                && first_object.is_none() {
                     first_object = Some(obj);
                 }
-            }
         }
 
         first_object
@@ -259,11 +256,9 @@ impl ObjectCreationList {
 
         for nugget in &self.nuggets {
             if let Some(obj) = nugget.create_with_objects(ctx, primary, secondary, lifetime_frames)
-            {
-                if first_object.is_none() {
+                && first_object.is_none() {
                     first_object = Some(obj);
                 }
-            }
         }
 
         first_object
@@ -294,11 +289,10 @@ impl ObjectCreationList {
                 secondary,
                 create_owner,
                 lifetime_frames,
-            ) {
-                if first_object.is_none() {
+            )
+                && first_object.is_none() {
                     first_object = Some(obj);
                 }
-            }
         }
 
         first_object
@@ -329,11 +323,10 @@ impl ObjectCreationList {
                 angle,
                 create_owner,
                 lifetime_frames,
-            ) {
-                if first_object.is_none() {
+            )
+                && first_object.is_none() {
                     first_object = Some(obj);
                 }
-            }
         }
 
         first_object
@@ -604,8 +597,8 @@ fn ensure_default_object_creation_lists_loaded_in(
 
         // Also consult the engine FileSystem (which mounts INIZH.big and
         // GENERALS_ASSETS_DIR) so retail archive installs load all OCLs at boot.
-        if let Some(common) = game_engine::common::common_services::try_common_services() {
-            if let Ok(mut fs_guard) = common.application.file_system.lock() {
+        if let Some(common) = game_engine::common::common_services::try_common_services()
+            && let Ok(mut fs_guard) = common.application.file_system.lock() {
                 for candidate in [
                     "Data\\INI\\ObjectCreationList.ini",
                     "Data/INI/ObjectCreationList.ini",
@@ -644,7 +637,6 @@ fn ensure_default_object_creation_lists_loaded_in(
                     }
                 }
             }
-        }
 
         log::warn!("ObjectCreationList definitions could not be loaded from default paths");
     });

@@ -374,8 +374,8 @@ impl ThePartitionManager {
                         })
                     })
                     .flatten();
-                if let Some((source_pos, loco_set, evaluated)) = source_check {
-                    if evaluated {
+                if let Some((source_pos, loco_set, evaluated)) = source_check
+                    && evaluated {
                         let path_ok = match (loco_set, crate::ai::active_pathfinder_handle()) {
                             (Some(loco_set), Some(pf)) => pf
                                 .read()
@@ -391,7 +391,6 @@ impl ThePartitionManager {
                             return false;
                         }
                     }
-                }
             }
 
             *result = pos;

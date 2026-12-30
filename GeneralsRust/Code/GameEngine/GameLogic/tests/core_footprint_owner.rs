@@ -1,6 +1,6 @@
 use game_engine::system::geometry::{GeometryInfo as Shape, GeometryType};
 use generals_sim::pathfinding::{GridCoord, PathfindCellType};
-use gamelogic::ai::pathfind_complete::{PathfindingSystem, SURFACE_GROUND, UNINITIALIZED_ZONE};
+use gamelogic::ai::pathfind_complete::{PathfindingSystem, UNINITIALIZED_ZONE};
 use gamelogic::common::{
     AsciiString, DefaultThingTemplate, GeometryInfo, KindOf, ObjectStatusMaskType, ThingTemplate,
 };

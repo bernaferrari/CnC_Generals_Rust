@@ -391,11 +391,10 @@ impl ScriptEngine {
         tracker: &crate::scripting::events::NamedObjectTracker,
     ) {
         let name = tracker.get_object_name(object_id).ok().flatten();
-        if let Some(name) = name {
-            if !name.is_empty() {
+        if let Some(name) = name
+            && !name.is_empty() {
                 let _ = tracker.unregister_object(object_id);
             }
-        }
 
         self.clear_destroyed_object_references(object_id);
     }

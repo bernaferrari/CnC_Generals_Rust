@@ -160,14 +160,13 @@ impl Module for ContainBindingModule {
     }
 
     fn on_object_created(&mut self) {
-        if let Ok(mut contain_guard) = self.contain.lock() {
-            if let Err(err) = contain_guard.on_owner_created() {
+        if let Ok(mut contain_guard) = self.contain.lock()
+            && let Err(err) = contain_guard.on_owner_created() {
                 warn!(
                     "Contain module on_owner_created failed for object {}: {}",
                     self.owner_id, err
                 );
             }
-        }
     }
 
     fn get_create_interface(&self) -> Option<&dyn CreateInterface> {
@@ -180,38 +179,35 @@ impl Module for ContainBindingModule {
     }
 
     fn on_delete(&mut self) {
-        if let Ok(mut contain_guard) = self.contain.lock() {
-            if let Err(err) = contain_guard.on_delete() {
+        if let Ok(mut contain_guard) = self.contain.lock()
+            && let Err(err) = contain_guard.on_delete() {
                 warn!(
                     "Contain module on_delete failed for object {}: {}",
                     self.owner_id, err
                 );
             }
-        }
     }
 }
 
 impl CreateInterface for ContainBindingModule {
     fn on_create(&self) {
-        if let Ok(mut contain_guard) = self.contain.lock() {
-            if let Err(err) = contain_guard.on_create() {
+        if let Ok(mut contain_guard) = self.contain.lock()
+            && let Err(err) = contain_guard.on_create() {
                 warn!(
                     "CaveContain on_create failed for object {}: {}",
                     self.owner_id, err
                 );
             }
-        }
     }
 
     fn on_build_complete(&self) {
-        if let Ok(mut contain_guard) = self.contain.lock() {
-            if let Err(err) = contain_guard.on_build_complete() {
+        if let Ok(mut contain_guard) = self.contain.lock()
+            && let Err(err) = contain_guard.on_build_complete() {
                 warn!(
                     "CaveContain on_build_complete failed for object {}: {}",
                     self.owner_id, err
                 );
             }
-        }
     }
 
     fn should_do_on_build_complete(&self) -> bool {
@@ -245,15 +241,14 @@ pub(super) fn build_contain_module(
 
 pub(super) fn open_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = OpenContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse OpenContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -273,15 +268,14 @@ pub(super) fn open_contain_module_factory(
 
 pub(super) fn transport_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = TransportContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse TransportContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -301,15 +295,14 @@ pub(super) fn transport_contain_module_factory(
 
 pub(super) fn garrison_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = GarrisonContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse GarrisonContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -329,15 +322,14 @@ pub(super) fn garrison_contain_module_factory(
 
 pub(super) fn tunnel_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = TunnelContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse TunnelContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -357,15 +349,14 @@ pub(super) fn tunnel_contain_module_factory(
 
 pub(super) fn overlord_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = OverlordContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse OverlordContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -385,15 +376,14 @@ pub(super) fn overlord_contain_module_factory(
 
 pub(super) fn helix_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = HelixContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse HelixContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -415,15 +405,14 @@ pub(super) fn railed_transport_contain_module_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = RailedTransportContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse RailedTransportContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -445,15 +434,14 @@ pub(super) fn rider_change_contain_module_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = RiderChangeContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse RiderChangeContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -475,15 +463,14 @@ pub(super) fn internet_hack_contain_module_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = InternetHackContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse InternetHackContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -503,15 +490,14 @@ pub(super) fn internet_hack_contain_module_factory(
 
 pub(super) fn heal_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = HealContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse HealContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -531,15 +517,14 @@ pub(super) fn heal_contain_module_factory(
 
 pub(super) fn cave_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = CaveContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse CaveContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -573,15 +558,14 @@ pub(super) fn cave_contain_module_factory(
 
 pub(super) fn parachute_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = ParachuteContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse ParachuteContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 
@@ -601,15 +585,14 @@ pub(super) fn parachute_contain_module_factory(
 
 pub(super) fn mob_nexus_contain_module_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MobNexusContainModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse MobNexusContain module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(ContainModuleDataAdapter::new(data))
 }
 

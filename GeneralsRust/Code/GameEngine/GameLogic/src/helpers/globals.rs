@@ -148,12 +148,11 @@ impl TheGlobalData {
             let Ok(obj_guard) = obj_arc.write() else {
                 continue;
             };
-            if let Some(drawable) = obj_guard.get_drawable() {
-                if let Ok(mut draw_guard) = drawable.write() {
+            if let Some(drawable) = obj_guard.get_drawable()
+                && let Ok(mut draw_guard) = drawable.write() {
                     draw_guard.set_time_of_day(value);
                     draw_guard.changed_team(&obj_guard);
                 }
-            }
         }
     }
 }

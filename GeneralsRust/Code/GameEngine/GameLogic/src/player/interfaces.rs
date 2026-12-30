@@ -214,7 +214,7 @@ impl game_engine::common::thing::module::Thing for Player {
     fn builds_instantly_for_debug(&self) -> bool {
         #[cfg(any(debug_assertions, feature = "allow_debug_cheats"))]
         {
-            return self.builds_instantly();
+            self.builds_instantly()
         }
 
         #[cfg(not(any(debug_assertions, feature = "allow_debug_cheats")))]

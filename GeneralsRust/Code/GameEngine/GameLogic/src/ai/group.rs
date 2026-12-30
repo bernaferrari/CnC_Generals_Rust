@@ -94,7 +94,9 @@ impl AIGroup {
 /// Guard mode enumeration
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "i32", into = "i32")]
+#[derive(Default)]
 pub enum GuardMode {
+    #[default]
     Normal,
     GuardWithoutPursuit,
     GuardFlyingUnitsOnly,
@@ -113,11 +115,6 @@ impl From<GuardMode> for i32 {
     }
 }
 
-impl Default for GuardMode {
-    fn default() -> Self {
-        GuardMode::Normal
-    }
-}
 
 impl GuardMode {
     pub const fn from_i32(mode: i32) -> Self {

@@ -194,13 +194,11 @@ impl SpecialPowerModule {
         }
 
         // If pre-built, start counting down
-        if !is_under_construction {
-            if let Some(template) = &self.special_power_template() {
-                if !template.is_shared_n_sync() {
+        if !is_under_construction
+            && let Some(template) = &self.special_power_template()
+                && !template.is_shared_n_sync() {
                     self.start_power_recharge_at(current_frame);
                 }
-            }
-        }
 
         // Some powers need to be activated by upgrade
         if self.module_data.read().starts_paused {
@@ -210,9 +208,9 @@ impl SpecialPowerModule {
         self.resolve_special_power();
 
         // Register with UI if has public timer
-        if self.paused_count == 0 {
-            if let Some(template) = &self.special_power_template() {
-                if template.is_shared_n_sync() && template.has_public_timer() && is_structure {
+        if self.paused_count == 0
+            && let Some(template) = &self.special_power_template()
+                && template.is_shared_n_sync() && template.has_public_timer() && is_structure {
                     let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
                         self.owner_object_id,
                         |owner_guard| {
@@ -229,8 +227,6 @@ impl SpecialPowerModule {
                         },
                     );
                 }
-            }
-        }
     }
 
     /// Initialize using the owner object's current state (C++ constructor flow).
@@ -463,8 +459,8 @@ impl SpecialPowerModule {
                     if valid {
                         return;
                     }
-                    if let Some(update) = module_special_power_update_interface(module) {
-                        if self.is_module_for_power(template)
+                    if let Some(update) = module_special_power_update_interface(module)
+                        && self.is_module_for_power(template)
                             && update.does_special_power_update_pass_science_test()
                             && update.initiate_intent_to_do_special_power(
                                 template,
@@ -476,7 +472,6 @@ impl SpecialPowerModule {
                         {
                             valid = true;
                         }
-                    }
                 });
             }
 
@@ -612,28 +607,23 @@ impl SpecialPowerModule {
         }
 
         // Notify script engine (matches C++ SpecialPowerModule.cpp lines 315-318)
-        if let Some(template) = &self.special_power_template() {
-            if let Some(owner) =
+        if let Some(template) = &self.special_power_template()
+            && let Some(owner) =
                 crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-            {
-                if let Ok(owner_guard) = owner.read() {
+                && let Ok(owner_guard) = owner.read() {
                     owner_guard.with_controlling_player(|player_guard| {
                         let player_index = player_guard.get_player_index().max(0) as usize;
                         if let Ok(mut engine_guard) =
                             crate::scripting::engine::get_script_engine().write()
-                        {
-                            if let Some(engine) = engine_guard.as_mut() {
+                            && let Some(engine) = engine_guard.as_mut() {
                                 engine.notify_of_triggered_special_power(
                                     player_index,
                                     template.get_name(),
                                     self.owner_object_id,
                                 );
                             }
-                        }
                     });
                 }
-            }
-        }
 
         // Play EVA launch events with C++ relationship semantics.
         if let Some(template) = &self.special_power_template() {
@@ -743,15 +733,13 @@ impl SpecialPowerModule {
                     sound_at_location.set_position(&audio_pos);
                     if let Some(owner) =
                         crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                    {
-                        if let Ok(owner_guard) = owner.read() {
+                        && let Ok(owner_guard) = owner.read() {
                             owner_guard.with_controlling_player(|player_guard| {
                                 sound_at_location.set_player_index(
                                     player_guard.get_player_index().max(0),
                                 );
                             });
                         }
-                    }
                     audio.add_audio_event(&sound_at_location);
                 }
             }
@@ -783,11 +771,10 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
 
         // If delays are disabled in global data, return 1.0 immediately
         // Matches C++ SpecialPowerModule::getPercentReady() lines 150-152
-        if let Some(global_data) = TheGlobalData::get() {
-            if !global_data.get_special_power_uses_delay() {
+        if let Some(global_data) = TheGlobalData::get()
+            && !global_data.get_special_power_uses_delay() {
                 return 1.0;
             }
-        }
 
         // Easy case - is ready
         if self.is_ready() {
@@ -807,21 +794,17 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
                 let current_frame = crate::helpers::TheGameLogic::get_frame();
                 let mut ready_frame = self.available_on_frame;
 
-                if template.is_shared_n_sync() {
-                    if let Some(owner) =
+                if template.is_shared_n_sync()
+                    && let Some(owner) =
                         crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                    {
-                        if let Ok(owner_guard) = owner.read() {
-                            if let Some(frame) =
+                        && let Ok(owner_guard) = owner.read()
+                            && let Some(frame) =
                                 owner_guard.with_controlling_player_mut(|player_guard| {
                                     player_guard.get_or_start_special_power_ready_frame(template)
                                 })
                             {
                                 ready_frame = frame;
                             }
-                        }
-                    }
-                }
 
                 let frames_remaining = ready_frame.saturating_sub(current_frame) as f32;
                 return 1.0 - (frames_remaining / reload_time);
@@ -863,12 +846,11 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         // Start recharge timer
         self.start_power_recharge_at(current_frame);
 
-        if let Some(template) = &self.special_power_template() {
-            if template.is_shared_n_sync() {
-                if let Some(owner) =
+        if let Some(template) = &self.special_power_template()
+            && template.is_shared_n_sync()
+                && let Some(owner) =
                     crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                {
-                    if let Ok(owner_guard) = owner.read() {
+                    && let Ok(owner_guard) = owner.read() {
                         let started = owner_guard.with_controlling_player_mut(|player_guard| {
                             player_guard.express_special_power_ready_frame(template, current_frame);
                             player_guard.get_or_start_special_power_ready_frame(template)
@@ -877,22 +859,18 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
                             self.available_on_frame = ready_frame;
                         }
                     }
-                }
-            }
-        }
 
         // Some powers start paused (e.g., require upgrade to activate)
         if self.module_data.read().starts_paused {
             SpecialPowerModuleInterface::pause_countdown(self, true);
         }
 
-        if let Some(template) = &self.special_power_template() {
-            if template.has_public_timer() {
-                if let Some(owner) =
+        if let Some(template) = &self.special_power_template()
+            && template.has_public_timer()
+                && let Some(owner) =
                     crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                {
-                    if let Ok(owner_guard) = owner.read() {
-                        if owner_guard.is_kind_of(KindOf::Structure) {
+                    && let Ok(owner_guard) = owner.read()
+                        && owner_guard.is_kind_of(KindOf::Structure) {
                             owner_guard.with_controlling_player(|player_guard| {
                                 TheInGameUI::add_superweapon(
                                     owner_guard.owning_world_services().as_deref(),
@@ -903,10 +881,6 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
                                 );
                             });
                         }
-                    }
-                }
-            }
-        }
     }
 
     fn set_ready_frame(&mut self, frame: FrameCount) {
@@ -1079,11 +1053,10 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         // If cheat flag is enabled (debug/internal builds only), skip recharge entirely
         // Matches C++ SpecialPowerModule::startPowerRecharge() lines 369-372
         #[cfg(any(debug_assertions, feature = "internal"))]
-        if let Some(global_data) = TheGlobalData::get() {
-            if !global_data.get_special_power_uses_delay() {
+        if let Some(global_data) = TheGlobalData::get()
+            && !global_data.get_special_power_uses_delay() {
                 return;
             }
-        }
 
         // C++ SpecialPowerModule.cpp:382-401 returns early when getObject()
         // or getControllingPlayer() is null, leaving m_availableOnFrame untouched.
@@ -1172,23 +1145,18 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
             return 0;
         }
 
-        if let Some(template) = &self.special_power_template() {
-            if template.is_shared_n_sync() {
-                if let Some(owner) =
+        if let Some(template) = &self.special_power_template()
+            && template.is_shared_n_sync()
+                && let Some(owner) =
                     crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                {
-                    if let Ok(owner_guard) = owner.read() {
-                        if let Some(ready_frame) =
+                    && let Ok(owner_guard) = owner.read()
+                        && let Some(ready_frame) =
                             owner_guard.with_controlling_player_mut(|player_guard| {
                                 player_guard.get_or_start_special_power_ready_frame(template)
                             })
                         {
                             return ready_frame;
                         }
-                    }
-                }
-            }
-        }
 
         let mut ready_frame = self.available_on_frame;
         let mut is_disabled = false;
@@ -1237,19 +1205,17 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
         // Cheat for debug/internal builds only - if global data disables delays, all powers are ready
         // Matches C++ SpecialPowerModule::isReady() lines 269-273
         #[cfg(any(debug_assertions, feature = "internal"))]
-        if let Some(global_data) = TheGlobalData::get() {
-            if !global_data.get_special_power_uses_delay() {
+        if let Some(global_data) = TheGlobalData::get()
+            && !global_data.get_special_power_uses_delay() {
                 return true;
             }
-        }
 
-        if let Some(template) = &self.special_power_template() {
-            if template.is_shared_n_sync() {
-                if let Some(owner) =
+        if let Some(template) = &self.special_power_template()
+            && template.is_shared_n_sync()
+                && let Some(owner) =
                     crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                {
-                    if let Ok(owner_guard) = owner.read() {
-                        if let Some(ready) =
+                    && let Ok(owner_guard) = owner.read()
+                        && let Some(ready) =
                             owner_guard.with_controlling_player_mut(|player_guard| {
                                 crate::helpers::TheGameLogic::get_frame()
                                     >= player_guard.get_or_start_special_power_ready_frame(template)
@@ -1257,10 +1223,6 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
                         {
                             return ready;
                         }
-                    }
-                }
-            }
-        }
 
         let current_frame = crate::helpers::TheGameLogic::get_frame();
         (self.paused_count == 0) && (current_frame >= self.available_on_frame)
@@ -1377,7 +1339,7 @@ fn parse_special_power_template_field(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
-    let name = AsciiString::from(*token);
+    let name = AsciiString::from(token);
     data.special_power_template =
         crate::object::special_power_template::special_power_template_from_ini(ini, &name);
     Ok(())
@@ -1463,8 +1425,8 @@ impl BehaviorModule for SpecialPowerModule {
             return;
         }
 
-        if let Some(template) = &self.special_power_template() {
-            if template.has_public_timer() {
+        if let Some(template) = &self.special_power_template()
+            && template.has_public_timer() {
                 let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
                     self.owner_object_id,
                     |owner_guard| {
@@ -1480,7 +1442,6 @@ impl BehaviorModule for SpecialPowerModule {
                     },
                 );
             }
-        }
     }
 }
 

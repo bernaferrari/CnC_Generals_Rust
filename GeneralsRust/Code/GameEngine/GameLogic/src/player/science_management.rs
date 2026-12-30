@@ -192,11 +192,10 @@ impl Player {
         if let Some(world) = world {
             // This entry point is called with the exact local player lent by
             // the receiving roster, not an identity inferred from an active world.
-            if self.level_up != 0 {
-                if let Ok(mut eva) = world.eva().lock() {
+            if self.level_up != 0
+                && let Ok(mut eva) = world.eva().lock() {
                     eva.queued.push(crate::helpers::EvaEvent::GeneralLevelUp);
                 }
-            }
             let hooks = world.control_bar_ui_hooks().lock().ok().and_then(|hooks| hooks.clone());
             if let Some(hooks) = hooks {
                 hooks.on_player_rank_changed(self.player_index, self.rank_level, self.science_purchase_points);
@@ -392,11 +391,11 @@ impl Player {
                     manager.get_objects_owned_by_player(self.player_index as UnsignedInt);
                 for object_id in owned_ids {
                     if let Some(instance_arc) = manager.get_object(object_id) {
-                        let instance_lock = &*instance_arc;
+                        let instance_lock = instance_arc;
                         if let Ok(mut instance) = instance_lock.write() {
                             for mut behavior in instance.get_behavior_modules() {
-                                if let Ok(mut module_guard) = behavior.access() {
-                                    if let Some(module) =
+                                if let Ok(mut module_guard) = behavior.access()
+                                    && let Some(module) =
                                         module_guard.get_special_power_module_interface()
                                     {
                                         let required_science = module
@@ -409,7 +408,6 @@ impl Player {
                                             module.set_ready_frame(current_frame);
                                         }
                                     }
-                                }
                             }
                         };
                     }
@@ -430,11 +428,10 @@ impl Player {
 
         // Notify script engine
         if let Some(world) = world {
-            if let Ok(engine) = world.scripts().engine().read() {
-                if let Some(engine) = engine.as_ref() {
+            if let Ok(engine) = world.scripts().engine().read()
+                && let Some(engine) = engine.as_ref() {
                     engine.notify_of_acquired_science(self.get_id() as usize, science);
                 }
-            }
         } else {
             let _ = with_script_engine_mut(|engine| {
                 engine.notify_of_acquired_science(self.get_id() as usize, science);
@@ -527,15 +524,13 @@ impl Player {
 
         // C++ Player.cpp:2497-2498
         // Notify script engine of all acquired sciences
-        if let Some(world) = world {
-            if let Ok(engine) = world.scripts().engine().read() {
-                if let Some(engine) = engine.as_ref() {
+        if let Some(world) = world
+            && let Ok(engine) = world.scripts().engine().read()
+                && let Some(engine) = engine.as_ref() {
                     for &science in &self.sciences {
                         engine.notify_of_acquired_science(self.get_id() as usize, science);
                     }
                 }
-            }
-        }
     }
 
     /// Get all sciences currently available to this player

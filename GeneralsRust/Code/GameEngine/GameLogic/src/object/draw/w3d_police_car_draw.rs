@@ -167,10 +167,10 @@ impl DrawModule for W3DPoliceCarDraw {
         binding: &DrawModuleBindingContext,
         drawable: &ModelDrawContext,
     ) -> bool {
-        let handled = self
+
+        self
             .base
-            .on_drawable_bound_to_object_with_context(binding, drawable);
-        handled
+            .on_drawable_bound_to_object_with_context(binding, drawable)
     }
 
     fn do_draw_module(

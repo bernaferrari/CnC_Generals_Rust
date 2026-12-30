@@ -26,13 +26,11 @@ impl Object {
 
     /// AI helper: idle if AI present.
     pub fn ai_idle(&mut self) {
-        if let Some(ai) = &self.installed.ai {
-            if let Ok(mut guard) = ai.lock() {
-                if let Err(err) = guard.ai_idle() {
+        if let Some(ai) = &self.installed.ai
+            && let Ok(mut guard) = ai.lock()
+                && let Err(err) = guard.ai_idle() {
                     log::debug!("Object::ai_idle failed: {err}");
                 }
-            }
-        }
     }
 
     pub fn get_template_name(&self) -> &str {
@@ -131,8 +129,8 @@ impl Object {
     }
 
     pub fn relationship_to(&self, other: &Object) -> Relationship {
-        if let (Some(my_team), Some(other_team)) = (self.get_team(), other.get_team()) {
-            if let (Ok(my_guard), Ok(other_guard)) = (my_team.read(), other_team.read()) {
+        if let (Some(my_team), Some(other_team)) = (self.get_team(), other.get_team())
+            && let (Ok(my_guard), Ok(other_guard)) = (my_team.read(), other_team.read()) {
                 if self.is_undetected_defector() {
                     return Relationship::Neutral;
                 }
@@ -141,7 +139,6 @@ impl Object {
                 }
                 return my_guard.get_relationship(&other_guard);
             }
-        }
 
         Relationship::Neutral
     }
@@ -182,14 +179,13 @@ impl Object {
             }
         };
 
-        if let Some(name) = get_ascii(crate::common::well_known_keys::key_object_name()) {
-            if !name.is_empty() {
+        if let Some(name) = get_ascii(crate::common::well_known_keys::key_object_name())
+            && !name.is_empty() {
                 self.set_name(AsciiString::from(name.as_str()));
             }
-        }
 
-        if let Some(max_hps) = get_int(crate::common::well_known_keys::key_object_max_hps()) {
-            if max_hps >= 0 {
+        if let Some(max_hps) = get_int(crate::common::well_known_keys::key_object_max_hps())
+            && max_hps >= 0 {
                 // C++ BodyModule.h default is SAME_CURRENTHEALTH. Keep the
                 // exact live owner through synchronous cap/art/particle work.
                 let _ = self.set_body_max_health_with_owner(
@@ -197,7 +193,6 @@ impl Object {
                     MaxHealthChangeType::SameCurrentHealth,
                 );
             }
-        }
 
         if let Some(initial_health) =
             get_int(crate::common::well_known_keys::key_object_initial_health())
@@ -232,9 +227,8 @@ impl Object {
 
         if let Some(attitude_val) =
             get_int(crate::common::well_known_keys::key_object_aggressiveness())
-        {
-            if let Some(ai) = self.get_ai_update_interface() {
-                if let Ok(mut guard) = ai.lock() {
+            && let Some(ai) = self.get_ai_update_interface()
+                && let Ok(mut guard) = ai.lock() {
                     let attitude = match attitude_val {
                         -2 => AIAttitudeType::Sleep,
                         -1 => AIAttitudeType::Passive,
@@ -244,39 +238,28 @@ impl Object {
                     };
                     let _ = guard.set_attitude(attitude);
                 }
-            }
-        }
 
         if let Some(recruitable) =
             get_bool(crate::common::well_known_keys::key_object_recruitable_ai())
-        {
-            if let Some(ai) = self.get_ai_update_interface() {
-                if let Ok(mut guard) = ai.lock() {
+            && let Some(ai) = self.get_ai_update_interface()
+                && let Ok(mut guard) = ai.lock() {
                     guard.set_is_recruitable(recruitable);
                 }
-            }
-        }
 
         if let Some(selectable) = get_bool(crate::common::well_known_keys::key_object_selectable())
-        {
-            if selectable != self.is_selectable() {
+            && selectable != self.is_selectable() {
                 self.set_selectable(selectable);
             }
-        }
 
         if let Some(stop_dist) =
             get_real(crate::common::well_known_keys::key_object_stopping_distance())
-        {
-            if stop_dist >= 0.5 {
-                if let Some(ai) = self.get_ai_update_interface() {
-                    if let Ok(mut ai_guard) = ai.lock() {
+            && stop_dist >= 0.5
+                && let Some(ai) = self.get_ai_update_interface()
+                    && let Ok(mut ai_guard) = ai.lock() {
                         ai_guard.with_cur_locomotor_mut(&mut |loco| {
                             loco.set_close_enough_dist(stop_dist);
                         });
                     }
-                }
-            }
-        }
 
         if let Some(enabled) = get_bool(crate::common::well_known_keys::key_object_enabled()) {
             self.set_script_status(ObjectScriptStatusBit::ScriptDisabled, !enabled);
@@ -288,13 +271,10 @@ impl Object {
 
         if let Some(indestructible) =
             get_bool(crate::common::well_known_keys::key_object_indestructible())
-        {
-            if let Some(body) = self.get_body_module() {
-                if let Ok(mut guard) = body.lock() {
+            && let Some(body) = self.get_body_module()
+                && let Ok(mut guard) = body.lock() {
                     let _ = guard.set_indestructible(indestructible);
                 }
-            }
-        }
 
         if let Some(unsellable) = get_bool(crate::common::well_known_keys::key_object_unsellable())
         {
@@ -333,15 +313,14 @@ impl Object {
 
             let center = get_upgrade_center();
             let center_read = center.read();
-            if let Ok(guard) = center_read {
-                if let Some(template) = guard.find_upgrade(&upgrade_name) {
+            if let Ok(guard) = center_read
+                && let Some(template) = guard.find_upgrade(&upgrade_name) {
                     self.give_upgrade(&template);
                 }
-            }
         }
 
-        if let Some(drawable) = self.get_drawable() {
-            if let Ok(mut draw_guard) = drawable.write() {
+        if let Some(drawable) = self.get_drawable()
+            && let Ok(mut draw_guard) = drawable.write() {
                 if let Some(time_val) = get_int(crate::common::well_known_keys::key_object_time()) {
                     match time_val {
                         1 => draw_guard.clear_model_condition_state(ModelConditionFlags::NIGHT),
@@ -390,20 +369,19 @@ impl Object {
                     }
                 }
 
-                if !draw_guard.is_custom_sound_ambient_off() {
-                    if let Some(true) = get_bool(
+                if !draw_guard.is_custom_sound_ambient_off()
+                    && let Some(true) = get_bool(
                         crate::common::well_known_keys::key_object_sound_ambient_customized(),
                     ) {
                         if audio_to_modify.is_none() {
                             let template = self.get_template();
-                            if let Some(base_event) = template.get_sound_ambient() {
-                                if let Some(base_info) =
+                            if let Some(base_event) = template.get_sound_ambient()
+                                && let Some(base_info) =
                                     audio().find_audio_event_info(&base_event.event_name)
                                 {
                                     audio_to_modify =
                                         Some(DynamicAudioEventInfo::from_base_info(&base_info));
                                 }
-                            }
                         }
 
                         if let Some(ref mut audio_info) = audio_to_modify {
@@ -417,15 +395,14 @@ impl Object {
                             if let Some(loop_count) = get_int(
                                 crate::common::well_known_keys::key_object_sound_ambient_loop_count(
                                 ),
-                            ) {
-                                if (audio_info.audio_event_info.control
+                            )
+                                && (audio_info.audio_event_info.control
                                     & game_engine::common::audio::AC_LOOP)
                                     != 0
                                 {
                                     audio_info.override_loop_count(loop_count);
                                     info_modified = true;
                                 }
-                            }
 
                             if let Some(min_vol) = get_real(
                                 crate::common::well_known_keys::key_object_sound_ambient_min_volume(
@@ -473,7 +450,6 @@ impl Object {
                             }
                         }
                     }
-                }
 
                 if !sound_enabled_exists {
                     // C++ Object.cpp: soundEnabled = audioToModify->isPermanentSound()
@@ -483,14 +459,13 @@ impl Object {
                         sound_enabled_exists = true;
                     } else {
                         let template = self.get_template();
-                        if let Some(base_event) = template.get_sound_ambient() {
-                            if let Some(base_info) =
+                        if let Some(base_event) = template.get_sound_ambient()
+                            && let Some(base_info) =
                                 audio().find_audio_event_info(&base_event.event_name)
                             {
                                 sound_enabled = base_info.is_permanent_sound();
                                 sound_enabled_exists = true;
                             }
-                        }
                     }
                 }
 
@@ -498,13 +473,11 @@ impl Object {
                     draw_guard.enable_ambient_sound_from_script(false);
                 }
 
-                if info_modified {
-                    if let Some(audio_info) = audio_to_modify.take() {
+                if info_modified
+                    && let Some(audio_info) = audio_to_modify.take() {
                         draw_guard.set_custom_sound_ambient_dynamic_info(audio_info);
                     }
-                }
             }
-        }
     }
 
     pub fn is_locally_controlled(&self) -> bool {

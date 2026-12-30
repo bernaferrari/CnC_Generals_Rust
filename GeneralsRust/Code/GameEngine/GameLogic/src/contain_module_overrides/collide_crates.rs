@@ -160,15 +160,14 @@ pub(super) fn convert_to_car_bomb_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = ConvertToCarBombCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse ConvertToCarBombCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -191,15 +190,14 @@ pub(super) fn convert_to_hijacked_vehicle_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = ConvertToHijackedVehicleCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse ConvertToHijackedVehicleCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -217,15 +215,14 @@ pub(super) fn convert_to_hijacked_vehicle_crate_collide_module_factory(
 }
 pub(super) fn heal_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = HealCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse HealCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -245,15 +242,14 @@ pub(super) fn sabotage_command_center_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageCommandCenterCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SabotageCommandCenterCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -273,15 +269,14 @@ pub(super) fn sabotage_fake_building_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageFakeBuildingCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SabotageFakeBuildingCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -301,15 +296,14 @@ pub(super) fn sabotage_internet_center_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageInternetCenterCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SabotageInternetCenterCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -329,15 +323,14 @@ pub(super) fn sabotage_military_factory_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageMilitaryFactoryCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SabotageMilitaryFactoryCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -357,15 +350,14 @@ pub(super) fn sabotage_power_plant_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotagePowerPlantCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SabotagePowerPlantCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -385,15 +377,14 @@ pub(super) fn sabotage_superweapon_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageSuperweaponCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SabotageSuperweaponCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -413,15 +404,14 @@ pub(super) fn sabotage_supply_center_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageSupplyCenterCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SabotageSupplyCenterCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -442,15 +432,14 @@ pub(super) fn sabotage_supply_dropzone_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
     let mut data = SabotageSupplyDropzoneCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SabotageSupplyDropzoneCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -468,15 +457,14 @@ pub(super) fn sabotage_supply_dropzone_crate_collide_module_factory(
 }
 pub(super) fn money_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MoneyCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse MoneyCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -494,15 +482,14 @@ pub(super) fn money_crate_collide_module_factory(
 }
 pub(super) fn salvage_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = SalvageCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse SalvageCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -520,15 +507,14 @@ pub(super) fn salvage_crate_collide_module_factory(
 }
 pub(super) fn shroud_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = ShroudCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse ShroudCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 
@@ -546,15 +532,14 @@ pub(super) fn shroud_crate_collide_module_factory(
 }
 pub(super) fn unit_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = UnitCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse UnitCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -572,15 +557,14 @@ pub(super) fn unit_crate_collide_module_factory(
 }
 pub(super) fn veterancy_crate_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = VeterancyCrateCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse VeterancyCrateCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(CrateCollideDataAdapter::new(data))
 }
 
@@ -656,15 +640,14 @@ impl Module for FireWeaponCollideModule {
 
 pub(super) fn fire_weapon_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = FireWeaponCollideModuleData::default();
-    if let Some(ini) = ini {
-        if let Err(err) = data.parse_from_ini(ini) {
+    if let Some(ini) = ini
+        && let Err(err) = data.parse_from_ini(ini) {
             warn!(
                 "Failed to parse FireWeaponCollide module data at line {}: {}",
                 ini.get_line_num(),
                 err
             );
         }
-    }
     Box::new(data)
 }
 

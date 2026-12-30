@@ -123,16 +123,14 @@ impl Drawable {
         self.audio.ambient_sound_enabled_from_script = enabled;
         if !enabled {
             self.stop_ambient_sound();
-        } else if self.audio.ambient_sound_enabled {
-            if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
-                if let Ok(obj_guard) = object.read() {
+        } else if self.audio.ambient_sound_enabled
+            && let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
+                && let Ok(obj_guard) = object.read() {
                     let time_of_day = TheGlobalData::get()
                         .map(|data| data.get_time_of_day())
                         .unwrap_or(TimeOfDay::Day);
                     self.start_ambient_sound(&obj_guard, time_of_day);
                 }
-            }
-        }
     }
 
     pub fn is_ambient_sound_enabled_effective(&self) -> Bool {
@@ -177,16 +175,14 @@ impl Drawable {
         self.audio.custom_sound_ambient_info =
             registered_info.or_else(|| Some(Arc::new(info_copy)));
 
-        if restart_sound && self.is_ambient_sound_enabled_effective() {
-            if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
-                if let Ok(obj_guard) = object.read() {
+        if restart_sound && self.is_ambient_sound_enabled_effective()
+            && let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
+                && let Ok(obj_guard) = object.read() {
                     let time_of_day = TheGlobalData::get()
                         .map(|data| data.get_time_of_day())
                         .unwrap_or(TimeOfDay::Day);
                     self.start_ambient_sound(&obj_guard, time_of_day);
                 }
-            }
-        }
     }
 
     pub fn set_custom_sound_ambient_dynamic_info(
@@ -344,16 +340,14 @@ impl Drawable {
         self.audio.custom_sound_ambient_info = None;
         self.audio.custom_sound_ambient_dynamic_info = None;
         self.audio.custom_sound_ambient_off = false;
-        if restart_sound && self.is_ambient_sound_enabled_effective() {
-            if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
-                if let Ok(obj_guard) = object.read() {
+        if restart_sound && self.is_ambient_sound_enabled_effective()
+            && let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
+                && let Ok(obj_guard) = object.read() {
                     let time_of_day = TheGlobalData::get()
                         .map(|data| data.get_time_of_day())
                         .unwrap_or(TimeOfDay::Day);
                     self.start_ambient_sound(&obj_guard, time_of_day);
                 }
-            }
-        }
     }
 
     pub fn stop_ambient_sound(&mut self) {
@@ -440,13 +434,11 @@ impl Drawable {
     /// only the condition bit update (+ ambient restart when not loading a map).
     pub fn react_to_body_damage_state_change(&mut self, new_state: BodyDamageType) {
         self.set_body_damage_model_conditions(new_state);
-        if !TheGameLogic::is_loading_map() {
-            if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
-                if let Ok(owner) = object.read() {
+        if !TheGameLogic::is_loading_map()
+            && let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
+                && let Ok(owner) = object.read() {
                     self.restart_ambient_sound_for_damage(&owner, new_state);
                 }
-            }
-        }
     }
 
     fn restart_ambient_sound_for_damage(

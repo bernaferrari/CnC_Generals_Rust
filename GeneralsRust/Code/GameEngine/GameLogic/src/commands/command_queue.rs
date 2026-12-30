@@ -39,19 +39,16 @@ pub enum CommandExecutionState {
 
 /// Command priority levels - matches C++ command system
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Default)]
 pub enum CommandPriority {
     Critical = 1000, // System commands that must execute immediately
     High = 800,      // Important commands like stop, emergency actions
+    #[default]
     Normal = 500,    // Regular player commands
     Low = 200,       // Background tasks, cleanup
     Deferred = 0,    // Non-essential commands
 }
 
-impl Default for CommandPriority {
-    fn default() -> Self {
-        CommandPriority::Normal
-    }
-}
 
 /// Queued command wrapper with metadata
 #[derive(Debug, Clone)]

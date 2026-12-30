@@ -216,7 +216,7 @@ impl SimpleObject {
 
         let object_id = base_object
             .read()
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error.to_string()))?
+            .map_err(|error| std::io::Error::other(error.to_string()))?
             .get_id();
 
         Ok(SimpleObject {
@@ -327,11 +327,10 @@ impl SimpleObject {
     fn complete_capture(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(new_team) = self.capturing_team.take() {
             // Transfer ownership to capturing team
-            if let Some(base_arc) = self.get_base_object() {
-                if let Ok(mut obj_guard) = base_arc.write() {
+            if let Some(base_arc) = self.get_base_object()
+                && let Ok(mut obj_guard) = base_arc.write() {
                     obj_guard.set_team(Some(new_team))?;
                 }
-            }
 
             // Apply tech building bonus to new team
             if let Some(bonus) = &self.tech_building_bonus {
@@ -428,7 +427,7 @@ impl SimpleObject {
             return Ok(()); // Still in delay period
         }
 
-        for (_, content) in &mut self.resource_contents {
+        for content in self.resource_contents.values_mut() {
             if content.regeneration_rate > 0.0 && content.amount < content.max_amount {
                 let regen_amount = content.regeneration_rate * delta_time;
                 content.amount =
@@ -464,7 +463,7 @@ impl SimpleObject {
         &mut self,
         delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(_) = &self.capturing_team {
+        if self.capturing_team.is_some() {
             self.capture_progress += delta_time / self.capture_time;
 
             if self.capture_progress >= 1.0 {
@@ -530,11 +529,10 @@ impl SimpleObject {
         }
 
         // Spawn debris if configured
-        if self.leaves_debris {
-            if let Some(debris_template) = &self.debris_template {
+        if self.leaves_debris
+            && let Some(debris_template) = &self.debris_template {
                 self.spawn_debris(debris_template)?;
             }
-        }
 
         Ok(())
     }
@@ -574,15 +572,12 @@ impl SimpleObject {
         if animation.is_empty() {
             return;
         }
-        if let Some(base_arc) = self.get_base_object() {
-            if let Ok(base_guard) = base_arc.read() {
-                if let Some(drawable) = base_guard.get_drawable() {
-                    if let Ok(mut drawable_guard) = drawable.write() {
+        if let Some(base_arc) = self.get_base_object()
+            && let Ok(base_guard) = base_arc.read()
+                && let Some(drawable) = base_guard.get_drawable()
+                    && let Ok(mut drawable_guard) = drawable.write() {
                         let _ = drawable_guard.play_animation(animation, false, 0.0);
                     }
-                }
-            }
-        }
     }
 
     fn play_effect(&self, effect: &str) {
@@ -602,20 +597,19 @@ impl SimpleObject {
         if sound.is_empty() {
             return;
         }
-        if let Some(base_arc) = self.get_base_object() {
-            if let Ok(base_guard) = base_arc.read() {
+        if let Some(base_arc) = self.get_base_object()
+            && let Ok(base_guard) = base_arc.read() {
                 let pos = *base_guard.get_position();
                 if let Some(audio) = crate::helpers::TheAudio::of_object(&base_guard) {
                     let mut event =
                         game_engine::common::audio::AudioEventRts::with_event_name(sound);
-                    event.set_object_id(base_guard.get_id() as u32);
+                    event.set_object_id(base_guard.get_id());
                     event.set_position(&game_engine::common::system::geometry::Coord3D::new(
                         pos.x, pos.y, pos.z,
                     ));
                     let _ = audio.add_audio_event(&event);
                 }
             }
-        }
     }
 }
 

@@ -57,13 +57,11 @@ fn exact_world_pathfinder(
     // that same logic's Core services are the active publication, resolve the
     // pathfinder from the Core owner directly; pointer equality is the proof
     // that this is not a foreign process-active substitution.
-    if let Some(core) = crate::system::engine_stores::published_core_for_game_logic() {
-        if Arc::as_ptr(core.services()) == world as *const _ {
-            if let Some(pathfinder) = core.ai().read().ok().and_then(|ai| ai.pathfinder()) {
+    if let Some(core) = crate::system::engine_stores::published_core_for_game_logic()
+        && std::ptr::eq(Arc::as_ptr(core.services()), world)
+            && let Some(pathfinder) = core.ai().read().ok().and_then(|ai| ai.pathfinder()) {
                 return Some(pathfinder);
             }
-        }
-    }
 
     let logic = world.object_registry().owning_logic()?;
     logic.try_lock().ok()?.owned_pathfinder_handle()
@@ -193,9 +191,9 @@ impl FoundationValidator {
         }
         if self.check_shroud_revealed
             && player_id != INVALID_OBJECT_ID
-            && (player_id as u32) < MAX_PLAYER_COUNT as u32
+            && player_id < MAX_PLAYER_COUNT as u32
         {
-            let player_index = player_id as u32;
+            let player_index = player_id;
             let shroud_guard = world
                 .shroud()
                 .lock()

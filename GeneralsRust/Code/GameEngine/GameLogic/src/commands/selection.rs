@@ -138,6 +138,7 @@ pub struct SelectedObject {
 
 /// Control group (hotkey group) for quick selection
 #[derive(Debug, Clone)]
+#[derive(Default)]
 pub struct ControlGroup {
     /// Objects in this group
     pub objects: Vec<ObjectID>,
@@ -152,16 +153,6 @@ pub struct ControlGroup {
     pub center_position: Option<Coord3D>,
 }
 
-impl Default for ControlGroup {
-    fn default() -> Self {
-        Self {
-            objects: Vec::new(),
-            last_update_frame: 0,
-            maintain_formation: false,
-            center_position: None,
-        }
-    }
-}
 
 /// Main selection manager for a single player
 pub struct PlayerSelection {
@@ -333,8 +324,8 @@ impl PlayerSelection {
             let allow_uncontrollable_single =
                 self.selected_objects.is_empty() && object_ids.len() == 1;
             for object_id in object_ids {
-                if !self.selected_objects.contains_key(&object_id) {
-                    if let Some(obj_info) = lookup.get_object_info(object_id) {
+                if !self.selected_objects.contains_key(&object_id)
+                    && let Some(obj_info) = lookup.get_object_info(object_id) {
                         let can_control = lookup.can_player_control(self.player_id, object_id);
                         let allow_uncontrollable =
                             allow_uncontrollable_single && obj_info.is_selectable;
@@ -385,7 +376,6 @@ impl PlayerSelection {
                             added_any = true;
                         }
                     }
-                }
             }
         }
 
@@ -653,11 +643,10 @@ impl PlayerSelection {
                 }
 
                 // Check region filter
-                if let Some(region) = &criteria.region_filter {
-                    if !self.point_in_region(obj_info.position, region) {
+                if let Some(region) = &criteria.region_filter
+                    && !self.point_in_region(obj_info.position, region) {
                         continue;
                     }
-                }
 
                 filtered.push(object_id);
             }
@@ -1209,11 +1198,10 @@ impl ObjectLookup for ExactWorldObjectLookup {
     fn set_object_selected(&self, object_id: ObjectID, selected: bool) {
 
         let _ = self.registry.with_object_mut(object_id, |guard| {
-            if let Some(drawable) = guard.get_drawable() {
-                if let Ok(mut drawable_guard) = drawable.write() {
+            if let Some(drawable) = guard.get_drawable()
+                && let Ok(mut drawable_guard) = drawable.write() {
                     drawable_guard.set_selected(selected);
                 }
-            }
             let _ = if selected {
                 guard.set_model_condition_flags(crate::common::ModelConditionFlags::SELECTED)
             } else {
@@ -1505,11 +1493,10 @@ impl ObjectLookup for RegistryObjectLookup {
         }
 
         let _ = OBJECT_REGISTRY.with_object_mut(object_id, |guard| {
-            if let Some(drawable) = guard.get_drawable() {
-                if let Ok(mut drawable_guard) = drawable.write() {
+            if let Some(drawable) = guard.get_drawable()
+                && let Ok(mut drawable_guard) = drawable.write() {
                     drawable_guard.set_selected(selected);
                 }
-            }
             let _ = if selected {
                 guard.set_model_condition_flags(crate::common::ModelConditionFlags::SELECTED)
             } else {

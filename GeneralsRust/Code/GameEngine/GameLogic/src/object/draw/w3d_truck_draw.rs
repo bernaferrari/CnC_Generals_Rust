@@ -160,23 +160,21 @@ impl W3DTruckDraw {
         let Some(template) = factory.find_effective_template(template_name) else {
             return;
         };
-        if self.landing_sound.is_none() {
-            if let Some(sound) = template.get_per_unit_sound(&String::from("TruckLandingSound")) {
+        if self.landing_sound.is_none()
+            && let Some(sound) = template.get_per_unit_sound(&String::from("TruckLandingSound")) {
                 let name = sound.get_event_name();
                 if !name.is_empty() {
                     self.landing_sound = Some(game_engine::common::audio::AudioEventRts::with_event_name(name));
                 }
             }
-        }
-        if self.powerslide_sound.is_none() {
-            if let Some(sound) = template.get_per_unit_sound(&String::from("TruckPowerslideSound"))
+        if self.powerslide_sound.is_none()
+            && let Some(sound) = template.get_per_unit_sound(&String::from("TruckPowerslideSound"))
             {
                 let name = sound.get_event_name();
                 if !name.is_empty() {
                     self.powerslide_sound = Some(game_engine::common::audio::AudioEventRts::with_event_name(name));
                 }
             }
-        }
     }
 
     pub fn fully_obscured_by_shroud(&self) -> bool {
@@ -233,8 +231,8 @@ impl W3DTruckDraw {
                 &data.powerslide_effect_name,
             ),
         ] {
-            if slot.is_none() && !name.is_empty() {
-                if let Some(id) = ps.create_particle_system(Some(name.as_str())) {
+            if slot.is_none() && !name.is_empty()
+                && let Some(id) = ps.create_particle_system(Some(name.as_str())) {
                     if let Some(owner_id) = owner {
                         // C++ `ParticleSystem::attachToObject`.
                         ps.attach_particle_system_to_object(id, owner_id);
@@ -243,7 +241,6 @@ impl W3DTruckDraw {
                     ps.stop_particle_system(id);
                     *slot = Some(id);
                 }
-            }
         }
     }
     fn toss_emitters(&mut self) {
@@ -278,11 +275,10 @@ impl W3DTruckDraw {
                     ps.stop_particle_system(id)
                 }
             }
-            if !effective_enable {
-                if let Some(id) = self.powerslide_effect {
+            if !effective_enable
+                && let Some(id) = self.powerslide_effect {
                     ps.stop_particle_system(id);
                 }
-            }
         }
     }
 
@@ -368,11 +364,10 @@ impl W3DTruckDraw {
                             }
                             audio.add_audio_event(&sound);
                         }
-                    } else if !accelerating || speed > 2.0 {
-                        if let Some(id) = self.dirt_effect {
+                    } else if (!accelerating || speed > 2.0)
+                        && let Some(id) = self.dirt_effect {
                             ps.stop_particle_system(id);
                         }
-                    }
                 }
                 if let Some(id) = self.powerslide_effect {
                     if physics.turning.abs() <= 0.0001 {
@@ -382,11 +377,10 @@ impl W3DTruckDraw {
                         ps.start_particle_system(id);
                     }
                 }
-                if let Some(id) = self.dirt_effect {
-                    if !accelerating || speed > 2.0 {
+                if let Some(id) = self.dirt_effect
+                    && (!accelerating || speed > 2.0) {
                         ps.stop_particle_system(id);
                     }
-                }
             }
             // C++ dirt stop is already applied above.
         } else {
@@ -524,10 +518,10 @@ impl W3DTruckDraw {
         let mut desired_cab = wheel_angle * data.cab_rotation_factor;
         if wheel_info.is_some() {
             let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-                if let Some(ai) = owner_guard.get_ai_update_interface() {
-                    if let Ok(ai_guard) = ai.lock() {
-                        if ai_guard.has_nonempty_path() {
-                            if let Some(point) = ai_guard.peek_cached_point_on_path() {
+                if let Some(ai) = owner_guard.get_ai_update_interface()
+                    && let Ok(ai_guard) = ai.lock()
+                        && ai_guard.has_nonempty_path()
+                            && let Some(point) = ai_guard.peek_cached_point_on_path() {
                                 let pos = *owner_guard.get_position();
                                 let facing = owner_guard.get_orientation();
                                 let angle_to_goal = relative_angle_2d(pos, facing, point);
@@ -547,9 +541,6 @@ impl W3DTruckDraw {
                                     }
                                 }
                             }
-                        }
-                    }
-                }
             });
         }
         let cab_index = self.bone_index(info, &data.cab_bone_name);
@@ -600,14 +591,12 @@ impl Module for W3DTruckDraw {
             .base
             .owner_id()
             .and_then(TheGameLogic::find_object_by_id)
-        {
-            if let Ok(owner) = owner_id.read() {
+            && let Ok(owner) = owner_id.read() {
                 self.landing_sound = owner.get_template().get_per_unit_sound("TruckLandingSound");
                 self.powerslide_sound = owner
                     .get_template()
                     .get_per_unit_sound("TruckPowerslideSound");
             }
-        }
     }
     fn on_drawable_bound_to_object(&mut self) {
         self.base.on_drawable_bound_to_object();
@@ -719,8 +708,8 @@ impl DrawModule for W3DTruckDraw {
         let mut backwards = false;
         let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
             airborne = owner_guard.is_significantly_above_terrain();
-            if let Some(physics) = owner_guard.get_physics() {
-                if let Ok(physics_guard) = physics.access() {
+            if let Some(physics) = owner_guard.get_physics()
+                && let Ok(physics_guard) = physics.access() {
                     let velocity = physics_guard.get_velocity();
                     vel_x = velocity.x;
                     vel_y = velocity.y;
@@ -731,14 +720,12 @@ impl DrawModule for W3DTruckDraw {
                     accel_x = accel.x;
                     accel_y = accel.y;
                 }
-            }
-            if let Some(ai) = owner_guard.get_ai_update_interface() {
-                if let Ok(ai_guard) = ai.lock() {
+            if let Some(ai) = owner_guard.get_ai_update_interface()
+                && let Ok(ai_guard) = ai.lock() {
                     ai_guard.with_cur_locomotor(&mut |loco| {
                         backwards = loco.is_moving_backwards();
                     });
                 }
-            }
         });
         let frames_airborne = TheGameClient::get()
             .and_then(|client| client.get_object_wheel_info(owner_id))

@@ -78,8 +78,8 @@ impl TransitionDamageFX {
     }
 
     fn get_local_effect_pos(loc_info: &FXLocInfo, drawable: Option<&Drawable>) -> Coord3D {
-        if loc_info.loc_type == FXDamageLocType::Bone {
-            if let Some(drawable) = drawable {
+        if loc_info.loc_type == FXDamageLocType::Bone
+            && let Some(drawable) = drawable {
                 if !loc_info.random_bone {
                     let positions =
                         drawable.get_pristine_bone_positions(loc_info.bone_name.as_str(), 0, 1);
@@ -98,7 +98,6 @@ impl TransitionDamageFX {
                 let pick = game_logic_random_value(0, positions.len() as u32 - 1) as usize;
                 return positions[pick];
             }
-        }
 
         loc_info.loc
     }
@@ -133,9 +132,7 @@ impl TransitionDamageFX {
                 }
             }
         } else {
-            for id in &mut self.particle_system_ids[state_index] {
-                *id = INVALID_PARTICLE_SYSTEM_ID;
-            }
+            self.particle_system_ids[state_index].fill(INVALID_PARTICLE_SYSTEM_ID);
         }
     }
 
@@ -150,8 +147,8 @@ impl TransitionDamageFX {
         let module_data = self.module_data.read();
         let state_index = new_state as usize;
         for i in 0..DAMAGE_MODULE_MAX_FX {
-            if let Some(fx_name) = &module_data.fx_list[state_index][i].fx {
-                if Self::should_play_for_damage_type(
+            if let Some(fx_name) = &module_data.fx_list[state_index][i].fx
+                && Self::should_play_for_damage_type(
                     module_data.damage_fx_types,
                     last_damage.clone(),
                 ) {
@@ -168,10 +165,9 @@ impl TransitionDamageFX {
                         log::warn!("TransitionDamageFX: unresolved FXList '{}'", fx_name);
                     }
                 }
-            }
 
-            if let Some(ocl_name) = &module_data.ocl[state_index][i].ocl {
-                if Self::should_play_for_damage_type(
+            if let Some(ocl_name) = &module_data.ocl[state_index][i].ocl
+                && Self::should_play_for_damage_type(
                     module_data.damage_ocl_types,
                     last_damage.clone(),
                 ) {
@@ -199,17 +195,15 @@ impl TransitionDamageFX {
                         log::warn!("TransitionDamageFX: unresolved OCL '{}'", ocl_name);
                     }
                 }
-            }
 
             if let Some(template_name) =
                 &module_data.particle_system[state_index][i].particle_system_name
-            {
-                if Self::should_play_for_damage_type(
+                && Self::should_play_for_damage_type(
                     module_data.damage_particle_types,
                     last_damage.clone(),
-                ) {
-                    if let Some(ps_manager) = TheParticleSystemManager::get() {
-                        if let Some(system_id) =
+                )
+                    && let Some(ps_manager) = TheParticleSystemManager::get()
+                        && let Some(system_id) =
                             ps_manager.create_particle_system(Some(template_name.as_str()))
                         {
                             let pos = Self::get_local_effect_pos(
@@ -220,9 +214,6 @@ impl TransitionDamageFX {
                             ps_manager.attach_particle_system_to_object(system_id, object.get_id());
                             self.particle_system_ids[state_index][i] = system_id;
                         }
-                    }
-                }
-            }
         }
     }
 

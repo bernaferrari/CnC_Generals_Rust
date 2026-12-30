@@ -1,12 +1,11 @@
 use game_engine::common::random_value::{SessionRandom, with_session_random};
 use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
-use gamelogic::scripting::executor::{
-    ScriptActionDispatcher, ScriptConditionEvaluator, ScriptConditionResult};
+use gamelogic::scripting::executor::ScriptActionDispatcher;
 use generals_sim::scripting::context::ScriptContext;
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
 use generals_sim::scripting::program::{
-    ComparisonType, Condition, ConditionType, Parameter, ParameterType, ScriptAction,
-    ScriptActionType, THIS_PLAYER,
+    Parameter, ParameterType, ScriptAction,
+    ScriptActionType,
 };
 use std::cell::RefCell;
 
