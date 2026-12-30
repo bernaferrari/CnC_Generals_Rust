@@ -68,40 +68,6 @@ impl GameLogic {
             .grid
             .layer_for_destination(point, &source) as u8
     }
-    /// C++ ActiveBody::setIndestructible + TerrainLogic.cpp:181 tower inherit.
-    pub fn set_object_indestructible(&mut self, id: ObjectId, indestructible: bool) {
-        let is_bridge = if let Some(obj) = self.objects.get_mut(&id) {
-            obj.set_indestructible(indestructible);
-            obj.is_kind_of(crate::game_logic::KindOf::Bridge)
-                || generals_sim::bridge_behavior::is_bridge_span_template(&obj.identity.template_name)
-        } else {
-            return;
-        };
-        if is_bridge {
-            self.mirror_indestructible_to_bridge_towers(id, indestructible);
-        }
-    }
-
-    /// C++ ActiveBody.cpp:1355-1380 KINDOF_BRIDGE mirrors to tower bodies.
-    pub fn mirror_indestructible_to_bridge_towers(
-        &mut self,
-        bridge_id: ObjectId,
-        indestructible: bool,
-    ) {
-        let tower_ids = self
-            .economy.infrastructure.bridge_behavior
-            .span(bridge_id)
-            .map(|span| span.tower_ids.map(|id| id.0))
-            .unwrap_or([0; 4]);
-        for tid in tower_ids {
-            if tid == 0 {
-                continue;
-            }
-            if let Some(tower) = self.objects.get_mut(&ObjectId(tid)) {
-                tower.set_indestructible(indestructible);
-            }
-        }
-    }
 
     /// C++ AIFollowWaypointPathExact residual — use waypoints as-is (no A* smoothing).
     pub fn assign_unit_path_exact(

@@ -13,6 +13,38 @@ use glam::Vec3 as Coord3D;
 use crate::{read_or_recover, write_or_recover};
 
 impl GameLogic {
+    /// ActiveBody.cpp:1350-1384. The span changes first, followed by each
+    /// attached tower body in BridgeTowerType order. Towers do not mirror back.
+    pub fn set_object_indestructible(&mut self, id: ObjectId, indestructible: bool) {
+        let Some(object) = self.objects.get_mut(&id) else {
+            return;
+        };
+        object.set_indestructible(indestructible);
+        if object.is_kind_of(KindOf::Bridge)
+            || generals_sim::bridge_behavior::is_bridge_span_template(&object.identity.template_name)
+        {
+            self.mirror_indestructible_to_bridge_towers(id, indestructible);
+        }
+    }
+
+    pub fn mirror_indestructible_to_bridge_towers(
+        &mut self,
+        bridge_id: ObjectId,
+        indestructible: bool,
+    ) {
+        let Some(span) = self.economy.infrastructure.bridge_behavior.span(bridge_id) else {
+            return;
+        };
+        for id in span.tower_ids {
+            if id != ObjectId(0)
+                && let Some(tower) = self.objects.get_mut(&id)
+            {
+                tower.set_indestructible(indestructible);
+            }
+        }
+    }
+
+
     pub(in crate::game_logic) fn complete_owned_bridge_body_callbacks_with_effects(
         &mut self,
         callbacks: BridgeBodyCallbacks,

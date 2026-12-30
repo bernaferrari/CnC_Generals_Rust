@@ -1308,3 +1308,23 @@ fn bridge_splat_failure_stops_delivery_and_publishes_terrain_change() {
         },
     );
 }
+
+#[test]
+fn span_protection_reaches_only_its_own_towers_and_never_mirrors_back() {
+    let mut world = GameLogic::new();
+    let mut peer = GameLogic::new();
+    let (span, first, second, _) = bridge(&mut world, Vec3::splat(50.0));
+    assert_eq!(bridge(&mut peer, Vec3::splat(50.0)).0, span);
+    world.set_object_indestructible(span, true);
+    for id in [span, first, second] {
+        assert!(world.objects[&id].is_indestructible());
+        assert!(!peer.objects[&id].is_indestructible());
+    }
+    world.set_object_indestructible(first, false);
+    assert!(world.objects[&span].is_indestructible());
+    assert!(world.objects[&second].is_indestructible());
+    world.set_object_indestructible(span, false);
+    for id in [span, first, second] {
+        assert!(!world.objects[&id].is_indestructible());
+    }
+}
