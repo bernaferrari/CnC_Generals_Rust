@@ -696,10 +696,11 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         BASIC_HUMAN_LOCOMOTOR, apply_host_locomotor_binding, fixture_locomotor_binding,
     };
     let mut owner_locomotor = fixture_locomotor_binding(BASIC_HUMAN_LOCOMOTOR).unwrap();
-    owner_locomotor.appearance = generals_main::game_logic::LocomotorAppearance::Hover;
-    owner_locomotor.visual_physics.pitch_stiffness = 1.25;
-    let mut peer_locomotor = owner_locomotor;
-    peer_locomotor.visual_physics.pitch_stiffness = 9.5;
+    let selected = std::sync::Arc::make_mut(&mut owner_locomotor);
+    selected.appearance = generals_main::game_logic::LocomotorAppearance::Hover;
+    selected.visual_physics.pitch_stiffness = 1.25;
+    let mut peer_locomotor = owner_locomotor.clone();
+    std::sync::Arc::make_mut(&mut peer_locomotor).visual_physics.pitch_stiffness = 9.5;
     apply_host_locomotor_binding(
         visual_owner.host_object_mut(carrier).unwrap(),
         &owner_locomotor,
@@ -758,7 +759,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         }
         gamelogic::helpers::TheGameClient.destroy_drawable(foreign_drawable);
     });
-    owner_locomotor.visual_physics.pitch_stiffness = 3.75;
+    std::sync::Arc::make_mut(&mut owner_locomotor).visual_physics.pitch_stiffness = 3.75;
     apply_host_locomotor_binding(
         visual_owner.host_object_mut(carrier).unwrap(),
         &owner_locomotor,
