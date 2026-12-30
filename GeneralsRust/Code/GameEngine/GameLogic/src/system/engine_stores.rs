@@ -978,9 +978,11 @@ impl PublishedOwner {
 // explicitly (C++ ownership-through-the-engine). Host/runtime paths in Main
 // already prefer owned `world_services`; nested GameLogic-crate free functions
 // still resolve here until those call sites are migrated.
+use game_engine::common::service_bindings::{BindingId, ServiceBindings};
+
 thread_local! {
-    static SCOPED_ACTIVE: std::cell::RefCell<Vec<PublishedOwner>> =
-        const { std::cell::RefCell::new(Vec::new()) };
+    static SCOPED_ACTIVE: std::cell::RefCell<ServiceBindings<PublishedOwner>> =
+        const { std::cell::RefCell::new(ServiceBindings::new()) };
 }
 
 /// Current published owner, or `None` when the stack is unavailable.
@@ -995,16 +997,12 @@ fn stack_head() -> Option<PublishedOwner> {
         .ok()
         .flatten()
 }
-fn stack_push(owner: PublishedOwner) {
-    SCOPED_ACTIVE.with(|stack| stack.borrow_mut().push(owner));
+fn stack_push(owner: PublishedOwner) -> BindingId {
+    SCOPED_ACTIVE.with(|stack| stack.borrow_mut().push(owner))
 }
 fn stack_remove_last(owner: &PublishedOwner) {
-    // A persistent install inside a callback can outlive the callback.
-    // Release only this binding, after the stack borrow ends.
     let removed = SCOPED_ACTIVE.with(|stack| {
-        let mut active = stack.borrow_mut();
-        let index = active.iter().rposition(|entry| entry.same(owner))?;
-        Some(active.remove(index))
+        stack.borrow_mut().remove_last(|entry| entry.same(owner))
     });
     drop(removed);
 }
@@ -1017,7 +1015,7 @@ fn stack_prior_core_ai_data() -> Option<Arc<RwLock<AIDataStore>>> {
     })
 }
 fn stack_depth() -> usize {
-    SCOPED_ACTIVE.with(|stack| stack.borrow().len())
+    SCOPED_ACTIVE.with(|stack| stack.borrow().iter().len())
 }
 
 fn published_owner() -> Option<PublishedOwner> {
@@ -1143,18 +1141,15 @@ pub fn uninstall_services(services: &Arc<WorldServices>) -> bool {
 /// GameLogic destruction ends every installation of this world. In particular,
 /// switching A -> B -> A must not resurrect A when B later leaves the stack.
 pub fn retire_services(services: &Arc<WorldServices>) {
-    let (was_head, count) = SCOPED_ACTIVE.with(|stack| {
+    let (was_head, removed) = SCOPED_ACTIVE.with(|stack| {
         let mut active = stack.borrow_mut();
         let belongs_to_world = |entry: &PublishedOwner| {
             matches!(entry, PublishedOwner::Services(world) if Arc::ptr_eq(world, services))
         };
         let was_head = active.last().is_some_and(belongs_to_world);
-        let before = active.len();
-        // The caller holds the world alive until the stack borrow has ended.
-        active.retain(|entry| !belongs_to_world(entry));
-        (was_head, before - active.len())
+        (was_head, active.remove_all(belongs_to_world))
     });
-    for _ in 0..count {
+    for _ in removed {
         common_services::remove_common_services(services.common());
     }
     if was_head {
@@ -1164,13 +1159,15 @@ pub fn retire_services(services: &Arc<WorldServices>) {
 
 fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
     struct RestoreScope {
+        binding: BindingId,
         owner: PublishedOwner,
         prior_upgrade: Option<Arc<RwLock<UpgradeCenter>>>,
         prior_ai_data: Option<Arc<RwLock<AIDataStore>>>,
     }
     impl Drop for RestoreScope {
         fn drop(&mut self) {
-            stack_remove_last(&self.owner);
+            let removed = SCOPED_ACTIVE.with(|stack| stack.borrow_mut().release(&self.binding));
+            drop(removed);
             if let PublishedOwner::Core(core) = &self.owner {
                 // Restore parser slots on the exiting Core, even if a newer
                 // installation is now on top of the Common stack.
@@ -1214,8 +1211,9 @@ fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
         }
         PublishedOwner::Services(_) => None,
     };
-    stack_push(owner.clone());
+    let binding = stack_push(owner.clone());
     let _restore = RestoreScope {
+        binding,
         owner,
         prior_upgrade,
         prior_ai_data,
@@ -1320,6 +1318,24 @@ mod publication_tests {
         assert!(retired_core.upgrade().is_none());
         assert!(retired_logic.upgrade().is_none());
         assert!(registry.owning_logic().is_none());
+    }
+
+    #[test]
+    fn scope_exit_keeps_a_later_installation_of_the_same_world_and_common() {
+        let base = common_services::CommonServicesScope::new();
+        let depth = stack_depth();
+        let a = new_world_services();
+        let b = new_world_services();
+        with_world_services(&a, || {
+            install_services(Arc::clone(&b));
+            install_services(Arc::clone(&a));
+        });
+        assert_current(&a);
+        assert!(uninstall_services(&a));
+        assert_current(&b);
+        assert!(uninstall_services(&b));
+        assert_eq!(stack_depth(), depth);
+        assert!(Arc::ptr_eq(base.services(), &common_services::common_services()));
     }
 
     #[test]

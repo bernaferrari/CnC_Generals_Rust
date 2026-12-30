@@ -16,6 +16,7 @@ pub mod fast_hash;
 pub mod command_line;
 pub mod crc;
 pub mod common_services;
+pub mod service_bindings;
 pub mod owned_lock;
 pub mod ini_stores;
 pub mod system_stores;

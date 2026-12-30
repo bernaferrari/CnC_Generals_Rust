@@ -104,8 +104,10 @@ impl Default for MainServices {
     }
 }
 
+use game_engine::common::service_bindings::{BindingId, ServiceBindings};
+
 thread_local! {
-    static ACTIVE_STACK: RefCell<Vec<Arc<MainServices>>> = const { RefCell::new(Vec::new()) };
+    static ACTIVE_STACK: RefCell<ServiceBindings<Arc<MainServices>>> = const { RefCell::new(ServiceBindings::new()) };
 }
 
 pub fn main_services() -> Arc<MainServices> {
@@ -137,22 +139,17 @@ pub fn install_main_services(services: Arc<MainServices>) -> Option<Arc<MainServ
 }
 
 pub fn uninstall_main_services_if_current(services: &Arc<MainServices>) -> bool {
-    ACTIVE_STACK.with(|stack| {
-        let mut active = stack.borrow_mut();
-        if active.last().is_some_and(|head| Arc::ptr_eq(head, services)) {
-            active.pop();
-            true
-        } else {
-            false
-        }
-    })
+    ACTIVE_STACK
+        .with(|stack| stack.borrow_mut().pop_if(|head| Arc::ptr_eq(head, services)))
+        .is_some()
 }
 
 /// Retire even a buried match. A later pop must not bring it back.
 pub(crate) fn retire_main_services(services: &Arc<MainServices>) {
-    ACTIVE_STACK.with(|stack| {
-        stack.borrow_mut().retain(|entry| !Arc::ptr_eq(entry, services));
+    let removed = ACTIVE_STACK.with(|stack| {
+        stack.borrow_mut().remove_all(|entry| Arc::ptr_eq(entry, services))
     });
+    drop(removed);
 }
 
 pub fn with_main_services<R>(services: &Arc<MainServices>, f: impl FnOnce() -> R) -> R {
@@ -163,7 +160,7 @@ pub fn with_main_services<R>(services: &Arc<MainServices>, f: impl FnOnce() -> R
 /// A thread-local binding must be released on its installing thread.
 pub struct MainServicesScope {
     services: Arc<MainServices>,
-    thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
+    binding: BindingId,
 }
 
 impl MainServicesScope {
@@ -172,8 +169,8 @@ impl MainServicesScope {
     }
 
     fn bind(services: Arc<MainServices>) -> Self {
-        install_main_services(Arc::clone(&services));
-        Self { services, thread_bound: std::marker::PhantomData }
+        let binding = ACTIVE_STACK.with(|stack| stack.borrow_mut().push(Arc::clone(&services)));
+        Self { services, binding }
     }
 
     pub fn services(&self) -> &Arc<MainServices> {
@@ -189,18 +186,30 @@ impl Default for MainServicesScope {
 
 impl Drop for MainServicesScope {
     fn drop(&mut self) {
-        ACTIVE_STACK.with(|stack| {
-            let mut active = stack.borrow_mut();
-            if let Some(index) = active.iter().rposition(|entry| Arc::ptr_eq(entry, &self.services)) {
-                active.remove(index);
-            }
-        });
+        let removed = ACTIVE_STACK.with(|stack| stack.borrow_mut().release(&self.binding));
+        drop(removed);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scope_exit_keeps_a_later_installation_of_the_same_main() {
+        let base = MainServicesScope::new();
+        let a = Arc::new(MainServices::new());
+        let b = Arc::new(MainServices::new());
+        with_main_services(&a, || {
+            install_main_services(Arc::clone(&b));
+            install_main_services(Arc::clone(&a));
+        });
+        assert!(Arc::ptr_eq(&main_services(), &a));
+        assert!(uninstall_main_services_if_current(&a));
+        assert!(Arc::ptr_eq(&main_services(), &b));
+        assert!(uninstall_main_services_if_current(&b));
+        assert!(Arc::ptr_eq(&main_services(), base.services()));
+    }
 
     #[test]
     fn retiring_a_buried_match_does_not_restore_it_after_the_newer_match() {

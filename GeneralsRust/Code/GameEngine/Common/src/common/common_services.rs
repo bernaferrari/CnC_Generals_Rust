@@ -383,9 +383,11 @@ impl CommonServices {
     }
 }
 
+use crate::common::service_bindings::{BindingId, ServiceBindings};
+
 thread_local! {
     /// Nested `with_common_services` / `install_common_services` binds for this thread.
-    static ACTIVE_STACK: RefCell<Vec<Arc<CommonServices>>> = const { RefCell::new(Vec::new()) };
+    static ACTIVE_STACK: RefCell<ServiceBindings<Arc<CommonServices>>> = const { RefCell::new(ServiceBindings::new()) };
 }
 
 /// Active CommonServices for this thread. Panics if nothing is published.
@@ -434,38 +436,24 @@ pub fn install_common_services(services: Arc<CommonServices>) -> Option<Arc<Comm
 
 /// Pop only if `services` is the current head.
 pub fn uninstall_common_services_if_current(services: &Arc<CommonServices>) -> bool {
-    ACTIVE_STACK.with(|stack| {
-        let mut active = stack.borrow_mut();
-        if active.last().is_some_and(|head| Arc::ptr_eq(head, services)) {
-            active.pop();
-            true
-        } else {
-            false
-        }
-    })
+    ACTIVE_STACK
+        .with(|stack| stack.borrow_mut().pop_if(|head| Arc::ptr_eq(head, services)))
+        .is_some()
 }
 
 /// Release one installation when a world is retired underneath a newer world.
 /// Leave any intervening owners in their original order.
 pub fn remove_common_services(services: &Arc<CommonServices>) -> bool {
-    ACTIVE_STACK.with(|stack| {
-        let mut active = stack.borrow_mut();
-        let Some(index) = active
-            .iter()
-            .rposition(|owner| Arc::ptr_eq(owner, services))
-        else {
-            return false;
-        };
-        active.remove(index);
-        true
-    })
+    ACTIVE_STACK
+        .with(|stack| stack.borrow_mut().remove_last(|entry| Arc::ptr_eq(entry, services)))
+        .is_some()
 }
 
 /// RAII publish of a fresh [`CommonServices`] for unit tests / local scopes.
 pub struct CommonServicesScope {
     services: Arc<CommonServices>,
     // Drop must remove the binding from the thread that installed it.
-    thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
+    binding: BindingId,
 }
 
 impl CommonServicesScope {
@@ -474,11 +462,9 @@ impl CommonServicesScope {
     }
 
     pub fn from_services(services: Arc<CommonServices>) -> Self {
-        install_common_services(Arc::clone(&services));
-        Self {
-            services,
-            thread_bound: std::marker::PhantomData,
-        }
+        services.initialize_lifetime_upgrades();
+        let binding = ACTIVE_STACK.with(|stack| stack.borrow_mut().push(Arc::clone(&services)));
+        Self { services, binding }
     }
 
     pub fn services(&self) -> &Arc<CommonServices> {
@@ -494,7 +480,8 @@ impl Default for CommonServicesScope {
 
 impl Drop for CommonServicesScope {
     fn drop(&mut self) {
-        remove_common_services(&self.services);
+        let removed = ACTIVE_STACK.with(|stack| stack.borrow_mut().release(&self.binding));
+        drop(removed);
     }
 }
 
