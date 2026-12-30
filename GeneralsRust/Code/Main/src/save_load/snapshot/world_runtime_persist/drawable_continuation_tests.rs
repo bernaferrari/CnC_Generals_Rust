@@ -45,6 +45,23 @@ fn late_fades_resume_at_the_same_opacity_and_finish_on_the_same_frame() {
 }
 
 #[test]
+fn revoking_stealth_discards_the_restored_pulse_even_at_the_same_base() {
+    let mut world = world();
+    let mut saved = capture_world_runtime(&world);
+    saved.drawable_xfer = vec![DrawableXferPersist {
+        object_id: ID.0,
+        stealth_opacity: 1.0,
+        effective_stealth_opacity: 0.75,
+        expiration_date: 200,
+        ..Default::default()
+    }];
+    restore_world_runtime(&saved, &mut world).unwrap();
+    assert_eq!(capture_world_runtime(&world).drawable_xfer[0].effective_stealth_opacity, 0.75);
+    world.host_object_mut(ID).unwrap().revoke_grant_stealth();
+    assert_eq!(round_trip(&mut world).world_runtime.drawable_xfer[0].effective_stealth_opacity, 1.0);
+}
+
+#[test]
 fn rate_only_drawables_keep_their_motion_block_without_a_client() {
     for acceleration in [false, true] {
         let mut world = world();
@@ -217,4 +234,34 @@ fn live_client_replaces_saved_icon_deadlines_even_when_the_last_icon_expires() {
             .iter()
             .all(|row| row.overlay_icons.is_empty())
     );
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn live_icons_keep_animation_identity_with_and_without_a_deadline() {
+    use game_client::drawable::drawable::Anim2DIcon;
+    use game_client::drawable::{BasicDrawable, DrawableId, IconType};
+    use game_engine::common::ascii_string::AsciiString;
+    use game_engine::common::ini::Anim2DTemplate;
+    use std::sync::Arc;
+
+    let mut drawable = BasicDrawable::new(DrawableId(0));
+    let mut template = Anim2DTemplate::new(AsciiString::from("MedicPulse"));
+    template.allocate_images(4);
+    let icon = Anim2DIcon::new(
+        Arc::new(parking_lot::RwLock::new(template)),
+        None,
+        &mut Default::default(),
+    );
+    // hud_icon_for_draw installs the animation without a keep frame.
+    drawable.get_icon_info_mut().icons.insert(IconType::DefaultHeal, Arc::new(icon));
+    let mut visuals = drawable.capture_xfer_visuals();
+    assert_eq!(visuals.overlay_icons, [("DefaultHeal".into(), 0, "MedicPulse".into(), 0)]);
+    visuals.overlay_icons = vec![("Emoticon".into(), 25, "Signal".into(), 3)];
+    drawable.apply_xfer_visuals(&visuals);
+    assert_eq!(drawable.capture_xfer_visuals().overlay_icons, visuals.overlay_icons);
+    drawable.get_icon_info_mut().update(24);
+    assert_eq!(drawable.capture_xfer_visuals().overlay_icons, visuals.overlay_icons);
+    drawable.get_icon_info_mut().update(25);
+    assert!(drawable.capture_xfer_visuals().overlay_icons.is_empty());
 }

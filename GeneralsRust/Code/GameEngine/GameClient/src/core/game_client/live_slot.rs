@@ -29,6 +29,15 @@ impl GameClient {
         object_id: ObjectID,
         visuals: &crate::drawable::DrawableXferVisualSnapshot,
     ) -> bool {
+        self.restore_drawable_xfer(object_id, visuals, false)
+    }
+
+    pub fn restore_drawable_xfer(
+        &mut self,
+        object_id: ObjectID,
+        visuals: &crate::drawable::DrawableXferVisualSnapshot,
+        client_archive_loaded: bool,
+    ) -> bool {
         let Some(drawable_id) = self.get_drawable_for_object(object_id) else {
             return false;
         };
@@ -39,7 +48,11 @@ impl GameClient {
             .as_any_mut()
             .downcast_mut::<crate::drawable::BasicDrawable>()
         {
-            basic.apply_xfer_visuals(visuals);
+            if client_archive_loaded {
+                basic.apply_xfer_after_archive(visuals);
+            } else {
+                basic.apply_xfer_visuals(visuals);
+            }
             true
         } else {
             false

@@ -211,7 +211,7 @@ impl Object {
         self.set_status_detected(false);
         self.sensors.stealth_update.detection_expires_frame = 0;
         self.sensors.stealth_update.allowed_frame = 0;
-        self.display.appearance.camo_friendly_opacity = MINE_STEALTH_OPACITY;
+        self.set_stealth_opacity(MINE_STEALTH_OPACITY);
         // Mines aren't auto-acquirable (MinefieldBehavior ctor).
         self.apply_mine_no_attack_from_ai();
     }
@@ -249,6 +249,16 @@ impl Object {
         self.set_status_stealthed(true);
     }
 
+    /// A logical opacity write supersedes the pulse saved by the client,
+    /// even when the base value is unchanged (StealthUpdate.cpp:212).
+    fn set_stealth_opacity(&mut self, opacity: f32) {
+        let appearance = &mut self.display.appearance;
+        appearance.camo_friendly_opacity = opacity;
+        if let Some(saved) = appearance.saved_drawable.present_mut() {
+            saved.restored_stealth_opacities = None;
+        }
+    }
+
     /// C++ StealthUpdate.cpp:203-214 `receiveGrant(false)`.
     /// Clears CAN_STEALTH/STEALTHED, `m_stealthAllowedFrame = FOREVER`,
     /// `m_framesGranted = 0`, `setEffectiveOpacity(1.0)`.
@@ -259,7 +269,7 @@ impl Object {
         self.sensors.stealth_update.revoke_grant();
         self.sensors.concealment.innate_stealth = false;
         self.set_status_stealthed(false);
-        self.display.appearance.camo_friendly_opacity = 1.0;
+        self.set_stealth_opacity(1.0);
     }
 
     /// C++ `StealthUpdate::update` drawable opacity (StealthUpdate.cpp:630-671):
@@ -267,7 +277,7 @@ impl Object {
     /// awake module pulses `0.5 + sin(m_pulsePhase) * 0.5` and advances the phase.
     pub(crate) fn apply_stealth_update_pulse(&mut self, data: &StealthUpdateData) {
         if self.is_kind_of(KindOf::Mine) {
-            self.display.appearance.camo_friendly_opacity = 0.0;
+            self.set_stealth_opacity(0.0);
             return;
         }
         if self.status.disguise.frames > 0 {
@@ -280,7 +290,7 @@ impl Object {
         };
         let (op, _) = stealth_update_pulse_opacity(self.sensors.stealth_update.pulse_phase, floor);
         self.sensors.stealth_update.pulse_phase += self.sensors.stealth_update.pulse_phase_rate;
-        self.display.appearance.camo_friendly_opacity = op;
+        self.set_stealth_opacity(op);
     }
 
     /// C++ `OBJECT_STATUS_IS_FIRING_WEAPON` (AIAttackFireWeaponState, after approach).

@@ -529,13 +529,12 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    fn restore_client_and_audio(
+    #[cfg(feature = "game_client")]
+    fn restore_client_drawables(
         &mut self,
         client_persist: &StagedView,
         game_client_archive: Option<&crate::save_load::snapshot::GameClientArchive>,
-        pending_map_audio: super::super::native_audio_effects::PendingNativeAudio,
     ) -> Result<(), HostLoadFailure> {
-        #[cfg(feature = "game_client")]
         if let Some(archive) = game_client_archive {
             let policy =
                 super::super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
@@ -556,16 +555,14 @@ impl CnCGameEngine {
                 format!("failed to restore CHUNK_GameClient after world commit: {err}")
             }).map_err(HostLoadFailure::Committed)?;
         }
-        #[cfg(feature = "game_client")]
-        crate::save_load::snapshot::world_runtime_persist::apply_drawable_xfer_to_client(
+        let archive_loaded = game_client_archive.is_some();
+        crate::save_load::snapshot::world_runtime_persist::apply_drawable_xfer_with_archive_state(
             &client_persist.drawable_xfer,
             &self.game_logic,
             &mut self.control.game_client,
+            archive_loaded,
         );
-        #[cfg(feature = "game_client")]
-        let restore_drawable_postprocess = game_client_archive.is_some();
-        #[cfg(feature = "game_client")]
-        if restore_drawable_postprocess {
+        if archive_loaded {
             // XferLoad queues Module loadPostProcess until all chunks are
             // read. This Client chunk can replace the staged Drawable key.
             if !self.game_logic.restored_supply_warehouse_ids().is_empty() {
@@ -591,6 +588,17 @@ impl CnCGameEngine {
                 ).map_err(HostLoadFailure::Committed)?;
             }
         }
+        Ok(())
+    }
+
+    fn restore_client_and_audio(
+        &mut self,
+        client_persist: &StagedView,
+        game_client_archive: Option<&crate::save_load::snapshot::GameClientArchive>,
+        pending_map_audio: super::super::native_audio_effects::PendingNativeAudio,
+    ) -> Result<(), HostLoadFailure> {
+        #[cfg(feature = "game_client")]
+        self.restore_client_drawables(client_persist, game_client_archive)?;
         // XferLoad registers ScriptEngine before GameClient and its
         // Drawables. The saved track is queued before permanent ambient cues.
         pending_map_audio.admit_after_restore(
@@ -599,7 +607,7 @@ impl CnCGameEngine {
                 .as_mut(),
         ).map_err(HostLoadFailure::Committed)?;
         #[cfg(feature = "game_client")]
-        if restore_drawable_postprocess {
+        if game_client_archive.is_some() {
             let logic = &self.game_logic;
             let policy = super::super::native_view_effects::receiving_native_drawable_policy_for(logic);
             let mut locality_for_object = |object_id: Option<u32>| {

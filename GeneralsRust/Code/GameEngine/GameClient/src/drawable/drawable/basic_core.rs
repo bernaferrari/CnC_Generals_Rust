@@ -49,7 +49,7 @@ pub(super) fn ambient_sound_is_in_range(
 impl BasicDrawable {
     /// Get mutable reference to icon info, creating if necessary
     pub fn get_icon_info_mut(&mut self) -> &mut IconInfo {
-        self.icon_info.get_or_insert_with(IconInfo::new)
+        self.icon_info.get_or_insert_default()
     }
 
     /// C++ `Drawable::getWheelInfo` — `TWheelInfo` when loco info exists.
@@ -990,21 +990,28 @@ impl BasicDrawable {
             loco_accel_roll_rate: loco.map(|l| l.acceleration_roll_rate).unwrap_or(0.0),
             overlay_icons: self
                 .icon_info
-                .as_ref()
-                .map(|info| {
-                    info.keep_till_frame
-                        .iter()
-                        .map(|(kind, keep)| {
-                            (kind.name().to_string(), *keep, kind.name().to_string(), 0)
-                        })
-                        .collect()
-                })
+                .as_deref()
+                .map(IconInfo::capture_visuals)
                 .unwrap_or_default(),
         }
     }
 
     /// Restore C++ `Drawable::xfer` visual subset after live load.
     pub fn apply_xfer_visuals(&mut self, visuals: &DrawableXferVisualSnapshot) {
+        self.apply_xfer_fields(visuals);
+        self.icon_info = IconInfo::from_visuals(&visuals.overlay_icons).map(Box::new);
+    }
+
+    /// A restored CHUNK_GameClient owns complete animations, including their
+    /// update clocks. Older world tails omitted retained icons and wrote frame 0.
+    pub(crate) fn apply_xfer_after_archive(&mut self, visuals: &DrawableXferVisualSnapshot) {
+        self.apply_xfer_fields(visuals);
+        if !visuals.overlay_icons.is_empty() {
+            self.get_icon_info_mut().restore_missing_visuals(&visuals.overlay_icons);
+        }
+    }
+
+    fn apply_xfer_fields(&mut self, visuals: &DrawableXferVisualSnapshot) {
         self.opacity.explicit_opacity = visuals.explicit_opacity;
         self.opacity.base = visuals.explicit_opacity;
         self.opacity.stealth_opacity = visuals.stealth_opacity;
@@ -1031,14 +1038,6 @@ impl BasicDrawable {
             loco.acceleration_pitch_rate = visuals.loco_accel_pitch_rate;
             loco.acceleration_roll = visuals.loco_accel_roll;
             loco.acceleration_roll_rate = visuals.loco_accel_roll_rate;
-        }
-        if !visuals.overlay_icons.is_empty() {
-            let info = self.icon_info.get_or_insert_with(IconInfo::new);
-            for (name, keep, _, _) in &visuals.overlay_icons {
-                if let Some(kind) = IconType::from_name(name) {
-                    info.keep_till_frame.insert(kind, *keep);
-                }
-            }
         }
         if self.visibility.hidden || self.visibility.hidden_by_stealth {
             self.update_hidden_status();

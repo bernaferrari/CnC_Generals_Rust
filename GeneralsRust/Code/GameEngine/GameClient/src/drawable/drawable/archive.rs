@@ -187,7 +187,7 @@ impl BasicDrawable {
             expiration_frame: self.expiration_frame,
             icons: self
                 .icon_info
-                .as_ref()
+                .as_deref()
                 .map(IconInfo::capture_archive)
                 .transpose()?
                 .unwrap_or_default(),
@@ -278,7 +278,7 @@ impl BasicDrawable {
         self.drawable_info.shroud_status_object_id = archive.shroud_status_object_id;
         self.expiration_frame = archive.expiration_frame;
 
-        self.icon_info = IconInfo::from_archive(&archive.icons, icon_content)?;
+        self.icon_info = IconInfo::from_archive(&archive.icons, icon_content)?.map(Box::new);
 
         if self.visibility.hidden || self.visibility.hidden_by_stealth {
             self.update_hidden_status();

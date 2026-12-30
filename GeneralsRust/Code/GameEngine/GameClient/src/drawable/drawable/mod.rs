@@ -396,7 +396,7 @@ pub struct BasicDrawable {
     tint: DrawableTint,
     visibility: DrawableVisibility,
     opacity: DrawableOpacity,
-    icon_info: Option<IconInfo>,
+    icon_info: Option<Box<IconInfo>>,
     pub(crate) loco_info: Option<LocoInfo>,
     receives_dynamic_lights: bool,
     decal: DrawableDecal,

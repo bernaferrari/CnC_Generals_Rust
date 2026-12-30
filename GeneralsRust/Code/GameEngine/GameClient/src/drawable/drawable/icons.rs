@@ -50,6 +50,9 @@ pub(crate) enum DrawableIconContent<'a> {
 pub struct IconInfo {
     pub icons: HashMap<IconType, Arc<dyn Icon>>,
     pub keep_till_frame: HashMap<IconType, u32>,
+    // The compact world snapshot can arrive before HUD templates are bound.
+    // Only the full client archive carries the rest of the Anim2D state.
+    pending: Vec<(IconType, String, u32)>,
 }
 
 impl Default for IconInfo {
@@ -63,6 +66,7 @@ impl IconInfo {
         Self {
             icons: HashMap::new(),
             keep_till_frame: HashMap::new(),
+            pending: Vec::new(),
         }
     }
 
@@ -73,12 +77,14 @@ impl IconInfo {
         duration_frames: u32,
         current_frame: u32,
     ) {
+        self.clear_icon(icon_type);
         self.icons.insert(icon_type, icon);
         self.keep_till_frame
             .insert(icon_type, current_frame + duration_frames);
     }
 
     pub fn clear_icon(&mut self, icon_type: IconType) {
+        self.pending.retain(|(kind, ..)| *kind != icon_type);
         self.icons.remove(&icon_type);
         self.keep_till_frame.remove(&icon_type);
     }
@@ -95,6 +101,44 @@ impl IconInfo {
 
         for icon_type in expired_icons {
             self.clear_icon(icon_type);
+        }
+    }
+
+    /// Drawable.cpp:5185-5234 enumerates occupied slots, including retained
+    /// animations with no expiry, in DrawableIconType order.
+    pub(super) fn capture_visuals(&self) -> Vec<(String, u32, String, u32)> {
+        let mut result = Vec::with_capacity(self.icons.len() + self.pending.len());
+        for kind in IconType::XFER_ORDER {
+            let (name, frame) = if let Some(icon) = self.icons.get(&kind) {
+                let frame = icon.as_any().downcast_ref::<Anim2DIcon>()
+                    .map_or(0, |icon| u32::from(icon.anim.lock().get_current_frame()));
+                (icon.anim2d_template_name().unwrap_or(kind.name()), frame)
+            } else if let Some((_, name, frame)) = self.pending.iter().find(|entry| entry.0 == kind) {
+                (name.as_str(), *frame)
+            } else {
+                continue;
+            };
+            let keep = self.keep_till_frame.get(&kind).copied().unwrap_or(0);
+            result.push((kind.name().to_owned(), keep, name.to_owned(), frame));
+        }
+        result
+    }
+
+    pub(super) fn from_visuals(entries: &[(String, u32, String, u32)]) -> Option<Self> {
+        let mut info = Self::new();
+        info.restore_missing_visuals(entries);
+        (!info.pending.is_empty()).then_some(info)
+    }
+
+    pub(super) fn restore_missing_visuals(&mut self, entries: &[(String, u32, String, u32)]) {
+        for (name, keep, template, frame) in entries {
+            if let Some(kind) = IconType::from_name(name)
+                && !self.icons.contains_key(&kind)
+            {
+                self.clear_icon(kind);
+                self.keep_till_frame.insert(kind, *keep);
+                self.pending.push((kind, template.clone(), *frame));
+            }
         }
     }
 
@@ -203,6 +247,15 @@ impl BasicDrawable {
                         .ok()?
                     }
                 };
+                if let Some(index) = icons.pending.iter().position(|entry| entry.0 == kind) {
+                    let (_, template, frame) = icons.pending.swap_remove(index);
+                    if template == icon.template_name() {
+                        let mut anim = icon.anim.lock();
+                        let mut state = anim.capture_archive_state();
+                        state.current_frame = u16::try_from(frame).unwrap_or(u16::MAX);
+                        anim.apply_archive_state(state);
+                    }
+                }
                 entry.insert(Arc::new(icon))
             }
         };

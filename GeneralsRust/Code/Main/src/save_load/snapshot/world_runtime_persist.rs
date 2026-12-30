@@ -604,11 +604,6 @@ fn capture_world_runtime_impl(
                     }
                 })
                 .collect();
-            overlay_icons.sort_by_key(|icon| {
-                generals_presentation::drawable_archive::IconType::XFER_ORDER
-                    .iter()
-                    .position(|kind| kind.name() == icon.name)
-            });
         }
         // STEALTHLOOK_NONE clears the pass before Drawable::xfer writes it
         // (Drawable.cpp:2535-2538,5149). Even zero must override the client's
@@ -947,6 +942,16 @@ pub fn apply_drawable_xfer_to_client(
     game_logic: &GameLogic,
     client: &mut game_client::core::game_client::GameClient,
 ) {
+    apply_drawable_xfer_with_archive_state(drawables, game_logic, client, false);
+}
+
+#[cfg(feature = "game_client")]
+pub(crate) fn apply_drawable_xfer_with_archive_state(
+    drawables: &[DrawableXferPersist],
+    game_logic: &GameLogic,
+    client: &mut game_client::core::game_client::GameClient,
+    client_archive_loaded: bool,
+) {
     for entry in drawables {
         let Some(object) = game_logic.host_object(ObjectId(entry.object_id)) else {
             continue;
@@ -985,7 +990,7 @@ pub fn apply_drawable_xfer_to_client(
                 })
                 .collect(),
         };
-        let _ = client.restore_drawable_xfer_visuals(entry.object_id, &visuals);
+        let _ = client.restore_drawable_xfer(entry.object_id, &visuals, client_archive_loaded);
     }
 }
 
