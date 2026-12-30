@@ -941,66 +941,13 @@ impl GameLogic {
         else {
             return Ok(());
         };
-        self.apply_researched_player_upgrade_to_object_with_interpreter(
+        self.apply_player_research_residuals(
             structure_id, interpreter, effects,
         )?;
         // C++ traverses once with the combined mask. It also admits grants
         // deferred by UNDER_CONSTRUCTION now that the Object can run them.
         if self.object_birth_matches(structure_id, &birth) {
             self.update_authored_upgrade_modules_with_effects(structure_id, interpreter, effects)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn apply_researched_player_upgrade_to_object_with_interpreter(
-        &mut self,
-        structure_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let Some(obj) = self.objects.get(&structure_id) else {
-            return Ok(());
-        };
-        let structure_birth = std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token);
-        // Object::updateUpgradeModules never runs for construction or an
-        // object already marked destroyed, even if it is still in a Team.
-        if obj.under_construction_status() || obj.status.destroyed {
-            return Ok(());
-        }
-        let Some(player_id) = self.player_owner_for_host_object(obj) else {
-            return Ok(());
-        };
-        let upgrades: Vec<String> = self
-            .roster.players
-            .get(&player_id)
-            .map(|player| {
-                let mut names: Vec<String> = player.completed_upgrades.iter().cloned().collect();
-                // Research complete lands in unlocked_sciences; completed_upgrades
-                // is only filled by add_completed_upgrade / GrantUpgradeCreate.
-                for name in &player.unlocked_sciences {
-                    if !names
-                        .iter()
-                        .any(|existing| existing.eq_ignore_ascii_case(name))
-                    {
-                        names.push(name.clone());
-                    }
-                }
-                names
-            })
-            .unwrap_or_default();
-        for name in upgrades {
-            if !self.object_birth_matches(structure_id, &structure_birth) {
-                return Ok(());
-            }
-            if self.is_object_scoped_upgrade(&name) {
-                continue;
-            }
-            self.apply_player_research_with_interpreter_checked(
-                structure_id,
-                &name,
-                interpreter,
-                effects,
-            )?;
         }
         Ok(())
     }

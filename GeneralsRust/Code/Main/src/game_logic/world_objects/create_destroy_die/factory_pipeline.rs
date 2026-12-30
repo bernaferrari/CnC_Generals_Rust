@@ -147,7 +147,7 @@ impl GameLogic {
         )?;
         self.verify_factory_birth(id, birth)?;
 
-        self.apply_factory_veterancy_gain_creates(id, birth, actor.owner_player_id, template_name)?;
+        self.apply_factory_veterancy_gain_creates(id, birth, template_name)?;
 
         // CPP ThingFactory317: attach after all Create callbacks, before
         // initObject's synchronous native Drawable announcement. Coverage
@@ -162,42 +162,14 @@ impl GameLogic {
         }
         self.admit_factory_drawable_with_effects(id, ui)?;
         self.verify_factory_birth(id, birth)?;
-        self.apply_factory_init_bootstrap_upgrades(
-            id,
-            template_name,
-            actor.team,
-            actor.owner_player_id,
-        );
+        self.apply_factory_init_bootstrap_upgrades(id, template_name);
         self.verify_factory_birth(id, birth)?;
-        self.apply_researched_player_upgrade_to_object_with_interpreter(
+        self.apply_player_research_residuals(
             id,
             interpreter,
             ui,
         )?;
         self.verify_factory_birth(id, birth)?;
-
-        if !actor.starts_under_construction && !self.has_admitted_upgrade_roster(id) {
-            // Legacy unadmitted fallback for Upgrade_AmericaAdvancedTraining:
-            // admitted templates run ExperienceScalarUpgrade in the ordered mux.
-            use crate::game_logic::host_unit_training::{
-                UPGRADE_AMERICA_ADVANCED_TRAINING, sciences_include_advanced_training,
-            };
-            let has_at = actor
-                .owner_player_id
-                .and_then(|player_id| self.roster.players.get(&player_id))
-                .map(|player| {
-                    player.has_unlocked_upgrade(UPGRADE_AMERICA_ADVANCED_TRAINING)
-                        || sciences_include_advanced_training(&player.unlocked_sciences)
-                })
-                .unwrap_or(false);
-            if has_at
-                && let Some(obj) = self.objects.get_mut(&id)
-                && !obj.is_kind_of(KindOf::Structure)
-                && !obj.has_upgrade_tag(UPGRADE_AMERICA_ADVANCED_TRAINING)
-            {
-                obj.apply_upgrade_tag(UPGRADE_AMERICA_ADVANCED_TRAINING);
-            }
-        }
 
         self.apply_difficulty_bonuses_for_object_with_effects(id, ui)?;
         self.verify_factory_birth(id, birth)?;
@@ -228,13 +200,14 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         birth: (u64, u64),
-        owner_player_id: Option<u32>,
         template_name: &str,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_unit_training::{
             normalize_identity, unit_training_level_for_object, veterancy_rank,
         };
-        let player = owner_player_id.and_then(|player_id| self.roster.players.get(&player_id));
+        let player = self.objects.get(&id)
+            .and_then(|obj| obj.owner_player_id)
+            .and_then(|player_id| self.roster.players.get(&player_id));
         let has_controlling_player = player.is_some();
         let sciences: Vec<String> = player
             .map(|player| player.unlocked_sciences.iter().cloned().collect())

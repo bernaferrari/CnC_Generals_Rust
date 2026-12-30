@@ -49,6 +49,71 @@ impl GameLogic {
         }
     }
 
+    /// Object.cpp:2410-2436 evaluates the combined mask in module order.
+    /// The ordered pass already handles those modules. The remaining legacy
+    /// effects need one name per grant, independent of HashSet iteration.
+    fn player_research_names(&self, player: &super::Player) -> Vec<String> {
+        // Both ledgers contain paid research. Older saves can also contain
+        // grants only in unlocked_sciences. Prefer the exact catalog spelling
+        // over a case alias, including when the template is object-scoped.
+        #[derive(Eq, Ord, PartialEq, PartialOrd)]
+        struct Grant<'a> {
+            folded: String,
+            bit: u32,
+            name: &'a str,
+            object_only: bool,
+        }
+
+        let mut grants = Vec::with_capacity(player.completed_upgrades.len());
+        for name in player.completed_upgrades.union(&player.unlocked_sciences) {
+            let rule = self.upgrade_template(name);
+            // Upgrade.cpp:345-353 assigns bits in template allocation order.
+            // Names without a bit follow the known templates.
+            let bit = rule.as_ref().map_or(u128::BITS, |rule| {
+                rule.get_mask().bits().trailing_zeros()
+            });
+            let object_only = upgrade_scope(name, rule.as_deref()) == UpgradeType::Object;
+            grants.push(Grant { folded: name.to_ascii_lowercase(), bit, name, object_only });
+        }
+        grants.sort_unstable();
+        grants.dedup_by(|a, b| a.folded == b.folded);
+        grants.retain(|grant| !grant.object_only);
+        grants.sort_by_key(|grant| grant.bit);
+        grants.into_iter().map(|grant| grant.name.to_owned()).collect()
+    }
+
+    pub(crate) fn apply_player_research_residuals(
+        &mut self,
+        object_id: ObjectId,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let Some(obj) = self.objects.get(&object_id) else {
+            return Ok(());
+        };
+        let birth = std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token);
+        // Object::updateUpgradeModules never runs for construction or an
+        // object already marked destroyed, even if it is still in a Team.
+        if obj.under_construction_status() || obj.status.destroyed {
+            return Ok(());
+        }
+        let Some(player) = obj.owner_player_id.and_then(|id| self.get_player(id)) else {
+            return Ok(());
+        };
+        for name in self.player_research_names(player) {
+            if !self.object_birth_matches(object_id, &birth) {
+                return Ok(());
+            }
+            self.apply_player_research_with_interpreter_checked(
+                object_id,
+                &name,
+                interpreter,
+                effects,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Freeze only presentation facts at this input operation's original phase.
     /// The lookup retains the same receiving catalog handle, never a selector.
     pub(crate) fn receiving_upgrade_tooltip_observer(
@@ -217,6 +282,20 @@ mod tests {
     use crate::save_load::snapshot::SnapshotBuilder;
 
     const NAME: &str = "Upgrade_ExplicitWorldRules";
+
+    #[test]
+    fn research_replay_uses_the_receiving_mask_order_and_filters_object_aliases() {
+        let mut world = GameLogic::new();
+        register_test_upgrade(&mut world, "Upgrade_Z", "PLAYER", 0, 1);
+        register_test_upgrade(&mut world, "Upgrade_A", "PLAYER", 0, 1);
+        register_test_upgrade(&mut world, "Upgrade_Local", "OBJECT", 0, 1);
+        let mut owner = Player::new(0, Team::USA, "Owner", true);
+        for name in ["Upgrade_A", "Upgrade_Local", "Upgrade_Z", "upgrade_local", "upgrade_z"] {
+            owner.add_completed_upgrade(name);
+        }
+        owner.unlocked_sciences.insert("Legacy".into());
+        assert_eq!(world.player_research_names(&owner), ["Upgrade_Z", "Upgrade_A", "Legacy"]);
+    }
 
     #[test]
     fn upgrade_definitions_follow_driving_world_with_equal_names() {

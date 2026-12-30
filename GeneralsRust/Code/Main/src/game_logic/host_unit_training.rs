@@ -429,17 +429,6 @@ pub fn add_xp_scalar_for_upgrade(name: &str) -> Option<f32> {
     }
 }
 
-/// True when the controlling player already completed Advanced Training.
-pub fn sciences_include_advanced_training<I, S>(sciences: I) -> bool
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<str>,
-{
-    sciences
-        .into_iter()
-        .any(|s| is_advanced_training_upgrade(s.as_ref()))
-}
-
 /// C++ UpgradeCenter::findVeterancyUpgrade(newLevel). Regular/Rookie → None.
 pub fn veterancy_upgrade_name(level: VeterancyLevel) -> Option<&'static str> {
     match level {

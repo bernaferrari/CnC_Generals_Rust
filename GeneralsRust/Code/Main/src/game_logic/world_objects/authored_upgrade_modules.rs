@@ -821,12 +821,14 @@ mod flag_tests {
         }
         world.add_completed_player_upgrade(0, UPGRADE);
         let later = create(&mut world, RANGER, 0);
+        let later_peer = create(&mut world, RANGER, 1);
+        let later_no_trigger = create(&mut world, NO_TRIGGER, 0);
         for id in [ranger, renamed, later] {
             let object = world.host_object(id).unwrap();
             assert_eq!(object.selected_weapon_name(1), Some(GRENADE));
             assert_eq!(object.armament.slot(1).unwrap().damage, 35.0);
         }
-        for id in [no_trigger, other] {
+        for id in [no_trigger, other, later_peer, later_no_trigger] {
             assert!(world.host_object(id).unwrap().armament.slot(1).is_none());
         }
     }

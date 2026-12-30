@@ -234,45 +234,8 @@ impl GameLogic {
             object.armament.tertiary_weapon = Some(Box::new(tertiary));
         }
 
-        // Strategy Center: AutoChooseSources=PRIMARY NONE is on the
-        // template when Object INI loaded (C++ FactionBuilding.ini:6970).
-        // resolve_primary_weapon already refuses kind-based Weapon::default.
-        // Missing-INI fallback: hand-built FS_STRATEGY_CENTER fixtures
-        // still strip the kind-default so Bombardment can re-equip.
-        if !primary_auto_choose_none
-            && (object.plays(crate::game_logic::Role::StrategyCenter)
-                || object.is_kind_of(KindOf::FSStrategyCenter))
-        {
-            use crate::game_logic::host_strategy_center::STRATEGY_CENTER_GUN_DAMAGE;
-            let is_gun = object.armament.weapon.as_ref().is_some_and(|w| {
-                (w.damage - STRATEGY_CENTER_GUN_DAMAGE).abs() < 0.001
-                    && (w.range - 400.0).abs() < 0.001
-            });
-            if !is_gun {
-                object.armament.weapon = None;
-                object.armament.secondary_weapon = None;
-            }
-        }
-
-        // Quad Cannon: Weapon.ini AntiGround/AntiAirborne already flow
-        // through weapon_from_store. Force masks only when the store
-        // left C++ defaults (missing-INI / unparsed anti-mask).
-        if object.authors_quad_cannon_gun() {
-            let store_missed_masks = object.armament.weapon.as_ref().is_some_and(|w| w.can_target_air)
-                || object
-                    .armament.secondary_weapon
-                    .as_ref()
-                    .is_some_and(|w| w.can_target_ground);
-            if store_missed_masks {
-                if let Some(w) = object.armament.weapon.as_mut() {
-                    w.can_target_ground = true;
-                    w.can_target_air = false;
-                }
-                if let Some(w) = object.armament.secondary_weapon.as_deref_mut() {
-                    w.can_target_air = true;
-                    w.can_target_ground = false;
-                }
-            }
+        if !object.thing().template.has_receiving_weapon_sets() {
+            apply_missing_weapon_defaults(&mut object, primary_auto_choose_none);
         }
 
         // Locomotor catalog → host Movement + braking/wander/damaged.
@@ -676,6 +639,49 @@ impl GameLogic {
             chute.pitch_rate = pitch;
             chute.roll_rate = roll;
             object.set_drawable_hidden(true);
+        }
+    }
+}
+
+fn apply_missing_weapon_defaults(object: &mut Object, primary_auto_choose_none: bool) {
+    // Strategy Center: AutoChooseSources=PRIMARY NONE is on the
+    // template when Object INI loaded (C++ FactionBuilding.ini:6970).
+    // resolve_primary_weapon already refuses kind-based Weapon::default.
+    // Missing-INI fallback: hand-built FS_STRATEGY_CENTER fixtures
+    // still strip the kind-default so Bombardment can re-equip.
+    if !primary_auto_choose_none
+        && (object.plays(crate::game_logic::Role::StrategyCenter)
+            || object.is_kind_of(KindOf::FSStrategyCenter))
+    {
+        use crate::game_logic::host_strategy_center::STRATEGY_CENTER_GUN_DAMAGE;
+        let is_gun = object.armament.weapon.as_ref().is_some_and(|w| {
+            (w.damage - STRATEGY_CENTER_GUN_DAMAGE).abs() < 0.001
+                && (w.range - 400.0).abs() < 0.001
+        });
+        if !is_gun {
+            object.armament.weapon = None;
+            object.armament.secondary_weapon = None;
+        }
+    }
+
+    // Quad Cannon: Weapon.ini AntiGround/AntiAirborne already flow
+    // through weapon_from_store. Force masks only when the store
+    // left C++ defaults (missing-INI / unparsed anti-mask).
+    if object.authors_quad_cannon_gun() {
+        let store_missed_masks = object.armament.weapon.as_ref().is_some_and(|w| w.can_target_air)
+            || object
+                .armament.secondary_weapon
+                .as_ref()
+                .is_some_and(|w| w.can_target_ground);
+        if store_missed_masks {
+            if let Some(w) = object.armament.weapon.as_mut() {
+                w.can_target_ground = true;
+                w.can_target_air = false;
+            }
+            if let Some(w) = object.armament.secondary_weapon.as_deref_mut() {
+                w.can_target_air = true;
+                w.can_target_ground = false;
+            }
         }
     }
 }

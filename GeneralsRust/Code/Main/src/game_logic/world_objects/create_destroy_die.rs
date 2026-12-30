@@ -122,6 +122,8 @@ mod factory_constructor;
 mod factory_entries;
 pub(in crate::game_logic) use factory_entries::TeamPlacement;
 mod factory_init;
+#[cfg(test)]
+mod factory_weapon_tests;
 mod factory_modules;
 mod factory_pipeline;
 mod grant_upgrade;
