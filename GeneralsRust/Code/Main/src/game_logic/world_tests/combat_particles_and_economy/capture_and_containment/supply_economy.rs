@@ -395,6 +395,121 @@ fn black_market_capture_legacy_save_preserves_deadline_without_owner_history() {
 }
 
 #[test]
+fn authored_auto_deposit_signed_boost_scores_the_base_and_gates_display_only_cash() {
+    for (actual, boost, expected_cash, score, text) in [
+        ("Yes", -30, 100, 30, None),
+        ("Yes", -35, 95, 30, None),
+        ("No", 7, 100, 0, Some(37)),
+    ] {
+        let mut world = GameLogic::new();
+        let ini = format!(
+            "Object IncomeSource
+              KindOf = STRUCTURE
+              Body = ActiveBody BodyTag
+                MaxHealth = 100
+                InitialHealth = 100
+              End
+              Behavior = AutoDepositUpdate Income
+                DepositTiming = 1000
+                DepositAmount = 30
+                UpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:{boost}
+                ActualMoney = {actual}
+              End
+            End"
+        );
+        world
+            .admit_object_ini_sources([("boost.ini".into(), ini)])
+            .unwrap();
+        let mut player = Player::new(0, Team::USA, "USA", true);
+        player.resources.supplies = 100;
+        player
+            .add_completed_upgrade(crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES);
+        world.add_player(player);
+        let source = world
+            .create_object_for_player("IncomeSource", 0, Vec3::ZERO)
+            .unwrap();
+        world.set_current_frame(30);
+        world.update_black_market_deposits();
+        let owner = world.get_player(0).unwrap();
+        assert_eq!(owner.resources.supplies, expected_cash);
+        assert_eq!(owner.statistics.money_earned(), score);
+        assert_eq!(owner.statistics.resources_collected, 0);
+        assert_eq!(world.black_market_cash_total(), 0);
+        let audio = world.events.economy_events.take_money_audio();
+        assert_eq!(audio.len(), usize::from(boost == -35));
+        if let Some(event) = audio.first() {
+            assert_eq!(
+                event.kind,
+                crate::game_logic::host_economy_log::HostMoneyAudio::Deposit
+            );
+        }
+        assert_eq!(
+            world
+                .black_markets()
+                .floating_texts
+                .last()
+                .map(|t| t.amount),
+            text
+        );
+        assert_eq!(world.black_markets().peek_next_deposit(source), Some(60));
+    }
+}
+
+#[test]
+fn authored_auto_deposit_scatter_uses_structure_geometry_and_client_stream() {
+    for (kind, structure) in [("STRUCTURE", true), ("INFANTRY", false)] {
+        let mut world = GameLogic::new();
+        let ini = format!(
+            "Object IncomeSource
+              KindOf = {kind}
+              Geometry = BOX
+              GeometryMajorRadius = 41
+              GeometryMinorRadius = 11
+              GeometryHeight = 12
+              Body = ActiveBody BodyTag
+                MaxHealth = 100
+                InitialHealth = 100
+              End
+              Behavior = AutoDepositUpdate Income
+                DepositTiming = 1000
+                DepositAmount = 30
+              End
+            End"
+        );
+        world
+            .admit_object_ini_sources([("scatter.ini".into(), ini)])
+            .unwrap();
+        world.add_player(Player::new(0, Team::USA, "USA", true));
+        let id = world
+            .create_object_for_player("IncomeSource", 0, Vec3::new(90., 0., 80.))
+            .unwrap();
+        let origin = world.host_object(id).unwrap().get_position() + Vec3::Y * 10.;
+        let mut expected = world.view.session_view.client_random.clone();
+        // InGameUI's draw gate is after AutoDepositUpdate's client draws.
+        for (frame, icons) in [(30, false), (60, true)] {
+            let mut point = origin;
+            if structure {
+                point.x += expected.next_int(-12, 12) as f32;
+                point.z += expected.next_int(-3, 3) as f32;
+            }
+            world.set_draw_icon_ui(icons);
+            world.set_current_frame(frame);
+            world.update_black_market_deposits();
+            assert_eq!(world.view.session_view.client_random, expected);
+            let display = world.black_markets();
+            assert_eq!(
+                display.floating_texts.last().map(|t| t.position),
+                icons.then_some(point)
+            );
+        }
+        assert_eq!(
+            world.black_markets().geometry_scatter_applications,
+            if structure { 2 } else { 0 }
+        );
+    }
+}
+
+#[test]
 fn authored_auto_deposit_module_controls_market_and_derrick_income() {
     let mut world = GameLogic::new();
     world

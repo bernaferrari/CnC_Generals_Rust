@@ -16,7 +16,7 @@
 //! - Cash still deposits; only the floating text presentation is gated.
 //!
 //! Residual structure geometry scatter (AutoDepositUpdate for KINDOF_STRUCTURE):
-//! - Floating cash text offset by ±0.3 × major/minor radius (deterministic residual).
+//! - Client RNG offsets floating cash text by ±0.3 × the live major/minor radii.
 //!
 //! Residual pack (retail CivilianBuilding.ini honesty):
 //! - Body: MaxHealth **2000**, ShroudClearingRange **100**, Geometry BOX **23**/ **21**/ **30**
@@ -265,9 +265,11 @@ pub(crate) struct DepositDisplay<'a> {
 }
 
 impl DepositDisplay<'_> {
-    pub(crate) fn periodic(self, text: Option<HostAutoDepositFloatingText>) {
-        if let Some(text) = text {
+    pub(crate) fn periodic(self, text: Option<HostAutoDepositFloatingText>, scattered: bool) {
+        if scattered {
             *self.scattered = self.scattered.saturating_add(1);
+        }
+        if let Some(text) = text {
             self.push(text);
         } else {
             *self.suppressed = self.suppressed.saturating_add(1);
@@ -706,7 +708,7 @@ mod tests {
         assert!(!should_display_stealthed_floating_cash(true, false, false));
 
         let mut reg = HostOilDerrickRegistry::new();
-        reg.display().periodic(None);
+        reg.display().periodic(None, false);
         assert_eq!(reg.floating_texts_suppressed, 1);
     }
 
@@ -748,7 +750,7 @@ mod tests {
         assert!((ft.position.y - OIL_DERRICK_FLOATING_TEXT_Z_OFFSET).abs() < 0.01);
         assert!((ft.position.x - (100.0 + sx)).abs() < 0.01);
         assert!((ft.position.z - (200.0 + sz)).abs() < 0.01);
-        reg.display().periodic(Some(ft));
+        reg.display().periodic(Some(ft), true);
         assert_eq!(reg.geometry_scatter_applications, 1);
         assert_eq!(reg.floating_texts_total(), 1);
     }

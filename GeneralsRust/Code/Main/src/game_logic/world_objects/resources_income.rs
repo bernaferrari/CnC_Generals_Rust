@@ -10,9 +10,9 @@ use crate::game_logic::host_hacker_income::{
 };
 use crate::game_logic::host_oil_derrick::{
     AutoDepositValues, HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
-    OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, OIL_DERRICK_SUPPLY_LINES_BOOST,
+    OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE, OIL_DERRICK_SUPPLY_LINES_BOOST,
     OIL_DERRICK_SUPPLY_LINES_UPGRADE, auto_deposit_upgraded_supply_boost, auto_deposit_values,
-    should_display_stealthed_floating_cash, structure_floating_text_scatter,
+    should_display_stealthed_floating_cash,
 };
 use crate::game_logic::{ActorHandle, HackInternetAIUpdateMetadata, ScriptPresentationEffects};
 
@@ -409,6 +409,7 @@ impl GameLogic {
             income.oil_derricks.arm_capture_bonus(id);
         }
         if obj.team == Team::Neutral
+            || values.deposit_amount <= 0
             || !obj.is_constructed()
             || self.player_owner_for_host_object(obj).is_none()
         {
@@ -442,11 +443,10 @@ impl GameLogic {
         let boost = auto_deposit_upgraded_supply_boost(obj.get_template(), legacy, |name| {
             player.is_some_and(|p| p.has_unlocked_upgrade(name))
         });
-        let amount = if values.deposit_amount > 0 {
-            values.deposit_amount.saturating_add(boost)
-        } else {
-            0
-        };
+        // AutoDepositUpdate.cpp:143-149 passes the signed sum to
+        // Money::deposit(UnsignedInt). The score uses the positive base
+        // even when the upgrade cancels the entire payment.
+        let amount = values.deposit_amount.wrapping_add(boost);
         let cash = if values.actual_money {
             amount.max(0) as u32
         } else {
@@ -454,22 +454,22 @@ impl GameLogic {
         };
         let frame = self.timing.frame;
         let interval = values.deposit_interval_frames;
-        let text = (amount > 0 && self.get_draw_icon_ui() && self.income_visible(obj)).then(|| {
-            let radius = obj
-                .display
-                .selection_radius
-                .max(OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS);
-            let (dx, dz) =
-                structure_floating_text_scatter(id.0.wrapping_add(frame), radius, radius);
+        let visible = amount > 0 && self.income_visible(obj);
+        let scatter = visible && obj.is_kind_of(KindOf::Structure);
+        let mut position = obj.get_position();
+        // AutoDepositUpdate.cpp:151-187 draws before the icon gate in
+        // InGameUI::addFloatingText. Hidden stealth income skips both draws.
+        if scatter {
+            let geometry = obj.geometry_info();
+            let width = (geometry.major_radius * OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE) as i32;
+            let depth = (geometry.minor_radius * OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE) as i32;
+            let random = &mut self.view.session_view.client_random;
+            position.x += random.next_int(-width, width) as f32;
+            position.z += random.next_int(-depth, depth) as f32;
+        }
+        let text = (visible && self.get_draw_icon_ui()).then(|| {
             let color = player.map_or((200, 200, 200), |p| p.color_rgb);
-            HostAutoDepositFloatingText::new(
-                id,
-                obj.get_position() + Vec3::new(dx, 0., dz),
-                amount as u32,
-                color,
-                frame,
-                false,
-            )
+            HostAutoDepositFloatingText::new(id, position, amount as u32, color, frame, false)
         });
         // Even zero and display-only payments must advance the deadline.
         let income = &mut self.economy.income;
@@ -488,13 +488,29 @@ impl GameLogic {
                 paid
             }
         };
-        self.credit_income(owner, deposited, values.deposit_amount as u32);
+        if values.actual_money
+            && let Some((player, events)) =
+                owner.and_then(|id| self.player_and_economy_events_mut(id))
+        {
+            if amount < 0 {
+                // Money.cpp:45-58 still requests the deposit sound and adds
+                // modulo 2^32. Keep that cast out of positive income totals.
+                events.record_money_audio(
+                    player.id,
+                    crate::game_logic::host_economy_log::HostMoneyAudio::Deposit,
+                );
+                player.apply_supply_gain(amount as u32, events);
+            } else {
+                player.credit_supplies(deposited, events);
+            }
+            player.add_money_earned(values.deposit_amount as u32);
+        }
         if amount > 0 {
             let display = match source {
                 DepositSource::Market => self.economy.income.black_markets.display(),
                 DepositSource::Derrick => self.economy.income.oil_derricks.display(),
             };
-            display.periodic(text);
+            display.periodic(text, scatter);
         }
     }
 

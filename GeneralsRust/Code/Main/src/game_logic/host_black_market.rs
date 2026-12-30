@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(ft.text, "+$20");
         assert!((ft.position.y - 11.0).abs() < 0.01);
         assert_eq!(ft.color_rgba.3, 230);
-        reg.display().periodic(Some(ft));
+        reg.display().periodic(Some(ft), true);
         assert_eq!(reg.floating_texts_total, 1);
     }
 
