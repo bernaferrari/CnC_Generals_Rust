@@ -477,8 +477,7 @@ impl GameLogic {
         };
         // Failed resolution already clears a missing PP; a full live PP
         // retains its producer exactly as ReturningForLanding::onEnter.
-        let goal = unit.get_position();
-        unit.capture_jet_producer_location(Some(goal));
+        let goal = unit.capture_jet_producer_location(None);
         unit.enter_jet_return_control(
             true,
             Some(goal),

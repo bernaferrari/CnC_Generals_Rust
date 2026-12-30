@@ -4,18 +4,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// Update combat for all objects.
-    ///
-    /// Fail-closed residual: uses secondary when present and selected by
-    /// `Object::select_combat_weapon_slot` (prefer secondary vs structures when
-    /// secondary damage is better; alternate secondary when primary not ready).
-    /// Not full C++ AutoChoose / PreferredAgainst matrices.
-    ///
-    /// `pub(crate)` so residual/unit tests can exercise the fire path directly.
-    /// C++ JetAIUpdate RETURN_TO_BASE: rearm empty jet weapons at
-    /// a source-authored ParkingPlaceBehavior airfield.  Fail-closed versus
-    /// unsupported parking/taxi matrices.
-    /// C++ JetOrHeliCirclingDeadAirfieldState residual for all empty RTB jets.
+    /// Drive JetAI rearming and dead-airfield circling without presentation effects.
     pub(crate) fn tick_out_of_ammo_jet_damage(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_out_of_ammo_jet_damage_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -513,102 +502,59 @@ impl GameLogic {
         jet_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        {
-            let Some(jet) = self.objects.get_mut(&jet_id) else {
-                return Ok(());
-            };
-            if jet.jet_producer_location_vec().is_none() {
-                jet.capture_jet_producer_location(None);
-            }
-        }
-        let (needs, at_wreck, goal) = {
-            let Some(jet) = self.objects.get(&jet_id) else {
-                return Ok(());
-            };
-            (
-                matches!(
-                    jet.retained_ai_root_state(),
-                    AIState::JetReturnToDeadAirfield | AIState::JetCirclingDeadAirfield
-                ),
-                jet.jet_circling_dead_airfield()
-                    || (!jet.motion.navigation.waiting_for_path
-                        && jet.movement.path.is_empty()
-                        && jet.movement.target_position.is_none()),
-                jet.jet_producer_location_vec(),
-            )
-        };
-        if !needs {
+        let Some(jet) = self.objects.get_mut(&jet_id) else {
             return Ok(());
-        }
-        if !at_wreck {
-            if let Some(jet) = self.objects.get_mut(&jet_id) {
-                jet.leave_circling_dead_airfield();
-                if jet.targeting.target.is_some() || jet.targeting.target_location.is_some() {
-                    jet.targeting.target = None;
-                    jet.targeting.target_location = None;
-
-                    jet.set_status_attacking(false);
-                }
-                if jet.retained_ai_root_state() != AIState::JetReturnToDeadAirfield {
-                    jet.enter_jet_return_control(
-                        true,
-                        goal,
-                        self.timing.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                }
+        };
+        let goal = jet.capture_jet_producer_location(None);
+        let returning = match jet.retained_ai_root_state() {
+            AIState::JetReturnToDeadAirfield => true,
+            AIState::JetCirclingDeadAirfield => false,
+            _ => return Ok(()),
+        };
+        let moving = jet.motion.navigation.waiting_for_path
+            || !jet.movement.path.is_empty()
+            || jet.movement.target_position.is_some();
+        if returning && moving {
+            jet.leave_circling_dead_airfield();
+            if jet.targeting.target.is_some() || jet.targeting.target_location.is_some() {
+                jet.targeting.target = None;
+                jet.targeting.target_location = None;
+                jet.set_status_attacking(false);
             }
-            let need_path = self.objects.get(&jet_id).is_some_and(|jet| {
-                jet.movement.path.is_empty() && !jet.motion.navigation.waiting_for_path
-            });
-            if need_path && let Some(goal) = goal {
+            if jet.movement.path.is_empty() && !jet.motion.navigation.waiting_for_path {
                 let _ = self.assign_unit_path(jet_id, goal, &[]);
             }
             return Ok(());
         }
-        let entered = self.objects.get_mut(&jet_id).is_some_and(|jet| {
-            jet.enter_circling_dead_airfield(
-                self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            )
-        });
-        if !entered
-            && self
-                .objects
-                .get(&jet_id)
-                .is_some_and(|jet| !jet.jet_circling_dead_airfield())
-        {
-            if let Some(jet) = self.objects.get_mut(&jet_id) {
-                jet.aircraft.flights.return_to_base_requested = false;
-            }
+
+        let entered = jet.enter_circling_dead_airfield(
+            self.timing.frame,
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+        );
+        if !entered && !jet.jet_circling_dead_airfield() {
+            jet.aircraft.flights.return_to_base_requested = false;
             // Full-ammo map placed units fail Circling::onEnter -> AI_IDLE.
             // No checked callback occurs between clear and this base entry.
             self.enter_base_ai_idle_after_dead_return_owned(jet_id);
             return Ok(());
         }
-        if entered {
-            // C++ JetOrHeliCirclingDeadAirfieldState::onEnter (JetAIUpdate.cpp:338-341):
-            // play getPerUnitSound("VoiceLowFuel") at the jet object id. Missing
-            // UnitSpecificSounds is silent (NoSound) — never the slot token or
-            // an invented `{template}VoiceLowFuel` concat.
-            if let Some(jet) = self.objects.get(&jet_id) {
-                let pos = jet.get_position();
-                if let Some(event) =
-                    crate::game_logic::audio_dispatch_impl::resolve_receiving_per_unit_sound(
-                        jet.get_template(),
-                        "VoiceLowFuel",
-                    )
-                {
-                    self.queue_audio_event(
-                        crate::game_logic::AudioEventRequest::new(&event)
-                            .with_object(jet_id)
-                            .with_position(pos)
-                            .with_priority(90),
-                    );
-                }
-            }
+        let damage = jet.circling_fuel_damage();
+        // JetAIUpdate.cpp:338-341 plays the authored VoiceLowFuel on entry.
+        if entered
+            && let Some(event) =
+                crate::game_logic::audio_dispatch_impl::resolve_receiving_per_unit_sound(
+                    jet.get_template(),
+                    "VoiceLowFuel",
+                )
+        {
+            let pos = jet.get_position();
+            self.queue_audio_event(
+                crate::game_logic::AudioEventRequest::new(&event)
+                    .with_object(jet_id)
+                    .with_position(pos)
+                    .with_priority(90),
+            );
         }
-        let damage = self.objects.get(&jet_id).map_or(0.0, Object::circling_fuel_damage);
         if damage > 0.0 {
             self.apply_settled_damage_owned_with_effects(
                 jet_id,

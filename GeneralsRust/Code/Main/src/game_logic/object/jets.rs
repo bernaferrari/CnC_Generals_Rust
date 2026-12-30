@@ -333,10 +333,15 @@ impl Object {
         }
     }
 
-    /// C++ `JetAIUpdate::getProducerLocation` — capture once.
-    pub fn capture_jet_producer_location(&mut self, airfield_pos: Option<Vec3>) {
-        let position = airfield_pos.unwrap_or_else(|| self.get_position());
-        self.aircraft.jet_ai.producer_location.remember(position.to_array());
+    /// C++ `JetAIUpdate::getProducerLocation` — keep the first observed home,
+    /// using the jet's own position only if it has never had a producer.
+    pub fn capture_jet_producer_location(&mut self, airfield_pos: Option<Vec3>) -> Vec3 {
+        if let Some(home) = self.jet_producer_location_vec() {
+            return home;
+        }
+        let home = airfield_pos.unwrap_or_else(|| self.get_position());
+        self.aircraft.jet_ai.producer_location.remember(home.to_array());
+        home
     }
 
     pub fn jet_producer_location_vec(&self) -> Option<Vec3> {
