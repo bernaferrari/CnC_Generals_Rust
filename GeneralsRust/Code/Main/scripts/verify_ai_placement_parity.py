@@ -89,9 +89,17 @@ def source_bodies(root: Path) -> tuple[str, str]:
     start = cpp.index("\t\t\tReal posOffset;")
     end = cpp.index("\t\t\tif (!valid)", start)
     rust = (root / RUST).read_text()
-    rstart = rust.index("    pub(super) fn wiggle_find_legal_build_position(")
-    rend = rust.index("\n    /// Process one building", rstart)
-    return cpp[start:end], rust[rstart:rend].replace("pub(super) fn", "fn", 1)
+    # End at the method's own closing brace. The next item and its docs can
+    # change independently of this search, including moving to another module.
+    method = re.search(
+        r"^(?P<indent>[ \t]*)pub\(super\)\s+"
+        r"(?P<body>fn wiggle_find_legal_build_position\(.*?^(?P=indent)\})",
+        rust,
+        re.MULTILINE | re.DOTALL,
+    )
+    if method is None:
+        raise ValueError(f"Cannot locate wiggle_find_legal_build_position in {RUST}")
+    return cpp[start:end], method["body"]
 
 
 def source_constants(root: Path) -> tuple[str, str]:

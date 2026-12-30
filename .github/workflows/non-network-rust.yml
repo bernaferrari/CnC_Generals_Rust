@@ -111,6 +111,9 @@ jobs:
           python3 Code/Main/scripts/verify_name_key_parity.py
           python3 Code/Main/scripts/verify_pathfinding_open_list_parity.py --cxx c++
 
+      - name: Compare Classic saved goals with C++ and verify Enhanced anchors
+        run: python3 Code/Main/scripts/verify_saved_goal_parity.py
+
       - name: Compare original C++ and Rust OCL force vectors and RNG draws
         run: python3 Code/Main/scripts/verify_ocl_force_parity.py --cxx c++
 
