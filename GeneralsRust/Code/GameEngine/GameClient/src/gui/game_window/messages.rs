@@ -174,7 +174,7 @@ pub enum WindowMessage {
     GadgetEditDone = 0x0080,
     GadgetValueChanged = 0x0081,
     GadgetRightClick = 0x0082,
-    // User-defined messages start at GWM_USER (32768)
+    // Raw GadgetGameMessage IDs and user-defined messages (GWM_USER and above).
     User(u32),
 }
 
@@ -214,6 +214,7 @@ impl From<u32> for WindowMessage {
             0x0080 => WindowMessage::GadgetEditDone,
             0x0081 => WindowMessage::GadgetValueChanged,
             0x0082 => WindowMessage::GadgetRightClick,
+            GGM_LEFT_DRAG..=GPM_SET_PROGRESS => WindowMessage::User(value),
             val if val >= 32768 => WindowMessage::User(val),
             _ => WindowMessage::None,
         }

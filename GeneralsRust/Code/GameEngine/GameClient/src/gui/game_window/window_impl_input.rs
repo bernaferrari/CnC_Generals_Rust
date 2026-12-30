@@ -776,6 +776,20 @@ impl GameWindow {
             return WindowMsgHandled::Ignored;
         }
 
+        // GadgetProgressBar.cpp:40-69 accepts only GPM_SET_PROGRESS. In
+        // particular, leave the focus out-parameter for a parent to answer.
+        if let Some(WindowWidget::ProgressBar(bar)) = self.widget.as_mut() {
+            if msg != WindowMessage::User(GPM_SET_PROGRESS) {
+                return WindowMsgHandled::Ignored;
+            }
+            let progress = data1 as i32;
+            if (0..=100).contains(&progress) {
+                bar.set_progress(progress as f32);
+                self.set_user_data(progress);
+            }
+            return WindowMsgHandled::Handled;
+        }
+
         if let WindowMessage::User(code) = msg {
             match code {
                 GGM_SET_LABEL | GEM_SET_TEXT => {
@@ -884,22 +898,6 @@ impl GameWindow {
                     return WindowMsgHandled::Ignored;
                 }
                 _ => {}
-            }
-        }
-
-        if matches!(self.widget, Some(WindowWidget::ProgressBar(_))) {
-            if let WindowMessage::User(code) = msg {
-                if code == GPM_SET_PROGRESS {
-                    let progress = data1 as i32;
-                    if (0..=100).contains(&progress) {
-                        self.set_user_data(progress);
-                        if let Some(WindowWidget::ProgressBar(progress_bar)) = self.widget.as_mut()
-                        {
-                            progress_bar.set_progress(progress as f32);
-                        }
-                    }
-                    return WindowMsgHandled::Handled;
-                }
             }
         }
 

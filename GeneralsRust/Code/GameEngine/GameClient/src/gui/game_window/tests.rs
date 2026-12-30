@@ -82,6 +82,69 @@ fn static_text_label_system_messages_match_cpp() {
 }
 
 #[test]
+fn numeric_gadget_messages_reach_the_static_text_callback() {
+    crate::test_support::ensure_ambient_host();
+    let mut messages = Vec::new();
+    let mut effects = WindowEventEffects::new(&mut messages);
+    let mut window = GameWindow::new();
+    window.set_widget(WindowWidget::StaticText(StaticText::new(7, 0, 0, 120, 24)));
+
+    // Gadget.h starts GadgetGameMessage at 16384, below GWM_USER.
+    let label = WindowMsgPayload::Text("Target acquired".into());
+    let handled = with_payload(&mut effects, label.clone(), |effects, token| {
+        window.send_system_message(WindowMessage::from(16_385), token, 0, effects)
+    });
+    assert_eq!(handled, WindowMsgHandled::Handled);
+    let (handled, value) =
+        with_payload_mut(&mut effects, WindowMsgPayload::None, |effects, token| {
+            window.send_system_message(WindowMessage::from(16_386), 0, token, effects)
+        });
+    assert_eq!(handled, WindowMsgHandled::Handled);
+    assert_eq!(value, Some(label));
+}
+
+#[test]
+fn progress_bar_ignores_focus_and_only_accepts_progress_messages() {
+    crate::test_support::ensure_ambient_host();
+    let mut messages = Vec::new();
+    let mut effects = WindowEventEffects::new(&mut messages);
+    let mut manager = crate::gui::window_manager::WindowManager::new();
+    let window = Rc::new(RefCell::new(GameWindow::new()));
+    let bar = ProgressBar::new(8, 0, 0, 120, 24);
+    window
+        .borrow_mut()
+        .set_widget(WindowWidget::ProgressBar(bar));
+
+    manager.set_focus(Some(&window), &mut effects).unwrap();
+    assert!(manager.get_focus().is_none());
+    let mut window = window.borrow_mut();
+    let result = with_payload(
+        &mut effects,
+        WindowMsgPayload::Text("Unexpected".into()),
+        |effects, token| {
+            window.send_system_message(WindowMessage::User(GGM_SET_LABEL), token, 0, effects)
+        },
+    );
+    assert_eq!(result, WindowMsgHandled::Ignored);
+    assert!(window.get_text().is_empty());
+
+    for (input, expected) in [(50, 50), (-1, 50), (101, 50), (100, 100), (0, 0)] {
+        let result = window.send_system_message(
+            WindowMessage::from(16_432),
+            input as WindowMsgData,
+            0,
+            &mut effects,
+        );
+        assert_eq!(result, WindowMsgHandled::Handled);
+        assert_eq!(window.get_user_data::<i32>(), Some(&expected));
+        assert_eq!(
+            window.progress_bar_mut().unwrap().percentage(),
+            expected as f32
+        );
+    }
+}
+
+#[test]
 fn typed_text_payload_roundtrip_works() {
     crate::test_support::ensure_ambient_host();
     let mut payload_messages = Vec::new();
