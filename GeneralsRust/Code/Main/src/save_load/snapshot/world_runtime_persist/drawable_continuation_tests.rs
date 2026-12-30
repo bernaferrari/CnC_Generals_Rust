@@ -77,6 +77,69 @@ fn rate_only_drawables_keep_their_motion_block_without_a_client() {
 
 #[cfg(feature = "game_client")]
 #[test]
+fn pending_stealth_clear_overrides_the_previous_client_pass_after_load() {
+    use game_client::core::game_client::{DrawableId, GameClient};
+    use game_client::drawable::BasicDrawable;
+
+    let mut playing = world();
+    let mut client = GameClient::new().unwrap();
+    let mut drawable = BasicDrawable::new(DrawableId(0));
+    drawable.set_second_material_pass_opacity(0.75);
+    let id = client.register_drawable(Box::new(drawable)).unwrap();
+    client.bind_drawable_to_object(id, ID.0).unwrap();
+    playing
+        .host_object_mut(ID)
+        .unwrap()
+        .queue_changed_stealth_material(0, false);
+
+    let builder = SnapshotBuilder::default();
+    let saved = builder
+        .create_world_snapshot_with_client(&playing, &client)
+        .unwrap();
+    let decoded = WorldSnapshot::from_bytes(&saved.to_bytes().unwrap()).unwrap();
+    let mut candidate = world();
+    builder
+        .restore_from_snapshot(&decoded, &mut candidate)
+        .unwrap();
+    assert_eq!(
+        candidate
+            .host_object(ID)
+            .unwrap()
+            .pending_second_material_pass(),
+        Some(0.0)
+    );
+    assert_eq!(
+        client
+            .capture_drawable_xfer_visuals(ID.0)
+            .unwrap()
+            .heat_vision_opacity,
+        0.75
+    );
+    apply_drawable_xfer_to_client(
+        &decoded.world_runtime.drawable_xfer,
+        &candidate,
+        &mut client,
+    );
+    assert_eq!(
+        client
+            .capture_drawable_xfer_visuals(ID.0)
+            .unwrap()
+            .heat_vision_opacity,
+        0.0
+    );
+    candidate
+        .host_object_mut(ID)
+        .unwrap()
+        .acknowledge_second_material_pass(0.0);
+    assert!(
+        capture_world_runtime_with_client(&candidate, &client)
+            .drawable_xfer
+            .is_empty()
+    );
+}
+
+#[cfg(feature = "game_client")]
+#[test]
 fn client_preserves_allocated_zero_motion_and_effective_stealth_independently() {
     use game_client::core::game_client::{DrawableId, GameClient};
     use game_client::drawable::BasicDrawable;

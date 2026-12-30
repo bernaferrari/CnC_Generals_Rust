@@ -539,7 +539,7 @@ fn capture_world_runtime_impl(
             .filter(|(base, _)| *base == stealth_opacity)
             .map_or(stealth_opacity, |(_, effective)| effective);
         let instance_scale = object.display.appearance.drawable_instance_scale;
-        let mut heat_vision_opacity = object.pending_second_material_pass().unwrap_or(0.0);
+        let mut heat_vision_opacity = 0.0;
         let mut tint_status = object.display.appearance.drawable_tint_status;
         let mut prev_tint_status = saved.prev_tint_status;
         let mut hidden = object.display.appearance.drawable_hidden;
@@ -610,11 +610,11 @@ fn capture_world_runtime_impl(
                     .position(|kind| kind.name() == icon.name)
             });
         }
-        // A direct logical write waiting for admission is newer than the
-        // receiving Drawable snapshot, including save-before-first-Draw.
-        if let Some(pending) = object.pending_second_material_pass() {
-            heat_vision_opacity = pending;
-        }
+        // STEALTHLOOK_NONE clears the pass before Drawable::xfer writes it
+        // (Drawable.cpp:2535-2538,5149). Even zero must override the client's
+        // older material when saving between the logic write and the draw.
+        let pending_material = object.pending_second_material_pass();
+        let heat_vision_opacity = pending_material.unwrap_or(heat_vision_opacity);
 
         let has_visuals = object.display.appearance.selection_flash.remaining != 0
             || object.display.appearance.terrain_decal.fade_rate != 0.0
@@ -630,6 +630,7 @@ fn capture_world_runtime_impl(
             || tint_status != 0
             || prev_tint_status != 0
             || expiration_date != 0
+            || pending_material.is_some()
             || heat_vision_opacity > 0.0
             || (stealth_opacity - 1.0).abs() > f32::EPSILON
             || (effective_stealth_opacity - 1.0).abs() > f32::EPSILON
