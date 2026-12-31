@@ -120,6 +120,16 @@ impl FixedStepWorld for GameLogic {
         }
         crate::lock_or_recover(&self.host_trigger_world)
             .set_current_frame(frame);
+        // Sample every fixed step, including those sharing a presentation or
+        // resuming on the host. The checksum walks the world only when tracing.
+        if log::log_enabled!(target: "match_handoff", log::Level::Trace) {
+            log::trace!(
+                target: "match_handoff",
+                "handoff tick={frame} crc={:08x} rng={:08x?}",
+                self.logic_crc(),
+                self.timing.logic_random.seed_words(),
+            );
+        }
     }
 
     fn pending_step_error(&self) -> Option<Self::Error> {

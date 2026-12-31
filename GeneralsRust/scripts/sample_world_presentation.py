@@ -1217,7 +1217,9 @@ def private_game_host(args, *, reuse=False, trace=False, options="", handoff=Fal
         if trace or args.check_presentation:
             env["RUST_LOG"] = "error,presentation_clock=trace"
         if handoff:
-            env["RUST_LOG"] += ",match_handoff=debug"
+            env["RUST_LOG"] += ",match_handoff=trace"
+            # Lone Eagle exercises logic RNG during the continuation window.
+            env["GENERALS_CROWD_SEED"] = "1234"
         for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
                              ("GENERALS_SHORE_PROBE", args.shore_strike),
                              ("GENERALS_TOWN_PROBE", args.town_strike)]:

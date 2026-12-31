@@ -1,9 +1,11 @@
 """Drive native GPUI input, pause and save/restore in a private Lone Eagle match.
 
 Run from GeneralsRust with installed retail content and a gpui-menu binary
-built with debug assertions enabled for generals_main (for gpui_pointer).
+that supports GPUI control-file input.
 Use --terrain for three same-map restores on a normal play build. That mode
 reports CPU terrain update times, including command submission, not GPU time.
+Both modes compare five seconds of ordered gameplay checksums and RNG state
+against the uninterrupted match after issuing a move order.
 """
 
 import argparse
@@ -25,6 +27,32 @@ def check_frames(log_text, restores):
     if events[1:] != [("restored", frame)] * restores:
         raise RuntimeError(f"Expected {restores} restores at frame {frame}, got {events[1:]}")
     return int(frame)
+
+
+def check_continuation(log_text, restores, ticks):
+    """Match each fixed step against the first uninterrupted run, ignoring poll lag."""
+    frame = check_frames(log_text, restores)
+    branches = re.split(r"handoff (?:saved|restored)=\d+\b", log_text)[1:]
+    sample = re.compile(r"handoff tick=(\d+) crc=([0-9a-f]{8}) rng=(\[(?:[0-9a-f]{8}, ){5}[0-9a-f]{8}\])")
+    expected = []
+    for branch, text in enumerate(branches):
+        rows = sample.findall(text)
+        if len(rows) < ticks:
+            raise RuntimeError(f"Branch {branch} recorded {len(rows)} of {ticks} required steps")
+        for index, (tick, crc, rng) in enumerate(rows[:ticks]):
+            target = frame + index + 1
+            if int(tick) != target:
+                raise RuntimeError(f"Branch {branch} expected frame {target}, got {tick}")
+            if branch == 0:
+                expected.append((crc, rng))
+            elif (crc, rng) != expected[index]:
+                raise RuntimeError(f"Restore {branch} diverged at frame {tick}, "
+                                   f"expected {expected[index]}, got {(crc, rng)}")
+    checksums = len({crc for crc, _ in expected})
+    seeds = len({rng for _, rng in expected})
+    if checksums < 2 or seeds < 2:
+        raise RuntimeError(f"Insufficient gameplay variation ({checksums} checksums, {seeds} RNG states)")
+    return frame, checksums, seeds
 
 
 def check_terrain(log, restores):
@@ -90,32 +118,36 @@ def check(binary, *, terrain=False):
                     world.send(directory, f"gpui_pointer|right_drag|{x}|420")
                     time.sleep(0.025)
                 until(lambda row: row["camera_target"] != before["camera_target"],
-                      "movement from a GPUI drag (requires debug assertions)")
+                      "movement from a GPUI drag")
             finally:
                 world.send(directory, "gpui_pointer|right_up|740|420")
 
             advance(3)
-            world.follow_unit(game, directory, target=(575, 1650))
-            advance(3)
+        world.follow_unit(game, directory, target=(575, 1650))
+        advance(3)
+        if not terrain:
             command("pause", "pause_ok:paused")
             command("pause", "pause_ok:resumed")
             advance(3)
         saved = command("quicksave", "save_ok:quicksave")
         restores = 3 if terrain else 1
+        ticks = 150
+        later = advance(ticks)
         for _ in range(restores):
-            later = advance(30)
             restored = command("quickload", "load_ok:quicksave")
             if not 0 < int(restored["logic_frame"]) < int(later["logic_frame"]):
                 raise RuntimeError("Load reported success without returning to the saved timeline")
-            resumed = advance(6)
+            resumed = advance(ticks)
             if int(resumed["logic_frame"]) <= int(restored["logic_frame"]):
                 raise RuntimeError("Worker did not advance the restored world")
             print(f"Save observed at {saved['logic_frame']}, advanced to {later['logic_frame']}, "
                   f"load observed at {restored['logic_frame']}, resumed through {resumed['logic_frame']}")
+            later = resumed
             if terrain:
                 command("zoom|z=1.0", "camera_zoom_ok:1.000")
-        frame = check_frames(log_path.read_text(errors="replace"), restores)
-        print(f"Snapshot and all {restores} restored worlds matched at frame {frame}")
+        frame, checksums, seeds = check_continuation(log_path.read_text(errors="replace"), restores, ticks)
+        print(f"Restores verified: {restores}. Matched frame {frame} and the next {ticks} steps "
+              f"({checksums} distinct world checksums, {seeds} distinct gameplay RNG states)")
         world.follow_unit(game, directory, target=(615, 1710))
         if terrain:
             advance(6)
@@ -131,6 +163,7 @@ if __name__ == "__main__":
     parser.add_argument("--terrain", action="store_true",
                         help="measure repeated loads and verify terrain reuse without debug input")
     opts = parser.parse_args()
+    os.environ["GENERALS_SIM_THREAD"] = "1"
     if opts.terrain:
-        os.environ.update(GENERALS_TERRAIN_METRICS="1", GENERALS_SIM_THREAD="1")
+        os.environ["GENERALS_TERRAIN_METRICS"] = "1"
     check(opts.binary, terrain=opts.terrain)

@@ -408,7 +408,10 @@ impl CapturedSave {
     pub(crate) fn write(self) -> SaveLoadResult<()> {
         let encoded = self.encode()?;
         write_encoded_save(&self.path, &encoded)?;
-        log::debug!(target: "match_handoff", "handoff saved={}", self.archive.snapshot.frame_number);
+        // Rewind marks share this writer and can finish during a later timeline.
+        if self.path.file_stem() == Some(std::ffi::OsStr::new("quicksave")) {
+            log::debug!(target: "match_handoff", "handoff saved={}", self.archive.snapshot.frame_number);
+        }
         log::info!("Game saved successfully to: {}", self.path.display());
         Ok(())
     }
