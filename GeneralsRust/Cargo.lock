@@ -3269,12 +3269,12 @@ dependencies = [
  "flate2",
  "futures",
  "game_engine",
+ "generals-browser-audio",
  "generals_compression",
  "generals_fx",
  "generals_game_domain",
  "generals_map",
  "getrandom 0.3.4",
- "getrandom 0.4.2",
  "glam",
  "hound",
  "icu_datetime",
@@ -3383,6 +3383,14 @@ dependencies = [
  "serde",
  "slotmap",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "generals-browser-audio"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.2",
+ "rodio",
 ]
 
 [[package]]

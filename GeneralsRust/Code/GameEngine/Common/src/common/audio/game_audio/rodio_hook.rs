@@ -660,7 +660,7 @@ impl RodioPlaybackHook {
             RodioVoice::Flat(sink)
         };
         #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
-        let mixer = self.browser.output.device.mixer();
+        let mixer = self.browser.output.device().mixer();
         #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
         let voice = if let Some(pos) = position.as_ref() {
             let pan = stereo_pan(&listener, orientation.x, orientation.y, pos);

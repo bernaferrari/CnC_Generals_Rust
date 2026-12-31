@@ -392,6 +392,10 @@ fn audio_handle_wrap_and_oldest_limit_victim_follow_unsigned_fifo_order() {
     assert!(manager.active_audio_events.is_empty());
 }
 
+#[cfg(any(
+    all(not(target_arch = "wasm32"), feature = "native-playback"),
+    all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")
+))]
 #[test]
 fn wav_channel_count_reads_fmt_channels() {
     // C++ AudioFileCache::openFile stereo check (MilesAudioManager.cpp:3147-3152).
@@ -425,10 +429,16 @@ fn the_audio_singleton_registers_rodio_not_wwaudio() {
         .downcast::<std::sync::Mutex<AudioManager>>()
         .expect("the_audio type");
     assert!(Arc::ptr_eq(&manager, &live));
+    #[cfg(any(feature = "native-playback", target_arch = "wasm32"))]
     assert!(
         sound_playback_hook_registered(),
         "boot must register the real playback hook"
     );
+    #[cfg(all(not(feature = "native-playback"), not(target_arch = "wasm32")))]
+    {
+        assert!(!sound_playback_hook_registered());
+        assert!(manager.lock().unwrap().open_movie_pcm(44_100, 2, 1.0).is_none());
+    }
 }
 
 #[test]
@@ -490,6 +500,7 @@ fn boot_equivalent_audio_ini_load_resolves_retail_event_names() {
     // C++ AudioManager::init (GameAudio.cpp:186-199) loads Music.ini,
     // SoundEffects.ini, Speech.ini, Voice.ini into m_allAudioEventInfo.
     // addAudioEvent returns AHSV_Error when the name is missing (line 393-395).
+    audio_settings_archive_tests::mount_retail_audio_archive();
     let manager = initialize_global_audio_manager();
     load_audio_event_inis();
     let mut guard = manager.lock().expect("THE_AUDIO lock");

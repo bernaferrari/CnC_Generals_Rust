@@ -19,6 +19,7 @@ mod locality_limits;
 mod playing_list;
 mod registry;
 mod requests;
+#[cfg(any(target_arch = "wasm32", feature = "native-playback"))]
 mod rodio_hook;
 pub use hooks::{
     music_repeats_source_infinitely, register_audio_locality_resolver,
@@ -33,11 +34,24 @@ use hooks::{
 #[cfg(test)]
 use hooks::{play_failure_report_reason_for_tests, reset_play_failure_reports_for_tests};
 pub use registry::{AudioSettings, MiscAudio};
-#[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
+#[cfg(any(
+    all(not(target_arch = "wasm32"), feature = "native-playback"),
+    all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")
+))]
 mod movie_pcm;
-#[cfg(all(target_arch = "wasm32", not(all(target_os = "unknown", feature = "browser-audio"))))]
+#[cfg(not(any(
+    all(not(target_arch = "wasm32"), feature = "native-playback"),
+    all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")
+)))]
 mod movie_pcm {
-    /// Builds without an output device cannot create a movie voice.
+    /// No output can be installed without a playback backend.
+    pub(super) enum MoviePcmOutput {}
+    impl MoviePcmOutput {
+        pub(super) fn open(&self, _: u32, _: u8, _: f32) -> Option<MoviePcmVoice> {
+            match *self {}
+        }
+    }
+
     pub enum MoviePcmVoice {}
     impl MoviePcmVoice {
         pub fn enqueue(&mut self, _: Vec<f32>) { match *self {} }
@@ -52,7 +66,7 @@ mod animation_bridge;
 mod browser;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
 pub use browser::{BrowserAudioContent, BrowserAudioOutput};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-playback"))]
 pub use rodio_hook::{
     install_prewarmed_rodio_sink, register_rodio_playback_hook, spawn_rodio_default_sink_prewarm,
 };
@@ -64,9 +78,12 @@ use crate::common::random_value::RandomState;
 use animation_bridge::{
     apply_loaded_audio_settings_to_manager, read_audio_settings_from_game_fs, AnimatedSoundBridge,
 };
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-playback"))]
 use rodio_hook::get_rodio_stream_handle;
-#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+#[cfg(any(
+    all(not(target_arch = "wasm32"), feature = "native-playback"),
+    all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")
+))]
 use rodio_hook::{wav_channel_count, CachedAudioBytes, RodioPlaybackHook, RodioSinkState, RodioVoice};
 #[cfg(target_arch = "wasm32")]
 use rodio_hook::{register_wasm_playback_hook, WasmPlaybackHook};
@@ -92,13 +109,11 @@ use glam::Mat4;
 use hound::WavReader;
 use indexmap::IndexMap;
 use lewton::inside_ogg::OggStreamReader;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
+use generals_browser_audio::rodio;
 #[cfg(any(
-    not(target_arch = "wasm32"),
-    all(
-        target_arch = "wasm32",
-        target_os = "unknown",
-        feature = "browser-audio"
-    )
+    all(not(target_arch = "wasm32"), feature = "native-playback"),
+    all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")
 ))]
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source, SpatialPlayer};
 use std::cell::RefCell;
@@ -379,7 +394,6 @@ pub struct AudioManager {
     browser_audio_content: Option<Arc<BrowserAudioContent>>,
     #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
     browser_play_failures: browser::FailureLog,
-    #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
     movie_pcm_output: Option<movie_pcm::MoviePcmOutput>,
     // Settings and configuration
     audio_settings: AudioSettings,
@@ -463,9 +477,25 @@ mod audio_settings_archive_tests {
     use crate::common::system::local_file_system::LocalFileSystem;
     use crate::common::system::subsystem_interface::SubsystemInterface as CommonSubsystemInterface;
 
-    fn assets_root() -> Option<std::path::PathBuf> {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Main/assets");
-        root.join("INIZH.big").is_file().then_some(root)
+    /// Replicate the boot mount for installations that ship only BIG archives.
+    pub(super) fn mount_retail_audio_archive() -> bool {
+        use crate::common::system::install_layout::{find_file_case_insensitive, zh_install_roots};
+        let Some(assets) = zh_install_roots()
+            .into_iter()
+            .find(|root| find_file_case_insensitive(root, "INIZH.big").is_some())
+        else {
+            return false;
+        };
+        let file_system = get_file_system();
+        let mut guard = file_system.lock().expect("FileSystem lock");
+        let local: &mut LocalFileSystem = guard.ensure_backend(LocalFileSystem::new);
+        local.add_search_path(&assets);
+        let big: &mut BigArchiveBackend = guard.ensure_backend(BigArchiveBackend::new);
+        big.add_search_path(&assets);
+        big.reset();
+        guard.clear_cache();
+        CommonSubsystemInterface::init(&mut *guard).expect("mount retail audio assets");
+        true
     }
 
     /// (c) When the loose AudioSettings.ini fails to parse, the retail
@@ -473,22 +503,10 @@ mod audio_settings_archive_tests {
     /// live mix values instead of the compiled defaults.
     #[test]
     fn archived_audio_settings_apply_retail_mix_values() {
-        let Some(assets) = assets_root() else {
-            eprintln!("skipping: no INIZH.big under Main/assets");
+        if !mount_retail_audio_archive() {
+            eprintln!("skipping: no retail INIZH.big");
             return;
-        };
-        {
-            let file_system = get_file_system();
-            let mut guard = file_system.lock().expect("FileSystem lock");
-            let local: &mut LocalFileSystem = guard.ensure_backend(LocalFileSystem::new);
-            local.add_search_path(&assets);
-            let big: &mut BigArchiveBackend = guard.ensure_backend(BigArchiveBackend::new);
-            big.add_search_path(&assets);
-            big.reset();
-            guard.clear_cache();
-            let _ = CommonSubsystemInterface::init(&mut *guard);
         }
-
         load_audio_event_inis();
 
         let settings = crate::common::ini::ini_audio_settings::get_audio_settings()

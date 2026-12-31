@@ -111,19 +111,7 @@ pub struct MiscAudio {
 impl AudioManager {
 
     pub fn open_movie_pcm(&self, sample_rate: u32, channels: u8, gain: f32) -> Option<MoviePcmVoice> {
-        #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
-        {
-            if sample_rate == 0 || channels == 0 {
-                return None;
-            }
-            let output = self.movie_pcm_output.as_ref()?;
-            Some(MoviePcmVoice::new(output.mixer.clone(), sample_rate, channels, gain))
-        }
-        #[cfg(all(target_arch = "wasm32", not(all(target_os = "unknown", feature = "browser-audio"))))]
-        {
-            let _ = (sample_rate, channels, gain);
-            None
-        }
+        self.movie_pcm_output.as_ref()?.open(sample_rate, channels, gain)
     }
 
     pub fn new() -> Self {
@@ -134,7 +122,6 @@ impl AudioManager {
             browser_audio_content: None,
             #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
             browser_play_failures: Default::default(),
-            #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
             movie_pcm_output: None,
             audio_settings: AudioSettings::default(),
             misc_audio: MiscAudio::default(),

@@ -150,7 +150,7 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
     // C++ `AudioManager::init` (GameAudio.cpp) copies preferred slider volumes.
     // `new()` leaves effective music/sound/speech volumes at 0 until init.
     created.init();
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-playback"))]
     {
         if crate::common::global_data::read().writable.audio_on {
             created.movie_pcm_output =
@@ -172,7 +172,7 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
         }
         *slot = Some(manager.clone());
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-playback"))]
     register_rodio_playback_hook();
     #[cfg(target_arch = "wasm32")]
     register_wasm_playback_hook();

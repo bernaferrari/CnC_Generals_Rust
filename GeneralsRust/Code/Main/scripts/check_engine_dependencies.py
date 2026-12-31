@@ -32,10 +32,10 @@ def dependency_errors(workspace: Path) -> list[str]:
     metadata = json.loads(cargo("metadata", "--format-version", "1", "--no-deps"))
     packages = {package["name"] for package in metadata["packages"]}
 
-    def dependencies(root: str, *args: str) -> set[str]:
+    def dependencies(root: str) -> set[str]:
         tree = cargo(
             "tree", "-p", root, "--edges", "normal", "--all-features",
-            "--target", "all", "--prefix", "none", *args,
+            "--target", "all", "--prefix", "none",
         )
         return {line.split()[0] for line in tree.splitlines() if line.strip()}
 
@@ -51,10 +51,6 @@ def dependency_errors(workspace: Path) -> list[str]:
             errors.append(f"Cargo returned no dependency tree for {root}")
             continue
         forbidden = (packages - allowed - {root}) | GRAPHICS | AUDIO
-        if root == SIM and "game_engine" in names and names & AUDIO:
-            # Common still pulls in native audio. Reject any additional route.
-            other_paths = dependencies(root, "--prune", "game_engine")
-            forbidden -= AUDIO - other_paths
         for name in sorted(names & forbidden):
             errors.append(
                 f"{root} depends on {name}. Inspect with cargo tree -p {root} "

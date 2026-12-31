@@ -9,7 +9,7 @@ from check_engine_dependencies import dependency_errors
 
 
 class EngineDependencies(unittest.TestCase):
-    def check(self, sim="", presentation="", common="", domain="", terrain=""):
+    def check(self, sim="", presentation="", common="", domain=""):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "Cargo.toml").write_text(
@@ -21,7 +21,6 @@ class EngineDependencies(unittest.TestCase):
                 "generals_presentation": presentation,
                 "generals-sim": sim,
                 "game_engine": common,
-                "generals_map": terrain,
                 "game-client-rust": "",
                 "rodio": "",
                 "wgpu": "",
@@ -38,9 +37,10 @@ class EngineDependencies(unittest.TestCase):
 
     def test_dev_edges_and_unselected_common_features_are_excluded(self):
         self.assertEqual([], self.check(
-            sim='[dependencies]\ngame_engine.path = "../game_engine"\n'
+            sim='[dependencies]\ngame_engine = { path = "../game_engine", default-features = false }\n'
                 '[dev-dependencies]\ngame-client-rust.path = "../game-client-rust"',
-            common='[dependencies]\nrodio.path = "../rodio"\n'
+            common='[features]\ndefault = ["dep:rodio"]\n'
+                   '[dependencies]\nrodio = { path = "../rodio", optional = true }\n'
                    'wgpu = { path = "../wgpu", optional = true }',
             presentation='[dependencies]\ngenerals_game_domain.path = "../generals_game_domain"',
         ))
@@ -58,11 +58,10 @@ class EngineDependencies(unittest.TestCase):
         self.assertEqual(1, len(errors))
         self.assertIn("generals_game_domain depends on generals-sim", errors[0])
 
-    def test_transitive_graphics_and_second_audio_route_are_rejected(self):
+    def test_transitive_graphics_and_audio_through_common_are_rejected(self):
         errors = self.check(
-            sim='[dependencies]\ngame_engine.path = "../game_engine"\ngenerals_map.path = "../generals_map"',
+            sim='[dependencies]\ngame_engine.path = "../game_engine"',
             common='[dependencies]\nrodio.path = "../rodio"\nwgpu.path = "../wgpu"',
-            terrain='[dependencies]\nrodio.path = "../rodio"',
         )
         self.assertEqual(2, len(errors))
         self.assertIn("generals-sim depends on rodio", errors[0])

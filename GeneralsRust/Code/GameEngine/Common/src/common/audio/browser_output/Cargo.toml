@@ -1,0 +1,14 @@
+[package]
+name = "generals-browser-audio"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+rodio = { workspace = true, features = ["wasm-bindgen"] }
+# Rodio uses rand for dithering. Browser entropy comes from Web Crypto.
+getrandom_04 = { package = "getrandom", version = "0.4.2", features = ["wasm_js"] }

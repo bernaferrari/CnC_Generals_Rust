@@ -7,21 +7,7 @@ use crate::common::system::{
 };
 use std::collections::HashSet;
 
-/// An application opens one output synchronously from its browser input callback.
-#[derive(Clone)]
-pub struct BrowserAudioOutput {
-    pub(super) device: Arc<MixerDeviceSink>,
-}
-
-impl BrowserAudioOutput {
-    /// Call directly from a trusted click or key callback, before yielding.
-    pub fn open_from_user_gesture() -> Result<Self, String> {
-        let mut device = DeviceSinkBuilder::open_default_sink()
-            .map_err(|error| format!("Cannot open browser audio: {error}"))?;
-        device.log_on_drop(false);
-        Ok(Self { device: Arc::new(device) })
-    }
-}
+pub use generals_browser_audio::BrowserAudioOutput;
 
 /// Authored audio available to this application's receiving manager.
 pub struct BrowserAudioContent {
@@ -135,7 +121,7 @@ impl AudioManager {
             }),
         ));
         self.movie_pcm_output = Some(movie_pcm::MoviePcmOutput::from_device(
-            output.device.clone(),
+            Arc::clone(output.device()),
         ));
         self.browser_audio_content = Some(content);
     }

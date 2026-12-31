@@ -76,9 +76,11 @@ sysinfo = { workspace = true, optional = true }
 count_script_usage = []
 # Test-only: per-thread owned CommonServices for tests that never publish a world.
 test-ambient-services = []
-default = []
-audio = ["symphonia", "realfft"]
-browser-audio = ["audio", "dep:rodio", "rodio/wasm-bindgen"]
+# Simulation callers disable defaults. The game and legacy tools keep native output.
+default = ["native-playback"]
+native-playback = ["dep:rodio"]
+audio = ["native-playback", "symphonia", "realfft"]
+browser-audio = ["audio", "dep:generals-browser-audio"]
 windows = []
 sysinfo = ["dep:sysinfo"]
 legacy-files = []
@@ -101,21 +103,21 @@ test = true
 tempfile = {workspace = true}
 # Self dev-dep enables the per-thread owned CommonServices fallback for this
 # crate's own unit tests only (same trick gamelogic uses for its dev-deps).
-game_engine = { path = ".", features = ["test-ambient-services"] }
+game_engine = { path = ".", default-features = false, features = ["test-ambient-services"] }
 futures = {workspace = true}
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rodio = { workspace = true, features = ["symphonia", "wav"] }
+rodio = { workspace = true, optional = true }
 symphonia = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1.1"
 web-sys = { version = "0.3", features = ["Storage", "Window"] }
 getrandom_03 = { package = "getrandom", version = "0.3.4", features = ["wasm_js"] }
-getrandom_04 = { package = "getrandom", version = "0.4.2", features = ["wasm_js"] }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-rodio = { workspace = true, optional = true }
+# Keep native defaults from activating a Web Audio backend in non-browser builds.
+generals-browser-audio = { path = "src/common/audio/browser_output", optional = true }
 
 # Native Windows URL launching is compiled by target, independently of features.
 [target.'cfg(windows)'.dependencies]
