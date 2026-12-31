@@ -2,7 +2,8 @@
 
 use crate::terrain_height_map::TerrainHeightMap;
 use crate::terrain_water::{
-    WaterGridSettings, WaterGridState, WaterSurface, select_water_surface, water_grid_setting_index,
+    WaterGridHeights, WaterGridSettings, WaterGridState, WaterSurface, select_water_surface,
+    water_grid_setting_index,
 };
 use crate::water_transitions::{
     WATER_GRID_NAME_CPP, WaterTransition, WaterTransitions, is_grid_water_name,
@@ -251,7 +252,7 @@ impl TerrainRegions {
         logical_height_at(
             &self.trigger_areas,
             &self.water_handles_by_trigger_id,
-            Some(&self.water_grid),
+            || self.water_grid.height_at(x, y),
             x,
             y,
         )
@@ -260,19 +261,10 @@ impl TerrainRegions {
     /// Share the ordered polygons and their handles until the next edit.
     /// Only the enabled grid's height inputs belong to a logical observation.
     pub fn observe_water(&self) -> WaterObservation {
-        let grid = &self.water_grid;
         WaterObservation {
             polygons: self.water_polygons(),
             handles: Arc::clone(&self.water_handles_by_trigger_id),
-            grid: grid.enabled.then(|| {
-                Arc::new(WaterGridState {
-                    enabled: true,
-                    transform: grid.transform,
-                    resolution: grid.resolution,
-                    height_deltas: grid.height_deltas.clone(),
-                    ..Default::default()
-                })
-            }),
+            grid: self.water_grid.observe_heights(),
         }
     }
 
@@ -712,12 +704,12 @@ impl TerrainRegions {
 pub struct WaterObservation {
     polygons: WaterPolygons,
     handles: Arc<HashMap<Int, WaterHandle>>,
-    grid: Option<Arc<WaterGridState>>,
+    grid: Option<WaterGridHeights>,
 }
 
 impl WaterObservation {
     pub fn water_height_at_location(&self, x: f32, y: f32) -> Option<f32> {
-        logical_height_at(&self.polygons.0, &self.handles, self.grid.as_deref(), x, y)
+        logical_height_at(&self.polygons.0, &self.handles, || self.grid.as_ref()?.height_at(x, y), x, y)
     }
 
     pub fn water_polygons(&self) -> WaterPolygons {
@@ -728,11 +720,11 @@ impl WaterObservation {
 fn logical_height_at(
     areas: &PolygonTriggerList,
     handles: &HashMap<Int, WaterHandle>,
-    grid: Option<&WaterGridState>,
+    grid_height: impl FnOnce() -> Option<f32>,
     x: f32,
     y: f32,
 ) -> Option<f32> {
-    match select_at(areas, x, y, || grid?.height_at(x, y))? {
+    match select_at(areas, x, y, grid_height)? {
         WaterSurface::Grid(height) => Some(height),
         WaterSurface::Polygon { trigger_id, .. } => {
             handles.get(&trigger_id).map(WaterHandle::get_current_height)
@@ -796,14 +788,14 @@ mod water_observation_tests {
         let grid = regions.water_grid_state_mut();
         grid.transform = Mat4::from_translation(Vec3::new(100., 200., 7.25));
         grid.resolution = (4., 4., 10.);
-        grid.height_deltas.insert((1, 2), 3.5);
+        grid.height_deltas_mut().insert((1, 2), 3.5);
         grid.mesh_motion.insert((1, 2), Default::default());
         let disabled = regions.observe_water();
         assert!(disabled.grid.is_none());
 
         regions.water_grid_state_mut().enabled = true;
         let shown = regions.observe_water();
-        assert!(shown.grid.as_ref().unwrap().mesh_motion.is_empty());
+        assert!(shown.grid.is_some());
         for (x, y, expected) in [
             (115., 225., Some(10.75)),
             (130., 230., Some(7.25)),
@@ -812,7 +804,7 @@ mod water_observation_tests {
             assert_eq!(regions.water_height_at_location(x, y), expected);
             assert_eq!(shown.water_height_at_location(x, y), expected);
         }
-        regions.water_grid_state_mut().height_deltas.clear();
+        regions.water_grid_state_mut().height_deltas_mut().clear();
         assert_eq!(regions.water_height_at_location(115., 225.), Some(7.25));
         assert_eq!(shown.water_height_at_location(115., 225.), Some(10.75));
         assert_eq!(disabled.water_height_at_location(115., 225.), None);
@@ -840,7 +832,7 @@ mod water_observation_tests {
         grid.enabled = true;
         grid.resolution = (4., 4., 10.);
         grid.transform = Mat4::from_translation(Vec3::new(0., 0., 12.));
-        grid.height_deltas.insert((1, 1), -0.25);
+        grid.height_deltas_mut().insert((1, 1), -0.25);
         let shown = regions.observe_water();
         for (at, expected) in [(5., 12.), (15., 12.75)] {
             assert_eq!(regions.water_height_at_location(at, at), Some(expected));

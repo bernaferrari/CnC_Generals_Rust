@@ -5,18 +5,18 @@ use glam::{IVec2, Vec2};
 
 #[derive(Debug, Default, Clone)]
 pub struct TerrainBoundaries {
-    authored: Vec<IVec2>,
+    authored: std::sync::Arc<[IVec2]>,
     active: i32,
 }
 
 impl TerrainBoundaries {
     /// Installing map geometry keeps the receiving boundary selection until reset.
     pub fn replace(&mut self, authored: Vec<IVec2>) {
-        self.authored = authored;
+        self.authored = authored.into();
     }
 
     pub fn clear(&mut self) {
-        self.authored.clear();
+        self.authored = Default::default();
         self.active = 0;
     }
 
@@ -39,7 +39,7 @@ impl TerrainBoundaries {
 
     pub fn maximum_extent(&self) -> Vec2 {
         let mut maximum = Vec2::ZERO;
-        for boundary in &self.authored {
+        for boundary in self.authored.iter() {
             maximum = maximum.max(boundary.as_vec2() * MAP_XY_FACTOR);
         }
         maximum

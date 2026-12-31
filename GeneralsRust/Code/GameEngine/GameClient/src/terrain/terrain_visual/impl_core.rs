@@ -515,7 +515,8 @@ impl TerrainVisualImpl {
                 .height_deltas
                 .iter()
                 .map(|(k, v)| (*k, *v))
-                .collect(),
+                .collect::<std::collections::HashMap<_, _>>()
+                .into(),
             mesh_motion: self
                 .water.water_grid
                 .point_motions

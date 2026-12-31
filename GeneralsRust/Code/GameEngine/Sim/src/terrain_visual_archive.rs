@@ -113,7 +113,7 @@ mod tests {
             status: 0x82,
             preferred_height: 17,
         };
-        source.height_deltas.insert(key, 1.75);
+        source.height_deltas_mut().insert(key, 1.75);
         source.mesh_motion.insert(key, motion);
         let mut matrix = Mat4::from_translation(Vec3::new(4.0, 5.0, 6.0));
         matrix.x_axis.w = 2.0;

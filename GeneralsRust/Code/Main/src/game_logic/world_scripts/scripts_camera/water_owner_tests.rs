@@ -336,7 +336,7 @@ fn water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields()
                 let grid = terrain.regions_mut().water_grid_state_mut();
                 grid.enabled = true;
                 grid.resolution = (2.0, 2.0, 10.0);
-                grid.height_deltas.insert((1, 1), 3.5);
+                grid.height_deltas_mut().insert((1, 1), 3.5);
                 grid.mesh_motion.insert(
                     (1, 1),
                     generals_sim::terrain::WaterGridMeshMotion {
@@ -649,7 +649,7 @@ fn owned_grid_water_queries_and_detached_terrain_construction_ignore_active_worl
                 grid.enabled = true;
                 grid.set_resolution(20.0, 20.0, 10.0);
                 grid.set_height(base);
-                grid.height_deltas.insert((2, 2), delta);
+                grid.height_deltas_mut().insert((2, 2), delta);
             }
             let active = second.services.world_services.clone();
             gamelogic::system::engine_stores::with_world_services(&active, || {

@@ -2,6 +2,7 @@
 use glam::{Mat4, Vec3};
 use generals_game_domain::terrain::WaterGridCellSnapshot;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Mutable water mesh and authored settings for the receiving simulation.
 #[derive(Clone, Debug, PartialEq)]
@@ -11,7 +12,8 @@ pub struct WaterGridState {
     pub resolution: (f32, f32, f32),
     pub height_clamps: (f32, f32),
     pub attenuation: (f32, f32, f32, f32),
-    pub height_deltas: HashMap<(i32, i32), f32>,
+    /// Published water samples share these sparse cells until the next edit.
+    pub height_deltas: Arc<HashMap<(i32, i32), f32>>,
     pub mesh_motion: HashMap<(i32, i32), WaterGridMeshMotion>,
 }
 
@@ -31,7 +33,7 @@ impl Default for WaterGridState {
             resolution: (0.0, 0.0, 1.0),
             height_clamps: (0.0, 0.0),
             attenuation: (0.0, 0.0, 0.0, 0.0),
-            height_deltas: HashMap::new(),
+            height_deltas: Arc::default(),
             mesh_motion: HashMap::new(),
         }
     }
@@ -124,9 +126,14 @@ impl WaterGridState {
             };
         }
 
-        let mut grid = self.clone();
-        grid.height_deltas.clear();
-        grid.mesh_motion.clear();
+        // A restore replaces the sparse mesh, even when retained frames still
+        // sample the previous one. Do not copy cells just to discard them.
+        let mut grid = Self {
+            height_deltas: Arc::default(),
+            mesh_motion: HashMap::new(),
+            ..*self
+        };
+        let heights = Arc::make_mut(&mut grid.height_deltas);
         let mut keys = HashSet::with_capacity(cells.len());
         for cell in cells {
             let key = (cell.x, cell.y);
@@ -136,7 +143,7 @@ impl WaterGridState {
                 );
             }
             if cell.height_delta.to_bits() != 0 {
-                grid.height_deltas.insert(key, cell.height_delta);
+                heights.insert(key, cell.height_delta);
             }
             if cell.velocity.to_bits() != 0 || cell.status != 0 || cell.preferred_height != 0 {
                 grid.mesh_motion.insert(
@@ -160,15 +167,39 @@ impl WaterGridState {
     }
 
     pub fn height_at(&self, x: f32, y: f32) -> Option<f32> {
-        sample_grid_height(self, x, y)
+        self.sampling_basis()?.height_at(&self.height_deltas, x, y)
     }
+
+    pub fn height_deltas_mut(&mut self) -> &mut HashMap<(i32, i32), f32> {
+        Arc::make_mut(&mut self.height_deltas)
+    }
+
+    fn sampling_basis(&self) -> Option<GridBasis> {
+        let (width, height, size) = self.resolution;
+        if !self.enabled || width < 1.0 || height < 1.0 || size <= 0.0 {
+            return None;
+        }
+        Some(GridBasis {
+            inverse: self.transform.inverse(),
+            resolution: self.resolution,
+            base: self.transform.w_axis.z,
+        })
+    }
+
+    pub(crate) fn observe_heights(&self) -> Option<WaterGridHeights> {
+        Some(WaterGridHeights {
+            basis: self.sampling_basis()?,
+            deltas: Arc::clone(&self.height_deltas),
+        })
+    }
+
     pub fn set_resolution(&mut self, x: f32, y: f32, size: f32) {
         self.resolution.2 = size.max(f32::EPSILON);
         // W3DWater.cpp only reallocates when X changes.
         if self.resolution.0 != x {
             self.resolution.0 = x;
             self.resolution.1 = y;
-            self.height_deltas.clear();
+            self.height_deltas = Arc::default();
             self.mesh_motion.clear();
         }
     }
@@ -210,32 +241,69 @@ impl WaterGridState {
     }
 }
 
-fn sample_grid_height(grid: &WaterGridState, world_x: f32, world_y: f32) -> Option<f32> {
-    if !grid.enabled {
-        return None;
-    }
-    let (grid_x, grid_y) = world_to_grid(grid, world_x, world_y)?;
-    let ix = grid_x as i32;
-    let iy = grid_y as i32;
-    let base = grid.transform.w_axis.z;
-    Some(base + grid.height_deltas.get(&(ix, iy)).copied().unwrap_or(0.0))
+/// Keep the inverse used by every contact in a frame. The live grid can
+/// change its public transform independently, so it derives a fresh basis.
+#[derive(Clone)]
+struct GridBasis {
+    inverse: Mat4,
+    resolution: (f32, f32, f32),
+    base: f32,
 }
 
-fn world_to_grid(grid: &WaterGridState, world_x: f32, world_y: f32) -> Option<(f32, f32)> {
-    let (grid_cells_x, grid_cells_y, cell_size) = grid.resolution;
-    if grid_cells_x < 1.0 || grid_cells_y < 1.0 || cell_size <= 0.0 {
-        return None;
+impl GridBasis {
+    fn height_at(&self, deltas: &HashMap<(i32, i32), f32>, x: f32, y: f32) -> Option<f32> {
+        let (width, height, size) = self.resolution;
+        let local = self.inverse.transform_point3(Vec3::new(x, y, 0.0));
+        let gx = local.x / size;
+        let gy = local.y / size;
+        if gx < 0.0 || gy < 0.0 || gx > width - 1.0 || gy > height - 1.0 {
+            return None;
+        }
+        Some(self.base + deltas.get(&(gx as i32, gy as i32)).copied().unwrap_or(0.0))
     }
-    let local = grid
-        .transform
-        .inverse()
-        .transform_point3(Vec3::new(world_x, world_y, 0.0));
-    let grid_x = local.x / cell_size;
-    let grid_y = local.y / cell_size;
-    if grid_x < 0.0 || grid_y < 0.0 || grid_x > grid_cells_x - 1.0 || grid_y > grid_cells_y - 1.0 {
-        return None;
+}
+
+/// An immutable height query has no mesh velocity, clamps or update state.
+#[derive(Clone)]
+pub(crate) struct WaterGridHeights {
+    basis: GridBasis,
+    deltas: Arc<HashMap<(i32, i32), f32>>,
+}
+
+impl WaterGridHeights {
+    pub(crate) fn height_at(&self, x: f32, y: f32) -> Option<f32> {
+        self.basis.height_at(&self.deltas, x, y)
     }
-    Some((grid_x, grid_y))
+}
+
+#[test]
+fn retained_grid_shares_cells_and_keeps_its_rotated_basis_across_edits_and_restore() {
+    let mut grid = WaterGridState {
+        enabled: true,
+        transform: Mat4::from_translation(Vec3::new(80., 30., 7.))
+            * Mat4::from_rotation_z(0.72),
+        resolution: (20., 15., 4.),
+        ..Default::default()
+    };
+    grid.height_deltas_mut().insert((1, 2), 3.5);
+    let saved = grid.capture_cells();
+    let point = grid.transform.transform_point3(Vec3::new(6., 10., 0.));
+    let first = grid.observe_heights().unwrap();
+    grid.set_height(18.);
+    let second = grid.observe_heights().unwrap();
+    assert!(Arc::ptr_eq(&first.deltas, &grid.height_deltas));
+    assert!(Arc::ptr_eq(&first.deltas, &second.deltas));
+    assert_eq!(first.height_at(point.x, point.y), Some(10.5));
+    assert_eq!(second.height_at(point.x, point.y), Some(21.5));
+    grid.height_deltas_mut().insert((1, 2), -1.);
+    assert!(!Arc::ptr_eq(&first.deltas, &grid.height_deltas));
+    assert_eq!(grid.height_at(point.x, point.y), Some(17.));
+    let restored = grid.with_saved_cells(true, &saved).unwrap();
+    assert_eq!(restored.height_at(point.x, point.y), Some(21.5));
+    grid.set_resolution(21., 15., 4.);
+    assert!(grid.height_deltas.is_empty());
+    assert_eq!(first.height_at(point.x, point.y), Some(10.5));
+    assert_eq!(second.height_at(point.x, point.y), Some(21.5));
 }
 
 /// The highest polygon at the query point, with the grid winning a tie.
@@ -277,7 +345,7 @@ mod tests {
             resolution: (2.0, 3.0, 10.0),
             ..Default::default()
         };
-        grid.height_deltas
+        grid.height_deltas_mut()
             .extend([((3, 4), 2.0), ((1, 0), -0.0), ((0, 0), 0.0), ((4, 4), 19.0)]);
         grid.mesh_motion.insert(
             (1, 0),
