@@ -17,6 +17,7 @@ pub struct UnpauseSpecialPowerUpgradeModuleData {
     module_tag_name_key: NameKeyType,
     pub upgrade_mux_data: UpgradeMuxData,
     special_power_template: Option<Arc<SpecialPowerTemplate>>,
+    unresolved_template: Option<AsciiString>,
 }
 
 impl Default for UnpauseSpecialPowerUpgradeModuleData {
@@ -25,6 +26,7 @@ impl Default for UnpauseSpecialPowerUpgradeModuleData {
             module_tag_name_key: 0,
             upgrade_mux_data: UpgradeMuxData::default(),
             special_power_template: None,
+            unresolved_template: None,
         }
     }
 }
@@ -34,6 +36,14 @@ impl_module_data!(UnpauseSpecialPowerUpgradeModuleData);
 impl UnpauseSpecialPowerUpgradeModuleData {
     pub fn special_power_template(&self) -> Option<&Arc<SpecialPowerTemplate>> {
         self.special_power_template.as_ref()
+    }
+
+    /// A map may declare capture behavior without a SpecialPower catalog row.
+    /// Keep its token on this module so admission and upgrade dispatch agree.
+    pub fn special_power_template_name(&self) -> Option<&str> {
+        self.special_power_template()
+            .map(|template| template.get_name())
+            .or_else(|| self.unresolved_template.as_ref().map(AsciiString::as_str))
     }
 
     /// Parses all `UpgradeMux` fields (including `FXListUpgrade`) and delegates
@@ -52,6 +62,7 @@ impl UnpauseSpecialPowerUpgradeModuleData {
                     let token = tokens.first().ok_or(INIError::InvalidData)?;
                     let name = AsciiString::from(*token);
                     data.special_power_template = load_template(ini, &name);
+                    data.unresolved_template = data.special_power_template.is_none().then_some(name);
                     Ok(true)
                 } else {
                     Ok(false)

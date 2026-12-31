@@ -293,13 +293,24 @@ impl Object {
     /// UnpauseSpecialPowerUpgrade.cpp:59-68 walks every matching module.
     /// Several modules may share a template, regardless of command support.
     pub(in crate::game_logic) fn unpause_matching_power_modules(&mut self, template: &str) {
+        use crate::game_logic::CapturePowerKind;
+        let definition = &self.thing.template;
         let timers = &mut self.abilities.special_powers.authored_special_power_timers;
-        for module in &self.thing.template.powers.special_power_modules {
+        for module in &definition.powers.special_power_modules {
             if module.special_power_template.eq_ignore_ascii_case(template)
                 && let Some((_, paused)) = timers.get_mut(&module.source_index)
             {
                 *paused = paused.saturating_sub(1);
             }
+        }
+        // Mirror init_special_power_ctor_arms. Capture uses the command timer
+        // only when no admitted SpecialAbility owns that command's clock.
+        if definition.capture.starts_paused
+            && let Some(power) = definition.capture.power.special_power_type()
+            && definition.special_power_module_for_command(&power).is_none()
+            && CapturePowerKind::from_special_power_template(template) == definition.capture.power
+        {
+            self.pause_special_power_countdown(&power, false);
         }
     }
 

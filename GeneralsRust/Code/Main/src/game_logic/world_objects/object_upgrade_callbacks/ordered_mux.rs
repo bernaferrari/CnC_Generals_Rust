@@ -411,10 +411,10 @@ impl GameLogic {
         match module {
             AuthoredOrderedUpgrade::Named(_, NamedUpgrade::UnpauseSpecialPower(power)) => {
                 let data = power.read()?;
-                if let Some(template) = data.special_power_template()
+                if let Some(template) = data.special_power_template_name()
                     && let Some(object) = self.objects.get_mut(&object_id)
                 {
-                    object.unpause_matching_power_modules(template.get_name());
+                    object.unpause_matching_power_modules(template);
                     if let Some(upgrade) = pending_upgrade {
                         self.behavior
                             .upgrade_effects
