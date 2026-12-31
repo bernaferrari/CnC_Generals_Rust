@@ -99,35 +99,6 @@ impl RawTemplateFlagUpgrades {
     }
 }
 
-/// `UnpauseSpecialPowerUpgrade` modules a template authors that are triggered
-/// by `has` (UnpauseSpecialPowerUpgrade.cpp: `upgradeImplementation` calls
-/// `pauseCountdown(FALSE)` on the module's `SpecialPowerTemplate`). Capture,
-/// Radar Van Scan, Booby Trap and Helix bombs all arrive through this module;
-/// no unit or upgrade name selects the power.
-pub(crate) fn authored_unpause_powers(
-    template: &ThingTemplate,
-    has: impl Fn(&str) -> bool,
-) -> Vec<crate::command_system::SpecialPowerType> {
-    let Some(definition) = template.modules.receiving_object_definition.as_deref() else {
-        return Vec::new();
-    };
-    definition
-        .behavior_modules
-        .iter()
-        .filter(|module| {
-            module
-                .class_name
-                .eq_ignore_ascii_case("UnpauseSpecialPowerUpgrade")
-                && upgrade_mux_triggers(module, &has)
-        })
-        .filter_map(|module| {
-            crate::command_system::special_power_type_from_template_name(
-                module.attribute("SpecialPowerTemplate")?.trim(),
-            )
-        })
-        .collect()
-}
-
 /// Whether the template authors a `StealthUpgrade` triggered by `has`
 /// (StealthUpgrade.cpp: `upgradeImplementation` sets OBJECT_STATUS_CAN_STEALTH
 /// for the module's owner). Camouflage and Camo Netting both arrive through
@@ -726,8 +697,6 @@ mod tests {
 
 #[cfg(test)]
 mod unpause_tests {
-    use super::authored_unpause_powers;
-    use crate::command_system::SpecialPowerType;
     use crate::game_logic::{GameLogic, Team};
 
     #[test]
@@ -747,15 +716,13 @@ mod unpause_tests {
             .unwrap();
         let plain = world.create_object("PlainScanner", Team::GLA, glam::Vec3::ZERO).unwrap();
         let named = world.create_object("GLAVehicleRadarVan", Team::GLA, glam::Vec3::ZERO).unwrap();
-        let powers = |id, upgrade: &'static str| {
-            authored_unpause_powers(&world.host_object(id).unwrap().thing().template, |n| {
-                n == upgrade
-            })
+        let would_upgrade = |id, upgrade| {
+            world.authored_object_would_upgrade(world.host_object(id).unwrap(), upgrade)
         };
-        assert_eq!(powers(plain, "Upgrade_GLARadarVanScan"), vec![SpecialPowerType::RadarScan]);
-        assert!(powers(plain, "Upgrade_Unrelated").is_empty());
+        assert!(would_upgrade(plain, "Upgrade_GLARadarVanScan"));
+        assert!(!would_upgrade(plain, "Upgrade_Unrelated"));
         // The retail name alone authors nothing.
-        assert!(powers(named, "Upgrade_GLARadarVanScan").is_empty());
+        assert!(!would_upgrade(named, "Upgrade_GLARadarVanScan"));
     }
 }
 
@@ -1110,10 +1077,7 @@ mod replay_tests {
         assert!(world.host_object(plain).unwrap().armament.slot(2).is_none());
     }
 
-    /// Object::initObject -> updateUpgradeModules: a unit created after its
-    /// Player completed the triggering upgrade has StartsPaused lifted.
-    #[test]
-    fn unit_created_after_upgrade_has_authored_power_unpaused() {
+    fn bomber_world(triggers: &str) -> GameLogic {
         let mut world = GameLogic::new();
         let mut owner = Player::new(0, Team::China, "Owner", true);
         owner.add_completed_upgrade("Upgrade_TestUnpause");
@@ -1136,10 +1100,9 @@ mod replay_tests {
                 crate::assets::ReceivingObjectContent::from_sources_with_catalogs(
                     [(
                         "receiving-unpause-replay.ini".into(),
-                        "Object PlainBomber\nKindOf = VEHICLE SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\n\
+                        format!("Object PlainBomber\nKindOf = VEHICLE SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\n\
                          Behavior = SpecialAbility AbilityTag\nSpecialPowerTemplate = SpecialAbilityHelixNapalmBomb\nStartsPaused = Yes\nEnd\n\
-                         Behavior = UnpauseSpecialPowerUpgrade UnpauseTag\nSpecialPowerTemplate = SpecialAbilityHelixNapalmBomb\nTriggeredBy = Upgrade_TestUnpause\nEnd\nEnd\n"
-                            .into(),
+                         Behavior = UnpauseSpecialPowerUpgrade UnpauseTag\nSpecialPowerTemplate = SpecialAbilityHelixNapalmBomb\n{triggers}\nEnd\nEnd\n"),
                     )],
                     sciences,
                     std::sync::Arc::new(actions),
@@ -1147,6 +1110,44 @@ mod replay_tests {
                 .unwrap(),
             )
             .unwrap();
+        world
+    }
+
+    #[test]
+    fn unpause_at_birth_respects_conflicting_player_research() {
+        let mut world = bomber_world("TriggeredBy = Upgrade_TestUnpause\nConflictsWith = Upgrade_Block");
+        world.roster.players.get_mut(&0).unwrap().add_completed_upgrade("Upgrade_Block");
+        let id = world.create_object_for_player("PlainBomber", 0, glam::Vec3::ZERO).unwrap();
+        assert!(world.host_object(id).unwrap()
+            .is_special_power_countdown_paused(&SpecialPowerType::HelixNapalmBomb));
+    }
+
+    #[test]
+    fn unpause_combines_grants_and_never_consumes_a_later_script_pause() {
+        let mut world = bomber_world(
+            "TriggeredBy = Upgrade_TestUnpause Upgrade_Key\nRequiresAllTriggers = Yes",
+        );
+        crate::game_logic::host_upgrade_rules::register_test_upgrade(
+            &mut world, "Upgrade_Key", "OBJECT", 0, 1,
+        );
+        let id = world.create_object_for_player("PlainBomber", 0, glam::Vec3::ZERO).unwrap();
+        let bomb = SpecialPowerType::HelixNapalmBomb;
+        assert!(world.host_object(id).unwrap().is_special_power_countdown_paused(&bomb));
+        world.apply_upgrade_to_object(id, "Upgrade_Key");
+        assert!(!world.host_object(id).unwrap().is_special_power_countdown_paused(&bomb));
+        world.objects.get_mut(&id).unwrap().pause_special_power_countdown(&bomb, true);
+        world.apply_upgrade_to_object(id, "Upgrade_Key");
+        assert!(world.host_object(id).unwrap().is_special_power_countdown_paused(&bomb));
+        assert!(world.remove_object_upgrade_with_receiving_rules(id, "Upgrade_Key"));
+        world.apply_upgrade_to_object(id, "Upgrade_Key");
+        assert!(!world.host_object(id).unwrap().is_special_power_countdown_paused(&bomb));
+    }
+
+    /// Object::initObject -> updateUpgradeModules: a unit created after its
+    /// Player completed the triggering upgrade has StartsPaused lifted.
+    #[test]
+    fn unit_created_after_upgrade_has_authored_power_unpaused() {
+        let mut world = bomber_world("TriggeredBy = Upgrade_TestUnpause");
         let upgraded = world.create_object_for_player("PlainBomber", 0, glam::Vec3::ZERO).unwrap();
         let plain = world.create_object_for_player("PlainBomber", 1, glam::Vec3::X).unwrap();
         assert_eq!(

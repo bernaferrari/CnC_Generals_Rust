@@ -380,24 +380,6 @@ impl GameLogic {
                     .upgrade_module_log
                     .record_locomotor_set(upgrade);
             }
-            // C++ UnpauseSpecialPowerUpgrade::upgradeImplementation: every
-            // authored module triggered by this upgrade unpauses the power
-            // its SpecialPowerTemplate names (capture, radar scan, booby
-            // trap, helix bombs). Capture's three faction powers are
-            // separate modules, each unpaused by its own module.
-            let unpaused = super::authored_upgrade_modules::authored_unpause_powers(
-                &obj.thing().template,
-                |name| name.eq_ignore_ascii_case(upgrade),
-            );
-            for power in &unpaused {
-                obj.pause_special_power_countdown(power, false);
-            }
-            if !unpaused.is_empty() {
-                self.behavior
-                    .upgrade_effects
-                    .upgrade_module_log
-                    .record_unpause(upgrade);
-            }
         }
         if raw_stealth_triggered {
             self.apply_stealth_upgrade_effect(object_id);

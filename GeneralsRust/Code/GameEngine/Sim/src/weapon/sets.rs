@@ -111,7 +111,8 @@ impl WeaponSlotDefinition {
 pub struct WeaponRow {
     slots: [Option<WeaponSlotDefinition>; 3],
     names: [Option<String>; 3],
-    shared: bool,
+    shared_lock: bool,
+    shared_reload: bool,
     condition_alternatives: Vec<u32>,
     condition_union: u32,
     choice: Option<WeaponChoicePolicy>,
@@ -127,7 +128,8 @@ impl WeaponRow {
     ) -> Self {
         Self {
             names,
-            shared,
+            shared_lock: shared,
+            shared_reload: false,
             condition_union: condition_alternatives
                 .iter()
                 .fold(0, |mask, value| mask | value),
@@ -174,7 +176,18 @@ impl WeaponRow {
     }
 
     pub fn shares_lock(&self) -> bool {
-        self.shared
+        self.shared_lock
+    }
+
+    /// WeaponSet.cpp:78-87,135. Reload sharing is independent of weapon locks.
+    pub fn with_shared_reload(mut self, enabled: bool) -> Self {
+        self.shared_reload = enabled;
+        self
+    }
+
+    /// The reload policy of this declaration, including its default of false.
+    pub fn shares_reload(&self) -> bool {
+        self.shared_reload
     }
 
     pub fn choice(&self) -> Option<&WeaponChoicePolicy> {
@@ -269,6 +282,11 @@ impl BoundWeaponSets {
             selection: ConditionalSelection::Fixed(None),
             receiving: false,
         }
+    }
+
+    /// Object::initObject chooses a row even if no Conditions = None row exists.
+    pub fn initial(&self) -> &WeaponRow {
+        self.select(0).1
     }
 
     pub fn base(&self) -> &WeaponRow {

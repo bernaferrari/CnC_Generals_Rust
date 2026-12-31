@@ -195,7 +195,7 @@ impl ThingTemplate {
     /// Resolve the create-time tracker thresholds for the primary slot.
     pub fn weapon_tracker_bind(&self) -> WeaponTrackerBind {
         if let Some(rows) = self.weapons.selected_weapon_sets.as_ref().filter(|rows| rows.is_receiving()) {
-            return rows.base().native_rule(0)
+            return rows.initial().native_rule(0)
                 .map(WeaponTrackerBind::from_definition)
                 .unwrap_or_default();
         }
@@ -208,19 +208,9 @@ impl ThingTemplate {
     /// ShareWeaponReloadTime + AutoChooseSources + WeaponLockSharedAcrossSets).
     /// C++ WeaponSet.cpp parsePreferredAgainst / parseAutoChoose / parseBool.
     pub fn apply_weapon_set_definition(&mut self, set: &crate::assets::WeaponSetDefinition) {
+        self.weapons.share_weapon_reload_time = set.shares_reload_time();
+        self.weapons.weapon_lock_shared_across_sets = set.shares_weapon_lock();
         for (key, value) in &set.attributes {
-            if key.eq_ignore_ascii_case("ShareWeaponReloadTime")
-                || key.eq_ignore_ascii_case("ShareReloadTime")
-            {
-                self.weapons.share_weapon_reload_time = parse_ini_bool(value);
-                continue;
-            }
-            if key.eq_ignore_ascii_case("WeaponLockSharedAcrossSets")
-                || key.eq_ignore_ascii_case("ShareWeaponLock")
-            {
-                self.weapons.weapon_lock_shared_across_sets = parse_ini_bool(value);
-                continue;
-            }
             let lower = key.to_ascii_lowercase();
             if lower.starts_with("preferredagainst") {
                 if let Some((slot, kinds)) = parse_preferred_against_value(value)
@@ -313,6 +303,23 @@ mod weapon_install_clock_tests {
                 .suspend_fx_frame,
             7
         );
+    }
+}
+
+impl crate::assets::WeaponSetDefinition {
+    fn flag(&self, name: &str, alias: &str) -> bool {
+        self.attributes.iter().any(|(key, value)| {
+            (key.eq_ignore_ascii_case(name) || key.eq_ignore_ascii_case(alias))
+                && parse_ini_bool(value)
+        })
+    }
+
+    pub(in crate::game_logic) fn shares_weapon_lock(&self) -> bool {
+        self.flag("WeaponLockSharedAcrossSets", "ShareWeaponLock")
+    }
+
+    pub(in crate::game_logic) fn shares_reload_time(&self) -> bool {
+        self.flag("ShareWeaponReloadTime", "ShareReloadTime")
     }
 }
 

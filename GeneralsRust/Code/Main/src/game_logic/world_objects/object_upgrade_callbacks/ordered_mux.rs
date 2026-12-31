@@ -10,6 +10,7 @@ use game_engine::common::system::upgrade::{
     SubObjectsUpgradeModuleData, UpgradeMask, UpgradeMuxDefinition, WeaponBonusUpgradeModuleData,
     WeaponSetUpgradeModuleData,
 };
+use generals_sim::object::unpause_special_power_upgrade::UnpauseSpecialPowerUpgradeModuleData;
 use generals_sim::upgrade::UpgradeConditions;
 
 // A declaration's name, concrete data and saved execution key must agree.
@@ -57,6 +58,7 @@ named_upgrades! {
     ActiveShroud => ActiveShroudUpgradeModuleData,
     WeaponSet => WeaponSetUpgradeModuleData,
     WeaponBonus => WeaponBonusUpgradeModuleData,
+    UnpauseSpecialPower => UnpauseSpecialPowerUpgradeModuleData,
 }
 
 enum AuthoredOrderedUpgrade {
@@ -247,6 +249,40 @@ impl GameLogic {
             })
     }
 
+    fn module_would_upgrade(
+        &self,
+        object: &Object,
+        module: &AuthoredOrderedUpgrade,
+        mux: &UpgradeMuxDefinition,
+        key_mask: UpgradeMask,
+        pending: Option<&str>,
+    ) -> bool {
+        if !matches!(
+            module,
+            AuthoredOrderedUpgrade::Named(_, NamedUpgrade::UnpauseSpecialPower(_))
+        ) {
+            return self.upgrade_mux_would_run(mux, key_mask);
+        }
+        // Some receiving maps carry named research without an UpgradeCenter
+        // entry. Preserve that source only for names with no assigned mask.
+        let player = object.owner_player_id.and_then(|id| self.roster.players.get(&id));
+        let has = |name: &game_engine::common::ascii_string::AsciiString| {
+            let name = name.as_str();
+            if let Some(template) = self.upgrade_template(name) {
+                return key_mask.test_for_any(template.get_mask());
+            }
+            pending.is_some_and(|grant| grant.eq_ignore_ascii_case(name))
+                || player.is_some_and(|player| player.has_unlocked_upgrade(name))
+        };
+        !mux.conflicting_upgrade_names.iter().any(has)
+            && mux.activation_names().next().is_some()
+            && if mux.requires_all_triggers {
+                mux.activation_names().all(has)
+            } else {
+                mux.activation_names().any(has)
+            }
+    }
+
     /// Object::affectedByUpgrade asks what the combined mask would activate.
     /// Read the same module definitions and latches as the execution pass.
     pub(crate) fn authored_object_would_upgrade(&self, object: &Object, upgrade: &str) -> bool {
@@ -262,7 +298,9 @@ impl GameLogic {
         Self::ordered_upgrades(template, &mut UpgradeLatchCounts::default()).any(|module| {
             !module.already_executed(object)
                 && module
-                    .with_upgrade_definition(|mux| self.upgrade_mux_would_run(mux, key_mask))
+                    .with_upgrade_definition(|mux| {
+                        self.module_would_upgrade(object, &module, mux, key_mask, Some(upgrade))
+                    })
                     .unwrap_or(false)
         })
     }
@@ -315,7 +353,7 @@ impl GameLogic {
                 continue;
             }
             let Some(fx_list) = module.with_upgrade_definition(|mux| {
-                self.upgrade_mux_would_run(mux, key_mask).then(|| {
+                self.module_would_upgrade(object, &module, mux, key_mask, pending_upgrade).then(|| {
                     mux.fx_list_name
                         .as_ref()
                         .map(|name| name.as_str().to_owned())
@@ -371,6 +409,21 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         match module {
+            AuthoredOrderedUpgrade::Named(_, NamedUpgrade::UnpauseSpecialPower(power)) => {
+                let data = power.read()?;
+                if let Some(template) = data.special_power_template()
+                    && let Some(object) = self.objects.get_mut(&object_id)
+                {
+                    object.unpause_matching_power_modules(template.get_name());
+                    if let Some(upgrade) = pending_upgrade {
+                        self.behavior
+                            .upgrade_effects
+                            .upgrade_module_log
+                            .record_unpause(upgrade);
+                    }
+                }
+                Ok(())
+            }
             AuthoredOrderedUpgrade::Named(_, NamedUpgrade::ReplaceObject(data)) => {
                 let target = data.read()?.replace_object_name().as_str().to_owned();
                 self.replace_object_with_effects(

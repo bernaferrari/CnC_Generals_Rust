@@ -255,16 +255,21 @@ impl GameLogic {
         if !self.objects.registered_is_empty() {
             return Err("Receiving weapon content must be admitted before live Objects".into());
         }
-        let definitions = self
-            .definitions.object_content.receiving_object_definitions
-            .as_ref()
-            .map(|rows| {
-                rows.rows()
-                    .map(|row| (row.name.clone(), (**row).clone()))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        self.admit_weapon_content_snapshot(weapons, &definitions)
+        let catalog = WeaponCatalog::from_named_definitions(weapons)
+            .map_err(|error| error.to_string())?;
+        let rows = self
+            .definitions
+            .object_content
+            .receiving_object_definitions
+            .iter()
+            .flat_map(|definitions| definitions.rows())
+            .map(|row| (row.name.as_str(), row.as_ref()));
+        let profiles = self.projectiles_for_weapons(
+            rows,
+            self.rules.combat_rules.physics_definitions.base.gravity,
+        )?;
+        self.install_weapon_content(Some(catalog), profiles);
+        Ok(())
     }
 
     /// Admit an already-resolved archive snapshot transactionally. Definitions
@@ -276,36 +281,34 @@ impl GameLogic {
     ) -> Result<(), String> {
         let catalog = WeaponCatalog::from_named_definitions(weapons)
             .map_err(|error| error.to_string())?;
-        self.admit_weapon_catalog(catalog, definitions)
-    }
-
-    pub(in crate::game_logic) fn admit_weapon_catalog(
-        &mut self,
-        catalog: WeaponCatalog,
-        definitions: &[(String, ObjectDefinition)],
-    ) -> Result<(), String> {
-        let profiles=crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(definitions.iter().map(|(name,row)|(name.as_str(),row)),self.rules.combat_rules.physics_definitions.base.gravity)?.with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
-        self.rules.combat_rules.weapon_definition_base = Some(catalog.clone());
-        self.rules.combat_rules.weapon_definitions = Some(catalog);
-        self.rules.combat_rules.projectile_definitions = profiles;
+        let profiles = self.projectiles_for_weapons(
+            definitions.iter().map(|(name, row)| (name.as_str(), row)),
+            self.rules.combat_rules.physics_definitions.base.gravity,
+        )?;
+        self.install_weapon_content(Some(catalog), profiles);
         Ok(())
     }
 
-    pub(in crate::game_logic) fn admit_weapon_catalog_from_projections(
+    pub(super) fn projectiles_for_weapons<'a>(
+        &self,
+        rows: impl IntoIterator<Item = (&'a str, &'a ObjectDefinition)>,
+        gravity: f32,
+    ) -> Result<ProjectileDefinitions, String> {
+        Ok(ProjectileDefinitions::from_effective_definitions(rows, gravity)?
+            .with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving()))
+    }
+
+    pub(super) fn install_weapon_content(
         &mut self,
-        catalog: WeaponCatalog,
-        projections: &crate::assets::ReceivingObjectDefinitions,
-    ) -> Result<(), String> {
-        let profiles =
-            crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(
-                projections.rows().map(|row| (row.name.as_str(), row.as_ref())),
-                self.rules.combat_rules.physics_definitions.base.gravity,
-            )?
-            .with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
-        self.rules.combat_rules.weapon_definition_base = Some(catalog.clone());
-        self.rules.combat_rules.weapon_definitions = Some(catalog);
-        self.rules.combat_rules.projectile_definitions = profiles;
-        Ok(())
+        catalog: Option<WeaponCatalog>,
+        profiles: ProjectileDefinitions,
+    ) {
+        let rules = &mut self.rules.combat_rules;
+        if let Some(catalog) = catalog {
+            rules.weapon_definition_base = Some(catalog.clone());
+            rules.weapon_definitions = Some(catalog);
+        }
+        rules.projectile_definitions = profiles;
     }
 
     /// CPP GameLogic::loadMapINI: Map.ini then Solo.ini CREATE_OVERRIDES.
@@ -354,82 +357,46 @@ impl GameLogic {
         .expect("Compatibility production admission is infallible")
     }
 
-    /// Zero-clone receiving admission path: borrows already-Arc'd `ObjectDefinition`
-    /// projections directly without cloning 2,115 `ObjectDefinition` graphs by value.
-    pub(super) fn seed_asset_definition_templates_from_arcs(
+    /// Borrow each projection from the same catalog the factory will receive.
+    pub(super) fn seed_receiving_templates(
         &mut self,
-        definitions: &[std::sync::Arc<ObjectDefinition>],
-        available_models: Option<&HashSet<String>>,
-        receiving: Option<
-            &game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
-        >,
-    ) -> Result<usize, String> {
-        let mut inserted = 0usize;
-        for definition_arc in definitions {
-            let definition = definition_arc.as_ref();
+        definitions: &crate::assets::ReceivingObjectDefinitions,
+        content: &game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
+    ) -> Result<(), String> {
+        for definition in definitions.rows() {
             let name = definition.name.trim();
             if name.is_empty() {
                 continue;
             }
-
-            if self.definitions.templates.contains_key(name)
-                && let Some(content) = receiving
-            {
-                let mut template = Self::build_template_from_object_definition_arc_with_receiving(
-                    name,
-                    definition_arc,
-                    definition.get_primary_texture(),
-                    Some(content),
-                    self.rules.combat_rules.locomotor_definitions.receiving(),
-                )?;
-                template.modules.receiving_object_definition =
-                    Some(std::sync::Arc::clone(definition_arc));
-                self.definitions.templates.insert(name.to_owned(), template);
-                continue;
-            }
-
-            let model_name = definition
-                .model_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|model| !model.is_empty() && !model.eq_ignore_ascii_case("none"));
-            let is_audio_only = model_name.is_none()
-                && crate::game_logic::host_move_ambient_audio::definition_has_sound_ambient(
-                    definition,
-                );
-            if model_name.is_none() && !is_audio_only && definition.source_declarations.is_none() {
-                continue;
-            }
-            if Self::should_skip_map_object_template(name) && !is_audio_only {
-                continue;
-            }
-            if let Some(model_name) = model_name
-                && let Some(available_models) = available_models
-            {
-                let exact_key = Self::normalize_model_lookup_key(model_name);
-                if !available_models.contains(&exact_key) {
-                    log::debug!(
-                        "Not seeding retail template '{name}': exact W3D '{model_name}' is unavailable"
+            let existing = self.definitions.templates.contains_key(name);
+            if !existing {
+                let has_model = definition.model_name.as_deref().is_some_and(|model| {
+                    !model.trim().is_empty() && !model.trim().eq_ignore_ascii_case("none")
+                });
+                let audio_only = !has_model
+                    && crate::game_logic::host_move_ambient_audio::definition_has_sound_ambient(
+                        definition,
                     );
+                if !audio_only
+                    && ((!has_model && definition.source_declarations.is_none())
+                        || Self::should_skip_map_object_template(name))
+                {
                     continue;
                 }
             }
-
-            let texture_hint = definition.get_primary_texture();
-            let template = Self::build_template_from_object_definition_arc_with_receiving(
+            let mut template = Self::build_template_from_object_definition_arc_with_receiving(
                 name,
-                definition_arc,
-                texture_hint,
-                receiving,
+                definition,
+                definition.get_primary_texture(),
+                Some(content),
                 self.rules.combat_rules.locomotor_definitions.receiving(),
             )?;
+            if existing {
+                template.modules.receiving_object_definition = Some(std::sync::Arc::clone(definition));
+            }
             self.definitions.templates.insert(name.to_owned(), template);
-            inserted = inserted.saturating_add(1);
         }
-        if let Some(content) = receiving {
-            Self::bind_receiving_production_templates(&mut self.definitions.templates, content)?;
-        }
-        Ok(inserted)
+        Self::bind_receiving_production_templates(&mut self.definitions.templates, content)
     }
 
     #[cfg(test)]

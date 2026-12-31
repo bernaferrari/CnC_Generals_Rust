@@ -103,15 +103,11 @@ impl GameLogic {
         let modules = self.definitions.object_content.receiving_module_content.take();
         let objects = self.definitions.object_content.receiving_object_definitions.take();
         let templates = std::mem::take(&mut self.definitions.templates);
-        let weapons = (self.rules.combat_rules.weapon_definition_base.clone(), self.rules.combat_rules.weapon_definitions.clone());
-        let projectiles = self.rules.combat_rules.projectile_definitions.clone();
         let result = self.admit_startup_content(content);
         if result.is_err() {
             self.definitions.object_content.receiving_module_content = modules;
             self.definitions.object_content.receiving_object_definitions = objects;
             self.definitions.templates = templates;
-            (self.rules.combat_rules.weapon_definition_base, self.rules.combat_rules.weapon_definitions) = weapons;
-            self.rules.combat_rules.projectile_definitions = projectiles;
             self.invalidate_build_facility_template_names_cache();
         }
         result
@@ -140,23 +136,29 @@ impl GameLogic {
             }
         }
         let (content, projections) = source.into_parts();
-        if let Some(weapons) = weapons {
-            self.admit_weapon_catalog_from_projections(weapons, &projections)?;
+        let rules = &self.rules.combat_rules;
+        let rows = || projections.rows().map(|row| (row.name.as_str(), row.as_ref()));
+        // Keep base-profile validation for an active map with different gravity.
+        // Ordinarily both catalogs use the same gravity and need just one pass.
+        let base = rules.physics_definitions.base.gravity;
+        let effective = rules.physics_definitions.effective.gravity;
+        if weapons.is_some() && base != effective {
+            self.projectiles_for_weapons(rows(), base)?;
         }
-        let projectile_candidate =
-            crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(
-                projections.rows().map(|row| (row.name.as_str(), row.as_ref())),
-                self.rules.combat_rules.physics_definitions.effective.gravity,
-            )?
-            .with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
-        self.definitions.templates.clear();
+        let profiles = self.projectiles_for_weapons(rows(), effective)?;
+
+        // The template builders write into this map. Preserve the previous
+        // one until all construction fields and module bindings have passed.
+        let previous = std::mem::take(&mut self.definitions.templates);
         self.invalidate_build_facility_template_names_cache();
         self.setup_templates();
-        let definition_arcs: Vec<std::sync::Arc<ObjectDefinition>> =
-            projections.rows().cloned().collect();
+        if let Err(error) = self.seed_receiving_templates(&projections, &content) {
+            self.definitions.templates = previous;
+            self.invalidate_build_facility_template_names_cache();
+            return Err(error);
+        }
+        self.install_weapon_content(weapons, profiles);
         self.definitions.object_content.receiving_object_definitions = Some(projections);
-        self.seed_asset_definition_templates_from_arcs(&definition_arcs, None, Some(&content))?;
-        self.rules.combat_rules.projectile_definitions = projectile_candidate;
         self.definitions.object_content.receiving_module_content = Some(content);
         self.refresh_receiving_client_templates();
         self.definitions.object_content.receiving_map_overrides_applied = false;
@@ -918,11 +920,7 @@ fn apply_weapon_sets(template: &mut ThingTemplate, definition: &ObjectDefinition
             row.secondary_weapon.clone(),
             row.tertiary_weapon.clone(),
         ]);
-        template.weapons.mine_weapon_set_shared = row.attributes.iter().any(|(key, value)| {
-            (key.eq_ignore_ascii_case("WeaponLockSharedAcrossSets")
-                || key.eq_ignore_ascii_case("ShareWeaponLock"))
-                && enabled(value)
-        });
+        template.weapons.mine_weapon_set_shared = row.shares_weapon_lock();
     }
     GameLogic::apply_authored_weapon_set_create_policy(template, definition);
 }

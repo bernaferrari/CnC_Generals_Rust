@@ -324,31 +324,14 @@ impl GameLogic {
         }
         let Some(object) = self.objects.get_mut(&source) else { return Ok(()); };
         if !std::sync::Arc::ptr_eq(&identity, &object.display.visual_draw_identity_token) { return Ok(()); }
-        let share_weapon_reload_time = object.thing().template.weapons.share_weapon_reload_time;
         if let Some(NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }) =
             object.life.native_lifecycle.as_mut().and_then(|runtime| runtime.states.get_mut(index))
         {
             apply_private_fire_mutation(weapon, fields, self.timing.frame);
-            // Weapon.cpp:2655-2665 and 1898-1909 propagate the private
-            // Weapon's post-fire deadline to the object's real WeaponSet when
-            // ShareWeaponReloadTime is authored.
-            if share_weapon_reload_time {
-                let reloading = weapon.status == TemporaryWeaponStatus::ReloadingClip;
-                if reloading || weapon.status == TemporaryWeaponStatus::BetweenFiringShots {
-                    let deadline = weapon.when_we_can_fire_again;
-                    for slot in 0..3 {
-                        if let Some(slot_weapon) = object.armament.slot_mut(slot) {
-                            slot_weapon.next_fire_frame = deadline;
-                            slot_weapon.frame_clock_active = true;
-                            slot_weapon.reloading_clip = reloading;
-                            slot_weapon.frame_clock_status = if reloading {
-                                generals_sim::weapon::WeaponFireStatus::ReloadingClip
-                            } else {
-                                generals_sim::weapon::WeaponFireStatus::BetweenFiringShots
-                            };
-                        }
-                    }
-                }
+            let reloading = weapon.status == TemporaryWeaponStatus::ReloadingClip;
+            if reloading || weapon.status == TemporaryWeaponStatus::BetweenFiringShots {
+                let deadline = weapon.when_we_can_fire_again;
+                object.propagate_shared_deadline(deadline, reloading);
             }
         }
         Ok(())

@@ -126,7 +126,7 @@ impl GameLogic {
             template.bind_receiving_weapon_sets(catalog);
         }
         let [weapon, secondary_weapon, tertiary_weapon] =
-            if let Some(row) = template.instantiate_base_weapon_row(self.timing.frame) {
+            if let Some(row) = template.instantiate_initial_weapon_row(self.timing.frame) {
                 row
             } else {
                 let row = [

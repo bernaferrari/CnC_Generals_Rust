@@ -1346,16 +1346,15 @@ impl Object {
     }
 
     pub(crate) fn finish_veterancy_weapon_stats(&mut self, previous_level: VeterancyLevel, new_level: VeterancyLevel) {
+        // Object.cpp:3090-3120 changes conditions only. Authored slots
+        // receive rank bonuses through WeaponBonus at fire time even when
+        // the active WeaponSet does not change.
+        if self.thing.template.has_receiving_weapon_sets() {
+            return;
+        }
         let (_, old_damage_bonus, old_rof_bonus) = Self::veterancy_bonuses(previous_level);
         let (_, damage_bonus, rof_bonus) = Self::veterancy_bonuses(new_level);
-        let rebound_authored = self.thing.template.has_receiving_weapon_sets()
-            && self.selected_weapon_row_is_veterancy_specific();
-
-        // In-place damage/ROF scale is the host residual for units that keep
-        // the rookie WeaponSet. Authored VETERAN/ELITE/HERO sets already
-        // replace the Weapon instances; GameData WeaponBonus then stacks at
-        // fire time from the exclusive condition flags.
-        if !rebound_authored && let Some(weapon) = &mut self.armament.weapon {
+        if let Some(weapon) = &mut self.armament.weapon {
             let dmg_scale = if old_damage_bonus > 0.0 {
                 damage_bonus / old_damage_bonus
             } else {

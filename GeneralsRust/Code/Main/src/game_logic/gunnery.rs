@@ -463,7 +463,7 @@ impl GameLogic {
         let change = (wait as f32 * self.timing.logic_random.next_real(-0.34, 0.34)).round() as i32;
         let Some(object) = self.objects.get_mut(&id) else { return };
         // Weapons that reload together stay together.
-        let shared = object.thing().template.weapons.share_weapon_reload_time;
+        let shared = object.shares_weapon_reload();
         for other in 0..3 {
             if (other == slot || shared) && let Some(weapon) = object.armament.slot_mut(other) {
                 weapon.next_fire_frame = weapon.next_fire_frame.saturating_add_signed(change);

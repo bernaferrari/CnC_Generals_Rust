@@ -56,6 +56,28 @@ fn unpause_special_power_upgrade_enables_capture() {
 }
 
 #[test]
+fn unpause_visits_every_matching_module_once_and_keeps_extra_pauses() {
+    use crate::command_system::SpecialPowerType::RangerCaptureBuilding;
+    let mut logic = GameLogic::new();
+    admit_authored_ranger_capture(&mut logic, 2);
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    let id = logic
+        .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::ZERO)
+        .unwrap();
+    logic.objects.get_mut(&id).unwrap()
+        .pause_special_power_countdown(&RangerCaptureBuilding, true);
+    for _ in 0..2 {
+        logic.apply_upgrade_to_object(id, "Upgrade_InfantryCaptureBuilding");
+        let actor = logic.objects.get(&id).unwrap();
+        let timers = &actor.abilities.special_powers.authored_special_power_timers;
+        let powers = &actor.thing().template.powers.special_power_modules;
+        assert_eq!(powers.len(), 2);
+        assert_eq!(timers[&powers[0].source_index], (15.0, 1));
+        assert_eq!(timers[&powers[1].source_index], (15.0, 0));
+    }
+}
+
+#[test]
 fn helix_nuke_unpause_hits_helix_nuke_bomb_not_nuclear_missile() {
     use crate::command_system::SpecialPowerType;
     let mut logic = GameLogic::new();

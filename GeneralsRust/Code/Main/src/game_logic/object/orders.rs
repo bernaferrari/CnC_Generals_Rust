@@ -290,6 +290,19 @@ impl Object {
         }
     }
 
+    /// UnpauseSpecialPowerUpgrade.cpp:59-68 walks every matching module.
+    /// Several modules may share a template, regardless of command support.
+    pub(in crate::game_logic) fn unpause_matching_power_modules(&mut self, template: &str) {
+        let timers = &mut self.abilities.special_powers.authored_special_power_timers;
+        for module in &self.thing.template.powers.special_power_modules {
+            if module.special_power_template.eq_ignore_ascii_case(template)
+                && let Some((_, paused)) = timers.get_mut(&module.source_index)
+            {
+                *paused = paused.saturating_sub(1);
+            }
+        }
+    }
+
     /// C++ `m_pausedCount > 0`.
     pub fn is_special_power_countdown_paused(&self, power: &SpecialPowerType) -> bool {
         if let Some(module) = self.thing().template.special_power_module_for_command(power) {

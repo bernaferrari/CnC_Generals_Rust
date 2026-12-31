@@ -10,15 +10,15 @@ use generals_sim::weapon::{
 };
 
 impl ThingTemplate {
-    /// Instantiate the admitted base row before onCreate.
-    pub(in crate::game_logic) fn instantiate_base_weapon_row(
+    /// Instantiate the initial zero-flag match before onCreate.
+    pub(in crate::game_logic) fn instantiate_initial_weapon_row(
         &self,
         frame: u32,
     ) -> Option<[Option<Weapon>; 3]> {
         Some(
             self.weapons.selected_weapon_sets
                 .as_ref()?
-                .base()
+                .initial()
                 .instantiate(frame),
         )
     }
@@ -79,42 +79,19 @@ impl ThingTemplate {
                     .weapon_sets
                     .iter()
                     .map(|set| {
-                        let tokens = set
-                            .conditions
-                            .iter()
-                            .flat_map(|condition| {
-                                condition.split(|ch: char| {
-                                    ch.is_ascii_whitespace() || matches!(ch, ',' | '|')
-                                })
-                            })
-                            .map(str::trim)
-                            .filter(|token| {
-                                !token.is_empty() && !token.eq_ignore_ascii_case("none")
-                            })
-                            .collect::<Vec<_>>();
-                        let alternatives = if set.is_unconditional() {
-                            vec![0]
-                        } else {
-                            tokens
-                                .iter()
-                                .map(|token| weapon_condition_mask(token))
-                                .collect::<Option<Vec<_>>>()
-                                .map(|bits| bits.into_iter().fold(0, |mask, bit| mask | bit))
-                                .filter(|mask| *mask != 0)
-                                .into_iter()
-                                .collect()
-                        };
+                        let alternatives = weapon_condition_bits(set).into_iter().collect();
                         WeaponRow::from_catalog(
                             [
                                 set.primary_weapon.clone(),
                                 set.secondary_weapon.clone(),
                                 set.tertiary_weapon.clone(),
                             ],
-                            weapon_lock_shared(&set.attributes),
+                            set.shares_weapon_lock(),
                             alternatives,
                             Some(set.choice),
                             catalog,
                         )
+                        .with_shared_reload(set.shares_reload_time())
                     })
                     .collect()
             })
@@ -171,16 +148,22 @@ impl ThingTemplate {
     }
 }
 
-fn weapon_lock_shared(attributes: &std::collections::HashMap<String, String>) -> bool {
-    attributes.iter().any(|(key, value)| {
-        (key.eq_ignore_ascii_case("WeaponLockSharedAcrossSets")
-            || key.eq_ignore_ascii_case("ShareWeaponLock"))
-            && matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "yes" | "true" | "1"
-            )
-    })
+// A declaration has one mask. Unknown tokens make it ineligible rather
+// than silently turning it into an unconditional row.
+fn weapon_condition_bits(set: &crate::assets::WeaponSetDefinition) -> Option<u32> {
+    if set.is_unconditional() {
+        return Some(0);
+    }
+    set.conditions
+        .iter()
+        .flat_map(|condition| {
+            condition.split(|ch: char| ch.is_ascii_whitespace() || matches!(ch, ',' | '|'))
+        })
+        .filter(|token| !token.is_empty() && !token.eq_ignore_ascii_case("none"))
+        .try_fold(0, |mask, token| Some(mask | weapon_condition_mask(token)?))
+        .filter(|mask| *mask != 0)
 }
+
 impl Object {
     /// Native WeaponSetType bits: veterancy 0–2, player upgrade 3, crate
     /// upgrades 4–5, hijack 6, car bomb 7, mine clearing 8, riders 9–16.
@@ -280,12 +263,13 @@ impl Object {
             .map(|(identity, _)| identity)
     }
 
-    pub(crate) fn selected_weapon_row_is_veterancy_specific(&self) -> bool {
-        self.thing
-            .template
-            .weapons.selected_weapon_sets
-            .as_ref()
-            .is_some_and(|rows| rows.selects_veterancy_specific(self.armament.upgrades.weapon_condition_flags))
+    /// WeaponSet.cpp:1115-1119 queries the current set, including after a
+    /// rank or upgrade change. Standalone templates have no authored rows.
+    pub(in crate::game_logic) fn shares_weapon_reload(&self) -> bool {
+        self.selected_authored_weapon_row().map_or(
+            self.thing.template.weapons.share_weapon_reload_time,
+            WeaponRow::shares_reload,
+        )
     }
 
     pub(crate) fn rebind_receiving_weapon_row_if_changed(

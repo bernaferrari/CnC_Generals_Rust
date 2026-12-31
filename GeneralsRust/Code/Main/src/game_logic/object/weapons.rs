@@ -838,7 +838,7 @@ impl Object {
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         owned_rof: Option<&[f32; 3]>,
     ) {
-        if !self.thing.template.weapons.share_weapon_reload_time {
+        if !self.shares_weapon_reload() {
             return;
         }
         // Authored commits copy from their explicit firing slot before tracker
@@ -905,13 +905,17 @@ impl Object {
     }
 
     pub(super) fn copy_authored_weapon_deadline(&mut self, source_slot: u8, reloading: bool) {
-        if !self.thing.template.weapons.share_weapon_reload_time {
+        if let Some(source) = self.armament.slot(source_slot) {
+            self.propagate_shared_deadline(source.next_fire_frame, reloading);
+        }
+    }
+
+    /// Weapon.cpp:1898-1909,2655-2665. A private weapon can also be the
+    /// source of the deadline, even though it is not in the slot array.
+    pub(in crate::game_logic) fn propagate_shared_deadline(&mut self, deadline: u32, reloading: bool) {
+        if !self.shares_weapon_reload() {
             return;
         }
-        let Some(source) = self.armament.slot(source_slot) else {
-            return;
-        };
-        let deadline = source.next_fire_frame;
         for slot in 0..3 {
             if let Some(weapon) = self.armament.slot_mut(slot) {
                 weapon.next_fire_frame = deadline;
@@ -989,7 +993,7 @@ impl Object {
                     self.weapon_name_for_slot(slot),
                     rates[slot as usize],
                 );
-                if self.thing.template.weapons.share_weapon_reload_time {
+                if self.shares_weapon_reload() {
                     let next_ready = current_time + interval;
                     let stamps: [Option<f32>; 3] = std::array::from_fn(|index| {
                         let sibling = self.armament.slot(index as u8)?;
@@ -1051,7 +1055,7 @@ impl Object {
             }
         }
         if any_restart {
-            let share = self.thing.template.weapons.share_weapon_reload_time;
+            let share = self.shares_weapon_reload();
             for slot in [0u8, 1, 2] {
                 if let Some(weapon) = self.armament.slot_mut(slot)
                     && (share || restart_slots[slot as usize])
@@ -1563,8 +1567,11 @@ impl Object {
 
     /// Bind the force-reload delay from the weapon that just fired.
     pub fn stamp_auto_reload_when_idle_from_slot(&mut self, slot: u8, frame: u32) {
-        let delay = if let Some(rule) = self.selected_native_weapon_rule(slot) {
+        let delay = if let Some(rule) = self.borrow_selected_native_weapon_rule(slot) {
             rule.auto_reload_when_idle_frames
+        } else if self.thing.template.has_receiving_weapon_sets() {
+            // An unfilled receiving slot has no fired WeaponTemplate.
+            return;
         } else {
             match self.weapon_name_for_slot(slot) {
                 Some(name) => {
@@ -1583,7 +1590,7 @@ impl Object {
     }
 
     pub(crate) fn reload_all_ammo_at_frame(&mut self, frame: u32) {
-        let shared = self.thing.template.weapons.share_weapon_reload_time;
+        let shared = self.shares_weapon_reload();
         for slot in [0u8, 1u8, 2u8] {
             if let Some(rule) = self.selected_native_weapon_rule(slot) {
                 let Some(weapon) = self.armament.slot_mut(slot) else {
