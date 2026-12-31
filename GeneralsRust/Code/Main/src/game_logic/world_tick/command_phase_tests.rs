@@ -673,3 +673,57 @@ fn queued_selection_and_control_group_messages_execute_in_admission_order() {
         },
     );
 }
+
+#[test]
+fn standalone_client_team_order_is_executed_once_in_the_receiving_world() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "standalone_client_team_order_is_executed_once_in_the_receiving_world",
+        || {
+            use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+
+            let (_directory, mut world) = fixture();
+            let mut template = ThingTemplate::new("CommandProbe");
+            template
+                .set_health(100.0)
+                .add_kind_of(KindOf::Infantry)
+                .add_kind_of(KindOf::Selectable);
+            world
+                .definitions
+                .templates
+                .insert(template.name.clone(), template);
+            world.add_player(Player::new(0, Team::USA, "Commander", true));
+            let unit = world
+                .create_object_for_player("CommandProbe", 0, glam::Vec3::ZERO)
+                .unwrap();
+            let mut assign = GameMessage::with_player(GameMessageType::CreateTeamSlot(3), 0);
+            assign.append_object_id_argument(unit.0);
+            world.timing.replay_pending.receive_client_messages(vec![
+                assign,
+                GameMessage::with_player(GameMessageType::SelectTeamSlot(3), 0),
+            ]);
+            world.process_commands();
+            assert_eq!(world.player_hotkey_squad_ids(0, 3), [unit]);
+            assert_eq!(world.player_selected_objects(0), [unit]);
+            assert!(world.timing.replay_pending.take_team_ops().is_empty());
+
+            // The synchronous shell drain must observe routed input even
+            // when the direct command queue has no entries.
+            world
+                .timing
+                .replay_pending
+                .receive_client_messages(vec![GameMessage::with_player(
+                    GameMessageType::SelectTeamSlot(4),
+                    0,
+                )]);
+            assert!(world.has_pending_commands());
+            assert!(!world.process_commands_if_needed_with_effects(&mut Default::default()));
+            assert_eq!(world.player_selected_objects(0), [unit]);
+            world.timing.frame += 1;
+            assert!(world.process_commands_if_needed_with_effects(&mut Default::default()));
+            assert!(!world.has_pending_commands());
+            assert!(world.player_selected_objects(0).is_empty());
+            assert!(!world.process_commands_if_needed_with_effects(&mut Default::default()));
+        },
+    );
+}

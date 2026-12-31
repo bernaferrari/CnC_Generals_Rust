@@ -30,32 +30,48 @@ fn identical_worlds_match_and_frame_counter_is_not_hashed() {
 }
 
 #[test]
-fn logic_crc_detects_object_list_order_changes() {
-    let mut a = GameLogic::new();
-    let mut b = GameLogic::new();
-    for world in [&mut a, &mut b] {
-        world.set_logic_random_seed(0x1234);
-        world.add_player(Player::new(0, Team::USA, "Human", true));
-        let mut t = ThingTemplate::new("OrderUnit");
-        t.set_health(100.0);
-        world.definitions.templates.insert(t.name.clone(), t);
+fn logic_crc_visits_sparse_player_slots_in_id_order() {
+    let (mut world, _) = make_crc_world();
+    world.add_player(Player::new(7, Team::China, "Seven", false));
+    world.add_player(Player::new(2, Team::GLA, "Two", false));
+    let initial = world.logic_crc();
+    let mut players = std::mem::take(&mut world.roster.players);
+    for id in [2, 0, 7] {
+        world
+            .roster
+            .players
+            .insert(id, players.remove(&id).unwrap());
     }
-    let a1 = a.create_object_for_player("OrderUnit", 0, Vec3::new(1.0, 0.0, 0.0)).unwrap();
-    let a2 = a.create_object_for_player("OrderUnit", 0, Vec3::new(2.0, 0.0, 0.0)).unwrap();
+    assert_eq!(world.logic_crc(), initial);
+    world.get_player_mut(7).unwrap().resources.supplies ^= 1;
+    assert_ne!(world.logic_crc(), initial);
+}
 
-    // Same IDs and positions, inserted into the roster in opposite order.
-    let mut obj1 = a.objects[&a1].clone();
-    let mut obj2 = a.objects[&a2].clone();
-    obj1.display.visual_draw_identity_token = std::sync::Arc::new(());
-    obj2.display.visual_draw_identity_token = std::sync::Arc::new(());
-    b.objects.admit(a2, obj2);
-    b.objects.admit(a1, obj1);
+#[test]
+fn logic_crc_detects_object_list_order_changes() {
+    let (mut world, first) = make_crc_world();
+    let second = world
+        .create_object_for_player("CrcTank", 0, Vec3::new(20.0, 0.0, 10.0))
+        .unwrap();
+    let live_crc = world.logic_crc();
+    let continuation = world.continuation_crc();
 
-    assert_ne!(
-        a.logic_crc(),
-        b.logic_crc(),
-        "logic_crc must walk m_objList insertion order (ordered_ids), not sorted ID order"
-    );
+    // Re-admit the same actor at the head, leaving the world, partition,
+    // RNG and both objects' fields unchanged (GameLogic.cpp:3867).
+    assert_eq!(world.objects.ordered_ids(), &[second, first]);
+    let actor = world.objects.remove(&first).unwrap();
+    world.objects.admit(first, actor);
+    assert_eq!(world.objects.ordered_ids(), &[first, second]);
+    assert_ne!(world.logic_crc(), live_crc);
+    assert_eq!(world.continuation_crc(), continuation);
+
+    world
+        .get_object_mut(first)
+        .unwrap()
+        .active_body_ledger
+        .health
+        .current -= 1.0;
+    assert_ne!(world.continuation_crc(), continuation);
 }
 
 #[test]
@@ -226,6 +242,30 @@ fn logic_crc_detects_rng_shroud_player_battle_plan_and_ai_group_mutations() {
         assert_ne!(w.logic_crc(), base_crc, "AIData override must affect CRC");
     }
     let _ = id;
+}
+
+#[test]
+#[cfg(panic = "unwind")]
+fn logic_crc_keeps_the_shroud_section_after_an_interrupted_reader() {
+    let (world, _) = make_crc_world();
+    let shroud = world.services.world_services.shroud();
+    shroud.lock().unwrap().init_shroud_grid(160.0, 160.0);
+    let intact = world.logic_crc();
+
+    // An unwinding reader poisons the lock without modifying any cell.
+    let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = shroud.lock().unwrap();
+        panic!("interrupt a shroud read");
+    }));
+    assert!(interrupted.is_err() && shroud.is_poisoned());
+    assert_eq!(world.logic_crc(), intact);
+
+    game_engine::common::system::critical_section::lock_or_recover(shroud).do_shroud_reveal(
+        &Vec3::new(40.0, 40.0, 0.0),
+        80.0,
+        1,
+    );
+    assert_ne!(world.logic_crc(), intact);
 }
 
 #[test]

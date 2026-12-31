@@ -12,11 +12,10 @@ impl GameLogic {
         self.command_queue.push_back(command);
     }
 
-    /// Process queued commands
-    /// True when command queue has pending authority work.
+    /// Include routed input waiting for its command phase.
     #[inline]
     pub fn has_pending_commands(&self) -> bool {
-        !self.command_queue.is_empty()
+        !self.command_queue.is_empty() || self.timing.replay_pending.has_routed_input()
     }
 
     pub(crate) fn process_commands_if_needed_with_effects(
@@ -25,7 +24,12 @@ impl GameLogic {
     ) -> bool {
         // C++ Player::update posts MSG_ENABLE_RETALIATION_MODE once per second.
         self.dispatch_tick();
-        if self.command_queue.is_empty() {
+        if self.command_queue.is_empty()
+            && !self
+                .timing
+                .replay_pending
+                .can_admit_routed_input(self.timing.frame)
+        {
             return false;
         }
         self.process_commands_with_effects(ui);
@@ -50,30 +54,6 @@ impl GameLogic {
         self.process_commands_with_effects(&mut Default::default());
     }
 
-    /// The driving native phase lends UI across each queued command and its
-    /// immediate factory callbacks. Recorder/replay admission stays in order.
-    pub(crate) fn process_commands_with_effects(
-        &mut self,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // The recorder observes this driving world even outside a full tick.
-        let state_crc = if self.timing.replay_pending.logic_crc_due_owned(self.timing.frame) {
-            self.logic_crc()
-        } else {
-            0
-        };
-        let local_player_index = self.local_player_id().map_or(-1, |id| id as i32);
-        self.timing.replay_pending.flush_owned(
-            self.timing.frame,
-            &mut self.command_queue,
-            state_crc,
-            local_player_index,
-            None,
-        );
-        while let Some(command) = self.command_queue.pop_front() {
-            self.execute_command_with_effects(command, ui.reborrow());
-        }
-    }
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
     #[cfg(test)]
     pub(crate) fn process_commands_with_ui(

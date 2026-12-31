@@ -574,13 +574,18 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
                 gamelogic::system::engine_stores::with_world_services(&first_services, || {
                     first.process_commands();
                 });
-                assert_eq!(first.timing.replay_pending.last_logic_crc, first_crc);
-                assert_eq!(first.timing.replay_pending.last_logic_crc_frame, 100);
+                assert_eq!(
+                    first.timing.replay_pending.last_logic_crc,
+                    Some((100, first_crc))
+                );
                 let second_services = second.services.world_services.clone();
                 gamelogic::system::engine_stores::with_world_services(&second_services, || {
                     second.process_commands();
                 });
-                assert_eq!(second.timing.replay_pending.last_logic_crc, second_crc);
+                assert_eq!(
+                    second.timing.replay_pending.last_logic_crc,
+                    Some((100, second_crc))
+                );
                 assert_eq!(
                     first.logic_crc(),
                     first_crc,
@@ -591,7 +596,8 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
                     first.process_commands();
                 });
                 assert_eq!(
-                    first.timing.replay_pending.last_logic_crc, first_crc,
+                    first.timing.replay_pending.last_logic_crc,
+                    Some((100, first_crc)),
                     "second pass cannot replace the original pre-command checksum"
                 );
             });
@@ -621,7 +627,7 @@ fn flush_recorder_writes_then_consumes_logic_crc() {
     let mut queue = VecDeque::new();
     state.flush_owned(200, &mut queue, 0xCAFE_0001, 2, None);
     state.flush_owned(201, &mut queue, 0xCAFE_0002, 2, None);
-    assert_eq!(state.last_logic_crc_frame, 200);
+    assert_eq!(state.last_logic_crc, Some((200, 0xCAFE_0001)));
     assert!(queue.is_empty());
     assert!(state.recorded_messages.is_empty());
     let played = read_recording(&mut state, inputs, 201);
@@ -1180,4 +1186,30 @@ fn playback_admits_recorded_rules_before_first_simulation_frame() {
         assert_eq!(receiver.rules.motion_rules, rules);
         assert_eq!(receiver.pathfinding_system.grid.courtesy, rules.enhanced());
     }
+}
+
+#[test]
+fn first_crc_at_max_frame_is_a_real_frame_after_transient_clear() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut state = ReplayPendingState::default();
+    state.reset_recorder_owned(RecorderOwnerInputs {
+        map: "Maps/MaxFrame.map".into(),
+        seed: 17,
+        replay_directory: directory.path().join("Replays"),
+        exe_crc: 0,
+        ini_crc: 0,
+        save_stats: false,
+        stats_directory: directory.path().join("Stats"),
+    });
+    let mut lobby = game_engine::common::recorder::ReplayGameInfo::new();
+    lobby.set_crc_interval(1);
+    state.recording_lobby_owned(lobby, 0);
+    state.record_new_game_owned(GameMode::Skirmish, Default::default(), 17, 1, 0, 30);
+    let mut queue = VecDeque::new();
+    state.flush_owned(0, &mut queue, 0, 0, None);
+    state.clear();
+    assert!(state.logic_crc_due_owned(u32::MAX));
+    state.flush_owned(u32::MAX, &mut queue, 77, 0, None);
+    state.flush_owned(u32::MAX, &mut queue, 88, 0, None);
+    assert_eq!(state.last_logic_crc, Some((u32::MAX, 77)));
 }

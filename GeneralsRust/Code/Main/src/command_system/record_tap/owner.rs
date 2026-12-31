@@ -99,6 +99,18 @@ impl ReplayPendingState {
         self.recorder.take_owner_effects()
     }
 
+    pub(crate) fn has_routed_input(&self) -> bool {
+        !self.incoming.is_empty() || !self.commands.is_empty()
+    }
+
+    pub(crate) fn can_admit_routed_input(&self, frame: u32) -> bool {
+        self.last_recorder_update_frame != Some(frame) && self.has_routed_input()
+    }
+
+    pub(crate) fn defer_lifecycle_message(&mut self, message: GameMessage) {
+        self.lifecycle_messages.push(message);
+    }
+
     /// A script ending the match uses the same host boundary as a Recorder clear.
     pub(crate) fn enqueue_script_clear_game_data(&mut self) {
         self.lifecycle_messages
@@ -232,8 +244,8 @@ impl ReplayPendingState {
             && frame.is_multiple_of(interval)
     }
 
-    /// Complete the current compatibility command phase through the same
-    /// receiving admission kernel. Native suspension consumes the batch itself.
+    /// Recorder fixtures without a GameLogic owner only inspect decoded data.
+    #[cfg(test)]
     pub(crate) fn flush_owned(
         &mut self,
         frame: u32,
@@ -289,20 +301,17 @@ impl ReplayPendingState {
         direct_taps.extend(crc_taps);
         let playback = self.recorder.is_playback();
         let posted_crc = if self.logic_crc_due_owned(frame) {
-            let crc = if self.last_logic_crc_frame == frame {
-                self.last_logic_crc
-            } else {
-                state_crc
-            };
-            if self.last_logic_crc_frame != frame {
-                let mut message =
-                    GameMessage::with_player(GameMessageType::LogicCRC(crc), local_player_index);
-                message.append_boolean_argument(playback);
-                direct_taps.push(message);
-                self.last_logic_crc = crc;
-                self.last_logic_crc_frame = frame;
+            // Admission already rejects a second batch in this frame. A
+            // sentinel frame would collide with a valid u32::MAX update.
+            let mut message =
+                GameMessage::with_player(GameMessageType::LogicCRC(state_crc), local_player_index);
+            message.append_boolean_argument(playback);
+            direct_taps.push(message);
+            #[cfg(test)]
+            {
+                self.last_logic_crc = Some((frame, state_crc));
             }
-            Some(crc)
+            Some(state_crc)
         } else {
             None
         };

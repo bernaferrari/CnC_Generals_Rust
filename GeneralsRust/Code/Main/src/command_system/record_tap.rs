@@ -127,8 +127,8 @@ pub struct ReplayPendingState {
     teams: Vec<ReplayTeamOp>,
     remirror: Vec<i32>,
     last_recorder_update_frame: Option<u32>,
-    last_logic_crc: u32,
-    last_logic_crc_frame: u32,
+    #[cfg(test)]
+    last_logic_crc: Option<(u32, u32)>,
 }
 
 impl Default for ReplayPendingState {
@@ -155,8 +155,8 @@ impl Default for ReplayPendingState {
             teams: Vec::new(),
             remirror: Vec::new(),
             last_recorder_update_frame: None,
-            last_logic_crc: 0,
-            last_logic_crc_frame: u32::MAX,
+            #[cfg(test)]
+            last_logic_crc: None,
         }
     }
 }
@@ -192,8 +192,10 @@ impl ReplayPendingState {
         self.teams.clear();
         self.remirror.clear();
         self.last_recorder_update_frame = None;
-        self.last_logic_crc = 0;
-        self.last_logic_crc_frame = u32::MAX;
+        #[cfg(test)]
+        {
+            self.last_logic_crc = None;
+        }
     }
 
     pub fn take_camera(&mut self) -> Option<ReplayCameraPose> {

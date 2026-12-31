@@ -18,9 +18,24 @@
 
 use super::super::*;
 use game_engine::common::crc::{Crc, WordCrc};
+use game_engine::common::system::critical_section::lock_or_recover;
 use generals_sim::weapon::{Weapon, WeaponInstanceState};
 
 impl GameLogic {
+    /// GameLogic.cpp:3625–3652 samples the world before command dispatch.
+    /// A second dispatch in the same frame must keep the first sample.
+    pub(in crate::game_logic) fn recorder_crc(&self) -> u32 {
+        if self
+            .timing
+            .replay_pending
+            .logic_crc_due_owned(self.timing.frame)
+        {
+            self.logic_crc()
+        } else {
+            0
+        }
+    }
+
     /// Read only this match. No callbacks, draws, or ambient simulation lookup.
     pub(crate) fn logic_crc(&self) -> u32 {
         self.logic_crc_in_order(self.objects.ordered_ids())
@@ -76,16 +91,14 @@ impl GameLogic {
         crc.write_u32(seed_crc.get());
 
         crc.write_ascii("MARKER:ThePartitionManager");
-        if let Ok(shroud) = self.services.world_services.shroud().lock() {
-            shroud.write_crc(&mut crc);
-        }
+        // A poisoned lock must never silently remove the cell stream.
+        lock_or_recover(self.services.world_services.shroud()).write_crc(&mut crc);
         self.partition_manager.write_crc(&mut crc);
 
         crc.write_ascii("MARKER:ThePlayerList");
         crc.write_i32(self.roster.players.len() as i32);
-        let mut players: Vec<_> = self.roster.players.values().collect();
-        players.sort_unstable_by_key(|player| player.id);
-        for player in players {
+        // The roster's numeric slot order is the checksum order.
+        for player in self.roster.players.values() {
             write_player_crc(&mut crc, player, &self.special_ops.tactical_powers.battle_plans);
         }
 

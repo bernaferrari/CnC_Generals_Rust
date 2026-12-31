@@ -1,7 +1,7 @@
 //! Borrowed source command cursor and reset-aware fixed-step continuation.
 use super::*;
 use crate::command_system::{AdmittedCommand, AdmittedCommandBatch};
-use game_engine::common::message_stream::GameMessageType;
+use game_engine::common::message_stream::{GameMessage, GameMessageType};
 use generals_sim::step::CommandStepOutcome;
 
 impl GameLogic {
@@ -27,25 +27,19 @@ impl GameLogic {
         if self.rules.match_rules.game_mode == GameMode::SinglePlayer {
             let limit = self.rank_level_limit();
             let ranks = self.authored_ranks();
-            let mut slots: Vec<_> = self
+            for player in self
                 .roster
                 .players
-                .iter_mut()
-                .filter(|(_, player)| player.is_human)
-                .collect();
-            slots.sort_unstable_by_key(|(slot, _)| **slot);
-            for (_, player) in slots {
+                .values_mut()
+                .filter(|player| player.is_human)
+            {
                 player.add_skill_points(points, &ranks, limit);
             }
         }
     }
 
     pub(super) fn admit_native_command_batch(&mut self) -> Option<AdmittedCommandBatch> {
-        let crc = if self.timing.replay_pending.logic_crc_due_owned(self.timing.frame) {
-            self.logic_crc()
-        } else {
-            0
-        };
+        let crc = self.recorder_crc();
         let local = self.local_player_id().map_or(-1, |id| id as i32);
         self.timing.replay_pending.admit_command_batch_owned(
             self.timing.frame,
@@ -65,6 +59,21 @@ impl GameLogic {
         }
     }
 
+    /// Standalone worlds have no engine to suspend. Leave lifecycle messages
+    /// for their owner and execute all other commands at the same cursor as a
+    /// native tick, including control groups and selection-dependent orders.
+    pub(crate) fn process_commands_with_effects(
+        &mut self,
+        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        if let Some(mut batch) = self.admit_native_command_batch() {
+            while let Some(message) = self.dispatch_until_lifecycle(&mut batch, ui) {
+                self.timing.replay_pending.defer_lifecycle_message(message);
+            }
+        }
+        self.process_queued_commands_without_recorder(ui);
+    }
+
     pub(super) fn dispatch_native_command_batch(
         &mut self,
         mut batch: AdmittedCommandBatch,
@@ -72,59 +81,68 @@ impl GameLogic {
         frame: LogicFrame,
         roster: FrameObjectRoster,
     ) -> Result<FrameObjectRoster, CommandPhaseYield> {
+        let Some(message) = self.dispatch_until_lifecycle(&mut batch, ui) else {
+            return Ok(roster);
+        };
+        let (action, kind) = if matches!(message.get_type(), GameMessageType::ClearGameData) {
+            (NativeCommandAction::ClearGameData, CommandActionKind::Clear)
+        } else {
+            (
+                NativeCommandAction::PrepareNewGame(message),
+                CommandActionKind::NewGame,
+            )
+        };
+        Err(CommandPhaseYield {
+            action: Some(action),
+            kind,
+            remaining: batch,
+            roster,
+            frame,
+        })
+    }
+
+    /// GameLogic.cpp:2516-2529 dispatches each message to completion before
+    /// reading the next. A later order can use a selection made in this batch.
+    fn dispatch_until_lifecycle(
+        &mut self,
+        batch: &mut AdmittedCommandBatch,
+        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> Option<GameMessage> {
         while let Some(command) = batch.pop_front() {
-            match command {
+            let message = match command {
                 AdmittedCommand::Queued(command) => {
                     self.execute_command_with_effects(command, ui.reborrow());
+                    continue;
                 }
-                AdmittedCommand::Message(message) => {
-                    let player = message.get_player_index();
-                    let player_id = player as u32;
-                    let boundary = match message.get_type() {
-                        GameMessageType::ClearGameData => {
-                            Some((NativeCommandAction::ClearGameData, CommandActionKind::Clear))
-                        }
-                        GameMessageType::NewGame => Some((
-                            NativeCommandAction::PrepareNewGame(message),
-                            CommandActionKind::NewGame,
-                        )),
-                        GameMessageType::CreateTeamSlot(slot) => {
-                            self.process_player_create_team(
-                                player_id,
-                                *slot,
-                                &crate::command_system::object_ids_from_message(&message),
-                            );
-                            None
-                        }
-                        GameMessageType::SelectTeamSlot(slot) => {
-                            self.process_player_select_team(player_id, *slot);
-                            None
-                        }
-                        GameMessageType::AddTeamSlot(slot) => {
-                            self.process_player_add_team(player_id, *slot);
-                            None
-                        }
-                        _ => {
-                            for command in self.dispatch_admitted_message_owned(&message) {
-                                self.execute_command_with_effects(command, ui.reborrow());
-                            }
-                            continue;
-                        }
-                    };
-                    if let Some((action, kind)) = boundary {
-                        return Err(CommandPhaseYield {
-                            action: Some(action),
-                            kind,
-                            remaining: batch,
-                            roster,
-                            frame,
-                        });
+                AdmittedCommand::Message(message) => message,
+            };
+            let player = message.get_player_index();
+            let player_id = player as u32;
+            match message.get_type() {
+                GameMessageType::ClearGameData | GameMessageType::NewGame => return Some(message),
+                GameMessageType::CreateTeamSlot(slot) => {
+                    self.process_player_create_team(
+                        player_id,
+                        *slot,
+                        &crate::command_system::object_ids_from_message(&message),
+                    );
+                }
+                GameMessageType::SelectTeamSlot(slot) => {
+                    self.process_player_select_team(player_id, *slot);
+                }
+                GameMessageType::AddTeamSlot(slot) => {
+                    self.process_player_add_team(player_id, *slot);
+                }
+                _ => {
+                    for command in self.dispatch_admitted_message_owned(&message) {
+                        self.execute_command_with_effects(command, ui.reborrow());
                     }
-                    self.timing.replay_pending.queue_selection_remirror(player);
+                    continue;
                 }
             }
+            self.timing.replay_pending.queue_selection_remirror(player);
         }
-        Ok(roster)
+        None
     }
 
     pub(crate) fn begin_native_logic_tick(

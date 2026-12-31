@@ -38,6 +38,7 @@ fn actual_tick_records_receiving_crc_cadence_without_touching_global_command_lis
             world
                 .timing.replay_pending
                 .record_new_game_owned(GameMode::Skirmish, Default::default(), 23, 1, 0, 30);
+            let initial_crc = world.logic_crc();
             world.process_commands();
             assert!(world.timing.replay_pending.recorder_owned().is_recording());
             let filename = format!(
@@ -45,15 +46,24 @@ fn actual_tick_records_receiving_crc_cadence_without_touching_global_command_lis
                 world.timing.replay_pending.recorder_owned().last_replay_filename(),
                 world.timing.replay_pending.recorder_owned().replay_extension()
             );
-            for frame in [1, 7] {
+            let mut tick = |frame| {
                 world.timing.frame = frame;
+                if frame == 7 {
+                    // A stale frame-zero CRC must not pass a cadence-only check.
+                    world.set_logic_random_seed(0x1234_5678);
+                }
+                let expected = world.logic_crc();
                 world.update();
                 assert_eq!(world.timing.frame, frame + 1, "actual tick must complete");
                 assert!(
                     list.read().unwrap().snapshot_messages().is_empty(),
                     "receiving tick must not post a foreign CRC into global CommandList"
                 );
-            }
+                expected
+            };
+            tick(1);
+            let frame_seven_crc = tick(7);
+            assert_ne!(initial_crc, frame_seven_crc);
             world.timing.replay_pending.stop_recording_owned();
             let mut reader = Recorder::new_owned(inputs);
             assert!(reader.playback_file_owned(filename, false).unwrap());
@@ -61,31 +71,24 @@ fn actual_tick_records_receiving_crc_cadence_without_touching_global_command_lis
             assert_eq!(reader.get_game_info().get_crc_interval(), 7);
             // Frame 0 writes the initial LogicCRC (GameLogic.cpp:3629), and
             // update_playback() advances only on exact frame matches.
-            reader.update_owned(0, &[]);
-            assert_eq!(
+            let read_crcs = |reader: &mut Recorder, frame| {
+                reader.update_owned(frame, &[]);
                 reader
                     .drain_pending_commands()
-                    .iter()
-                    .filter(|m| matches!(m.get_type(), GameMessageType::LogicCRC(_)))
-                    .count(),
-                1,
-                "initial frame-zero CRC must be written exactly once"
-            );
+                    .into_iter()
+                    .filter_map(|message| match message.get_type() {
+                        GameMessageType::LogicCRC(crc) => Some(*crc),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(read_crcs(&mut reader, 0), [initial_crc]);
             reader.update_owned(1, &[]);
             assert!(
                 reader.drain_pending_commands().is_empty(),
                 "foreign frame-one cadence must not be recorded"
             );
-            reader.update_owned(7, &[]);
-            let commands = reader.drain_pending_commands();
-            assert_eq!(
-                commands
-                    .iter()
-                    .filter(|m| matches!(m.get_type(), GameMessageType::LogicCRC(_)))
-                    .count(),
-                1,
-                "receiving frame-seven CRC must be written exactly once"
-            );
+            assert_eq!(read_crcs(&mut reader, 7), [frame_seven_crc]);
         },
     );
 }
