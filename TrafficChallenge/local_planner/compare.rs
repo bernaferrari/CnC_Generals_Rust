@@ -349,6 +349,24 @@ fn vehicles_turn_before_the_wall_and_clear_staggered_openings() {
 }
 
 #[test]
+fn vehicles_regain_turning_room_after_a_map_change() {
+    for seed in [101, 112] {
+        let scene = scenarios::build("reversal", seed).unwrap();
+        let mut driver = coordinated::Coordinated::default();
+        let result = evaluation::run(
+            &scene,
+            seed,
+            |tick, grid, actors, out| driver.plan(tick, grid, actors, out),
+            None,
+        )
+        .unwrap()
+        .outcome;
+        assert_eq!(result.settled, result.ordered, "seed {seed}");
+        assert_eq!((result.final_overlaps, result.wall_ticks), (0, 0));
+    }
+}
+
+#[test]
 fn parallel_groups_wait_for_orders_and_yield_to_a_redirect() {
     let mut scene = scenarios::build("rush", 0).unwrap();
     let goal = scene.agents[0].goal.take();

@@ -281,8 +281,8 @@ def game(args, build):
             )
             print(checked.stdout, flush=True)
             checked.check_returncode()
-            if "6 passed;" not in checked.stdout:
-                raise SystemExit("Expected six local planner regression tests")
+            if "10 passed;" not in checked.stdout:
+                raise SystemExit("Expected ten local planner regression tests")
         for course in courses:
             print(f"{trial} {course}", flush=True)
             before = os.times()

@@ -3,7 +3,7 @@ use super::passage::Queue;
 use glam::Vec2;
 use rts_motion_kit::corridor::{Router, Trip, departure_delays};
 use rts_traffic::fleet::{Fleet, Settings, Unit};
-use traffic_challenge::{Agent as Actor, Command, DT, Grid, Kind};
+use traffic_challenge::{Agent as Actor, Command, DT, Grid, HZ, Kind};
 
 #[derive(Default)]
 pub struct Coordinated {
@@ -15,6 +15,7 @@ pub struct Coordinated {
     trips: Vec<Trip>,
     units: Vec<Unit>,
     stalled: Vec<u32>,
+    backing: Vec<Option<Retreat>>,
     revision: u32,
     delays: Vec<f32>,
     issued: u32,
@@ -25,6 +26,50 @@ fn blocked(grid: &Grid, [x, y]: [f32; 2], radius: f32) -> bool {
     let tile = |v: f32| (v / grid.cell).floor() as i32;
     (tile(y - radius)..=tile(y + radius))
         .any(|j| (tile(x - radius)..=tile(x + radius)).any(|i| grid.solid(i, j)))
+}
+
+struct Retreat {
+    start: Vec2,
+    tick: u32,
+}
+
+// A chassis pressed nose-first against a wall can have a valid detour
+// but no room to rotate onto it. Retreat along its axis before trying
+// the turn again. The referee still checks every swept displacement.
+fn make_room(
+    state: &mut Option<Retreat>,
+    stalled: &mut u32,
+    tick: u32,
+    grid: &Grid,
+    u: &Unit,
+) -> Option<Command> {
+    let p = Vec2::from_array(u.position);
+    let f = Vec2::from_array(u.forward);
+    if state.is_none()
+        && u.stalled >= 2 * HZ
+        && u.direction != [0.; 2]
+        && blocked(grid, (p + f * u.half_length).to_array(), u.half_width)
+        && !blocked(
+            grid,
+            (p - f * (u.half_length + u.half_width)).to_array(),
+            u.half_width,
+        )
+    {
+        *state = Some(Retreat { start: p, tick });
+    }
+    let retreat = state.as_ref()?;
+    if tick - retreat.tick >= HZ
+        || p.distance_squared(retreat.start) >= (1.2 * u.half_length).powi(2)
+        || u.direction == [0.; 2]
+    {
+        *state = None;
+        *stalled = 0;
+        return None;
+    }
+    Some(Command {
+        velocity: -f * u.speed * 0.6,
+        reverse: true,
+    })
 }
 
 impl Coordinated {
@@ -76,6 +121,7 @@ impl Coordinated {
             self.orders.clear();
             self.orders.extend(orders());
             self.routes.assign(grid, actors);
+            self.backing.clear();
             self.issued = tick;
             self.stalled.clear();
             self.delays = if lanes && !self.routes.formation() {
@@ -167,6 +213,18 @@ impl Coordinated {
         for (u, cmd) in self.units.iter().zip(advice) {
             let id = u.id as usize;
             let recovering = self.routes.active(id);
+            // Keep coordinated turns on their assigned formation paths.
+            if recovering && !u.walker && !self.routes.formation() {
+                if self.backing.is_empty() {
+                    self.backing.resize_with(actors.len(), || None);
+                }
+                if let Some(command) =
+                    make_room(&mut self.backing[id], &mut self.stalled[id], tick, grid, u)
+                {
+                    out[id] = command;
+                    continue;
+                }
+            }
             out[id] = Command {
                 velocity: cmd.velocity.into(),
                 reverse: (lanes || recovering)

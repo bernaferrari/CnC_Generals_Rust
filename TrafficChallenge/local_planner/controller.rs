@@ -3,6 +3,9 @@
 use glam::Vec2;
 use rts_traffic::fleet::{Fleet, Settings, Unit};
 
+// Use the same approach distance for entering and leaving a passing arc.
+const PASSING_DISTANCE: f32 = 10.;
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Alignment {
     pub axis: usize,
@@ -70,7 +73,7 @@ impl Controller {
                 let length = d.length();
                 displacement += d;
                 travel += length;
-                if length < 10. * a.half_length || !a.distance.is_finite() {
+                if length <= PASSING_DISTANCE * a.half_length || !a.distance.is_finite() {
                     continue;
                 }
                 let f = d / length;
@@ -220,20 +223,35 @@ impl Controller {
         // displacement after steering, including escape from such starts.
         let advice = fleet.plan(agents, 1. / 30., |_, _| false);
         self.commands.clear();
-        let floor = if rough || (local && agents.iter().any(|a| a.walker && a.layer == u8::MAX)) {
-            0.6
-        } else {
-            0.15
-        };
+        let can_ram = local && agents.iter().any(|a| a.walker && a.layer == u8::MAX);
+        let floor = if rough || can_ram { 0.6 } else { 0.15 };
+        // Keep a parallel charge in rank while driving through legal crush
+        // targets. A bystander elsewhere on the map cannot start a charge.
+        let charge = can_ram
+            && moving <= 64
+            && !rough
+            && !crossing
+            && gate.is_none()
+            && displacement.length() > 0.99 * travel;
         for (i, a) in agents.iter().enumerate() {
             let mut command = Command::default();
             if a.speed > 0. && a.direction != [0.; 2] {
                 let goal = Vec2::from_array(goals[i]);
                 let p = Vec2::from_array(a.position);
                 let f = Vec2::from_array(a.direction);
+                let charging = charge
+                    && !a.walker
+                    && a.distance.is_finite()
+                    && goal.distance_squared(p) > (3. * a.half_length).powi(2)
+                    && agents.iter().any(|b| {
+                        b.walker
+                            && b.layer == u8::MAX
+                            && Vec2::from_array(b.position).distance_squared(p)
+                                < (10. * a.half_length).powi(2)
+                    });
                 let mut v = if a.walker && gate.is_none() && local && !column && parked > moving {
                     f * a.speed
-                } else if follows_column(a, goals[i]) {
+                } else if follows_column(a, goals[i]) || charging {
                     Vec2::from_array(aligned(a))
                 } else {
                     Vec2::from_array(follow_at(a, advice[i].velocity, floor))
@@ -242,10 +260,15 @@ impl Controller {
                     && self.turning.get(&a.id) == Some(&goals[i])
                     && a.distance > 2. * a.half_length
                 {
-                    let dir = (goal - p).normalize_or_zero();
-                    let bend = ((goal - p).length() / (a.half_length * 15.)).min(1.);
-                    let arc = (dir + dir.perp() * bend).normalize_or_zero();
-                    v = arc * a.speed;
+                    // Release each driver independently. Continuing to curve
+                    // into the parking ranks cuts across neighboring posts.
+                    let delta = goal - p;
+                    let distance = delta.length();
+                    if a.half_length > 0. && distance > PASSING_DISTANCE * a.half_length {
+                        let dir = delta.normalize_or_zero();
+                        let bend = (distance / a.half_length / 15.).min(1.);
+                        v = (dir + dir.perp() * bend).normalize_or_zero() * a.speed;
+                    }
                 }
                 if let Some(g) = gate {
                     let x = g.axis;
@@ -303,13 +326,32 @@ impl Controller {
         // The host supplies each pedestrian's route. Keep position, size and
         // current velocity visible to vehicles, but clear intent so the fleet
         // treats these walkers as obstacles and skips their steering searches.
+        let active = |a: &Unit| a.speed > 0. && a.direction != [0.; 2];
+        self.commands.clear();
         self.obstacles.clear();
-        self.obstacles.extend(agents.iter().copied().map(|mut a| {
-            if a.walker {
-                a.direction = [0.; 2];
-            }
-            a
-        }));
+        if !agents.iter().any(|a| !a.walker && active(a)) {
+            // All active orders are on foot. No chassis needs a neighbor grid.
+            self.commands.extend(agents.iter().map(|a| Command {
+                velocity: if active(a) {
+                    (Vec2::from_array(a.direction) * a.speed).to_array()
+                } else {
+                    [0.; 2]
+                },
+                ..Command::default()
+            }));
+            return &self.commands;
+        }
+        let input = if agents.iter().any(|a| a.walker && active(a)) {
+            self.obstacles.extend(agents.iter().copied().map(|mut a| {
+                if a.walker {
+                    a.direction = [0.; 2];
+                }
+                a
+            }));
+            &self.obstacles[..]
+        } else {
+            agents
+        };
         let fleet = self.mixed.get_or_insert_with(|| {
             Fleet::with_settings(Settings {
                 steering: 0.8,
@@ -317,16 +359,18 @@ impl Controller {
                 ..Settings::default()
             })
         });
-        let advice = fleet.plan(&self.obstacles, 1. / 30., |_, _| false);
-        self.commands.clear();
+        let advice = fleet.plan(input, 1. / 30., |_, _| false);
         self.commands
             .extend(agents.iter().zip(advice).map(|(a, cmd)| {
-                let velocity = if a.speed <= 0. || a.direction == [0.; 2] {
+                let velocity = if !active(a) {
                     [0.; 2]
                 } else if a.walker {
                     (Vec2::from_array(a.direction) * a.speed).to_array()
                 } else {
-                    follow_at(a, cmd.velocity, 0.15)
+                    // Limit the initial braking of a rolling queue. Once
+                    // stalled, a driver needs the full range of slow speeds.
+                    let floor = if a.stalled < 3 { 0.45 } else { 0.15 };
+                    follow_at(a, cmd.velocity, floor)
                 };
                 Command {
                     velocity,
@@ -432,7 +476,14 @@ fn queue(g: Aperture, agents: &[Unit], goals: &[[f32; 2]], cell: f32) -> Vec<Opt
         first = first.max(side);
         queue.push((i, side, along, pos[y], before, dist));
     }
-    let hold = if queue.len() <= 2 { 3.5 } else { 7. };
+    // With no foot traffic on the approach, a short queue can use the
+    // nearer shoulder and take a shallower angle back into the opening.
+    let short = queue.len() <= 2;
+    let clear = short
+        && !agents.iter().any(|a| {
+            a.walker && Vec2::from_array(a.position).distance_squared(g.c) < (20. * cell).powi(2)
+        });
+    let hold = if short { 3.5 } else { 7. };
     if first == 0. {
         first = -1.;
     }
@@ -444,7 +495,7 @@ fn queue(g: Aperture, agents: &[Unit], goals: &[[f32; 2]], cell: f32) -> Vec<Opt
         if side != first {
             let target = g.half + a.half_length + cell;
             if lateral.abs() < target - 2. {
-                v[y] = if lateral.abs() > cell {
+                v[y] = if lateral.abs() > cell || (clear && lateral != 0.) {
                     lateral.signum()
                 } else {
                     -1.
@@ -459,7 +510,12 @@ fn queue(g: Aperture, agents: &[Unit], goals: &[[f32; 2]], cell: f32) -> Vec<Opt
                 let gap: f32 = dist - distance - a.half_length - extent - 0.5 * cell;
                 speed = speed.min((pace + gap * 1.5).max(0.));
             }
-            v[x] = side * before.max(1.5 * cell);
+            let ahead = if clear {
+                2. * a.half_length
+            } else {
+                1.5 * cell
+            };
+            v[x] = side * before.max(ahead);
             v[y] = -lateral;
             leader = Some((
                 dist,
@@ -495,6 +551,76 @@ pub(crate) fn follow_at(a: &Unit, velocity: [f32; 2], floor: f32) -> [f32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pair_uses_the_nearer_shoulder_unless_walkers_share_the_approach() {
+        let gate = Aperture {
+            axis: 0,
+            c: Vec2::ZERO,
+            depth: 10.,
+            half: 15.,
+        };
+        let car = Unit {
+            position: [-100., 0.],
+            half_length: 15.,
+            half_width: 10.,
+            speed: 60.,
+            ..Unit::default()
+        };
+        let mut units = [
+            car,
+            Unit {
+                position: [100., 5.],
+                ..car
+            },
+            Unit {
+                walker: true,
+                position: [800., 0.],
+                ..car
+            },
+        ];
+        let goals = [[100., 0.], [-100., 0.], [0.; 2]];
+        let waiting = |units: &[Unit]| queue(gate, units, &goals, 10.)[1].unwrap();
+        assert!(waiting(&units)[1] > 0.);
+        units[2].position = [90., 5.];
+        assert!(waiting(&units)[1] < 0.);
+        units[1].position[1] = -5.;
+        assert!(waiting(&units[..2])[1] < 0.);
+    }
+
+    #[test]
+    fn passing_drivers_leave_the_arc_independently() {
+        let first = Unit {
+            id: 1,
+            position: [0.; 2],
+            direction: [1., 0.],
+            forward: [1., 0.],
+            half_length: 15.,
+            half_width: 10.,
+            speed: 60.,
+            distance: 500.,
+            ..Unit::default()
+        };
+        let mut units = [
+            first,
+            Unit {
+                id: 2,
+                position: [500., 200.],
+                direction: [-1., 0.],
+                forward: [-1., 0.],
+                ..first
+            },
+        ];
+        let goals = [[500., 0.], [0., 200.]];
+        let mut controller = Controller::default();
+        let out = controller.plan(1, &units, &goals, [0.; 2], 10., &|_, _| false);
+        assert!(out[0].velocity[1] > 0. && out[1].velocity[1] < 0.);
+        units[0].position = [400., 0.];
+        units[0].distance = 100.;
+        let out = controller.plan(2, &units, &goals, [0.; 2], 10., &|_, _| false);
+        assert_eq!(out[0].velocity, [60., 0.]);
+        assert!(out[1].velocity[1] < 0.);
+    }
 
     #[test]
     fn align_on_both_axes_and_drop_commands_after_the_wall_opens() {
@@ -537,6 +663,77 @@ mod tests {
             let plans = controller.plan(16, &agents, &goals, [0.; 2], 10., &|_, _| false);
             assert!(!plans[0].gate && plans[0].alignment.is_none());
         }
+    }
+
+    #[test]
+    fn a_charge_needs_a_nearby_legal_target_on_a_direct_route() {
+        let driver = Unit {
+            id: 1,
+            direction: [1., 0.],
+            forward: [1., 0.],
+            half_length: 15.,
+            half_width: 10.,
+            speed: 60.,
+            distance: 500.,
+            ..Unit::default()
+        };
+        let mut units = [
+            driver,
+            Unit {
+                id: 2,
+                position: [0., 200.],
+                ..driver
+            },
+            Unit {
+                id: 3,
+                layer: u8::MAX,
+                walker: true,
+                position: [100., 0.],
+                ..Unit::default()
+            },
+        ];
+        let goals = [[500., 0.], [500., 300.], [100., 0.]];
+        let mut controller = Controller::default();
+        let mut lateral = |units: &[Unit]| {
+            controller.plan(1, units, &goals, [0.; 2], 10., &|_, _| false)[0].velocity[1]
+        };
+        assert!(lateral(&units) > 0.);
+        units[0].distance = f32::INFINITY;
+        assert_eq!(lateral(&units), 0.);
+        units[0] = driver;
+        units[2].position[0] = 800.;
+        assert_eq!(lateral(&units), 0.);
+        units[2].position[0] = 100.;
+        units[2].layer = driver.layer;
+        assert_eq!(lateral(&units), 0.);
+    }
+
+    #[test]
+    fn queued_vehicles_can_slow_to_a_crawl_after_a_stall() {
+        let car = Unit {
+            direction: [1., 0.],
+            forward: [1., 0.],
+            half_length: 10.,
+            half_width: 6.,
+            speed: 60.,
+            distance: 200.,
+            ..Unit::default()
+        };
+        let mut cars = [
+            car,
+            Unit {
+                id: 1,
+                position: [20., 0.],
+                ..car
+            },
+        ];
+        let mut controller = Controller::default();
+        let rolling = controller.plan_large(&cars)[0].velocity[0];
+        cars[0].stalled = 3;
+        let crawling = controller.plan_large(&cars)[0].velocity[0];
+        assert!(crawling > 0. && crawling < rolling && rolling < car.speed);
+        cars[0].direction = [0.; 2];
+        assert_eq!(controller.plan_large(&cars)[0].velocity, [0.; 2]);
     }
 
     #[test]
@@ -601,5 +798,15 @@ mod tests {
         assert_eq!(controller.obstacles[2].velocity, units[2].velocity);
         assert_eq!(controller.obstacles[2].direction, [0.; 2]);
         assert_eq!(controller.obstacles[0].direction, units[0].direction);
+        let goals = vec![[0., 100.]; units.len()];
+        units[0].speed = 0.;
+        let plans = controller.plan(2, &units, &goals, [0.; 2], 10., &|_, _| false);
+        assert_eq!(plans[0].velocity, [0.; 2]);
+        assert_eq!(plans[2].velocity, [0., 30.]);
+        assert!(controller.obstacles.is_empty());
+        units.iter_mut().for_each(|u| u.walker = false);
+        let plans = controller.plan(3, &units, &goals, [0.; 2], 10., &|_, _| false);
+        assert_eq!(plans[2].velocity, [0., 30.]);
+        assert!(controller.obstacles.is_empty());
     }
 }
