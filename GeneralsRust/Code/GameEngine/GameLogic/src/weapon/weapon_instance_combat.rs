@@ -13,6 +13,7 @@ use generals_sim::combat::damage_admission::{
     DamageHitWeaponFacts, DamageSourceFacts, RadiusVictimAdmission, build_damage_victim_hit,
     evaluate_radius_victim_admission, radius_damage_cone_allows,
 };
+use generals_sim::object::sphere_edge_distance_squared;
 use generals_sim::weapon::{WeaponDeliveryDecision, WeaponDeliveryFacts, evaluate_weapon_delivery};
 use glam::Vec3;
 use std::sync::{Arc, RwLock, Weak};
@@ -350,6 +351,18 @@ impl WeaponDelayedDamageInfo {
             let victim = actor.try_read().map_err(impact_lock_error)?;
             center = position(victim.get_position());
         }
+        // Weapon.cpp:1283,1438 uses the same FROM_BOUNDINGSPHERE_3D distance
+        // for the strict outer cutoff and the inclusive primary damage tier.
+        let splash_distance_sq = |unit: &Object| {
+            let geometry = unit.get_geometry_info();
+            let mut sphere_center = position(unit.get_position());
+            sphere_center.z += geometry.get_z_delta_to_center_position();
+            let distance_sq = sphere_edge_distance_squared(
+                sphere_center.distance_squared(center),
+                geometry.get_bounding_sphere_radius(),
+            );
+            (distance_sq < radius * radius).then_some(distance_sq)
+        };
         // Borrow the shooter directly. The attack machine already holds its
         // write lock, so even an incidental registry read of it would deadlock.
         let registry = world.object_registry();
@@ -364,10 +377,9 @@ impl WeaponDelayedDamageInfo {
                 continue;
             };
             let victim = actor.try_read().map_err(impact_lock_error)?;
-            let distance_sq = position(victim.get_position()).distance_squared(center);
-            if distance_sq > radius * radius {
+            let Some(distance_sq) = splash_distance_sq(&victim) else {
                 continue;
-            }
+            };
             let admission = evaluate_radius_victim_admission(
                 self.template.affects_mask.bits(),
                 source.is_some(),
@@ -415,13 +427,11 @@ impl WeaponDelayedDamageInfo {
         for (mut victim, distance_sq) in victims {
             self.hit(&mut victim, source.as_deref(), distance_sq, false)?;
         }
-        if let Some(source) = source {
-            let distance_sq = position(source.get_position()).distance_squared(center);
-            if distance_sq <= radius * radius
-                && (kills_self || self.template.affects_mask.contains(WeaponAffectsMask::SELF))
-            {
-                self.hit(source, None, distance_sq, kills_self)?;
-            }
+        if let Some(source) = source
+            && (kills_self || self.template.affects_mask.contains(WeaponAffectsMask::SELF))
+            && let Some(distance_sq) = splash_distance_sq(source)
+        {
+            self.hit(source, None, distance_sq, kills_self)?;
         }
         Ok(())
     }
@@ -571,5 +581,65 @@ impl LiveProjectile {
             }
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::GeometryInfo;
+    use crate::system::engine_stores::new_world_services;
+    use game_engine::common::system::GeometryType;
+
+    #[test]
+    fn splash_uses_3d_sphere_edges_for_victim_and_shooter() {
+        // PartitionManager.cpp:863-908 and Weapon.cpp:1283,1438. Both actors
+        // have their origin at zero, sphere center at Z=4 and sphere radius 5.
+        for (point, expected_health) in [
+            (Vec3::new(10.0, 0.0, 4.0), 75.0),  // exactly on the primary edge
+            (Vec3::new(10.0, 0.0, 0.0), 90.0),  // height moves it into secondary
+            (Vec3::new(18.0, 0.0, 4.0), 90.0),  // only the sphere overlaps
+            (Vec3::new(20.0, 0.0, 4.0), 100.0), // outer edge is excluded
+        ] {
+            let world = new_world_services();
+            let actor = |id| {
+                let mut object = Object::new_test(id, 100.0);
+                object.bind_owner_world_for_test(&world);
+                let mut geometry = GeometryInfo::default();
+                geometry
+                    .shape
+                    .set(GeometryType::Cylinder, false, 8.0, 5.0, 5.0);
+                object.set_geometry_info(geometry);
+                let actor = Arc::new(RwLock::new(object));
+                world.object_registry().register_object(id, &actor);
+                actor
+            };
+            let source = actor(1);
+            let victim = actor(2);
+            let mut rule = WeaponTemplate::new("Splash".into());
+            rule.primary_damage = 25.0;
+            rule.primary_damage_radius = 5.0;
+            rule.secondary_damage = 10.0;
+            rule.secondary_damage_radius = 15.0;
+            rule.affects_mask.insert(WeaponAffectsMask::SELF);
+            let impact = WeaponDelayedDamageInfo {
+                frame: 0,
+                template: Arc::new(rule),
+                origin: 1,
+                launcher: Arc::downgrade(&source),
+                target: None,
+                point,
+                bonus: WeaponBonus::new(),
+            };
+            impact.resolve(&world).unwrap();
+            assert_eq!(
+                [
+                    victim.read().unwrap().get_health(),
+                    source.read().unwrap().get_health()
+                ],
+                [expected_health; 2],
+                "blast at {point:?}"
+            );
+        }
     }
 }
