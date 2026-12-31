@@ -546,6 +546,22 @@ pub struct BridgeList<Name, Layer> {
     damage_states_changed: bool,
 }
 
+// A detached Bridge clone intentionally drops its successor. Copy the
+// entire list iteratively so equal-height spans retain their source order.
+impl<Name: Clone, Layer: Copy> Clone for BridgeList<Name, Layer> {
+    fn clone(&self) -> Self {
+        let mut output = Self {
+            head: None,
+            damage_states_changed: self.damage_states_changed,
+        };
+        let mut tail = &mut output.head;
+        for span in self.iter() {
+            tail = &mut tail.insert(Box::new(span.clone())).next;
+        }
+        output
+    }
+}
+
 impl<Name, Layer> Default for BridgeList<Name, Layer> {
     fn default() -> Self {
         Self {

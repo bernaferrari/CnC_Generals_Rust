@@ -3,7 +3,7 @@
 use crate::terrain::MAP_XY_FACTOR;
 use glam::{IVec2, Vec2};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct TerrainBoundaries {
     authored: Vec<IVec2>,
     active: i32,

@@ -5,6 +5,7 @@ use crate::terrain::{BridgeList, MAP_XY_FACTOR, TerrainBoundaries, TerrainHeight
 use generals_game_domain::primitives::{Coord3D, Region3D};
 use glam::{Vec2, Vec3};
 
+#[derive(Clone)]
 pub struct TerrainGeometry<Name> {
     pub height_map: TerrainHeightMap,
     pub boundaries: TerrainBoundaries,

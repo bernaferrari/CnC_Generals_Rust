@@ -12,6 +12,7 @@ use game_engine::common::ini::ini_game_data::GlobalData;
 use game_engine::polygon_trigger::{PolygonTrigger, PolygonTriggerList, PolygonWaterElevations};
 use generals_game_domain::primitives::{Coord3D, ICoord3D, Int, Region3D};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Water handle for dynamic water management
 #[derive(Debug, Clone)]
@@ -73,8 +74,8 @@ impl WaterColumn {
 
 /// The trigger list owns lookup order. Its water handles are indexed by trigger ID.
 pub struct TerrainRegions {
-    trigger_areas: std::sync::Arc<PolygonTriggerList>,
-    water_handles_by_trigger_id: HashMap<Int, WaterHandle>,
+    trigger_areas: Arc<PolygonTriggerList>,
+    water_handles_by_trigger_id: Arc<HashMap<Int, WaterHandle>>,
     grid_water_handle: WaterHandle,
     water_grid: WaterGridState,
     /// The map requests grid water when it admits WaveGuide1. A usable grid
@@ -91,7 +92,7 @@ impl Default for TerrainRegions {
     fn default() -> Self {
         Self {
             trigger_areas: PolygonTriggerList::new().into(),
-            water_handles_by_trigger_id: HashMap::new(),
+            water_handles_by_trigger_id: Arc::default(),
             grid_water_handle: WaterHandle::new(
                 WATER_GRID_NAME_CPP.into(),
                 0.0,
@@ -118,7 +119,7 @@ impl TerrainRegions {
 
     pub fn clear_triggers(&mut self) {
         self.triggers_mut().clear();
-        self.water_handles_by_trigger_id.clear();
+        self.water_handles_by_trigger_id = Arc::default();
         self.bump_water_revision();
     }
 
@@ -133,7 +134,7 @@ impl TerrainRegions {
         Self::cache_polygon_water_handle(
             &trigger,
             self.grid_water_handle.get_current_height(),
-            &mut self.water_handles_by_trigger_id,
+            Arc::make_mut(&mut self.water_handles_by_trigger_id),
         );
         self.triggers_mut().add(trigger);
         self.bump_water_revision();
@@ -144,7 +145,7 @@ impl TerrainRegions {
     }
 
     pub fn triggers_mut(&mut self) -> &mut PolygonTriggerList {
-        std::sync::Arc::make_mut(&mut self.trigger_areas)
+        Arc::make_mut(&mut self.trigger_areas)
     }
 
     pub fn reset(&mut self) {
@@ -237,25 +238,41 @@ impl TerrainRegions {
     }
 
     fn rebuild_polygon_water_handles(&mut self) {
-        self.water_handles_by_trigger_id.clear();
+        let mut handles = HashMap::new();
         let fallback = self.grid_water_handle.get_current_height();
         for trigger in self.trigger_areas.get_triggers() {
-            Self::cache_polygon_water_handle(
-                trigger,
-                fallback,
-                &mut self.water_handles_by_trigger_id,
-            );
+            Self::cache_polygon_water_handle(trigger, fallback, &mut handles);
         }
+        self.water_handles_by_trigger_id = Arc::new(handles);
     }
 
     /// Sample the authoritative logical water height in one search.
     pub fn water_height_at_location(&self, x: f32, y: f32) -> Option<f32> {
-        match self.water_surface_at(x, y, || self.water_grid.height_at(x, y))? {
-            WaterSurface::Grid(height) => Some(height),
-            WaterSurface::Polygon { trigger_id, .. } => self
-                .water_handles_by_trigger_id
-                .get(&trigger_id)
-                .map(|handle| handle.get_current_height()),
+        logical_height_at(
+            &self.trigger_areas,
+            &self.water_handles_by_trigger_id,
+            Some(&self.water_grid),
+            x,
+            y,
+        )
+    }
+
+    /// Share the ordered polygons and their handles until the next edit.
+    /// Only the enabled grid's height inputs belong to a logical observation.
+    pub fn observe_water(&self) -> WaterObservation {
+        let grid = &self.water_grid;
+        WaterObservation {
+            polygons: self.water_polygons(),
+            handles: Arc::clone(&self.water_handles_by_trigger_id),
+            grid: grid.enabled.then(|| {
+                Arc::new(WaterGridState {
+                    enabled: true,
+                    transform: grid.transform,
+                    resolution: grid.resolution,
+                    height_deltas: grid.height_deltas.clone(),
+                    ..Default::default()
+                })
+            }),
         }
     }
 
@@ -284,7 +301,7 @@ impl TerrainRegions {
 
     /// Get water handle at location
     pub fn get_water_handle(&self, x: f32, y: f32) -> Option<&WaterHandle> {
-        match self.water_surface_at(x, y, || self.water_grid.height_at(x, y))? {
+        match select_at(&self.trigger_areas, x, y, || self.water_grid.height_at(x, y))? {
             WaterSurface::Grid(_) => Some(&self.grid_water_handle),
             WaterSurface::Polygon { trigger_id, .. } => {
                 self.water_handles_by_trigger_id.get(&trigger_id)
@@ -305,15 +322,6 @@ impl TerrainRegions {
         visual_grid_height: impl FnOnce() -> Option<f32>,
     ) -> Option<f32> {
         self.water_polygons().water_surface_height_with_visual_grid(x, y, visual_grid_height)
-    }
-
-    fn water_surface_at(
-        &self,
-        x: f32,
-        y: f32,
-        grid_height: impl FnOnce() -> Option<f32>,
-    ) -> Option<WaterSurface> {
-        select_at(&self.trigger_areas, x, y, grid_height)
     }
 
     /// Get water handle by name
@@ -416,12 +424,13 @@ impl TerrainRegions {
         height: f32,
         bounds: Region3D,
     ) {
-        if let Some(handle) = self.water_handles_by_trigger_id.get_mut(&trigger_id) {
+        let handles = Arc::make_mut(&mut self.water_handles_by_trigger_id);
+        if let Some(handle) = handles.get_mut(&trigger_id) {
             handle.name = trigger_name.clone();
             handle.set_height(height);
             handle.bounds = bounds;
         } else {
-            self.water_handles_by_trigger_id.insert(
+            handles.insert(
                 trigger_id,
                 WaterHandle::new(trigger_name.clone(), height, bounds),
             );
@@ -698,10 +707,43 @@ impl TerrainRegions {
     }
 }
 
+/// Logical water at one publication. Clones share the same immutable inputs.
+#[derive(Clone)]
+pub struct WaterObservation {
+    polygons: WaterPolygons,
+    handles: Arc<HashMap<Int, WaterHandle>>,
+    grid: Option<Arc<WaterGridState>>,
+}
+
+impl WaterObservation {
+    pub fn water_height_at_location(&self, x: f32, y: f32) -> Option<f32> {
+        logical_height_at(&self.polygons.0, &self.handles, self.grid.as_deref(), x, y)
+    }
+
+    pub fn water_polygons(&self) -> WaterPolygons {
+        self.polygons.clone()
+    }
+}
+
+fn logical_height_at(
+    areas: &PolygonTriggerList,
+    handles: &HashMap<Int, WaterHandle>,
+    grid: Option<&WaterGridState>,
+    x: f32,
+    y: f32,
+) -> Option<f32> {
+    match select_at(areas, x, y, || grid?.height_at(x, y))? {
+        WaterSurface::Grid(height) => Some(height),
+        WaterSurface::Polygon { trigger_id, .. } => {
+            handles.get(&trigger_id).map(WaterHandle::get_current_height)
+        }
+    }
+}
+
 /// Immutable polygon table for the visual grid. No transition timers, water
 /// simulation or mutable world handles cross the frame boundary.
 #[derive(Clone)]
-pub struct WaterPolygons(std::sync::Arc<PolygonTriggerList>);
+pub struct WaterPolygons(Arc<PolygonTriggerList>);
 
 impl WaterPolygons {
     /// The W3D wake uses the receiving polygon table and the rendered water grid.
@@ -741,4 +783,77 @@ fn select_at(
         }
     });
     select_water_surface(polygons, grid_height)
+}
+
+#[cfg(test)]
+mod water_observation_tests {
+    use super::*;
+    use glam::{Mat4, Vec3};
+
+    #[test]
+    fn enabled_grid_keeps_only_logical_heights_after_the_live_grid_changes() {
+        let mut regions = TerrainRegions::default();
+        let grid = regions.water_grid_state_mut();
+        grid.transform = Mat4::from_translation(Vec3::new(100., 200., 7.25));
+        grid.resolution = (4., 4., 10.);
+        grid.height_deltas.insert((1, 2), 3.5);
+        grid.mesh_motion.insert((1, 2), Default::default());
+        let disabled = regions.observe_water();
+        assert!(disabled.grid.is_none());
+
+        regions.water_grid_state_mut().enabled = true;
+        let shown = regions.observe_water();
+        assert!(shown.grid.as_ref().unwrap().mesh_motion.is_empty());
+        for (x, y, expected) in [
+            (115., 225., Some(10.75)),
+            (130., 230., Some(7.25)),
+            (131., 230., None),
+        ] {
+            assert_eq!(regions.water_height_at_location(x, y), expected);
+            assert_eq!(shown.water_height_at_location(x, y), expected);
+        }
+        regions.water_grid_state_mut().height_deltas.clear();
+        assert_eq!(regions.water_height_at_location(115., 225.), Some(7.25));
+        assert_eq!(shown.water_height_at_location(115., 225.), Some(10.75));
+        assert_eq!(disabled.water_height_at_location(115., 225.), None);
+    }
+
+    #[test]
+    fn polygon_handles_stay_exact_and_the_grid_wins_a_geometric_tie() {
+        let mut regions = TerrainRegions::default();
+        let name: AsciiString = "Pond".into();
+        let mut pond = PolygonTrigger::new(
+            7,
+            name.clone(),
+            vec![
+                ICoord3D::new(0, 0, 12),
+                ICoord3D::new(30, 0, 12),
+                ICoord3D::new(30, 30, 12),
+                ICoord3D::new(0, 30, 12),
+            ],
+        );
+        pond.set_water_area(true);
+        regions.add_trigger(pond);
+        // Make logical handle precision observable independently of polygon Z.
+        regions.sync_water_handle_for_trigger(7, &name, 12.75, Region3D::default());
+        let grid = regions.water_grid_state_mut();
+        grid.enabled = true;
+        grid.resolution = (4., 4., 10.);
+        grid.transform = Mat4::from_translation(Vec3::new(0., 0., 12.));
+        grid.height_deltas.insert((1, 1), -0.25);
+        let shown = regions.observe_water();
+        for (at, expected) in [(5., 12.), (15., 12.75)] {
+            assert_eq!(regions.water_height_at_location(at, at), Some(expected));
+            assert_eq!(shown.water_height_at_location(at, at), Some(expected));
+        }
+
+        regions.mutate_named_water_height(&name, 18.5, 0., false).unwrap();
+        let edited = regions.observe_water();
+        regions.reset();
+        assert_eq!(regions.water_height_at_location(15., 15.), None);
+        assert_eq!(edited.water_height_at_location(15., 15.), Some(18.));
+        assert_eq!(shown.water_height_at_location(15., 15.), Some(12.75));
+        let visual = shown.water_polygons();
+        assert_eq!(visual.water_surface_height_with_visual_grid(15., 15., || None), Some(12.));
+    }
 }
