@@ -322,10 +322,7 @@ pub use self::group::GuardMode;
 pub mod pathfind; // Legacy pathfinding
 pub mod pathfinding_system; // Production pathfinding system
 
-// NEW: Complete pathfinding system - faithful C++ port
-// Reference: /GeneralsMD/Code/GameEngine/Source/GameLogic/AI/AIPathfind.cpp
-// These modules provide 100% C++ compatible pathfinding with all constants matching exactly
-pub mod path_optimization; // Path smoothing (AIPathfind.cpp:450-696)
+// Route smoothing is shared by the host grid and Sim through PathRoute.
 #[path = "pathfind_complete/mod.rs"]
 pub mod pathfind_complete;
 

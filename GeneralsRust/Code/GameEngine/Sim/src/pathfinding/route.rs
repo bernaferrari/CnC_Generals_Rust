@@ -485,6 +485,23 @@ impl PathRoute {
         respect_anchors: bool,
         mut can_shortcut: impl FnMut(usize, usize, PathfindLayerEnum, bool) -> bool,
     ) -> Self {
+        Self::try_optimize_grid_route(
+            points,
+            ground_grid_size,
+            respect_anchors,
+            |a, b, layer, uniform| {
+                Ok::<_, std::convert::Infallible>(can_shortcut(a, b, layer, uniform))
+            },
+        )
+        .unwrap_or_else(|never| match never {})
+    }
+
+    fn try_optimize_grid_route<E>(
+        points: impl ExactSizeIterator<Item = (Vec3, u8, bool)>,
+        ground_grid_size: Option<f32>,
+        respect_anchors: bool,
+        mut can_shortcut: impl FnMut(usize, usize, PathfindLayerEnum, bool) -> Result<bool, E>,
+    ) -> Result<Self, E> {
         let len = points.len();
         let ground_path = ground_grid_size.is_some();
         let mut nodes: Vec<_> = points
@@ -497,27 +514,26 @@ impl PathRoute {
             })
             .collect();
         if len <= 2 {
-            return Self {
+            return Ok(Self {
                 nodes,
                 blocked_by_ally: false,
                 optimized_count: len,
-            };
+            });
         }
         // C++ Path::optimize ALLOWED_STEPS = 3 past a layer change.
         const ALLOWED_STEPS: usize = 3;
         let layer_of = |node: &PathRouteNode| match node.layer {
             Some(layer) => PathfindLayerEnum::from_u32(u32::from(layer)),
-            None => panic!("grid routes assign every node a layer"),
+            None => PathfindLayerEnum::Invalid,
         };
         let mut optimized_count = 1;
         let mut anchor = 0usize;
         while anchor < len - 1 {
             let mut layer = layer_of(&nodes[anchor]);
-            let mut cur_layer = layer;
-            let mut count = 0usize;
             let mut node_idx = anchor + 1;
             while node_idx + 1 < len {
-                count += 1;
+                let count = node_idx - anchor;
+                let cur_layer = layer_of(&nodes[node_idx - 1]);
                 if cur_layer == PathfindLayerEnum::Ground {
                     let node_layer = layer_of(&nodes[node_idx]);
                     if node_layer != cur_layer {
@@ -531,7 +547,6 @@ impl PathRoute {
                 {
                     break;
                 }
-                cur_layer = layer_of(&nodes[node_idx]);
                 if !ground_path && respect_anchors && !nodes[node_idx].can_optimize {
                     break;
                 }
@@ -542,25 +557,19 @@ impl PathRoute {
             if !ground_path && anchor == 0 {
                 layer = layer_of(&nodes[0]);
             }
-            let mut found = false;
-            let mut far = node_idx;
-            while far > anchor {
-                // Uniformity uses the layers assigned to the original nodes.
-                let layers_uniform = (anchor..=far).all(|i| nodes[i].layer == Some(layer as u8));
-                if can_shortcut(anchor, far, layer, layers_uniform) {
-                    nodes[anchor].next_optimized = Some(far);
-                    optimized_count += 1;
-                    anchor = far;
-                    found = true;
-                    break;
-                }
-                far -= 1;
+            // All candidates share the same prefix. Scanning it again after
+            // each rejection makes long blocked routes cubic in length.
+            let first_change = (anchor..=node_idx)
+                .find(|&i| nodes[i].layer != Some(layer as u8))
+                .unwrap_or(node_idx + 1);
+            let mut next = node_idx;
+            while !can_shortcut(anchor, next, layer, next < first_change)? && next > anchor + 1 {
+                next -= 1;
             }
-            if !found {
-                nodes[anchor].next_optimized = Some(anchor + 1);
-                optimized_count += 1;
-                anchor += 1;
-            }
+            // Adjacent nodes are part of the raw route even when no shortcut succeeds.
+            nodes[anchor].next_optimized = Some(next);
+            optimized_count += 1;
+            anchor = next;
         }
         if let Some(grid_size) = ground_grid_size {
             // optimizeGroundPath alone performs the jig/jog pass.
@@ -581,11 +590,11 @@ impl PathRoute {
                 };
             }
         }
-        Self {
+        Ok(Self {
             nodes,
             blocked_by_ally: false,
             optimized_count,
-        }
+        })
     }
 
     /// Append a complete route, retaining all raw nodes and optimized links.
@@ -632,6 +641,62 @@ impl std::ops::Index<usize> for PathRoute {
 #[cfg(test)]
 mod turn_tests {
     use super::*;
+
+    fn grid_points(
+        layers: &[PathfindLayerEnum],
+    ) -> impl ExactSizeIterator<Item = (Vec3, u8, bool)> {
+        layers
+            .iter()
+            .enumerate()
+            .map(|(i, &layer)| (Vec3::X * (10.0 * i as f32), layer as u8, true))
+    }
+
+    #[test]
+    fn optimization_stops_at_the_first_observation_error() {
+        let mut observed = Vec::new();
+        let points = grid_points(&[PathfindLayerEnum::Ground; 4]);
+        let result = PathRoute::try_optimize_grid_route(points, None, true, |a, b, _, _| {
+            observed.push((a, b));
+            Err("observation failed")
+        });
+        assert_eq!(result, Err("observation failed"));
+        assert_eq!(observed, [(0, 3)]);
+    }
+
+    #[test]
+    fn rejected_shortcuts_reuse_the_correct_original_layer_prefix() {
+        use PathfindLayerEnum::{Bridge1, Ground};
+        // Check every short ground/bridge combination, including a return to
+        // the original layer after crossing a different one.
+        for mask in 0..64 {
+            let layers: [_; 6] = std::array::from_fn(|i| {
+                if mask & (1 << i) == 0 {
+                    Ground
+                } else {
+                    Bridge1
+                }
+            });
+            let route = PathRoute::optimize_grid_route(
+                grid_points(&layers),
+                None,
+                true,
+                |a, b, layer, uniform| {
+                    assert_eq!(uniform, layers[a..=b].iter().all(|&l| l == layer));
+                    false
+                },
+            );
+            assert_eq!(route.len(), layers.len());
+            assert_eq!(route.iter().count(), layers.len());
+        }
+    }
+
+    #[test]
+    fn clear_straight_route_keeps_raw_nodes_and_only_visits_endpoints() {
+        let points = grid_points(&[PathfindLayerEnum::Ground; 5]);
+        let route = PathRoute::optimize_grid_route(points, None, true, |_, _, _, same| same);
+        assert_eq!(route.nodes().len(), 5);
+        assert_eq!(route.coords(), [Vec3::ZERO, Vec3::X * 40.0]);
+    }
 
     fn road() -> PathRoute {
         let mut route = PathRoute::from_layered(
