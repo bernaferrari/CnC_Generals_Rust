@@ -386,6 +386,7 @@ fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
     assert_eq!(worker.surface_elapsed, elapsed);
 }
 
+#[cfg(feature = "game_client")]
 #[test]
 fn surface_rollbacks_compare_adjacent_submissions_without_recounting_recovery() {
     let mut worker = SimWorker::spawn().unwrap();
@@ -415,6 +416,7 @@ fn surface_rollbacks_compare_adjacent_submissions_without_recounting_recovery() 
     assert_eq!(worker.surface_rollbacks, 1);
 }
 
+#[cfg(feature = "game_client")]
 #[test]
 fn sim_worker_spawns_and_stops_cleanly() {
     let worker = SimWorker::spawn().expect("SimWorker should spawn cleanly");

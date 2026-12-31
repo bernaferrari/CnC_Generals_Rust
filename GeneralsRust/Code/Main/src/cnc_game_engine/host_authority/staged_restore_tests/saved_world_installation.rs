@@ -530,7 +530,8 @@ End
                 .expect("write RNG continuation save");
             // Cosmetic streams are not in C++ saves. Loading after further
             // play starts from the receiving session, not the save point.
-            source.seed_fx_random(0x65a1_2345);
+            source.view.session_view.client_random.seed_random(0x65a1_2345);
+            source.view.session_view.audio_random.seed_random(0x65a1_2345);
             source.view.session_view.client_random.next_real(0.0, 1.0);
             source.view.session_view.audio_random.next_real(0.0, 1.0);
             let client_before_load = source.view.session_view.client_random.clone();

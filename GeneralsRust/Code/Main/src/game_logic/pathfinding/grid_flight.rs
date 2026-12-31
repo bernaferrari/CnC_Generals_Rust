@@ -666,7 +666,6 @@ use generals_sim::terrain::TerrainGeometry;
     }
 
     #[cfg(feature = "game_client")]
-    #[cfg(feature = "game_client")]
     #[test]
     fn frozen_fallback_keeps_order_and_retired_span_state() {
         let mut grid = PathfindingGrid::new(100., 100., 10.);
@@ -683,6 +682,7 @@ use generals_sim::terrain::TerrainGeometry;
         }
     }
 
+    #[cfg(feature = "game_client")]
     #[test]
     fn replacement_and_retirement_invalidate_floor_memory() {
         let mut grid = PathfindingGrid::new(100., 100., 10.);

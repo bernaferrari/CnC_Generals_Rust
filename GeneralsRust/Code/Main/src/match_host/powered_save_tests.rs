@@ -248,3 +248,48 @@ fn compare_tick(source: &HeadlessSkirmish, receiving: &HeadlessSkirmish) {
         expected.frame
     );
 }
+
+/// Drive identical orders with and without presentation extraction. The client
+/// can miss ticks, redraw a retained frame, or release the match altogether.
+#[test]
+#[ignore = "requires retail assets"]
+fn extracting_skirmish_frames_preserves_the_unobserved_trace() {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            use crate::parallel_harness::{SkirmishSpec, run_headless_skirmish};
+
+            let assets = SharedSkirmishAssets::load_retail().expect("retail skirmish assets");
+            let spec = SkirmishSpec { seed: 1234, frames: 30, human_orders: true };
+            let reference = run_headless_skirmish(&assets, spec).expect("unobserved match");
+            let player = HumanOrders::PLAYER;
+            let supplies = |o: &super::SkirmishObservation| {
+                o.players.iter().find(|p| p.0 == player).expect("human").1
+            };
+            let mut game = HeadlessSkirmish::start(&assets, spec.seed).expect("receiving match");
+            assert_eq!(game.observe(), reference.initial);
+            let first = game.build_presentation_frame(player).unwrap();
+            assert_eq!(first.frame.0, reference.initial.frame);
+            assert_eq!(first.local.supplies, supplies(&reference.initial));
+            assert!(!first.objects.is_empty());
+            game.issue_human_orders().unwrap();
+            for expected in &reference.frames {
+                game.advance();
+                assert_eq!(&game.observe(), expected);
+                if expected.frame % 3 == 0 {
+                    let frame = game.build_presentation_frame(player).unwrap();
+                    assert_eq!(frame.frame.0, expected.frame);
+                    assert_eq!(frame.local.player_id, player);
+                    assert_eq!(frame.local.supplies, supplies(expected));
+                    assert_eq!(&game.observe(), expected);
+                }
+            }
+            drop(game);
+            assert_ne!(first.local.supplies, supplies(reference.frames.last().unwrap()));
+            assert_eq!(first.local.supplies, supplies(&reference.initial));
+            assert_eq!(first.frame.0, reference.initial.frame);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

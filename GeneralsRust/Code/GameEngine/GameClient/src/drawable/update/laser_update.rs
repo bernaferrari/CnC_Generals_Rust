@@ -6,109 +6,13 @@ use gamelogic::helpers::{TheGameClient, TheGameLogic, TheParticleSystemManager};
 use gamelogic::object::drawable::DrawableArcExt;
 use gamelogic::player::ThePlayerList;
 use gamelogic::prelude::*;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{
-    ClientUpdateInterface, LaserUpdateInterface, Module, ModuleData, ModuleDataHandle,
+    ClientUpdateInterface, LaserUpdateInterface, Module, ModuleDataHandle,
     ModuleDataRead, NameKeyType,
 };
-use std::any::Any;
 use std::sync::Arc;
 
-#[derive(Debug, Clone)]
-pub struct LaserUpdateModuleData {
-    pub module_tag_name_key: NameKeyType,
-    pub particle_system_name: String,
-    pub target_particle_system_name: String,
-    pub punch_through_scalar: f32,
-}
-
-impl Default for LaserUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            particle_system_name: String::new(),
-            target_particle_system_name: String::new(),
-            punch_through_scalar: 0.0,
-        }
-    }
-}
-
-impl LaserUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, LASER_UPDATE_FIELDS)
-    }
-}
-
-impl ModuleData for LaserUpdateModuleData {
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-fn parse_muzzle_particle_field(
-    _ini: &mut INI,
-    data: &mut LaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.particle_system_name = INI::parse_ascii_string(value)?;
-    Ok(())
-}
-
-fn parse_target_particle_field(
-    _ini: &mut INI,
-    data: &mut LaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.target_particle_system_name = INI::parse_ascii_string(value)?;
-    Ok(())
-}
-
-fn parse_punch_through_field(
-    _ini: &mut INI,
-    data: &mut LaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.punch_through_scalar = INI::parse_real(value)?;
-    Ok(())
-}
-
-const LASER_UPDATE_FIELDS: &[FieldParse<LaserUpdateModuleData>] = &[
-    FieldParse {
-        token: "MuzzleParticleSystem",
-        parse: parse_muzzle_particle_field,
-    },
-    FieldParse {
-        token: "TargetParticleSystem",
-        parse: parse_target_particle_field,
-    },
-    FieldParse {
-        token: "PunchThroughScalar",
-        parse: parse_punch_through_field,
-    },
-];
+pub use game_engine::common::thing::client_update_data::LaserUpdateModuleData;
 
 #[path = "laser_owned.rs"]
 mod owned;

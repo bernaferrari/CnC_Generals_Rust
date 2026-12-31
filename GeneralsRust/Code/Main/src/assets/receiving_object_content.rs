@@ -110,6 +110,8 @@ impl ReceivingObjectContent {
             gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut factory)?;
             #[cfg(feature = "game_client")]
             game_client::drawable::register_native_client_update_modules(&mut factory)?;
+            #[cfg(not(feature = "game_client"))]
+            game_engine::common::thing::client_update_data::register_data_parsers(&mut factory);
             let mut modules = ReceivingModuleContent::new(factory);
             modules.admit_action_definitions(actions);
             let shared =
@@ -432,6 +434,48 @@ mod tests {
             "final boot stream, not an intermediate file, is the base"
         );
     }
+    #[test]
+    fn client_update_data_survives_without_a_live_drawable() {
+        use game_engine::common::thing::client_update_data::LaserUpdateModuleData;
+
+        let admit = |scalar: &str| {
+            ReceivingObjectContent::from_sources([(
+                "ClientUpdate.ini".into(),
+                format!(
+                    "Object Beam\n\
+                     ClientUpdate = LaserUpdate BeamTag\n\
+                     MuzzleParticleSystem = Spark\n\
+                     TargetParticleSystem = Hit\n\
+                     PunchThroughScalar = {scalar}\nEnd\nEnd\n\
+                     Object Signal\nClientUpdate = BeaconClientUpdate SignalTag\n\
+                     RadarPulseFrequency = 1000\nEnd\nEnd\n\
+                     Object Tree\nClientUpdate = SwayClientUpdate TreeTag\nEnd\nEnd\n\
+                     Object Exhaust\nClientUpdate = AnimatedParticleSysBoneClientUpdate ExhaustTag\nEnd\nEnd"
+                ),
+            )])
+        };
+        let first = admit("2.5").unwrap();
+        assert!(admit("not_a_number").is_err());
+        let peer = admit("0.5").unwrap();
+        for (content, scalar) in [(&first, 2.5), (&peer, 0.5)] {
+            let module = |name: &str| {
+                content.module_content().admitted_template(name).unwrap()
+                    .client_update_modules().iter().next().unwrap().data.clone()
+            };
+            let beam = module("Beam");
+            let data = beam.read();
+            let laser = data.as_any().downcast_ref::<LaserUpdateModuleData>().unwrap();
+            assert_eq!(laser.particle_system_name, "Spark");
+            assert_eq!(laser.target_particle_system_name, "Hit");
+            assert_eq!(laser.punch_through_scalar, scalar);
+            let beacon = module("Signal").read().get_beacon_client_update_config().unwrap();
+            assert_eq!(beacon.frames_between_radar_pulses, 30);
+            for name in ["Tree", "Exhaust"] {
+                assert!(module(name).is::<game_engine::common::thing::module::BaseModuleData>());
+            }
+        }
+    }
+
     #[test]
     fn paired_source_loading_preserves_native_ini_error_and_filename() {
         use game_engine::common::ini::INIError;

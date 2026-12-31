@@ -63,6 +63,7 @@
 //! ```
 
 pub mod beacon_client_update;
+pub mod client_update_data;
 pub mod draw_module;
 pub mod draw_module_data;
 pub mod ai_update_data;

@@ -255,9 +255,10 @@ fn execute_build_clears_removable_and_map_trees() {
     use crate::game_logic::{GameLogic, KindOf, Object, ObjectId, Player, Team, ThingTemplate};
     use glam::Vec3;
 
-    let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
-    let peer = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
-    {
+    #[cfg(feature = "game_client")]
+    let (mut visual, peer) = {
+        let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+        let peer = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
         visual.tree_buffer_mut().clear_all_trees();
         visual
             .tree_buffer_mut()
@@ -283,7 +284,8 @@ fn execute_build_clears_removable_and_map_trees() {
             )
             .expect("add tree");
         assert!(visual.add_prop(1, [80.0, 80.0, 0.0], 0.0, 1.0, "TreeProp"));
-    }
+        (visual, peer)
+    };
 
     let mut logic = GameLogic::new();
     let mut player = Player::new(0, Team::USA, "USA", true);
@@ -314,9 +316,10 @@ fn execute_build_clears_removable_and_map_trees() {
             &mut logic,
             0,
             crate::game_logic::ScriptPresentationEffects {
+                #[cfg(feature = "game_client")]
                 terrain: Some(&mut visual),
                 ..Default::default()
-},
+            },
         );
         exec.execute_build(&[dozer], "TestClearFootprintBarracks", site, 0.0).unwrap()
     };
@@ -330,26 +333,29 @@ fn execute_build_clears_removable_and_map_trees() {
         "hq-wtzcx: removable shrub under footprint must be destroyed"
     );
 
-    assert!(
-        peer.construction_removals().is_empty(),
-        "peer terrain must stay unchanged"
-    );
-    assert!(
-        !visual.construction_removals().is_empty(),
-        "hq-wtzcx: execute_build must call removeTreesAndPropsForConstruction"
-    );
-    assert!(
-        visual.terrain_props().is_empty(),
-        "map prop under footprint must be removed"
-    );
-    assert!(
-        visual
-            .tree_buffer_mut()
-            .trees()
-            .iter()
-            .all(|tree| tree.tree_type < 0),
-        "map tree under footprint must be removed"
-    );
+    #[cfg(feature = "game_client")]
+    {
+        assert!(
+            peer.construction_removals().is_empty(),
+            "peer terrain must stay unchanged"
+        );
+        assert!(
+            !visual.construction_removals().is_empty(),
+            "hq-wtzcx: execute_build must call removeTreesAndPropsForConstruction"
+        );
+        assert!(
+            visual.terrain_props().is_empty(),
+            "map prop under footprint must be removed"
+        );
+        assert!(
+            visual
+                .tree_buffer_mut()
+                .trees()
+                .iter()
+                .all(|tree| tree.tree_type < 0),
+            "map tree under footprint must be removed"
+        );
+    }
 }
 
 #[test]

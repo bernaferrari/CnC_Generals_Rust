@@ -46,7 +46,7 @@ fn stealth_constructor_consumes_one_receiving_client_random_draw() {
         object("Cloaked", "INFANTRY", &stealth_module("InnateStealth = Yes\n")),
         object("Unarmed", "INFANTRY", ""),
     ]);
-    world.seed_fx_random(0x1234);
+    world.view.session_view.client_random.seed_random(0x1234);
     let mut expected = world.view.session_view.client_random.clone();
     let first = expected.next_real(0.0, std::f32::consts::PI);
     let second = expected.next_real(0.0, std::f32::consts::PI);
@@ -65,8 +65,8 @@ fn stealth_constructor_random_streams_are_world_owned() {
     let definition = object("Cloaked", "INFANTRY", &stealth_module("InnateStealth = Yes\n"));
     let mut first = world(std::slice::from_ref(&definition));
     let mut second = world(&[definition]);
-    first.seed_fx_random(0x1234);
-    second.seed_fx_random(0x1234);
+    first.view.session_view.client_random.seed_random(0x1234);
+    second.view.session_view.client_random.seed_random(0x1234);
     let unchanged = second.view.session_view.client_random.seed_words();
 
     let first_id = first.create_object("Cloaked", Team::GLA, Vec3::ZERO).unwrap();

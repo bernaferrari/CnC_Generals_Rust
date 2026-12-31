@@ -12,8 +12,6 @@ impl GameLogic {
             .map_or(&[], |settings| settings.metadata.objects.as_slice())
     }
 
-
-    #[cfg(feature = "game_client")]
     pub(super) fn ground_loaded_map_objects_to_terrain(
         &mut self,
         effects: &mut ScriptPresentationEffects<'_>,
@@ -244,7 +242,8 @@ impl GameLogic {
     ) -> Result<bool, String> {
         let bounds_started = Instant::now();
         self.map_progress(report_progress, 0.84, "Building world bounds")?;
-        #[cfg(feature = "game_client")]
+        // Pathfinder::newMap classifies the post-placement roster. A match
+        // without a view still needs the same docks, bridges and footprints.
         if self.battle.terrain.is_some() {
             let mut effects = map_effects(native);
             self.ground_loaded_map_objects_to_terrain(&mut effects);

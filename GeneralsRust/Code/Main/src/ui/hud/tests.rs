@@ -536,7 +536,7 @@ fn lmb_upgrade_queue_slot_emits_cancel_upgrade_production() {
 }
 
 #[test]
-fn radar_labels_are_formatted_from_the_owning_client_catalog() {
+fn radar_labels_without_a_catalog_keep_the_key() {
     use generals_presentation::events::TextArg;
     let mut unbound = GameHUD::new();
     unbound.add_radar_label(
@@ -546,7 +546,12 @@ fn radar_labels_are_formatted_from_the_owning_client_catalog() {
         RadarPingKind::Generic,
     );
     assert_eq!(unbound.messages.last().map(|m| m.text.as_str()), Some("GUI:BeaconPlaced"));
+}
 
+#[cfg(feature = "game_client")]
+#[test]
+fn radar_labels_are_formatted_from_the_owning_client_catalog() {
+    use generals_presentation::events::TextArg;
     let path = std::env::temp_dir().join(format!("hud_radar_labels_{}.str", std::process::id()));
     std::fs::write(
         &path,

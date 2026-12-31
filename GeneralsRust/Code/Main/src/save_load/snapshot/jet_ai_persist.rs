@@ -215,6 +215,7 @@ mod tests {
             loaded_sf.aircraft.jet_ai.lockon_drawable_template.as_deref(),
             Some("LockonCursor_JTAI")
         );
+        #[cfg(feature = "game_client")]
         assert!(loaded_sf.aircraft.jet_ai.lockon_runtime.is_none());
         assert!(loaded_sf.aircraft.jet_ai.lockon_tick_pending);
         assert_eq!(loaded_sf.aircraft.jet_ai.untargetable_expire_frame, 310);

@@ -88,3 +88,14 @@ class EngineDependencies(unittest.TestCase):
             ["generals-three-bridge enables scenario-authoring outside tests"],
             self.check(main=main, bridge="[dependencies]\n" + grant),
         )
+
+    def test_match_host_accepts_optional_client_but_rejects_it_through_common(self):
+        main = ('[features]\ndefault = ["dep:client"]\n[dependencies]\n'
+                'client = { package = "game-client-rust", path = "../game-client-rust", optional = true }\n'
+                'game_engine.path = "../game_engine"\n'
+                '[dev-dependencies]\nclient = { package = "game-client-rust", path = "../game-client-rust" }')
+        self.assertEqual([], self.check(main=main))
+        self.assertEqual(
+            ["generals_main --no-default-features depends on game-client-rust"],
+            self.check(main=main, common='[dependencies]\ngame-client-rust.path = "../game-client-rust"'),
+        )

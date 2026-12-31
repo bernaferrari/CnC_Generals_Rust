@@ -120,10 +120,12 @@ struct FxCall {
     source: Option<u32>,
 }
 struct Observer(std::sync::mpsc::Receiver<FxCall>);
+#[cfg(feature = "game_client")]
 struct ObserveList {
     name: String,
     sender: std::sync::mpsc::Sender<FxCall>,
 }
+#[cfg(feature = "game_client")]
 impl game_client::fx_list::FXNugget for ObserveList {
     fn do_fx_pos(
         &self,
@@ -343,11 +345,12 @@ End
     let weapon_catalog = manager.weapon_definitions_snapshot();
     // Keep the AssetManager alive for this test; process ASSET_MANAGER is gone.
     let _asset_manager = Arc::new(Mutex::new(manager));
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (_sender, receiver) = std::sync::mpsc::channel();
 
     // World owns CommonServices; register DamageFX / FXList / audio into
     // that bag, then leave it published for the isolated child (apply uses free-fns).
     let mut world = GameLogic::new();
+    #[cfg(feature = "game_client")]
     let mut fx_catalog = game_client::fx_list::FXListStore::new();
     world.with_own_services(|| {
         init_global_damage_fx_store();
@@ -374,12 +377,15 @@ End
                     .find_fx_list(&name)
                     .expect("actual parsed FX list")
                     .clone();
-                let mut list = game_client::fx_list::FXList::from_definition(&definition);
-                list.add_fx_nugget(Box::new(ObserveList {
-                    name: name.clone(),
-                    sender: sender.clone(),
-                }));
-                fx_catalog.add_fx_list(name, list);
+                #[cfg(feature = "game_client")]
+                {
+                    let mut list = game_client::fx_list::FXList::from_definition(&definition);
+                    list.add_fx_nugget(Box::new(ObserveList {
+                        name: name.clone(),
+                        sender: _sender.clone(),
+                    }));
+                    fx_catalog.add_fx_list(name, list);
+                }
                 let sound = format!("Sound_{rows}_{level}");
                 let manager = game_engine::common::audio::game_audio::get_global_audio_manager()
                     .unwrap_or_else(
@@ -396,6 +402,7 @@ End
                 );
             }
         }
+        #[cfg(feature = "game_client")]
         assert!(
             fx_catalog
                 .find_fx_list("FX_SplashCompletionRows_VETERAN")
@@ -422,6 +429,7 @@ End
         );
     }
     // Object damage FX plays from this world's admitted catalog (ObserveList lives here).
+    #[cfg(feature = "game_client")]
     world.admit_fx_catalog(fx_catalog);
 
     let content = crate::assets::ReceivingObjectContent::from_sources([(
@@ -487,6 +495,7 @@ fn assert_fx(
     rows: &str,
     level: &str,
 ) {
+    #[cfg(feature = "game_client")]
     assert_eq!(
         observer.take(),
         [FxCall {
@@ -523,19 +532,35 @@ fn two_victims(kind: Splash) {
     let b = victim(&mut world, "SplashCompletionVictim");
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 2);
     assert_eq!(world.objects[&source].veterancy.experience.current, 20.0);
-    let calls = fx.take();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0].name, "FX_SplashCompletionRows_VETERAN");
-    assert_eq!(calls[1].name, "FX_SplashCompletionRows_ELITE");
-    assert_ne!(calls[0].victim, calls[1].victim);
-    for (call, deadline) in calls.iter().zip([115, 127]) {
-        let id = ObjectId(call.victim.unwrap());
-        assert!(id == a || id == b);
-        assert_eq!(call.source, Some(source.0));
-        assert_eq!(world.objects[&id].active_body_ledger.next_damage_fx_time, deadline);
-        assert!(world.objects[&id].active_body_ledger.kill_experience_awarded);
+    #[cfg(feature = "game_client")]
+    {
+        let calls = fx.take();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].name, "FX_SplashCompletionRows_VETERAN");
+        assert_eq!(calls[1].name, "FX_SplashCompletionRows_ELITE");
+        assert_ne!(calls[0].victim, calls[1].victim);
+        for (call, deadline) in calls.iter().zip([115, 127]) {
+            let id = ObjectId(call.victim.unwrap());
+            assert!(id == a || id == b);
+            assert_eq!(call.source, Some(source.0));
+            assert_eq!(world.objects[&id].active_body_ledger.next_damage_fx_time, deadline);
+            assert!(world.objects[&id].active_body_ledger.kill_experience_awarded);
+        }
     }
-    assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 2);
+    let mut deadlines = [a, b].map(|id| {
+        let ledger = &world.objects[&id].active_body_ledger;
+        assert!(ledger.kill_experience_awarded);
+        ledger.next_damage_fx_time
+    });
+    deadlines.sort_unstable();
+    assert_eq!(deadlines, [115, 127]);
+    assert_eq!(
+        take_dispatched_fx_nuggets(&mut world),
+        [
+            DispatchedFxNugget::Sound("Sound_SplashCompletionRows_VETERAN".into()),
+            DispatchedFxNugget::Sound("Sound_SplashCompletionRows_ELITE".into()),
+        ]
+    );
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 0);
     assert_eq!(world.objects[&source].veterancy.experience.current, 20.0);
     assert!(fx.take().is_empty());
@@ -558,6 +583,7 @@ fn nested(kind: Splash) {
     assert_eq!(world.objects[&secondary].condition.damage.last_damage_source, Some(outer));
     assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
     assert_eq!(world.objects[&outer].veterancy.experience.current, 10.0);
+    #[cfg(feature = "game_client")]
     assert_eq!(
         fx.take(),
         [
@@ -575,7 +601,13 @@ fn nested(kind: Splash) {
     );
     assert_eq!(world.objects[&secondary].active_body_ledger.next_damage_fx_time, 115);
     assert_eq!(world.objects[&outer].active_body_ledger.next_damage_fx_time, 115);
-    assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 2);
+    assert_eq!(
+        take_dispatched_fx_nuggets(&mut world),
+        [
+            DispatchedFxNugget::Sound("Sound_SplashCompletionNestedRows_VETERAN".into()),
+            DispatchedFxNugget::Sound("Sound_SplashCompletionRows_VETERAN".into()),
+        ]
+    );
 }
 fn target_update(kind: Splash) {
     let mut _attack_output = crate::game_logic::host_attack_log::AttackEvents::default();
@@ -611,14 +643,17 @@ fn target_update(kind: Splash) {
     assert!(!world.objects[&target].is_alive());
     assert_eq!(world.objects[&target].active_body_ledger.last_damage_timestamp, Some(100));
     assert_eq!(world.objects[&target].active_body_ledger.next_damage_fx_time, 115);
-    let calls = fx.take();
-    let splash: Vec<_> = calls
-        .iter()
-        .filter(|call| call.victim == Some(target.0))
-        .collect();
-    assert_eq!(splash.len(), 1);
-    assert_eq!(splash[0].name, "FX_SplashCompletionRows_VETERAN");
-    assert_eq!(splash[0].source, Some(source.0));
+    #[cfg(feature = "game_client")]
+    {
+        let calls = fx.take();
+        let splash: Vec<_> = calls
+            .iter()
+            .filter(|call| call.victim == Some(target.0))
+            .collect();
+        assert_eq!(splash.len(), 1);
+        assert_eq!(splash[0].name, "FX_SplashCompletionRows_VETERAN");
+        assert_eq!(splash[0].source, Some(source.0));
+    }
     assert_eq!(
         world.objects[&anchor].active_body_ledger.health.current,
         match kind {
@@ -673,21 +708,24 @@ fn nested_kills_next_candidate(kind: Splash) {
     for id in [a, b, secondary] {
         assert!(!world.objects[&id].is_alive());
     }
-    let calls = fx.take();
-    assert_eq!(calls.len(), 3);
-    let mut observed: Vec<_> = calls.iter().map(|call| call.victim.unwrap()).collect();
-    observed.sort_unstable();
-    let mut expected = vec![a.0, b.0, secondary.0];
-    expected.sort_unstable();
-    assert_eq!(observed, expected, "each victim completes exactly once");
-    assert_eq!(
-        calls
-            .iter()
-            .filter(|call| call.source == Some(source.0))
-            .count(),
-        1
-    );
-    assert_eq!(calls.last().unwrap().source, Some(source.0));
+    #[cfg(feature = "game_client")]
+    {
+        let calls = fx.take();
+        assert_eq!(calls.len(), 3);
+        let mut observed: Vec<_> = calls.iter().map(|call| call.victim.unwrap()).collect();
+        observed.sort_unstable();
+        let mut expected = vec![a.0, b.0, secondary.0];
+        expected.sort_unstable();
+        assert_eq!(observed, expected, "each victim completes exactly once");
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.source == Some(source.0))
+                .count(),
+            1
+        );
+        assert_eq!(calls.last().unwrap().source, Some(source.0));
+    }
     assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 3);
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 0);
     assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);

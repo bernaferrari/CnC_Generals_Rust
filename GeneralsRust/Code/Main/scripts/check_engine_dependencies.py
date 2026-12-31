@@ -33,9 +33,9 @@ def dependency_errors(workspace: Path) -> list[str]:
     metadata = json.loads(cargo("metadata", "--format-version", "1", "--no-deps"))
     packages = {package["name"] for package in metadata["packages"]}
 
-    def dependencies(root: str) -> set[str]:
+    def dependencies(root: str, features: str = "--all-features") -> set[str]:
         tree = cargo(
-            "tree", "-p", root, "--edges", "normal", "--all-features",
+            "tree", "-p", root, "--edges", "normal", features,
             "--target", "all", "--prefix", "none",
         )
         return {line.split()[0] for line in tree.splitlines() if line.strip()}
@@ -62,6 +62,11 @@ def dependency_errors(workspace: Path) -> list[str]:
     if "generals_main" in packages:
         for name in sorted(dependencies("generals_main") & {"generals-three-bridge", "generals-three-transport"}):
             errors.append(f"generals_main depends on {name}")
+        # Dev fixtures deliberately use client types. Real match executables
+        # must parse every retail module without linking those constructors.
+        reduced = dependencies("generals_main", "--no-default-features")
+        for name in sorted(reduced & {"game-client-rust", "gpui", "gpui-kit"}):
+            errors.append(f"generals_main --no-default-features depends on {name}")
     # Resolve the bridge as its own root, including indirect feature grants.
     # Only fixtures may stage arbitrary worlds. The server submits commands.
     if "generals-three-bridge" in packages:

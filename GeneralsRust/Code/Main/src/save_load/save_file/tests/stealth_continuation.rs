@@ -17,7 +17,7 @@ fn stealth_opacity_continues_from_real_archive_in_interleaved_worlds() {
             )]).unwrap(),
         ).unwrap();
         world.add_player(Player::new(0, Team::GLA, "GLA", true));
-        world.seed_fx_random(seed);
+        world.view.session_view.client_random.seed_random(seed);
         world
     }
 

@@ -59,6 +59,7 @@ impl crate::game_logic::NativeViewEffects for Receiving {
         Err("recording view cannot create".into())
     }
 
+    #[cfg(feature = "game_client")]
     fn body_visual_changed(
         &mut self,
         _: &crate::game_logic::NativeBodyVisualChange,

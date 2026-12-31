@@ -124,24 +124,15 @@ fn choose_good_locomotor_fills_burton_set_from_template_name() {
 /// Hover OVER_WATER is sampled from the water table.
 #[test]
 fn hover_sets_over_water_from_water_table() {
+    use crate::game_logic::terrain::TerrainData;
+    use generals_sim::terrain::CoarseTerrainHeights;
+
     let mut logic = GameLogic::new();
-    #[cfg(feature = "game_client")]
-    {
-        use crate::game_logic::terrain::TerrainData;
-        use game_client::terrain::height_map::HeightMap;
-        let mut hm = HeightMap::new(8, 8, 100.0, 1.0);
-        for h in hm.heights.iter_mut() {
-            *h = 0.05;
-        }
-        let mut terrain = TerrainData::from_heightmap(
-            hm,
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(70.0, 0.0, 70.0),
-            0,
-        );
-        terrain.water_plane_y = Some(20.0);
-        logic.battle.terrain = Some(terrain);
-    }
+    let heights = CoarseTerrainHeights::new(8, 8, &[5.0; 64]).unwrap();
+    let mut terrain =
+        TerrainData::from_coarse_heights(heights, Vec3::ZERO, Vec3::new(70.0, 0.0, 70.0));
+    terrain.water_plane_y = Some(20.0);
+    logic.battle.terrain = Some(terrain);
     let id = ObjectId(9703);
     let mut tmpl = ThingTemplate::new("CombatChinook");
     tmpl.add_kind_of(KindOf::Aircraft);
@@ -154,28 +145,15 @@ fn hover_sets_over_water_from_water_table() {
     logic.objects.insert(id, heli);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("heli");
-    #[cfg(feature = "game_client")]
-    {
-        assert!(obj.motion.surface.over_water, "hover over water plane must set OVER_WATER");
-        let bit = crate::game_logic::host_enum_table_residual::over_water_model_bit();
-        assert_ne!(obj.model_condition_bits & (1u128 << bit), 0);
-    }
-    #[cfg(not(feature = "game_client"))]
-    {
-        let mut heli = Object::new(
-            {
-                let mut t = ThingTemplate::new("CombatChinook");
-                t.add_kind_of(KindOf::Aircraft);
-                t
-            },
-            ObjectId(97031),
-            Team::USA,
-        );
-        hand_locomotor(&mut heli, LocomotorAppearance::Hover);
-        heli.loco_appearance = LocomotorAppearance::Hover;
-        heli.apply_hover_over_water(true);
-        assert!(heli.over_water);
-    }
+    assert!(obj.motion.surface.over_water, "hover over water plane must set OVER_WATER");
+    let bit = crate::game_logic::host_enum_table_residual::over_water_model_bit();
+    assert_ne!(obj.model_condition_bits & (1u128 << bit), 0);
+
+    logic.battle.terrain.as_mut().unwrap().water_plane_y = None;
+    logic.update_movement_for_test(&[id], 1.0 / 30.0);
+    let obj = logic.objects.get(&id).expect("heli");
+    assert!(!obj.motion.surface.over_water);
+    assert_eq!(obj.model_condition_bits & (1u128 << bit), 0);
 }
 
 /// Blocked-wait caps speed before the march via bumpSpeedLimit.

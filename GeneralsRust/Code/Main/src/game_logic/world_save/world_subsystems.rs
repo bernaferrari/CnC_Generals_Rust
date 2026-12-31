@@ -1044,31 +1044,11 @@ if let Ok(mut list) = __arc_bind.write() {
             self.battle.bounds.world_min,
             self.battle.bounds.world_max,
         ));
-        #[cfg(feature = "game_client")]
-        {
-            self.seed_pathfinding_from_terrain_with_effects(effects);
-            let wall_height = self.pathfind_ai_rules().wall_height;
-            ({
-                let ground_owner = self.services.world_services.terrain();
-                let ground_loan = read_or_recover(ground_owner);
-                let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    ground_loan.geometry(),
-                    self.scenario.map_load.map_loaded,
-                    self.battle.terrain.as_ref(),
-                    &self.pathfinding_system.grid,
-                );
-                self.pathfinding_system.apply_structure_static_blocks(
-                    self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory),
-                    wall_height,
-                    &ground_source,
-                )
-            });
-            true
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            true
-        }
+        self.seed_pathfinding_from_terrain_with_effects(effects);
+        let owner = self.services.world_services.terrain().clone();
+        let terrain = read_or_recover(&owner);
+        self.apply_structure_blocks_on_terrain(terrain.geometry());
+        true
     }
 
     /// Re-apply structure footprints onto the static path/LOS grid.
@@ -1092,9 +1072,13 @@ if let Ok(mut list) = __arc_bind.write() {
                 };
             self.refresh_owned_bridge_pathfinder_states_with_ground(&ground_source);
         }
+        self.apply_structure_blocks_on_terrain(terrain.geometry());
+    }
+
+    fn apply_structure_blocks_on_terrain(&mut self, geometry: &TerrainGeometry<AsciiString>) {
         let wall_height = self.pathfind_ai_rules().wall_height;
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            terrain.geometry(),
+            geometry,
             self.scenario.map_load.map_loaded,
             self.battle.terrain.as_ref(),
             &self.pathfinding_system.grid,
