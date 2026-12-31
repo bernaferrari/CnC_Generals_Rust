@@ -125,11 +125,10 @@ impl CnCGameEngine {
                         Ok(())
                     }
                 };
-            let terrain_owner = draw
-                .decoupled_meta
-                .map(|meta| &meta.terrain_logic)
-                .unwrap_or_else(|| self.game_logic.services.world_services.terrain());
-            let terrain = DrawTerrain::capture(terrain_owner);
+            let terrain = match draw.decoupled_meta {
+                Some(meta) => meta.terrain.as_ref().expect("validated render snapshot").for_draw(),
+                None => DrawTerrain::capture(self.game_logic.services.world_services.terrain()),
+            };
             let using_decoupled_view = draw.decoupled_view.is_some();
             let draw_view = draw
                 .decoupled_view

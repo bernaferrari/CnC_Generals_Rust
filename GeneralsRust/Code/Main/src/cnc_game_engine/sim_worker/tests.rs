@@ -140,7 +140,6 @@ fn stalled_display(case: Stall) {
         modern_motion: false,
         audio_observer: None,
         runtime_heightmap: None,
-        cached_particle_grid: None,
         storage: Default::default(),
         previous_frame: None,
         pending_feedback: Vec::new(),

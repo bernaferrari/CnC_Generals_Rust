@@ -351,11 +351,15 @@ impl PathfindingGrid {
 
     #[inline]
     pub fn world_to_grid(&self, world_pos: Vec3) -> GridPos {
+        Self::cell_at(self.origin, self.grid_size, world_pos)
+    }
+
+    pub(super) fn cell_at(origin: Vec3, grid_size: f32, world_pos: Vec3) -> GridPos {
         // C++ Pathfinder::worldToGrid REAL_TO_INT truncate-toward-zero
         // (AIPathfind.h:856-858, BaseType.h:213). Host ground plane is XZ.
         GridPos {
-            x: ((world_pos.x - self.origin.x) / self.grid_size) as i32,
-            y: ((world_pos.z - self.origin.z) / self.grid_size) as i32,
+            x: ((world_pos.x - origin.x) / grid_size) as i32,
+            y: ((world_pos.z - origin.z) / grid_size) as i32,
         }
     }
 

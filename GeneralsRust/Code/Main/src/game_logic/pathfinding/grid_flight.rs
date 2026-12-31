@@ -88,50 +88,80 @@ impl Support {
     }
 }
 
+/// Flight queries only need classified walls and fallback spans. Live queries
+/// borrow those rows. Published frames never retain the search or occupancy grid.
+pub(crate) struct FlightLayers<'a> {
+    origin: Vec3,
+    grid_size: f32,
+    pub(crate) wall_height: f32,
+    has_walls: bool,
+    classified_as_bridge: bool,
+    walls: std::borrow::Cow<'a, WallCells>,
+    bridge_layers: std::borrow::Cow<'a, [HostBridgeLayer]>,
+    flight_bridge_order: std::borrow::Cow<'a, [u8]>,
+}
+
 impl PathfindingGrid {
-    /// Heat, splash and rotor pickup contact the same exposed layer. A
-    /// ground-targeted shot may have its aim point below the waterline.
-    pub(crate) fn air_contact(
-        &self, terrain: &gamelogic::terrain::TerrainLogic, point: Vec3, water: Option<f32>,
-    ) -> (Support, f32, Option<f32>) {
-        let ground = terrain.get_ground_height(point.x, point.z, None);
-        let geometry = terrain.geometry();
-        let support = self.support_below(
-            geometry.height_map.has_height_map().then_some(geometry),
-            point + Vec3::Y * 0.05, ground, true,
-        );
-        let exposed = support.exposed_water(water);
-        (support, ground, exposed)
-    }
-
-    /// Main owns wall cells and height. TerrainLogic's unqualified Wall
-    /// queries refer to Core AI, which is absent from a Main match.
-    pub(crate) fn receiving_surface_height(
-        &self,
-        terrain: &gamelogic::terrain::TerrainLogic,
-        point: Vec3,
-        layer: PathfindLayerEnum,
-    ) -> f32 {
-        if layer == PathfindLayerEnum::Wall {
-            return if self.is_point_on_wall(point) {
-                self.wall_height()
-            } else {
-                terrain.get_ground_height(point.x, point.z, None)
-            };
+    #[inline]
+    pub(crate) fn flight_layers(&self) -> FlightLayers<'_> {
+        FlightLayers {
+            origin: self.origin,
+            grid_size: self.grid_size,
+            wall_height: self.wall_height,
+            has_walls: !self.wall_pieces.is_empty(),
+            classified_as_bridge: self.wall_classified_as_bridge,
+            walls: std::borrow::Cow::Borrowed(&self.wall_cells),
+            bridge_layers: std::borrow::Cow::Borrowed(&self.bridge_layers),
+            flight_bridge_order: std::borrow::Cow::Borrowed(&self.flight_bridge_order),
         }
-        terrain.get_layer_height(point.x, point.z, layer, None, true)
+    }
+}
+
+impl FlightLayers<'_> {
+    #[cfg(feature = "game_client")]
+    pub(crate) fn freeze(&self, has_map: bool) -> FlightLayers<'static> {
+        use std::borrow::Cow;
+        // A map supplies its own ordered decks. Layer 15 can still supply
+        // classified wall cells, even when there is no allocated wall grid.
+        let need_wall = self.has_walls && (self.walls.bounds().is_none() || self.classified_as_bridge);
+        let mut layers = Vec::new();
+        for b in self.bridge_layers.iter() {
+            let wall = need_wall && b.id == LAYER_WALL_ID;
+            if wall || (!has_map && self.flight_bridge_order.contains(&b.id)) {
+                layers.push(HostBridgeLayer {
+                    id: b.id, object_id: b.object_id, destroyed: b.destroyed,
+                    from_left: b.from_left, from_right: b.from_right,
+                    to_left: b.to_left, to_right: b.to_right,
+                    cells: if wall { b.cells.clone() } else { HashMap::new() },
+                    ground_connect_cells: Vec::new(),
+                });
+            }
+        }
+        FlightLayers {
+            origin: self.origin,
+            grid_size: self.grid_size,
+            wall_height: self.wall_height,
+            has_walls: self.has_walls,
+            classified_as_bridge: self.classified_as_bridge,
+            walls: Cow::Owned(self.walls.as_ref().clone()),
+            bridge_layers: Cow::Owned(layers),
+            flight_bridge_order: if has_map { Cow::Borrowed(&[]) } else { Cow::Owned(self.flight_bridge_order.to_vec()) },
+        }
     }
 
-    /// C++ TerrainLogic::getLayerForDestination chooses the nearest surface
-    /// (including decks above the point), not the highest surface below it.
-    pub(crate) fn destination_surface(
-        &self,
-        terrain: &gamelogic::terrain::TerrainLogic,
-        point: Vec3,
-    ) -> (PathfindLayerEnum, f32) {
-        let ground = PathfindingGround::receiving(terrain.geometry());
-        let layer = self.layer_for_destination(point, &ground);
-        (layer, self.receiving_surface_height(terrain, point, layer))
+    // AIPathfind.cpp:3929-3942 checks the classified cell, not piece bounds.
+    pub(crate) fn is_point_on_wall(&self, pos: Vec3) -> bool {
+        if !self.has_walls {
+            return false;
+        }
+        let cell = PathfindingGrid::cell_at(self.origin, self.grid_size, pos);
+        let kind = if self.walls.bounds().is_some() && !self.classified_as_bridge {
+            self.walls.get(cell)
+        } else {
+            self.bridge_layers.iter().find(|b| b.id == LAYER_WALL_ID)
+                .and_then(|b| b.cells.get(&(cell.x, cell.y)).map(|entry| entry.0))
+        };
+        kind == Some(PathfindCellType::Clear)
     }
 
     // Retired spans retain their storage slot but no longer have a surface.
@@ -139,47 +169,6 @@ impl PathfindingGrid {
         self.flight_bridge_order
             .iter()
             .filter_map(|id| self.bridge_layers.iter().find(|bridge| bridge.id == *id))
-    }
-
-    /// Presentation-only identity within a world epoch. Follow the same live
-    /// surfaces as support_below. A pathfinding slot can outlive its owner.
-    #[cfg(feature = "game_client")]
-    pub(crate) fn floor_stamp(
-        &self, terrain: Option<&TerrainGeometry<AsciiString>>, layer: u8,
-    ) -> Option<u64> {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut hash = DefaultHasher::new();
-        if layer == PathfindLayerEnum::Wall as u8 {
-            // Walls share one navigation surface. Invalidate it conservatively
-            // if pieces change, even when their count is unchanged.
-            if self.wall_pieces.is_empty() {
-                return None;
-            }
-            self.wall_height.to_bits().hash(&mut hash);
-            for piece in &self.wall_pieces {
-                piece.id.hash(&mut hash);
-                [piece.pos_x, piece.pos_z, piece.orientation, piece.major, piece.minor]
-                    .map(f32::to_bits).hash(&mut hash);
-            }
-        } else {
-            let (owner, corners) = if let Some(map) = terrain {
-                let span = map.bridges.iter().find(|b| b.get_layer() as u8 == layer)?;
-                let info = span.get_bridge_info();
-                if info.cur_damage_state == generals_sim::object::BodyDamageType::Rubble {
-                    return None;
-                }
-                info.source_map_object_index.hash(&mut hash);
-                (info.bridge_object_id, [info.from_left, info.from_right, info.to_left, info.to_right])
-            } else {
-                let b = self.linked_flight_bridges().find(|b| b.id == layer && !b.destroyed)?;
-                (b.object_id, [b.from_left, b.from_right, b.to_left, b.to_right])
-            };
-            owner.hash(&mut hash);
-            for corner in corners {
-                corner.to_array().map(f32::to_bits).hash(&mut hash);
-            }
-        }
-        Some(hash.finish())
     }
 
     pub(super) fn for_each_flight_bridge(
@@ -202,27 +191,6 @@ impl PathfindingGrid {
                 }
             }
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn highest_layer_at_or_below(
-        &self,
-        pos: Vec3,
-        raw_ground: f32,
-        only_healthy: bool,
-    ) -> u8 {
-        self.highest_layer_at_or_below_in(None, pos, raw_ground, only_healthy)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn highest_layer_at_or_below_in(
-        &self,
-        terrain: Option<&TerrainGeometry<AsciiString>>,
-        pos: Vec3,
-        raw_ground: f32,
-        only_healthy: bool,
-    ) -> u8 {
-        self.support_below(terrain, pos, raw_ground, only_healthy).layer
     }
 
     pub(crate) fn support_below(
@@ -257,18 +225,18 @@ impl PathfindingGrid {
     #[cfg(feature = "game_client")]
     pub(crate) fn particle_drift_clear(
         &self,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
         from: Vec3,
         to: Vec3,
     ) -> bool {
         let swap = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-        if to.z < terrain.get_ground_height(to.x, to.y, None)
+        if to.z < geometry.height_map.get_ground_height(to.x, to.y, None)
             || (to.z < self.wall_height && self.is_point_on_wall(swap(to)))
         {
             return false;
         }
 
-        self.particle_deck_crossing(terrain, from, to).is_none()
+        self.particle_deck_crossing(geometry, from, to).is_none()
     }
 
     /// Sweep the finite spans in the same world used for floor selection.
@@ -276,11 +244,11 @@ impl PathfindingGrid {
     #[cfg(feature = "game_client")]
     pub(crate) fn particle_deck_crossing(
         &self,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
         from: Vec3,
         to: Vec3,
     ) -> Option<DeckHit> {
-        self.first_span_crossing(terrain.geometry(), from, to)
+        self.first_span_crossing(geometry, from, to)
             .map(|(point, normal)| DeckHit { point, normal })
     }
 
@@ -343,26 +311,15 @@ impl PathfindingGrid {
         first
     }
 
-    /// Particle coordinates are Z-up. Use the same healthy support selection as
-    /// falling bodies and return the plane in the particle owner's coordinates.
     #[cfg(feature = "game_client")]
-    pub(crate) fn particle_surface(
+    pub(crate) fn particle_contact_at(
         &self,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
         source: Vec3,
-    ) -> ParticleSurface {
-        self.particle_contact(terrain, source).plane
-    }
-
-    #[cfg(feature = "game_client")]
-    pub(crate) fn particle_contact(
-        &self,
-        terrain: &gamelogic::terrain::TerrainLogic,
-        source: Vec3,
+        water: Option<f32>,
     ) -> ParticleContact {
         let mut n = Default::default();
-        let ground = terrain.get_ground_height(source.x, source.y, Some(&mut n));
-        let geometry = terrain.geometry();
+        let ground = geometry.height_map.get_ground_height(source.x, source.y, Some(&mut n));
         let probe = Vec3::new(source.x, source.z + 0.05, source.y);
         let support = self.support_below(
             geometry.height_map.has_height_map().then_some(geometry), probe, ground, true,
@@ -381,9 +338,167 @@ impl PathfindingGrid {
             plane: ParticleSurface {
                 height,
                 normal,
-                water: support.exposed_water(terrain.regions().water_height_at_location(source.x, source.y)),
+                water: support.exposed_water(water),
             },
         }
+    }
+
+}
+
+impl PathfindingGrid {
+    /// Heat, splash and rotor pickup contact the same exposed layer. A
+    /// ground-targeted shot may have its aim point below the waterline.
+    pub(crate) fn air_contact(
+        &self, terrain: &gamelogic::terrain::TerrainLogic, point: Vec3, water: Option<f32>,
+    ) -> (Support, f32, Option<f32>) {
+        let ground = terrain.get_ground_height(point.x, point.z, None);
+        let geometry = terrain.geometry();
+        let support = self.support_below(
+            geometry.height_map.has_height_map().then_some(geometry),
+            point + Vec3::Y * 0.05, ground, true,
+        );
+        let exposed = support.exposed_water(water);
+        (support, ground, exposed)
+    }
+
+    /// Main owns wall cells and height. TerrainLogic's unqualified Wall
+    /// queries refer to Core AI, which is absent from a Main match.
+    pub(crate) fn receiving_surface_height(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        point: Vec3,
+        layer: PathfindLayerEnum,
+    ) -> f32 {
+        if layer == PathfindLayerEnum::Wall {
+            return if self.is_point_on_wall(point) {
+                self.wall_height()
+            } else {
+                terrain.get_ground_height(point.x, point.z, None)
+            };
+        }
+        terrain.get_layer_height(point.x, point.z, layer, None, true)
+    }
+
+    /// C++ TerrainLogic::getLayerForDestination chooses the nearest surface
+    /// (including decks above the point), not the highest surface below it.
+    pub(crate) fn destination_surface(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        point: Vec3,
+    ) -> (PathfindLayerEnum, f32) {
+        let ground = PathfindingGround::receiving(terrain.geometry());
+        let layer = self.layer_for_destination(point, &ground);
+        (layer, self.receiving_surface_height(terrain, point, layer))
+    }
+
+    /// Presentation-only identity within a world epoch. Follow the same live
+    /// surfaces as support_below. A pathfinding slot can outlive its owner.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn floor_stamp(
+        &self, terrain: Option<&TerrainGeometry<AsciiString>>, layer: u8,
+    ) -> Option<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        if layer == PathfindLayerEnum::Wall as u8 {
+            // Walls share one navigation surface. Invalidate it conservatively
+            // if pieces change, even when their count is unchanged.
+            if self.wall_pieces.is_empty() {
+                return None;
+            }
+            self.wall_height.to_bits().hash(&mut hash);
+            for piece in &self.wall_pieces {
+                piece.id.hash(&mut hash);
+                [piece.pos_x, piece.pos_z, piece.orientation, piece.major, piece.minor]
+                    .map(f32::to_bits).hash(&mut hash);
+            }
+        } else {
+            let (owner, corners) = if let Some(map) = terrain {
+                let span = map.bridges.iter().find(|b| b.get_layer() as u8 == layer)?;
+                let info = span.get_bridge_info();
+                if info.cur_damage_state == generals_sim::object::BodyDamageType::Rubble {
+                    return None;
+                }
+                info.source_map_object_index.hash(&mut hash);
+                (info.bridge_object_id, [info.from_left, info.from_right, info.to_left, info.to_right])
+            } else {
+                let view = self.flight_layers();
+                let b = view.linked_flight_bridges().find(|b| b.id == layer && !b.destroyed)?;
+                (b.object_id, [b.from_left, b.from_right, b.to_left, b.to_right])
+            };
+            owner.hash(&mut hash);
+            for corner in corners {
+                corner.to_array().map(f32::to_bits).hash(&mut hash);
+            }
+        }
+        Some(hash.finish())
+    }
+
+    pub(super) fn for_each_flight_bridge(
+        &self,
+        terrain: Option<&TerrainGeometry<AsciiString>>,
+        pos: Vec3,
+        visit: impl FnMut(u8, f32, Vec3, bool),
+    ) {
+        self.flight_layers().for_each_flight_bridge(terrain, pos, visit);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn highest_layer_at_or_below(
+        &self,
+        pos: Vec3,
+        raw_ground: f32,
+        only_healthy: bool,
+    ) -> u8 {
+        self.highest_layer_at_or_below_in(None, pos, raw_ground, only_healthy)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn highest_layer_at_or_below_in(
+        &self,
+        terrain: Option<&TerrainGeometry<AsciiString>>,
+        pos: Vec3,
+        raw_ground: f32,
+        only_healthy: bool,
+    ) -> u8 {
+        self.support_below(terrain, pos, raw_ground, only_healthy).layer
+    }
+
+    pub(crate) fn support_below(
+        &self,
+        terrain: Option<&TerrainGeometry<AsciiString>>,
+        pos: Vec3,
+        raw_ground: f32,
+        only_healthy: bool,
+    ) -> Support {
+        self.flight_layers().support_below(terrain, pos, raw_ground, only_healthy)
+    }
+
+    pub(crate) fn crosses_solid_span(
+        &self, geometry: &TerrainGeometry<AsciiString>, from: Vec3, to: Vec3,
+    ) -> bool {
+        self.flight_layers().crosses_solid_span(geometry, from, to)
+    }
+
+    /// Particle coordinates are Z-up. Use the same healthy support selection as
+    /// falling bodies and return the plane in the particle owner's coordinates.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn particle_surface(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        source: Vec3,
+    ) -> ParticleSurface {
+        self.particle_contact(terrain, source).plane
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn particle_contact(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        source: Vec3,
+    ) -> ParticleContact {
+        self.flight_layers().particle_contact_at(
+            terrain.geometry(), source, terrain.regions().water_height_at_location(source.x, source.y),
+        )
     }
 
     /// Initial map admission receives TerrainLogic's already ordered bridge
@@ -551,6 +666,23 @@ use generals_sim::terrain::TerrainGeometry;
     }
 
     #[cfg(feature = "game_client")]
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn frozen_fallback_keeps_order_and_retired_span_state() {
+        let mut grid = PathfindingGrid::new(100., 100., 10.);
+        grid.bridge_layers = vec![span(21., 2, false), span(21., 3, false)];
+        grid.flight_bridge_order = vec![3, 2];
+        let both = grid.flight_layers().freeze(false);
+        grid.bridge_layers[1].destroyed = true;
+        let damaged = grid.flight_layers().freeze(false);
+        grid.flight_bridge_order.clear();
+        let retired = grid.flight_layers().freeze(false);
+        drop(grid);
+        for (layers, expected) in [(both, 3), (damaged, 2), (retired, 1)] {
+            assert_eq!(layers.support_below(None, Vec3::new(5., 30., 5.), 0., true).layer, expected);
+        }
+    }
+
     #[test]
     fn replacement_and_retirement_invalidate_floor_memory() {
         let mut grid = PathfindingGrid::new(100., 100., 10.);

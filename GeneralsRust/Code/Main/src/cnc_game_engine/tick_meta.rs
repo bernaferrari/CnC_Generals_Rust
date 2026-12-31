@@ -53,9 +53,7 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
     #[cfg(feature = "game_client")]
     pub drawable_policy: game_client::core::game_client::ReceivingDrawablePolicy,
     #[cfg(feature = "game_client")]
-    pub terrain_logic: Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
-    #[cfg(feature = "game_client")]
-    pub particle_grid: Option<Arc<crate::game_logic::pathfinding::PathfindingGrid>>,
+    pub terrain: Option<Arc<super::native_frame_receiver::PublishedTerrain>>,
     #[cfg(feature = "game_client")]
     pub waypoint_paths_selected:
         Vec<crate::presentation_frame::waypoint_overlay::WaypointOverlayPath>,
@@ -83,9 +81,7 @@ impl PublishedTickMeta {
     }
 
     pub(super) fn has_render_snapshot(&self) -> bool {
-        // The grid and waypoint paths are captured together, including
-        // for maps with an empty grid and no selected waypoints.
-        self.particle_grid.is_some()
+        self.terrain.is_some()
     }
 }
 
@@ -125,8 +121,6 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     current_player_id: u32,
     game_paused: bool,
     include_decoupled_render_snapshots: bool,
-    #[cfg(feature = "game_client")]
-    cached_particle_grid: Option<Arc<crate::game_logic::pathfinding::PathfindingGrid>>,
 ) -> PublishedTickMeta {
     let mut audio_locality_by_player = FxHashMap::default();
     for player in &pres.players {
@@ -169,18 +163,10 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     let radar_owner_identity = logic.radar().owner_identity();
 
     #[cfg(feature = "game_client")]
-    let (particle_grid, waypoint_paths_selected) = if include_decoupled_render_snapshots {
-        // Reuse the cached `Arc<PathfindingGrid>` unless its wall count changed
-        // (avoids cloning the entire grid every tick while SimWorker overlaps render).
-        let grid = cached_particle_grid
-            .filter(|g| g.wall_piece_count() == logic.pathfinding_system.grid.wall_piece_count())
-            .unwrap_or_else(|| Arc::new(logic.pathfinding_system.grid.clone()));
-        (
-            Some(grid),
-            crate::presentation_frame::waypoint_overlay::capture(logic, true, None),
-        )
+    let waypoint_paths_selected = if include_decoupled_render_snapshots {
+        crate::presentation_frame::waypoint_overlay::capture(logic, true, None)
     } else {
-        (None, Vec::new())
+        Vec::new()
     };
     #[cfg(not(feature = "game_client"))]
     let _ = include_decoupled_render_snapshots;
@@ -209,9 +195,9 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         #[cfg(feature = "game_client")]
         drawable_policy,
         #[cfg(feature = "game_client")]
-        terrain_logic: Arc::clone(logic.services.world_services.terrain()),
-        #[cfg(feature = "game_client")]
-        particle_grid,
+        terrain: include_decoupled_render_snapshots.then(|| {
+            Arc::new(super::native_frame_receiver::PublishedTerrain::capture(logic))
+        }),
         #[cfg(feature = "game_client")]
         waypoint_paths_selected,
     }
@@ -280,10 +266,6 @@ impl CnCGameEngine {
             self.current_player_id,
             self.pause.game_paused,
             prepare_draw,
-            #[cfg(feature = "game_client")]
-            self.simulation.last_tick_meta.as_ref()
-                .filter(|m| m.epoch == self.render.host_direct_visual_world_epoch)
-                .and_then(|m| m.particle_grid.clone()),
         )
     }
 

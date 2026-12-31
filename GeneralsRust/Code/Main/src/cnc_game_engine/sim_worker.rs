@@ -201,7 +201,6 @@ pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     pub modern_motion: bool,
     pub audio_observer: Option<i32>,
     pub runtime_heightmap: Option<Arc<crate::presentation_frame::PresentationRuntimeHeightmap>>,
-    pub cached_particle_grid: Option<Arc<crate::game_logic::pathfinding::PathfindingGrid>>,
     // Alongside the displayed snapshot, at most two writable buffers rotate:
     // the renderer's retired frame and a previous interpolation source.
     storage: [SnapshotStorage; 2],
@@ -418,7 +417,6 @@ fn execute_tick_and_publish_job(
         modern_motion,
         audio_observer,
         runtime_heightmap,
-        cached_particle_grid,
         storage: [storage, spare],
         previous_frame,
         pending_feedback,
@@ -655,7 +653,6 @@ fn execute_tick_and_publish_job(
                                 local_player_id,
                                 game_paused,
                                 true,
-                                cached_particle_grid.clone(),
                             ));
                         let material_observations =
                             super::presentation_materials::capture_from_logic(
@@ -730,7 +727,6 @@ fn execute_tick_and_publish_job(
             modern_motion,
             audio_observer,
             runtime_heightmap,
-            cached_particle_grid,
             storage: [spare, SnapshotStorage::default()],
             previous_frame: None,
             pending_feedback: Vec::new(),
@@ -875,7 +871,6 @@ impl SimTickAndPublishOutcome {
             Arc::make_mut(&mut published.presentation),
         );
         job.previous_frame = Some(published.presentation);
-        job.cached_particle_grid = published.meta.particle_grid.clone();
         job.drawable_policy = super::native_view_effects::receiving_native_drawable_policy_for(
             &job.payload.game_logic,
         );
@@ -1595,11 +1590,6 @@ impl super::CnCGameEngine {
         let client_frame = self.control.game_client.get_frame();
         let tracked_carriers = self.orders.physical_gather_carrier_ids.clone();
         let playability = self.host.interactive_playability;
-        let cached_particle_grid = self
-            .simulation.last_tick_meta
-            .as_ref()
-            .filter(|meta| meta.epoch == epoch)
-            .and_then(|meta| meta.particle_grid.clone());
 
         let audio_adapter = self
             .application.subsystem_manager
@@ -1686,7 +1676,6 @@ impl super::CnCGameEngine {
             modern_motion,
             audio_observer,
             runtime_heightmap,
-            cached_particle_grid,
             storage,
             previous_frame,
             pending_feedback,

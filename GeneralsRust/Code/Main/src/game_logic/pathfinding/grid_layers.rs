@@ -24,7 +24,12 @@ impl WallCells {
     }
 
     pub(super) fn clear(&mut self) {
-        self.cells.clear();
+        // Reuse unobserved capacity. A retained frame owns the old rows.
+        if let Some(rows) = std::sync::Arc::get_mut(&mut self.cells) {
+            rows.clear();
+        } else {
+            self.cells = Default::default();
+        }
     }
 
     pub(super) fn get(&self, pos: GridPos) -> Option<PathfindCellType> {
@@ -63,7 +68,8 @@ impl WallCells {
         }
         let width = (hi.x - lo.x + 1) as usize;
         let height = (hi.y - lo.y + 1) as usize;
-        self.cells.reserve(width * height);
+        let rows = std::sync::Arc::make_mut(&mut self.cells);
+        rows.reserve(width * height);
         let columns: Vec<_> = (lo.x..=hi.x)
             .map(|x| {
                 let left = origin.x + x as f32 * step;
@@ -85,7 +91,7 @@ impl WallCells {
             }
             Self::sample_row(&columns, bottom_z, pieces, &mut bottom);
             previous_bottom = Some(bottom_z.to_bits());
-            self.cells.extend(top.iter().zip(&bottom).map(|(top, bottom)| {
+            rows.extend(top.iter().zip(&bottom).map(|(top, bottom)| {
                 match u8::from(top[0]) + u8::from(top[1]) + u8::from(bottom[0]) + u8::from(bottom[1]) {
                     0 => PathfindCellType::Impassable,
                     4 => PathfindCellType::Clear,
@@ -100,17 +106,17 @@ impl WallCells {
         for row in 1..height.saturating_sub(1) {
             for col in 1..width.saturating_sub(1) {
                 let index = row * width + col;
-                if self.cells[index] != PathfindCellType::Clear {
+                if rows[index] != PathfindCellType::Clear {
                     continue;
                 }
                 let near_edge = (row - 1..=row + 1).any(|neighbor| {
                     let left = neighbor * width + col - 1;
-                    self.cells[left..left + 3].iter().any(|ty| {
+                    rows[left..left + 3].iter().any(|ty| {
                         !matches!(ty, PathfindCellType::Clear | PathfindCellType::Cliff)
                     })
                 });
                 if near_edge {
-                    self.cells[index] = PathfindCellType::Cliff;
+                    rows[index] = PathfindCellType::Cliff;
                 }
             }
         }
@@ -366,14 +372,7 @@ impl PathfindingGrid {
 
     /// C++ `Pathfinder::isPointOnWall` (AIPathfind.cpp:3929-3942).
     pub fn is_point_on_wall(&self, pos: Vec3) -> bool {
-        if self.wall_pieces.is_empty() {
-            return false;
-        }
-        let cell = self.world_to_grid(pos);
-        matches!(
-            self.layer_cell_type(LAYER_WALL_ID, cell),
-            Some(PathfindCellType::Clear)
-        )
+        self.flight_layers().is_point_on_wall(pos)
     }
 
     pub fn wall_height(&self) -> f32 {

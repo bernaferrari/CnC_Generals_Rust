@@ -699,14 +699,19 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
     let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(32., 0., 32.), Vec3::NEG_Z);
     let projection = glam::camera::rh::proj::directx::orthographic(-32., 32., -32., 32., 1., 200.);
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    let meta = super::super::tick_meta::capture_published_tick_meta_from_logic(
+        &mut world, &frame, EPOCH, 0, false, true,
+    );
+    let captured = super::super::native_frame_receiver::DrawView::from_session_view(&world.view.session_view);
+    let map = Arc::downgrade(world.services.world_services.terrain());
+    drop(world);
+    assert!(map.upgrade().is_none(), "a retained frame cannot keep live terrain");
     pipeline.set_presentation_frame(Some(Arc::new(frame)));
     let mut draw = |reuse| {
         let mut receiver = super::super::native_frame_receiver::NativeFrameReceiver {
             ground: &Default::default(),
-            view: super::super::native_frame_receiver::DrawView::take(&mut world.view.session_view),
-            terrain: super::super::native_frame_receiver::DrawTerrain::capture(
-                world.services.world_services.terrain(),
-            ),
+            view: captured.clone(),
+            terrain: meta.terrain.as_ref().unwrap().for_draw(),
             shroud: None,
             feedback: Default::default(),
             drawables: Some(client.borrow_native_drawable_owner()),
@@ -731,8 +736,6 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
                 None,
             )
             .unwrap();
-        receiver.view.finish(&mut world.view.session_view);
-
         // A center scanline catches a clear-only frame even when meshes still draw.
         let row = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ground scanline"),

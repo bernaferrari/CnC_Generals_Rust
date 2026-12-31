@@ -13,6 +13,33 @@ pub(super) struct NativeFrameFeedback {
 
 type MapTerrain = std::sync::RwLock<gamelogic::terrain::TerrainLogic>;
 
+/// Frozen with the particle grid at the publication boundary. Do not keep
+/// the world's lock or a service handle alive while retained draws run.
+pub(super) struct PublishedTerrain {
+    pub(super) layers: crate::game_logic::pathfinding::FlightLayers<'static>,
+    pub(super) geometry: generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
+    pub(super) water: generals_sim::terrain::WaterObservation,
+}
+
+impl PublishedTerrain {
+    pub(super) fn capture(logic: &crate::game_logic::GameLogic) -> Self {
+        let terrain = crate::read_or_recover(logic.services.world_services.terrain());
+        Self {
+            layers: logic.pathfinding_system.grid.flight_layers()
+                .freeze(terrain.geometry().height_map.has_height_map()),
+            geometry: terrain.geometry().clone(),
+            water: terrain.regions().observe_water(),
+        }
+    }
+
+    pub(super) fn for_draw(&self) -> DrawTerrain {
+        DrawTerrain {
+            height: self.geometry.height_map.clone(),
+            water: self.water.water_polygons(),
+        }
+    }
+}
+
 /// Read both layers from one map revision. Neither camera completion nor
 /// water track sampling takes a simulation lock during command encoding.
 pub(super) struct DrawTerrain {

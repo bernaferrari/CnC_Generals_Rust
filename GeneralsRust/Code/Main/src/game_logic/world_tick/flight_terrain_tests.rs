@@ -454,8 +454,8 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
         deck.to_right = Vec3::new(40., 60., 30.);
         terrain.prepend_bridge_on_layer(deck, "Span".into(), PathfindLayerEnum::Bridge1);
         let clear = |map: &gamelogic::terrain::TerrainLogic, x| {
-            world.pathfinding_system.grid.particle_drift_clear(
-                map, Vec3::new(x, 39., 20.), Vec3::new(x, 41., 20.),
+            world.pathfinding_system.grid.flight_layers().particle_drift_clear(
+                map.geometry(), Vec3::new(x, 39., 20.), Vec3::new(x, 41., 20.),
             )
         };
         assert!(!clear(&terrain, 30.));
@@ -464,11 +464,11 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
         let above = Vec3::new(30., 40., 21.);
         let below = above.with_z(3.);
         let high = above.with_z(60.);
-        let up = grid.particle_deck_crossing(&terrain, below, high).unwrap();
-        let down = grid.particle_deck_crossing(&terrain, high, below).unwrap();
+        let up = grid.flight_layers().particle_deck_crossing(terrain.geometry(), below, high).unwrap();
+        let down = grid.flight_layers().particle_deck_crossing(terrain.geometry(), high, below).unwrap();
         assert!(up.point.abs_diff_eq(above.with_z(20.), 1e-4));
         assert!(up.normal.z < 0. && down.normal.abs_diff_eq(-up.normal, 1e-5));
-        assert!(grid.particle_deck_crossing(&terrain, below.with_x(45.), high.with_x(45.)).is_none());
+        assert!(grid.flight_layers().particle_deck_crossing(terrain.geometry(), below.with_x(45.), high.with_x(45.)).is_none());
         let plane = grid.particle_surface(&terrain, above);
         assert!((plane.height - 20.).abs() < 1e-4, "live deck height {}", plane.height);
         assert!(plane.normal.abs_diff_eq(Vec3::new(0., -0.5, 1.).normalize(), 1e-5));
@@ -480,7 +480,7 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
         let mut terrain = owner.write().unwrap();
         terrain.for_each_bridge_mut(|b| b.bridge_info_mut().cur_damage_state = BodyDamageType::Rubble);
         assert!(clear(&terrain, 30.));
-        assert!(grid.particle_deck_crossing(&terrain, below, high).is_none());
+        assert!(grid.flight_layers().particle_deck_crossing(terrain.geometry(), below, high).is_none());
         assert_eq!(grid.particle_surface(&terrain, above).height, 0.);
     });
 }
@@ -502,8 +502,8 @@ fn wind_crosses_only_clear_space_around_a_sloping_deck() {
                 Vec3::new(-20., 30., 20.), Vec3::new(20., 30., 20.),
                 destroyed, &ground,
             );
-            let clear = |x, z, start, end| grid.particle_drift_clear(
-                &terrain, Vec3::new(x, start, z), Vec3::new(x, end, z),
+            let clear = |x, z, start, end| grid.flight_layers().particle_drift_clear(
+                terrain.geometry(), Vec3::new(x, start, z), Vec3::new(x, end, z),
             );
             assert_eq!(clear(5., 20., -25., 25.), destroyed);
             assert_eq!(clear(5., 20., 2., -2.), destroyed);
@@ -516,8 +516,8 @@ fn wind_crosses_only_clear_space_around_a_sloping_deck() {
         }
         let layer = grid.highest_layer_at_or_below(Vec3::new(5., 40., 0.), 0., true);
         grid.deactivate_bridge_layer(layer);
-        assert!(grid.particle_drift_clear(
-            &terrain, Vec3::new(5., -2., 20.), Vec3::new(5., 2., 20.),
+        assert!(grid.flight_layers().particle_drift_clear(
+            terrain.geometry(), Vec3::new(5., -2., 20.), Vec3::new(5., 2., 20.),
         ));
     });
 }

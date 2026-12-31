@@ -835,21 +835,36 @@ impl CnCGameEngine {
                 view_matrix, projection_matrix, camera_position, render_time_delta, min_height,
             );
         }
-        let terrain_ref = decoupled_meta
-            .map(|meta| &meta.terrain_logic)
-            .unwrap_or_else(|| self.game_logic.services.world_services.terrain());
-        let grid_ref = decoupled_meta
-            .and_then(|meta| meta.particle_grid.as_deref())
-            .unwrap_or_else(|| &self.game_logic.pathfinding_system.grid);
+        // A retained draw must never mix the published grid with a newer
+        // terrain revision. Synchronous draws can borrow the host map directly.
+        let frozen = decoupled_meta.and_then(|meta| meta.terrain.as_deref());
+        let bursts = self.last_presentation_frame.as_deref()
+            .map(|scene| step_fx.as_deref().map_or(&scene.effects.nuclear_bursts, |s| &s.bursts))
+            .filter(|b| !reduced_surface_motion && !b.is_empty());
+        let needs_contacts = bursts.is_some() || (style != 0 && prepared_particles.is_some());
+        let host = if needs_contacts && decoupled_meta.is_none() {
+            self.game_logic.services.world_services.terrain().read().ok()
+        } else {
+            None
+        };
+        let geometry = frozen.map(|t| &t.geometry).or_else(|| host.as_ref().map(|t| t.geometry()));
+        let live;
+        let grid = match frozen {
+            Some(terrain) => &terrain.layers,
+            None => {
+                live = self.game_logic.pathfinding_system.grid.flight_layers();
+                &live
+            }
+        };
+        let water = |p: glam::Vec3| match frozen {
+            Some(t) => t.water.water_height_at_location(p.x, p.y),
+            None => host.as_ref()?.regions().water_height_at_location(p.x, p.y),
+        };
         if let Some(map) = self.render.render_pipeline.native_terrain_mut() {
-            let bursts = self.last_presentation_frame.as_deref()
-                .map(|scene| step_fx.as_deref().map_or(&scene.effects.nuclear_bursts, |s| &s.bursts))
-                .filter(|b| !reduced_surface_motion && !b.is_empty());
-            if let Some(bursts) = bursts && let Ok(terrain) = terrain_ref.read() {
-                let grid = grid_ref;
+            if let (Some(bursts), Some(geometry)) = (bursts, geometry) {
                 let lag = interpolation_alpha.map_or(0., |a| 1. - a);
                 map.admit_water_bursts(bursts.iter().filter_map(|b| {
-                    let water = grid.particle_contact(&terrain, b.center).plane.exposed_water()?;
+                    let water = grid.particle_contact_at(geometry, b.center, water(b.center)).plane.exposed_water()?;
                     let time = (b.elapsed_ticks as f32 - lag).max(0.) / generals_sim::special_power_strikes::NEUTRON_LOGIC_FPS;
                     ((water - b.center.z).abs() <= 6. && time < 3.15)
                         .then_some((glam::Vec3::new(b.center.x, water, b.center.y), time))
@@ -867,9 +882,8 @@ impl CnCGameEngine {
                     to_sun: to_sun.xzy(), time, night: map.night(),
                 });
             }
-            if style != 0 && let Ok(terrain) = terrain_ref.read() {
-                let grid = grid_ref;
-                let contact = |pos| grid.particle_contact(&terrain, pos);
+            if style != 0 && let Some(geometry) = geometry {
+                let contact = |pos| grid.particle_contact_at(geometry, pos, water(pos));
                 let map = self.render.render_pipeline.native_terrain();
                 let surface = |pos: glam::Vec3| self.effects.world_environment.impact_surface(
                     pos.truncate(), map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y)),
@@ -878,7 +892,7 @@ impl CnCGameEngine {
                 let blasts = &self.effects.world_environment.blasts;
                 let transmission = |from, to, reach| {
                     let ridge = crate::game_logic::GameLogic::pressure_over_ground_with_grid(
-                        grid, terrain.geometry(), from, to,
+                        grid, geometry, from, to,
                     );
                     let barriers = self.effects.world_environment.surfaces.shelters.pressure_barriers(from, to);
                     ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
@@ -937,7 +951,7 @@ impl CnCGameEngine {
                         let surfaces = &self.effects.world_environment.surfaces;
                         let clear = |from: glam::Vec3, to: glam::Vec3| {
                             use glam::Vec3Swizzles;
-                            grid.particle_drift_clear(&terrain, from, to)
+                            grid.particle_drift_clear(geometry, from, to)
                                 && surfaces.shelters.airflow_clear(from.xzy(), to.xzy())
                         };
                         let air = map
@@ -1008,7 +1022,7 @@ impl CnCGameEngine {
                 }
                 frame.soften_surface_contacts(
                     |pos| contact(pos).plane,
-                    |from, to| grid.particle_deck_crossing(&terrain, from, to),
+                    |from, to| grid.particle_deck_crossing(geometry, from, to),
                 );
                 frame.settle_gas();
             }

@@ -477,7 +477,7 @@ impl crate::game_logic::GameLogic {
                 surface: &ground,
                 crossing: &|from, to| {
                     let terrain = read_or_recover(terrain);
-                    grid.particle_deck_crossing(&terrain, from, to)
+                    grid.flight_layers().particle_deck_crossing(terrain.geometry(), from, to)
                 },
             },
             attached_object_lost: &mut lost,

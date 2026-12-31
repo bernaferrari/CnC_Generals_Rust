@@ -474,7 +474,7 @@ struct HostWallPiece {
 #[derive(Debug, Clone, Default)]
 struct WallCells {
     bounds: Option<(GridPos, GridPos)>,
-    cells: Vec<PathfindCellType>,
+    cells: std::sync::Arc<Vec<PathfindCellType>>,
 }
 
 /// Pathfinding grid
@@ -596,6 +596,7 @@ mod crowd_routes;
 mod grid_bridge_owner;
 mod grid_core;
 mod grid_flight;
+pub(crate) use grid_flight::FlightLayers;
 mod grid_layers;
 mod grid_routing;
 mod group_ground;

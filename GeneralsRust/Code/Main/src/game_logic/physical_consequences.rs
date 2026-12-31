@@ -211,7 +211,7 @@ impl GameLogic {
     }
 
     pub(crate) fn pressure_over_ground_with_grid(
-        grid: &crate::game_logic::pathfinding::PathfindingGrid,
+        grid: &crate::game_logic::pathfinding::FlightLayers<'_>,
         geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3,
     ) -> f32 {
@@ -224,7 +224,7 @@ impl GameLogic {
         &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3, through_deck: f32,
     ) -> f32 {
-        let base = Self::transmission_over_ground_with_grid(&self.pathfinding_system.grid, geometry, from, to, through_deck);
+        let base = Self::transmission_over_ground_with_grid(&self.pathfinding_system.grid.flight_layers(), geometry, from, to, through_deck);
         if base == 0. || self.battle.environment.landscape.ground.is_empty() { return base; }
         base * Self::ridge_transmission(from, to, |p| {
             let cell = self.battle.environment.landscape.ground.sample(glam::Vec2::new(p.x,p.z));
@@ -233,7 +233,7 @@ impl GameLogic {
     }
 
     pub(super) fn transmission_over_ground_with_grid(
-        grid: &crate::game_logic::pathfinding::PathfindingGrid,
+        grid: &crate::game_logic::pathfinding::FlightLayers<'_>,
         geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3, through_deck: f32,
     ) -> f32 {
@@ -243,7 +243,7 @@ impl GameLogic {
         if floor == 0. { return 0.; }
         floor * Self::ridge_transmission(from, to, |p| {
             let ground = if has_ground { map.get_ground_height(p.x, p.z, None) } else { f32::NEG_INFINITY };
-            if grid.is_point_on_wall(p) { ground.max(grid.wall_height()) } else { ground }
+            if grid.is_point_on_wall(p) { ground.max(grid.wall_height) } else { ground }
         })
     }
 
