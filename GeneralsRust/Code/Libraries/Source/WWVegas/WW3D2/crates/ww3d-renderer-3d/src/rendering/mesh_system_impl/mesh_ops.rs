@@ -191,32 +191,11 @@ impl MeshClass {
 
     /// Check if mesh is alpha - equivalent to C++ Is_Alpha
     pub fn is_alpha(&self) -> bool {
-        if self.presentation_opacity < 0.999 {
-            return true;
-        }
-        // Check if the mesh has alpha-blended materials
-        if let Some(model) = &self.model {
-            for pass in &model.material_passes {
-                let blend = pass.shader.blend_mode();
-                if matches!(
-                    blend,
-                    MaterialBlendMode::Alpha
-                        | MaterialBlendMode::Additive
-                        | MaterialBlendMode::Decal
-                ) {
-                    return true;
-                }
-                if pass
-                    .vertex_material
-                    .as_ref()
-                    .map(|material| material.opacity < 1.0 || material.translucency > 0.0)
-                    .unwrap_or(false)
-                {
-                    return true;
-                }
-            }
-        }
-        false
+        self.is_faded() || self.model.as_deref().is_some_and(MeshModelClass::has_alpha_material)
+    }
+
+    pub(crate) fn is_faded(&self) -> bool {
+        self.presentation_opacity < 0.999
     }
 
     /// True when this mesh has at least one opaque material batch/pass eligible
@@ -224,45 +203,12 @@ impl MeshClass {
     /// (e.g. `AVComancheAG.CHASSIS`) still cast shadows, while pure alpha rotor
     /// blur planes (`PROPS01`, `AVCOMANCHE_PROP`) are excluded.
     pub fn has_opaque_shadow_geometry(&self) -> bool {
-        if self.is_decal_instance || self.presentation_opacity < 0.999 {
-            return false;
-        }
-        let Some(model) = &self.model else {
-            return false;
-        };
-        if model.triangles.is_empty() {
-            return false;
-        }
-        let pass_is_opaque = |pass: &MaterialPassClass| {
-            // Stencil volumes extrude whole triangles. A leaf card with a
-            // binary coverage mask would shadow the sky through its holes.
-            if pass.shader.get_alpha_test()
-                == crate::rendering::shader_system::AlphaTestType::Enable
-            {
-                return false;
-            }
-            let blend = pass.shader.blend_mode();
-            let blend_opaque = !matches!(
-                blend,
-                MaterialBlendMode::Alpha | MaterialBlendMode::Additive | MaterialBlendMode::Decal
-            );
-            let mat_opaque = pass
-                .vertex_material
-                .as_ref()
-                .map(|material| material.opacity >= 1.0 && material.translucency <= 0.0)
-                .unwrap_or(true);
-            blend_opaque && mat_opaque
-        };
-        if !model.material_batches.is_empty() {
-            return model
-                .material_batches
-                .iter()
-                .any(|batch| pass_is_opaque(&batch.material_pass));
-        }
-        if !model.material_passes.is_empty() {
-            return model.material_passes.iter().any(pass_is_opaque);
-        }
-        true
+        self.permits_volume_shadow()
+            && self.model.as_deref().is_some_and(MeshModelClass::has_opaque_shadow_geometry)
+    }
+
+    pub(crate) fn permits_volume_shadow(&self) -> bool {
+        !self.is_decal_instance && !self.is_faded()
     }
 
     /// Check if mesh is hidden - equivalent to C++ Is_Hidden
@@ -323,5 +269,66 @@ impl MeshClass {
 impl Clone for MeshClass {
     fn clone(&self) -> Self {
         self.clone_mesh()
+    }
+}
+
+impl MeshModelClass {
+    pub(crate) fn has_alpha_material(&self) -> bool {
+        for pass in &self.material_passes {
+            let blend = pass.shader.blend_mode();
+            if matches!(
+                blend,
+                MaterialBlendMode::Alpha
+                    | MaterialBlendMode::Additive
+                    | MaterialBlendMode::Decal
+            ) {
+                return true;
+            }
+            if pass
+                .vertex_material
+                .as_ref()
+                .map(|material| material.opacity < 1.0 || material.translucency > 0.0)
+                .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn has_opaque_shadow_geometry(&self) -> bool {
+        if self.triangles.is_empty() {
+            return false;
+        }
+        let pass_is_opaque = |pass: &MaterialPassClass| {
+            // Stencil volumes extrude whole triangles. A leaf card with a
+            // binary coverage mask would shadow the sky through its holes.
+            if pass.shader.get_alpha_test()
+                == crate::rendering::shader_system::AlphaTestType::Enable
+            {
+                return false;
+            }
+            let blend = pass.shader.blend_mode();
+            let blend_opaque = !matches!(
+                blend,
+                MaterialBlendMode::Alpha | MaterialBlendMode::Additive | MaterialBlendMode::Decal
+            );
+            let mat_opaque = pass
+                .vertex_material
+                .as_ref()
+                .map(|material| material.opacity >= 1.0 && material.translucency <= 0.0)
+                .unwrap_or(true);
+            blend_opaque && mat_opaque
+        };
+        if !self.material_batches.is_empty() {
+            return self
+                .material_batches
+                .iter()
+                .any(|batch| pass_is_opaque(&batch.material_pass));
+        }
+        if !self.material_passes.is_empty() {
+            return self.material_passes.iter().any(pass_is_opaque);
+        }
+        true
     }
 }

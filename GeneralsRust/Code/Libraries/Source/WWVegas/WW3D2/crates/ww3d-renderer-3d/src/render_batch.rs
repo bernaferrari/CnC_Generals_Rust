@@ -76,7 +76,7 @@ impl Renderer {
             FrameGraphPass::Custom(0),
             &info,
         ));
-        batch.submit_scene_batch(meshes, |model| self.register_mesh(Arc::clone(model)))?;
+        batch.submit_scene_batch(meshes, |model| self.register_model(model))?;
         let mut prepared = batch.prepare(info.camera.get_position());
         let translucent = prepared.take_blended();
         let arena = self

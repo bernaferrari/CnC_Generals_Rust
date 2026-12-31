@@ -486,6 +486,68 @@ mod bind_cache_reuse_tests {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod model_retirement_tests {
+    #[test]
+    #[ignore = "CPU submission timing with a headless GPU adapter"]
+    fn model_submission_micro() {
+        use std::time::Instant;
+
+        const MODELS: usize = 8;
+        const INSTANCES: usize = 1024;
+        const WARMUP: usize = 30;
+        const TRIALS: usize = 120;
+
+        let gpu = request_test_gpu(None, false, false).expect("mesh upload requires a GPU adapter");
+        let mut renderer = crate::Renderer::new(gpu);
+        let info = RenderInfoClass::new(Arc::new(CameraClass::new()));
+        let models: Vec<_> = (0..MODELS)
+            .map(|i| {
+                let color = Vec4::new(i as f32 / MODELS as f32, 0.5, 1.0, 1.0);
+                triangle(color).model.as_ref().unwrap().clone()
+            })
+            .collect();
+        let meshes: Vec<_> = (0..INSTANCES)
+            .map(|i| {
+                let mut mesh = MeshClass::new();
+                mesh.model = Some(Arc::clone(&models[i % MODELS]));
+                mesh.transform = Mat4::from_translation(Vec3::new(
+                    (i % 32) as f32 * 5.0,
+                    (i / 32) as f32 * 5.0,
+                    0.0,
+                ));
+                Arc::new(mesh)
+            })
+            .collect();
+
+        let mut samples = Vec::with_capacity(TRIALS);
+        for trial in 0..WARMUP + TRIALS {
+            renderer.begin_frame().unwrap();
+            let start = Instant::now();
+            for mesh in &meshes {
+                renderer.queue_mesh_with_shadow(Arc::clone(mesh), true).unwrap();
+            }
+            let flush = renderer.frame_graph.take_main(&info);
+            let elapsed = start.elapsed();
+            if trial >= WARMUP {
+                samples.push(elapsed);
+            }
+            assert_eq!(renderer.registered_mesh_models.len(), MODELS);
+            assert!(flush.non_mesh_static.is_empty());
+            let queues = flush.queues;
+            assert!(queues.alpha.is_empty() && queues.additive.is_empty());
+            assert!(queues.decals.is_empty() && queues.static_sorted.is_empty());
+            for draws in [&queues.opaque, &queues.shadow_casters] {
+                assert_eq!(draws.len(), INSTANCES);
+                assert!(draws.iter().zip(&meshes).all(|(a, b)| Arc::ptr_eq(a, b)));
+            }
+        }
+        samples.sort_unstable();
+        let us = |p: usize| samples[(TRIALS * p).div_ceil(100) - 1].as_secs_f64() * 1e6;
+        eprintln!(
+            "model_submission_micro models={MODELS} opaque={INSTANCES} shadow={INSTANCES} warmup={WARMUP} trials={TRIALS} p50_us={:.3} p95_us={:.3}",
+            us(50), us(95),
+        );
+    }
+
     use super::*;
     use std::sync::Weak;
 
@@ -504,7 +566,7 @@ mod model_retirement_tests {
             let key = Arc::as_ptr(model) as usize;
             let (owner, prepared) = &renderer.mesh_render_manager.preparedmodels[&key];
             assert!(Weak::ptr_eq(owner, &Arc::downgrade(model)));
-            assert!(Weak::ptr_eq(&renderer.registered_mesh_models[&key], owner));
+            assert!(Weak::ptr_eq(&renderer.registered_mesh_models[&key].owner, owner));
             assert_eq!(prepared.geometry.size(), prepared.vertex_bytes + 4 * u64::from(prepared.index_count));
             Self {
                 model: Arc::downgrade(model),
@@ -539,6 +601,83 @@ mod model_retirement_tests {
         let mut mesh = MeshClass::new();
         mesh.model = Some(Arc::new(model));
         Arc::new(mesh)
+    }
+
+    #[test]
+    fn cached_materials_keep_batch_shadow_rules_and_instance_overrides() {
+        use crate::rendering::frame_graph::{FrameGraphQueue, ModelSubmission};
+        use crate::rendering::shader_system::{AlphaTestType, ShaderClass};
+
+        let mut mesh = triangle(Vec4::ONE);
+        let instance = Arc::get_mut(&mut mesh).unwrap();
+        let model = Arc::get_mut(instance.model.as_mut().unwrap()).unwrap();
+        let mut glass = MaterialPassClass::new();
+        glass.shader = ShaderClass::get_alpha_shader();
+        model.material_passes.push(glass);
+        let mixed = ModelSubmission::analyse(instance.model.as_deref());
+        assert_eq!(mixed.color_queue(instance), FrameGraphQueue::Alpha);
+        assert!(mixed.casts_shadow(instance), "solid hull behind glass");
+        instance.is_decal_instance = true;
+        assert!(!mixed.casts_shadow(instance));
+        instance.is_decal_instance = false;
+        instance.set_presentation_opacity(0.5);
+        assert!(!mixed.casts_shadow(instance));
+        instance.set_presentation_opacity(1.0);
+
+        // Explicit per-face batches take priority over the authored pass list.
+        let model = Arc::get_mut(instance.model.as_mut().unwrap()).unwrap();
+        let mut cutout = MaterialPassClass::new();
+        cutout.shader.set_alpha_test(AlphaTestType::Enable);
+        model.material_batches.push(MeshMaterialBatch {
+            source_pass_index: 0,
+            material_pass: cutout,
+            face_indices: vec![0],
+        });
+        let foliage = ModelSubmission::analyse(instance.model.as_deref());
+        assert!(!foliage.casts_shadow(instance));
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn registered_materials_follow_model_lifetime_across_color_and_shadow_draws() {
+        use crate::rendering::shader_system::ShaderClass;
+
+        let gpu = request_test_gpu(None, false, false).expect("mesh upload requires a GPU adapter");
+        let mut renderer = crate::Renderer::new(gpu);
+        let info = RenderInfoClass::new(Arc::new(CameraClass::new()));
+        let mut solid = triangle(Vec4::ONE);
+        let mut faded = MeshClass::new();
+        faded.model = solid.model.clone();
+        faded.set_presentation_opacity(0.5);
+        let faded = Arc::new(faded);
+        for _ in 0..2 {
+            renderer.begin_frame().unwrap();
+            renderer.queue_mesh_with_shadow(faded.clone(), true).unwrap();
+            renderer.queue_mesh_with_shadow(solid.clone(), true).unwrap();
+            assert_eq!(renderer.registered_mesh_models.len(), 1);
+            let queues = renderer.frame_graph.take_main(&info).queues;
+            assert_eq!(queues.opaque.len(), 1);
+            assert!(Arc::ptr_eq(&queues.opaque[0], &solid));
+            assert_eq!(queues.alpha.len(), 1);
+            assert!(Arc::ptr_eq(&queues.alpha[0], &faded));
+            assert_eq!(queues.shadow_casters.len(), 1);
+            assert!(Arc::ptr_eq(&queues.shadow_casters[0], &solid));
+        }
+        drop(faded);
+        let old = ModelResources::observe(&renderer, &solid);
+        // Same name and revision, but replacement materials must be reclassified.
+        let model = Arc::get_mut(&mut solid).unwrap().model.as_mut().unwrap();
+        let pass = &mut Arc::make_mut(model).material_passes[0];
+        pass.shader = ShaderClass::get_alpha_shader();
+        pass.vertex_material = None;
+        renderer.queue_mesh_with_shadow(solid.clone(), true).unwrap();
+        let queues = renderer.frame_graph.take_main(&info).queues;
+        assert!(queues.opaque.is_empty() && queues.shadow_casters.is_empty());
+        assert_eq!(queues.alpha.len(), 1);
+        assert!(Arc::ptr_eq(&queues.alpha[0], &solid));
+        renderer.begin_frame().unwrap();
+        assert_eq!(renderer.registered_mesh_models.len(), 1);
+        old.assert_retired();
     }
 
 }

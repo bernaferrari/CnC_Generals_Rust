@@ -10,7 +10,7 @@
 pub(crate) mod scene;
 
 use crate::render_object_system::{RenderInfoClass, RenderObjClass};
-use crate::rendering::mesh_system::{MeshClass, StaticSortManager};
+use crate::rendering::mesh_system::{MeshClass, MeshModelClass, StaticSortManager};
 use crate::rendering::shader_system::shader::{DepthMaskType, MaterialBlendMode, ShaderClass};
 use bitflags::bitflags;
 use glam::{Mat4, Vec2, Vec3};
@@ -122,7 +122,38 @@ impl FrameGraphPreparedQueues {
     }
 }
 
-#[derive(Debug, Clone)]
+/// Only authored properties of one immutable model allocation. Instance
+/// opacity, decal status, transform and draw order stay outside registration.
+#[derive(Clone, Copy)]
+pub(crate) struct ModelSubmission {
+    traits: SubmissionMaterialTraits,
+    alpha: bool,
+    opaque_geometry: bool,
+}
+
+impl ModelSubmission {
+    pub(crate) fn analyse(model: Option<&MeshModelClass>) -> Self {
+        Self {
+            traits: SubmissionMaterialTraits::analyse(model),
+            alpha: model.is_some_and(MeshModelClass::has_alpha_material),
+            opaque_geometry: model.is_some_and(MeshModelClass::has_opaque_shadow_geometry),
+        }
+    }
+
+    pub(crate) fn color_queue(self, mesh: &MeshClass) -> FrameGraphQueue {
+        if self.alpha || mesh.is_faded() {
+            FrameGraphQueue::Alpha
+        } else {
+            FrameGraphQueue::Opaque
+        }
+    }
+
+    pub(crate) fn casts_shadow(self, mesh: &MeshClass) -> bool {
+        self.opaque_geometry && mesh.permits_volume_shadow()
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 struct SubmissionMaterialTraits {
     dominant_blend: MaterialBlendMode,
     stage_hint: u16,
@@ -134,7 +165,7 @@ struct SubmissionMaterialTraits {
 }
 
 impl SubmissionMaterialTraits {
-    fn analyse(mesh: &MeshClass) -> Self {
+    fn analyse(model: Option<&MeshModelClass>) -> Self {
         let mut dominant_blend = MaterialBlendMode::Opaque;
         let mut stage_hint: u16 = 0;
         let mut z_write = false;
@@ -143,7 +174,7 @@ impl SubmissionMaterialTraits {
         let mut pass_count: u8 = 0;
         let mut is_skinned = false;
 
-        if let Some(model) = &mesh.model {
+        if let Some(model) = model {
             is_skinned = model.is_skinned();
 
             for (index, pass) in model.material_passes.iter().enumerate() {
@@ -375,33 +406,37 @@ impl FrameGraphNode {
     pub(crate) fn submit_scene_batch<E>(
         &mut self,
         meshes: &[Arc<MeshClass>],
-        mut register: impl FnMut(&Arc<crate::rendering::mesh_system::MeshModelClass>) -> Result<(), E>,
+        mut register: impl FnMut(&Arc<MeshModelClass>) -> Result<ModelSubmission, E>,
     ) -> Result<(), E> {
         use std::collections::hash_map::Entry;
 
         self.submissions.reserve(meshes.len());
-        let mut materials: HashMap<_, SubmissionMaterialTraits> = HashMap::new();
+        let mut materials: HashMap<_, ModelSubmission> = HashMap::new();
         for mesh in meshes {
-            let traits = match &mesh.model {
+            let submission = match &mesh.model {
                 Some(model) => match materials.entry(Arc::as_ptr(model)) {
-                    Entry::Occupied(entry) => entry.get().clone(),
-                    Entry::Vacant(entry) => {
-                        register(model)?;
-                        entry.insert(SubmissionMaterialTraits::analyse(mesh)).clone()
-                    }
+                    Entry::Occupied(entry) => *entry.get(),
+                    Entry::Vacant(entry) => *entry.insert(register(model)?),
                 },
-                None => SubmissionMaterialTraits::analyse(mesh),
+                None => ModelSubmission::analyse(None),
             };
             let queue = if mesh.is_decal_instance {
                 FrameGraphQueue::Decal
-            } else if mesh.is_alpha() {
-                FrameGraphQueue::Alpha
             } else {
-                FrameGraphQueue::Opaque
+                submission.color_queue(mesh)
             };
-            self.submit_mesh_with_traits(Arc::clone(mesh), traits, Some(queue), None, false);
+            self.submit_registered(Arc::clone(mesh), submission, queue);
         }
         Ok(())
+    }
+
+    pub(crate) fn submit_registered(
+        &mut self,
+        mesh: Arc<MeshClass>,
+        submission: ModelSubmission,
+        queue: FrameGraphQueue,
+    ) {
+        self.submit_mesh_with_traits(mesh, submission.traits, Some(queue), None, false);
     }
 
     pub fn submit_mesh(
@@ -410,7 +445,7 @@ impl FrameGraphNode {
         queue_hint: Option<FrameGraphQueue>,
         sort_level_override: Option<u32>,
     ) {
-        let traits = SubmissionMaterialTraits::analyse(mesh.as_ref());
+        let traits = SubmissionMaterialTraits::analyse(mesh.model.as_deref());
         self.submit_mesh_with_traits(mesh, traits, queue_hint, sort_level_override, false);
     }
 
@@ -442,7 +477,7 @@ impl FrameGraphNode {
                 if decal.model.is_none() {
                     continue;
                 }
-                let decal_traits = SubmissionMaterialTraits::analyse(decal.as_ref());
+                let decal_traits = SubmissionMaterialTraits::analyse(decal.model.as_deref());
                 self.submit_mesh_with_traits(
                     Arc::clone(decal),
                     decal_traits,
@@ -510,7 +545,7 @@ impl FrameGraphNode {
             let entries = StaticSortManager::take_static_sort_list(runtime);
             for (entry, sort_level) in entries {
                 if let Some(mesh_arc) = entry.mesh_arc() {
-                    let traits = SubmissionMaterialTraits::analyse(mesh_arc.as_ref());
+                    let traits = SubmissionMaterialTraits::analyse(mesh_arc.model.as_deref());
                     self.submit_mesh_with_traits(mesh_arc, traits, None, Some(sort_level), true);
                 } else {
                     fallback.push(entry.render_object());
@@ -779,9 +814,9 @@ mod static_order_tests {
         }).collect();
         let mut node = FrameGraphNode::new(FrameGraphPass::Main);
         let mut registrations = 0;
-        node.submit_scene_batch(&meshes, |_| {
+        node.submit_scene_batch(&meshes, |model| {
             registrations += 1;
-            Ok::<_, ()>(())
+            Ok::<_, ()>(ModelSubmission::analyse(Some(model)))
         }).unwrap();
         assert_eq!(registrations, 2);
         let queues = node.prepare(Vec3::ZERO);

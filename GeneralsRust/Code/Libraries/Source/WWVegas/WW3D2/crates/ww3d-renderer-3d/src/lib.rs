@@ -71,7 +71,7 @@ pub mod texture_system;
 use crate::animation_synchronization::AnimationFrameInput;
 use crate::render_object_system::RenderInfoClass as RendererRenderInfoClass;
 use crate::rendering::frame_graph::{
-    FrameGraph, FrameGraphPass, FrameGraphPassContext, FrameGraphQueue, MainFlush,
+    FrameGraph, FrameGraphPass, FrameGraphPassContext, FrameGraphQueue, MainFlush, ModelSubmission,
 };
 use crate::rendering::frame_uniform_arena::FrameUniformArena;
 use crate::rendering::lighting_system::LightEnvironmentClass;
@@ -162,6 +162,11 @@ pub struct Vertex {
     pub position: [f32; 3],
 }
 
+struct RegisteredMesh {
+    owner: std::sync::Weak<rendering::mesh_system::MeshModelClass>,
+    submission: ModelSubmission,
+}
+
 // Modern renderer integrated with GPU layer
 pub struct Renderer {
     gpu_device: std::sync::Arc<ww3d_gpu::device::GpuDevice>,
@@ -174,7 +179,7 @@ pub struct Renderer {
 
     mesh_render_manager: rendering::mesh_system::MeshRenderManager,
     // Registration observes model identity; submitted meshes own its lifetime.
-    registered_mesh_models: HashMap<usize, std::sync::Weak<rendering::mesh_system::MeshModelClass>>,
+    registered_mesh_models: HashMap<usize, RegisteredMesh>,
     frame_graph: FrameGraph,
     camera: Option<rendering::camera_system::CameraClass>,
     enable_lighting: bool,
@@ -289,7 +294,7 @@ impl Renderer {
         self.frame_graph.begin_frame();
         self.pending_shadow_caster_submissions.clear();
         self.registered_mesh_models
-            .retain(|_, model| model.strong_count() != 0);
+            .retain(|_, model| model.owner.strong_count() != 0);
         if !self.frame_uniform_arenas.is_empty() {
             self.frame_uniform_index =
                 (self.frame_uniform_index + 1) % self.frame_uniform_arenas.len();
@@ -701,17 +706,22 @@ impl Renderer {
         &mut self,
         mesh_model: std::sync::Arc<rendering::mesh_system::MeshModelClass>,
     ) -> RendererResult<()> {
-        let key = std::sync::Arc::as_ptr(&mesh_model) as usize;
-        let owner = std::sync::Arc::downgrade(&mesh_model);
-        if self
-            .registered_mesh_models
-            .get(&key)
-            .is_some_and(|registered| std::sync::Weak::ptr_eq(registered, &owner))
-        {
-            return Ok(());
+        self.register_model(&mesh_model).map(|_| ())
+    }
+
+    fn register_model(
+        &mut self,
+        mesh_model: &Arc<rendering::mesh_system::MeshModelClass>,
+    ) -> RendererResult<ModelSubmission> {
+        // The retained Weak pins the allocation address, not the model. It
+        // also prevents Arc::get_mut; Arc::make_mut gets a new identity.
+        let key = Arc::as_ptr(mesh_model) as usize;
+        if let Some(registered) = self.registered_mesh_models.get(&key) {
+            debug_assert_eq!(registered.owner.as_ptr(), Arc::as_ptr(mesh_model));
+            return Ok(registered.submission);
         }
 
-        self.mesh_render_manager.ensure_model(&mesh_model)?;
+        self.mesh_render_manager.ensure_model(mesh_model)?;
         let sorting = match self.renderer_3d.as_ref() {
             Some(r3d) => rendering::mesh_system::DX8FVFCategoryContainer::sorting_for_mesh(
                 r3d,
@@ -721,9 +731,15 @@ impl Renderer {
             None => false,
         };
         self.mesh_render_manager.ensure_sorting_container(sorting);
-        self.registered_mesh_models.insert(key, owner);
-
-        Ok(())
+        let submission = ModelSubmission::analyse(Some(mesh_model));
+        self.registered_mesh_models.insert(
+            key,
+            RegisteredMesh {
+                owner: Arc::downgrade(mesh_model),
+                submission,
+            },
+        );
+        Ok(submission)
     }
 
     /// Queue the original mesh handle on this renderer. Authored static-sort levels
@@ -746,28 +762,27 @@ impl Renderer {
         if !mesh.is_not_hidden_at_all() || mesh.is_disabled_by_debugger {
             return Ok(());
         }
-        if let Some(model) = &mesh.model {
-            self.register_mesh(model.clone())?;
-        }
-        let queue = if mesh.is_alpha() {
-            FrameGraphQueue::Alpha
-        } else {
-            FrameGraphQueue::Opaque
+        let submission = match &mesh.model {
+            Some(model) => self.register_model(model)?,
+            None => ModelSubmission::analyse(None),
         };
-
         let deferred = self.renderer_3d.as_ref().is_some_and(|runtime| {
             rendering::mesh_system::StaticSortManager::try_add_mesh(runtime, &mesh)
         });
+        let shadow = casts_volume_shadow && submission.casts_shadow(&mesh);
+        if deferred && !shadow {
+            return Ok(());
+        }
+        let node = self.frame_graph.node_mut(FrameGraphPass::Main);
         if !deferred {
-            self.frame_graph.node_mut(FrameGraphPass::Main).submit_mesh(
-                Arc::clone(&mesh),
-                Some(queue),
-                None,
-            );
+            let queue = submission.color_queue(&mesh);
+            if !shadow {
+                node.submit_registered(mesh, submission, queue);
+                return Ok(());
+            }
+            node.submit_registered(Arc::clone(&mesh), submission, queue);
         }
-        if casts_volume_shadow {
-            self.queue_shadow_caster(mesh);
-        }
+        node.submit_registered(mesh, submission, FrameGraphQueue::ShadowCaster);
         Ok(())
     }
 
