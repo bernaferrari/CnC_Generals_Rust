@@ -20,9 +20,13 @@ On clear, firm, straight approaches, `straight::March` checks the swept lanes on
 
 For a single opening between clear banks, `passage::Crossing` aligns the convoy, stages the opposing bank and switches direction once the exit clears. For a perforated divider, `corridor::Router` assigns contiguous lanes to separated groups and keeps followers in the same file. The kit estimates departure delays for perpendicular groups. A convoy can reach the exit after slower pedestrians cross it. Same-bank walkers follow the waypoint directly on these clear banks. `fleet::Fleet` supplies local traffic avoidance for the other movers. The consumer applies braking limits, stops at the assigned post and permits reversing for nearby vehicle posts. A changed order invalidates the delay schedule. A new grid revision invalidates the router.
 
-When an active unit spends a second below 15% of its intended speed, the adapter can try a detour around static obstacles. The adapter budgets two searches per tick and one attempt per actor per order. Each search uses eight-connected A* with a penalty for narrow cells, then removes unnecessary bends. The search reuses its heap and tile arrays. Changing orders or grid revision clears the cached paths. Groups over 512 stay on shared guidance. The detour uses a single ground plane and estimates clearance from half width. Tight corners can still stop a long vehicle. There is no special mission logic. No course names or seeds enter the steering policy.
+For a deep straight passage with room for one lane per vehicle group, `tunnel::Tunnel` sorts groups by lateral position and reserves their lanes before dispatch. Each group starts its own clock when its orders arrive. A rank nearer the entrance goes first. Estimated time to the merge offsets each departure, so a distant car may start before the preceding car reaches the lane. Once the cars are moving, the controller scans them once per tick. A redirect, a different vehicle class or group, or a changed grid invalidates the schedule. This is a consumer policy. The single-file scheduler still handles narrow gates.
 
-`--check` runs the real local referee. All 24 orders must settle without wall contact or recorded overlaps across 1,024 gate variants. On the centered gate, score, jam time and turning must beat Starter. Both large crossings must beat Starter on arrivals and score with no final overlap or wall tick on seeds 0, 13 and 42. The open road and intersection must finish without overlap, wall contact, significant turning or queuing across 128 seeds each. Other checks exercise delayed exits, roster changes and route invalidation. Timing remains a separate measurement because host load varies. Native timings do not measure Wasm judge cost.
+For parallel vehicle orders crossing an island or a sequence of walls, `bends::assign` plans approach and exit points before the front rank reaches the obstacle. It keeps lateral order, assigns opposing columns to opposite sides of an island and leaves perforated dividers to the lane router. This shortcut handles up to 128 vehicles. It relies on straight banks and does not predict turning clearance around arbitrary shapes.
+
+On more complex terrain with at least five separate obstructions along a row or column, vehicles request routes on departure. Elsewhere the controller tries a detour after a second below 15% speed. It budgets two searches per tick and one attempt per actor per order. Eight-connected A* penalizes narrow cells and removes unnecessary bends. The search reuses its heap and tile arrays and caches clearance costs while the vehicle footprint stays the same. Changing orders or grid revision clears paths and costs. Groups over 512 stay on shared guidance. The detour uses a single ground plane and estimates clearance from half width. Tight corners can still stop a long vehicle. No course names or seeds enter the steering policy.
+
+`--check` runs the real local referee. All 24 orders must settle without wall contact or recorded overlaps across 1,024 gate variants. On the centered gate, score, jam time and turning must beat Starter. Both large crossings must beat Starter on arrivals and score with no final overlap or wall tick on seeds 0, 13 and 42. The open road and intersection must finish without overlap, wall contact, significant turning or queuing across 128 seeds each. Other checks exercise delayed releases, redirection, clearance cache invalidation, opposing traffic around an island, parking and staggered openings. Timing remains a separate measurement because host load varies. Native timings do not measure Wasm judge cost.
 
 ## Game
 
@@ -43,17 +47,41 @@ For a nearly aligned approach the adapter also suppresses split-grip yaw and cor
 
 ### Vehicle recovery and contacts
 
-Some orders start inside blocked terrain. Rejecting every steering suggestion whose endpoint is blocked can prevent a vehicle from ever getting out. Fleet advice is checked by the host sweep. Columns with many blocked starts use a higher minimum speed for nonzero requests and can stop after a stall close to the assigned post. Short convoys defer escape turns, while opposing direct vehicle orders take passing arcs. For large mixed groups the adapter follows the pedestrian route directly and retains walkers as obstacles in the vehicle snapshot. Small groups separate hostile pedestrians from the avoidance layer only when every active driver may ram them under the game's own rules.
+Some orders start inside blocked terrain. Rejecting every steering suggestion whose endpoint is blocked can prevent a vehicle from ever getting out. Fleet advice is checked by the host sweep. Columns with many blocked starts use a higher minimum speed for nonzero requests and can stop after a stall close to the assigned post. Short convoys defer escape turns and use a shorter following time. Opposing direct vehicle orders take passing arcs. If most local vehicles are parked, the controller looks farther ahead to steer around them.
 
-The focused tests cover both gate orientations, removed walls, speed limits, final approaches, Classic rules and stale routes. `--check` compares missed arrivals, remaining motion and final overlap counts in every scenario. When the control finishes all orders it also compares last settling time and turning. Incomplete reports and regressions are errors. The runner collects failures across courses. Check transient overlaps, route waits and tick costs separately. The process CPU time on POSIX includes startup, data loading and reporting. Tick timings cover simulation only.
+Large columns with nearly parallel orders use a common heading on the long approach. Each member retains a quarter of its own route direction and resumes individual steering within five half-lengths of the assigned post. The controller skips the neighbor search when every moving unit is following the column. A changed order invalidates the group decision. This helps formation travel on clear ground. It does not solve unreachable posts or replace terrain routing.
+
+Above 256 bodies the game adapter follows pedestrian routes directly. It clears walker intent only in the fleet input, preserving walker position, dimensions and velocity for vehicle avoidance. This saves a neighbor search per moving pedestrian and changes how vehicles predict their motion. The adapter reuses snapshot buffers owned by each world. Small groups separate hostile pedestrians from the avoidance layer only when every active driver may ram them under the game's own rules.
+
+The focused tests cover both gate orientations, removed walls, speed limits, final approaches, column redirects, pedestrian visibility in large groups, Classic rules and stale routes. `--check` compares missed arrivals, remaining motion and final overlap counts in every scenario. When the control finishes all orders it also compares last settling time and turning. Incomplete reports and regressions are errors. The runner collects failures across courses. Check transient overlaps, route waits and tick costs separately. The process CPU time on POSIX includes startup, data loading and reporting. Tick timings cover simulation only.
 
 The translated return control keeps the group size and relative order but starts on clearer terrain. Outbound and return controls separate the two streams. The staggered version delays the return order. These are diagnostic runs. The full mixed cases retain simultaneous orders and their original deadlines.
 
 ## Measured limits
 
-With kit `d949ad6` and the game at `a9c064436a`, the candidate finished all 24 gate orders in 16.7 seconds versus 19.4 for the control. Temporary overlap rose from 2.5 to 11.8 pair-seconds. In the simultaneous 1,000, 1,200 and 2,000 unit crossings it cut total misses from 2,149 to 1,714 and final overlapping pairs from 388 to 279. More units remained in motion at the two smaller sizes. The relative check passed 11 of 21 courses. The clear return took 24.4 seconds versus 13.5 for the control. Both controllers missed the game's absolute movement budget on `through`.
+With kit `d949ad6` and the game at `a9c064436a`, the candidate passed the absolute movement and tick budget on all 14 ordinary scenarios. The control exceeded the deadline on `through`. In the separate relative check, the candidate matched or improved every checked metric on 15 of 21 scenarios, up from 11 with consumer `98bdda08fe`. These checks leave transient contact and CPU cost for separate review.
 
-On the standalone referee at `e576502`, the candidate scored higher than Starter on all five default courses for seeds 0, 1, 8, 13 and 42. On the full 30-course roster at seed 27 it scored higher on 13 courses. The broader roster includes missions with obstacles, special orders and loading constraints. Keep the comparison experimental.
+| Game measurement | Engine | Previous consumer | New consumer |
+|---|---:|---:|---:|
+| Last arrival, short convoy | 6.6 s | 7.6 s | 6.5 s |
+| Last arrival, gate | 19.4 s | 16.7 s | 16.5 s |
+| Temporary contact, gate | 2.5 pair-s | 11.8 pair-s | 9.0 pair-s |
+| Last arrival, translated return | 13.5 s | 24.4 s | 14.6 s |
+| Missed orders across simultaneous crossings | 2,149 | 1,714 | 1,690 |
+| Overlapping pairs at cutoff | 388 | 279 | 242 |
+| Moving at cutoff | 1,669 | 1,639 | 1,613 |
+
+The last three rows combine the 1,000, 1,200 and 2,000 unit crossings. Every size still misses orders. In the largest crossing the previous consumer missed 850 orders and the new one missed 860. The engine missed 1,107. The relative failures were slower finishes on `swap`, `break` and `thousand-return-clear`, extra turning on `duel`, and three additional movers each on `thousand-return` and `horde`. A passing relative check does not imply that a mass crossing meets the game's absolute budget.
+
+On the standalone referee at `e576502`, all 30 courses together have 4,952 orders. The following comparisons use the same local kit. The previous consumer was `98bdda08fe`. Seeds 0 and 27 informed the routing changes. Seed 57 was held out.
+
+| Seed | Previous arrivals | New arrivals | Higher score than Starter | Higher score than both references |
+|---|---:|---:|---:|---:|
+| 0 | 3,641 | 3,906 | 19/30 | 18/30 |
+| 27 | 3,553 | 3,814 | 17/30 | 17/30 |
+| 57 | 3,333 | 3,554 | 22/30 | 21/30 |
+
+Across seeds 100–115 on eight affected courses, arrivals rose from 2,028 to 6,148 of 7,344. The largest gain came from sending groups through a wide tunnel in parallel. Reversal lost seven arrivals across those seeds. The 1,000- and 2,000-unit referee courses use the existing corridor router. Their movement results were unchanged and some seeds still end with overlapping pairs. Keep the comparison experimental.
 
 ## Provenance
 

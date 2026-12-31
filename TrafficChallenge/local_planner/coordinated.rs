@@ -48,6 +48,7 @@ impl Coordinated {
             if q.plan(grid, actors, out) {
                 return;
             }
+            out.fill(Command::default());
             self.queue = None;
         }
         let router = self
@@ -74,10 +75,10 @@ impl Coordinated {
         if !self.orders.iter().copied().eq(orders()) {
             self.orders.clear();
             self.orders.extend(orders());
-            self.routes.reset(actors.len());
+            self.routes.assign(grid, actors);
             self.issued = tick;
             self.stalled.clear();
-            self.delays = if lanes {
+            self.delays = if lanes && !self.routes.formation() {
                 departure_delays(&self.trips)
             } else {
                 vec![0.; actors.len()]
@@ -85,18 +86,22 @@ impl Coordinated {
             // On approach, let the column follow its lane. Stronger
             // local turns are useful on open ground with crossing traffic.
             self.fleet = Fleet::with_settings(Settings {
-                steering: if lanes { 0.15 } else { 1. },
+                steering: self.routes.steering(lanes),
                 ..Settings::default()
             });
         }
-        let targets = router.guide(&self.trips);
+        let targets = if self.routes.formation() {
+            Vec::new()
+        } else {
+            router.guide(&self.trips)
+        };
         self.units.clear();
         let mut searches = 0;
         self.stalled.resize(actors.len(), 0);
         for (id, a) in actors.iter().enumerate().filter(|(_, a)| a.active()) {
             let trip = self.trips[id];
             // Limit bursts when an entire front stalls at once.
-            if searches < 2 && self.stalled[id] >= 30 && self.routes.request(grid, id, a) {
+            if searches < 2 && self.routes.request_if_needed(grid, id, a, self.stalled[id]) {
                 searches += 1;
             }
             let recovering = self.routes.active(id);

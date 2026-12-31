@@ -38,9 +38,16 @@ fn divider(grid: &Grid, axis: usize) -> Option<Passage> {
 }
 
 pub struct Queue {
-    scheduler: Crossing,
-    travellers: Vec<Traveller>,
+    mode: Mode,
     revision: u32,
+}
+
+enum Mode {
+    Single {
+        scheduler: Crossing,
+        travellers: Vec<Traveller>,
+    },
+    Parallel(super::tunnel::Tunnel),
 }
 
 impl Queue {
@@ -49,6 +56,12 @@ impl Queue {
             return None;
         }
         let p = divider(grid, 0).or_else(|| divider(grid, 1))?;
+        if let Some(tunnel) = super::tunnel::Tunnel::new(grid, actors, p) {
+            return Some(Self {
+                mode: Mode::Parallel(tunnel),
+                revision: grid.revision,
+            });
+        }
         let mut travellers = Vec::with_capacity(actors.len());
         for a in actors {
             let goal = a.goal?;
@@ -75,19 +88,28 @@ impl Queue {
             });
         }
         Some(Self {
-            scheduler: Crossing::new(p, &travellers),
-            travellers,
+            mode: Mode::Single {
+                scheduler: Crossing::new(p, &travellers),
+                travellers,
+            },
             revision: grid.revision,
         })
     }
     pub fn plan(&mut self, grid: &Grid, actors: &[Agent], out: &mut [Command]) -> bool {
-        if grid.objective != Default::default()
-            || grid.revision != self.revision
-            || actors.len() != self.travellers.len()
-        {
+        if grid.objective != Default::default() || grid.revision != self.revision {
             return false;
         }
-        for (a, t) in actors.iter().zip(&mut self.travellers) {
+        let (scheduler, travellers) = match &mut self.mode {
+            Mode::Parallel(tunnel) => return tunnel.plan(grid, actors, out),
+            Mode::Single {
+                scheduler,
+                travellers,
+            } => (scheduler, travellers),
+        };
+        if actors.len() != travellers.len() {
+            return false;
+        }
+        for (a, t) in actors.iter().zip(travellers.iter_mut()) {
             if !a.active()
                 || grid.half(a.kind).to_array() != [t.half_length, t.half_width]
                 || a.goal.map(|v| v.to_array()) != Some(t.goal)
@@ -96,10 +118,7 @@ impl Queue {
             }
             t.position = a.pos.to_array();
         }
-        for (c, v) in out
-            .iter_mut()
-            .zip(self.scheduler.plan(&self.travellers, DT))
-        {
+        for (c, v) in out.iter_mut().zip(scheduler.plan(travellers, DT)) {
             *c = Command {
                 velocity: v.into(),
                 reverse: false,

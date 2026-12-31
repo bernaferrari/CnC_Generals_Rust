@@ -42,7 +42,14 @@ rts-motion-kit = {{path={kit}}}
     shutil.copy(args.challenge / "Cargo.lock", build / "Cargo.lock")
     (build / "src").mkdir()
     shutil.copy(HERE / "compare.rs", build / "src/main.rs")
-    for module in ["coordinated.rs", "passage.rs", "straight.rs", "routes.rs"]:
+    for module in [
+        "bends.rs",
+        "coordinated.rs",
+        "passage.rs",
+        "straight.rs",
+        "routes.rs",
+        "tunnel.rs",
+    ]:
         shutil.copy(HERE / module, build / "src" / module)
     if args.check:
         run("cargo", "test", "--release", "--quiet", cwd=build, stdout=sys.stderr)
@@ -274,8 +281,8 @@ def game(args, build):
             )
             print(checked.stdout, flush=True)
             checked.check_returncode()
-            if "4 passed;" not in checked.stdout:
-                raise SystemExit("Expected four local planner regression tests")
+            if "6 passed;" not in checked.stdout:
+                raise SystemExit("Expected six local planner regression tests")
         for course in courses:
             print(f"{trial} {course}", flush=True)
             before = os.times()

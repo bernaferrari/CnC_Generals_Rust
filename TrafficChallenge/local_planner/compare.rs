@@ -1,8 +1,10 @@
 //! External native benchmark consumer. Keep both the referee and the kit unchanged.
+mod bends;
 mod coordinated;
 mod passage;
 mod routes;
 mod straight;
+mod tunnel;
 
 use rts_traffic::{Agent, Planner};
 use traffic_challenge::{DT, baselines, evaluation, scenarios, solver};
@@ -310,4 +312,52 @@ fn intersection_rechecks_the_exit_and_relinquishes_changed_orders() {
     let (x, y) = blocked.grid.tile(blocked.agents[0].goal.unwrap());
     blocked.grid.block(x as usize, y as usize);
     assert!(straight::March::new(&blocked.grid, &blocked.agents).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn vehicles_turn_before_the_wall_and_clear_staggered_openings() {
+    for (name, minimum) in [
+        ("bypass", 50),
+        ("parking", 20),
+        ("escort", 17),
+        ("rush", 130),
+    ] {
+        for seed in [0, 27] {
+            let scene = scenarios::build(name, seed).unwrap();
+            let mut driver = coordinated::Coordinated::default();
+            let outcome = evaluation::run(
+                &scene,
+                seed,
+                |tick, grid, actors, out| driver.plan(tick, grid, actors, out),
+                None,
+            )
+            .unwrap()
+            .outcome;
+            assert!(
+                outcome.settled >= minimum,
+                "{name} {seed}: {} settled",
+                outcome.settled
+            );
+            assert_eq!(
+                (outcome.final_overlaps, outcome.wall_ticks),
+                (0, 0),
+                "{name} {seed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn parallel_groups_wait_for_orders_and_yield_to_a_redirect() {
+    let mut scene = scenarios::build("rush", 0).unwrap();
+    let goal = scene.agents[0].goal.take();
+    let mut queue = passage::Queue::new(&scene.grid, &scene.agents).unwrap();
+    let mut out = vec![Default::default(); scene.agents.len()];
+    assert!(queue.plan(&scene.grid, &scene.agents, &mut out));
+    assert_eq!(out[0].velocity, glam::Vec2::ZERO);
+    scene.agents[0].goal = goal;
+    assert!(queue.plan(&scene.grid, &scene.agents, &mut out));
+    scene.agents[0].goal = None;
+    assert!(!queue.plan(&scene.grid, &scene.agents, &mut out));
 }

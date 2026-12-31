@@ -19,13 +19,19 @@ pub(crate) struct Command {
 
 #[derive(Default)]
 pub(crate) struct Controller {
+    pub(crate) samples: Vec<Unit>,
+    pub(crate) posts: Vec<[f32; 2]>,
     fleet: Option<Fleet>,
+    mixed: Option<Fleet>,
+    obstacles: Vec<Unit>,
+    column_orders: std::collections::BTreeMap<u32, [f32; 2]>,
     opening: Option<Aperture>,
     probe: Option<(u32, usize)>,
     commands: Vec<Command>,
     turning: std::collections::BTreeMap<u32, [f32; 2]>,
     embedded: Option<(usize, bool)>,
     convoy: Option<Fleet>,
+    parked_traffic: Option<Fleet>,
 }
 
 impl Controller {
@@ -39,10 +45,20 @@ impl Controller {
         solid: &dyn Fn(i32, i32) -> bool,
     ) -> &[Command] {
         assert_eq!(agents.len(), goals.len());
+        if agents.len() > 256 {
+            self.opening = None;
+            self.probe = None;
+            self.embedded = None;
+            self.turning.clear();
+            self.column_orders.clear();
+            return self.plan_large(agents);
+        }
         let mut moving = 0;
         let mut parked = 0;
 
         // Look for opposing direct orders, excluding intermediate route bends.
+        let mut displacement = Vec2::ZERO;
+        let mut travel = 0.;
         let mut direction = Vec2::ZERO;
         let mut opposed = false;
         for (a, g) in agents.iter().zip(goals) {
@@ -51,10 +67,13 @@ impl Controller {
             } else if a.speed > 0. {
                 moving += 1;
                 let d = Vec2::from_array(*g) - Vec2::from_array(a.position);
-                if d.length() < 10. * a.half_length || !a.distance.is_finite() {
+                let length = d.length();
+                displacement += d;
+                travel += length;
+                if length < 10. * a.half_length || !a.distance.is_finite() {
                     continue;
                 }
-                let f = d.normalize();
+                let f = d / length;
                 if direction == Vec2::ZERO {
                     direction = f;
                 }
@@ -95,7 +114,7 @@ impl Controller {
                 .count();
             self.embedded = Some((agents.len(), blocked * 8 > agents.len()));
         }
-        let rough = self.embedded.is_some_and(|(_, b)| b) && agents.len() <= 256;
+        let rough = self.embedded.is_some_and(|(_, b)| b);
         if !column || moving == 0 {
             self.turning.clear();
         } else if !rough && opposed && moving > 1 {
@@ -110,6 +129,61 @@ impl Controller {
         }
 
         let crossing = !self.turning.is_empty() && column;
+        // Large parallel orders need room to fan out near their posts.
+        // Record the cohort at departure, while its headings still agree.
+        // Subsequent individual orders must never inherit an old heading.
+        let redirected = !self.column_orders.is_empty()
+            && agents.iter().zip(goals).any(|(a, g)| {
+                a.speed > 0. && !a.walker && self.column_orders.get(&a.id) != Some(g)
+            });
+        if rough || crossing || gate.is_some() || moving == 0 || redirected {
+            self.column_orders.clear();
+        } else if column
+            && moving > 64
+            && displacement.length() > 0.99 * travel
+            && self.column_orders.is_empty()
+        {
+            self.column_orders.extend(
+                agents
+                    .iter()
+                    .zip(goals)
+                    .filter(|(a, _)| !a.walker && a.speed > 0.)
+                    .map(|(a, g)| (a.id, *g)),
+            );
+        }
+        let heading = displacement.normalize_or_zero();
+        let follows_column = |a: &Unit, goal: [f32; 2]| {
+            !a.walker
+                && !self.column_orders.is_empty()
+                && heading != Vec2::ZERO
+                && Vec2::from_array(a.position).distance_squared(Vec2::from_array(goal))
+                    > (5. * a.half_length).powi(2)
+        };
+        let aligned = |a: &Unit| {
+            (Vec2::from_array(a.direction)
+                .lerp(heading, 0.75)
+                .normalize_or_zero()
+                * a.speed)
+                .to_array()
+        };
+        // While the entire column is cruising no one uses individual advice.
+        if !self.column_orders.is_empty()
+            && agents
+                .iter()
+                .zip(goals)
+                .all(|(a, g)| a.speed <= 0. || follows_column(a, *g))
+        {
+            self.commands.clear();
+            self.commands.extend(agents.iter().map(|a| Command {
+                velocity: if a.speed > 0. && a.direction != [0.; 2] {
+                    aligned(a)
+                } else {
+                    [0.; 2]
+                },
+                ..Command::default()
+            }));
+            return &self.commands;
+        }
         let queue = gate.map(|g| queue(g, agents, goals, cell));
         // Keep short homogeneous convoys in file while turning. The
         // ordinary escape timer can otherwise scatter a group from rest.
@@ -119,6 +193,17 @@ impl Controller {
                     steering: 0.8,
                     walker_steering: 0.2,
                     escape_after: 30.,
+                    headway: 0.15,
+                    ..Settings::default()
+                })
+            })
+        } else if local && gate.is_none() && !rough && !column && moving > 0 && parked > moving {
+            // When most hulls cannot yield, start turning farther out.
+            self.parked_traffic.get_or_insert_with(|| {
+                Fleet::with_settings(Settings {
+                    steering: 0.8,
+                    walker_steering: 0.2,
+                    horizon: 0.65,
                     ..Settings::default()
                 })
             })
@@ -135,7 +220,6 @@ impl Controller {
         // displacement after steering, including escape from such starts.
         let advice = fleet.plan(agents, 1. / 30., |_, _| false);
         self.commands.clear();
-        let mass = agents.len() > 256;
         let floor = if rough || (local && agents.iter().any(|a| a.walker && a.layer == u8::MAX)) {
             0.6
         } else {
@@ -147,10 +231,13 @@ impl Controller {
                 let goal = Vec2::from_array(goals[i]);
                 let p = Vec2::from_array(a.position);
                 let f = Vec2::from_array(a.direction);
-                let mut v = Vec2::from_array(follow_at(a, advice[i].velocity, floor));
-                if a.walker && gate.is_none() && (mass || (local && !column && parked > moving)) {
-                    v = f * a.speed;
-                }
+                let mut v = if a.walker && gate.is_none() && local && !column && parked > moving {
+                    f * a.speed
+                } else if follows_column(a, goals[i]) {
+                    Vec2::from_array(aligned(a))
+                } else {
+                    Vec2::from_array(follow_at(a, advice[i].velocity, floor))
+                };
                 if crossing
                     && self.turning.get(&a.id) == Some(&goals[i])
                     && a.distance > 2. * a.half_length
@@ -209,6 +296,43 @@ impl Controller {
             }
             self.commands.push(command);
         }
+        &self.commands
+    }
+
+    fn plan_large(&mut self, agents: &[Unit]) -> &[Command] {
+        // The host supplies each pedestrian's route. Keep position, size and
+        // current velocity visible to vehicles, but clear intent so the fleet
+        // treats these walkers as obstacles and skips their steering searches.
+        self.obstacles.clear();
+        self.obstacles.extend(agents.iter().copied().map(|mut a| {
+            if a.walker {
+                a.direction = [0.; 2];
+            }
+            a
+        }));
+        let fleet = self.mixed.get_or_insert_with(|| {
+            Fleet::with_settings(Settings {
+                steering: 0.8,
+                headway: 0.15,
+                ..Settings::default()
+            })
+        });
+        let advice = fleet.plan(&self.obstacles, 1. / 30., |_, _| false);
+        self.commands.clear();
+        self.commands
+            .extend(agents.iter().zip(advice).map(|(a, cmd)| {
+                let velocity = if a.speed <= 0. || a.direction == [0.; 2] {
+                    [0.; 2]
+                } else if a.walker {
+                    (Vec2::from_array(a.direction) * a.speed).to_array()
+                } else {
+                    follow_at(a, cmd.velocity, 0.15)
+                };
+                Command {
+                    velocity,
+                    ..Command::default()
+                }
+            }));
         &self.commands
     }
 }
@@ -332,7 +456,7 @@ fn queue(g: Aperture, agents: &[Unit], goals: &[[f32; 2]], cell: f32) -> Vec<Opt
         } else {
             let mut speed = a.speed;
             if let Some((distance, extent, pace)) = leader {
-                let gap: f32 = dist - distance - a.half_length - extent - 0.3 * cell;
+                let gap: f32 = dist - distance - a.half_length - extent - 0.5 * cell;
                 speed = speed.min((pace + gap * 1.5).max(0.));
             }
             v[x] = side * before.max(1.5 * cell);
@@ -413,5 +537,69 @@ mod tests {
             let plans = controller.plan(16, &agents, &goals, [0.; 2], 10., &|_, _| false);
             assert!(!plans[0].gate && plans[0].alignment.is_none());
         }
+    }
+
+    #[test]
+    fn shared_heading_tracks_order_identity_and_releases_final_approaches() {
+        let mut units: Vec<_> = (0..72)
+            .map(|id| Unit {
+                id,
+                position: [100., 50. * id as f32],
+                direction: [1., 0.],
+                forward: [1., 0.],
+                half_length: 15.,
+                half_width: 10.,
+                speed: 60.,
+                distance: 600.,
+                ..Unit::default()
+            })
+            .collect();
+        let mut goals: Vec<_> = units.iter().map(|u| [700., u.position[1]]).collect();
+        units[0].direction = [0.8, 0.6];
+        let mut controller = Controller::default();
+        let out = controller.plan(1, &units, &goals, [0.; 2], 10., &|_, _| false);
+        assert!(out[0].velocity[1] > 0. && out[0].velocity[1] < 12.);
+        units[0].position = [690., 0.];
+        units[0].distance = 10.;
+        let out = controller.plan(2, &units, &goals, [0.; 2], 10., &|_, _| false);
+        assert_eq!(out[0].velocity, [48., 36.]);
+        goals[1] = [100., 700.];
+        controller.plan(3, &units, &goals, [0.; 2], 10., &|_, _| false);
+        assert!(controller.column_orders.is_empty());
+    }
+
+    #[test]
+    fn large_groups_keep_pedestrians_visible_and_follow_their_routes() {
+        let mut units: Vec<_> = (0..300)
+            .map(|id| Unit {
+                id,
+                position: [id as f32 * 10., 0.],
+                direction: [0., 1.],
+                forward: [0., 1.],
+                velocity: [1., 9.],
+                half_length: 3.,
+                half_width: 3.,
+                walker: true,
+                speed: 30.,
+                distance: 100.,
+                ..Unit::default()
+            })
+            .collect();
+        units[0].walker = false;
+        units[1].speed = 0.;
+        let mut controller = Controller::default();
+        let commands = controller.plan(
+            1,
+            &units,
+            &vec![[0., 100.]; units.len()],
+            [0.; 2],
+            10.,
+            &|_, _| panic!("mass orders should not probe terrain"),
+        );
+        assert_eq!(commands[1].velocity, [0.; 2]);
+        assert_eq!(commands[2].velocity, [0., 30.]);
+        assert_eq!(controller.obstacles[2].velocity, units[2].velocity);
+        assert_eq!(controller.obstacles[2].direction, [0.; 2]);
+        assert_eq!(controller.obstacles[0].direction, units[0].direction);
     }
 }

@@ -14,8 +14,14 @@ impl GameLogic {
         }
         let grid = &self.pathfinding_system.grid;
         let room = &self.logistics.field_operations.fieldcraft.room;
-        let mut agents = Vec::with_capacity(crowd.bodies.len());
-        let mut goals = Vec::with_capacity(crowd.bodies.len());
+        // Reuse each world's snapshot buffers without holding a mutable
+        // borrow of the driver while querying objects and terrain.
+        let mut agents = std::mem::take(&mut self.kit_driver.samples);
+        let mut goals = std::mem::take(&mut self.kit_driver.posts);
+        agents.clear();
+        goals.clear();
+        agents.reserve(crowd.bodies.len());
+        goals.reserve(crowd.bodies.len());
         for b in &crowd.bodies {
             let mut goal = b.at;
             let mut agent = Unit {
@@ -95,6 +101,8 @@ impl GameLogic {
                 },
             }));
         }
+        self.kit_driver.samples = agents;
+        self.kit_driver.posts = goals;
     }
 }
 
