@@ -423,6 +423,57 @@ def pan_ready(reader, index):
             return True
 
 
+def check_pan_segment(segment, epoch):
+    if len(segment) < 2:
+        raise RuntimeError("Pan acknowledgement reused the previous draw")
+    start = segment[0][2]
+    end = segment[-1][2]
+    distance = math.dist(start, end)
+    if distance <= 0.001:
+        raise RuntimeError("No horizontal travel between confirmed pan positions")
+    dx, dz = ((b - a) / distance for a, b in zip(start, end))
+    peak = 0.
+    for previous, (draw, world, (x, z)) in zip(segment, segment[1:]):
+        if draw != previous[0] + 1 or world != epoch or previous[1] != epoch:
+            raise RuntimeError(f"Missing consecutive pan scene at draw {draw}")
+        progress = (x - start[0]) * dx + (z - start[1]) * dz
+        if progress < peak - 0.001:
+            raise RuntimeError(f"Pan camera reversed by {peak - progress:.4f} at draw {draw}")
+        peak = max(peak, progress)
+
+
+def check_pan_draws(lines):
+    """Check every submitted view between two confirmed drag positions.
+
+    pan_ready permits just one new input per interval. The script alternates
+    direction at each acknowledgement, but a preview must never roll back
+    while the worker catches up. Ignore camera height over uneven terrain.
+    """
+    segment = []
+    acknowledgements = pairs = 0
+    for line in lines:
+        _, scene, record = line.partition("presentation_clock] scene ")
+        if scene:
+            row = dict(field.split("=", 1) for field in record.split())
+            x, _, z = map(float, row["eye"].split(","))
+            draw = int(row["draw"])
+            if not math.isfinite(x) or not math.isfinite(z):
+                raise RuntimeError(f"Invalid pan eye at draw {draw}")
+            segment.append((draw, row["epoch"], (x, z)))
+        elif "pan_draw x=" in line:
+            epoch = dict(field.split("=", 1) for field in line.split("pan_draw ", 1)[1].split())["epoch"]
+            if not segment or segment[-1][1] != epoch:
+                raise RuntimeError("Pan acknowledgement has no matching scene")
+            if acknowledgements:
+                check_pan_segment(segment, epoch)
+                pairs += len(segment) - 1
+            acknowledgements += 1
+            segment = segment[-1:]
+    if acknowledgements < 2:
+        raise RuntimeError("Missing confirmed pan interval")
+    return {"intervals": acknowledgements - 1, "adjacent_frames": pairs}
+
+
 def pan_latency_report(lines):
     """Group delivery and first response separately if the output changes mid-drag."""
     rows = []
@@ -1516,6 +1567,8 @@ def measure_match(args, process, directory, timing_log, log, sequence):
             raise RuntimeError(f"Invalid frame timing after a render failure: {failure}")
         if args.pan_latency:
             report["pan_latency"] = pan_latency_report(lines)
+            if args.check_presentation:
+                report["pan_motion"] = check_pan_draws(lines)
         if args.check_presentation:
             require_hud = args.drive and args.check_presentation == "full"
             report["presentation"] = check_presentation(

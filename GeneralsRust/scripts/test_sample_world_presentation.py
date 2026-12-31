@@ -248,6 +248,25 @@ class WorkloadsTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 pan_latency_report(invalid)
 
+    def test_pan_draws_allow_commanded_turns_but_reject_an_intermediate_rollback(self):
+        from sample_world_presentation import check_pan_draws
+
+        def scene(draw, x):
+            return f"[TRACE presentation_clock] scene draw={draw} epoch=7 eye={x},{draw},2"
+
+        first = [scene(1, 0), "pan_draw x=780 epoch=7"]
+        second = [scene(5, 4), "pan_draw x=921 epoch=7"]
+        third = [scene(6, 1), "pan_draw x=782 epoch=7"]
+        held = [scene(2, 2), scene(3, 2)]
+        self.assertEqual(check_pan_draws(first + held + [scene(4, 3)] + second + third),
+                         {"intervals": 2, "adjacent_frames": 5})
+        with self.assertRaisesRegex(RuntimeError, "reversed.*draw 4"):
+            check_pan_draws(first + held + [scene(4, 1)] + second)
+        with self.assertRaisesRegex(RuntimeError, "Missing consecutive"):
+            check_pan_draws(first + held + second)
+        with self.assertRaisesRegex(RuntimeError, "matching scene"):
+            check_pan_draws(first + [scene(4, 3), "pan_draw x=921 epoch=8"])
+
     def test_pan_focus_loss_only_interrupts_an_active_drag(self):
         from sample_world_presentation import PAN_STEPS, pan_latency_report
         lines = [f"pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
