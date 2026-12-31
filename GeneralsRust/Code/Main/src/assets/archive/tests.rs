@@ -356,6 +356,77 @@ fn concurrent_read_snapshot_preserves_loose_override_before_archive() {
 }
 
 #[test]
+fn texture_archive_key_matches_bytes_across_owners_and_rejects_same_name_replacement() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("same.big");
+    let name = "Art/Textures/fan.dds";
+    let image = |bytes: &[u8]| {
+        create_single_file_big(&path, name, bytes).unwrap();
+        ArchiveImage {
+            name: "same.big".into(),
+            bytes: std::fs::read(&path).unwrap().into(),
+        }
+    };
+    let mut first = ArchiveFileSystem::new();
+    let mut second = ArchiveFileSystem::new();
+    let key = |files: &mut ArchiveFileSystem, requested| {
+        let bytes = files.open_with_local(name, None).unwrap();
+        ArchiveFileSystem::texture_archive_key(name, requested, &bytes)
+    };
+    first.mount_images(&[image(b"old")]).unwrap();
+    second.mount_images(&[image(b"old")]).unwrap();
+    let original = key(&mut first, "fan.tga");
+    assert_eq!(original, key(&mut second, "fan.tga"));
+    assert_ne!(original, key(&mut second, "fan.dds"));
+    second.mount_images(&[image(b"new")]).unwrap();
+    assert_ne!(original, key(&mut second, "fan.tga"));
+    assert_eq!(original, key(&mut first, "fan.tga"));
+}
+
+#[test]
+fn texture_snapshot_uses_selected_path_and_rejects_foreign_or_changed_owners() {
+    let root = tempfile::tempdir().unwrap();
+    let name = "shadow.dds";
+    let path = root.path().join("owned.big");
+    create_single_file_big(&path, name, b"archive").unwrap();
+    let loose = root.path().join(name);
+    std::fs::write(&loose, b"override").unwrap();
+    let mount = || {
+        let mut files = ArchiveFileSystem::new();
+        files.set_local_search_roots([root.path().to_owned()]);
+        files.load_big_file(&path).unwrap();
+        files
+    };
+    let mut files = mount();
+    let snapshot = files.concurrent_read_snapshot();
+    assert!(snapshot.still_current(&mut files));
+    let mut peer = mount();
+    assert_eq!(peer.archive_mount_generation(), snapshot.archive_generation());
+    assert!(!snapshot.still_current(&mut peer));
+
+    let missing = root.path().join("removed.dds");
+    for (selected, expected) in [
+        (Some(loose), &b"override"[..]),
+        (Some(missing), &b"archive"[..]),
+        (None, &b"archive"[..]),
+    ] {
+        let read = snapshot.read_texture(name, selected.as_deref()).unwrap().unwrap();
+        assert_eq!(read, expected);
+        assert_eq!(read, files.open_with_local(name, selected).unwrap());
+    }
+
+    files.set_local_search_roots([]);
+    assert!(!snapshot.still_current(&mut files));
+    let next = files.concurrent_read_snapshot();
+    let replacement = root.path().join("replacement.big");
+    create_single_file_big(&replacement, name, b"new").unwrap();
+    files.load_big_file(&replacement).unwrap();
+    assert!(!next.still_current(&mut files));
+    assert_eq!(next.read_texture(name, None).unwrap().unwrap(), b"archive");
+    assert_eq!(files.open_with_local(name, None).unwrap(), b"new");
+}
+
+#[test]
 fn interleaved_archive_owners_read_same_name_from_their_own_local_roots() {
     let first_root = tempfile::tempdir().unwrap();
     let second_root = tempfile::tempdir().unwrap();

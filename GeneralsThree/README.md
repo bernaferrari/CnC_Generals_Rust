@@ -1,8 +1,8 @@
 # GeneralsThree
 
-A fast, modular **TypeScript + Three.js** renderer for **Command & Conquer: Generals – Zero Hour** connected to the **Rust simulation engine** (`GeneralsRust/`) via a thin local HTTP + WebSocket bridge (`generals-three-bridge`).
+The official game client uses Rust and wgpu in `GeneralsRust/`. GeneralsThree is an experimental TypeScript and Three.js client. It connects to the same Rust simulation through a local HTTP and WebSocket bridge (`generals-three-bridge`).
 
-Everything outside the renderer — `GameLogic`, `Sim`, AI, physics, combat, economy, INI/BIG/W3D/map loading, and `PresentationFrame` generation — remains authoritative inside `GeneralsRust/`.
+Rust owns gameplay, AI, physics, combat, economy, asset loading and `PresentationFrame` generation. Keep gameplay decisions there so both clients can display the same command availability at the same simulation tick.
 
 ## Quick Start
 

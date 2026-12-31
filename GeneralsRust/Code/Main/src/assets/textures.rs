@@ -291,10 +291,16 @@ impl DeviceTextures {
     }
 }
 
+mod prefetch;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod prefetch_tests;
+
 /// Texture manager for loading and caching textures.
 pub struct TextureManager {
     localized_root: String,
     packages: super::models::packages::Packages,
+    #[cfg(not(target_arch = "wasm32"))]
+    prefetch: HashMap<String, prefetch::Pending>,
     /// Cache of loaded raw textures
     raw_cache: HashMap<String, Arc<RawTexture>>,
     /// Host-shared archive textures; None when no host channel is installed.
@@ -427,6 +433,8 @@ impl TextureManager {
         Self {
             localized_root: "Data/English/Art/Textures/".into(),
             packages: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            prefetch: HashMap::new(),
             raw_cache: HashMap::new(),
             shared: crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
             shared_keys: HashMap::new(),
@@ -577,136 +585,6 @@ impl TextureManager {
     ) -> Result<()> {
         let _ = self.ensure_raw_texture_cached_sync(archive_system, texture_name, None)?;
         Ok(())
-    }
-
-    pub(super) fn ensure_raw_texture_cached_sync(
-        &mut self,
-        archive_system: &mut ArchiveFileSystem,
-        texture_name: &str,
-        mut dirs: Option<&mut super::archive::TextureDirectories>,
-    ) -> Result<String> {
-        let requested_name = texture_name.trim();
-        if requested_name.is_empty() || requested_name.eq_ignore_ascii_case("none") {
-            return Ok(MISSING_TEXTURE.to_owned());
-        }
-
-        let texture_key = Self::normalize_texture_lookup_key(requested_name);
-        if self.raw_cache.contains_key(&texture_key)
-            || self.known_missing_textures.contains_key(&texture_key)
-        {
-            return Ok(texture_key);
-        }
-
-        debug!("Loading raw texture from archive: {}", requested_name);
-        let mut last_error = None;
-        let candidates = texture_paths_in(requested_name, &self.localized_root);
-        let package = self.packages.entry("texture", &texture_key, || {
-            // Share directory probes with the subsequent read on a package miss.
-            super::models::packages::origin_with_local(archive_system, &candidates, |name| {
-                match dirs.as_deref_mut() {
-                    Some(dirs) => archive_system.resolve_texture(name, dirs),
-                    None => archive_system.resolve_local_file(name),
-                }
-            })
-        });
-        if let Some(raw) = package.as_ref().and_then(|entry| entry.read::<RawTexture>()) {
-            self.raw_cache.insert(texture_key.clone(), Arc::new(raw));
-            return Ok(texture_key);
-        }
-        if self.packages.offline {
-            // Bulk conversion stores physical filenames. An effect can ask
-            // for a TGA when the shipped file is a DDS (and vice versa).
-            let mut tried = HashSet::from([texture_key.clone()]);
-            for path in &candidates {
-                let key = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
-                if !tried.insert(key.clone()) {
-                    continue;
-                }
-                if let Some(mut raw) = self.packages.entry("texture", &key, || None)
-                    .and_then(|entry| entry.read::<RawTexture>())
-                {
-                    raw.name = requested_name.to_owned();
-                    self.raw_cache.insert(texture_key.clone(), Arc::new(raw));
-                    return Ok(texture_key);
-                }
-            }
-            debug!("GLB texture missing: {requested_name}");
-            self.cache_missing_fallback(&texture_key, requested_name);
-            return Ok(texture_key);
-        }
-        for candidate in candidates {
-            let shared_key = self.shared.as_ref().and_then(|_| {
-                archive_system
-                    .get_archive_filename_for_file(&candidate)
-                    .map(|archive| format!("{archive}\u{0}{candidate}\u{0}{requested_name}"))
-            });
-            if let (Some(shared), Some(key)) = (self.shared.as_ref(), shared_key.as_ref())
-                && let Some(raw) = shared.retail_texture_raw(key)
-            {
-                self.raw_cache.insert(texture_key.clone(), raw);
-                self.shared_keys.insert(texture_key.clone(), key.clone());
-                self.known_missing_textures.remove(&texture_key);
-                return Ok(texture_key);
-            }
-            let read = match dirs.as_deref_mut() {
-                Some(dirs) => archive_system.open_texture(&candidate, dirs),
-                None => archive_system.open_file_sync(&candidate),
-            };
-            let texture_data = match read {
-                Ok(data) => data,
-                Err(err) => {
-                    last_error = Some((candidate, err));
-                    continue;
-                }
-            };
-
-            let format = TextureFormat::from_filename(&candidate);
-            let parse_result = match format {
-                TextureFormat::TGA => self.parse_tga(&texture_data, requested_name.to_string()),
-                TextureFormat::DDS => self.parse_dds(&texture_data, requested_name.to_string()),
-                TextureFormat::BMP => self.parse_bmp(&texture_data, requested_name.to_string()),
-                _ => {
-                    warn!(
-                        "Unsupported texture format for '{}', using fallback",
-                        requested_name
-                    );
-                    self.cache_missing_fallback(&texture_key, requested_name);
-                    return Ok(texture_key);
-                }
-            };
-
-            match parse_result {
-                Ok(raw_texture) => {
-                    if let Some(entry) = package.as_ref() {
-                        entry.store(&raw_texture);
-                    }
-                    let mut raw_texture = Arc::new(raw_texture);
-                    if let (Some(shared), Some(key)) = (self.shared.as_ref(), shared_key) {
-                        raw_texture = shared.publish_retail_texture_raw(&key, raw_texture);
-                        self.shared_keys.insert(texture_key.clone(), key);
-                    }
-                    self.raw_cache.insert(texture_key.clone(), raw_texture);
-                    self.known_missing_textures.remove(&texture_key);
-                    return Ok(texture_key);
-                }
-                Err(err) => {
-                    warn!(
-                        "Texture parse failed for '{}' from '{}': {}",
-                        requested_name, candidate, err
-                    );
-                    last_error = Some((candidate, anyhow!("{}", err)));
-                }
-            }
-        }
-
-        if let Some((candidate, err)) = last_error {
-            warn!(
-                "Texture '{}' could not be loaded from '{}': {}",
-                requested_name, candidate, err
-            );
-        }
-        self.cache_missing_fallback(&texture_key, requested_name);
-        Ok(texture_key)
     }
 
     fn cache_missing_fallback(&mut self, texture_key: &str, requested_name: &str) {
@@ -894,7 +772,7 @@ impl TextureManager {
         Ok(texture)
     }
 
-    fn parse_tga(&self, data: &[u8], name: String) -> Result<RawTexture> {
+    fn parse_tga(data: &[u8], name: String) -> Result<RawTexture> {
         debug!("Parsing TGA texture: {}", name);
 
         let tga = load_tga_from_memory(data).map_err(|e| anyhow!("TGA parse error: {}", e))?;
@@ -911,7 +789,7 @@ impl TextureManager {
         })
     }
 
-    fn parse_dds(&self, data: &[u8], name: String) -> Result<RawTexture> {
+    fn parse_dds(data: &[u8], name: String) -> Result<RawTexture> {
         debug!("Parsing DDS texture: {}", name);
 
         let dds = load_dds_from_memory(data).map_err(|e| anyhow!("DDS parse error: {}", e))?;
@@ -937,7 +815,7 @@ impl TextureManager {
     }
 
     /// Decode Windows BMP textures, retaining the game's uncompressed pixel conventions.
-    fn parse_bmp(&self, data: &[u8], name: String) -> Result<RawTexture> {
+    fn parse_bmp(data: &[u8], name: String) -> Result<RawTexture> {
         use image::ImageDecoder;
 
         let decoder = image::codecs::bmp::BmpDecoder::new(std::io::Cursor::new(data))?;
@@ -998,6 +876,8 @@ impl TextureManager {
 
     /// Clear texture cache
     pub fn clear_cache(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.prefetch.clear();
         self.raw_cache
             .retain(|name, _| name.starts_with("default_"));
         self.shared_keys
@@ -1041,8 +921,7 @@ mod tests {
             data[2..6].copy_from_slice(&size.to_le_bytes());
             data
         }
-        let manager = TextureManager::new();
-        let decode = |data: Vec<u8>| manager.parse_bmp(&data, "panel.bmp".into());
+        let decode = |data: Vec<u8>| TextureManager::parse_bmp(&data, "panel.bmp".into());
         let palette = [0, 0, 0, 0, 3, 2, 1, 0];
         let indexed = decode(bmp(8, 1, &palette, &[1, 0, 0, 0])).unwrap();
         assert_eq!(indexed.data, [1, 2, 3, 255]);
@@ -1268,12 +1147,10 @@ mod tests {
 
     #[test]
     fn parse_dds_dxt1_keeps_compressed_payload_for_gpu_upload() {
-        let manager = TextureManager::new();
         let payload = vec![0x00, 0xF8, 0x00, 0x00, 0, 0, 0, 0];
         let dds = build_dds(4, 4, *b"DXT1", &payload);
 
-        let raw = manager
-            .parse_dds(&dds, "test_dxt1.dds".to_string())
+        let raw = TextureManager::parse_dds(&dds, "test_dxt1.dds".to_string())
             .expect("DDS parse should succeed");
 
         assert_eq!(raw.width, 4);
@@ -1293,7 +1170,7 @@ mod tests {
         let mut bytes = build_dds(16, 16, *b"DXT1", &payload);
         bytes[8..12].copy_from_slice(&0x000a_1007u32.to_le_bytes());
         bytes[28..32].copy_from_slice(&5u32.to_le_bytes());
-        let raw = TextureManager::new().parse_dds(&bytes, "chain.dds".into()).unwrap();
+        let raw = TextureManager::parse_dds(&bytes, "chain.dds".into()).unwrap();
         assert_eq!(raw.dds_levels, [(0, 128), (128, 32), (160, 8)]);
         assert_eq!(raw.dds_level(0), Some(&[1; 128][..]));
         assert_eq!(raw.dds_level(1), Some(&[2; 32][..]));

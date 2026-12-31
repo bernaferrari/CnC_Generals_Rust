@@ -166,6 +166,12 @@ mod face_material_tests {
     }
 }
 
+#[derive(Clone, Copy)]
+enum TextureDrain {
+    Live,
+    LoadingScreen,
+}
+
 /// A borrowed view keeps queue membership and FIFO order on the same pass.
 struct TextureRequests<'a> {
     pending: &'a mut VecDeque<String>,
@@ -946,14 +952,23 @@ impl ForwardPass {
     }
 
     pub(super) fn stream_pending_textures(&mut self, per_frame_budget: usize) {
-        // Process only the prefix present at entry. A deferred key stays at
-        // the back until the next frame. Loading screens pass a larger budget.
+        self.drain_texture_queue(per_frame_budget, TextureDrain::Live);
+    }
+
+    pub(super) fn drain_textures_blocking(&mut self, budget: usize) {
+        self.drain_texture_queue(budget, TextureDrain::LoadingScreen);
+    }
+
+    fn drain_texture_queue(&mut self, per_frame_budget: usize, mode: TextureDrain) {
+        // Visit only the prefix present at entry. Failed uploads may retry
+        // at the back, but an unfinished CPU request keeps its place.
         let pending = self.pending_texture_stream.len();
         if per_frame_budget == 0 || pending == 0 { return; }
         let Some(assets) = self.application_assets.clone() else { return };
         let start = crate::platform::MonotonicInstant::now();
         let mut bytes = 0usize;
         let mut attempts = 0;
+        let mut retained_guard = None;
         for index in 0..pending {
             // A single large payload must still make progress. A decode in
             // progress is indivisible, so the wall-clock budget is soft.
@@ -973,16 +988,32 @@ impl ForwardPass {
                 self.queued_texture_stream.remove(&key);
                 continue;
             }
-            // Never wait for a worker or rotate an unattempted request.
-            let Ok(mut manager) = assets.try_lock() else { break };
+            // Scheduling and the first poll share one acquisition. Reacquire
+            // only when building a texture released the asset manager.
+            let Some(mut manager) = retained_guard.take().or_else(|| match mode {
+                TextureDrain::Live => assets.try_lock().ok(),
+                TextureDrain::LoadingScreen => assets.lock().ok(),
+            }) else { break };
+            match mode {
+                TextureDrain::Live => {
+                    if attempts == 0 {
+                        manager.prefetch_frame_textures(
+                            self.pending_texture_stream.iter().map(String::as_str).take(per_frame_budget),
+                        );
+                    }
+                    if !manager.try_prime_frame_texture(name, &mut self.texture_dirs) {
+                        break;
+                    }
+                }
+                TextureDrain::LoadingScreen => {
+                    manager.prime_frame_texture(name, &mut self.texture_dirs);
+                }
+            }
             let Some(name) = self.pending_texture_stream.pop_front() else { break };
             self.queued_texture_stream.remove(&key);
             attempts += 1;
-            if !manager.is_known_missing_texture(&name) && manager.get_raw_texture(&key).is_none() {
-                manager.prime_frame_texture(&name, &mut self.texture_dirs);
-            }
             if manager.is_known_missing_texture(&name) {
-                drop(manager);
+                retained_guard = Some(manager);
                 if let Ok(fallback) = self.ensure_fallback_texture() {
                     self.texture_cache.insert(key, fallback);
                 }
@@ -1196,20 +1227,46 @@ mod build_texture_tests {
         const ART: &str = "EXLighteningTile2.tga";
         const ABSENT: &str = "NoSuchMaterialTgdg.tga";
         const QUEUED: &str = "NoSuchQueuedMaterialTgdg.tga";
-        pass.queue_nearby_textures([ART, QUEUED].into_iter());
+        // Same archive payload, different lookup key for a cold stream request.
+        const STREAMED: &str = "./EXLighteningTile2.tga";
+        pass.queue_nearby_textures([ART, ABSENT, QUEUED, STREAMED].into_iter());
         let visible = pass.ensure_texture(ART).unwrap().unwrap();
-        {
-            // Visible use overtook the first request. A busy archive must
-            // leave the next real request in place without waiting.
-            let _busy = assets.lock().unwrap();
-            pass.stream_pending_textures(1);
-            assert_eq!(pass.pending_texture_stream, [QUEUED]);
-            assert_eq!(pass.queued_texture_stream, HashSet::from([QUEUED.to_lowercase()]));
-        }
-        pass.stream_pending_textures(1);
-        assert!(pass.pending_texture_stream.is_empty());
-        assert!(pass.queued_texture_stream.is_empty());
         let fallback = pass.ensure_texture(ABSENT).unwrap().unwrap();
+        {
+            // Visible use overtook both a hit and a miss. A busy archive
+            // leaves the next two requests in place without waiting.
+            let _busy = assets.lock().unwrap();
+            pass.stream_pending_textures(0);
+            assert_eq!(pass.pending_texture_stream, [ART, ABSENT, QUEUED, STREAMED]);
+            pass.stream_pending_textures(1);
+            pass.stream_pending_textures(1);
+            assert_eq!(pass.pending_texture_stream, [QUEUED, STREAMED]);
+            assert_eq!(
+                pass.queued_texture_stream,
+                HashSet::from([QUEUED.to_lowercase(), STREAMED.to_lowercase()])
+            );
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !pass.pending_texture_stream.is_empty() {
+            pass.stream_pending_textures(2);
+            if pass.pending_texture_stream.is_empty() {
+                break;
+            }
+            let pending = &pass.pending_texture_stream;
+            assert!(pending == &[QUEUED, STREAMED] || pending == &[STREAMED]);
+            for name in pending {
+                let key = name.to_lowercase();
+                assert!(pass.queued_texture_stream.contains(&key));
+                assert!(!pass.texture_cache.contains_key(&key));
+            }
+            assert!(std::time::Instant::now() < deadline, "pending: {pending:?}");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(pass.queued_texture_stream.is_empty());
+        let streamed = &pass.texture_cache[&STREAMED.to_lowercase()];
+        assert!(!Arc::ptr_eq(streamed, &fallback));
+        assert_eq!((streamed.width, streamed.height), (visible.width, visible.height));
+        assert_eq!(streamed.data, visible.data);
         assert!(Arc::ptr_eq(&pass.texture_cache[&QUEUED.to_lowercase()], &fallback));
         assert!(Arc::ptr_eq(&fallback, &pass.ensure_fallback_texture().unwrap()));
         assert!(!Arc::ptr_eq(&visible, &fallback));
@@ -1225,10 +1282,14 @@ mod build_texture_tests {
         }
 
         pass.texture_cache.clear();
+        const LOADING: &str = "NoSuchLoadingMaterialTgdg.tga";
+        pass.queue_texture_stream(LOADING);
         let stats = pass.prewarm_textures_blocking([ART, ABSENT, "exlighteningtile2.tga"]).unwrap();
         assert_eq!((stats.requested, stats.resolved, stats.missing), (2, 1, 1));
         assert_eq!(stats.queued_remaining, 0);
         let guard = assets.lock().unwrap();
+        assert!(guard.is_known_missing_texture(LOADING));
+        assert!(Arc::ptr_eq(&pass.texture_cache[&LOADING.to_lowercase()], &fallback));
         assert!(guard.is_known_missing_texture(ABSENT));
         let resident = pass.texture_cache.get(&ART.to_lowercase()).unwrap();
         assert_eq!(resident.gpu_view(), visible.gpu_view());

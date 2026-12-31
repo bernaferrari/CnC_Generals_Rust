@@ -90,6 +90,27 @@ impl AssetManager {
         texture_name.to_string()
     }
 
+    pub(crate) fn prefetch_frame_textures<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.texture_manager.prefetch_frame_textures(&mut self.archive_system, names);
+        #[cfg(target_arch = "wasm32")]
+        let _ = names;
+    }
+
+    pub(crate) fn try_prime_frame_texture(
+        &mut self,
+        name: &str,
+        dirs: &mut crate::assets::archive::TextureDirectories,
+    ) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.texture_manager.try_prime_frame_texture(&mut self.archive_system, name, dirs);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.prime_frame_texture(name, dirs);
+            true
+        }
+    }
+
     pub(crate) fn prime_frame_texture(
         &mut self,
         name: &str,

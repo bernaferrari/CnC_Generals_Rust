@@ -180,6 +180,19 @@ fn resolve_local_file_uncached(roots: &[PathBuf], filename: &str) -> Option<Path
         .map(|(path, _)| path)
 }
 
+/// FileSystem.cpp:142-157. Only failure to open the selected loose file
+/// permits a BIG fallback. A read failure after opening it is authoritative.
+fn read_selected_local(local: Option<&Path>) -> Result<Option<Vec<u8>>> {
+    let Some(path) = local else { return Ok(None) };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return Ok(None);
+    };
+    let mut data = Vec::new();
+    file.read_to_end(&mut data)
+        .map_err(|e| anyhow!("Failed to read local asset file '{}': {e}", path.display()))?;
+    Ok(Some(data))
+}
+
 /// Concurrent read view of one high-level archive owner. It carries an
 /// immutable copy of the owner's ordered local/extracted roots plus a
 /// generation-validated BIG snapshot, so worker threads can reproduce
@@ -208,13 +221,31 @@ impl ArchiveReadSnapshot {
     /// to the archive exactly as the serial path does; a read failure after a
     /// successful loose open remains an error.
     pub fn read_file(&self, filename: &str) -> Result<Option<Vec<u8>>> {
-        if let Some(path) = resolve_local_file_uncached(&self.local_roots, filename)
-            && let Ok(mut file) = std::fs::File::open(&path)
-        {
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).map_err(|e| {
-                anyhow!("Failed to read local asset file '{}': {e}", path.display())
-            })?;
+        let local = self.resolve_texture(filename);
+        self.read_texture(filename, local.as_deref())
+    }
+
+    /// A mount generation can repeat on another owner, and search roots can
+    /// change independently of BIG mounts. Check both before admitting a read.
+    pub(super) fn still_current(&self, archive: &mut ArchiveFileSystem) -> bool {
+        self.archive_generation() == archive.archive_mount_generation()
+            && self.local_search_roots() == archive.local_search_roots()
+            && Arc::ptr_eq(&self.archive, &archive.archive_read_snapshot())
+    }
+
+    /// Speculative reads resolve only candidates actually visited, without
+    /// borrowing the render thread's directory cache.
+    pub(super) fn resolve_texture(&self, name: &str) -> Option<PathBuf> {
+        resolve_local_file_uncached(&self.local_roots, name)
+    }
+
+    /// Use the selected path for both the read and cache eligibility.
+    pub(super) fn read_texture(
+        &self,
+        filename: &str,
+        local: Option<&Path>,
+    ) -> Result<Option<Vec<u8>>> {
+        if let Some(data) = read_selected_local(local)? {
             return Ok(Some(data));
         }
         self.archive.read_file(filename).map_err(anyhow::Error::from)
@@ -680,19 +711,12 @@ impl ArchiveFileSystem {
         dirs.resolve(&self.live_asset_resolver, name)
     }
 
-    pub(super) fn open_texture(&mut self, name: &str, dirs: &mut TextureDirectories) -> Result<Vec<u8>> {
-        let local = self.resolve_texture(name, dirs);
-        self.open_with_local(name, local)
-    }
-
-    fn open_with_local(&mut self, filename: &str, local: Option<PathBuf>) -> Result<Vec<u8>> {
-        if let Some(path) = local
-            && let Ok(mut file) = std::fs::File::open(&path)
-        {
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).map_err(|e| {
-                anyhow!("Failed to read local asset file '{}': {e}", path.display())
-            })?;
+    pub(super) fn open_with_local(
+        &mut self,
+        filename: &str,
+        local: Option<PathBuf>,
+    ) -> Result<Vec<u8>> {
+        if let Some(data) = read_selected_local(local.as_deref())? {
             return Ok(data);
         }
         self.read_big_member(filename)
@@ -808,6 +832,15 @@ impl ArchiveFileSystem {
     /// Check whether a virtual file exists.
     pub fn does_file_exist(&self, filename: &str) -> bool {
         self.resolve_local_file(filename).is_some() || self.core.does_file_exist(filename)
+    }
+
+    /// Identity of a successfully read BIG texture. A path and a mount
+    /// generation can both repeat for different in-memory images or a replaced
+    /// disk archive. Hash the actual member consumed by the decoder. Keep the
+    /// candidate (format) and authored request (RawTexture name) distinct.
+    pub(super) fn texture_archive_key(candidate: &str, requested: &str, bytes: &[u8]) -> String {
+        let digest = super::cache_key(bytes);
+        format!("{digest}:{}:{candidate}{requested}", candidate.len())
     }
 
     /// Resolve the archive that currently owns the provided file.

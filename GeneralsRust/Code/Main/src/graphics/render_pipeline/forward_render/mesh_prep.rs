@@ -222,7 +222,7 @@ impl ForwardPass {
 
             let pending_before = self.pending_texture_stream.len();
             let budget = pending_before.clamp(64, 2048);
-            self.stream_pending_textures(budget);
+            self.drain_textures_blocking(budget);
             if self.pending_texture_stream.len() >= pending_before {
                 break;
             }
