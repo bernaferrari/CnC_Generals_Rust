@@ -449,6 +449,64 @@ fn late_host_cannot_skip_checkpoints_orders_or_overflow_effect_queue() {
 
 #[cfg(feature = "game_client")]
 #[test]
+fn missed_draws_deliver_repeated_radar_and_beacon_receipts_in_order_once() {
+    use crate::game_logic::RadarKind;
+    use generals_presentation::events::TextArg;
+
+    let mut world = GameLogic::new();
+    let mut receipts = DeferredPresentation::default();
+    let positions = [glam::Vec3::X, glam::Vec3::Z, glam::Vec3::Z, glam::Vec3::Y];
+    let (label, format, name) = ("GUI:BeaconPlaced", "GUI:Player", "Commander");
+    let mut publish = |position| {
+        world.queue_radar_label_at(
+            label,
+            vec![TextArg::Format(
+                format.into(),
+                vec![TextArg::Literal(name.into())],
+            )],
+            position,
+            RadarKind::Ally,
+        );
+        world.note_replay_beacon(position);
+        PresentationFrame::try_publish(&mut world, 0, None, false).unwrap()
+    };
+
+    for &position in &positions[..3] {
+        let mut frame = publish(position);
+        assert_eq!(frame.messages.new_beacons, [position]);
+        let bytes = receipts.take_from(&mut frame);
+        assert!(frame.events.is_empty() && frame.messages.new_beacons.is_empty());
+        let minimum = size_of::<PresentationEvent>()
+            + size_of::<glam::Vec3>()
+            + 2 * size_of::<TextArg>()
+            + label.len()
+            + format.len()
+            + name.len();
+        assert!(bytes >= minimum);
+    }
+    let mut latest = publish(positions[3]);
+    receipts.attach(&mut latest);
+    let radar_positions = |frame: &PresentationFrame| {
+        frame
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                PresentationEvent::RadarMessage { position, .. } => Some(*position),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(radar_positions(&latest), positions);
+    assert_eq!(latest.messages.new_beacons, positions);
+    // All positions are within the replay marker's replacement radius.
+    assert_eq!(latest.messages.beacons, [positions[3]]);
+    let next = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert!(radar_positions(&next).is_empty() && next.messages.new_beacons.is_empty());
+    assert_eq!(next.messages.beacons, [positions[3]]);
+}
+
+#[cfg(feature = "game_client")]
+#[test]
 fn missed_draws_retain_script_messages_once_in_publication_order() {
     let mut world = GameLogic::new();
     let mut receipts = DeferredPresentation::default();

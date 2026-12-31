@@ -227,6 +227,8 @@ pub struct MissionMessages {
     /// Exclusive end of this batch in the live world's notification stream.
     /// A worker can prepend missed messages without changing this position.
     pub(super) script_message_end: Option<u64>,
+    /// Exclusive end of the live radar stream. Archives have no delivery cursor.
+    pub(super) radar_message_end: Option<std::num::NonZeroU64>,
     /// New script messages this frame.
     pub new_script_messages: Vec<String>,
     /// Mission objectives (ObjectiveDisplay clone).

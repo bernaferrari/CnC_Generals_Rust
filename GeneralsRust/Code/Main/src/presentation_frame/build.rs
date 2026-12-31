@@ -848,6 +848,7 @@ impl MissionMessages {
             script_messages,
             // Queries copy pending messages. Publication transfers them after the freeze.
             script_message_end: Some(logic.script_message_end()),
+            radar_message_end: std::num::NonZeroU64::new(logic.radar_message_end()),
             new_script_messages: Vec::new(),
             objectives: logic.mission_objectives().to_vec(),
             pending_movie: logic.peek_pending_movie().map(|s| s.to_string()),
@@ -1015,16 +1016,30 @@ impl FrameAudio {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum EventCapture {
+    /// Input validation or map setup with no event consumer.
     Preview,
-    Deliver(Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>),
+    /// Legacy inspection also samples completed health, construction and audio.
+    Query,
+    /// Native and bridge consumers each own one delivery per publication.
+    Publish,
 }
 
 impl PresentationFrame {
     /// Freeze a query frame from this world, leaving accepted weapon discharges pending.
     /// Completed health and construction receipts are captured in the frame.
     pub fn try_build_from_logic(logic: &mut GameLogic, local_player_id: u32) -> Result<Self, String> {
-        Self::try_build_for_selection(logic, local_player_id, None, EventCapture::Deliver(Vec::new()))
+        Self::try_build_for_selection(logic, local_player_id, None, EventCapture::Query)
+    }
+
+    /// Map bootstrap needs environment data before the first playable frame.
+    /// It has no HUD or audio consumer to accept completed tick receipts.
+    pub(crate) fn try_preview_for_hints(
+        logic: &mut GameLogic,
+        local_player_id: u32,
+    ) -> Result<Self, String> {
+        Self::try_build_for_selection(logic, local_player_id, None, EventCapture::Preview)
     }
 
     /// A client's local selection can precede the simulation command phase.
@@ -1040,7 +1055,7 @@ impl PresentationFrame {
             logic, local_player_id, selection, None, capture, camera_fade, Default::default(), None,
         );
         frame.finish_selection_and_tints(logic, None);
-        frame.messages.new_script_messages = logic.peek_new_script_messages().to_vec();
+        frame.finish_notifications(logic, capture);
         Ok(frame)
     }
 
@@ -1066,13 +1081,12 @@ impl PresentationFrame {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
         // GameLogic.cpp owns victory and killPlayer in the logic step.
         let victory = with_victory.then(|| logic.current_victory_observation());
-        let discharges = logic.take_weapon_discharges_for_presentation();
         let mut frame = Self::freeze_world(
             logic,
             local_player_id,
             None,
             runtime_heightmap,
-            EventCapture::Deliver(discharges),
+            EventCapture::Publish,
             camera_fade,
             storage,
             previous,
@@ -1081,8 +1095,18 @@ impl PresentationFrame {
             frame.freeze_victory(logic, victory);
         }
         frame.finish_selection_and_tints(logic, previous);
-        frame.messages.new_script_messages = logic.take_new_script_messages();
+        frame.finish_notifications(logic, EventCapture::Publish);
         Ok(frame)
+    }
+
+    fn finish_notifications(&mut self, logic: &mut GameLogic, capture: EventCapture) {
+        self.messages.new_script_messages = match capture {
+            EventCapture::Publish => {
+                logic.acknowledge_beacon_placements();
+                logic.take_new_script_messages()
+            }
+            EventCapture::Query | EventCapture::Preview => logic.peek_new_script_messages().to_vec(),
+        };
     }
 
     fn finish_selection_and_tints(&mut self, logic: &mut GameLogic, previous: Option<&Self>) {
@@ -1158,9 +1182,19 @@ impl PresentationFrame {
         storage: super::render_worker::SnapshotStorage,
         previous: Option<&Self>,
     ) -> Self {
+        // Interpreter validation has succeeded. Transfer only from this world,
+        // before scene extraction, in the same order for native and bridge.
+        let receipts = match capture {
+            EventCapture::Preview => None,
+            EventCapture::Query => Some((Vec::new(), logic.radar_notification_snapshot())),
+            EventCapture::Publish => Some((
+                logic.take_weapon_discharges_for_presentation(),
+                logic.take_radar_notifications(),
+            )),
+        };
         let application_assets = logic.application_assets();
         #[cfg(feature = "game_client")]
-        let publishing = matches!(capture, EventCapture::Deliver(_));
+        let publishing = receipts.is_some();
         #[cfg(feature = "game_client")]
         let w3d_ghost_scene = publishing
             .then(|| super::ghosts::freeze_owned_scene(logic, local_player_id));
@@ -1240,16 +1274,11 @@ impl PresentationFrame {
         );
 
         let effects = FrameEffects::freeze(logic, &world_env, &fow_grid, emoticon_candidates);
-        // Input validation may run many times between publications. Only the
-        // publishing frame owns the pending one-shot effects and audio.
-        let (events, eva_delivery, audio) = match capture {
-            EventCapture::Preview => Default::default(),
-            EventCapture::Deliver(discharges) => {
-                let (events, delivery) = freeze_events(logic, discharges);
-                let audio = FrameAudio::freeze(logic, &events);
-                (events, delivery, audio)
-            }
-        };
+        let (events, eva_delivery, audio) = receipts.map(|(discharges, radar)| {
+            let (events, delivery) = freeze_events(logic, discharges, radar);
+            let audio = FrameAudio::freeze(logic, &events);
+            (events, delivery, audio)
+        }).unwrap_or_default();
         let eva = EvaAnnouncements::freeze(logic, local_player_id, eva_delivery);
         let purchase_science = super::science_purchase::freeze(logic, local_player_id);
         #[cfg(feature = "game_client")]

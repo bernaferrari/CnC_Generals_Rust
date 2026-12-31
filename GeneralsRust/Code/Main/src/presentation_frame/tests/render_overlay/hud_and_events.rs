@@ -679,3 +679,71 @@ fn selection_ids_follow_drawable_flags_when_the_player_list_is_empty() {
     frame.apply_to_ui_state(&mut ui);
     assert_eq!(ui.selected_units, frame.selected);
 }
+
+#[test]
+fn radar_publication_transfers_each_alert_once_across_queries_ticks_and_worlds() {
+    let mut world = GameLogic::new();
+    let mut peer = GameLogic::new();
+    let mut hud = crate::ui::GameHUD::new();
+    hud.prepare_presentation_world(1);
+    peer.queue_radar_message("peer");
+    world.queue_radar_message("alert");
+    let hints = PresentationFrame::try_preview_for_hints(&mut world, 0).unwrap();
+    assert!(hints.events.is_empty());
+    assert_eq!(world.radar_notification_snapshot().len(), 1);
+    let query = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    query.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 1);
+    assert_eq!(world.radar_notification_snapshot().len(), 1);
+
+    world.queue_radar_message("alert");
+    let first = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert!(world.radar_notification_snapshot().is_empty());
+    assert_eq!(peer.radar_notification_snapshot()[0].text, "peer");
+    first.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 2);
+    let mut late = crate::ui::GameHUD::new();
+    first.apply_events_to_game_hud(&mut late);
+    assert_eq!(late.message_count_for_test(), 2);
+
+    world.queue_radar_message("alert");
+    let second = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(second.frame, first.frame);
+    for frame in [&second, &first, &query, &second] {
+        frame.apply_events_to_game_hud(&mut hud);
+    }
+    assert_eq!(hud.message_count_for_test(), 3);
+    world.update_with_dt(generals_sim::time::LOGIC_FRAME_TIMESTEP);
+    let next = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_ne!(next.frame, first.frame);
+    assert!(!next.events.iter().any(|e| matches!(e, PresentationEvent::RadarMessage { .. })));
+    next.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 3);
+
+    hud.prepare_presentation_world(2);
+    let received = PresentationFrame::try_publish(&mut peer, 0, None, false).unwrap();
+    received.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 4);
+    let bytes = generals_save::codec::encode(&first).unwrap();
+    let archived: PresentationFrame = generals_save::codec::decode_exact(&bytes).unwrap();
+    hud.prepare_presentation_world(3);
+    archived.apply_events_to_game_hud(&mut hud);
+    archived.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 6);
+}
+
+#[test]
+fn beacon_publication_keeps_all_visible_placements_once() {
+    let mut world = GameLogic::new();
+    let placements = vec![glam::Vec3::X; 35];
+    for &position in &placements {
+        world.note_beacon_placed(position);
+    }
+    let query = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert_eq!(query.messages.new_beacons, placements);
+    let first = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(first.messages.new_beacons, placements);
+    assert!(world.recent_beacons().is_empty());
+    let next = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert!(next.messages.new_beacons.is_empty());
+}

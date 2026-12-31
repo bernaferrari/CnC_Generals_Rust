@@ -306,6 +306,7 @@ impl GameHUD {
             beacon_events: Vec::new(),
             game_time: Duration::from_secs(0),
             next_script_message: 0,
+            next_radar_message: 0,
             applied_presentation_event_frame: None,
             presentation_world_epoch: None,
         }
@@ -473,6 +474,7 @@ impl GameHUD {
         if self.presentation_world_epoch != Some(world_epoch) {
             self.presentation_world_epoch = Some(world_epoch);
             self.next_script_message = 0;
+            self.next_radar_message = 0;
             self.applied_presentation_event_frame = None;
         }
     }
@@ -488,6 +490,14 @@ impl GameHUD {
             self.push_script_message(message);
         }
         self.next_script_message = end;
+    }
+
+    /// Number of unseen entries at the tail of this batch. A query and its
+    /// publication can overlap, and a worker can join multiple batches.
+    pub(crate) fn unread_radar_messages(&mut self, end: u64) -> u64 {
+        let unread = end.saturating_sub(self.next_radar_message);
+        self.next_radar_message = self.next_radar_message.max(end);
+        unread
     }
 
     /// True when this HUD has not yet applied `logic_frame`'s frozen radar events.

@@ -4,7 +4,8 @@
 //! Rendering is delegated to the active UI backend (GPUI/other), not hardcoded here.
 
 use crate::ui::hud_state::{UiColor, UiPos2, UiTextureId};
-use glam::Vec3;
+use generals_presentation::minimap::MinimapCoordinates;
+use glam::{Vec2, Vec3};
 
 /// Minimap UI state
 #[derive(Debug, Clone)]
@@ -98,39 +99,27 @@ impl MinimapUIState {
         self.screen_pos = UiPos2::new(x, y);
     }
 
-    /// Convert world position to minimap screen coordinates
+    fn coordinates(&self) -> MinimapCoordinates {
+        MinimapCoordinates {
+            minimap_width: self.width,
+            minimap_height: self.height,
+            screen_pos: Vec2::new(self.screen_pos.x, self.screen_pos.y),
+            world_min: self.world_min,
+            world_max: self.world_max,
+        }
+    }
+
     pub fn world_to_minimap(&self, world_pos: Vec3) -> UiPos2 {
-        let span_x = (self.world_max.x - self.world_min.x).abs().max(1.0e-4);
-        let span_z = (self.world_max.z - self.world_min.z).abs().max(1.0e-4);
-        let x_ratio = ((world_pos.x - self.world_min.x) / span_x).clamp(0.0, 1.0);
-        let z_ratio = ((world_pos.z - self.world_min.z) / span_z).clamp(0.0, 1.0);
-
-        UiPos2::new(
-            self.screen_pos.x + x_ratio * self.width,
-            self.screen_pos.y + z_ratio * self.height,
-        )
+        let pos = self.coordinates().world_to_minimap(world_pos);
+        UiPos2::new(pos.x, pos.y)
     }
 
-    /// Convert minimap screen coordinates to world position
-    pub fn minimap_to_world(&self, minimap_pos: UiPos2) -> Vec3 {
-        let width = self.width.max(1.0e-4);
-        let height = self.height.max(1.0e-4);
-        let x_ratio = ((minimap_pos.x - self.screen_pos.x) / width).clamp(0.0, 1.0);
-        let z_ratio = ((minimap_pos.y - self.screen_pos.y) / height).clamp(0.0, 1.0);
-
-        Vec3::new(
-            self.world_min.x + x_ratio * (self.world_max.x - self.world_min.x),
-            0.0,
-            self.world_min.z + z_ratio * (self.world_max.z - self.world_min.z),
-        )
+    pub fn minimap_to_world(&self, pos: UiPos2) -> Vec3 {
+        self.coordinates().minimap_to_world(Vec2::new(pos.x, pos.y))
     }
 
-    /// Check if a position is within minimap bounds
     pub fn contains(&self, pos: UiPos2) -> bool {
-        pos.x >= self.screen_pos.x
-            && pos.x <= self.screen_pos.x + self.width
-            && pos.y >= self.screen_pos.y
-            && pos.y <= self.screen_pos.y + self.height
+        self.coordinates().contains_screen_pos(Vec2::new(pos.x, pos.y))
     }
 }
 

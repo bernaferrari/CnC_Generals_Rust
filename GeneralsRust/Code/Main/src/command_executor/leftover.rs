@@ -1012,7 +1012,7 @@ pub(crate) fn freeze_host_beacon_positions(logic: &GameLogic) -> (Vec<Vec3>, Vec
     if !has_living_beacons {
         visible.extend(retained.iter().copied().filter(is_visible).take(64));
     }
-    let new = recent.iter().copied().filter(is_visible).take(32).collect();
+    let new = recent.iter().copied().filter(is_visible).collect();
     (visible, new)
 }
 

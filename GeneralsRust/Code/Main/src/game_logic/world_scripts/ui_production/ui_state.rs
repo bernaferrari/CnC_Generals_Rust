@@ -4,7 +4,6 @@ use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 use crate::ui::{BuildQueueEntry, GameUIState, MinimapDot, RadarPing, UnitDisplayInfo};
-use radar_notifications::RadarKind;
 
 fn unit_display_info(object_id: ObjectId, obj: &Object) -> UnitDisplayInfo {
     UnitDisplayInfo {
@@ -114,25 +113,7 @@ impl GameLogic {
     }
 
     fn collect_ui_objects(&self, ui: &mut GameUIState) {
-        let (world_min, world_max) = self.world_bounds();
-        let span_x = (world_max.x - world_min.x).max(1.0);
-        let span_z = (world_max.z - world_min.z).max(1.0);
-        let dot = |pos: Vec3, color, size| {
-            MinimapDot::normalized(
-                ((pos.x - world_min.x) / span_x).clamp(0.0, 1.0),
-                ((pos.z - world_min.z) / span_z).clamp(0.0, 1.0),
-                color,
-                size,
-            )
-        };
-        ui.minimap_coordinates = Some(crate::graphics::MinimapCoordinates {
-            minimap_width: 1.0,
-            minimap_height: 1.0,
-            world_min,
-            world_max,
-            screen_pos: Vec2::ZERO,
-        });
-
+        let map = generals_presentation::minimap::MinimapCoordinates::normalized(self.world_bounds());
         let shroud = self.shroud_visibility_snapshot_for_player(ui.player_id);
         for (&id, obj) in self.objects.registered() {
             if obj.status.under_construction {
@@ -155,22 +136,18 @@ impl GameLogic {
                     shroud.as_ref(),
                 )
             {
-                let color = match obj.team {
-                    Team::USA => 1,
-                    Team::China => 0,
-                    Team::GLA => 4,
-                    Team::Neutral => 7,
-                };
+                let color = MinimapDot::team_index(obj.team);
                 let size = if structure { 4.0 } else { 2.0 };
                 ui.minimap_unit_dots
-                    .push(dot(obj.get_position(), color_for_player(color), size));
+                    .push(MinimapDot::from_world(&map, obj.get_position(), color_for_player(color), size));
             }
             if let Some(owner) = obj.owner_player_id
                 && !obj.display.appearance.drawable_hidden
                 && crate::command_executor::host_object_is_beacon(self, id)
                 && !crate::command_executor::host_beacon_is_hidden(self, id)
             {
-                ui.minimap_beacons.push(dot(
+                ui.minimap_beacons.push(MinimapDot::from_world(
+                    &map,
                     obj.get_position(),
                     color_for_player(owner as u8),
                     4.0,
@@ -179,27 +156,16 @@ impl GameLogic {
         }
         // Registrations are newest first. Only beacons use placement order.
         ui.minimap_beacons.reverse();
+        ui.minimap_coordinates = Some(map);
     }
 
     fn drain_ui_radar(&mut self, ui: &mut GameUIState) {
-        for update in radar_notifier::drain_on(&self.services.world_services) {
-            let (message, kind) = match update.event_type {
-                RadarEventType::BaseAttacked => ("Base under attack", RadarKind::Attack),
-                RadarEventType::EnemyDetected => ("Enemy detected", RadarKind::Generic),
-                RadarEventType::UnitCreated => ("Unit ready", RadarKind::Generic),
-                RadarEventType::UnitDestroyed => ("Unit lost", RadarKind::Generic),
-                // Beacon events are handled separately.
-                RadarEventType::BeaconPlaced | RadarEventType::BeaconRemoved => continue,
-            };
-            let position = Vec3::new(update.position.0, 0.0, update.position.1);
-            self.queue_radar_message_at(message, position, kind);
-        }
-
         const RADAR_PING_LIFETIME: f32 = 6.0;
         // max_by takes the last equal timestamp. Preserve Ally > Attack > Generic.
         let mut latest_by_kind: [Option<RadarEntry>; 3] = [None, None, None];
+        let entries = self.take_radar_notifications();
         let alerts = &mut self.mission.alerts;
-        for entry in alerts.radar_notifications.drain() {
+        for entry in entries {
             let kind = entry.kind;
             ui.push_radar_message(&entry.text, entry.position, kind);
             let age = (ui.current_game_time - entry.timestamp).max(0.0);
@@ -332,7 +298,11 @@ impl GameLogic {
         self.mission.cinematics.radar_forced = forced;
     }
 
-    /// Snapshot number of active beacons (used by HUD to clear highlights).
+    /// Publication already copied the visible placements. Live markers remain
+    /// owned by their objects, independently of these one-shot highlights.
+    pub(crate) fn acknowledge_beacon_placements(&mut self) {
+        self.mission.beacons.recent_beacons.clear();
+    }
 
     #[cfg(test)]
     /// Object IDs currently following a path (pathfinding step residual).

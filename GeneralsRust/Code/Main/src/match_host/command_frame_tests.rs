@@ -205,6 +205,9 @@ fn command_previews_leave_completed_money_and_audio_for_one_capture() {
     ));
     player.credit_supplies(25, events);
     events.complete_boundary();
+    logic.queue_radar_message("incoming");
+    logic.note_beacon_placed(glam::Vec3::Z);
+    logic.push_script_ui_message("hold");
 
     let balances = |commands: &CommandFrame| {
         commands
@@ -233,6 +236,12 @@ fn command_previews_leave_completed_money_and_audio_for_one_capture() {
     #[cfg(feature = "game_client")]
     assert_eq!(first.frame().poses.host_physics_visuals.ordinal, 1);
     assert_eq!(balances(&first), [900, 925]);
+    assert_eq!(first.frame().messages.new_beacons, [glam::Vec3::Z]);
+    assert_eq!(first.frame().messages.new_script_messages, ["hold"]);
+    let alert_count = |commands: &CommandFrame| commands.frame().events.iter()
+        .filter(|event| matches!(event, PresentationEvent::RadarMessage { text, .. } if text == "incoming"))
+        .count();
+    assert_eq!(alert_count(&first), 1);
     assert_eq!(
         first.frame().audio.money_audio_receipts,
         [HostMoneyAudio::Withdraw, HostMoneyAudio::Deposit].map(|kind| HostMoneyAudioEvent {
@@ -242,5 +251,9 @@ fn command_previews_leave_completed_money_and_audio_for_one_capture() {
     );
     let next = CommandFrame::capture(&mut logic, PLAYER, vec![]).unwrap();
     assert!(balances(&next).is_empty());
+    assert_eq!(alert_count(&next), 0);
+    assert!(next.frame().messages.new_beacons.is_empty());
+    assert!(next.frame().messages.new_script_messages.is_empty());
+    assert_eq!(next.frame().messages.script_messages, ["hold"]);
     assert!(next.frame().audio.money_audio_receipts.is_empty());
 }

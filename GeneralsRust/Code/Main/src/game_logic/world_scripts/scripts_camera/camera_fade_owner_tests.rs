@@ -230,6 +230,8 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 1,
                 "complete the actual health observation boundary before frame delivery"
             );
+            world.queue_radar_message("pending");
+            world.note_beacon_placed(glam::Vec3::X);
             let before = world
                 .script_interpreter()
                 .unwrap()
@@ -255,6 +257,8 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 vec![receipt],
                 "failed native publication must retain the actual owned discharge transport"
             );
+            assert_eq!(world.radar_notification_snapshot()[0].text, "pending");
+            assert_eq!(world.recent_beacons(), &[glam::Vec3::X]);
             let damage = world.feedback.health_events.take_last_damage();
             assert_eq!(
                 damage.len(),

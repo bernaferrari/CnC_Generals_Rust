@@ -15,6 +15,7 @@ pub mod fx;
 pub mod hooks;
 pub mod hud;
 pub mod laser_update;
+pub mod minimap;
 pub mod objective;
 pub mod shroud;
 pub mod supply_draw;

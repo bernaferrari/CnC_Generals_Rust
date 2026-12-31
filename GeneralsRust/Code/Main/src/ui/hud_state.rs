@@ -2,7 +2,7 @@ use crate::game_logic::{
     ObjectId,
     victory::{PlayerOutcome, VictorySummary},
 };
-use crate::graphics::MinimapCoordinates;
+use generals_presentation::minimap::MinimapCoordinates;
 use crate::localization;
 use crate::ui::objectives::ObjectiveDisplay;
 use glam::Vec3;
@@ -392,6 +392,21 @@ pub struct MinimapDot {
 }
 
 impl MinimapDot {
+    pub(crate) fn from_world(map: &MinimapCoordinates, position: Vec3, color: UiColor, size: f32) -> Self {
+        let point = map.world_to_minimap(position);
+        Self::normalized(point.x, point.y, color, size)
+    }
+
+    pub(crate) fn team_index(team: generals_game_domain::Team) -> u8 {
+        use generals_game_domain::Team;
+        match team {
+            Team::USA => 1,
+            Team::China => 0,
+            Team::GLA => 4,
+            Team::Neutral => 7,
+        }
+    }
+
     pub fn normalized(normalized_x: f32, normalized_y: f32, color: UiColor, size: f32) -> Self {
         Self {
             position: UiPos2::new(normalized_x, normalized_y),

@@ -348,7 +348,7 @@ jobs:
           cargo test --locked -p ww3d-gpu --lib -- scene_pass::timing::tests::
           cargo test --locked -p generals-sim --lib -- object::roster:: shroud::
           cargo test --locked -p generals-sim --test weapon_rows -- --ignored
-          cargo test --locked -p generals_main --features internal --test simulation_clock_restore --test save_load_tests -- --test-threads=1
+          cargo test --locked -p generals_main --features internal --test beacon_minimap_world_owner --test simulation_clock_restore --test save_load_tests -- --test-threads=1
           cargo test --locked -p gamelogic --lib -- publication_tests:: weapon::store::catalog_tests::
           cargo test --locked -p game-client-rust --lib --features internal,test-ambient-services -- \
             logic_clock_tests:: restoring_visible_visuals_unhides_existing_modules
@@ -356,6 +356,8 @@ jobs:
             one_scout_only_refreshes_targets_in_changed_cells sleeping_sentries_still_find \
             every_tick_restore_replays_a_river_barrage retaliation_includes_incoming \
             tank_at_sight_edge retained_visibility_restores pathfinding:: sim_worker:: \
+            radar_publication_transfers_each_alert beacon_publication_keeps_all_visible_placements \
+            minimap_uses_fixed_map_bounds native_fade_rejects_actual_interpreter_loan \
             display_delta_drives_only_the_unpaced_match explicit_zero_budget_preserves_debt \
             standalone_and_native_admit_the_same_fixed_frames ignored_source_lifecycle_preserves_entire_original_fixed_step_budget \
             surface_counts_follow_the_first_draw render_interpolation:: render_limit:: \

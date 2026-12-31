@@ -232,7 +232,7 @@ impl CommandFrame {
         player: u32,
         selected: Vec<ObjectId>,
     ) -> Result<Self, String> {
-        Self::build(logic, player, selected, super::build::EventCapture::Deliver(Vec::new()))
+        Self::build(logic, player, selected, super::build::EventCapture::Publish)
     }
 
     fn build(

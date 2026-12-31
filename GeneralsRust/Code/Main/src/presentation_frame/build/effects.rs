@@ -172,12 +172,12 @@ fn freeze_weapon_lasers(logic: &GameLogic) -> Vec<PresentationLaserBeam> {
 pub(super) fn freeze_events(
     logic: &mut GameLogic,
     discharges: Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>,
+    radar_notifications: Vec<crate::game_logic::RadarEntry>,
 ) -> (
     Vec<PresentationEvent>,
     crate::game_logic::host_eva_log::EvaDelivery,
 ) {
     let destroyed_len = logic.combat_particles().destroyed_this_frame().len();
-    let radar_notifications = logic.radar_notification_snapshot();
     let spawned_len = logic.combat_particles().spawned_this_frame().len();
     let mut events = Vec::with_capacity(
         destroyed_len + radar_notifications.len() + discharges.len() + spawned_len,
@@ -188,7 +188,6 @@ pub(super) fn freeze_events(
             team: *team,
         });
     }
-    // Freeze pending radar texts (UI drain later remains authoritative consumer).
     for entry in radar_notifications {
         events.push(PresentationEvent::RadarMessage {
             team: Team::Neutral, // host residual: text is global/team-agnostic here

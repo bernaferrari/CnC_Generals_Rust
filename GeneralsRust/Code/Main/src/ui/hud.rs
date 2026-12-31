@@ -82,7 +82,8 @@ pub struct GameHUD {
     game_time: Duration,
     /// Next unread DISPLAY_TEXT in this HUD's current world.
     next_script_message: u64,
-    /// Last PresentationFrame::frame whose radar events were enqueued on this HUD.
+    next_radar_message: u64,
+    /// Fallback for archived events without a live delivery cursor.
     /// `apply_to_game_hud` re-runs every render on the same freeze; events apply once.
     applied_presentation_event_frame: Option<u32>,
     presentation_world_epoch: Option<u64>,

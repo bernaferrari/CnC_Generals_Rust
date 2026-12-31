@@ -32,11 +32,11 @@ impl RadarKind {
     }
 }
 
-/// Pending UI notifications owned by one match. Producers and the UI drain
-/// borrow that match mutably; presentation only reads a completed snapshot.
+/// Pending UI notifications and their sequence in one match.
 #[derive(Default)]
 pub struct RadarNotifications {
     queue: Vec<RadarEntry>,
+    end: u64,
 }
 
 impl RadarNotifications {
@@ -46,6 +46,11 @@ impl RadarNotifications {
 
     pub fn push(&mut self, entry: RadarEntry) {
         self.queue.push(entry);
+        self.end += 1;
+    }
+
+    pub(crate) fn end(&self) -> u64 {
+        self.end
     }
 
     pub fn drain(&mut self) -> Vec<RadarEntry> {
@@ -54,9 +59,10 @@ impl RadarNotifications {
 
     pub fn clear(&mut self) {
         self.queue.clear();
+        self.end = 0;
     }
 
-    /// Non-destructive copy for presentation freeze (UI drain remains authoritative).
+    /// Non-destructive copy for queries before publication.
     pub fn snapshot(&self) -> Vec<RadarEntry> {
         self.queue.clone()
     }

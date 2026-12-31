@@ -1,4 +1,5 @@
 use super::*;
+use generals_presentation::minimap::MinimapCoordinates;
 use crate::game_logic::AudioEventRequest;
 include!("command_set_strip.rs");
 
@@ -51,44 +52,6 @@ struct RadarEvent<'a> {
 impl RadarEvent<'_> {
     fn ping_position(&self) -> Option<Vec3> {
         (self.position.length_squared() > 0.0001).then_some(self.position)
-    }
-}
-
-struct MinimapBounds {
-    x: (f32, f32),
-    z: (f32, f32),
-}
-
-impl MinimapBounds {
-    fn empty() -> Self {
-        let axis = (f32::MAX, f32::MIN);
-        Self { x: axis, z: axis }
-    }
-
-    fn include(&mut self, p: Vec3) {
-        self.x = (self.x.0.min(p.x), self.x.1.max(p.x));
-        self.z = (self.z.0.min(p.z), self.z.1.max(p.z));
-    }
-
-    fn pad_narrow_axes(&mut self) {
-        for (min, max) in [&mut self.x, &mut self.z] {
-            if (*max - *min).abs() < 1.0 {
-                *min -= 50.0;
-                *max += 50.0;
-            }
-        }
-    }
-
-    fn normalize(&self, x: f32, z: f32) -> crate::ui::UiPos2 {
-        let project = |v: f32, (min, max): (f32, f32)| {
-            let (min, max) = if min > max {
-                (-100.0, 100.0)
-            } else {
-                (min, max)
-            };
-            ((v - min) / (max - min).max(1.0)).clamp(0.0, 1.0)
-        };
-        crate::ui::UiPos2::new(project(x, self.x), project(z, self.z))
     }
 }
 
@@ -256,14 +219,13 @@ impl PresentationFrame {
         trim_new_entries(&mut ui.radar_pings, pings);
     }
 
-    /// Queue entries and beacon bounds include every live object. Only visible
-    /// objects contribute unit dots and determine their extent.
+    /// Visibility controls which dots are drawn. Their positions always use
+    /// the same frozen map bounds as GameHUD, including for a lone beacon.
     fn apply_roster_to_ui(&self, ui: &mut crate::ui::GameUIState) {
         use crate::ui::{BuildQueueEntry, MinimapDot, color_for_player};
         const MAX_QUEUE: usize = 16;
 
-        let mut units = MinimapBounds::empty();
-        let mut beacons = MinimapBounds::empty();
+        let map = MinimapCoordinates::normalized(self.world_env.world_bounds_vec3());
         let has_beacons = !self.messages.beacons.is_empty();
         let mut beacon_owners = Vec::new();
         ui.minimap_unit_dots.clear();
@@ -278,19 +240,10 @@ impl PresentationFrame {
                 continue;
             }
             let p = object.position;
-            if has_beacons {
-                beacons.include(p);
-            }
             if Self::minimap_fow_allows(object) {
-                units.include(p);
-                let color = color_for_player(Self::minimap_team_index(object.team));
+                let color = color_for_player(MinimapDot::team_index(object.team));
                 let size = if object.is_structure { 4.0 } else { 2.0 };
-                // Keep world coordinates until the extent is known.
-                ui.minimap_unit_dots.push(MinimapDot {
-                    position: crate::ui::UiPos2::new(p.x, p.z),
-                    color,
-                    size,
-                });
+                ui.minimap_unit_dots.push(MinimapDot::from_world(&map, p, color, size));
             }
             if ui.build_queue.len() == MAX_QUEUE {
                 continue;
@@ -317,30 +270,15 @@ impl PresentationFrame {
                 });
             }
         }
-        units.pad_narrow_axes();
-        for dot in &mut ui.minimap_unit_dots {
-            dot.position = units.normalize(dot.position.x, dot.position.y);
-        }
         for &p in &self.messages.beacons {
             let owner = beacon_owners
                 .iter()
                 .find(|(position, _)| (*position - p).length() <= 3.0)
                 .and_then(|(_, owner)| *owner)
                 .unwrap_or(self.local.player_id);
-            ui.minimap_beacons.push(MinimapDot {
-                position: beacons.normalize(p.x, p.z),
-                color: color_for_player(owner.min(255) as u8),
-                size: 4.0,
-            });
-        }
-    }
-
-    fn minimap_team_index(team: Team) -> u8 {
-        match team {
-            Team::USA => 1,
-            Team::China => 0,
-            Team::GLA => 4,
-            Team::Neutral => 7,
+            ui.minimap_beacons.push(MinimapDot::from_world(
+                &map, p, color_for_player(owner.min(255) as u8), 4.0,
+            ));
         }
     }
 
@@ -402,17 +340,14 @@ impl PresentationFrame {
         // Also skip fogged/shrouded enemies (C++ W3DRadar.cpp:636-638).
         // C++ `W3DRadar::renderObjectList` normalizes world coords into the map
         // extent (W3DRadar.cpp:596-718) before drawing dots.
-        let (world_min, world_max) = self.world_env.world_bounds_vec3();
-        let span_x = (world_max.x - world_min.x).max(1.0);
-        let span_z = (world_max.z - world_min.z).max(1.0);
+        let map = MinimapCoordinates::normalized(self.world_env.world_bounds_vec3());
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.construction.sold && Self::minimap_fow_allows(o))
             .map(move |o| {
-                let team_idx = Self::minimap_team_index(o.team);
-                let nx = ((o.position.x - world_min.x) / span_x).clamp(0.0, 1.0);
-                let nz = ((o.position.z - world_min.z) / span_z).clamp(0.0, 1.0);
-                (o.id, nx, nz, team_idx)
+                let team_idx = crate::ui::MinimapDot::team_index(o.team);
+                let point = map.world_to_minimap(o.position);
+                (o.id, point.x, point.y, team_idx)
             })
     }
 
@@ -466,8 +401,7 @@ impl PresentationFrame {
         self.apply_events_to_game_hud(hud);
     }
 
-    /// Radar snapshots repeat within a logic frame. Script notifications can
-    /// arrive in several batches before the next logic tick.
+    /// Radar and script notifications may span several batches in one tick.
     ///
     /// C++ completion/EVA/victory/ownership feedback is voice, radar blip, or
     /// WinLose WND — not `InGameUI::message` overlay text (InGameUI.cpp:1993
@@ -476,8 +410,13 @@ impl PresentationFrame {
     /// last freeze, so each notification must be delivered only once per HUD.
     pub fn apply_events_to_game_hud(&self, hud: &mut crate::ui::GameHUD) {
         let first_apply = hud.begin_presentation_event_apply(self.frame.0);
-        if first_apply {
-            for event in self.radar_events() {
+        let unread = self.messages.radar_message_end.map_or_else(
+            || if first_apply { u64::MAX } else { 0 },
+            |end| hud.unread_radar_messages(end.get()),
+        );
+        if unread != 0 {
+            let skip = self.radar_events().count().saturating_sub(unread as usize);
+            for event in self.radar_events().skip(skip) {
                 hud.add_radar_label(event.text, event.args, event.ping_position(), event.kind);
             }
         }

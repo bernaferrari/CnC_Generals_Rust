@@ -85,6 +85,29 @@ impl GameLogic {
         Ok(true)
     }
 
+    pub(crate) fn radar_message_end(&self) -> u64 {
+        self.mission.alerts.radar_notifications.end()
+    }
+
+    /// Both standalone UI and published frames receive one FIFO per world.
+    pub(crate) fn take_radar_notifications(&mut self) -> Vec<RadarEntry> {
+        use radar_notifications::RadarKind;
+        for update in radar_notifier::drain_on(&self.services.world_services) {
+            let (message, kind) = match update.event_type {
+                RadarEventType::BaseAttacked => ("Base under attack", RadarKind::Attack),
+                RadarEventType::EnemyDetected => ("Enemy detected", RadarKind::Generic),
+                RadarEventType::UnitCreated => ("Unit ready", RadarKind::Generic),
+                RadarEventType::UnitDestroyed => ("Unit lost", RadarKind::Generic),
+                // Beacon events are handled separately.
+                RadarEventType::BeaconPlaced | RadarEventType::BeaconRemoved => continue,
+            };
+            let position = Vec3::new(update.position.0, 0.0, update.position.1);
+            self.queue_radar_message_at(message, position, kind);
+        }
+
+        self.mission.alerts.radar_notifications.drain()
+    }
+
     /// Snapshot pending radar texts for PresentationFrame (does not drain).
     pub fn radar_notification_snapshot(
         &self,

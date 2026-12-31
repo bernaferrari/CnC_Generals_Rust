@@ -119,7 +119,7 @@ fn camera_fade_is_frozen_from_the_receiving_interpreter() {
 }
 
 #[test]
-fn minimap_bounds_and_queue_follow_their_own_visibility_rules() {
+fn minimap_uses_fixed_map_bounds_while_visibility_and_queue_change() {
     let mut logic = GameLogic::new();
     let mut template = ThingTemplate::new("Producer");
     template.set_health(100.0);
@@ -157,14 +157,21 @@ fn minimap_bounds_and_queue_follow_their_own_visibility_rules() {
     sold.construction.sold = true;
     frame.objects.clear();
     frame.objects.extend([visible, sold, hidden]);
+    frame.world_env.world_min = [-10.0, 0.0, -30.0];
+    frame.world_env.world_max = [50.0, 0.0, 10.0];
     frame.messages.beacons = vec![Vec3::new(5.0, 0.0, 0.0)];
 
     let mut ui = crate::ui::GameUIState::default();
     frame.apply_to_ui_state(&mut ui);
     assert_eq!(ui.minimap_unit_dots.len(), 1);
-    assert_eq!(ui.minimap_unit_dots[0].position.x, 0.5);
+    let dot = ui.minimap_unit_dots[0].position;
+    assert_eq!((dot.x, dot.y), (10.0 / 60.0, 0.75));
+    let rows = frame.hud_minimap_units();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].1, rows[0].2), (dot.x, dot.y));
     assert_eq!(ui.minimap_beacons[0].position.x, 0.25);
-    assert_eq!(ui.minimap_beacons[0].position.y, 0.0);
+    assert_eq!(ui.minimap_beacons[0].position.y, 0.75);
+    let beacon = ui.minimap_beacons[0].position;
     assert_eq!(ui.build_queue.len(), 16);
     assert_eq!(ui.build_queue[0].time_remaining, 22.5);
     assert_eq!(ui.build_queue[15].template_name, "Tank14");
@@ -172,7 +179,7 @@ fn minimap_bounds_and_queue_follow_their_own_visibility_rules() {
     frame.objects.clear();
     frame.apply_to_ui_state(&mut ui);
     assert!(ui.build_queue.is_empty() && ui.minimap_unit_dots.is_empty());
-    assert_eq!(ui.minimap_beacons[0].position.x, 105.0 / 200.0);
+    assert_eq!(ui.minimap_beacons[0].position, beacon);
 }
 
 #[test]

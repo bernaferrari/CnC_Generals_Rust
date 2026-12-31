@@ -229,14 +229,12 @@ impl CnCGameEngine {
             return Ok(());
         }
         let mut env_frame =
-            crate::presentation_frame::PresentationFrame::try_publish(
+            crate::presentation_frame::PresentationFrame::try_preview_for_hints(
                 &mut self.game_logic,
                 self.current_player_id,
-                None,
-                false,
             )?;
         #[cfg(feature = "game_client")]
-        self.host_attach_client_bridge_state(&mut env_frame, true, true);
+        self.host_attach_client_bridge_state(&mut env_frame, true, false);
         self.render.render_pipeline
             .set_presentation_frame(Some(env_frame.into()));
         Ok(())

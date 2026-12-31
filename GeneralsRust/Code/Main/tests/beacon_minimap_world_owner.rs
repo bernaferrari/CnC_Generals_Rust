@@ -1,6 +1,7 @@
 #[path = "common/beacon.rs"]
 mod beacon;
 
+use gamelogic::system::engine_stores::{new_world_services, with_world_services};
 use generals_main::command_system::CommandResult;
 use generals_main::game_logic::{GameLogic, ObjectId};
 use generals_main::save_load::SnapshotBuilder;
@@ -25,7 +26,7 @@ fn place(world: &mut GameLogic, position: glam::Vec3) -> ObjectId {
 }
 
 #[test]
-fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_global_markers() {
+fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_foreign_markers() {
     with_services(|| {
         let first_root = tempfile::tempdir().unwrap();
         let peer_root = tempfile::tempdir().unwrap();
@@ -43,14 +44,6 @@ fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_global_ma
             "worlds deliberately reuse the beacon ObjectId"
         );
 
-        // Seed a marker owned by the Core singleton without a matching receiving
-        // Object. Neither hosted map may inherit it.
-        {
-            let manager = gamelogic::system::beacon_manager::get_beacon_manager();
-            let mut global = manager.lock().unwrap();
-            global.place_beacon(0, glam::Vec3::new(1400.0, 0.0, 1400.0), 99);
-        }
-
         let bounds = first.world_bounds();
         assert_eq!(bounds, peer.world_bounds());
         let first_position = first.host_object(first_id).unwrap().get_position();
@@ -67,8 +60,24 @@ fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_global_ma
         let first_nearby_expected = expected(first_nearby_actual);
         assert_ne!(first_expected, first_nearby_expected);
         let peer_expected = expected(peer_position);
-        let first_state = first.update_ui_state(1);
-        let peer_state = peer.update_ui_state(1);
+        // Bind an unrelated legacy marker during both reads. Neither hosted
+        // map may inherit it or consume the other match's placement events.
+        let (first_state, peer_state) = with_world_services(&new_world_services(), || {
+            let manager = gamelogic::system::beacon_manager::get_beacon_manager();
+            manager
+                .lock()
+                .unwrap()
+                .place_beacon(0, glam::Vec3::new(1400.0, 0.0, 1400.0), 99);
+            let first_state = first.update_ui_state(1);
+            assert!(first.recent_beacons().is_empty());
+            assert_eq!(peer.recent_beacons(), &[peer_position]);
+            (first_state, peer.update_ui_state(1))
+        });
+        assert_eq!(
+            first_state.new_beacons,
+            [first_position, first_nearby_actual]
+        );
+        assert_eq!(peer_state.new_beacons, [peer_position]);
 
         assert_eq!(first_state.minimap_beacons.len(), 2);
         assert_eq!(peer_state.minimap_beacons.len(), 1);
@@ -103,6 +112,8 @@ fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_global_ma
         assert!(beacon::remove(&mut first, first_id) == CommandResult::Success);
         let first_after_remove = first.update_ui_state(1);
         let peer_after_remove = peer.update_ui_state(1);
+        assert!(first_after_remove.new_beacons.is_empty());
+        assert!(peer_after_remove.new_beacons.is_empty());
         assert_eq!(first_after_remove.minimap_beacons.len(), 1);
         assert_eq!(peer_after_remove.minimap_beacons.len(), 1);
         assert_eq!(
@@ -110,6 +121,36 @@ fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_global_ma
             first_nearby_actual
         );
         assert!(peer.host_object(peer_id).is_some());
+    });
+}
+
+#[test]
+fn hidden_beacon_consumes_its_highlight_without_replaying_it_when_revealed() {
+    with_services(|| {
+        let root = tempfile::tempdir().unwrap();
+        let mut logic = world(root.path());
+        let id = place(&mut logic, glam::Vec3::new(50.0, 0.0, 80.0));
+        let position = logic.host_object(id).unwrap().get_position();
+        assert_eq!(logic.recent_beacons(), &[position]);
+        logic.host_object_mut(id).unwrap().set_drawable_hidden(true);
+
+        let hidden = logic.update_ui_state(1);
+        assert!(hidden.minimap_beacons.is_empty());
+        assert!(hidden.new_beacons.is_empty());
+        assert!(logic.recent_beacons().is_empty());
+
+        logic
+            .host_object_mut(id)
+            .unwrap()
+            .set_drawable_hidden(false);
+        let visible = logic.update_ui_state(1);
+        assert!(visible.new_beacons.is_empty());
+        assert_eq!(visible.minimap_beacons.len(), 1);
+        let coords = visible.minimap_coordinates.unwrap();
+        assert_eq!((coords.world_min, coords.world_max), logic.world_bounds());
+        let expected = coords.world_to_minimap(position);
+        let dot = visible.minimap_beacons[0].position;
+        assert_eq!((expected.x, expected.y), (dot.x, dot.y));
     });
 }
 

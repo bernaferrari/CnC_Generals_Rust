@@ -744,24 +744,52 @@ pub(super) struct DeferredPresentation {
     events: Vec<PresentationEvent>,
     eva: Vec<EvaOperation>,
     script_messages: Vec<String>,
+    new_beacons: Vec<glam::Vec3>,
 }
 
 impl DeferredPresentation {
+    /// Move a skipped publication's one-shot receipts and charge their storage
+    /// to the worker. The next snapshot owns only its own tick's notifications.
     #[cfg(feature = "game_client")]
-    fn take_from(&mut self, frame: &mut PresentationFrame) {
-        // Radar is a non-consuming snapshot of the pending UI queue. The
-        // current snapshot already contains every message since the last drain.
-        self.events.extend(
-            frame
-                .events
-                .drain(..)
-                .filter(|event| !matches!(event, PresentationEvent::RadarMessage { .. })),
-        );
+    fn take_from(&mut self, frame: &mut PresentationFrame) -> usize {
+        use generals_presentation::events::TextArg;
+        use std::mem::size_of_val;
+
+        fn argument_bytes(arg: &TextArg) -> usize {
+            match arg {
+                TextArg::Literal(s) | TextArg::Label(s) => s.capacity(),
+                TextArg::Format(label, args) => {
+                    label.capacity()
+                        + args.capacity() * size_of::<TextArg>()
+                        + args.iter().map(argument_bytes).sum::<usize>()
+                }
+            }
+        }
+
+        let mut bytes = size_of_val(frame.events.as_slice())
+            + size_of_val(frame.eva.delivery.operations.as_slice())
+            + size_of_val(frame.messages.new_beacons.as_slice())
+            + size_of_val(frame.messages.new_script_messages.as_slice())
+            + frame
+                .messages
+                .new_script_messages
+                .iter()
+                .map(String::capacity)
+                .sum::<usize>();
+        for event in &frame.events {
+            if let PresentationEvent::RadarMessage { text, args, .. } = event {
+                bytes += text.capacity()
+                    + args.capacity() * size_of::<TextArg>()
+                    + args.iter().map(argument_bytes).sum::<usize>();
+            }
+        }
+        self.events.append(&mut frame.events);
         self.eva.append(&mut frame.eva.delivery.operations);
-        // Only the one-shot feed is drained. The latest snapshot already
-        // contains all active broadcasts, including their expiry.
+        // Active broadcasts and persistent map markers stay on the latest snapshot.
         self.script_messages
             .append(&mut frame.messages.new_script_messages);
+        self.new_beacons.append(&mut frame.messages.new_beacons);
+        bytes
     }
 
     pub(super) fn attach(self, frame: &mut PresentationFrame) {
@@ -774,6 +802,7 @@ impl DeferredPresentation {
         prepend(self.events, &mut frame.events);
         prepend(self.eva, &mut frame.eva.delivery.operations);
         prepend(self.script_messages, &mut frame.messages.new_script_messages);
+        prepend(self.new_beacons, &mut frame.messages.new_beacons);
     }
 }
 
@@ -812,16 +841,7 @@ impl TickBacklog {
             + locality.object_owners.capacity() * size_of::<(u32, i32)>()
             + locality.players.capacity()
                 * size_of::<(i32, crate::game_logic::audio_dispatch_impl::LiveAudioPlayer)>()
-            + size_of_val(frame.events.as_slice())
-            + size_of_val(frame.messages.new_script_messages.as_slice())
-            + frame
-                .messages
-                .new_script_messages
-                .iter()
-                .map(String::capacity)
-                .sum::<usize>()
-            + size_of_val(frame.eva.delivery.operations.as_slice());
-        self.presentation.take_from(frame);
+            + self.presentation.take_from(frame);
         self.effects.push((batch, events));
     }
 
