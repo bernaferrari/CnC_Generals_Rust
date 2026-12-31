@@ -366,7 +366,19 @@ impl CnCGameEngine {
         let Some(pres) = self.last_presentation_frame.as_ref() else {
             return Ok(());
         };
-        let frame = DirectDrawableFrame::validated(self, pres)?;
+        let epoch = self.render.host_direct_visual_world_epoch;
+        let frame = match self.simulation.last_tick_meta.as_deref() {
+            Some(meta) if meta.epoch == epoch && meta.frame == pres.frame.0 => {
+                DirectDrawableFrame::published(pres, meta)?
+            }
+            // Map admission and the first load-game seed precede tick metadata.
+            _ => DirectDrawableFrame::validated(
+                pres,
+                epoch,
+                super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic),
+                |player| Some(self.game_logic.receiving_audio_locality_for_player(player)),
+            )?,
+        };
         let client = &mut self.control.game_client;
         let factory = self
             .game_logic
@@ -375,17 +387,11 @@ impl CnCGameEngine {
             .receiving_module_content
             .as_mut()
             .map(|content| content.module_factory_mut());
-        let sources = frame.sync(
+        frame.install(
             &mut self.render,
             client,
             factory,
             &self.application.application_assets,
-        )?;
-        frame.admit(
-            &mut self.render,
-            client,
-            self.game_logic.host_objects(),
-            sources,
             presentation_time_frozen,
         )
     }
@@ -423,14 +429,25 @@ impl<'a> DirectDrawableFrame<'a> {
             .map_or(-1, |owner| owner as i32)
     }
 
-    fn validated(engine: &CnCGameEngine, pres: &'a Arc<PresentationFrame>) -> Result<Self, String> {
-        let host_epoch = engine.render.host_direct_visual_world_epoch;
+    fn published(
+        pres: &'a Arc<PresentationFrame>,
+        meta: &super::tick_meta::PublishedTickMeta,
+    ) -> Result<Self, String> {
+        if meta.frame != pres.frame.0 {
+            return Err("Drawable metadata does not match the presentation tick".into());
+        }
+        Self::validated(pres, meta.epoch, meta.drawable_policy, |player| {
+            meta.audio_locality(player)
+        })
+    }
+
+    fn validated(
+        pres: &'a Arc<PresentationFrame>,
+        host_epoch: u64,
+        draw_policy: ReceivingDrawablePolicy,
+        locality: impl Fn(i32) -> Option<AudioSubmissionLocality>,
+    ) -> Result<Self, String> {
         let mut audio_locality = FxHashMap::default();
-        let meta_locality = engine
-            .simulation
-            .last_tick_meta
-            .as_deref()
-            .filter(|meta| meta.epoch == host_epoch);
         // Validate every authored association before mutating GameClient.
         for direct in &pres.poses.direct_host_drawables {
             if direct.resident
@@ -443,24 +460,35 @@ impl<'a> DirectDrawableFrame<'a> {
                 ));
             }
             let player = Self::audio_player(direct);
-            audio_locality.entry(player).or_insert_with(|| {
-                meta_locality
-                    .and_then(|meta| meta.audio_locality(player))
-                    .unwrap_or_else(|| {
-                        engine
-                            .game_logic
-                            .receiving_audio_locality_for_player(player)
-                    })
-            });
+            if let std::collections::hash_map::Entry::Vacant(entry) = audio_locality.entry(player) {
+                entry.insert(locality(player).ok_or_else(|| {
+                    format!("Missing published Drawable audio locality for player {player}")
+                })?);
+            }
         }
-        let draw_policy =
-            super::native_view_effects::receiving_native_drawable_policy_for(&engine.game_logic);
         Ok(Self {
             pres,
             host_epoch,
             draw_policy,
             audio_locality,
         })
+    }
+
+    /// All host observation ends before the first client mutation. The module
+    /// factory belongs to the receiving session and is never cloned for replay.
+    fn install(
+        self,
+        render: &mut RenderHost,
+        client: &mut GameClient,
+        factory: Option<&mut game_engine::common::thing::module_factory::ModuleFactory>,
+        assets: &Mutex<crate::assets::manager::AssetManager>,
+        frozen: bool,
+    ) -> Result<(), String> {
+        if self.host_epoch != render.host_direct_visual_world_epoch {
+            return Err("Drawable publication belongs to a different world epoch".into());
+        }
+        let sources = self.sync(render, client, factory, assets)?;
+        self.admit(render, client, sources, frozen)
     }
 
     fn sync(
@@ -641,7 +669,6 @@ impl<'a> DirectDrawableFrame<'a> {
         self,
         render: &mut RenderHost,
         client: &mut GameClient,
-        objects: crate::game_logic::HostObjectRead<'_>,
         mut sources: NativeSources<'a>,
         frozen: bool,
     ) -> Result<(), String> {
@@ -659,7 +686,7 @@ impl<'a> DirectDrawableFrame<'a> {
                 .map(|state| state.binding_key);
             cache.rows.push(
                 key.filter(|_| {
-                    objects.is_resting(&object.id) && !object.selected && !object.destroyed
+                    direct.resting && !object.selected && !object.destroyed
                 })
                 .map(|key| (key, object.clone())),
             );
@@ -701,3 +728,7 @@ impl<'a> DirectDrawableFrame<'a> {
         Ok(())
     }
 }
+
+#[cfg(all(test, feature = "game_client"))]
+#[path = "detached_replay_tests.rs"]
+mod detached_replay_tests;

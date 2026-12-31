@@ -457,6 +457,8 @@ impl<'a> FrameTemplate<'a> {
                 .map(|debris| debris.model_name.clone()),
             visual_template_name,
             visual_mesh_scale,
+            #[cfg(feature = "game_client")]
+            resting: logic.host_objects().is_resting(&obj.id),
             // Direct Object lifetime is host roster presence.  Do not
             // derive it from health or gameplay destruction flags.
             resident: true,
@@ -769,6 +771,12 @@ impl Scene {
         lists.retain_path_row(self.objects.len(), &reused.path_waypoints);
         let mut display = direct.clone();
         display.object.status_tint = [0.; 3];
+        // This row passed can_reuse_resting_draw even if its previous
+        // publication was the actor's final moving tick.
+        #[cfg(feature = "game_client")]
+        {
+            display.resting = true;
+        }
         self.direct_host_drawables.push(display);
         self.objects.push(reused);
     }

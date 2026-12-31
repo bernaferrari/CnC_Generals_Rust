@@ -351,6 +351,10 @@ pub struct PresentationDirectHostDrawable {
     /// replacement template's `ThingTemplate::asset_scale` must replace both
     /// the source mesh scale and its pre-model cull radius.
     pub visual_mesh_scale: f32,
+    /// Only a resting actor can seed the adjacent publication's sync cache.
+    /// This is an observation at capture time, independent of later host writes.
+    #[cfg(feature = "game_client")]
+    pub(crate) resting: bool,
     /// Host-object presence at frame construction.  This is intentionally
     /// independent of HP and `RenderableObject::destroyed`: removal from the
     /// host roster, rather than gameplay death, ends direct visual residency.

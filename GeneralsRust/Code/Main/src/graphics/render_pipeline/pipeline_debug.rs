@@ -33,6 +33,16 @@ impl RenderPipeline {
         )
     }
 
+    #[cfg(all(test, feature = "game_client"))]
+    pub(crate) fn submitted_actor(&self, id: crate::game_logic::ObjectId) -> bool {
+        self.render_items.iter().any(|item| {
+            matches!(item.owner, RenderItemOwner::Object(owner) if owner == id)
+                && !item.shadow_only
+                && item.presentation_opacity > 0.
+                && matches!(item.render_pass, RenderPass::ForwardOpaque | RenderPass::ForwardTransparent)
+        })
+    }
+
     pub fn debug_render_item_count(&self) -> usize {
         self.render_items.len()
     }
