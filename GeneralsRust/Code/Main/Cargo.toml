@@ -101,6 +101,7 @@ thiserror = {workspace = true}
 serde_json = { workspace = true }
 smallvec = { workspace = true }
 parking_lot = { workspace = true }
+once_cell = "1.21"
 
 # Save/Load system dependencies
 zstd = {workspace = true}

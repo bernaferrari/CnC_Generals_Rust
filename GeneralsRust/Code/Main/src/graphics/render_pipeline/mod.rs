@@ -76,6 +76,19 @@ pub(crate) fn gameplay_to_render_transform(matrix: Mat4) -> Mat4 {
     matrix
 }
 
+/// Take the caller's guard so neither a GPU upload nor a wait for a shared
+/// upload can hold the asset manager. The caller decides how to handle poison.
+fn resolve_primed_texture_view(
+    mut manager: std::sync::MutexGuard<'_, crate::assets::AssetManager>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    name: &str,
+) -> anyhow::Result<wgpu::TextureView> {
+    let upload = manager.prepare_texture_upload(device, queue, name)?;
+    drop(manager);
+    Ok(upload.resolve()?.view.clone())
+}
+
 /// Resolve an archive texture while retaining authored DDS blocks and mips.
 fn resolve_archive_pass_texture(
     asset_manager: &Mutex<crate::assets::AssetManager>,
@@ -91,10 +104,8 @@ fn resolve_archive_pass_texture(
     manager.prime_texture_raw_blocking(requested);
     let raw = manager.get_raw_texture_shared(requested)?;
     if raw.dds_compression.is_some() {
-        let gpu = manager
-            .gpu_texture_for_cached_raw(device, queue, requested)
-            .ok()?;
-        return TextureClass::from_gpu_texture(requested, gpu.view.clone()).ok();
+        let view = resolve_primed_texture_view(manager, device, queue, requested).ok()?;
+        return TextureClass::from_gpu_texture(requested, view).ok();
     }
     drop(manager);
     let mut texture =

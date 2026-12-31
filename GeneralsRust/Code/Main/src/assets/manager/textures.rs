@@ -156,6 +156,15 @@ impl AssetManager {
         self.texture_manager.get_raw_texture_shared(texture_name)
     }
 
+    pub(crate) fn prepare_texture_upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        name: &str,
+    ) -> Result<std::sync::Arc<crate::assets::TextureUpload>> {
+        self.texture_manager.prepare_texture_upload(device, queue, name)
+    }
+
     /// Upload an already cached raw texture through this manager's GPU cache.
     /// Unlike the general loader this never substitutes a missing texture.
     pub fn gpu_texture_for_cached_raw(

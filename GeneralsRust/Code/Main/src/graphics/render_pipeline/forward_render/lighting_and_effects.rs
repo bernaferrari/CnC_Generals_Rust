@@ -22,8 +22,7 @@ impl ForwardPass {
             gpu.prepare(&self.device, upload, |name| {
                 let mut assets = self.application_assets.as_ref()?.lock().ok()?;
                 assets.prime_texture_raw_blocking(name);
-                let texture = assets.gpu_texture_for_cached_raw(&self.device, &self.queue, name).ok()?;
-                Some(texture.view.clone())
+                resolve_primed_texture_view(assets, &self.device, &self.queue, name).ok()
             });
         }
         let needed = upload.vertex_bytes.len().max(16);

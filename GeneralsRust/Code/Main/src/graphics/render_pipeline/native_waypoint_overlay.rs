@@ -118,10 +118,7 @@ impl ForwardPass {
             .and_then(|assets| assets.lock().ok())
             .and_then(|mut assets| {
                 assets.prime_texture_raw_blocking(LINE_TEXTURE);
-                assets
-                    .gpu_texture_for_cached_raw(&self.device, &self.queue, LINE_TEXTURE)
-                    .ok()
-                    .map(|resource| resource.view.clone())
+                resolve_primed_texture_view(assets, &self.device, &self.queue, LINE_TEXTURE).ok()
             });
         let pipeline = compiled.unwrap_or_else(|| {
             let format = self.renderer.engine.lock().color_format();

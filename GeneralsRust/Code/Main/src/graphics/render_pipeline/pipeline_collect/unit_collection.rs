@@ -477,7 +477,7 @@ impl ModelVisibility {
         radius: f32,
     ) {
         if self.warmed.len() == self.warmed.inline_size()
-            || forward.pending_texture_stream.len() >= 64
+            || forward.pending_texture_stream.len() >= ForwardPass::SPECULATIVE_TEXTURE_LIMIT
             || !world_sphere_in_expanded_frustum(&self.planes, center, radius + 48., self.camera)
         {
             return;
@@ -490,11 +490,7 @@ impl ModelVisibility {
             return;
         }
         self.warmed.push(key);
-        for texture in model.texture_dependencies().take(12) {
-            if ForwardPass::is_valid_texture_name(texture) {
-                forward.queue_texture_stream(texture);
-            }
-        }
+        forward.queue_nearby_textures(model.texture_dependencies());
     }
 }
 

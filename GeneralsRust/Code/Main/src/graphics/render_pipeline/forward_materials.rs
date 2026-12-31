@@ -166,6 +166,49 @@ mod face_material_tests {
     }
 }
 
+/// A borrowed view keeps queue membership and FIFO order on the same pass.
+struct TextureRequests<'a> {
+    pending: &'a mut VecDeque<String>,
+    queued: &'a mut HashSet<String>,
+    resident: &'a HashMap<String, Arc<TextureClass>>,
+}
+
+impl TextureRequests<'_> {
+    fn enqueue(&mut self, name: &str) -> bool {
+        // The archive resolves these sentinels to default_white without
+        // caching the requested name. They could otherwise retry forever.
+        let name = name.trim();
+        if name.is_empty() || name.eq_ignore_ascii_case("none") {
+            return false;
+        }
+        let key = name.to_lowercase();
+        if self.resident.contains_key(&key) || !self.queued.insert(key) {
+            return false;
+        }
+        self.pending.push_back(name.to_owned());
+        true
+    }
+
+    fn warm_model<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
+        // Repeated mesh references and resident textures cost no queue slots.
+        // Bound the scan as well, even for a large, fully resident model.
+        let mut slots = ForwardPass::SPECULATIVE_TEXTURE_LIMIT
+            .saturating_sub(self.pending.len())
+            .min(12);
+        if slots == 0 {
+            return;
+        }
+        for name in names.take(64) {
+            if ForwardPass::is_valid_texture_name(name.trim()) && self.enqueue(name) {
+                slots -= 1;
+                if slots == 0 {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 impl ForwardPass {
     pub(super) fn build_mesh_model(
         &mut self,
@@ -847,17 +890,15 @@ impl ForwardPass {
         &self,
         texture_name: &str,
         texture_key: &str,
-        mut asset_manager: std::sync::MutexGuard<'_, crate::assets::AssetManager>,
+        asset_manager: std::sync::MutexGuard<'_, crate::assets::AssetManager>,
         raw: Arc<RawTexture>,
     ) -> Result<Arc<TextureClass>> {
         if raw.dds_compression.is_some() {
-            let gpu = asset_manager.gpu_texture_for_cached_raw(
-                &self.device,
-                &self.queue,
-                texture_key,
+            let view = super::resolve_primed_texture_view(
+                asset_manager, &self.device, &self.queue, texture_key,
             )?;
             return Ok(Arc::new(
-                TextureClass::from_gpu_texture(texture_name, gpu.view.clone())
+                TextureClass::from_gpu_texture(texture_name, view)
                     .map_err(|e| anyhow::anyhow!("Invalid GPU texture '{}': {e}", texture_name))?,
             ));
         }
@@ -871,15 +912,22 @@ impl ForwardPass {
         }
     }
 
-    pub(super) fn queue_texture_stream(&mut self, texture_name: &str) {
-        let key = texture_name.to_lowercase();
-        if self.texture_cache.contains_key(&key) || self.queued_texture_stream.contains(&key) {
-            return;
-        }
+    pub(super) const SPECULATIVE_TEXTURE_LIMIT: usize = 64;
 
-        self.pending_texture_stream
-            .push_back(texture_name.to_string());
-        self.queued_texture_stream.insert(key.clone());
+    fn texture_requests(&mut self) -> TextureRequests<'_> {
+        TextureRequests {
+            pending: &mut self.pending_texture_stream,
+            queued: &mut self.queued_texture_stream,
+            resident: &self.texture_cache,
+        }
+    }
+
+    pub(super) fn queue_texture_stream(&mut self, texture_name: &str) {
+        self.texture_requests().enqueue(texture_name);
+    }
+
+    pub(super) fn queue_nearby_textures<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
+        self.texture_requests().warm_model(names);
     }
 
     pub(super) fn texture_stream_budget(&self) -> usize {
@@ -900,27 +948,36 @@ impl ForwardPass {
     pub(super) fn stream_pending_textures(&mut self, per_frame_budget: usize) {
         // Process only the prefix present at entry. A deferred key stays at
         // the back until the next frame. Loading screens pass a larger budget.
-        let attempts = per_frame_budget.min(self.pending_texture_stream.len());
-        if attempts == 0 { return; }
+        let pending = self.pending_texture_stream.len();
+        if per_frame_budget == 0 || pending == 0 { return; }
         let Some(assets) = self.application_assets.clone() else { return };
         let start = crate::platform::MonotonicInstant::now();
         let mut bytes = 0usize;
-        for index in 0..attempts {
+        let mut attempts = 0;
+        for index in 0..pending {
             // A single large payload must still make progress. A decode in
             // progress is indivisible, so the wall-clock budget is soft.
-            if index > 0 && (bytes >= 2 * 1024 * 1024
-                || start.elapsed() >= std::time::Duration::from_millis(1))
+            if attempts >= per_frame_budget
+                || (index > 0
+                    && (bytes >= 2 * 1024 * 1024
+                        || start.elapsed() >= std::time::Duration::from_millis(1)))
             {
                 break;
             }
-            // Never wait for a worker that is resolving an authored model.
-            let Ok(mut manager) = assets.try_lock() else { break };
-            let Some(name) = self.pending_texture_stream.pop_front() else { break };
+            // Visible material resolution can overtake a queued request.
+            // Retire it without locking the archive or spending a load.
+            let Some(name) = self.pending_texture_stream.front() else { break };
             let key = name.to_lowercase();
-            self.queued_texture_stream.remove(&key);
             if self.texture_cache.contains_key(&key) {
+                self.pending_texture_stream.pop_front();
+                self.queued_texture_stream.remove(&key);
                 continue;
             }
+            // Never wait for a worker or rotate an unattempted request.
+            let Ok(mut manager) = assets.try_lock() else { break };
+            let Some(name) = self.pending_texture_stream.pop_front() else { break };
+            self.queued_texture_stream.remove(&key);
+            attempts += 1;
             if !manager.is_known_missing_texture(&name) && manager.get_raw_texture(&key).is_none() {
                 manager.prime_frame_texture(&name, &mut self.texture_dirs);
             }
@@ -1057,6 +1114,58 @@ mod build_texture_tests {
     }
 
     #[test]
+    fn speculative_texture_slots_count_only_new_payloads_in_authored_order() {
+        let resident = HashMap::from([(
+            "roof.dds".to_owned(),
+            ForwardPass::build_texture("roof.dds", &raw_with(4, 4)).unwrap(),
+        )]);
+        let mut pending = VecDeque::new();
+        let mut queued = HashSet::new();
+        let mut requests = TextureRequests {
+            pending: &mut pending,
+            queued: &mut queued,
+            resident: &resident,
+        };
+        assert!(!requests.enqueue("  NoNe "));
+        assert!(!requests.enqueue(" "));
+        assert!(requests.enqueue("Wall.TGA"));
+        let names = ["default", "0", "NONE", "RoOf.DDS", "wall.tga"]
+            .into_iter()
+            .cycle()
+            .take(15)
+            .chain(["Trim.tga", "trim.TGA", "Light.dds"]);
+        requests.warm_model(names);
+        assert_eq!(pending, ["Wall.TGA", "Trim.tga", "Light.dds"]);
+        assert_eq!(queued.len(), 3);
+        assert!(queued.contains("trim.tga"));
+    }
+
+    #[test]
+    fn speculative_texture_limits_do_not_reject_required_retries() {
+        let mut pending = VecDeque::new();
+        let mut queued = HashSet::new();
+        let mut requests = TextureRequests {
+            pending: &mut pending,
+            queued: &mut queued,
+            resident: &HashMap::new(),
+        };
+        let names: Vec<_> = (0..80).map(|i| format!("part{i}.dds")).collect();
+        requests.warm_model(names.iter().map(String::as_str));
+        assert_eq!(requests.pending.len(), 12);
+        for name in &names[12..63] {
+            assert!(requests.enqueue(name));
+        }
+        requests.warm_model(names[63..].iter().map(String::as_str));
+        assert_eq!(requests.pending.len(), 64);
+        assert_eq!(requests.pending.back(), Some(&names[63]));
+        requests.warm_model(names[64..].iter().map(String::as_str));
+        assert_eq!(requests.pending.len(), 64);
+        assert!(requests.enqueue(&names[64]));
+        assert_eq!(requests.pending.len(), 65);
+        assert_eq!(requests.queued.len(), 65);
+    }
+
+    #[test]
     #[ignore = "requires native WGPU and retail TexturesZH.big"]
     fn first_visible_and_prewarmed_textures_share_residency_and_missing_art() {
         let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
@@ -1086,8 +1195,22 @@ mod build_texture_tests {
 
         const ART: &str = "EXLighteningTile2.tga";
         const ABSENT: &str = "NoSuchMaterialTgdg.tga";
+        const QUEUED: &str = "NoSuchQueuedMaterialTgdg.tga";
+        pass.queue_nearby_textures([ART, QUEUED].into_iter());
         let visible = pass.ensure_texture(ART).unwrap().unwrap();
+        {
+            // Visible use overtook the first request. A busy archive must
+            // leave the next real request in place without waiting.
+            let _busy = assets.lock().unwrap();
+            pass.stream_pending_textures(1);
+            assert_eq!(pass.pending_texture_stream, [QUEUED]);
+            assert_eq!(pass.queued_texture_stream, HashSet::from([QUEUED.to_lowercase()]));
+        }
+        pass.stream_pending_textures(1);
+        assert!(pass.pending_texture_stream.is_empty());
+        assert!(pass.queued_texture_stream.is_empty());
         let fallback = pass.ensure_texture(ABSENT).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&pass.texture_cache[&QUEUED.to_lowercase()], &fallback));
         assert!(Arc::ptr_eq(&fallback, &pass.ensure_fallback_texture().unwrap()));
         assert!(!Arc::ptr_eq(&visible, &fallback));
         let (pixels, width, height) = archive_texture_rgba8(&assets, ART).unwrap();
