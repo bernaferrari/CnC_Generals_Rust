@@ -130,6 +130,33 @@ fn a_wound_shakes_the_body_and_leaves_the_rifle_up() {
 }
 
 #[test]
+fn frozen_redraws_hold_the_dropped_rifle_and_resume_the_same_fall() {
+    let outfit = Outfit::of("AIRNGR_SKN").unwrap();
+    let mut men = Soldiers::default();
+    let mut uninterrupted = Soldiers::default();
+    let mut d = drive(&flat);
+    step(&mut men, RANGER, &outfit, &mut d).unwrap();
+    uninterrupted.pose(RANGER, &outfit, &d, world(d.root)).unwrap();
+    d.dead = true;
+    d.health = 0.;
+    // Twelve 60 Hz steps put the rifle just beyond its 0.18 s grip.
+    for _ in 0..12 {
+        step(&mut men, RANGER, &outfit, &mut d).unwrap();
+        uninterrupted.pose(RANGER, &outfit, &d, world(d.root)).unwrap();
+    }
+    let held = men.bodies[&RANGER].frames;
+    for _ in 0..30 {
+        men.begin_draw();
+        men.pose(RANGER, &outfit, &d, world(d.root)).unwrap();
+        assert_eq!(men.bodies[&RANGER].frames, held);
+    }
+    step(&mut men, RANGER, &outfit, &mut d).unwrap();
+    uninterrupted.pose(RANGER, &outfit, &d, world(d.root)).unwrap();
+    assert_ne!(men.bodies[&RANGER].frames[15], held[15]);
+    assert_eq!(men.bodies[&RANGER].frames, uninterrupted.bodies[&RANGER].frames);
+}
+
+#[test]
 fn the_dead_fall_onto_the_slope_and_come_to_rest() {
     let hill = |x: f32, _: f32| Some(x * 0.3);
     for (id, speed) in [(1, 0.), (2, 20.), (3, 0.), (4, 0.), (5, 20.), (6, 0.)] {

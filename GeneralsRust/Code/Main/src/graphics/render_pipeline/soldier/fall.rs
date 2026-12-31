@@ -137,7 +137,7 @@ impl Fall {
                 if self.still >= 0.5 { self.owed = 0.; }
             }
         }
-        self.read(frames);
+        self.read(frames, dt > 0.);
     }
 
     fn step(&mut self, drive: &Drive<'_>, carried: Vec3A) {
@@ -242,7 +242,7 @@ impl Fall {
     }
 
     /// Joint frames from the points, in the same convention as a living man.
-    fn read(&self, frames: &mut Frames) {
+    fn read(&self, frames: &mut Frames, advance_rifle: bool) {
         let s = self.scale;
         let at = |i: usize| Vec3::from(self.at[i]);
         let ahead = Vec3::from(self.forward());
@@ -274,6 +274,9 @@ impl Fall {
                 (at(c), { let x = (shin - toe * toe.dot(shin)).normalize_or(Vec3::NEG_Z); Mat3::from_cols(x, toe, x.cross(toe)) })
             };
         }
+        // Unlike the joints above, the rifle blends from its previous pose.
+        // A redraw at the same tick must not roll it farther onto its side.
+        if !advance_rifle { return; }
         let bore = (at(MUZZLE) - at(STOCK)).normalize_or(Vec3::X);
         // A dropped rifle lies on its side.
         let down = if self.age < 0.18 { frames[15].1.y_axis } else { frames[15].1.y_axis.lerp(bore.cross(Vec3::Z), 0.2) };
