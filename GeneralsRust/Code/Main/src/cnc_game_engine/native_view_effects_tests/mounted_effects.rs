@@ -695,8 +695,6 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
         manager: Default::default(),
         definition: Default::default(),
     };
-    let eye = Vec3::new(32., 100., 32.);
-    let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(32., 0., 32.), Vec3::NEG_Z);
     let projection = glam::camera::rh::proj::directx::orthographic(-32., 32., -32., 32., 1., 200.);
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let meta = super::super::tick_meta::capture_published_tick_meta_from_logic(
@@ -707,7 +705,9 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
     drop(world);
     assert!(map.upgrade().is_none(), "a retained frame cannot keep live terrain");
     pipeline.set_presentation_frame(Some(Arc::new(frame)));
-    let mut draw = |reuse| {
+    let mut draw = |reuse, x| {
+        let eye = Vec3::new(x, 100., 32.);
+        let view = glam::camera::rh::view::look_at_mat4(eye, eye.with_y(0.), Vec3::NEG_Z);
         let mut receiver = super::super::native_frame_receiver::NativeFrameReceiver {
             ground: &Default::default(),
             view: captured.clone(),
@@ -768,7 +768,7 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         row.slice(..).get_mapped_range().unwrap().to_vec()
     };
-    let ground = draw(false);
+    let ground = draw(false, 32.);
     assert!(
         ground
             .chunks_exact(4)
@@ -777,6 +777,16 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
             > 32
     );
     for reuse in [true, true, false, true] {
-        assert_eq!(draw(reuse), ground, "scene reuse = {reuse}");
+        assert_eq!(draw(reuse, 32.), ground, "scene reuse = {reuse}");
+    }
+
+    // Pan parallel to the scanline. One world unit is one pixel in this
+    // projection. Track the boundary itself so a stale frame cannot pass
+    // merely because the submission clock and camera metadata advanced.
+    for (step, reuse) in [false, true, true, false, true, true, true, false].into_iter().enumerate() {
+        let x = 8 + 2 * step;
+        let pixels = draw(reuse, x as f32);
+        let edge = pixels.chunks_exact(4).position(|p| p[..3] != pixels[..3]);
+        assert_eq!(edge, Some(32 - x), "draw {step}, reuse = {reuse}");
     }
 }
