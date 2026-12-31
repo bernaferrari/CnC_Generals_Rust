@@ -14,9 +14,21 @@ pub struct ShellSmokeResult {
     pub control_bar_wnd_validated: bool,
     pub control_bar_window_loaded: bool,
     pub control_bar_window_count: usize,
+    pub control_bar_selection: ControlBarSelection,
     pub selection_consumers_ok: bool,
     pub hud_selection_ok: bool,
     pub session_ok: bool,
     pub status: &'static str,
     pub detail: String,
+}
+
+/// A selected object needs a native ControlBar observation for full shell success.
+/// An empty synthetic map has no selection to project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ControlBarSelection {
+    #[default]
+    Unavailable,
+    NoSelection,
+    Healthy,
+    Invalid,
 }

@@ -26,6 +26,7 @@ struct StartupMap {
 }
 
 struct StartupAudio {
+    #[cfg(feature = "game_client")]
     output_ready: bool,
     device: Arc<Mutex<game_engine::common::audio::game_audio::AudioManager>>,
     #[cfg(feature = "game_client")]
@@ -132,13 +133,16 @@ impl CnCGameEngine {
         let command_line = &application.command_line;
         let application_assets = &application.application_assets;
         let application_paths = &profile.settings;
-        let no_audio_command_line = EngineBoot::audio_disabled(command_line);
         let message_processor = Self::startup_message_processor(window);
+        #[cfg(feature = "game_client")]
         let audio_startup_requires_quit = Self::startup_audio_should_quit(
-            no_audio_command_line,
+            EngineBoot::audio_disabled(command_line),
             audio.output_ready,
             Self::retry_audio_output,
         );
+        // A simulation host needs the event catalog but has no output device to probe.
+        #[cfg(not(feature = "game_client"))]
+        let audio_startup_requires_quit = false;
 
         let camera_settings =
             Self::load_startup_camera(&profile.sources, application_paths, command_line)?;

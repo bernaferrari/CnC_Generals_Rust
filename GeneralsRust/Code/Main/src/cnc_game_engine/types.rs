@@ -191,6 +191,7 @@ fn macos_make_key_and_accept_mouse(window: &HostWindow) {
 pub(super) fn update_iconic_state_and_wake_audio(
     window: &HostWindow,
     minimized: &mut bool,
+    #[cfg(feature = "game_client")]
     manager: &mut crate::subsystem_manager::SubsystemManager,
 ) {
     let was_minimized = *minimized;
@@ -198,6 +199,7 @@ pub(super) fn update_iconic_state_and_wake_audio(
 
     if was_minimized && !*minimized {
         info!("Window exited iconic/minimized state");
+        #[cfg(feature = "game_client")]
         if let Some(audio) = manager.get_mut::<AudioManagerSubsystem>() {
             audio.wake_after_iconic_return();
         }

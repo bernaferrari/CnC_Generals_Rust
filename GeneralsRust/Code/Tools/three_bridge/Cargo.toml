@@ -13,7 +13,7 @@ path = "src/main.rs"
 generals-three-transport = { path = "../three_transport" }
 generals_presentation = { path = "../../GameEngine/Presentation" }
 generals_main = { path = "../../Main", default-features = false }
-game_engine = { path = "../../GameEngine/Common" }
+game_engine = { path = "../../GameEngine/Common", default-features = false }
 generals-sim = { path = "../../GameEngine/Sim" }
 ww3d-assets = { path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-assets" }
 

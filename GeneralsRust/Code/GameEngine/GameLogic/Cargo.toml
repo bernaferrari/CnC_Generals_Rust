@@ -14,7 +14,7 @@ workspace = true
 thiserror = { workspace = true }
 log = {workspace = true}
 serde = { workspace = true }
-game_engine = { path = "../Common" }
+game_engine = { path = "../Common", default-features = false }
 generals_game_domain = { path = "../GameDomain" }
 generals_presentation = { path = "../Presentation" }
 generals-sim = { path = "../Sim" }

@@ -165,6 +165,49 @@ fn audio_timing_update_drains_receiving_request_queue() {
 }
 
 #[test]
+fn audio_variants_advance_only_the_receiving_stream_without_an_output_device() {
+    use crate::assets::SoundEffectsTable;
+    use crate::game_logic::{AudioEventRequest, ObjectId};
+    use game_engine::common::random_value::RandomState;
+
+    let receiver = || {
+        let mut audio = AudioManagerSubsystem::new();
+        let table = SoundEffectsTable::from_text(
+            "AudioEvent SingleCue\n Sounds = Only\nEnd\nAudioEvent LoopCue\n Sounds = A B\nEnd",
+        );
+        audio.init_with_sound_effects_table(Some(table)).unwrap();
+        audio.queue_event(AudioEventRequest::new("SingleCue"));
+        let mut request = AudioEventRequest::new("LoopCue").with_object(ObjectId(41));
+        request.is_looping = true;
+        audio.queue_event(request);
+        audio
+    };
+    let mut first = receiver();
+    let mut peer = receiver();
+    let mut random = RandomState::default();
+    random.seed_random(123);
+    let mut expected = random.clone();
+    expected.next_u32();
+
+    first.update_receiving_audio(None, &mut random).unwrap();
+    assert_eq!(random, expected);
+    assert_eq!(first.looping_object_audio[&41], [("LoopCue".to_owned(), 0)]);
+    assert_eq!(peer.queued_events.len(), 2);
+    first.reset().unwrap();
+    assert!(first.looping_object_audio.is_empty());
+
+    let mut peer_random = RandomState::default();
+    peer_random.seed_random(456);
+    let muted = peer_random.clone();
+    peer.apply_startup_channel_flags(true, true, false, true, true);
+    peer.update_receiving_audio(None, &mut peer_random).unwrap();
+    assert_eq!(peer_random, muted);
+    assert_eq!(random, expected);
+    assert!(peer.queued_events.is_empty());
+    assert!(peer.looping_object_audio.is_empty());
+}
+
+#[test]
 fn same_id_receiving_audio_queues_survive_peer_reset_and_drop() {
     let mut a = AudioManagerSubsystem::new();
     let mut b = AudioManagerSubsystem::new();

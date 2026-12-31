@@ -81,7 +81,6 @@ fn audible_samples(samples: impl Iterator<Item = f32>) -> Result<usize, &'static
     audible.then_some(count).ok_or("empty or silent audio")
 }
 
-#[cfg(feature = "game_client")]
 fn particle_vertices() -> Result<usize, String> {
     use game_client::effects::particle_manager::ParticleSystemManager;
     use game_client::effects::particle_renderer::bake_particle_system_gpu_mesh;
@@ -110,11 +109,6 @@ fn particle_vertices() -> Result<usize, String> {
         return Err("empty or invalid retail particle mesh".into());
     }
     Ok(vertices.len())
-}
-
-#[cfg(not(feature = "game_client"))]
-fn particle_vertices() -> Result<usize, String> {
-    Err("game_client required for particle rendering".into())
 }
 
 #[cfg(test)]

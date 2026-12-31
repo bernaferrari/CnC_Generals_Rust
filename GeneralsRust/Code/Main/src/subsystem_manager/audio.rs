@@ -2,7 +2,7 @@ use super::SubsystemInterface;
 #[cfg(test)]
 use super::SubsystemManager;
 use anyhow::{Result, anyhow};
-use log::{debug, info, warn};
+use log::info;
 use std::collections::HashMap;
 use ww3d_engine::FrameTiming;
 
@@ -376,6 +376,7 @@ fn battle_mix_weights_audible_nearby_repeats_without_double_falloff() {
 /// Audio Manager subsystem - handles all audio
 pub struct AudioManagerSubsystem {
     battle_mix: BattleMix,
+    #[cfg(feature = "game_client")]
     audio_manager: Option<crate::assets::audio::AudioManager>,
     music_allowed: bool,
     _sounds_on: bool,
@@ -411,6 +412,7 @@ impl AudioManagerSubsystem {
 
     pub fn new() -> Self {
         Self {
+            #[cfg(feature = "game_client")]
             audio_manager: None,
             music_allowed: true,
             _sounds_on: true,
@@ -636,12 +638,13 @@ impl AudioManagerSubsystem {
 
     pub(crate) fn update_receiving_audio(
         &mut self,
-        timing: Option<&FrameTiming>,
+        _timing: Option<&FrameTiming>,
         random: &mut game_engine::common::random_value::RandomState,
     ) -> Result<()> {
         self.drain_and_dispatch_queued_audio(random);
+        #[cfg(feature = "game_client")]
         if let Some(manager) = &mut self.audio_manager {
-            if let Some(timing) = timing {
+            if let Some(timing) = _timing {
                 manager.update_with_time(timing.delta_seconds(), timing.total_seconds());
             } else {
                 manager.update();
@@ -724,9 +727,6 @@ impl AudioManagerSubsystem {
                         continue;
                     }
                     let position = event.position.map(|p| (p.x, p.y, p.z));
-                    // Native Common admission owns category gain and falloff. The
-                    // separate asset fallback below retains its own observation.
-                    let volume_scale = event.volume.unwrap_or(1.0);
                     // C++ MilesAudioManager::playSample3D — keep pose + object_id
                     // on TheAudio so Common SpatialSink follows the unit.
                     // Leftover addAudioEvent already applied mute / not-for-local.
@@ -820,16 +820,22 @@ impl AudioManagerSubsystem {
                         continue;
                     };
 
-                    let Some(sound_path) =
+                    // GameAudio.cpp:421–425 selects a variation before output.
+                    // Headless receivers consume the same draw without opening a device.
+                    let Some(_sound_path) =
                         table.resolve_sound_path(event.event_type.as_str(), random)
                     else {
                         continue;
                     };
 
+                    #[cfg(feature = "game_client")]
                     if let Some(assets) = crate::assets::manager::get_asset_manager()
                         && let Ok(mut assets) = assets.lock()
                     {
-                        let _ = assets.play_sound_effect_scaled_sync(&sound_path, volume_scale);
+                        let _ = assets.play_sound_effect_scaled_sync(
+                            &_sound_path,
+                            event.volume.unwrap_or(1.0),
+                        );
                     }
                 }
             }
@@ -837,6 +843,7 @@ impl AudioManagerSubsystem {
     }
 
     /// C++ parity: after returning from iconic/minimized mode, pulse audio volume to wake backend.
+    #[cfg(feature = "game_client")]
     pub fn wake_after_iconic_return(&mut self) {
         let Some(audio_manager) = self.audio_manager.as_mut() else {
             return;
@@ -844,7 +851,7 @@ impl AudioManagerSubsystem {
 
         let current_master = audio_manager.get_master_volume();
         audio_manager.set_master_volume(current_master);
-        debug!("Audio wake pulse applied after iconic/minimized return");
+        log::debug!("Audio wake pulse applied after iconic/minimized return");
     }
 
     pub fn apply_startup_channel_flags(
@@ -852,25 +859,21 @@ impl AudioManagerSubsystem {
         audio_on: bool,
         music_on: bool,
         sounds_on: bool,
-        sounds_3d_on: bool,
+        _sounds_3d_on: bool,
         speech_on: bool,
     ) {
         self.music_allowed = audio_on && music_on;
         self._sounds_on = audio_on && sounds_on;
         self._speech_on = audio_on && speech_on;
 
-        let Some(audio_manager) = self.audio_manager.as_mut() else {
-            return;
-        };
-
-        // C++ parity: apply per-affect startup channel toggles after init.
-        audio_manager.set_on(self.music_allowed, crate::assets::AudioAffect::Music);
-        audio_manager.set_on(audio_on && sounds_on, crate::assets::AudioAffect::Sound);
-        audio_manager.set_on(
-            audio_on && sounds_3d_on,
-            crate::assets::AudioAffect::Sound3D,
-        );
-        audio_manager.set_on(self._speech_on, crate::assets::AudioAffect::Speech);
+        #[cfg(feature = "game_client")]
+        if let Some(audio_manager) = self.audio_manager.as_mut() {
+            use crate::assets::AudioAffect;
+            audio_manager.set_on(self.music_allowed, AudioAffect::Music);
+            audio_manager.set_on(self._sounds_on, AudioAffect::Sound);
+            audio_manager.set_on(audio_on && _sounds_3d_on, AudioAffect::Sound3D);
+            audio_manager.set_on(self._speech_on, AudioAffect::Speech);
+        }
     }
 
     /// Admit a sound-effects table produced before AudioManager's ordered
@@ -889,21 +892,20 @@ impl AudioManagerSubsystem {
 
         // Runtime producers lend/queue this receiving audio owner explicitly.
         // Common's standalone custom dispatcher never targets a native app.
+        #[cfg(feature = "game_client")]
         match crate::assets::audio::AudioManager::new() {
             Ok(audio_manager) => {
                 self.audio_manager = Some(audio_manager);
                 info!("AudioManager subsystem initialized successfully");
-                Ok(())
             }
             Err(e) => {
-                warn!(
+                log::warn!(
                     "Failed to initialize audio: {}. Game will continue without audio.",
                     e
                 );
-                // Don't fail initialization if audio fails - matches C++ behavior
-                Ok(())
             }
         }
+        Ok(())
     }
 }
 
@@ -921,6 +923,7 @@ impl SubsystemInterface for AudioManagerSubsystem {
     fn reset(&mut self) -> Result<()> {
         info!("Resetting AudioManager subsystem");
         // Stop host rodio leftovers; keep the audio system active.
+        #[cfg(feature = "game_client")]
         if let Some(audio_manager) = &mut self.audio_manager {
             audio_manager.stop_all_sounds();
         }
@@ -950,7 +953,10 @@ impl SubsystemInterface for AudioManagerSubsystem {
     fn shutdown(&mut self) -> Result<()> {
         info!("Shutting down AudioManager subsystem");
         self.retire_common_audio_receipts();
-        self.audio_manager = None;
+        #[cfg(feature = "game_client")]
+        {
+            self.audio_manager = None;
+        }
         Ok(())
     }
 }

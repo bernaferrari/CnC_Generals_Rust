@@ -9,12 +9,12 @@ from check_engine_dependencies import dependency_errors
 
 
 class EngineDependencies(unittest.TestCase):
-    def check(self, sim="", presentation="", common="", domain="", transport="", main="", bridge="", assets="", core=""):
+    def check(self, sim="", presentation="", common="", domain="", transport="", main="", bridge="", assets="", core="", logic=""):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "Cargo.toml").write_text(
                 '[workspace]\nmembers = ["crates/*"]\nresolver = "3"\n'
-                'exclude = ["crates/rodio", "crates/wgpu"]\n'
+                'exclude = ["crates/rodio", "crates/cpal", "crates/wgpu"]\n'
             )
             packages = {
                 "generals_game_domain": domain,
@@ -24,11 +24,13 @@ class EngineDependencies(unittest.TestCase):
                 "generals-three-bridge": bridge,
                 "generals-three-transport": transport,
                 "game_engine": common,
+                "gamelogic": logic,
                 "ww3d-assets": assets,
                 "ww3d-core": core,
                 "ww3d-renderer-3d": "",
                 "game-client-rust": "",
                 "rodio": "",
+                "cpal": "",
                 "wgpu": "",
             }
             for name, deps in packages.items():
@@ -131,3 +133,29 @@ class EngineDependencies(unittest.TestCase):
             ["generals-three-bridge directly depends on ww3d-renderer-3d"],
             self.check(main=main, bridge=bridge + renderer),
         )
+
+    def test_headless_roots_reject_transitive_and_target_specific_audio(self):
+        errors = self.check(
+            logic='[features]\ndefault = ["dep:game_engine"]\n'
+                  '[dependencies]\ngame_engine = { path = "../game_engine", optional = true }',
+            common='[dependencies]\nrodio.path = "../rodio"',
+            main='[target.\'cfg(windows)\'.dependencies]\n'
+                 'output = { package = "cpal", path = "../cpal" }',
+            bridge='[target.\'cfg(target_os = "macos")\'.dependencies]\ngame_engine.path = "../game_engine"',
+        )
+        self.assertCountEqual([
+            "gamelogic depends on rodio on native targets",
+            "generals_main --no-default-features depends on cpal on native targets",
+            "generals-three-bridge depends on rodio on native targets",
+        ], errors)
+
+    def test_client_browser_and_fixture_audio_are_allowed(self):
+        self.assertEqual([], self.check(
+            main='[features]\ndefault = ["dep:rodio"]\n'
+                 '[dependencies]\nrodio = { path = "../rodio", optional = true }\n'
+                 '[target.\'cfg(target_arch = "wasm32")\'.dependencies]\ngame_engine.path = "../game_engine"',
+            common='[dependencies]\nrodio.path = "../rodio"',
+            logic='[dev-dependencies]\nrodio.path = "../rodio"',
+            bridge='[dependencies]\ngenerals_main = { path = "../generals_main", default-features = false }\n'
+                   '[dev-dependencies]\ngenerals_main.path = "../generals_main"',
+        ))

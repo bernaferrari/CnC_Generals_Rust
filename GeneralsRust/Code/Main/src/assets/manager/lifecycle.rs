@@ -10,7 +10,6 @@ use super::prototypes::W3dRenderObjectPrototypeRegistry;
 use super::{AssetManager, AssetSearchResults, AssetStatistics};
 use crate::assets::{
     archive::{ArchiveFileSystem, ArchiveStatistics},
-    audio::AudioManager,
     models::W3DLoader,
     textures::TextureManager,
     ww3d_asset_manager::WW3DAssetManager,
@@ -38,7 +37,8 @@ impl AssetManager {
         Ok(Self {
             mesh_resolve: Default::default(),
             archive_system: ArchiveFileSystem::new(),
-            audio_manager: AudioManager::new()?,
+            #[cfg(feature = "game_client")]
+            audio_manager: crate::assets::audio::AudioManager::new()?,
             model_loader: W3DLoader::for_game(),
             texture_manager: TextureManager::for_game_language(&language),
             ww3d_manager: WW3DAssetManager::new(),
@@ -365,6 +365,7 @@ impl AssetManager {
         dirs
     }
 
+    #[cfg(feature = "game_client")]
     /// Update asset manager (cleanup, etc.)
     pub fn update(&mut self) {
         if self.initialized {
@@ -478,6 +479,7 @@ pub(crate) async fn init_asset_manager_with_sources<T>(
 
     let sources = capture(&mut manager)?;
 
+    #[cfg(feature = "game_client")]
     let menu_audio = manager.audio_manager.engine_audio().cloned();
     let application_assets = Arc::new(Mutex::new(manager));
     {
@@ -491,6 +493,7 @@ pub(crate) async fn init_asset_manager_with_sources<T>(
 
     // Dispatch after publication, outside both locks. Without a bound audio
     // owner, the first scripted event is responsible for starting playback.
+    #[cfg(feature = "game_client")]
     if let Some(audio) = menu_audio {
         crate::assets::audio::play_sound_through_the_audio(&audio, "Shell");
     }

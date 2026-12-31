@@ -195,7 +195,9 @@ impl GameLogic {
         &mut self,
         assets: std::sync::Arc<std::sync::Mutex<crate::assets::AssetManager>>,
     ) {
-        // These assets' authored sounds play in this engine's TheAudio.
+        // The native asset player belongs to this client. Headless matches
+        // still use the world audio catalog for script and event semantics.
+        #[cfg(feature = "game_client")]
         crate::lock_or_recover(&assets)
             .bind_engine_audio(gamelogic::helpers::TheAudio::of(&self.services.world_services));
         // C++ W3DProjectedShadow.cpp:1638-1649, :1828-1841 & W3DModelDraw.cpp:2825-2839:

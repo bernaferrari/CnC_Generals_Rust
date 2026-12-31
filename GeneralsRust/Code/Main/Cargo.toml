@@ -14,7 +14,8 @@ scenario-authoring = []
 default = ["game_client"]
 
 # Core features
-game_client = ["dep:game_client"]
+# Only the desktop/client composition owns playback. Match hosts still dispatch audio events.
+game_client = ["dep:game_client", "dep:rodio", "game_engine/audio"]
 gpui-menu = ["game_client", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
 virtual-host = ["gpui-menu", "dep:gpui-virtual"]
 network = ["dep:game_network", "dep:tokio", "game_client?/network"]
@@ -41,9 +42,9 @@ base64.workspace = true
 tempfile = { workspace = true }
 flate2 = { workspace = true }
 generals_map = { path = "../GameEngine/Map" }
-rodio = { workspace = true }
+rodio = { workspace = true, optional = true }
 # Core game engine dependencies
-game_engine = { path = "../GameEngine/Common", features = ["audio"] }
+game_engine = { path = "../GameEngine/Common", default-features = false }
 gamelogic = { path = "../GameEngine/GameLogic" }
 generals-sim = { path = "../GameEngine/Sim" }
 generals_save = { path = "../GameEngine/Save" }
@@ -148,11 +149,12 @@ path = "src/bin/breadth_gate.rs"
 [[bin]]
 name = "release_candidate_gate"
 path = "src/bin/release_candidate_gate.rs"
+required-features = ["game_client"]
 
 [[bin]]
 name = "behavior_gate"
 path = "src/bin/behavior_gate.rs"
-required-features = ["dev-tools"]
+required-features = ["dev-tools", "game_client"]
 
 [[bin]]
 name = "list_loaded_objects"
@@ -182,7 +184,7 @@ path = "src/bin/ai_retail_skirmish_gate.rs"
 [[bin]]
 name = "shell_smoke_gate"
 path = "src/bin/shell_smoke_gate.rs"
-required-features = ["dev-tools"]
+required-features = ["dev-tools", "game_client"]
 
 [[bin]]
 name = "executable_smoke_gate"
@@ -273,7 +275,7 @@ blocking = "1.6.2"
 tokio = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-game_engine = { path = "../GameEngine/Common", features = ["browser-audio"] }
+game_engine = { path = "../GameEngine/Common", default-features = false, features = ["browser-audio"] }
 futures-channel = "0.3.34"
 gloo-timers = { version = "0.3", features = ["futures"] }
 tokio = { version = "1.53.1", optional = true, default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }

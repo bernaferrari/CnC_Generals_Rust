@@ -65,9 +65,10 @@ impl CnCGameEngine {
 
     /// Prewarming normally supplies the Common mixer. Retry only when opening
     /// it failed, preserving the late startup availability check.
+    #[cfg(feature = "game_client")]
     pub(super) fn retry_audio_output() -> bool {
         let timer = BootStageTimer::start("boot.audio_output_stream");
-        let ready = match DeviceSinkBuilder::open_default_sink() {
+        let ready = match rodio::DeviceSinkBuilder::open_default_sink() {
             Ok(mut output) => {
                 output.log_on_drop(false);
                 #[cfg(not(target_arch = "wasm32"))]

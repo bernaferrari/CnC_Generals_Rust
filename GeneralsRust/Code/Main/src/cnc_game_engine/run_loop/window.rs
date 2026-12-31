@@ -187,6 +187,7 @@ impl LiveWindow {
         update_iconic_state_and_wake_audio(
             &self.window,
             &mut self.minimized,
+            #[cfg(feature = "game_client")]
             &mut self.engine.application.subsystem_manager,
         );
     }

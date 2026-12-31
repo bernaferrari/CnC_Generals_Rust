@@ -23,6 +23,12 @@ ALLOWED_WORKSPACE = {
 }
 GRAPHICS = {"wgpu", "wgpu-core", "wgpu-hal", "winit", "gpui", "gpui-kit"}
 AUDIO = {"rodio", "cpal"}
+# The wasm client enables browser-audio through Common, even in reduced
+# builds. Resolve desktop triples together so CI catches OS-specific edges.
+DESKTOP_TARGETS = (
+    "aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu",
+)
 
 
 def dependency_errors(workspace: Path) -> list[str]:
@@ -34,10 +40,10 @@ def dependency_errors(workspace: Path) -> list[str]:
     metadata = json.loads(cargo("metadata", "--format-version", "1", "--no-deps"))
     packages = {package["name"] for package in metadata["packages"]}
 
-    def dependencies(root: str, features: str = "--all-features") -> set[str]:
+    def dependencies(root: str, *features: str, targets=("all",)) -> set[str]:
         tree = cargo(
-            "tree", "-p", root, "--edges", "normal", features,
-            "--target", "all", "--prefix", "none",
+            "tree", "-p", root, "--edges", "normal", *features, "--prefix", "none",
+            *(arg for target in targets for arg in ("--target", target)),
         )
         return {line.split()[0] for line in tree.splitlines() if line.strip()}
 
@@ -48,7 +54,7 @@ def dependency_errors(workspace: Path) -> list[str]:
             continue
         # Resolve each root separately. The whole workspace unifies features
         # such as ww3d-animation/wgpu-renderer enabled only by the client.
-        names = dependencies(root)
+        names = dependencies(root, "--all-features")
         if root not in names:
             errors.append(f"Cargo returned no dependency tree for {root}")
             continue
@@ -58,10 +64,23 @@ def dependency_errors(workspace: Path) -> list[str]:
                 f"{root} depends on {name}. Inspect with cargo tree -p {root} "
                 f"--edges normal --all-features --target all -i {name}"
             )
+    # These production entry points can emit audio events but never open
+    # output devices. Resolve each separately to avoid client feature grants.
+    for root, flags in (
+        ("gamelogic", ()),
+        ("generals_main", ("--no-default-features",)),
+        ("generals-three-bridge", ()),
+    ):
+        if root not in packages:
+            continue
+        names = dependencies(root, *flags, targets=DESKTOP_TARGETS)
+        for name in sorted(names & AUDIO):
+            command = " ".join((root, *flags))
+            errors.append(f"{command} depends on {name} on native targets")
     # The native client is the primary engine. Its normal dependency graph
     # must never require the experimental HTTP/WebSocket host or protocol.
     if "generals_main" in packages:
-        for name in sorted(dependencies("generals_main") & {"generals-three-bridge", "generals-three-transport"}):
+        for name in sorted(dependencies("generals_main", "--all-features") & {"generals-three-bridge", "generals-three-transport"}):
             errors.append(f"generals_main depends on {name}")
         # Dev fixtures deliberately use client types. Real match executables
         # must parse every retail module without linking those constructors.

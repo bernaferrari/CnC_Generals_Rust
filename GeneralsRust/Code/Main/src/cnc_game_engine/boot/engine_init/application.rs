@@ -72,7 +72,7 @@ impl CnCGameEngine {
         let audio = Self::initialize_startup_audio(
             &mut subsystem_manager,
             archive_images,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
             workers.audio_sink,
         );
         // C++ parity: initialize startup RNG stream during engine init.
@@ -260,8 +260,9 @@ impl CnCGameEngine {
     fn initialize_startup_audio(
         subsystem_manager: &mut SubsystemManager,
         archive_images: &[ArchiveImage],
-        #[cfg(not(target_arch = "wasm32"))] prewarmed_audio_sink: Option<
-            std::thread::JoinHandle<Option<Arc<MixerDeviceSink>>>,
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        prewarmed_audio_sink: Option<
+            std::thread::JoinHandle<Option<Arc<rodio::MixerDeviceSink>>>,
         >,
     ) -> StartupAudio {
         // C++ GameEngine::init createAudioManager / TheAudio (GameEngine.cpp:410).
@@ -269,14 +270,14 @@ impl CnCGameEngine {
         // rodio device/output setup, and the ordered AudioSettings/Music/
         // SoundEffects/Speech/Voice/MiscAudio INI chain all occur inside.
         let native_audio_timer = BootStageTimer::start("boot.native_audio_initialize");
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
         let output_ready = {
             let sink = prewarmed_audio_sink.and_then(|worker| worker.join().ok().flatten());
             let ready = sink.is_some();
             game_engine::common::audio::game_audio::install_prewarmed_rodio_sink(sink);
             ready
         };
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(feature = "game_client", target_arch = "wasm32"))]
         let output_ready = false;
         let native_audio_device =
             game_engine::common::audio::game_audio::initialize_global_audio_manager();
@@ -309,6 +310,7 @@ impl CnCGameEngine {
         Self::apply_startup_audio_channel_flags(subsystem_manager);
         audio_flags_timer.finish();
         StartupAudio {
+            #[cfg(feature = "game_client")]
             output_ready,
             device: native_audio_device,
             #[cfg(feature = "game_client")]

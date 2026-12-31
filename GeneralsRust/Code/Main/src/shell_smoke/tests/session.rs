@@ -46,13 +46,19 @@ fn assert_core(r: &ShellSmokeResult) {
         "shell→InGame screen residual: {}",
         r.detail
     );
-    // Limited host claim when path is fully operational; never retail W3D claim.
-    assert!(
-        r.session_ok,
-        "session_ok for successful headless host path: {}",
-        r.detail
-    );
-    assert_eq!(r.status, "success", "{}", r.detail);
+    let expected = match (r.map_loaded, cfg!(feature = "game_client")) {
+        (false, _) => ControlBarSelection::NoSelection,
+        (true, true) => ControlBarSelection::Healthy,
+        (true, false) => ControlBarSelection::Unavailable,
+    };
+    assert_eq!(r.control_bar_selection, expected, "{}", r.detail);
+    if expected == ControlBarSelection::Unavailable {
+        assert!(!r.session_ok, "missing client must not certify the shell");
+        assert_eq!(r.status, "partial", "{}", r.detail);
+    } else {
+        assert!(r.session_ok, "{}", r.detail);
+        assert_eq!(r.status, "success", "{}", r.detail);
+    }
     assert_eq!(
         r.session_ok,
         r.status == "success",

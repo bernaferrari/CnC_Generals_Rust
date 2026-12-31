@@ -6,6 +6,7 @@
 
 // Asset manager - coordinates all asset loading systems
 
+#[cfg(feature = "game_client")]
 mod audio;
 mod barrel_counts;
 mod catalog;
@@ -18,7 +19,6 @@ mod textures;
 
 use crate::assets::{
     archive::{ArchiveFileSystem, ArchiveStatistics},
-    audio::AudioManager,
     models::{W3DLoader, W3DModel, W3dAnimation},
     textures::TextureManager,
     ww3d_asset_manager::WW3DAssetManager,
@@ -57,8 +57,9 @@ pub struct AssetManager {
     pub mesh_resolve: crate::assets::mesh_asset_resolve::MeshResolveState,
     /// Archive file system for reading BIG files
     archive_system: ArchiveFileSystem,
+    #[cfg(feature = "game_client")]
     /// Audio manager for music and sound effects
-    audio_manager: AudioManager,
+    audio_manager: super::audio::AudioManager,
     /// W3D model loader
     model_loader: W3DLoader,
     /// Texture manager

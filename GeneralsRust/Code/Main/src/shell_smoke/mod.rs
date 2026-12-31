@@ -7,11 +7,13 @@ mod imports;
 mod maps;
 mod report;
 mod result;
+#[cfg(feature = "game_client")]
 mod retail;
 
 mod shell;
 pub use report::format_shell_smoke_report;
-pub use result::ShellSmokeResult;
+pub use result::{ControlBarSelection, ShellSmokeResult};
+#[cfg(feature = "game_client")]
 pub use retail::run_retail_presentation_smoke;
 
 pub fn run_shell_smoke(frames: u32) -> generals_sim::GameLogicResult<ShellSmokeResult> {
@@ -25,7 +27,8 @@ fn run_shell_session(
     frames: u32,
 ) -> generals_sim::GameLogicResult<ShellSmokeResult> {
     let host = host::run_host_session(logic, frames)?;
-    let (hud_selection_ok, selection_consumers_ok) = hud::evaluate_selection(&host, logic);
+    let (hud_selection_ok, selection_consumers_ok, control_bar_selection) =
+        hud::evaluate_selection(&host, logic);
     let shell_ui = shell::evaluate_shell_ui(logic);
     let host_path_ok = host.host_constructed
         && host.skirmish_config_ok
@@ -34,16 +37,18 @@ fn run_shell_session(
         && host.presentation_ok
         && hud_selection_ok
         && selection_consumers_ok
+        && matches!(control_bar_selection, ControlBarSelection::Healthy | ControlBarSelection::NoSelection)
         && shell_ui.screen_skirmish_ok
         && shell_ui.control_bar_layout_ok
         && (!host.map_resolved || host.map_loaded);
     let mut out = ShellSmokeResult {
         hud_selection_ok,
         selection_consumers_ok,
+        control_bar_selection,
         session_ok: host_path_ok,
         status: if host_path_ok { "success" } else { "partial" },
         detail: format!(
-            "frames={} map_loaded={} selection={} consumers={} menu_navigation={} presentation={} layout={}",
+            "frames={} map_loaded={} selection={} consumers={} control_bar_selection={control_bar_selection:?} menu_navigation={} presentation={} layout={}",
             host.frames_advanced,
             host.map_loaded,
             hud_selection_ok,
