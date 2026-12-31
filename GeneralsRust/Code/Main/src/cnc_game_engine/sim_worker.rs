@@ -41,54 +41,13 @@ use std::time::Duration;
 use crate::platform::MonotonicInstant as Instant;
 
 pub(super) mod draw_progress;
+mod handoff;
+use handoff::Handoff;
 
 const STEP: Duration = super::run_loop::HEADLESS_LOGIC_INTERVAL;
 // The host and the autonomous worker must agree on when to start the same
 // tick. Presentation never changes the gameplay timestep.
 pub(super) const PRESENT_LEAD: Duration = Duration::from_millis(16);
-
-/// A command or save needs the very next completed world. Reserve it before
-/// waiting so a late worker can't reclaim it for another catch-up tick.
-struct Handoff<T> {
-    completed: Option<T>,
-    requested: bool,
-}
-
-impl<T> Handoff<T> {
-    fn new() -> Self {
-        Self {
-            completed: None,
-            requested: false,
-        }
-    }
-
-    fn publish(&mut self, value: T) {
-        debug_assert!(self.completed.is_none());
-        self.completed = Some(value);
-    }
-
-    fn reserve_for_host(&mut self) -> bool {
-        self.requested = true;
-        self.completed.is_some()
-    }
-
-    fn take_for_host(&mut self) -> Option<T> {
-        // A notification can arrive after the worker reclaimed the result.
-        // In that race reserve the next result, so an overdue simulation
-        // cannot continuously win every deadline against an active renderer.
-        let value = self.completed.take();
-        self.requested = value.is_none();
-        value
-    }
-
-    fn take_for_next_tick(&mut self) -> Option<T> {
-        if self.requested {
-            None
-        } else {
-            self.completed.take()
-        }
-    }
-}
 
 #[cfg(feature = "game_client")]
 impl super::CnCGameEngine {
@@ -564,7 +523,7 @@ fn execute_tick_and_publish_job(
                     // Check a waiting input or command between fixed ticks too.
                     // The step lock is released above, before taking the same
                     // handoff lock used to reserve a completed publication.
-                    || handoff.lock().requested
+                    || handoff.lock().reserved()
                     || !matches!(result, NativeTickProgress::Complete(_))
                     || logic.cinematic_letterbox() != letterbox
                     || logic.is_paused()
@@ -1177,7 +1136,7 @@ impl SimWorker {
         // The producer releases the step lock before publishing a result.
         let mut ready = self.ready.lock();
         #[cfg(feature = "game_client")]
-        if !ready.requested && ready.completed.is_some()
+        if ready.can_draw_pending()
             && self.steps.lock().draw_before_handoff(Instant::now())
         {
             return Ok(None);

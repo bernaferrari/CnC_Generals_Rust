@@ -160,7 +160,7 @@ fn stalled_display(case: Stall) {
         assert_eq!(done.job.advanced, expected);
         owner.finish_tick(done.job.host_epoch, done.job.payload.game_logic).unwrap();
         assert_eq!(owner.host().get_frame(), start + expected);
-        assert_eq!(ready.lock().requested, reserved);
+        assert_eq!(ready.lock().reserved(), reserved);
         return;
     }
     // A receiver that already shut down cannot consume the match, its
@@ -270,8 +270,8 @@ fn run_without_host_polls(
         let stopped = worker
             .ready
             .lock()
-            .completed
-            .as_deref()
+            .completed()
+            .map(Box::as_ref)
             .is_some_and(|outcome| {
                 let SimWorkerOutcome::TickAndPublish(tick) = outcome;
                 tick.deadline().is_none()
@@ -284,38 +284,6 @@ fn run_without_host_polls(
     let SimWorkerOutcome::TickAndPublish(tick) = worker.wait_collect_outcome().unwrap().unwrap();
     assert!(started.elapsed() >= STEP * 11 - PRESENT_LEAD);
     tick
-}
-
-#[test]
-fn command_reservation_wins_over_catch_up_then_releases_the_next_tick() {
-    let mut handoff = Handoff::new();
-    assert!(!handoff.reserve_for_host());
-    // A stale notification must not clear the reservation.
-    assert_eq!(handoff.take_for_host(), None);
-    handoff.publish(10);
-    assert_eq!(handoff.take_for_next_tick(), None);
-    assert_eq!(handoff.take_for_host(), Some(10));
-    assert!(handoff.completed.is_none());
-    handoff.publish(11);
-    assert_eq!(handoff.take_for_next_tick(), Some(11));
-    handoff.publish(12);
-    assert!(handoff.reserve_for_host());
-    assert_eq!(handoff.take_for_next_tick(), None);
-    assert_eq!(handoff.take_for_host(), Some(12));
-}
-
-#[test]
-fn overdue_worker_cannot_starve_a_poll_that_missed_its_notification() {
-    let mut handoff = Handoff::new();
-    handoff.publish(1);
-    // Tick 1 was already taken for catch-up before its wake was polled.
-    assert_eq!(handoff.take_for_next_tick(), Some(1));
-    assert_eq!(handoff.take_for_host(), None);
-    handoff.publish(2);
-    assert_eq!(handoff.take_for_next_tick(), None);
-    assert_eq!(handoff.take_for_host(), Some(2));
-    handoff.publish(3);
-    assert_eq!(handoff.take_for_next_tick(), Some(3));
 }
 
 #[cfg(feature = "game_client")]
@@ -485,7 +453,7 @@ fn surface_rollbacks_compare_adjacent_submissions_without_recounting_recovery() 
 fn sim_worker_spawns_and_stops_cleanly() {
     let worker = SimWorker::spawn().expect("SimWorker should spawn cleanly");
     assert!(!worker.is_in_flight());
-    assert!(worker.ready.lock().completed.is_none());
+    assert!(worker.ready.lock().completed().is_none());
     drop(worker);
 }
 
