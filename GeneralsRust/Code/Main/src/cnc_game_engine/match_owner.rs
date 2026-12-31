@@ -75,6 +75,13 @@ impl MatchOwner {
     }
 
     #[cfg(feature = "game_client")]
+    pub(super) fn can_dispatch_retained_draws(&self) -> bool {
+        // W3DView.cpp:1515–1590 finishes the filter before drawing the
+        // camera-locked object. A worker copy cannot commit a LookAt or fade.
+        self.try_host().is_some_and(|world| !world.view.session_view.filter.requires_live_draw())
+    }
+
+    #[cfg(feature = "game_client")]
     pub(super) fn displayed(&self) -> Option<&DisplayedMatch> {
         match &self.state {
             State::Simulating(frame) => Some(frame),
@@ -209,6 +216,65 @@ mod tests {
         world.add_object(unit);
         world.view.session_view.camera.camera_position = position;
         MatchOwner::new(world)
+    }
+
+    #[test]
+    fn stateful_filters_keep_the_draw_owner_until_the_last_admitted_step() {
+        use super::super::native_frame_receiver::DrawView;
+        use game_client::display::view::{FilterMode, FilterType, Point3, Vector2};
+
+        let mut owner = fixture(23);
+        let peer = fixture(42);
+        assert!(owner.can_dispatch_retained_draws());
+        let mut world = owner.start_tick(1, None, None);
+        assert!(!owner.can_dispatch_retained_draws());
+        // A script may start a fade during the outstanding tick. Admission
+        // must consult the returned owner, even if its preceding view was clear.
+        let filter = &mut world.view.session_view.filter;
+        filter.set_mode(FilterMode::BWBlackAndWhite);
+        filter.set_filter(FilterType::BlackAndWhite);
+        filter.set_fade_parameters(3, -1);
+        owner.finish_tick(1, world).unwrap();
+        for step in 1..=3 {
+            assert!(!owner.can_dispatch_retained_draws());
+            assert!(peer.can_dispatch_retained_draws());
+            let session = &mut owner.host_mut().view.session_view;
+            let mut draw = DrawView::take(session);
+            draw.filter.tick_fade();
+            let post = draw.filter.post_render(1, Vector2::zero());
+            assert!((post.fade - (1. - step as f32 / 3.)).abs() < 1e-6);
+            draw.finish(session);
+        }
+        assert_eq!(owner.view.session_view.filter.filter(), FilterType::Null);
+        assert!(owner.can_dispatch_retained_draws());
+
+        let filter = &mut owner.host_mut().view.session_view.filter;
+        filter.set_mode(FilterMode::CrossfadeFbMask);
+        filter.set_filter(FilterType::Crossfade);
+        filter.set_fade_parameters(1, 1);
+        assert!(!owner.can_dispatch_retained_draws());
+        owner.view.session_view.filter.tick_fade();
+        assert!(owner.can_dispatch_retained_draws(), "static filter can be redrawn");
+
+        let target = Point3::new(10., 20., 30.);
+        let filter = &mut owner.host_mut().view.session_view.filter;
+        filter.set_mode(FilterMode::MBInAndOutAlpha);
+        filter.set_filter(FilterType::MotionBlur);
+        filter.set_pos(target);
+        let mut look_at = Vec::new();
+        for tick in 1..=24 {
+            assert!(!owner.can_dispatch_retained_draws());
+            let session = &mut owner.host_mut().view.session_view;
+            let mut draw = DrawView::take(session);
+            let post = draw.filter.post_render(tick, Vector2::zero());
+            if let Some(point) = post.look_at {
+                look_at.push((tick, point));
+            }
+            draw.finish(session);
+        }
+        assert_eq!(look_at, [(12, target)]);
+        assert!(owner.can_dispatch_retained_draws());
+        assert!(peer.can_dispatch_retained_draws());
     }
 
     #[cfg(gpui_menu_native)]

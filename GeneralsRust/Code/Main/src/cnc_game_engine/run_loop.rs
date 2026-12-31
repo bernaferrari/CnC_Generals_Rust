@@ -129,7 +129,7 @@ impl CnCGameEngine {
     pub(super) fn async_full_tick_eligible(&self) -> bool {
         #[cfg(feature = "game_client")]
         {
-            !self.game_logic.is_simulating()
+            self.game_logic.can_dispatch_retained_draws()
                 && self.full_tick_requested()
                 && !self.planning_frozen()
                 && !self.presentation_or_boot_in_replay_game()

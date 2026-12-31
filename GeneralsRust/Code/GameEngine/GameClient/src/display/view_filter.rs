@@ -129,6 +129,12 @@ impl ViewFilterState {
             FilterType::BlackAndWhite | FilterType::Crossfade
         )
     }
+    /// A retained draw runs against a copy of the view. When postRender
+    /// advances a clock or can move the camera, the draw needs its owner.
+    pub fn requires_live_draw(&self) -> bool {
+        self.filter == FilterType::MotionBlur || (self.uses_fade() && self.fade_direction != 0)
+    }
+
     pub fn tick_fade(&mut self) {
         if !self.uses_fade() || self.fade_direction == 0 {
             return;
