@@ -3,25 +3,24 @@
 //! data, decoded W3D models, and PNG textures to the `GeneralsThree` Three.js
 //! renderer.
 
+#![recursion_limit = "256"]
+
 mod actions;
-mod assets;
 mod combat;
 mod destruction;
 mod pack;
-mod server;
 mod session;
-mod wire;
 
+use generals_three_bridge::assets;
+use generals_three_transport::{server, wire};
 use crate::assets::BridgeAssets;
 use crate::session::{BridgeConfig, SharedBridgeState, SimSession, load_shared_retail_assets, run_sim_thread};
 use anyhow::{Context, Result};
 use clap::Parser;
 use env_logger::Env;
 use log::info;
-use parking_lot::{Mutex, RwLock};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc};
 
 #[derive(Parser, Debug)]
 #[command(name = "generals-three-bridge", about = "HTTP/WS bridge for the GeneralsThree Three.js renderer")]
@@ -111,19 +110,8 @@ async fn main() -> Result<()> {
         status.loaded_archives.len()
     );
 
-    let (command_tx, command_rx) = mpsc::unbounded_channel();
-    let (event_tx, _) = broadcast::channel(64);
-    let state = Arc::new(SharedBridgeState {
-        assets: Mutex::new(bridge_assets),
-        view: RwLock::new(session::PublishedView {
-            world: wire_world,
-            frame: wire::PublishedFrame::new(wire_frame),
-        }),
-        status: RwLock::new(status),
-        command_tx,
-        event_tx,
-    });
-
+    let (state, command_rx) = SharedBridgeState::start(bridge_assets, wire_world, wire_frame, status);
+    let state = Arc::new(state);
     let sim_state = Arc::clone(&state);
     std::thread::Builder::new()
         .name("bridge-sim".into())

@@ -1,4 +1,4 @@
-// Wire protocol matching `GeneralsRust/Code/Tools/three_bridge/src/wire.rs`.
+// Wire protocol matching `GeneralsRust/Code/Tools/three_transport/src/wire.rs`.
 // Every world position, direction, polygon, and matrix is Y-up, X/Z ground.
 
 export interface WireStatus {

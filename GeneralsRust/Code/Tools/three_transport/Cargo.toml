@@ -1,0 +1,33 @@
+[package]
+name = "generals-three-transport"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "generals_three_transport"
+
+[features]
+# The bridge also exercises reconnection against a real retail publication.
+test-support = []
+
+[dependencies]
+generals_presentation = { path = "../../GameEngine/Presentation" }
+anyhow.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util = { workspace = true, features = ["tokio", "http1", "server"] }
+log.workspace = true
+parking_lot.workspace = true
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "net", "sync"] }
+tokio-tungstenite.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util"] }
+
+[lints]
+workspace = true

@@ -34,7 +34,7 @@ const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED: u32 = 0x0001_0000;
 const W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN: u32 = 0x0002_0000;
 const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED: u32 = 0x0006_0000;
 
-pub(crate) fn weapon_slots(draw: &AuthoredDrawModel) -> Vec<crate::wire::WireWeaponSlot> {
+pub fn weapon_slots(draw: &AuthoredDrawModel) -> Vec<crate::wire::WireWeaponSlot> {
     if !draw.weapon_bone_bindings.source_fields_valid {
         return Vec::new();
     }
@@ -55,14 +55,14 @@ pub(crate) fn weapon_slots(draw: &AuthoredDrawModel) -> Vec<crate::wire::WireWea
     weapons
 }
 
-pub(crate) fn recoil(draw: &AuthoredDrawModel) -> Option<[f32; 4]> {
+pub fn recoil(draw: &AuthoredDrawModel) -> Option<[f32; 4]> {
     let k = &draw.recoil_kinematics;
     (k.is_visual_usable() && draw.weapon_bone_bindings.slots.iter().any(|s| s.recoil_bone_base.is_some()))
         .then(|| [k.initial_recoil_per_logic_frame(), k.max_recoil_distance(),
             k.recoil_damping(), k.recoil_settle_per_logic_frame()])
 }
 
-pub(crate) fn turrets(draw: &AuthoredDrawModel) -> Vec<crate::wire::WireTurret> {
+pub fn turrets(draw: &AuthoredDrawModel) -> Vec<crate::wire::WireTurret> {
     let t = &draw.primary_turret;
     let mut turrets = Vec::new();
     if !t.turret_fields_valid() {
@@ -139,6 +139,24 @@ pub struct BridgeAssets {
     template_models: HashMap<String, String>,
     /// Tree texture overrides from `W3DTreeDraw` `TextureName = ...` (template -> texture).
     template_textures: HashMap<String, String>,
+}
+
+impl generals_three_transport::AssetSource for BridgeAssets {
+    fn list_maps(&self) -> &[String] {
+        self.list_maps()
+    }
+
+    fn list_models(&self) -> &[String] {
+        self.list_models()
+    }
+
+    fn load_model(&mut self, name: &str) -> Option<Arc<WireW3DModel>> {
+        self.load_model(name)
+    }
+
+    fn load_texture_png(&mut self, name: &str) -> Option<Arc<Vec<u8>>> {
+        self.load_texture_png(name)
+    }
 }
 
 impl BridgeAssets {
@@ -790,7 +808,7 @@ fn compute_bind_global_render_matrices(model: &W3DModel) -> Option<WireW3DHierar
     })
 }
 
-pub(crate) fn is_env_tex(name: &str) -> bool {
+pub fn is_env_tex(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     lower.starts_with("lakedusk") || lower.starts_with("envmap") || lower.starts_with("reflect")
 }

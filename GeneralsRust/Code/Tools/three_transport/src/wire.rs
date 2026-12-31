@@ -10,6 +10,7 @@ use std::sync::Arc;
 /// Summary returned by `GET /api/status`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(any(test, feature = "test-support"), derive(Default))]
 pub struct WireStatus {
     pub ok: bool,
     pub map_path: String,
@@ -26,6 +27,7 @@ pub struct WireStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Default))]
 pub struct WireWorld {
     pub world_revision: u64,
     pub map_name: String,
@@ -143,6 +145,7 @@ pub struct WireWaterArea {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Default))]
 pub struct WireWaterRules {
     pub water_height: f32,
     pub surface_color: [f32; 4],
@@ -188,6 +191,7 @@ pub struct WireGlobalLight {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Default))]
 pub struct WireLighting {
     pub sun_direction: [f32; 3],
     pub sun_color: [f32; 3],
@@ -198,6 +202,7 @@ pub struct WireLighting {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Default))]
 pub struct WireFog {
     pub enabled: bool,
     pub color: [f32; 3],
@@ -218,6 +223,7 @@ pub struct WireBridgeDamage {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Default))]
 pub struct WireFrame {
     pub contamination: Vec<[f32; 7]>,
     pub bridge_damage: Vec<WireBridgeDamage>,
@@ -595,6 +601,7 @@ pub struct WireDynamicLight {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Default))]
 pub struct WireFowGrid {
     pub active: bool,
     pub grid_width: u32,
@@ -635,10 +642,27 @@ pub struct WireCameraShaker {
     pub radius: f32,
 }
 
+pub use generals_presentation::command::CommandAim;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Action {
+    pub source_id: u32,
+    pub name: String,
+    pub label: String,
+    pub kind: &'static str,
+    pub target: CommandAim,
+    pub enabled: bool,
+    pub status: &'static str,
+    pub progress: Option<f32>,
+    pub cost: Option<u32>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Default))]
 pub struct WireHud {
-    pub actions: Vec<crate::actions::Action>,
+    pub actions: Vec<Action>,
     pub rank: u32,
     pub rank_progress: i32,
     pub promotion_points: i32,
@@ -894,7 +918,10 @@ pub struct PublishedFrame {
 
 impl PublishedFrame {
     pub fn new(frame: Arc<WireFrame>) -> Self {
-        Self { frame, retained_grid: None }
+        Self {
+            frame,
+            retained_grid: None,
+        }
     }
 
     /// Install the full snapshot and return a cheap stream delta. Never carry
@@ -904,7 +931,10 @@ impl PublishedFrame {
             && next.world_revision == self.frame.world_revision
             && next.fow_revision == self.frame.fow_revision
         {
-            self.frame.fow_grid.clone().or_else(|| self.retained_grid.take())
+            self.frame
+                .fow_grid
+                .clone()
+                .or_else(|| self.retained_grid.take())
         } else {
             None
         };
@@ -916,8 +946,19 @@ impl PublishedFrame {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ServerMessage {
-    Frame { data: PublishedFrame },
-    WorldChanged { world_revision: u64, map_path: String },
-    Ack { command: String, ok: bool, detail: Option<String> },
-    Error { message: String },
+    Frame {
+        data: PublishedFrame,
+    },
+    WorldChanged {
+        world_revision: u64,
+        map_path: String,
+    },
+    Ack {
+        command: String,
+        ok: bool,
+        detail: Option<String>,
+    },
+    Error {
+        message: String,
+    },
 }

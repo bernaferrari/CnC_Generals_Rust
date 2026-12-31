@@ -463,6 +463,9 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                 .queue;
             assert_eq!(queue[0].cost_supplies, charge);
             assert!(queue[0].is_upgrade);
+            // Replay the command row without the world, command catalog or
+            // presentation frame. Another world can reuse the producer ID.
+            let detached = queued.panel().selection.unwrap().clone();
             let panel = actions(&queued);
             assert!(!panel.iter().any(|a| a.name == upgrade.name && a.enabled));
             // A second match can reuse the exact same actor ID without inheriting the queue.
@@ -474,6 +477,10 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             assert_eq!(peer_plant, plant);
             peer.advance();
             let other = CommandFrame::capture(peer.logic_mut(), 0, vec![peer_plant]).unwrap();
+            // The same enabled upgrade and object ID exist in both matches.
+            // An offer from one match cannot authorize a command in its peer.
+            assert!(resolve(&pf, &peer, plant.0, &upgrade.name, None, None).is_err());
+            assert!(resolve(&other, &peer, plant.0, &upgrade.name, None, None).is_ok());
             drop(peer);
             for before in [&pf, &other] {
                 assert!(
@@ -497,6 +504,16 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             let refunded = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
             assert_eq!(queued.frame().frame.0, 663);
             assert_eq!(refunded.frame().frame.0, 664);
+            assert!(resolve(&queued, &game, plant.0, &cancel.name, None, None).is_err());
+            let replay = panel_actions(CommandPanel {
+                selection: Some(&detached),
+                ..Default::default()
+            });
+            let captured: Vec<_> = panel.iter().filter(|a| a.source_id == plant.0).collect();
+            assert_eq!(
+                serde_json::to_value(replay).unwrap(),
+                serde_json::to_value(captured).unwrap()
+            );
             assert_eq!(refunded.frame().local.supplies, pf.frame().local.supplies);
             assert!(
                 refunded

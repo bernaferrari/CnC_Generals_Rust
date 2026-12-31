@@ -3,7 +3,6 @@ use crate::{
     assets::BridgeAssets,
     field::{self, Field, Point, SCALE, SEPARATION},
     rangers::{self, Squad},
-    session,
     wire::WireWorld,
 };
 use anyhow::{Context, Result, anyhow, ensure};
@@ -68,7 +67,7 @@ impl Operation {
         let pf = sim
             .build_presentation_frame(0)
             .map_err(|e| anyhow!("{e}"))?;
-        let world = session::build_wire_world(&pf, &path, revision, vec![], assets);
+        let world = generals_three_bridge::build_wire_world(&pf, &path, revision, vec![], assets);
         ensure!(world.heightmap.is_some(), "No retail terrain for {map}");
         let field = Field::survey_map(&world, &mission)?;
         let origin = field.origin;
@@ -343,7 +342,7 @@ impl Operation {
             };
             let infantry = matches!(tag, "ranger" | "sentry") || key == UNIT_MODELS[field::REBEL];
             let moving = tag == "unit" || infantry;
-            let firing = (infantry && host.status.is_firing_weapon)
+            let firing = (infantry && host.status.weapon.firing)
                 || tag == "tower"
                     && state
                         .events

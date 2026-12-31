@@ -69,6 +69,7 @@ members = [
     "Code/Tools/ImagePacker",
     "Code/Tools/MapCacheBuilder",
     "Code/Tools/three_bridge",
+    "Code/Tools/three_transport",
 
 ]
 

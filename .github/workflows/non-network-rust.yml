@@ -196,8 +196,15 @@ jobs:
             exit 1
           fi
 
-      - name: Check simulation, domain and presentation dependency direction
-        run: python3 Code/Main/scripts/check_engine_dependencies.py
+      - name: Check engine and client dependency direction
+        run: |
+          python3 -m unittest discover -s Code/Main/scripts -p test_engine_dependencies.py
+          python3 Code/Main/scripts/check_engine_dependencies.py
+
+      - name: Test shared command contracts and isolated web hosts without retail assets
+        run: >-
+          cargo test --locked --lib
+          -p generals_game_domain -p generals_presentation -p generals-three-transport
 
       - name: Check supported non-network libraries
         run: >-

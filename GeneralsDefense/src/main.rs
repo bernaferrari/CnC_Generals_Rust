@@ -2,20 +2,10 @@
 //! live on one owning thread. HTTP requests carry orders or request snapshots.
 #![recursion_limit = "512"]
 
-// The existing bridge is a binary target. Compile its unmodified readers and
-// world exporter here, without adding a mode to the parity workspace.
-#[allow(dead_code)]
-mod actions;
+// Defense shares static retail data only. Switchback owns every live order.
+use generals_three_bridge::{assets, wire};
+
 mod actors;
-#[allow(dead_code)]
-#[path = "../../GeneralsRust/Code/Tools/three_bridge/src/assets.rs"]
-mod assets;
-#[allow(dead_code)]
-#[path = "../../GeneralsRust/Code/Tools/three_bridge/src/combat.rs"]
-mod combat;
-#[allow(dead_code)]
-#[path = "../../GeneralsRust/Code/Tools/three_bridge/src/destruction.rs"]
-mod destruction;
 mod field;
 mod operation;
 #[cfg(test)]
@@ -24,17 +14,10 @@ mod portraits;
 mod rangers;
 mod routes;
 mod server;
-#[allow(dead_code)]
-#[path = "../../GeneralsRust/Code/Tools/three_bridge/src/session.rs"]
-mod session;
 #[cfg(test)]
 #[allow(dead_code)]
 #[path = "../../Switchback/examples/support/mod.rs"]
 mod support;
-#[allow(dead_code)]
-#[path = "../../GeneralsRust/Code/Tools/three_bridge/src/wire.rs"]
-mod wire;
-
 use anyhow::{Context, Result, anyhow, ensure};
 use assets::BridgeAssets;
 use generals_main::parallel_harness::SharedSkirmishAssets;

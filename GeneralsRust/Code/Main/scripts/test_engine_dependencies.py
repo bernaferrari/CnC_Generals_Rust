@@ -9,7 +9,7 @@ from check_engine_dependencies import dependency_errors
 
 
 class EngineDependencies(unittest.TestCase):
-    def check(self, sim="", presentation="", common="", domain=""):
+    def check(self, sim="", presentation="", common="", domain="", transport="", main=""):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "Cargo.toml").write_text(
@@ -20,6 +20,8 @@ class EngineDependencies(unittest.TestCase):
                 "generals_game_domain": domain,
                 "generals_presentation": presentation,
                 "generals-sim": sim,
+                "generals_main": main,
+                "generals-three-transport": transport,
                 "game_engine": common,
                 "game-client-rust": "",
                 "rodio": "",
@@ -66,3 +68,13 @@ class EngineDependencies(unittest.TestCase):
         self.assertEqual(2, len(errors))
         self.assertIn("generals-sim depends on rodio", errors[0])
         self.assertIn("generals-sim depends on wgpu", errors[1])
+
+    def test_transport_takes_presentation_values_but_cannot_open_a_match(self):
+        presentation = '[dependencies]\ngenerals_presentation.path = "../generals_presentation"'
+        self.assertEqual([], self.check(transport=presentation))
+        errors = self.check(transport=presentation + '\ngenerals_main.path = "../generals_main"')
+        self.assertTrue(any("generals-three-transport depends on generals_main" in e for e in errors))
+
+    def test_native_client_never_needs_the_experimental_web_transport(self):
+        errors = self.check(main='[dependencies]\ngenerals-three-transport.path = "../generals-three-transport"')
+        self.assertEqual(["generals_main depends on generals-three-transport"], errors)

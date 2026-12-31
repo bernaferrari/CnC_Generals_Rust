@@ -10,6 +10,8 @@ name = "generals-three-bridge"
 path = "src/main.rs"
 
 [dependencies]
+generals-three-transport = { path = "../three_transport" }
+generals_presentation = { path = "../../GameEngine/Presentation" }
 generals_main = { path = "../../Main", features = ["game_client"] }
 game_engine = { path = "../../GameEngine/Common" }
 generals-sim = { path = "../../GameEngine/Sim" }
@@ -20,21 +22,16 @@ base64.workspace = true
 bytemuck.workspace = true
 clap.workspace = true
 env_logger.workspace = true
-futures-util.workspace = true
 glam.workspace = true
-http-body-util.workspace = true
-hyper = { workspace = true, features = ["http1", "server"] }
-hyper-util = { workspace = true, features = ["tokio", "http1", "server"] }
 image.workspace = true
 log.workspace = true
-parking_lot.workspace = true
 png.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
-tokio-tungstenite.workspace = true
 
 [dev-dependencies]
+generals-three-transport = { path = "../three_transport", features = ["test-support"] }
 game_client = { path = "../../GameEngine/GameClient", package = "game-client-rust" }
 
 [lints]

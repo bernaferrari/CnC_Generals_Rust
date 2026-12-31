@@ -543,21 +543,21 @@ pub(super) struct PendingWeaponCommand {
     pub(super) options: u32,
 }
 
+use generals_game_domain::command_options::SpecialPowerCommandOption as ButtonOptions;
+
 impl PendingWeaponCommand {
     /// C++ `USES_MINE_CLEARING_WEAPONSET`: the control bar sends
     /// `MSG_SET_MINE_CLEARING_DETAIL` to the vetted selection before it arms
     /// this otherwise ordinary `FIRE_WEAPON` target command.
     pub(super) fn uses_mine_clearing_weapon_set(&self) -> bool {
-        const USES_MINE_CLEARING_WEAPONSET: u32 = 0x0020_0000;
-        self.options & USES_MINE_CLEARING_WEAPONSET != 0
+        ButtonOptions::from_bits_retain(self.options).contains(ButtonOptions::USES_MINE_CLEARING_WEAPONSET)
     }
 
     /// C++ `ATTACK_OBJECTS_POSITION`: an object validates the click, but the
     /// weapon attacks the terrain location under that object rather than its
     /// object ID.
     pub(super) fn attacks_object_position(&self) -> bool {
-        const ATTACK_OBJECTS_POSITION: u32 = 0x0000_1000;
-        self.options & ATTACK_OBJECTS_POSITION != 0
+        ButtonOptions::from_bits_retain(self.options).contains(ButtonOptions::ATTACK_OBJECTS_POSITION)
     }
 }
 
@@ -574,25 +574,22 @@ pub(super) struct PendingCombatDropCommand {
 }
 
 impl PendingCombatDropCommand {
-    const NEED_OBJECT_TARGET: u32 = 0x0000_0001 | 0x0000_0002 | 0x0000_0004;
-    const NEED_TARGET_POSITION: u32 = 0x0000_0020;
-
     /// Non-ControlBar callers only have a location-valued host command, so
     /// they retain the pre-existing location-only behavior rather than
     /// claiming an unparsed object-target capability.
     pub(super) const fn position_only() -> Self {
         Self {
-            options: Self::NEED_TARGET_POSITION,
+            options: ButtonOptions::NEED_TARGET_POS.bits(),
         }
     }
 
     /// C++ `COMMAND_OPTION_NEED_OBJECT_TARGET`: enemy, neutral, or ally.
     pub(super) fn accepts_object_target(&self) -> bool {
-        self.options & Self::NEED_OBJECT_TARGET != 0
+        self.options & ButtonOptions::OBJECT_RELATIONSHIPS.bits() != 0
     }
 
     pub(super) fn accepts_position_target(&self) -> bool {
-        self.options & Self::NEED_TARGET_POSITION != 0
+        self.options & ButtonOptions::NEED_TARGET_POS.bits() != 0
     }
 }
 

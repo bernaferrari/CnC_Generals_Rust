@@ -117,7 +117,7 @@ impl Actors {
             .host_object_mut(id)
             .context("missing newly admitted object")?;
         o.set_ai_attitude(HostAiAttitude::Sleep);
-        o.auto_acquire_idle_bits = 0;
+        o.orders.auto_acquire_idle_bits = 0;
         o.set_status_no_collisions(true);
         o.set_indestructible(true);
         self.live.insert(
@@ -192,13 +192,13 @@ impl Actors {
             }
             let actor = self.live.get_mut(&role).context("missing emplacement")?;
             let object = world.host_object_mut(actor.id).context("missing tower")?;
-            object.experience.level = match tower.level {
+            object.veterancy.experience.level = match tower.level {
                 1 => VeterancyLevel::Rookie,
                 2 => VeterancyLevel::Veteran,
                 _ => VeterancyLevel::Elite,
             };
             // The draw module supplies yaw in degrees relative to the fixed hull.
-            object.turret_ai.turret_angle_deg =
+            object.turrets.turret_ai.turret_angle_deg =
                 (tower.facing + object.get_orientation()).to_degrees();
             if tower.cd > actor.cooldown {
                 actor.flash_until = plan.ticks + 3;

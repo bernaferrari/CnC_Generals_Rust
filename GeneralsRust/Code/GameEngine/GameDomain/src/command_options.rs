@@ -33,3 +33,21 @@ bitflags! {
         const MUST_BE_STOPPED = 0x00800000;
     }
 }
+
+impl SpecialPowerCommandOption {
+    /// ControlBar.h:129–132. A prisoner requires an object selection but
+    /// carries no enemy, ally or neutral relationship restriction by itself.
+    pub const OBJECT_RELATIONSHIPS: Self = Self::NEED_TARGET_ENEMY_OBJECT
+        .union(Self::NEED_TARGET_NEUTRAL_OBJECT)
+        .union(Self::NEED_TARGET_ALLY_OBJECT);
+}
+
+#[test]
+fn object_relationships_are_only_the_three_retail_allegiance_bits() {
+    use SpecialPowerCommandOption as Options;
+    assert_eq!(Options::OBJECT_RELATIONSHIPS.bits(), 0x07);
+    assert!(
+        !Options::OBJECT_RELATIONSHIPS
+            .intersects(Options::NEED_TARGET_PRISONER | Options::NEED_TARGET_POS)
+    );
+}

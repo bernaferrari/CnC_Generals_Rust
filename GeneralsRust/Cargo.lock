@@ -3429,24 +3429,38 @@ dependencies = [
  "bytemuck",
  "clap",
  "env_logger",
- "futures-util",
  "game-client-rust",
  "game_engine",
  "generals-sim",
+ "generals-three-transport",
  "generals_main",
+ "generals_presentation",
  "glam",
- "http-body-util",
- "hyper 1.11.1",
- "hyper-util",
  "image",
  "log",
- "parking_lot",
  "png",
  "serde",
  "serde_json",
  "tokio",
- "tokio-tungstenite",
  "ww3d-renderer-3d",
+]
+
+[[package]]
+name = "generals-three-transport"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "generals_presentation",
+ "http-body-util",
+ "hyper 1.11.1",
+ "hyper-util",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

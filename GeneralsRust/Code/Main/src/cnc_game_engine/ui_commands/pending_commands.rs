@@ -1,3 +1,5 @@
+use generals_game_domain::command_options::SpecialPowerCommandOption as ButtonOptions;
+
 impl CnCGameEngine {
     /// C++ `TheInGameUI->getGUICommand()` option bits, or `None` when no
     /// GUI command is armed (force-attack then uses current-selection pick).
@@ -37,7 +39,7 @@ impl CnCGameEngine {
         matches!(
             kind,
             PendingMapCommand::SpecialPower(_) | PendingMapCommand::ShortcutSpecialPower { .. }
-        ) && (self.pending_command_option_bits(kind) & Self::NEED_TARGET_POS) != 0
+        ) && (self.pending_command_option_bits(kind) & ButtonOptions::NEED_TARGET_POS.bits()) != 0
     }
 
     /// Prime the immutable host-side barrel-topology catalogue for every
@@ -255,14 +257,6 @@ impl CnCGameEngine {
         });
     }
 
-    const NEED_TARGET_ENEMY_OBJECT: u32 = 0x0000_0001;
-    const NEED_TARGET_NEUTRAL_OBJECT: u32 = 0x0000_0002;
-    const NEED_TARGET_ALLY_OBJECT: u32 = 0x0000_0004;
-    const NEED_TARGET_POS: u32 = 0x0000_0020;
-    const NEED_OBJECT_TARGET: u32 = Self::NEED_TARGET_ENEMY_OBJECT
-        | Self::NEED_TARGET_NEUTRAL_OBJECT
-        | Self::NEED_TARGET_ALLY_OBJECT;
-
     fn filter_pending_map_target(
         &self,
         kind: &PendingMapCommand,
@@ -272,7 +266,7 @@ impl CnCGameEngine {
             return None;
         };
         let options = self.pending_command_option_bits(kind);
-        if options & Self::NEED_OBJECT_TARGET == 0 {
+        if options & ButtonOptions::OBJECT_RELATIONSHIPS.bits() == 0 {
             return Some(tid);
         }
         if self.pending_target_relationship_allowed(options, tid) {
@@ -288,11 +282,7 @@ impl CnCGameEngine {
         }
         match kind {
             PendingMapCommand::SpecialPower(power) => special_power_pending_options(power),
-            PendingMapCommand::UnitAbility(_) => {
-                Self::NEED_TARGET_ENEMY_OBJECT
-                    | Self::NEED_TARGET_NEUTRAL_OBJECT
-                    | Self::NEED_TARGET_ALLY_OBJECT
-            }
+            PendingMapCommand::UnitAbility(_) => ButtonOptions::OBJECT_RELATIONSHIPS.bits(),
             _ => 0,
         }
     }
@@ -302,9 +292,9 @@ impl CnCGameEngine {
         options: u32,
         target: crate::game_logic::ObjectId,
     ) -> bool {
-        let needs_enemy = options & Self::NEED_TARGET_ENEMY_OBJECT != 0;
-        let needs_neutral = options & Self::NEED_TARGET_NEUTRAL_OBJECT != 0;
-        let needs_ally = options & Self::NEED_TARGET_ALLY_OBJECT != 0;
+        let needs_enemy = options & ButtonOptions::NEED_TARGET_ENEMY_OBJECT.bits() != 0;
+        let needs_neutral = options & ButtonOptions::NEED_TARGET_NEUTRAL_OBJECT.bits() != 0;
+        let needs_ally = options & ButtonOptions::NEED_TARGET_ALLY_OBJECT.bits() != 0;
         if !(needs_enemy || needs_neutral || needs_ally) {
             return true;
         }
@@ -347,8 +337,8 @@ impl CnCGameEngine {
         filtered_target: Option<crate::game_logic::ObjectId>,
     ) -> bool {
         let options = self.pending_command_option_bits(kind);
-        let needs_object = options & Self::NEED_OBJECT_TARGET != 0;
-        let needs_pos = options & Self::NEED_TARGET_POS != 0;
+        let needs_object = options & ButtonOptions::OBJECT_RELATIONSHIPS.bits() != 0;
+        let needs_pos = options & ButtonOptions::NEED_TARGET_POS.bits() != 0;
         match kind {
             PendingMapCommand::UnitAbility(_) => filtered_target.is_some(),
             PendingMapCommand::SpecialPower(_)

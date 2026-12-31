@@ -1,14 +1,14 @@
 //! Hyper HTTP/1.1 + Tokio-Tungstenite WebSocket server for `GeneralsThree`.
 
-use crate::session::SharedBridgeState;
 use crate::wire::{ClientCommand, ServerMessage};
+use crate::{AssetSource, SharedBridgeState};
 use anyhow::Result;
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
-    CACHE_CONTROL, CONNECTION, CONTENT_TYPE, SEC_WEBSOCKET_ACCEPT, UPGRADE,
+    CACHE_CONTROL, CONNECTION, CONTENT_TYPE, HeaderValue, SEC_WEBSOCKET_ACCEPT, UPGRADE,
 };
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -26,9 +26,16 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 
 type BoxBody = Full<Bytes>;
 
-pub async fn run_http_server(addr: SocketAddr, state: Arc<SharedBridgeState>) -> Result<()> {
+/// Serve a single host until its listener fails or this future is dropped.
+pub async fn run_http_server<A: AssetSource>(
+    addr: SocketAddr,
+    state: Arc<SharedBridgeState<A>>,
+) -> Result<()> {
     let listener = TcpListener::bind(addr).await?;
-    info!("Generals Three Bridge listening on http://{}", listener.local_addr()?);
+    info!(
+        "Generals Three Bridge listening on http://{}",
+        listener.local_addr()?
+    );
     loop {
         let (stream, peer) = listener.accept().await?;
         let io = TokioIo::new(stream);
@@ -51,39 +58,40 @@ pub async fn run_http_server(addr: SocketAddr, state: Arc<SharedBridgeState>) ->
 
 fn with_cors(mut resp: Response<BoxBody>) -> Response<BoxBody> {
     let h = resp.headers_mut();
-    h.insert(ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
+    h.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     h.insert(
         ACCESS_CONTROL_ALLOW_METHODS,
-        "GET, POST, OPTIONS".parse().unwrap(),
+        HeaderValue::from_static("GET, POST, OPTIONS"),
     );
     h.insert(
         ACCESS_CONTROL_ALLOW_HEADERS,
-        "Content-Type".parse().unwrap(),
+        HeaderValue::from_static("Content-Type"),
     );
     resp
 }
 
+fn response(status: StatusCode, content_type: &'static str, bytes: Bytes) -> Response<BoxBody> {
+    let mut response = Response::new(Full::new(bytes));
+    *response.status_mut() = status;
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    with_cors(response)
+}
+
 fn json_response<T: serde::Serialize>(status: StatusCode, value: &T) -> Response<BoxBody> {
     match serde_json::to_vec(value) {
-        Ok(bytes) => {
-            let resp = Response::builder()
-                .status(status)
-                .header(CONTENT_TYPE, "application/json")
-                .body(Full::new(Bytes::from(bytes)))
-                .unwrap();
-            with_cors(resp)
-        }
+        Ok(bytes) => response(status, "application/json", Bytes::from(bytes)),
         Err(err) => text_response(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
 }
 
 fn text_response(status: StatusCode, body: &str) -> Response<BoxBody> {
-    let resp = Response::builder()
-        .status(status)
-        .header(CONTENT_TYPE, "text/plain; charset=utf-8")
-        .body(Full::new(Bytes::from(body.to_owned())))
-        .unwrap();
-    with_cors(resp)
+    response(
+        status,
+        "text/plain; charset=utf-8",
+        Bytes::copy_from_slice(body.as_bytes()),
+    )
 }
 
 fn percent_decode(input: &str) -> String {
@@ -91,14 +99,14 @@ fn percent_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(val) = u8::from_str_radix(hex, 16) {
-                    out.push(val);
-                    i += 3;
-                    continue;
-                }
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(val) = u8::from_str_radix(hex, 16)
+        {
+            out.push(val);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -107,28 +115,20 @@ fn percent_decode(input: &str) -> String {
 }
 
 fn query_param<'a>(query: Option<&'a str>, key: &str) -> Option<&'a str> {
-    let q = query?;
-    for pair in q.split('&') {
-        if let Some((k, v)) = pair.split_once('=') {
-            if k == key {
-                return Some(v);
-            }
-        }
-    }
-    None
+    query?
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find_map(|(k, v)| (k == key).then_some(v))
 }
 
-async fn handle_request(
+async fn handle_request<A: AssetSource>(
     req: Request<Incoming>,
-    state: Arc<SharedBridgeState>,
+    state: Arc<SharedBridgeState<A>>,
 ) -> Result<Response<BoxBody>, Infallible> {
     if req.method() == Method::OPTIONS {
-        return Ok(with_cors(
-            Response::builder()
-                .status(StatusCode::NO_CONTENT)
-                .body(Full::new(Bytes::new()))
-                .unwrap(),
-        ));
+        let mut resp = Response::new(Full::new(Bytes::new()));
+        *resp.status_mut() = StatusCode::NO_CONTENT;
+        return Ok(with_cors(resp));
     }
 
     let path = req.uri().path().to_owned();
@@ -148,7 +148,10 @@ async fn handle_request(
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
         let Some(ws_key) = ws_key else {
-            return Ok(text_response(StatusCode::BAD_REQUEST, "missing sec-websocket-key"));
+            return Ok(text_response(
+                StatusCode::BAD_REQUEST,
+                "missing sec-websocket-key",
+            ));
         };
         let accept = derive_accept_key(ws_key.as_bytes());
         let upgrade_fut = hyper::upgrade::on(req);
@@ -173,7 +176,9 @@ async fn handle_request(
             .header(CONNECTION, "Upgrade")
             .header(SEC_WEBSOCKET_ACCEPT, accept)
             .body(Full::new(Bytes::new()))
-            .unwrap();
+            .unwrap_or_else(|_| {
+                text_response(StatusCode::BAD_REQUEST, "Invalid WebSocket upgrade")
+            });
         return Ok(resp);
     }
 
@@ -191,14 +196,17 @@ async fn handle_request(
                 ));
             }
             Err(err) => {
-                return Ok(text_response(StatusCode::BAD_REQUEST, &format!("invalid command: {err}")));
+                return Ok(text_response(
+                    StatusCode::BAD_REQUEST,
+                    &format!("invalid command: {err}"),
+                ));
             }
         }
     }
 
     let resp = match path.as_str() {
         "/api/status" => {
-            let status = state.status.read().clone();
+            let status = state.view.read().status.clone();
             json_response(StatusCode::OK, &status)
         }
         "/api/world" => {
@@ -238,7 +246,8 @@ async fn handle_request(
             match model {
                 Some(m) => {
                     let mut resp = json_response(StatusCode::OK, &*m);
-                    resp.headers_mut().insert(CACHE_CONTROL, "no-store".parse().unwrap());
+                    resp.headers_mut()
+                        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
                     resp
                 }
                 None => text_response(StatusCode::NOT_FOUND, &format!("Model not found: {name}")),
@@ -249,13 +258,13 @@ async fn handle_request(
             let png = state.assets.lock().load_texture_png(&name);
             match png {
                 Some(bytes) => {
-                    let resp = Response::builder()
-                        .status(StatusCode::OK)
-                        .header(CONTENT_TYPE, "image/png")
-                        .header(CACHE_CONTROL, "public, max-age=3600")
-                        .body(Full::new(Bytes::from((*bytes).clone())))
-                        .unwrap();
-                    with_cors(resp)
+                    let mut resp =
+                        response(StatusCode::OK, "image/png", Bytes::from((*bytes).clone()));
+                    resp.headers_mut().insert(
+                        CACHE_CONTROL,
+                        HeaderValue::from_static("public, max-age=3600"),
+                    );
+                    resp
                 }
                 None => text_response(StatusCode::NOT_FOUND, &format!("Texture not found: {name}")),
             }
@@ -267,20 +276,26 @@ async fn handle_request(
 }
 
 fn subscribe(
-    view: &crate::session::PublishedView,
+    view: &crate::PublishedView,
     events: &tokio::sync::broadcast::Sender<ServerMessage>,
     previous: Option<u64>,
-) -> (tokio::sync::broadcast::Receiver<ServerMessage>, u64, Vec<ServerMessage>) {
+) -> (
+    tokio::sync::broadcast::Receiver<ServerMessage>,
+    u64,
+    Vec<ServerMessage>,
+) {
     let revision = view.world.world_revision;
     let mut messages = Vec::with_capacity(2);
     if previous.is_some_and(|old| old != revision) {
         messages.push(view.map_change());
     }
-    messages.push(ServerMessage::Frame { data: view.frame.clone() });
+    messages.push(ServerMessage::Frame {
+        data: view.frame.clone(),
+    });
     (events.subscribe(), revision, messages)
 }
 
-async fn handle_ws<S>(ws: WebSocketStream<S>, state: Arc<SharedBridgeState>)
+async fn handle_ws<S, A: AssetSource>(ws: WebSocketStream<S>, state: Arc<SharedBridgeState<A>>)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
 {
@@ -291,7 +306,9 @@ where
             if let ServerMessage::WorldChanged { world_revision, .. } = &message {
                 revision = *world_revision;
             }
-            let Ok(text) = serde_json::to_string(&message) else { return };
+            let Ok(text) = serde_json::to_string(&message) else {
+                return;
+            };
             if sender.send(Message::Text(text.into())).await.is_err() {
                 return;
             }
@@ -338,8 +355,9 @@ where
     }
 }
 
-#[cfg(test)]
-pub(crate) fn check_lag_recovery(
+/// Exercise slow-subscriber recovery with a host-provided snapshot and delta.
+#[cfg(any(test, feature = "test-support"))]
+pub fn check_lag_recovery(
     world: Arc<crate::wire::WireWorld>,
     frame: Arc<crate::wire::WireFrame>,
     shared: Arc<crate::wire::WireFrame>,
@@ -348,7 +366,8 @@ pub(crate) fn check_lag_recovery(
     // Lose both the map notification and its full shroud in a
     // one-slot queue. Even paused, the new subscription must
     // recover both immediately and never replay the old delta.
-    let mut view = crate::session::PublishedView {
+    let mut view = crate::PublishedView {
+        status: Default::default(),
         world: world.clone(),
         frame: wire::PublishedFrame::new(frame.clone()),
     };
@@ -372,7 +391,10 @@ pub(crate) fn check_lag_recovery(
         wire::ServerMessage::Frame { .. }
     ] if *world_revision == now));
     let recovered = serde_json::to_value(&messages[1]).unwrap();
-    assert_eq!(recovered["data"]["fowGrid"], serde_json::to_value(&frame.fow_grid).unwrap());
+    assert_eq!(
+        recovered["data"]["fowGrid"],
+        serde_json::to_value(&frame.fow_grid).unwrap()
+    );
     assert_eq!(recovered["data"]["frame"], partial.frame);
     assert!(matches!(resumed.try_recv(), Err(TryRecvError::Empty)));
     view.publish(None, partial, &events);
@@ -380,3 +402,6 @@ pub(crate) fn check_lag_recovery(
     assert!(live["data"].get("fowGrid").is_none());
     assert_eq!(subscribe(&view, &events, Some(now)).2.len(), 1);
 }
+
+#[cfg(test)]
+mod tests;

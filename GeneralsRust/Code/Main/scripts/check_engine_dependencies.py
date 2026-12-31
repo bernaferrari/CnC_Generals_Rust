@@ -12,6 +12,7 @@ SIM = "generals-sim"
 ALLOWED_WORKSPACE = {
     DOMAIN: set(),
     "generals_presentation": {DOMAIN},
+    "generals-three-transport": {DOMAIN, "generals_presentation"},
     SIM: {
         DOMAIN, "generals_map", "ww3d-collision", "game_engine",
         # Common's current CPU-side support libraries.
@@ -56,6 +57,11 @@ def dependency_errors(workspace: Path) -> list[str]:
                 f"{root} depends on {name}. Inspect with cargo tree -p {root} "
                 f"--edges normal --all-features --target all -i {name}"
             )
+    # The native client is the primary engine. Its normal dependency graph
+    # must never require the experimental HTTP/WebSocket host or protocol.
+    if "generals_main" in packages:
+        for name in sorted(dependencies("generals_main") & {"generals-three-bridge", "generals-three-transport"}):
+            errors.append(f"generals_main depends on {name}")
     return errors
 
 
