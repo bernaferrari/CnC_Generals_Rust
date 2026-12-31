@@ -28,6 +28,7 @@ pub struct Camera {
     view_matrix: Mat4,
     projection_matrix: Mat4,
     view_projection_matrix: Mat4,
+    frustum: Frustum,
     matrices_dirty: bool,
 }
 
@@ -47,6 +48,7 @@ impl Camera {
             view_matrix: Mat4::IDENTITY,
             projection_matrix: Mat4::IDENTITY,
             view_projection_matrix: Mat4::IDENTITY,
+            frustum: Frustum::default(),
             matrices_dirty: true,
         }
     }
@@ -153,6 +155,7 @@ impl Camera {
         };
 
         self.view_projection_matrix = self.projection_matrix * self.view_matrix;
+        self.frustum = Frustum::from_view_projection(self.view_projection_matrix);
         self.matrices_dirty = false;
     }
 
@@ -173,81 +176,7 @@ impl Camera {
 
     pub fn is_sphere_visible(&mut self, sphere: &BoundingSphere) -> bool {
         self.update_matrices();
-        // Proper frustum culling using 6 frustum planes
-        // Extract planes from view-projection matrix (Gribb-Hartmann method)
-        let vp = self.view_projection_matrix;
-
-        // Test sphere against each plane
-        // Plane equation: normal.dot(point) + d = 0
-        // For each frustum plane, check if sphere is outside
-
-        // Left plane: row3 + row0
-        let left = Vec3::new(
-            vp.w_axis.x + vp.x_axis.x,
-            vp.w_axis.y + vp.x_axis.y,
-            vp.w_axis.z + vp.x_axis.z,
-        );
-        let left_d = vp.w_axis.w + vp.x_axis.w;
-        if left.dot(sphere.center) + left_d < -sphere.radius {
-            return false;
-        }
-
-        // Right plane: row3 - row0
-        let right = Vec3::new(
-            vp.w_axis.x - vp.x_axis.x,
-            vp.w_axis.y - vp.x_axis.y,
-            vp.w_axis.z - vp.x_axis.z,
-        );
-        let right_d = vp.w_axis.w - vp.x_axis.w;
-        if right.dot(sphere.center) + right_d < -sphere.radius {
-            return false;
-        }
-
-        // Bottom plane: row3 + row1
-        let bottom = Vec3::new(
-            vp.w_axis.x + vp.y_axis.x,
-            vp.w_axis.y + vp.y_axis.y,
-            vp.w_axis.z + vp.y_axis.z,
-        );
-        let bottom_d = vp.w_axis.w + vp.y_axis.w;
-        if bottom.dot(sphere.center) + bottom_d < -sphere.radius {
-            return false;
-        }
-
-        // Top plane: row3 - row1
-        let top = Vec3::new(
-            vp.w_axis.x - vp.y_axis.x,
-            vp.w_axis.y - vp.y_axis.y,
-            vp.w_axis.z - vp.y_axis.z,
-        );
-        let top_d = vp.w_axis.w - vp.y_axis.w;
-        if top.dot(sphere.center) + top_d < -sphere.radius {
-            return false;
-        }
-
-        // Near plane: row3 + row2
-        let near = Vec3::new(
-            vp.w_axis.x + vp.z_axis.x,
-            vp.w_axis.y + vp.z_axis.y,
-            vp.w_axis.z + vp.z_axis.z,
-        );
-        let near_d = vp.w_axis.w + vp.z_axis.w;
-        if near.dot(sphere.center) + near_d < -sphere.radius {
-            return false;
-        }
-
-        // Far plane: row3 - row2
-        let far = Vec3::new(
-            vp.w_axis.x - vp.z_axis.x,
-            vp.w_axis.y - vp.z_axis.y,
-            vp.w_axis.z - vp.z_axis.z,
-        );
-        let far_d = vp.w_axis.w - vp.z_axis.w;
-        if far.dot(sphere.center) + far_d < -sphere.radius {
-            return false;
-        }
-
-        true
+        self.frustum.is_sphere_visible(sphere)
     }
 
 }
@@ -455,88 +384,51 @@ impl SceneBuilder {
     }
 }
 
-/// Frustum for culling
-#[derive(Debug, Clone, Copy)]
+/// Inward planes for WGPU clip space. A default frustum admits all objects.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Frustum {
     planes: [FrustumPlane; 6],
 }
 
-#[derive(Debug, Clone, Copy)]
-struct FrustumPlane {
-    normal: Vec3,
-    distance: f32,
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FrustumPlane {
+    pub normal: Vec3,
+    pub distance: f32,
+}
+
+impl FrustumPlane {
+    pub fn distance_to_point(&self, point: Vec3) -> f32 {
+        self.normal.dot(point) + self.distance
+    }
+}
+
+/// Left, right, bottom, top, near, far. The plane equation is n·p + d >= 0.
+/// DirectX and WGPU clip depth to 0 <= z <= w, so the near plane is row 2.
+/// Normalize all four coefficients so sphere radii stay in world units.
+pub fn extract_frustum_planes(vp: &Mat4) -> [FrustumPlane; 6] {
+    let [x, y, z, w] = [0, 1, 2, 3].map(|i| vp.row(i));
+    [w + x, w - x, w + y, w - y, z, w - z].map(|plane| {
+        let length = plane.truncate().length();
+        // Infinite far planes have no normal. A zero plane leaves culling
+        // conservative without sending infinities to the GPU.
+        if !plane.is_finite() || !length.is_finite() || length <= f32::EPSILON {
+            return FrustumPlane::default();
+        }
+        FrustumPlane {
+            normal: plane.truncate() / length,
+            distance: plane.w / length,
+        }
+    })
 }
 
 impl Frustum {
     pub fn from_view_projection(vp: Mat4) -> Self {
-        let mut planes = [FrustumPlane {
-            normal: Vec3::ZERO,
-            distance: 0.0,
-        }; 6];
-
-        // Extract frustum planes from view-projection matrix
-        // Left plane
-        planes[0] = Self::normalize_plane(
-            vp.w_axis.x + vp.x_axis.x,
-            vp.w_axis.y + vp.x_axis.y,
-            vp.w_axis.z + vp.x_axis.z,
-            vp.w_axis.w + vp.x_axis.w,
-        );
-
-        // Right plane
-        planes[1] = Self::normalize_plane(
-            vp.w_axis.x - vp.x_axis.x,
-            vp.w_axis.y - vp.x_axis.y,
-            vp.w_axis.z - vp.x_axis.z,
-            vp.w_axis.w - vp.x_axis.w,
-        );
-
-        // Bottom plane
-        planes[2] = Self::normalize_plane(
-            vp.w_axis.x + vp.y_axis.x,
-            vp.w_axis.y + vp.y_axis.y,
-            vp.w_axis.z + vp.y_axis.z,
-            vp.w_axis.w + vp.y_axis.w,
-        );
-
-        // Top plane
-        planes[3] = Self::normalize_plane(
-            vp.w_axis.x - vp.y_axis.x,
-            vp.w_axis.y - vp.y_axis.y,
-            vp.w_axis.z - vp.y_axis.z,
-            vp.w_axis.w - vp.y_axis.w,
-        );
-
-        // Near plane
-        planes[4] = Self::normalize_plane(
-            vp.w_axis.x + vp.z_axis.x,
-            vp.w_axis.y + vp.z_axis.y,
-            vp.w_axis.z + vp.z_axis.z,
-            vp.w_axis.w + vp.z_axis.w,
-        );
-
-        // Far plane
-        planes[5] = Self::normalize_plane(
-            vp.w_axis.x - vp.z_axis.x,
-            vp.w_axis.y - vp.z_axis.y,
-            vp.w_axis.z - vp.z_axis.z,
-            vp.w_axis.w - vp.z_axis.w,
-        );
-
-        Self { planes }
-    }
-
-    fn normalize_plane(x: f32, y: f32, z: f32, w: f32) -> FrustumPlane {
-        let length = (x * x + y * y + z * z).sqrt();
-        FrustumPlane {
-            normal: Vec3::new(x / length, y / length, z / length),
-            distance: w / length,
-        }
+        Self { planes: extract_frustum_planes(&vp) }
     }
 
     pub fn is_sphere_visible(&self, sphere: &BoundingSphere) -> bool {
         for plane in &self.planes {
-            let dist = plane.normal.dot(sphere.center) + plane.distance;
+            let dist = plane.distance_to_point(sphere.center);
             if dist < -sphere.radius {
                 return false;
             }
@@ -582,6 +474,29 @@ mod tests {
         assert_eq!(layer.name(), "test_layer");
         assert_eq!(layer.object_count(), 0);
         assert!(layer.is_visible());
+    }
+
+    #[test]
+    fn camera_rebuilds_visibility_with_position_and_projection() {
+        let mut camera = Camera::orthographic("map".into(), 8., 6., 1., 100.);
+        let target = BoundingSphere::new(Vec3::new(20., 0., -4.), 0.5);
+        assert!(!camera.is_sphere_visible(&target));
+        camera.set_position(Vec3::X * 20.);
+        assert!(camera.is_sphere_visible(&target));
+        camera.set_perspective(1., 1., 5., 100.);
+        assert!(!camera.is_sphere_visible(&target));
+        assert!(camera.is_sphere_visible(&BoundingSphere::new(Vec3::new(20., 0., -4.75), 0.5)));
+    }
+
+    #[test]
+    fn infinite_far_plane_does_not_poison_the_remaining_planes() {
+        let projection = Mat4::perspective_infinite_rh(1., 1., 1.);
+        let planes = extract_frustum_planes(&projection);
+        assert!(planes.iter().all(|p| p.normal.is_finite() && p.distance.is_finite()));
+        assert_eq!(planes[5].normal, Vec3::ZERO);
+        let frustum = Frustum::from_view_projection(projection);
+        assert!(frustum.is_sphere_visible(&BoundingSphere::new(-Vec3::Z * 1e8, 1.)));
+        assert!(!frustum.is_sphere_visible(&BoundingSphere::new(-Vec3::Z * 0.5, 0.1)));
     }
 
     #[test]

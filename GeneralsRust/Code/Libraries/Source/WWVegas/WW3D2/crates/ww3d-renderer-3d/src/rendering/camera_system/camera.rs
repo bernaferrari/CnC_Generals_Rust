@@ -38,7 +38,7 @@ pub enum ProjectionResType {
     OutsideFarClip,
 }
 
-/// glam 0.28 has no `Mat4::frustum_rh` (added in 0.29). Vulkan/wgpu [0,1] Z.
+/// Off-center right-handed projection with WGPU depth in [0, 1].
 fn frustum_rh(left: f32, right: f32, bottom: f32, top: f32, z_near: f32, z_far: f32) -> Mat4 {
     let sx = (2.0 * z_near) / (right - left);
     let sy = (2.0 * z_near) / (top - bottom);
@@ -103,8 +103,6 @@ pub struct CameraClass {
     projection_matrix: Mat4,
     /// Cached view-projection matrix
     view_projection_matrix: Mat4,
-    /// Whether matrices are dirty and need recalculation
-    matrices_dirty: bool,
 
     /// Frustum for culling
     frustum: FrustumClass,
@@ -158,14 +156,12 @@ impl CameraClass {
             view_matrix: Mat4::IDENTITY,
             projection_matrix: Mat4::IDENTITY,
             view_projection_matrix: Mat4::IDENTITY,
-            matrices_dirty: true,
             frustum: FrustumClass::new(),
             ref_count: std::sync::atomic::AtomicU32::new(1),
         };
 
         camera.update_aspect_ratio();
         camera.update_matrices();
-        camera.update_frustum();
         camera
     }
 
@@ -181,8 +177,7 @@ impl CameraClass {
             self.view_plane_max.y = self.view_plane_max.x / aspect_ratio;
         }
         self.update_fov_from_view_plane();
-        self.matrices_dirty = true;
-        self.update_frustum();
+        self.update_matrices();
     }
 
     /// Set viewport
@@ -197,54 +192,45 @@ impl CameraClass {
 
     /// Get projection matrix
     pub fn get_projection_matrix(&mut self) -> Mat4 {
-        if self.matrices_dirty {
-            self.update_matrices();
-        }
         self.projection_matrix
     }
 
-    /// Get cached projection matrix (assumes matrices are up to date)
+    /// Get cached projection matrix
     pub fn get_cached_projection_matrix(&self) -> Mat4 {
         self.projection_matrix
     }
 
     /// Get view matrix
     pub fn get_view_matrix(&mut self) -> Mat4 {
-        if self.matrices_dirty {
-            self.update_matrices();
-        }
         self.view_matrix
     }
 
-    /// Get cached view matrix (assumes matrices are up to date)
+    /// Get cached view matrix
     pub fn get_cached_view_matrix(&self) -> Mat4 {
         self.view_matrix
     }
 
     /// Get view-projection matrix
     pub fn get_view_projection_matrix(&mut self) -> Mat4 {
-        if self.matrices_dirty {
-            self.update_matrices();
-        }
         self.view_projection_matrix
     }
 
-    /// Get cached view-projection matrix (assumes matrices are up to date)
+    /// Get cached view-projection matrix
     pub fn get_cached_view_projection_matrix(&self) -> Mat4 {
         self.view_projection_matrix
     }
 
-    /// Get view matrix (convenience method that updates if needed)
+    /// Get view matrix
     pub fn view_matrix(&mut self) -> Mat4 {
         self.get_view_matrix()
     }
 
-    /// Get projection matrix (convenience method that updates if needed)
+    /// Get projection matrix
     pub fn projection_matrix(&mut self) -> Mat4 {
         self.get_projection_matrix()
     }
 
-    /// Get view-projection matrix (convenience method that updates if needed)
+    /// Get view-projection matrix
     pub fn view_projection_matrix(&mut self) -> Mat4 {
         self.get_view_projection_matrix()
     }
@@ -359,8 +345,7 @@ impl CameraClass {
             Vec4::new(position.x, position.y, position.z, 1.0),
         );
         self.transform_identity = false;
-        self.matrices_dirty = true;
-        self.update_frustum();
+        self.update_matrices();
     }
 
     /// Set camera position
@@ -369,29 +354,28 @@ impl CameraClass {
         self.transform.w_axis.y = position.y;
         self.transform.w_axis.z = position.z;
         self.transform_identity = false;
-        self.matrices_dirty = true;
-        self.update_frustum();
+        self.update_matrices();
     }
 
     /// Set view matrix directly
     pub fn set_view_matrix(&mut self, view_matrix: Mat4) {
-        self.view_matrix = view_matrix;
-        // Derive transform from inverse of view matrix
-        self.transform = view_matrix.inverse();
-        self.transform_identity = self.transform == Mat4::IDENTITY;
-        self.matrices_dirty = false; // We just set the view matrix directly
-        self.update_frustum();
+        self.set_matrices(view_matrix, self.projection_matrix);
     }
 
     /// Set projection matrix directly
     pub fn set_projection_matrix(&mut self, projection_matrix: Mat4) {
         self.projection_matrix = projection_matrix;
-        // Update view-projection matrix
-        self.view_projection_matrix = self.projection_matrix * self.view_matrix;
-        // The caller installed exact matrices; treat the cache as fresh so a
-        // later dirty-rebuild cannot replace them with view-plane defaults.
-        self.matrices_dirty = false;
-        self.update_frustum();
+        self.refresh_view_projection();
+    }
+
+    /// Install the exact host camera as one observation. Rebuilding from
+    /// the view plane here would discard the custom tactical projection.
+    pub fn set_matrices(&mut self, view: Mat4, projection: Mat4) {
+        self.view_matrix = view;
+        self.transform = view.inverse();
+        self.transform_identity = self.transform == Mat4::IDENTITY;
+        self.projection_matrix = projection;
+        self.refresh_view_projection();
     }
 
     /// World transform of the camera (C++ `Get_Transform`).
@@ -450,15 +434,14 @@ impl CameraClass {
             }
         }
 
-        self.view_projection_matrix = self.projection_matrix * self.view_matrix;
-        self.matrices_dirty = false;
+        self.refresh_view_projection();
     }
 
-    /// Update frustum
-    fn update_frustum(&mut self) {
-        let view_proj = self.get_view_projection_matrix();
-        self.frustum.update_from_matrix(view_proj);
+    fn refresh_view_projection(&mut self) {
+        self.view_projection_matrix = self.projection_matrix * self.view_matrix;
+        self.frustum.update_from_matrix(self.view_projection_matrix);
     }
+
 }
 
 impl RenderObjClass for CameraClass {
@@ -486,16 +469,14 @@ impl RenderObjClass for CameraClass {
     fn set_transform(&mut self, transform: Mat4) {
         self.transform = transform;
         self.transform_identity = self.transform == Mat4::IDENTITY;
-        self.matrices_dirty = true;
-        self.update_frustum();
+        self.update_matrices();
     }
 
     fn set_position(&mut self, position: Vec3) {
         // Update position in the matrix (4th column)
         self.transform.w_axis = Vec4::new(position.x, position.y, position.z, 1.0);
         self.transform_identity = false;
-        self.matrices_dirty = true;
-        self.update_frustum();
+        self.update_matrices();
     }
 
     fn get_transform(&self) -> &Mat4 {
@@ -581,14 +562,16 @@ impl RenderObjClass for CameraClass {
         // Scale the camera transform
         let scale_matrix = Mat4::from_scale(Vec3::splat(scale));
         self.transform = scale_matrix * self.transform;
-        self.matrices_dirty = true;
+        self.transform_identity = self.transform == Mat4::IDENTITY;
+        self.update_matrices();
     }
 
     fn scale_xyz(&mut self, scale_x: f32, scale_y: f32, scale_z: f32) {
         // Non-uniform scale the camera transform
         let scale_matrix = Mat4::from_scale(Vec3::new(scale_x, scale_y, scale_z));
         self.transform = scale_matrix * self.transform;
-        self.matrices_dirty = true;
+        self.transform_identity = self.transform == Mat4::IDENTITY;
+        self.update_matrices();
     }
 
     fn get_material_info(&self) -> Option<&MaterialInfoClass> {
@@ -645,13 +628,6 @@ impl Clone for CameraClass {
             view_matrix: self.view_matrix,
             projection_matrix: self.projection_matrix,
             view_projection_matrix: self.view_projection_matrix,
-            // The cached view/projection matrices are valid data: forward
-            // render installs them explicitly (set_view_matrix /
-            // set_projection_matrix). Rebuilding here from view-plane/clip
-            // defaults (the C++ Update_Frustum path) would silently replace
-            // the tactical projection with the 90°/near-1/far-1000 defaults
-            // and push every mesh behind the terrain's depth values.
-            matrices_dirty: self.matrices_dirty,
             frustum: self.frustum.clone(),
             ref_count: std::sync::atomic::AtomicU32::new(1),
         };

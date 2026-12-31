@@ -56,70 +56,12 @@ impl Frustum {
 
     /// Create frustum from view-projection matrix
     pub fn from_matrix(vp_matrix: &Mat4) -> Self {
-        let matrix = *vp_matrix;
-        let mut planes = [Plane3::default(); 6];
-
-        // Left plane
-        planes[0] = Plane3::new(
-            Vec3::new(
-                matrix.row(3).x + matrix.row(0).x,
-                matrix.row(3).y + matrix.row(0).y,
-                matrix.row(3).z + matrix.row(0).z,
-            ),
-            matrix.row(3).w + matrix.row(0).w,
-        );
-
-        // Right plane
-        planes[1] = Plane3::new(
-            Vec3::new(
-                matrix.row(3).x - matrix.row(0).x,
-                matrix.row(3).y - matrix.row(0).y,
-                matrix.row(3).z - matrix.row(0).z,
-            ),
-            matrix.row(3).w - matrix.row(0).w,
-        );
-
-        // Top plane
-        planes[2] = Plane3::new(
-            Vec3::new(
-                matrix.row(3).x - matrix.row(1).x,
-                matrix.row(3).y - matrix.row(1).y,
-                matrix.row(3).z - matrix.row(1).z,
-            ),
-            matrix.row(3).w - matrix.row(1).w,
-        );
-
-        // Bottom plane
-        planes[3] = Plane3::new(
-            Vec3::new(
-                matrix.row(3).x + matrix.row(1).x,
-                matrix.row(3).y + matrix.row(1).y,
-                matrix.row(3).z + matrix.row(1).z,
-            ),
-            matrix.row(3).w + matrix.row(1).w,
-        );
-
-        // Near plane
-        planes[4] = Plane3::new(
-            Vec3::new(
-                matrix.row(3).x + matrix.row(2).x,
-                matrix.row(3).y + matrix.row(2).y,
-                matrix.row(3).z + matrix.row(2).z,
-            ),
-            matrix.row(3).w + matrix.row(2).w,
-        );
-
-        // Far plane
-        planes[5] = Plane3::new(
-            Vec3::new(
-                matrix.row(3).x - matrix.row(2).x,
-                matrix.row(3).y - matrix.row(2).y,
-                matrix.row(3).z - matrix.row(2).z,
-            ),
-            matrix.row(3).w - matrix.row(2).w,
-        );
-
-        Self { planes }
+        // Preserve the camera API's top-before-bottom plane order.
+        let [left, right, bottom, top, near, far] = ww3d_core::scene::extract_frustum_planes(vp_matrix);
+        Self {
+            planes: [left, right, top, bottom, near, far]
+                .map(|plane| Plane3::new(plane.normal, plane.distance)),
+        }
     }
 
     /// Test if point is inside frustum

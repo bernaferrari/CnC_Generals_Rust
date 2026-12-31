@@ -94,11 +94,9 @@ impl FrameOverlays<'_, '_> {
     }
 }
 
-// Position dirties the default projection. The supplied matrices must win.
+// The exact view also determines the camera transform and position.
 fn install_camera(camera: &mut CameraClass, pose: FilterCameraMatrices) {
-    camera.set_position(pose.position);
-    camera.set_view_matrix(pose.view);
-    camera.set_projection_matrix(pose.projection);
+    camera.set_matrices(pose.view, pose.projection);
 }
 
 #[derive(Default)]

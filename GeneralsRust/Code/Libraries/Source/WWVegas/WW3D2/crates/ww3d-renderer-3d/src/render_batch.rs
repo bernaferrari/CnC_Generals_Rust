@@ -67,8 +67,7 @@ impl Renderer {
             let camera = Arc::make_mut(&mut info.camera);
             let view = camera.get_view_matrix();
             let projection = camera.get_projection_matrix();
-            camera.set_view_matrix(view * reflection);
-            camera.set_projection_matrix(flip * projection);
+            camera.set_matrices(view * reflection, flip * projection);
             camera.set_viewport(Vec2::ZERO, Vec2::ONE);
             info.viewport = *camera.get_viewport();
             info.time = frame.timing.total_seconds();

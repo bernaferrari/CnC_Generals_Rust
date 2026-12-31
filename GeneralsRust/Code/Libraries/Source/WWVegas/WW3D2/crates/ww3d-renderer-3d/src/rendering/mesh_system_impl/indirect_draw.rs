@@ -55,37 +55,8 @@ pub struct CullUniforms {
 /// view-projection matrix, normalized so plane.xyz is unit length.
 /// `dot(plane.xyz, p) + plane.w >= 0` on all six planes means inside.
 pub fn extract_frustum_planes(view_proj: &glam::Mat4) -> [[f32; 4]; 6] {
-    let m = view_proj.to_cols_array_2d();
-    let c0 = m[0];
-    let c1 = m[1];
-    let c2 = m[2];
-    let c3 = m[3];
-    // Row i of the matrix gathered across the column-major columns.
-    let row = |i: usize| [c0[i], c1[i], c2[i], c3[i]];
-    let (r0, r1, r2, r3) = (row(0), row(1), row(2), row(3));
-    let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
-    let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
-    // The engine's cameras project with glam::perspective_rh (clip z spans
-    // [-w, w]), so near = row3 + row2 and far = row3 - row2.
-    let mut planes = [
-        add(r3, r0), // left
-        sub(r3, r0), // right
-        add(r3, r1), // bottom
-        sub(r3, r1), // top
-        add(r3, r2), // near
-        sub(r3, r2), // far
-    ];
-    for plane in planes.iter_mut() {
-        let len = (plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]).sqrt();
-        if len > 1e-6 {
-            let inv = 1.0 / len;
-            plane[0] *= inv;
-            plane[1] *= inv;
-            plane[2] *= inv;
-            plane[3] *= inv;
-        }
-    }
-    planes
+    ww3d_core::scene::extract_frustum_planes(view_proj)
+        .map(|plane| plane.normal.extend(plane.distance).to_array())
 }
 
 /// One planned indirect batch as consumed by the render pass: where its
@@ -1112,7 +1083,12 @@ mod tests {
         far.normal_and_anim[3][2] = -150.;
         far.normal_and_anim[0][3] = 0.75;
         far.batch_meta[2] |= 1;
-        let inputs = vec![moving, input(100.0, 0, 0), posed, hidden, far];
+        // Eye at z=10, near=1. At distance 0.75 the entire sphere is
+        // clipped by WGPU. A symmetric [-w,w] z test incorrectly keeps it.
+        let mut before_near = input(0., 0, 0);
+        before_near.world[3][2] = 9.25;
+        before_near.local_sphere[3] = 0.1;
+        let inputs = vec![moving, before_near, posed, hidden, far];
         let args = vec![
             DrawIndexedIndirectArgs {
                 index_count: 3,

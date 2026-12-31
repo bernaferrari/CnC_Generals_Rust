@@ -39,57 +39,11 @@ impl FrustumClass {
 
     /// Update frustum from view-projection matrix
     pub fn update_from_matrix(&mut self, view_proj_matrix: &Mat4) {
-        let m = view_proj_matrix.to_cols_array_2d();
-
-        // Clip inequalities give N.dot(point) + d >= 0. Plane stores D = -d.
-        // Right plane
-        self.planes[0] = Plane::new(
-            Vec3::new(m[0][3] - m[0][0], m[1][3] - m[1][0], m[2][3] - m[2][0]),
-            -(m[3][3] - m[3][0]),
-        );
-
-        // Left plane
-        self.planes[1] = Plane::new(
-            Vec3::new(m[0][3] + m[0][0], m[1][3] + m[1][0], m[2][3] + m[2][0]),
-            -(m[3][3] + m[3][0]),
-        );
-
-        // Bottom plane
-        self.planes[2] = Plane::new(
-            Vec3::new(m[0][3] + m[0][1], m[1][3] + m[1][1], m[2][3] + m[2][1]),
-            -(m[3][3] + m[3][1]),
-        );
-
-        // Top plane
-        self.planes[3] = Plane::new(
-            Vec3::new(m[0][3] - m[0][1], m[1][3] - m[1][1], m[2][3] - m[2][1]),
-            -(m[3][3] - m[3][1]),
-        );
-
-        // Far plane
-        self.planes[4] = Plane::new(
-            Vec3::new(m[0][3] - m[0][2], m[1][3] - m[1][2], m[2][3] - m[2][2]),
-            -(m[3][3] - m[3][2]),
-        );
-
-        // Near plane
-        self.planes[5] = Plane::new(
-            Vec3::new(m[0][3] + m[0][2], m[1][3] + m[1][2], m[2][3] + m[2][2]),
-            -(m[3][3] + m[3][2]),
-        );
-
-        // Normalize all planes
-        for plane in &mut self.planes {
-            let length = plane.normal.length();
-            if length > 0.0 {
-                plane.normal /= length;
-                plane.distance /= length;
-            }
-        }
-
-        // Calculate frustum corners (optional, for more advanced culling)
-        // This would require the inverse view-projection matrix
-
+        // Collision planes use n·p - D and a different public order.
+        let [left, right, bottom, top, near, far] =
+            ww3d_core::scene::extract_frustum_planes(view_proj_matrix);
+        self.planes = [right, left, bottom, top, far, near]
+            .map(|plane| Plane::new(plane.normal, -plane.distance));
         self.valid = true;
     }
 

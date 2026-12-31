@@ -19,3 +19,6 @@ pub use viewport::*;
 
 // Type aliases for backward compatibility
 pub type Camera = CameraClass;
+
+#[cfg(test)]
+mod visibility_tests;

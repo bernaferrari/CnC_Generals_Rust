@@ -209,63 +209,7 @@ pub(super) fn transform_is_reasonable_for_mesh(transform: Mat4) -> bool {
     scales_ok && translation_ok
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct CullingPlane {
-    normal: Vec3,
-    distance: f32,
-}
-
-pub(super) fn normalized_plane(plane: Vec4) -> CullingPlane {
-    let normal = plane.truncate();
-    let len = normal.length();
-    if !len.is_finite() || len <= f32::EPSILON {
-        return CullingPlane {
-            normal: Vec3::Y,
-            distance: f32::MAX,
-        };
-    }
-    CullingPlane {
-        normal: normal / len,
-        distance: plane.w / len,
-    }
-}
-
-pub(super) fn extract_frustum_planes(view_proj: &Mat4) -> [CullingPlane; 6] {
-    // Plane extraction uses row-major equations over glam's column-major storage.
-    let row0 = Vec4::new(
-        view_proj.x_axis.x,
-        view_proj.y_axis.x,
-        view_proj.z_axis.x,
-        view_proj.w_axis.x,
-    );
-    let row1 = Vec4::new(
-        view_proj.x_axis.y,
-        view_proj.y_axis.y,
-        view_proj.z_axis.y,
-        view_proj.w_axis.y,
-    );
-    let row2 = Vec4::new(
-        view_proj.x_axis.z,
-        view_proj.y_axis.z,
-        view_proj.z_axis.z,
-        view_proj.w_axis.z,
-    );
-    let row3 = Vec4::new(
-        view_proj.x_axis.w,
-        view_proj.y_axis.w,
-        view_proj.z_axis.w,
-        view_proj.w_axis.w,
-    );
-
-    [
-        normalized_plane(row3 + row0), // left
-        normalized_plane(row3 - row0), // right
-        normalized_plane(row3 + row1), // bottom
-        normalized_plane(row3 - row1), // top
-        normalized_plane(row3 + row2), // near
-        normalized_plane(row3 - row2), // far
-    ]
-}
+pub(super) use ww3d_core::scene::{FrustumPlane as CullingPlane, extract_frustum_planes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SceneVisibility {
