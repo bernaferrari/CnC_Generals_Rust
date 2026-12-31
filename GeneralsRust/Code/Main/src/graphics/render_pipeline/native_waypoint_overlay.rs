@@ -53,7 +53,7 @@ impl NativeWaypointDraw {
         frame: &mut ww3d_engine::RenderFrame,
         renderer: &Arc<Mutex<ww3d_renderer_3d::Renderer>>,
         gpu: Option<&WaypointRibbonGpu>,
-        viewport: (f32, f32, f32, f32),
+        viewport: ww3d_renderer_3d::SceneViewport,
     ) -> RendererResult<()> {
         for path in &self.paths {
             if !path.nodes.is_empty() {
@@ -526,11 +526,10 @@ impl WaypointRibbonGpu {
         &self,
         frame: &mut ww3d_engine::RenderFrame,
         vertices: Range<u32>,
-        (x, y, width, height): (f32, f32, f32, f32),
+        viewport: ww3d_renderer_3d::SceneViewport,
     ) {
         let pass = frame.scene_pass();
-        pass.set_viewport(x, y, width, height, 0.0, 1.0);
-        pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
+        viewport.apply(pass);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, self.vertex.slice(..));

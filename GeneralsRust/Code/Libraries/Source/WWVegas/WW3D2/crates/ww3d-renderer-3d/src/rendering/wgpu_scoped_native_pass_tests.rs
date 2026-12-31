@@ -836,3 +836,50 @@ fn planned_sun_and_depth_view_end_with_the_receiving_frame() {
 
 #[path = "sun_occlusion_tests.rs"]
 mod sun_occlusion_tests;
+
+#[test]
+#[ignore = "requires a native GPU"]
+fn offset_tactical_view_matches_dx8_truncation_at_the_hud_edge() {
+    use crate::rendering::shader_system::shader::ShaderClass;
+    use glam::{Mat4, Vec2, Vec3};
+
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 14,
+        height: 14,
+        ..Default::default()
+    }).unwrap();
+    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+    let mut mesh = authored_static_mesh("viewport-edge", 0, Vec3::X);
+    let inner = Arc::get_mut(&mut mesh).unwrap();
+    inner.transform = Mat4::from_scale(Vec3::new(10., 10., 1.));
+    let model = Arc::get_mut(inner.model.as_mut().unwrap()).unwrap();
+    let material = &mut model.material_passes[0];
+    material.shader = ShaderClass::get_opaque_shader();
+    Arc::get_mut(material.vertex_material.as_mut().unwrap()).unwrap().opacity = 1.;
+    let mut draw = |bottom: f32| {
+        renderer.begin_frame().unwrap();
+        let mut camera = CameraClass::new();
+        camera.set_viewport(Vec2::new(0., 1. / 14.), Vec2::new(1., bottom / 14.));
+        let handle = renderer.renderer_handle();
+        handle.lock().unwrap().set_camera(camera);
+        handle.lock().unwrap().queue_mesh(mesh.clone()).unwrap();
+        renderer.enqueue_frame_work(FramePhase::Terrain, |frame| {
+            frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+                color: wgpu::Color::BLACK,
+                depth: 1.,
+            });
+            Ok(())
+        });
+        let pixel = static_sort_pixel_readback(&mut renderer);
+        renderer.end_frame().unwrap();
+        mapped_static_sort_pixel(&renderer, &pixel)
+    };
+    // Read (8,8). CameraClass::Apply truncates (9/14 - 1/14) * 14
+    // from 7.9999995 to 7. Row 8 therefore belongs to the HUD until
+    // the lower edge moves to 10.
+    let covered = draw(12.);
+    let hud = draw(8.);
+    assert_ne!(covered, hud);
+    assert_eq!(draw(9.), hud);
+    assert_eq!(draw(10.), covered);
+}

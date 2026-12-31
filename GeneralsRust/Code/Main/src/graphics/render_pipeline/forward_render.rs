@@ -49,7 +49,7 @@ impl RenderPipeline {
             return projection;
         }
         let size = pass.renderer.engine.lock().surface_size();
-        let (_, _, w, h) = self.tactical_viewport.attachment_rect(size);
+        let [_, _, w, h] = self.tactical_viewport.scene_viewport(size).rect;
         // Reprojection rejects history around thin silhouettes. Fade out the
         // subpixel offset on a parked camera so those edges can converge.
         let age = pass.temporal_sample;

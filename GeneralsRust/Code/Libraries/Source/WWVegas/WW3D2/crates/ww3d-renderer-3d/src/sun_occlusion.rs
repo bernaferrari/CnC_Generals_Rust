@@ -2,7 +2,8 @@
 //! silhouette fallback, map tint and draw order. An implementation owns only
 //! its device-local resources and returns coverage for the current frame.
 use crate::rendering::mesh_system::sun_shadow::SunShadowScene;
-pub use crate::shadow_receivers::{SceneViewport, SunShadowReceivers};
+pub use crate::SceneViewport;
+pub use crate::shadow_receivers::SunShadowReceivers;
 
 /// All scene inputs are borrowed from one planned draw. The opaque pass has
 /// closed, so its depth may be sampled on this encoder. Use the DepthOnly

@@ -468,9 +468,10 @@ impl ForwardPass {
             }
             let waypoint_gpu = self.waypoint_ribbon_gpu.as_ref();
             let mut native_pass = |kind, frame: &mut RenderFrame| {
-                let rect = viewport.attachment_rect(frame.size());
                 match kind {
                     ScopedNativePass::ClientEffects => {
+                        // ParticleCamera already maps into attachment coordinates.
+                        let rect = viewport.attachment_rect(frame.size());
                         return native.draw_effect(particle_renderer.as_mut(), frame, rect);
                     }
                     ScopedNativePass::TerrainGround => {
@@ -483,9 +484,10 @@ impl ForwardPass {
                     }
                     _ => {}
                 }
+                let world_view = viewport.scene_viewport(frame.size());
                 let mut draw_waypoints = |frame: &mut RenderFrame| {
                     if let Some(waypoints) = &native.prepared_waypoints {
-                        waypoints.record(frame, &renderer_handle, waypoint_gpu, rect)?;
+                        waypoints.record(frame, &renderer_handle, waypoint_gpu, world_view)?;
                     }
                     Ok(())
                 };
@@ -493,7 +495,7 @@ impl ForwardPass {
                     kind,
                     scene.native_terrain,
                     frame,
-                    rect,
+                    world_view,
                     scene.terrain_clear_color,
                     native
                         .prepared_waypoints
@@ -634,9 +636,8 @@ impl ForwardPass {
             let viewport = self.tactical_viewport;
             self.renderer
                 .enqueue_frame_work(FramePhase::OccludedStencil, move |frame| {
-                    let size = frame.size();
-                    let rect = viewport.attachment_rect(size);
-                    prepared.record(frame.scene_pass(), rect, size);
+                    let view = viewport.scene_viewport(frame.size());
+                    prepared.record(frame.scene_pass(), view);
                     Ok(())
                 });
         }

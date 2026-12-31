@@ -49,7 +49,7 @@ impl ForwardPass {
 
     /// Enqueue the live additive SegLine draw for vertices just uploaded.
     ///
-    /// The draw call lives in [`crate::graphics::laser_draw::LaserDrawGpu::draw`]
+    /// The draw call lives in [`crate::graphics::laser_draw::LaserDrawGpu::record`]
     /// and is issued from a post-frame callback so lasers are visible.
     pub(in super::super) fn enqueue_laser_additive_draw(
         &mut self,
@@ -72,9 +72,8 @@ impl ForwardPass {
         let viewport = self.tactical_viewport;
         self.renderer
             .enqueue_frame_work(FramePhase::Translucent, move |frame| {
-                let (_, _, width, height) = viewport.attachment_rect(frame.size());
-                gpu.set_camera(&queue, view_proj, width, height);
-                gpu.draw(frame.scene_pass(), &buffer, vertex_count);
+                let viewport = viewport.scene_viewport(frame.size());
+                gpu.record(&queue, frame.scene_pass(), view_proj, viewport, &buffer, vertex_count);
                 Ok(())
             });
         true

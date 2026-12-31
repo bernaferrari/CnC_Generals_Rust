@@ -1239,10 +1239,9 @@ pub(crate) fn enqueue_selection_render(
         let viewport = pipeline.tactical_viewport();
         pipeline.enqueue_frame_work(ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase::DecalShadows, move |frame| {
             // Ground decals share the frame's scene pass (plan R12).
-            let (x, y, width, height) = viewport.attachment_rect(frame.size());
+            let view = viewport.scene_viewport(frame.size());
             let render_pass = frame.scene_pass();
-            render_pass.set_viewport(x, y, width, height, 0.0, 1.0);
-            render_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
+            view.apply(render_pass);
 
             world_renderer.draw(
                 render_pass,

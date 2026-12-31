@@ -864,3 +864,21 @@ fn presentation_fow_never_explored_skip_is_snapshot_owned() {
     assert!(fogged.fow_should_render());
     assert!((fogged.fow_visibility.visibility_alpha - 0.3).abs() < 0.01);
 }
+
+#[test]
+fn world_passes_use_the_camera_scissor_without_changing_logical_picks() {
+    use crate::presentation_frame::camera::viewport::TacticalViewport;
+    let mut view = TacticalViewport::for_display(14, 14).unwrap();
+    view.set_rect(0, 1, 14, 8).unwrap();
+    // Original camera.cpp:655–658 truncates AFTER normalizing, even when
+    // the display and render target have the same dimensions.
+    assert_eq!(view.scene_viewport((14, 14)).scissor, [0, 1, 14, 7]);
+    assert_eq!(view.scene_viewport((28, 28)).scissor, [0, 2, 28, 15]);
+    assert_eq!(view.pixel_rect(), (0., 1., 14., 8.));
+    assert_eq!(view.ndc(7., 5.), glam::Vec2::ZERO);
+
+    let mut view = TacticalViewport::for_display(1920, 1080).unwrap();
+    view.set_height_px(761).unwrap();
+    assert_eq!(view.scene_viewport((1920, 1080)).scissor, [0, 0, 1920, 760]);
+    assert_eq!(view.scene_viewport((3840, 2160)).scissor, [0, 0, 3840, 1521]);
+}

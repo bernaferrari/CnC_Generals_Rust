@@ -41,7 +41,7 @@ mod render_batch;
 pub mod rendering;
 mod shadow_receivers;
 pub mod sun_occlusion;
-use shadow_receivers::SceneViewport;
+pub use rendering::camera_system::SceneViewport;
 pub mod seglinerenderer;
 pub mod utils;
 pub mod w3d_animation_loader;
@@ -692,7 +692,7 @@ impl Renderer {
         self.mesh_render_manager.prepare_indirect_frame(
             &plan.queues.opaque,
             &camera.get_cached_view_projection_matrix(),
-            camera.get_viewport().attachment_rect(frame.size()),
+            SceneViewport::new(camera, frame.size()).rect,
             frame.encoder(),
             has_ground,
         );

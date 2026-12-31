@@ -245,55 +245,52 @@ impl CameraClass {
         self.transform.z_axis.truncate()
     }
 
-    /// Project world space point to screen space
+    /// Inside points use normalized attachment coordinates, with Y down.
+    /// Clipped points retain the C++ Project result (camera.cpp:330–357).
     pub fn project(&mut self, world_point: Vec3) -> Result<(Vec3, ProjectionResType)> {
-        let view_proj = self.get_view_projection_matrix();
-
-        // Transform to clip space
-        let clip_point = view_proj * Vec4::new(world_point.x, world_point.y, world_point.z, 1.0);
-
-        // Check if point is behind camera
-        if clip_point.w < 0.0 {
+        let clip = self.view_projection_matrix * world_point.extend(1.);
+        if !clip.is_finite() || clip.w <= 0. || clip.z < 0. {
             return Ok((Vec3::ZERO, ProjectionResType::OutsideNearClip));
         }
-
-        // Perspective divide
-        let ndc_point = Vec3::new(clip_point.x, clip_point.y, clip_point.z) / clip_point.w;
-
-        // Check if point is outside frustum
-        if ndc_point.x < -1.0
-            || ndc_point.x > 1.0
-            || ndc_point.y < -1.0
-            || ndc_point.y > 1.0
-            || ndc_point.z < 0.0
-            || ndc_point.z > 1.0
-        {
-            return Ok((ndc_point, ProjectionResType::OutsideFrustum));
+        let ndc = clip.truncate() / clip.w;
+        if !ndc.is_finite() {
+            return Ok((Vec3::ZERO, ProjectionResType::OutsideFrustum));
+        }
+        if ndc.z > 1. {
+            return Ok((ndc, ProjectionResType::OutsideFarClip));
+        }
+        if ndc.x.abs() > 1. || ndc.y.abs() > 1. {
+            return Ok((ndc, ProjectionResType::OutsideFrustum));
         }
 
-        // Convert to screen space
-        let screen_x = (ndc_point.x + 1.0) * 0.5 * self.viewport.width();
-        let screen_y = (1.0 - ndc_point.y) * 0.5 * self.viewport.height();
-        let screen_point = Vec3::new(screen_x, screen_y, ndc_point.z);
-
-        Ok((screen_point, ProjectionResType::InsideFrustum))
+        let uv = Vec2::new(1. + ndc.x, 1. - ndc.y) * 0.5;
+        let size = self.viewport.size();
+        let screen = self.viewport.min + uv * size;
+        if !screen.is_finite() || size.min_element() <= 0. {
+            return Ok((Vec3::ZERO, ProjectionResType::OutsideFrustum));
+        }
+        Ok((screen.extend(ndc.z), ProjectionResType::InsideFrustum))
     }
 
-    /// Unproject screen space point to world space
+    /// Map a normalized attachment coordinate to the WGPU near plane.
+    /// Device_To_View_Space (camera.cpp:588–610) subtracts both viewport
+    /// offsets before scaling. Off-viewport coordinates still extrapolate.
+    /// A degenerate projection has no point and returns zero.
     pub fn unproject(&mut self, screen_point: Vec2) -> Vec3 {
-        let view_proj_inv = self.get_view_projection_matrix().inverse();
-
-        // Convert to NDC
-        let ndc_x = (screen_point.x / self.viewport.width()) * 2.0 - 1.0;
-        let ndc_y = 1.0 - (screen_point.y / self.viewport.height()) * 2.0;
-
-        // Create clip space point at near plane
-        let clip_point = Vec4::new(ndc_x, ndc_y, 0.0, 1.0);
-
-        // Transform back to world space
-        let world_point = view_proj_inv * clip_point;
-
-        Vec3::new(world_point.x, world_point.y, world_point.z) / world_point.w
+        let size = self.viewport.size();
+        if !screen_point.is_finite() || !size.is_finite() || size.min_element() <= 0. {
+            return Vec3::ZERO;
+        }
+        let Some(inverse) = self.view_projection_matrix.try_inverse() else {
+            return Vec3::ZERO;
+        };
+        let uv = (screen_point - self.viewport.min) / size;
+        let point = inverse * Vec4::new(2. * uv.x - 1., 1. - 2. * uv.y, 0., 1.);
+        if !point.is_finite() || point.w <= 0. {
+            return Vec3::ZERO;
+        }
+        let world = point.truncate() / point.w;
+        if world.is_finite() { world } else { Vec3::ZERO }
     }
 
     /// Get frustum

@@ -260,12 +260,23 @@ impl LaserDrawGpu {
     }
 
     /// Use the physical tactical viewport for pixel coverage on high-DPI displays.
-    pub fn set_camera(&self, queue: &wgpu::Queue, matrix: glam::Mat4, width: f32, height: f32) {
+    pub(super) fn record(
+        &self,
+        queue: &wgpu::Queue,
+        pass: &mut wgpu::RenderPass<'_>,
+        matrix: glam::Mat4,
+        viewport: ww3d_renderer_3d::SceneViewport,
+        buffer: &wgpu::Buffer,
+        vertex_count: u32,
+    ) {
+        let [_, _, width, height] = viewport.rect;
         let mut data = [0.0f32; 20];
         data[..16].copy_from_slice(&matrix.to_cols_array());
         data[16] = width.max(1.0);
         data[17] = height.max(1.0);
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::cast_slice(&data));
+        viewport.apply(pass);
+        self.draw(pass, buffer, vertex_count);
     }
 
     fn material(
@@ -312,7 +323,7 @@ impl LaserDrawGpu {
     }
 
     /// Each instance consumes a pair of endpoints and draws a four-corner strip.
-    pub fn draw(
+    fn draw(
         &self,
         render_pass: &mut wgpu::RenderPass<'_>,
         vertex_buffer: &wgpu::Buffer,
@@ -384,6 +395,50 @@ pub(crate) mod tests {
         view: glam::Mat4,
         texture: &str,
     ) -> Vec<u8> {
+        draw_in_view(upload, view, texture, ww3d_renderer_3d::ViewportClass::new())
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn ribbon_tracks_tactical_view_and_stays_out_of_the_hud() {
+        use crate::presentation_frame::PresentationSceneLine;
+        let line = |y| PresentationSceneLine {
+            start: (-1., y, 0.3),
+            end: (1., y, 0.3),
+            width: 0.25,
+            color: (1., 0., 0., 1.),
+            texture_name: String::new(),
+            tile_factor: 1.,
+            scroll_rate: 0.,
+        };
+        let upload = LaserSegmentUpload::pack_beams_streams_and_scene_lines(
+            &[], &[], &[line(0.), line(-1.)],
+        );
+        let view = ww3d_renderer_3d::ViewportClass::from_min_max(
+            glam::Vec2::new(8., 6.) / 64.,
+            glam::Vec2::new(56., 38.) / 64.,
+        );
+        let pixels = draw_in_view(upload, glam::Mat4::IDENTITY, "", view);
+        let red = |x: usize, y: usize| pixels[y * 256 + x * 4];
+        // NDC center belongs to row 22. Clip the lower half of the edge beam.
+        assert!(red(32, 22) > 0, "beam missed the tactical center");
+        assert_eq!(red(32, 32), 0, "beam used full attachment coordinates");
+        assert!(red(32, 37) > 0);
+        for y in 0..64 {
+            for x in 0..64 {
+                if !(8..56).contains(&x) || !(6..38).contains(&y) {
+                    assert_eq!(red(x, y), 0, "leaked at {x}, {y}");
+                }
+            }
+        }
+    }
+
+    fn draw_in_view(
+        upload: LaserSegmentUpload,
+        view: glam::Mat4,
+        texture: &str,
+        viewport: ww3d_renderer_3d::ViewportClass,
+    ) -> Vec<u8> {
         use wgpu::util::DeviceExt;
         use wgpu::*;
 
@@ -447,7 +502,7 @@ pub(crate) mod tests {
             ww3d_gpu::SCENE_DEPTH_FORMAT,
             TextureUsages::RENDER_ATTACHMENT,
         );
-        gpu.set_camera(&queue, view, 64., 64.);
+        let viewport = ww3d_renderer_3d::SceneViewport::resolve(viewport, (64, 64));
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -470,7 +525,7 @@ pub(crate) mod tests {
                 }),
                 ..Default::default()
             });
-            gpu.draw(&mut pass, &buffer, upload.vertex_count());
+            gpu.record(&queue, &mut pass, view, viewport, &buffer, upload.vertex_count());
         }
         let readback = device.create_buffer(&BufferDescriptor {
             label: None,

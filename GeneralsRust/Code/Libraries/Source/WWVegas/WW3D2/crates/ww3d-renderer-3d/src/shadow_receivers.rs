@@ -1,53 +1,10 @@
 //! Pixel coordinates shared by the opaque pass and sun shadow receivers.
 //! WGPU samples depth in attachment space. Only the scissor is integral.
 
+use crate::SceneViewport;
+#[cfg(test)]
 use crate::CameraClass;
 use glam::{Mat4, Vec3, Vec4};
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SceneViewport {
-    /// Upper-left origin and extent, in pixels.
-    pub rect: [f32; 4],
-    /// Integer origin and extent used by the mesh pass.
-    pub scissor: [u32; 4],
-}
-
-impl SceneViewport {
-    pub(crate) fn new(camera: &CameraClass, size: (u32, u32)) -> Self {
-        let (width, height) = size;
-        if width == 0 || height == 0 {
-            return Self {
-                rect: [0., 0., width as f32, height as f32],
-                scissor: [0, 0, width, height],
-            };
-        }
-        let rect = camera.get_viewport().attachment_rect(size);
-        // Preserve the original tactical pass truncation, including the
-        // one-pixel minimum for a non-empty attachment.
-        let [left, top, w, h] = rect;
-        let x = (left as u32).min(width - 1);
-        let y = (top as u32).min(height - 1);
-        Self {
-            rect,
-            scissor: [
-                x,
-                y,
-                (w as u32).clamp(1, width - x),
-                (h as u32).clamp(1, height - y),
-            ],
-        }
-    }
-
-    pub(crate) fn apply(self, pass: &mut wgpu::RenderPass<'_>) {
-        let [sx, sy, sw, sh] = self.scissor;
-        if sw == 0 || sh == 0 {
-            return;
-        }
-        let [x, y, w, h] = self.rect;
-        pass.set_viewport(x, y, w, h, 0., 1.);
-        pass.set_scissor_rect(sx, sy, sw, sh);
-    }
-}
 
 /// Derived from the same planned camera as the sampled scene depth.
 /// The inverse is needed only when a shadow technique reconstructs receivers.

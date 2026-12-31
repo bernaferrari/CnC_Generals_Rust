@@ -77,3 +77,57 @@ impl Default for ViewportClass {
         Self::new()
     }
 }
+
+/// Resolved once per attachment for world-space passes. Screen-space UI
+/// and effects with an already transformed projection use their own bounds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SceneViewport {
+    /// Upper-left origin and extent, in pixels.
+    pub rect: [f32; 4],
+    /// Integer origin and extent used by the mesh pass.
+    pub scissor: [u32; 4],
+}
+
+impl SceneViewport {
+    pub(crate) fn new(camera: &super::CameraClass, size: (u32, u32)) -> Self {
+        Self::resolve(*camera.get_viewport(), size)
+    }
+
+    /// CameraClass::Apply (camera.cpp:655–658) truncates the normalized
+    /// origin and extent separately. Keep fractional coordinates for WGPU
+    /// depth and use the original integer bounds for the scissor.
+    pub fn resolve(viewport: ViewportClass, size: (u32, u32)) -> Self {
+        let (width, height) = size;
+        if width == 0 || height == 0 {
+            return Self {
+                rect: [0., 0., width as f32, height as f32],
+                scissor: [0, 0, width, height],
+            };
+        }
+        let rect = viewport.attachment_rect(size);
+        // Preserve the original tactical pass truncation, including the
+        // one-pixel minimum for a non-empty attachment.
+        let [left, top, w, h] = rect;
+        let x = (left as u32).min(width - 1);
+        let y = (top as u32).min(height - 1);
+        Self {
+            rect,
+            scissor: [
+                x,
+                y,
+                (w as u32).clamp(1, width - x),
+                (h as u32).clamp(1, height - y),
+            ],
+        }
+    }
+
+    pub fn apply(self, pass: &mut wgpu::RenderPass<'_>) {
+        let [sx, sy, sw, sh] = self.scissor;
+        if sw == 0 || sh == 0 {
+            return;
+        }
+        let [x, y, w, h] = self.rect;
+        pass.set_viewport(x, y, w, h, 0., 1.);
+        pass.set_scissor_rect(sx, sy, sw, sh);
+    }
+}

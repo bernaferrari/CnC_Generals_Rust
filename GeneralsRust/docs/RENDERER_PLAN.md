@@ -619,6 +619,19 @@ sphere radius is measured in world units. Keep any intentional margins in the
 caller. The collision adapter reverses the plane distance sign and preserves
 its public ordering.
 
+For world-space draws, resolve the planned camera bounds into a
+[`SceneViewport`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/camera_system/viewport.rs)
+at the current attachment size. In Main use `TacticalViewport::scene_viewport`.
+Apply it on every `scene_pass()` borrow, which resets dynamic state. Terrain,
+meshes, waypoint paths, laser beams, stacked sprites and ground selection
+overlays must sample the same depth pixel. Keep the fractional viewport for
+rasterization. The scissor truncates the normalized origin and extent
+separately, as in `CameraClass::Apply` (camera.cpp 655–658).
+
+Logical input still uses the integer display rectangle. Particle projection
+already includes the viewport transform, so those passes use a scissor only.
+The private sea mirror and screen-space UI use their own full targets.
+
 #### Sun shadows and optional ray queries
 
 The live WGPU renderer calls `FrameGraphPreparedQueues::sun_shadows(info)` once

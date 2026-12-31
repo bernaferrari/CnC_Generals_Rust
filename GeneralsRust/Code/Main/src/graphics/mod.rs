@@ -36,3 +36,15 @@ pub use laser_segment_upload::{
 pub use minimap_renderer::{MinimapCoordinates, MinimapTextureRenderer};
 pub use render_item::RenderItem;
 pub use render_pipeline::{RenderPass, RenderPipeline};
+
+impl crate::presentation_frame::camera::viewport::TacticalViewport {
+    /// Resolve from the same normalized bounds installed on the mesh camera.
+    /// Keep logical picking independent of render-target resolution.
+    pub(super) fn scene_viewport(self, size: (u32, u32)) -> ww3d_renderer_3d::SceneViewport {
+        let (min, max) = self.normalized_bounds();
+        ww3d_renderer_3d::SceneViewport::resolve(
+            ww3d_renderer_3d::ViewportClass::from_min_max(min, max),
+            size,
+        )
+    }
+}

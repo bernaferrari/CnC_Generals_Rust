@@ -313,27 +313,12 @@ impl PreparedSpriteFrame {
     pub fn record(
         &self,
         render_pass: &mut wgpu::RenderPass<'_>,
-        viewport: (f32, f32, f32, f32),
-        frame_size: (u32, u32),
+        viewport: ww3d_renderer_3d::SceneViewport,
     ) {
         if self.opaque_batches.is_empty() && self.translucent_batches.is_empty() {
             return;
         }
-        let (fb_w, fb_h) = frame_size;
-        if fb_w == 0 || fb_h == 0 {
-            return;
-        }
-        let vp_x = viewport.0.clamp(0.0, fb_w as f32);
-        let vp_y = viewport.1.clamp(0.0, fb_h as f32);
-        let vp_w = viewport.2.clamp(1.0, (fb_w as f32 - vp_x).max(1.0));
-        let vp_h = viewport.3.clamp(1.0, (fb_h as f32 - vp_y).max(1.0));
-        let sc_x = (vp_x.floor() as u32).min(fb_w.saturating_sub(1));
-        let sc_y = (vp_y.floor() as u32).min(fb_h.saturating_sub(1));
-        let sc_w = (vp_w.ceil() as u32).min(fb_w - sc_x).max(1);
-        let sc_h = (vp_h.ceil() as u32).min(fb_h - sc_y).max(1);
-
-        render_pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
-        render_pass.set_scissor_rect(sc_x, sc_y, sc_w, sc_h);
+        viewport.apply(render_pass);
         render_pass.set_bind_group(0, Some(self.scene_bg.as_ref()), &[]);
         render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
 
