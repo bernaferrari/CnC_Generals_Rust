@@ -147,6 +147,32 @@ class WorkloadsTest(unittest.TestCase):
             follow_unit(None, None)
             send.assert_called_with(None, "move_selected|x=1000|y=0|z=1000")
 
+    def test_camera_command_observations_measure_each_ack_separately(self):
+        from sample_world_presentation import follow_unit
+        with patch("sample_world_presentation.send"), \
+             patch("sample_world_presentation.wait_for") as wait, \
+             patch("sample_world_presentation.time.monotonic_ns",
+                   side_effect=[0, 4_000_000, 9_000_000, 11_500_000, 15_000_000, 23_000_000]):
+            self.assertEqual(follow_unit(None, None, measure_ack=True),
+                             {"select_local_unit": 4, "camera_track": 2.5, "move_selected": 8})
+            self.assertEqual([call.kwargs["poll_interval"] for call in wait.call_args_list], [0.003] * 3)
+
+    def test_only_follow_camera_reports_host_order_acknowledgements(self):
+        from sample_world_presentation import measure_match, parse_args
+        timings = {"move_selected": 12.4}
+        with patch("sample_world_presentation.wait_for_match"), \
+             patch("sample_world_presentation.sample", side_effect=lambda *a, **k: {"displayed_camera_motion": {}}), \
+             patch("sample_world_presentation.check_drag_motion", return_value=None), \
+             patch("sample_world_presentation.follow_unit", return_value=timings) as follow:
+            for mode in ["--pan", "--drive"]:
+                args = parse_args(["--direct", "--lone-eagle", mode])
+                result = measure_match(args, None, Path("."), None, None, 0)
+                if mode == "--pan":
+                    self.assertNotIn("host_command_ack_ms", result)
+                else:
+                    self.assertEqual(result["host_command_ack_ms"], timings)
+            follow.assert_called_once_with(None, Path("."), measure_ack=True)
+
     def test_profile_controls_scale_without_forcing_a_4k_fixture(self):
         from sample_world_presentation import parse_args, scene_profile
         light = parse_args(["--workload", "march", "--quality", "light", "--world-scale", "75"])

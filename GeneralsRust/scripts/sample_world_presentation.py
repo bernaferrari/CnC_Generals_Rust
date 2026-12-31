@@ -66,14 +66,14 @@ def send(directory, command):
         stream.write(command + "\n")
 
 
-def wait_for(process, condition, timeout, description):
+def wait_for(process, condition, timeout, description, *, poll_interval=0.05):
     deadline = time.monotonic() + timeout
     while process.poll() is None:
         if result := condition():
             return result
         if time.monotonic() >= deadline:
             raise TimeoutError(f"Timed out waiting for {description}")
-        time.sleep(0.05)
+        time.sleep(poll_interval)
     raise RuntimeError(f"Game exited while waiting for {description} ({process.returncode})")
 
 
@@ -138,16 +138,36 @@ def request_crowd_digest(process, directory):
     return int(frame), digest
 
 
-def follow_unit(process, directory, *, target=(1000, 1000)):
+def follow_unit(process, directory, *, target=(1000, 1000), measure_ack=False):
+    # Host acknowledgements include control-file I/O and status polling. They
+    # do not establish when the worker applied the order or a pixel changed.
+    observations = {}
+
     def order(command, expected):
+        last_reply = ""
+
+        def acknowledged():
+            nonlocal last_reply
+            status = read_status(directory / "status.txt")
+            last_reply = status.get("last_gameplay_cmd") or last_reply
+            return last_reply.startswith(expected)
+
+        issued = time.monotonic_ns()
         send(directory, command)
-        wait_for(process, lambda: read_status(directory / "status.txt")
-                 .get("last_gameplay_cmd", "").startswith(expected), 10, expected)
+        try:
+            wait_for(process, acknowledged, 10, expected,
+                     poll_interval=0.003 if measure_ack else 0.05)
+        except TimeoutError as error:
+            raise TimeoutError(f"{error}, last host reply was {last_reply!r}") from error
+        if measure_ack:
+            observations[command.partition("|")[0]] = (time.monotonic_ns() - issued) / 1e6
 
     order("select_local_unit", "select_ok:")
     order("camera_track", "camera_track_ok")
     x, z = target
     order(f"move_selected|x={x}|y=0|z={z}", "move_ok:")
+    if measure_ack:
+        return observations
 
 
 def capture(process, directory, destination):
@@ -1149,7 +1169,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
     elif args.scene:
         start_skirmish(process, directory, args.scene)
     if args.drive:
-        follow_unit(process, directory)
+        command_acks = follow_unit(process, directory, measure_ack=True)
     if args.crowd:
         if args.workload:
             infantry, tanks, _, missiles = WORKLOADS[args.workload]
@@ -1223,6 +1243,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
     report["scene"] = args.scene or "Menu"
     report["hud_backend_requested"] = args.hud_backend or "default"
     if args.drive:
+        report["host_command_ack_ms"] = command_acks
         report["order"] = "move_selected|x=1000|y=0|z=1000"
     if args.require_worker:
         verify_worker_ticks(report)
