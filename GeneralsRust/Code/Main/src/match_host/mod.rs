@@ -70,6 +70,7 @@ impl HeadlessSkirmish {
     }
 
     /// Capture offers against the same world that will receive the commands.
+    #[cfg(feature = "game_client")]
     pub fn build_command_frame(
         &mut self,
         player: u32,
