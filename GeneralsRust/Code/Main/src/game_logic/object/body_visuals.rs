@@ -307,9 +307,7 @@ impl Object {
                 .condition.damage.bone_fx_damage
                 .as_mut()
                 .map(|bfx| bfx.prepare_body_state_retirement(state))
-                .unwrap_or_else(
-                    crate::game_logic::host_bone_fx_damage::BoneParticleRetirement::empty,
-                );
+                .unwrap_or_default();
             if !retired.is_empty() {
                 body_fx(self, BodyStateFx::BoneParticleRetirement(retired), source);
             }

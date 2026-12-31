@@ -96,7 +96,7 @@ impl Object {
         {
             return Some((
                 false,
-                crate::game_logic::host_bone_fx_damage::BoneParticleRetirement::empty(),
+                Default::default(),
             ));
         }
         // StructureCollapseUpdate.cpp:228 deliberately reads the immutable
@@ -144,7 +144,7 @@ impl Object {
                 bfx.stop_all_bone_fx();
                 ids
             })
-            .unwrap_or_else(crate::game_logic::host_bone_fx_damage::BoneParticleRetirement::empty);
+            .unwrap_or_default();
         Some((true, retired))
     }
 

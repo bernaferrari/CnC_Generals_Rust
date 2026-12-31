@@ -1509,7 +1509,7 @@ pub use firestorm_bindings::FirestormParticleBindings;
 
 #[path = "particle_manager/bone_bindings.rs"]
 mod bone_bindings;
-pub use bone_bindings::{BoneParticleBindings, BoneParticleRestore};
+pub use bone_bindings::{BoneParticleRestore, retire_bone_particles, spawn_bone_particle};
 
 #[path = "particle_manager/combat_bindings.rs"]
 mod combat_bindings;

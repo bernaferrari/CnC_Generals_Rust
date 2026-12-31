@@ -1,3 +1,4 @@
+use crate::game_logic::host_bone_fx_damage::BoneFxRandom;
 use super::Object;
 use crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent;
 #[cfg(feature = "game_client")]
@@ -292,6 +293,7 @@ impl crate::game_logic::GameLogic {
         source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
         audio: &mut crate::game_logic::SessionAudio,
         random: &game_engine::common::random_value::SessionRandom,
+        client_random: &mut game_engine::common::random_value::RandomState,
         damage_fx: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
         player: Option<u32>,
         services: &gamelogic::system::engine_stores::WorldServices,
@@ -329,8 +331,9 @@ impl crate::game_logic::GameLogic {
                 new_state, frame, ..
             } => {
                 if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
-                    bfx.change_body_state_with_random(new_state, frame, |lo, hi| {
-                        random.next_real(lo, hi)
+                    bfx.change_body_state_with_random(new_state, frame, BoneFxRandom {
+                        logic: random,
+                        client: client_random,
                     });
                 }
             }
@@ -379,7 +382,7 @@ impl crate::game_logic::GameLogic {
                 Object::complete_flammable_ignition(object, frame, audio, random)
             }
             effect => Self::execute_body_state_fx_without_view(
-                object, effect, source, audio, random, damage_fx,
+                object, effect, source, audio, random, body_particles.random, damage_fx,
                 body_particles.player, body_particles.services,
             ),
         }
@@ -403,8 +406,9 @@ impl crate::game_logic::GameLogic {
                 new_state, frame, ..
             } => {
                 if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
-                    bfx.change_body_state_with_random(new_state, frame, |lo, hi| {
-                        view.logic_random.next_real(lo, hi)
+                    bfx.change_body_state_with_random(new_state, frame, BoneFxRandom {
+                        logic: view.logic_random,
+                        client: &mut view.session.client_random,
                     });
                 }
             }

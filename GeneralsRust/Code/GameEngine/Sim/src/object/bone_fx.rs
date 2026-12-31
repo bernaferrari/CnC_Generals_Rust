@@ -1,4 +1,6 @@
 //! Authored BoneFXUpdate slots and damage filters from BoneFXUpdate.cpp.
+mod systems;
+pub use systems::BoneFxSystems;
 
 use crate::damage::DamageTypeFlags;
 use crate::damage::flag_parsing::parse_damage_type_flags_empty_start;

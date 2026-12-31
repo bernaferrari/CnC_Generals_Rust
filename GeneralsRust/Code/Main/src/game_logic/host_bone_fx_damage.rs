@@ -8,12 +8,13 @@
 //! receiving world owns the timers and the installed draw supplies bone poses.
 
 use generals_sim::object::BodyDamageType;
-use generals_sim::object::bone_fx::{BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES};
+use generals_sim::object::bone_fx::{BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES, BoneFxSystems};
 pub use generals_sim::object::bone_fx::{
     BoneFxDefinition as HostBoneFxAuthored, BoneFxSlot as HostBoneFxSlot,
 };
 #[cfg(feature = "game_client")]
-use game_client::effects::particle_manager::{BoneParticleBindings, BoneParticleRestore};
+use game_client::effects::particle_manager::{BoneParticleRestore, retire_bone_particles, spawn_bone_particle};
+use game_engine::common::random_value::{RandomState, SessionRandom};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -32,7 +33,7 @@ pub struct HostBoneFxEvent {
     pub particle_system: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostBoneFxDamageData {
     pub transitions: u32,
     pub last_fx: Option<String>,
@@ -53,14 +54,11 @@ pub struct HostBoneFxDamageData {
     /// Leftover `DamageType` ordinal of last body damage (None = no lastDamageInfo).
     #[serde(default)]
     last_damage_type: Option<u32>,
-    /// C++ `m_particleSystemIDs` leftover client ids.
+    /// C++ `m_particleSystemIDs` in creation order.
     #[serde(default)]
-    particle_system_ids: Vec<u32>,
+    particle_system_ids: BoneFxSystems,
     #[serde(default)]
     pristine: BoneFxPristineCache,
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    particle_bindings: BoneParticleBindings,
 }
 
 /// C++ m_*BonePositions/m_bonesResolved: local translations survive body
@@ -82,51 +80,23 @@ impl Default for BoneFxPristineCache {
         }
     }
 }
-/// A numeric ID alone never authorizes retirement in another manager namespace.
-#[derive(Debug)]
-pub(crate) struct BoneParticleRetirement {
-    ids: Vec<u32>,
-    #[cfg(feature = "game_client")]
-    bindings: BoneParticleBindings,
-}
+
+/// A one-shot handoff from the body callback to the receiving client.
+#[derive(Debug, Default)]
+pub(crate) struct BoneParticleRetirement(BoneFxSystems);
+
 impl BoneParticleRetirement {
     pub(crate) fn is_empty(&self) -> bool {
-        self.ids.is_empty()
-    }
-    pub(crate) fn empty() -> Self {
-        Self {
-            ids: Vec::new(),
-            #[cfg(feature = "game_client")]
-            bindings: BoneParticleBindings::default(),
-        }
+        self.0.ids().is_empty()
     }
 }
-impl Clone for HostBoneFxDamageData {
-    fn clone(&self) -> Self {
-        Self {
-            transitions: self.transitions,
-            last_fx: self.last_fx.clone(),
-            pending: self.pending.clone(),
-            authored: self.authored.clone(),
-            next_fx_frame: self.next_fx_frame,
-            next_ocl_frame: self.next_ocl_frame,
-            next_ps_frame: self.next_ps_frame,
-            cur_state: self.cur_state,
-            active: self.active,
-            last_damage_type: self.last_damage_type,
-            particle_system_ids: self.particle_system_ids.clone(),
-            pristine: self.pristine.clone(),
-            #[cfg(feature = "game_client")]
-            particle_bindings: BoneParticleBindings::default(),
-        }
-    }
-}
+
 pub(crate) fn retire_particle_ids(
     receipt: BoneParticleRetirement,
     owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
 ) {
     #[cfg(feature = "game_client")]
-    receipt.bindings.retire(receipt.ids, owner);
+    retire_bone_particles(receipt.0, owner);
     #[cfg(not(feature = "game_client"))]
     let _ = (receipt, owner);
 }
@@ -140,7 +110,7 @@ impl crate::game_logic::GameLogic {
         let restore = BoneParticleRestore::new(manager, receipt)?;
         for object in self.objects.registered_values_mut() {
             if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
-                bfx.particle_bindings = restore.adopt(object.id.0, &mut bfx.particle_system_ids);
+                restore.adopt(object.id.0, &mut bfx.particle_system_ids);
             }
         }
         Ok(())
@@ -164,10 +134,8 @@ impl Default for HostBoneFxDamageData {
             cur_state: 0,
             active: false,
             last_damage_type: None,
-            particle_system_ids: Vec::new(),
+            particle_system_ids: BoneFxSystems::default(),
             pristine: BoneFxPristineCache::default(),
-            #[cfg(feature = "game_client")]
-            particle_bindings: BoneParticleBindings::default(),
         }
     }
 }
@@ -226,36 +194,48 @@ impl HostBoneFxDamageData {
         self.cur_state = state.ordinal();
         self.take_running_particle_systems()
     }
-    pub(crate) fn change_body_state_with_random(
+    pub(in crate::game_logic) fn change_body_state_with_random(
         &mut self,
         new_state: BodyDamageType,
         frame: u32,
-        mut draw: impl FnMut(f32, f32) -> f32,
+        random: BoneFxRandom<'_>,
     ) {
         if self.authored.is_empty() {
             return;
         }
         self.cur_state = new_state.ordinal();
         // Source retirement receipt was already consumed by the Body receiver.
-        self.init_times_with_random(frame as i32, &mut draw);
+        self.init_times_with_random(frame as i32, random);
         // C++ changeBodyDamageState leaves m_active unchanged; first update
         // still performs its own initTimes when damage preceded that update.
         self.transitions = self.transitions.saturating_add(1);
     }
-    fn init_times_with_random(&mut self, now: i32, draw: &mut dyn FnMut(f32, f32) -> f32) {
+    fn init_times_with_random(&mut self, now: i32, mut random: BoneFxRandom<'_>) {
         let state = self.cur_state as usize;
         if state >= BODY_DAMAGE_TYPE_COUNT {
             return;
         }
         for i in 0..BONE_FX_MAX_BONES {
-            self.next_fx_frame[state][i] =
-                next_from_now_with_random(self.authored.fx[state][i].as_ref(), now, draw);
-            self.next_ocl_frame[state][i] =
-                next_from_now_with_random(self.authored.ocl[state][i].as_ref(), now, draw);
-            self.next_ps_frame[state][i] =
-                next_from_now_with_random(self.authored.psys[state][i].as_ref(), now, draw);
+            for kind in FireKind::ORDER {
+                let (slot, timer) = self.schedule_entry(kind, state, i);
+                *timer = match slot {
+                    Some(slot) if !slot.bone.is_empty() => random.deadline(kind, slot, now),
+                    _ => -1,
+                };
+            }
         }
     }
+
+    fn schedule_entry(
+        &mut self, kind: FireKind, state: usize, index: usize,
+    ) -> (Option<&HostBoneFxSlot>, &mut i32) {
+        match kind {
+            FireKind::Fx => (self.authored.fx[state][index].as_ref(), &mut self.next_fx_frame[state][index]),
+            FireKind::Ocl => (self.authored.ocl[state][index].as_ref(), &mut self.next_ocl_frame[state][index]),
+            FireKind::Psys => (self.authored.psys[state][index].as_ref(), &mut self.next_ps_frame[state][index]),
+        }
+    }
+
     fn source_due_event(&self, kind: FireKind, index: usize, now: i32) -> Option<HostBoneFxEvent> {
         let state = self.cur_state as usize;
         if state >= BODY_DAMAGE_TYPE_COUNT {
@@ -278,38 +258,16 @@ impl HostBoneFxDamageData {
         if !due(deadline, now) {
             return None;
         }
-        let slot = slot?;
-        let name = nonempty_name(slot.name.trim());
         let state = BodyDamageType::from_ordinal(self.cur_state);
-        Some(HostBoneFxEvent {
-            old_state: state,
-            new_state: state,
-            bone: slot.bone.clone(),
-            slot_index: Some(index),
-            kind,
-            fx_list: if matches!(kind, FireKind::Fx) {
-                name.clone()
-            } else {
-                None
-            },
-            ocl: if matches!(kind, FireKind::Ocl) {
-                name.clone()
-            } else {
-                None
-            },
-            particle_system: if matches!(kind, FireKind::Psys) {
-                name
-            } else {
-                None
-            },
-        })
+        Some(kind.event(slot?, index, state, state))
     }
+
     fn complete_source_event(
         &mut self,
         kind: FireKind,
         index: usize,
         now: i32,
-        draw: &mut dyn FnMut(f32, f32) -> f32,
+        mut random: BoneFxRandom<'_>,
     ) {
         // C++ re-reads m_curBodyState AFTER the effect callback for both the
         // definition and destination timer; OCL may have changed it.
@@ -317,27 +275,13 @@ impl HostBoneFxDamageData {
         if state >= BODY_DAMAGE_TYPE_COUNT {
             return;
         }
-        let (slot, timer) = match kind {
-            FireKind::Fx => (
-                self.authored.fx[state][index].as_ref(),
-                &mut self.next_fx_frame[state][index],
-            ),
-            FireKind::Ocl => (
-                self.authored.ocl[state][index].as_ref(),
-                &mut self.next_ocl_frame[state][index],
-            ),
-            FireKind::Psys => (
-                self.authored.psys[state][index].as_ref(),
-                &mut self.next_ps_frame[state][index],
-            ),
-        };
+        let (slot, timer) = self.schedule_entry(kind, state, index);
         *timer = match slot {
-            Some(slot) if !slot.only_once => {
-                now.wrapping_add(delay_with_random(slot.delay_min, slot.delay_max, draw))
-            }
+            Some(slot) if !slot.only_once => random.deadline(kind, slot, now),
             _ => -1,
         };
     }
+
     /// C++ `BoneFXUpdate::update` — first call inits Pristine times.
     pub fn tick(&mut self, now: i32) {
         if !self.active {
@@ -365,27 +309,18 @@ impl HostBoneFxDamageData {
         self.last_damage_type = dtype.map(|d| d.to_store() as u32);
     }
 
-    pub fn track_particle(&mut self, id: u32) {
-        if id != 0 {
-            self.particle_system_ids.push(id);
-        }
-    }
     pub fn running_particle_count(&self) -> usize {
-        self.particle_system_ids.len()
+        self.particle_system_ids.ids().len()
     }
 
     /// C++ `BoneFXUpdate::killRunningParticleSystems`.
     pub(crate) fn take_running_particle_systems(&mut self) -> BoneParticleRetirement {
-        BoneParticleRetirement {
-            ids: std::mem::take(&mut self.particle_system_ids),
-            #[cfg(feature = "game_client")]
-            bindings: std::mem::take(&mut self.particle_bindings),
-        }
+        BoneParticleRetirement(std::mem::take(&mut self.particle_system_ids))
     }
     /// Detached component state has no native resources. Production always
     /// consumes the source receipt with kill/stop_with_owner below.
     pub fn kill_running_particle_systems(&mut self) {
-        self.particle_system_ids.clear();
+        self.particle_system_ids = BoneFxSystems::default();
     }
     pub(crate) fn kill_running_particle_systems_with_owner(
         &mut self,
@@ -411,63 +346,48 @@ impl HostBoneFxDamageData {
         mask.contains_damage_type(generals_sim::damage::DamageType::from_u32(ordinal))
     }
 
+    // Detached object callers have no session. Keep their legacy clock and
+    // pending-event queue separate from the synchronous world callbacks.
     fn init_times(&mut self, now: i32) {
-        let idx = self.cur_state as usize;
-        if idx >= BODY_DAMAGE_TYPE_COUNT {
+        let state = self.cur_state as usize;
+        if state >= BODY_DAMAGE_TYPE_COUNT {
             return;
         }
-        for i in 0..BONE_FX_MAX_BONES {
-            self.next_fx_frame[idx][i] = next_from_now(self.authored.fx[idx][i].as_ref(), now);
-            self.next_ocl_frame[idx][i] = next_from_now(self.authored.ocl[idx][i].as_ref(), now);
-            self.next_ps_frame[idx][i] = next_from_now(self.authored.psys[idx][i].as_ref(), now);
+        for index in 0..BONE_FX_MAX_BONES {
+            for kind in FireKind::ORDER {
+                let (slot, timer) = self.schedule_entry(kind, state, index);
+                *timer = next_from_now(slot, now);
+            }
         }
     }
 
     fn tick_due(&mut self, now: i32, old_state: BodyDamageType, new_state: BodyDamageType) {
-        let idx = self.cur_state as usize;
-        if idx >= BODY_DAMAGE_TYPE_COUNT {
+        let state = self.cur_state as usize;
+        if state >= BODY_DAMAGE_TYPE_COUNT {
             return;
         }
-        for i in 0..BONE_FX_MAX_BONES {
-            if due(self.next_fx_frame[idx][i], now) {
-                if let Some(slot) = self.authored.fx[idx][i].clone() {
-                    self.push_fire(old_state, new_state, &slot, FireKind::Fx, i);
-                    self.next_fx_frame[idx][i] = next_after_fire(&slot, now);
-                } else {
-                    self.next_fx_frame[idx][i] = -1;
+        for index in 0..BONE_FX_MAX_BONES {
+            for kind in FireKind::ORDER {
+                let (slot, timer) = self.schedule_entry(kind, state, index);
+                if !due(*timer, now) {
+                    continue;
                 }
-            }
-            if due(self.next_ocl_frame[idx][i], now) {
-                if let Some(slot) = self.authored.ocl[idx][i].clone() {
-                    self.push_fire(old_state, new_state, &slot, FireKind::Ocl, i);
-                    self.next_ocl_frame[idx][i] = next_after_fire(&slot, now);
-                } else {
-                    self.next_ocl_frame[idx][i] = -1;
-                }
-            }
-            if due(self.next_ps_frame[idx][i], now) {
-                if let Some(slot) = self.authored.psys[idx][i].clone() {
-                    self.push_fire(old_state, new_state, &slot, FireKind::Psys, i);
-                    self.next_ps_frame[idx][i] = next_after_fire(&slot, now);
-                } else {
-                    self.next_ps_frame[idx][i] = -1;
-                }
+                let Some(slot) = slot else {
+                    *timer = -1;
+                    continue;
+                };
+                let event = kind.event(slot, index, old_state, new_state);
+                *timer = next_after_fire(slot, now);
+                self.push_fire(event);
             }
         }
     }
 
-    fn push_fire(
-        &mut self,
-        old_state: BodyDamageType,
-        new_state: BodyDamageType,
-        slot: &HostBoneFxSlot,
-        kind: FireKind,
-        slot_index: usize,
-    ) {
+    fn push_fire(&mut self, ev: HostBoneFxEvent) {
         // C++ doFXListAtBone/doOCLAtBone/doParticleSystemAtBone: an effect
         // restricted by the last damage type is skipped (the caller still
         // reschedules its timer).
-        let allowed = match kind {
+        let allowed = match ev.kind {
             FireKind::Fx => self.damage_type_allowed(self.authored.damage_fx_types),
             FireKind::Ocl => self.damage_type_allowed(self.authored.damage_ocl_types),
             FireKind::Psys => self.damage_type_allowed(self.authored.damage_particle_types),
@@ -475,39 +395,6 @@ impl HostBoneFxDamageData {
         if !allowed {
             return;
         }
-        let name = slot.name.trim();
-        let ev = match kind {
-            FireKind::Fx => HostBoneFxEvent {
-                old_state,
-                new_state,
-                bone: slot.bone.clone(),
-                slot_index: Some(slot_index),
-                kind,
-                fx_list: nonempty_name(name),
-                ocl: None,
-                particle_system: None,
-            },
-            FireKind::Ocl => HostBoneFxEvent {
-                old_state,
-                new_state,
-                bone: slot.bone.clone(),
-                slot_index: Some(slot_index),
-                kind,
-                fx_list: None,
-                ocl: nonempty_name(name),
-                particle_system: None,
-            },
-            FireKind::Psys => HostBoneFxEvent {
-                old_state,
-                new_state,
-                bone: slot.bone.clone(),
-                slot_index: Some(slot_index),
-                kind,
-                fx_list: None,
-                ocl: None,
-                particle_system: nonempty_name(name),
-            },
-        };
         if self.last_fx.is_none() {
             self.last_fx = ev
                 .fx_list
@@ -541,25 +428,53 @@ fn nonempty_name(name: &str) -> Option<String> {
     }
 }
 
-fn delay_with_random(lo: f32, hi: f32, draw: &mut dyn FnMut(f32, f32) -> f32) -> i32 {
-    if lo == hi {
-        lo as i32
-    } else {
-        draw(lo, hi) as i32
-    }
-}
-fn next_from_now_with_random(
-    slot: Option<&HostBoneFxSlot>,
-    now: i32,
-    draw: &mut dyn FnMut(f32, f32) -> f32,
-) -> i32 {
-    match slot {
-        Some(slot) if !slot.bone.is_empty() => {
-            now.wrapping_add(delay_with_random(slot.delay_min, slot.delay_max, draw))
+impl FireKind {
+    const ORDER: [Self; 3] = [Self::Fx, Self::Ocl, Self::Psys];
+
+    fn event(
+        self,
+        slot: &HostBoneFxSlot,
+        index: usize,
+        old_state: BodyDamageType,
+        new_state: BodyDamageType,
+    ) -> HostBoneFxEvent {
+        let name = nonempty_name(slot.name.trim());
+        let (fx_list, ocl, particle_system) = match self {
+            Self::Fx => (name, None, None),
+            Self::Ocl => (None, name, None),
+            Self::Psys => (None, None, name),
+        };
+        HostBoneFxEvent {
+            old_state,
+            new_state,
+            bone: slot.bone.clone(),
+            slot_index: Some(index),
+            kind: self,
+            fx_list,
+            ocl,
+            particle_system,
         }
-        _ => -1,
     }
 }
+
+/// BoneFXUpdate.cpp:279–316 draws FX and OCL delays from GameLogic and
+/// particle delays from GameClient, both on admission and after callbacks.
+pub(in crate::game_logic) struct BoneFxRandom<'a> {
+    pub logic: &'a SessionRandom,
+    pub client: &'a mut RandomState,
+}
+
+impl BoneFxRandom<'_> {
+    fn deadline(&mut self, kind: FireKind, slot: &HostBoneFxSlot, now: i32) -> i32 {
+        let (lo, hi) = (slot.delay_min, slot.delay_max);
+        let delay = match kind {
+            FireKind::Fx | FireKind::Ocl => self.logic.next_real(lo, hi),
+            FireKind::Psys => self.client.next_real(lo, hi),
+        };
+        now.wrapping_add(delay as i32)
+    }
+}
+
 fn delay_frames(min: f32, max: f32) -> i32 {
     if (min - max).abs() <= f32::EPSILON {
         min as i32
@@ -604,7 +519,10 @@ impl crate::game_logic::GameLogic {
             };
             bfx.stamp_last_damage_type(last_damage_info_type);
             if !bfx.active {
-                bfx.init_times_with_random(now, &mut |lo, hi| self.timing.logic_random.next_real(lo, hi));
+                bfx.init_times_with_random(now, BoneFxRandom {
+                    logic: &self.timing.logic_random,
+                    client: &mut self.view.session_view.client_random,
+                });
                 bfx.active = true;
             }
             // Old snapshots may contain pending receipts. Consume them once
@@ -615,7 +533,7 @@ impl crate::game_logic::GameLogic {
             play_bone_fx_event_with_effects(self, &event, id.0, effects)?;
         }
         for index in 0..BONE_FX_MAX_BONES {
-            for kind in [FireKind::Fx, FireKind::Ocl, FireKind::Psys] {
+            for kind in FireKind::ORDER {
                 let event = self
                     .objects
                     .get(&id)
@@ -631,16 +549,10 @@ impl crate::game_logic::GameLogic {
                     .get_mut(&id)
                     .and_then(|object| object.condition.damage.bone_fx_damage.as_mut())
                 {
-                    match kind {
-                        FireKind::Psys => {
-                            bfx.complete_source_event(kind, index, frame, &mut |lo, hi| {
-                                self.view.session_view.client_random.next_real(lo, hi)
-                            })
-                        }
-                        _ => bfx.complete_source_event(kind, index, frame, &mut |lo, hi| {
-                            self.timing.logic_random.next_real(lo, hi)
-                        }),
-                    }
+                    bfx.complete_source_event(kind, index, frame, BoneFxRandom {
+                        logic: &self.timing.logic_random,
+                        client: &mut self.view.session_view.client_random,
+                    });
                 }
             }
         }
@@ -867,16 +779,15 @@ fn play_bone_fx_event_with_effects(
             return Ok(());
         };
         if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
-            bfx.particle_bindings
-                .spawn(
-                    &mut bfx.particle_system_ids,
-                    effects,
-                    ps,
-                    owner,
-                    local,
-                    object.display.appearance.drawable_hidden,
-                )
-                .map_err(generals_sim::GameLogicError::Configuration)?;
+            spawn_bone_particle(
+                &mut bfx.particle_system_ids,
+                effects,
+                ps,
+                owner,
+                local,
+                object.display.appearance.drawable_hidden,
+            )
+            .map_err(generals_sim::GameLogicError::Configuration)?;
         }
     }
     Ok(())
@@ -1071,8 +982,8 @@ mod tests {
     #[test]
     fn state_change_kills_tracked_particles() {
         let mut d = HostBoneFxDamageData::from_authored(damaged_fx_slot());
-        d.track_particle(42);
-        d.track_particle(43);
+        d.particle_system_ids = serde_json::from_str("[42,43]").unwrap();
+        assert_eq!(d.running_particle_count(), 2);
         let _ = d.on_body_damage_state_change(
             "GLAVehicleScudLauncher",
             BodyDamageType::Pristine,
@@ -1174,6 +1085,55 @@ mod owned_body_frame_tests {
             .into_iter()
             .filter_map(|event| event.fx_list)
             .collect()
+    }
+
+    fn with_particle_delay(world: &mut GameLogic, id: ObjectId, state: BodyDamageType) {
+        let data = world.host_object_mut(id).unwrap().condition.damage.bone_fx_damage.as_mut().unwrap();
+        data.authored.psys[state.ordinal() as usize][0] = Some(HostBoneFxSlot {
+            bone: "Smoke".into(),
+            name: "SmokeTrail".into(),
+            only_once: false,
+            delay_min: 4.,
+            delay_max: 12.,
+        });
+    }
+
+    #[test]
+    fn particle_delay_first_update_keeps_gameplay_random_untouched() {
+        let (mut owner, id) = world(100);
+        with_particle_delay(&mut owner, id, BodyDamageType::Pristine);
+        owner.host_object_mut(id).unwrap().condition.damage.bone_fx_damage.as_mut().unwrap().active = false;
+        let logic = owner.timing.logic_random.snapshot();
+        let mut client = owner.view.session_view.client_random.clone();
+        let expected = 100 + client.next_real(4., 12.) as i32;
+        owner.update_owned_bone_fx_with_effects(id, &mut Default::default()).unwrap();
+        let data = owner.host_object(id).unwrap().condition.damage.bone_fx_damage.as_ref().unwrap();
+        assert_eq!(owner.timing.logic_random.snapshot(), logic);
+        assert_eq!(owner.view.session_view.client_random, client);
+        assert_eq!(data.next_ps_frame[0][0], expected);
+    }
+
+    #[test]
+    fn particle_delay_damage_transition_uses_only_receiving_client_random() {
+        let (mut owner, id) = world(100);
+        let (mut peer, peer_id) = world(100);
+        assert_eq!(id, peer_id);
+        let state = BodyDamageType::Damaged;
+        with_particle_delay(&mut owner, id, state);
+        for w in [&mut owner, &mut peer] {
+            w.timing.logic_random.seed_random(123);
+            w.view.session_view.client_random.seed_random(456);
+        }
+        let peer_client = peer.view.session_view.client_random.clone();
+        damage(&mut owner, id, 40., DamageType::Unresistable);
+        assert_eq!(peer.view.session_view.client_random, peer_client);
+        damage(&mut peer, peer_id, 40., DamageType::Unresistable);
+        assert_eq!(owner.timing.logic_random.snapshot(), peer.timing.logic_random.snapshot());
+        let mut expected = peer.view.session_view.client_random.clone();
+        let delay = expected.next_real(4., 12.) as i32;
+        assert_eq!(owner.view.session_view.client_random, expected);
+        let data = owner.host_object(id).unwrap().condition.damage.bone_fx_damage.as_ref().unwrap();
+        assert_eq!(data.next_ps_frame[state.ordinal() as usize][0], 100 + delay);
     }
 
     #[test]
