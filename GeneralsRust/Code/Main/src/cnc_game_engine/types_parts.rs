@@ -199,6 +199,10 @@ pub(crate) struct ScreenEffects {
     pub(crate) crash_breakup: super::crash_breakup::CrashBreakupTracker,
     #[cfg(feature = "game_client")]
     pub(crate) gunfire: super::gunfire::GunfireTracker,
+    /// Draw-time gas evolves while the worker owns the next logic tick.
+    /// It stays with the display through every worker handoff.
+    #[cfg(feature = "game_client")]
+    pub(super) gas_banks: game_client::effects::particle_renderer::GasBanks,
     /// Last logic frame whose step count was applied to client visuals.
     pub(crate) host_visual_logic_frame_applied: Option<u32>,
     /// Last logic frame applied to snow and Anim2D.
@@ -206,6 +210,19 @@ pub(crate) struct ScreenEffects {
     /// Menu/boot client cadence belongs to this engine, survives match reset,
     /// and has no snapshot representation (C++ SnowManager::reset keeps time).
     pub(super) host_snow_client_only_last_tick: Option<Instant>,
+}
+
+impl ScreenEffects {
+    pub(super) fn reset_world(&mut self) {
+        self.world_environment = Default::default();
+        #[cfg(feature = "game_client")]
+        {
+            self.collapse_dust = Default::default();
+            self.crash_breakup = Default::default();
+            self.gunfire = Default::default();
+            self.gas_banks = Default::default();
+        }
+    }
 }
 
 pub(crate) struct SaveSession {

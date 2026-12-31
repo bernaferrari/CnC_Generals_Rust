@@ -22,7 +22,6 @@ pub(crate) struct GunfireTracker {
     wakes: Vec<Wake>,
     sites: Vec<Worksite>,
     beams: Vec<(u32, SkyBeam)>,
-    pub(crate) banks: game_client::effects::particle_renderer::GasBanks,
     zones: Vec<Standing>,
     hoses: Vec<Spout>,
     pub(crate) falls: Vec<gunnery::Fall>,
@@ -65,6 +64,16 @@ impl Fires {
 }
 
 impl GunfireTracker {
+    /// Only these histories extend across ticks. observe() replaces the
+    /// other lists from the current world, retaining their allocations.
+    pub(super) fn seed_history_from(&mut self, previous: &Self) {
+        self.hulls.clone_from(&previous.hulls);
+        self.sites.clone_from(&previous.sites);
+        self.beams.clone_from(&previous.beams);
+        self.zones.clone_from(&previous.zones);
+        self.hoses.clone_from(&previous.hoses);
+    }
+
     fn watch_zones(&mut self, world: &GameLogic, seen: &impl Fn(glam::Vec3) -> bool) {
         for o in world.get_objects().registered_values() {
             let name = &o.identity.template_name;
@@ -295,7 +304,7 @@ impl GunfireTracker {
     pub(crate) fn active(&self) -> bool {
         // A great bomb has no sprites of its own: its charge is all there is.
         self.charges.iter().any(|c| c.kind == ChargeKind::Blast)
-            || !self.banks.is_empty() || !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty() || !self.zones.is_empty() || !self.hoses.is_empty()
+            || !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty() || !self.zones.is_empty() || !self.hoses.is_empty()
     }
 
     /// Trails up to where each missile is shown, `lag` ticks behind the world.

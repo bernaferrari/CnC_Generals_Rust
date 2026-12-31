@@ -119,6 +119,25 @@ struct TickVisuals {
     surfaces: crate::presentation_frame::SurfaceDrawInputs,
 }
 
+#[cfg(feature = "game_client")]
+impl TickVisuals {
+    fn seed_from(&mut self, display: &super::ScreenEffects) {
+        // The displayed frame keeps its histories until the publication lands.
+        self.collapse_dust.clone_from(&display.collapse_dust);
+        self.crash_breakup.clone_from(&display.crash_breakup);
+        self.gunfire.seed_history_from(&display.gunfire);
+        self.surfaces.replaced_clouds
+            .clone_from(&display.world_environment.surfaces.replaced_clouds);
+    }
+
+    fn publish_to(&mut self, display: &mut super::ScreenEffects) {
+        std::mem::swap(&mut display.collapse_dust, &mut self.collapse_dust);
+        std::mem::swap(&mut display.crash_breakup, &mut self.crash_breakup);
+        std::mem::swap(&mut display.gunfire, &mut self.gunfire);
+        std::mem::swap(&mut display.world_environment.surfaces, &mut self.surfaces);
+    }
+}
+
 /// Immutable snapshot published by `SimWorker` for consumption on the
 /// main/render thread.
 pub(in crate::cnc_game_engine) struct PublishedTick {
@@ -1237,10 +1256,7 @@ impl super::CnCGameEngine {
             // A pause or speed change can retire the clock while this job
             // is still in flight. Never restore debt from that old clock.
             self.simulation.next_sim_tick_at = self.simulation.next_sim_tick_at.and(job.next_tick);
-            std::mem::swap(&mut self.effects.collapse_dust, &mut visuals.collapse_dust);
-            std::mem::swap(&mut self.effects.crash_breakup, &mut visuals.crash_breakup);
-            std::mem::swap(&mut self.effects.gunfire, &mut visuals.gunfire);
-            std::mem::swap(&mut self.effects.world_environment.surfaces, &mut visuals.surfaces);
+            visuals.publish_to(&mut self.effects);
             self.render.graphics_system.publish_models(job.scene.graphics_system);
             self.render.render_pipeline.publish_model_misses(job.scene.failed_model_resolutions);
             self.control.game_client.set_client_frame_number(job.client_frame);
@@ -1610,11 +1626,7 @@ impl super::CnCGameEngine {
             std::mem::take(&mut self.orders.pending_physical_gather_attempts);
         let storage = [storage, std::mem::take(&mut worker.catch_up_storage)];
         let mut visuals = std::mem::take(&mut worker.spare_visuals);
-        // The displayed frame keeps its histories until the publication lands.
-        visuals.collapse_dust.clone_from(&self.effects.collapse_dust);
-        visuals.crash_breakup.clone_from(&self.effects.crash_breakup);
-        visuals.surfaces.replaced_clouds
-            .clone_from(&self.effects.world_environment.surfaces.replaced_clouds);
+        visuals.seed_from(&self.effects);
         let payload = SimPublishPayload {
             game_logic: self.game_logic.start_tick(epoch, power, status),
             visuals,

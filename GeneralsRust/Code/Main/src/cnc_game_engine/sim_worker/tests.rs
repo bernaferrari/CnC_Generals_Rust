@@ -568,3 +568,57 @@ fn idle_worker_does_not_own_the_world_that_happened_to_spawn_it() {
     assert!(common.upgrade().is_none(), "idle worker retained caller Common");
     drop(worker);
 }
+
+#[cfg(feature = "game_client")]
+#[test]
+fn gunfire_history_follows_each_publication_not_the_recycled_buffer() {
+    use game_client::effects::particle_renderer::SmokingHull;
+    let mut display = crate::cnc_game_engine::ScreenEffects::default();
+    let mut worker = TickVisuals::default();
+    let mut expected = SmokingHull::new(5., 0., 17);
+    for tick in 1..=5 {
+        worker.seed_from(&display);
+        if tick == 1 {
+            worker.gunfire.hulls.push(expected.clone());
+        } else {
+            assert_eq!(worker.gunfire.hulls, [expected.clone()], "missing history at tick {tick}");
+        }
+        let at = glam::Vec3::X * tick as f32;
+        expected.feed(at, 0.4, tick);
+        worker.gunfire.hulls[0].feed(at, 0.4, tick);
+        worker.publish_to(&mut display);
+        assert_eq!(display.gunfire.hulls, [expected.clone()]);
+    }
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn in_flight_publication_keeps_the_displayed_gas() {
+    let mut display = crate::cnc_game_engine::ScreenEffects::default();
+    let mut worker = TickVisuals::default();
+    worker.seed_from(&display);
+    display.gas_banks.rise_from(1., || std::iter::once((glam::Vec3::ZERO, 1., 0.)));
+    assert!(!display.gas_banks.is_empty());
+    worker.publish_to(&mut display);
+    assert!(!display.gas_banks.is_empty());
+    display.reset_world();
+    assert!(display.gas_banks.is_empty());
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn same_id_hull_cannot_survive_world_replacement_or_revive_from_spare() {
+    use game_client::effects::particle_renderer::SmokingHull;
+    let mut left = crate::cnc_game_engine::ScreenEffects::default();
+    let mut right = crate::cnc_game_engine::ScreenEffects::default();
+    let mut worker = TickVisuals::default();
+    left.gunfire.hulls.push(SmokingHull::new(5., 0., 17));
+    right.gunfire.hulls.push(SmokingHull::new(8., 0., 17));
+    worker.seed_from(&left);
+    left.reset_world();
+    assert!(left.gunfire.hulls.is_empty());
+    worker.seed_from(&left);
+    worker.publish_to(&mut left);
+    assert!(left.gunfire.hulls.is_empty());
+    assert_eq!(right.gunfire.hulls, [SmokingHull::new(8., 0., 17)]);
+}

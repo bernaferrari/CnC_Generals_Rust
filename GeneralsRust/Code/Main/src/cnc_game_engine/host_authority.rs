@@ -235,7 +235,7 @@ impl CnCGameEngine {
         { self.orders.build_plans = Default::default(); }
         self.render.host_direct_visual_world_epoch = epoch;
         // Same-size reloads can have the same clock and different terrain.
-        self.effects.world_environment = Default::default();
+        self.effects.reset_world();
         self.saves.autosave_clock = Default::default();
         self.application.native_display.reset_world(epoch);
     }

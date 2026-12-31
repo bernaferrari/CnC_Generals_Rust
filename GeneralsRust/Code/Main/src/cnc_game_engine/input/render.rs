@@ -811,11 +811,12 @@ impl CnCGameEngine {
         );
         if style != 0 && let Some(scene) = self.last_presentation_frame.as_deref() {
             // Poison is only seen where the player can see.
-            self.effects.gunfire.banks.rise_from(draw_tick as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP, || surface_fx.ground_effects.iter()
+            self.effects.gas_banks.rise_from(draw_tick as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP, || surface_fx.ground_effects.iter()
                 .filter(|(p, c)| c.gas + c.dissolved + c.fallout > 0.05
                     && scene.fow_grid().state_at_world_xy(p.x, p.y) == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE)
                 .map(|(p, c)| (glam::Vec3::new(p.x, p.y, c.height), c.gas + c.dissolved, c.fallout)));
         }
+        let has_gunfire = self.effects.gunfire.active() || !self.effects.gas_banks.is_empty();
         if prepared_particles.is_none()
             && (self.render.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
                 || !surface_fx.patches.is_empty()
@@ -823,7 +824,7 @@ impl CnCGameEngine {
                 || !surface_fx.ground_effects.is_empty()
                 || !self.effects.world_environment.surfaces.replaced_clouds.is_empty()
                 || !self.effects.world_environment.blasts.is_empty()
-                || self.effects.gunfire.active()
+                || has_gunfire
                 || has_air)
         {
             prepared_particles = crate::graphics::render_pipeline::NativeParticleFrame::for_environment(
@@ -878,12 +879,12 @@ impl CnCGameEngine {
                     let barriers = self.effects.world_environment.surfaces.shelters.pressure_barriers(from, to);
                     ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
                 };
-                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|_| has_air || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts() || self.effects.gunfire.active()) {
+                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|_| has_air || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts() || has_gunfire) {
                     let lag = interpolation_alpha.map_or(0., |a| 1. - a);
                     let seconds = (draw_tick as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
                     let wind = step_fx.as_deref().map_or(scene.world_env.terrain_motion, |s| s.motion).wind();
                     frame.weigh(&self.effects.gunfire.charges, &self.effects.gunfire.hulls, &self.effects.gunfire.wakes(draw_tick, lag), draw_tick, lag, wind);
-                    frame.hang_banks(&mut self.effects.gunfire.banks, seconds, wind);
+                    frame.hang_banks(&mut self.effects.gas_banks, seconds, wind);
                     frame.add_worksites(
                         &self.effects.gunfire.sites(draw_tick),
                         seconds,
