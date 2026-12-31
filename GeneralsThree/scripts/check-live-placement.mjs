@@ -115,6 +115,8 @@ async function check(page, origin) {
   assert.equal(order.sourceId, builder);
   assert.equal(order.name, offer.name);
   assert.ok(order.location.every(Number.isFinite));
+  const site = [592.62836, 12.5, 1649.033];
+  assert.ok(site.every((v, i) => Math.abs(v - order.location[i]) < 0.01));
   const result = await page.evaluate(() => {
     const f = window.__generalsThree.getFrame();
     return { plants: f.objects.filter(o => o.templateName === 'AmericaPowerPlant' && o.ownerPlayerId === f.localPlayerId)
@@ -171,6 +173,8 @@ async function check(page, origin) {
     });
   }, plant.id);
   assert.equal(draw.backend, expected);
+  // Same 60-tick sample as the native control bar regression in actions/tests.rs.
+  assert.equal(draw.tick, 662);
   await select(plant.id);
   const upgrade = page.locator('.cameo-btn[data-kind=upgrade]').filter({ hasText: 'Advanced Control Rods' });
   await upgrade.click();

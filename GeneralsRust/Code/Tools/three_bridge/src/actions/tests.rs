@@ -277,12 +277,48 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             let mut game = HeadlessSkirmish::start(&assets, 42).unwrap();
             let base = game.owned_ids(0, "AmericaCommandCenter")[0];
             let position = game.logic().host_object(base).unwrap().get_position();
-            let plant = game
-                .logic_mut()
-                .create_object_for_player("AmericaPowerPlant", 0, position + Vec3::X * 80.)
-                .unwrap();
+            // Mirror scripts/check-live-placement.mjs. The camera picks this
+            // terrain point on Lone Eagle. All three selections precede tick 2.
+            let builder = game.owned_ids(0, "AmericaVehicleDozer")[0];
+            let select = |game: &mut HeadlessSkirmish, cid, id| {
+                game.issue(0, cid, vec![id], CommandType::CreateSelectedGroup {
+                    create_new: true,
+                    units: vec![id],
+                });
+            };
+            assert_eq!(game.frame(), 1);
+            select(&mut game, 100, builder);
+            select(&mut game, 101, base);
+            select(&mut game, 102, builder);
+            let build = CommandFrame::capture(game.logic_mut(), 0, vec![builder]).unwrap();
+            let name = "Command_ConstructAmericaPowerPlant";
+            let bar = native_bar(&game, &build, false);
+            assert!(bar.native_commands().any(|c| c.button.command_name == name && c.enabled));
+            assert!(actions(&build).iter().any(|a| {
+                a.name == name && a.enabled && a.source_id == builder.0 && a.cost == Some(800)
+            }));
+            let site = [592.62836, 12.5, 1649.033];
+            let order = resolve(&build, &game, builder.0, name, Some(site), None).unwrap();
+            game.issue(0, 103, vec![builder], order);
             game.advance();
+            let sites = game.construction(0, "AmericaPowerPlant");
+            assert_eq!(sites.len(), 1);
+            let plant = sites[0].0;
+            // The browser samples every 60 ticks. This is the first completed
+            // sample for this site, not an assertion about the exact finish tick.
+            for _ in 0..11 {
+                let sample = game.construction(0, "AmericaPowerPlant");
+                assert!(matches!(sample.as_slice(), [(id, true, _)] if *id == plant));
+                for _ in 0..60 {
+                    game.advance();
+                }
+            }
+            assert_eq!(game.frame(), 662);
+            let sample = game.construction(0, "AmericaPowerPlant");
+            assert!(matches!(sample.as_slice(), [(id, false, _)] if *id == plant));
+            select(&mut game, 104, plant);
             let pf = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
+            assert_eq!(pf.frame().local.supplies, 9200);
             let buttons = actions(&pf);
             let upgrade = buttons
                 .iter()
@@ -290,7 +326,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                 .unwrap();
             assert_eq!(upgrade.cost, Some(500));
             let order = resolve(&pf, &game, plant.0, &upgrade.name, None, None).unwrap();
-            game.issue(0, 10, vec![plant], order);
+            game.issue(0, 105, vec![plant], order);
             game.advance();
             let queued = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
             let charge = pf.frame().local.supplies - queued.frame().local.supplies;
@@ -334,11 +370,11 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                 .find(|a| a.kind == "cancel" && a.label == upgrade.label)
                 .unwrap();
             let order = resolve(&queued, &game, plant.0, &cancel.name, None, None).unwrap();
-            game.issue(0, 11, vec![plant], order);
+            game.issue(0, 106, vec![plant], order);
             game.advance();
             let refunded = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
-            assert!(pf.frame().frame.0 < queued.frame().frame.0);
-            assert!(queued.frame().frame.0 < refunded.frame().frame.0);
+            assert_eq!(queued.frame().frame.0, 663);
+            assert_eq!(refunded.frame().frame.0, 664);
             assert_eq!(refunded.frame().local.supplies, pf.frame().local.supplies);
             assert!(
                 refunded
