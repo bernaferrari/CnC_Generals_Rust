@@ -59,7 +59,7 @@ impl AudioManager {
         let bytes = Self::build_path_candidates(normalized)
             .iter()
             .find_map(|path| Self::read_audio_candidate(path))?;
-        #[cfg(feature = "audio")]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "audio"))]
         if crate::common::audio::retail_adpcm::is_ima_wave(&bytes) {
             // Count the same decoded frames as playback, excluding final block
             // padding via the WAV fact chunk. Hound accepts PCM, not IMA ADPCM.
@@ -211,5 +211,20 @@ mod tests {
         frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
         let duration = AudioManager::duration_ms_from_mp3(&frame.repeat(4)).unwrap();
         assert!((duration - 4.0 * 1152.0 * 1000.0 / 44_100.0).abs() < 0.001);
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn script_duration_counts_ima_frames_without_a_playback_device() {
+    // ScriptEngine.cpp:7280,7315 uses these lengths to set completion frames.
+    // The fact chunk excludes padding. Both files have 160 frames at 8 kHz.
+    let _scope = crate::common::common_services::CommonServicesScope::new();
+    let manager = AudioManager::new();
+    for path in ["ima_mono.wav", "ima_stereo.wav"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/common/audio/fixtures")
+            .join(path);
+        assert_eq!(manager.get_file_length_ms(path.to_str().unwrap()), 20.0);
     }
 }

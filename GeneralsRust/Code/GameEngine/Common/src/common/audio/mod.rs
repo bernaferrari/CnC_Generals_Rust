@@ -40,7 +40,7 @@ pub mod audio_request;
 
 pub mod dynamic_audio_event_info;
 pub mod map_ambient;
-#[cfg(feature = "audio")]
+#[cfg(any(not(target_arch = "wasm32"), feature = "audio"))]
 pub mod retail_adpcm;
 pub mod game_audio;
 pub mod game_music;
