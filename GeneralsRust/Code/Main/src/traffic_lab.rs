@@ -9,9 +9,10 @@
 //! to check the 1,000-unit mixed crossing for arrival, congestion, overlap
 //! during travel, final separation and the same p95 target
 //! (one logic tick, or LAB_MAX_P95_MS on a calibrated runner). Use
-//! --stress to report all three mass crossings
+//! --stress to report all three mass crossings,
 //! thousand-outbound, thousand-return and thousand-staggered to isolate
 //! each stream and separate departures without changing the scored run,
+//! thousand-return-clear to compare the return trip on open ground,
 //! --battle [n] for two armies of n units fighting each other,
 //! --arsenal [unit] to have every armed unit hurt something on a firing range,
 //! --falls [name] to shoot buildings down and see whether they fall as foretold,

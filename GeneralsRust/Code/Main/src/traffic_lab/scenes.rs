@@ -26,6 +26,15 @@ const CONTROLS: &[Scene] = &[
         ticks: 900,
         gate: None,
     },
+    // Translate the return column and its command together. The original
+    // spiral straddles a cliff. This control starts on open ground.
+    Scene {
+        name: "thousand-return-clear",
+        squads: &[Squad(EAST.0, EAST.1, [3320., 1070.])],
+        orders: &[Order(30, &[0], [2770., 720.])],
+        ticks: 900,
+        gate: None,
+    },
     Scene {
         name: "thousand-staggered",
         squads: MIXED,
