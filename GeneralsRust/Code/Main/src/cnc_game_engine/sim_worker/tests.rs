@@ -4,18 +4,34 @@ use super::*;
 #[test]
 #[ignore = "native GPU and game services"]
 fn stalled_display_keeps_ticking_until_the_requested_observation() {
-    stalled_display(false);
+    stalled_display(Stall::Ordinary);
 }
 
 #[cfg(feature = "game_client")]
 #[test]
 #[ignore = "native GPU and game services"]
 fn skipped_snapshots_retain_coincident_surface_hits_once() {
-    stalled_display(true);
+    stalled_display(Stall::Strike);
 }
 
 #[cfg(feature = "game_client")]
-fn stalled_display(strike: bool) {
+#[test]
+#[ignore = "native GPU and game services"]
+fn waiting_input_stops_an_overdue_batch_after_the_current_tick() {
+    stalled_display(Stall::Overdue { reserved: false });
+    stalled_display(Stall::Overdue { reserved: true });
+}
+
+#[cfg(feature = "game_client")]
+enum Stall {
+    Ordinary,
+    Strike,
+    Overdue { reserved: bool },
+}
+
+#[cfg(feature = "game_client")]
+fn stalled_display(case: Stall) {
+    let strike = matches!(case, Stall::Strike);
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
         width: 64,
         height: 64,
@@ -129,6 +145,26 @@ fn stalled_display(strike: bool) {
         previous_frame: None,
         pending_feedback: Vec::new(),
     };
+    if let Stall::Overdue { reserved } = case {
+        // Run one real job with every catch-up deadline already due. A poll
+        // after publication would reserve too late to test the inner loop.
+        let mut job = job;
+        job.budget = None;
+        job.next_tick = Some(Instant::now() - STEP * MAX_BATCH);
+        let ready = parking_lot::Mutex::new(Handoff::new());
+        if reserved {
+            assert!(!ready.lock().reserve_for_host());
+        }
+        let steps = parking_lot::Mutex::new(StepExchange::default());
+        let done = execute_tick_and_publish_job(job, &steps, &ready, None);
+        let expected = if reserved { 1 } else { MAX_BATCH };
+        assert!(matches!(done.status, SimTickStatus::Completed { .. }));
+        assert_eq!(done.job.advanced, expected);
+        owner.finish_tick(done.job.host_epoch, done.job.payload.game_logic).unwrap();
+        assert_eq!(owner.host().get_frame(), start + expected);
+        assert_eq!(ready.lock().requested, reserved);
+        return;
+    }
     // A receiver that already shut down cannot consume the match, its
     // scene tokens, or any queued events. Retry exactly that job.
     let mut closed = SimWorker::spawn().unwrap();

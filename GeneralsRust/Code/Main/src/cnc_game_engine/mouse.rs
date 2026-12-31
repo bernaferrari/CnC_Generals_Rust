@@ -251,6 +251,16 @@ impl LookAtHostModes {
         self.scroll_type.is_scrolling()
     }
 
+    // Classic RMB integrates the anchor offset each tick. A modern terrain
+    // drag has already applied the delta when the pointer event was delivered.
+    pub(super) fn scroll_needs_tick(&self, direct_pan: bool) -> bool {
+        match self.scroll_type {
+            LookAtScrollType::None => false,
+            LookAtScrollType::Rmb => !direct_pan,
+            LookAtScrollType::Key | LookAtScrollType::ScreenEdge => true,
+        }
+    }
+
     fn lookat_note_mouse_moved(&mut self, frame: u32, pixel: (f32, f32)) {
         if self.last_mouse_pixel != pixel {
             self.last_mouse_move_frame = frame;

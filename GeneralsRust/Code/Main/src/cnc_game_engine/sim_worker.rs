@@ -385,6 +385,7 @@ fn run_with_services<R>(
 fn execute_tick_and_publish_job(
     job: SimTickAndPublishJob,
     steps: &parking_lot::Mutex<StepExchange>,
+    handoff: &parking_lot::Mutex<Handoff<Box<SimWorkerOutcome>>>,
     displayed: Option<&PresentationFrame>,
 ) -> SimTickAndPublishOutcome {
     let SimTickAndPublishJob {
@@ -572,6 +573,10 @@ fn execute_tick_and_publish_job(
                         logic.timing.frame,
                         observe_frame,
                     )
+                    // Check a waiting input or command between fixed ticks too.
+                    // The step lock is released above, before taking the same
+                    // handoff lock used to reserve a completed publication.
+                    || handoff.lock().requested
                     || !matches!(result, NativeTickProgress::Complete(_))
                     || logic.cinematic_letterbox() != letterbox
                     || logic.is_paused()
@@ -1017,6 +1022,7 @@ impl SimWorker {
                             let tick = execute_tick_and_publish_job(
                                 job,
                                 &producer,
+                                &completed,
                                 displayed.as_deref(),
                             );
                             deadline = tick.deadline();
@@ -1050,7 +1056,7 @@ impl SimWorker {
         #[cfg(target_arch = "wasm32")]
         {
             let displayed = job.previous_frame.clone();
-            let tick = execute_tick_and_publish_job(job, &self.steps, displayed.as_deref());
+            let tick = execute_tick_and_publish_job(job, &self.steps, &self.ready, displayed.as_deref());
             self.ready
                 .lock()
                 .publish(Box::new(SimWorkerOutcome::TickAndPublish(tick)));
@@ -1570,7 +1576,7 @@ impl super::CnCGameEngine {
         // stationary view, then jump on the next host handoff.
         let camera_needs_tick = self.camera.rotate_left_held != self.camera.rotate_right_held
             || self.camera.zoom_in_held != self.camera.zoom_out_held
-            || self.camera.look_at_modes.look_at_host_is_scrolling()
+            || self.camera.look_at_modes.scroll_needs_tick(self.can_batch_pan())
             || self.clock.render_limit.wheel_pending();
         let epoch = self.render.host_direct_visual_world_epoch;
         let local_player_id = self.current_player_id;

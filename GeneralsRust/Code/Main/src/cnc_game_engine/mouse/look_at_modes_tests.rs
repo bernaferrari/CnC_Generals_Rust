@@ -184,3 +184,18 @@ fn recent_mouse_deadline_uses_original_unsigned_wrapping() {
     assert!(owner.lookat_has_mouse_moved_recently(30));
     assert!(!owner.lookat_has_mouse_moved_recently(31));
 }
+
+#[test]
+fn only_event_driven_pan_can_skip_per_tick_scroll_integration() {
+    let mut modes = LookAtHostModes::default();
+    assert!(!modes.scroll_needs_tick(false));
+    modes.scroll_type = LookAtScrollType::Rmb;
+    assert!(modes.scroll_needs_tick(false));
+    assert!(!modes.scroll_needs_tick(true));
+    assert!(modes.look_at_host_is_scrolling());
+    for source in [LookAtScrollType::Key, LookAtScrollType::ScreenEdge] {
+        modes.scroll_type = source;
+        assert!(modes.scroll_needs_tick(true));
+        assert!(modes.scroll_needs_tick(false));
+    }
+}
