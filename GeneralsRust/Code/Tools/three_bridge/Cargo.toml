@@ -15,7 +15,7 @@ generals_presentation = { path = "../../GameEngine/Presentation" }
 generals_main = { path = "../../Main", default-features = false }
 game_engine = { path = "../../GameEngine/Common" }
 generals-sim = { path = "../../GameEngine/Sim" }
-ww3d_renderer_3d = { package = "ww3d-renderer-3d", path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d" }
+ww3d-assets = { path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-assets" }
 
 anyhow.workspace = true
 base64.workspace = true

@@ -11,6 +11,7 @@ DOMAIN = "generals_game_domain"
 SIM = "generals-sim"
 ALLOWED_WORKSPACE = {
     DOMAIN: set(),
+    "ww3d-assets": {"ww3d-core"},
     "generals_presentation": {DOMAIN},
     "generals-three-transport": {DOMAIN, "generals_presentation"},
     SIM: {
@@ -70,6 +71,12 @@ def dependency_errors(workspace: Path) -> list[str]:
     # Resolve the bridge as its own root, including indirect feature grants.
     # Only fixtures may stage arbitrary worlds. The server submits commands.
     if "generals-three-bridge" in packages:
+        # Main still links native rendering. Keep the bridge's own asset
+        # readers on CPU decoders, even for renamed or target-specific edges.
+        bridge = next(p for p in metadata["packages"] if p["name"] == "generals-three-bridge")
+        direct = {dep["name"] for dep in bridge["dependencies"] if dep["kind"] is None}
+        for name in sorted(direct & (GRAPHICS | {"ww3d-renderer-3d", "ww3d-gpu", "ww3d-engine"})):
+            errors.append(f"generals-three-bridge directly depends on {name}")
         tree = cargo(
             "tree", "-p", "generals-three-bridge", "--edges", "normal",
             "--all-features", "--target", "all", "--prefix", "none",

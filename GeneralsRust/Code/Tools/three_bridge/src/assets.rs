@@ -23,8 +23,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use ww3d_renderer_3d::rendering::texture_system::dds_loader::{
-    DdsCompression, decode_dxt1, decode_dxt3, decode_dxt5,
+use ww3d_assets::image::{
+    DdsCompression, decode_dxt1, decode_dxt3, decode_dxt5, load_dds_from_memory,
 };
 
 const W3D_MESH_FLAG_HIDDEN: u32 = 0x0000_1000;
@@ -570,13 +570,17 @@ impl BridgeAssets {
             .or_else(|| self.texture_index.get(stem))?
             .clone();
         let bytes = self.archive_system.open_file_sync(&archive_path).ok()?;
+        Self::decode_texture_bytes(&archive_path, &bytes)
+    }
+
+    fn decode_texture_bytes(archive_path: &str, bytes: &[u8]) -> Option<Vec<u8>> {
         let ext = archive_path
             .rsplit('.')
             .next()
             .unwrap_or("")
             .to_ascii_lowercase();
         if ext == "dds" {
-            if let Ok(dds) = ww3d_renderer_3d::rendering::texture_system::dds_loader::load_dds_from_memory(&bytes) {
+            if let Ok(dds) = load_dds_from_memory(bytes) {
                 let first_len = dds.level_sizes.first().copied().map(|s| s as usize).unwrap_or(dds.data.len());
                 let slice = dds.data.get(..first_len).unwrap_or(&dds.data);
                 let rgba = match dds.compression {
@@ -599,11 +603,11 @@ impl BridgeAssets {
             _ => None,
         };
         let img = if let Some(fmt) = format {
-            image::load_from_memory_with_format(&bytes, fmt)
-                .or_else(|_| image::load_from_memory(&bytes))
+            image::load_from_memory_with_format(bytes, fmt)
+                .or_else(|_| image::load_from_memory(bytes))
                 .ok()?
         } else {
-            image::load_from_memory(&bytes).ok()?
+            image::load_from_memory(bytes).ok()?
         };
         let rgba = img.to_rgba8();
         encode_rgba_to_png(rgba.as_raw(), rgba.width(), rgba.height())
@@ -1120,6 +1124,58 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn single_block_dds(four_cc: [u8; 4], block: &[u8]) -> Vec<u8> {
+        use bytemuck::Zeroable;
+        use ww3d_assets::image::dds::DdsHeader;
+
+        let mut header = DdsHeader::zeroed();
+        header.size = 124;
+        header.flags = 0x81007; // Caps, dimensions, pixel format and linear size.
+        header.width = 4;
+        header.height = 4;
+        header.pitch_or_linear_size = block.len() as u32;
+        header.mip_map_count = 1;
+        header.pixel_format.size = 32;
+        header.pixel_format.flags = 4; // FourCC
+        header.pixel_format.four_cc = u32::from_le_bytes(four_cc);
+        header.caps.caps1 = 0x1000;
+        let mut bytes = b"DDS ".to_vec();
+        bytes.extend_from_slice(bytemuck::bytes_of(&header));
+        bytes.extend_from_slice(block);
+        bytes
+    }
+
+    #[test]
+    fn direct_dds_to_png_preserves_color_and_block_alpha() {
+        // BC1 selector 3 selects transparent black when color0 <= color1.
+        let transparent = [0, 0, 255, 255, 255, 255, 255, 255];
+        let red = [0, 0xf8, 0, 0, 0, 0, 0, 0];
+        let explicit = [[0xaa; 8], red].concat();
+        let interpolated = [[200, 100, 0, 0, 0, 0, 0, 0], red].concat();
+        for (code, block, pixel) in [
+            (*b"DXT1", &transparent[..], [0u8, 0, 0, 0]),
+            (*b"DXT3", &explicit[..], [255, 0, 0, 170]),
+            (*b"DXT5", &interpolated[..], [255, 0, 0, 200]),
+        ] {
+            let bytes = single_block_dds(code, block);
+            let png = BridgeAssets::decode_texture_bytes("Art/Textures/sample.DDS", &bytes).unwrap();
+            let image = image::load_from_memory_with_format(&png, ImageFormat::Png)
+                .unwrap()
+                .into_rgba8();
+            assert_eq!(image.dimensions(), (4, 4));
+            assert_eq!(image.into_raw(), pixel.repeat(16), "{code:?}");
+        }
+    }
+
+    #[test]
+    fn direct_dds_to_png_rejects_invalid_header_and_truncated_block() {
+        let mut bytes = single_block_dds(*b"DXT1", &[0; 8]);
+        bytes.pop();
+        for invalid in [b"invalid".as_slice(), &bytes[..64], &bytes[..]] {
+            assert!(BridgeAssets::decode_texture_bytes("broken.dds", invalid).is_none());
+        }
+    }
 
     #[test]
     fn companion_clips_require_the_selected_hierarchy() {

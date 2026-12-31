@@ -9,7 +9,7 @@ from check_engine_dependencies import dependency_errors
 
 
 class EngineDependencies(unittest.TestCase):
-    def check(self, sim="", presentation="", common="", domain="", transport="", main="", bridge=""):
+    def check(self, sim="", presentation="", common="", domain="", transport="", main="", bridge="", assets="", core=""):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "Cargo.toml").write_text(
@@ -24,6 +24,9 @@ class EngineDependencies(unittest.TestCase):
                 "generals-three-bridge": bridge,
                 "generals-three-transport": transport,
                 "game_engine": common,
+                "ww3d-assets": assets,
+                "ww3d-core": core,
+                "ww3d-renderer-3d": "",
                 "game-client-rust": "",
                 "rodio": "",
                 "wgpu": "",
@@ -109,4 +112,22 @@ class EngineDependencies(unittest.TestCase):
         self.assertEqual(
             ["generals-three-bridge depends on game-client-rust outside tests"],
             self.check(main=main, bridge=bridge.replace(", default-features = false", "")),
+        )
+
+    def test_cpu_assets_reject_gpu_dependencies_through_core(self):
+        assets = '[dependencies]\nww3d-core.path = "../ww3d-core"'
+        self.assertEqual([], self.check(assets=assets))
+        errors = self.check(assets=assets, core='[dependencies]\nwgpu.path = "../wgpu"')
+        self.assertEqual(1, len(errors))
+        self.assertIn("ww3d-assets depends on wgpu", errors[0])
+
+    def test_bridge_uses_cpu_assets_even_when_main_links_the_renderer(self):
+        renderer = 'renderer = { package = "ww3d-renderer-3d", path = "../ww3d-renderer-3d" }'
+        main = "[dependencies]\n" + renderer
+        bridge = ('[dependencies]\ngenerals_main.path = "../generals_main"\n'
+                  'ww3d-assets.path = "../ww3d-assets"\n')
+        self.assertEqual([], self.check(main=main, bridge=bridge + "[dev-dependencies]\n" + renderer))
+        self.assertEqual(
+            ["generals-three-bridge directly depends on ww3d-renderer-3d"],
+            self.check(main=main, bridge=bridge + renderer),
         )

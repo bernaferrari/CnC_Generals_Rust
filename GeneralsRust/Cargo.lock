@@ -3476,7 +3476,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "ww3d-renderer-3d",
+ "ww3d-assets",
 ]
 
 [[package]]
@@ -13146,7 +13146,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.20",
- "wgpu",
  "ww3d-core",
 ]
 
