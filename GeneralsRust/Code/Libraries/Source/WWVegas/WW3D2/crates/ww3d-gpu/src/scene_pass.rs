@@ -13,6 +13,7 @@
 //! the same state whether it shares the pass or would have opened its own.
 
 mod timing;
+pub use timing::PendingTimings;
 use std::sync::Arc;
 
 /// Colour and depth/stencil attachments of a frame's scene pass.
@@ -73,11 +74,15 @@ impl ScenePass {
         self.timing.as_mut()?.writes(phase)
     }
 
-    pub fn finish(mut self, encoder: &mut wgpu::CommandEncoder, device: &wgpu::Device, queue: &wgpu::Queue) {
+    pub fn finish(
+        mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pending: &mut PendingTimings,
+    ) {
         self.end();
-        if let Some(timing) = self.timing {
-            timing.resolve(encoder, device, queue);
-        }
+        pending.finish_frame(self.timing, encoder, device, queue);
     }
 
     /// Borrow the open scene pass, opening one on `encoder` when none is open.

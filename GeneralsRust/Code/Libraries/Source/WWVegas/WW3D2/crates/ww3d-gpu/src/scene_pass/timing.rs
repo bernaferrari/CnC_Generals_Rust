@@ -1,5 +1,48 @@
 //! Sparse, asynchronous measurements of actual pass boundaries. Splitting a
 //! scene just to time its draws would add a tile store/load on Metal.
+use std::collections::VecDeque;
+use std::sync::{Arc, OnceLock};
+
+/// Per-renderer handoff from the GPU completion callback to a later frame.
+/// A frame may be submitted on a different thread from the one recording it.
+#[derive(Debug, Default)]
+pub struct PendingTimings {
+    submitted: VecDeque<Arc<OnceLock<Timing>>>,
+}
+
+impl PendingTimings {
+    pub(super) fn finish_frame(
+        &mut self,
+        sample: Option<Timing>,
+        encoder: &mut wgpu::CommandEncoder,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) {
+        // Metal can resolve the last fragment timestamp as zero even after
+        // a color copy. Wait for actual GPU completion without blocking the
+        // host, splitting passes or submitting another command buffer.
+        while let Some(front) = self.submitted.front_mut() {
+            let Some(slot) = Arc::get_mut(front) else { break };
+            // An abandoned encoder drops its callback without publishing.
+            if let Some(timing) = slot.take() {
+                timing.resolve(encoder, device, queue);
+            }
+            self.submitted.pop_front();
+        }
+        let Some(timing) = sample else { return };
+        if cfg!(target_vendor = "apple") {
+            let slot = Arc::new(OnceLock::new());
+            self.submitted.push_back(slot.clone());
+            encoder.on_submitted_work_done(move || {
+                let _ = slot.set(timing);
+            });
+        } else {
+            timing.resolve(encoder, device, queue);
+        }
+    }
+}
+
+#[derive(Debug)]
 pub(super) struct Timing {
     frame: u64,
     queries: wgpu::QuerySet,
@@ -96,7 +139,11 @@ fn timing_report(frame: u64, labels: &[&str], dropped: u32, bytes: &[u8], ms: f6
         .zip(labels)
         .filter_map(|(pair, label)| {
             let [start, end] = bytemuck::pod_read_unaligned::<[u64; 2]>(pair).map(u64::from_le);
-            (start > 0 && end > start && end != u64::MAX).then_some((label, start, end))
+            if start == 0 || end <= start || end == u64::MAX {
+                eprintln!("GPU_TIMESTAMP_ERROR frame={frame} pass={label} start={start} end={end}");
+                return None;
+            }
+            Some((label, start, end))
         });
 
     // A missing first or last query can make an over-budget frame look fast.

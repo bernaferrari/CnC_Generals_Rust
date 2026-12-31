@@ -1075,10 +1075,12 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False, r
                 dock_keys=sorted(dock_keys), group_actions=sorted(actions), shortcuts=sorted(shortcuts))
 
 
-def gpu_pass_window(lines, frames):
+def gpu_pass_window(lines, frames, *, require_samples=False):
     """Match asynchronous GPU callbacks to the worker window (start, end]."""
     start, end = frames
     if start is None or end is None:
+        if require_samples:
+            raise RuntimeError("Missing renderer frame IDs for GPU timestamps")
         return {"gpu_pass_intervals": {}, "gpu_warning": "Missing renderer frame IDs for GPU timestamps"}
     if end < start:
         raise RuntimeError("Renderer frame counter moved backwards during sampling")
@@ -1102,6 +1104,15 @@ def gpu_pass_window(lines, frames):
                 raise RuntimeError(f"Duplicate GPU timestamp for frame {frame}")
             seen.add(frame)
             selected.append(line)
+    if require_samples:
+        if not selected:
+            raise RuntimeError("No GPU timestamp reports in the measured interval")
+        # Timing::sample records every seventeenth renderer frame. A newer
+        # callback proves that earlier samples should already be available.
+        # Leave the outstanding tail visible in frames_since_report.
+        expected = range((start // 17 + 1) * 17, max(seen) + 1, 17)
+        if any(frame % 17 for frame in seen) or len(seen) != len(expected):
+            raise RuntimeError(f"Discontinuous GPU timestamp reports in frames {start}..{max(seen)}")
     result = {
         "gpu_pass_intervals": gpu_pass_summary(selected),
         # Timestamps are sparse. This distance includes the sampling interval
@@ -1658,7 +1669,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
             report["presentation"]["follow_hud_checked"] = require_hud
         if args.gpu_timings:
             report["split_gpu_phases"] = args.gpu_phases
-            report.update(gpu_pass_window(lines, report["render_frames"]))
+            report.update(gpu_pass_window(lines, report["render_frames"], require_samples=args.virtual_host))
     if args.baseline or (args.verify_digest and args.end_tick):
         collect_final_checkpoint(process, directory, report)
     if args.crowd and not report.get("crowd_digests"):

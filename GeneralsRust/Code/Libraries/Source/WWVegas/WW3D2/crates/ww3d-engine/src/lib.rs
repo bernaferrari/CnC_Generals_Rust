@@ -207,6 +207,7 @@ pub struct Engine {
     settings: EngineSettings,
     /// Owned frame-submit bookkeeping (C++ one in-flight WW3D device frame).
     pub(crate) frame_submit: Arc<Mutex<frame_submit::FrameSubmitState>>,
+    pending_timings: ww3d_gpu::scene_pass::PendingTimings,
     frame_active: bool,
     frame_index: u64,
     last_frame_start: Option<Instant>,

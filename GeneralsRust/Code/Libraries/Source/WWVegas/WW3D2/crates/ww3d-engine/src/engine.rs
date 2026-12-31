@@ -64,6 +64,7 @@ impl Engine {
             #[cfg(target_os = "macos")]
             overlap_next: false,
             frame_submit: Arc::new(Mutex::new(frame_submit::FrameSubmitState::new())),
+            pending_timings: Default::default(),
             frame_active: false,
             frame_index: 0,
             last_frame_start: None,
@@ -181,6 +182,7 @@ impl Engine {
             #[cfg(target_os = "macos")]
             overlap_next: false,
             frame_submit: Arc::new(Mutex::new(frame_submit::FrameSubmitState::new())),
+            pending_timings: Default::default(),
             frame_active: false,
             frame_index: 0,
             last_frame_start: None,
@@ -555,7 +557,7 @@ impl Engine {
 
         // The open scene pass must end before the encoder finishes.
         stats_probe.render_passes = stats_probe.render_passes.saturating_add(scene_pass.opened());
-        scene_pass.finish(&mut encoder, &self.device, &self.queue);
+        scene_pass.finish(&mut encoder, &self.device, &self.queue, &mut self.pending_timings);
         let command_record = stats_probe.record_started.elapsed();
         #[cfg(target_os = "macos")]
         if std::mem::take(&mut self.overlap_next)

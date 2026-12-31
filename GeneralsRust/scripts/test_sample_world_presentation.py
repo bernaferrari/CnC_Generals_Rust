@@ -661,6 +661,25 @@ class GpuTimingTest(unittest.TestCase):
             "frames_since_report": 16,
         })
 
+    def test_virtual_gpu_window_requires_reports_but_allows_pending_tail(self):
+        from sample_world_presentation import gpu_pass_window
+
+        def measure(*ids, start=30):
+            lines = [f"GPU_TIMINGS frame={frame} scene_ms=2 span_ms=2" for frame in ids]
+            return gpu_pass_window(lines, [start, 70], require_samples=True)
+
+        window = measure(51, 17, 34, 85)
+        self.assertEqual(window["gpu_pass_intervals"]["span"]["samples"], 2)
+        self.assertEqual(window["gpu_timestamp_window"]["last_report_frame"], 51)
+        self.assertEqual(window["gpu_timestamp_window"]["frames_since_report"], 19)
+        with self.assertRaisesRegex(RuntimeError, "Missing renderer"):
+            measure(34, start=None)
+        with self.assertRaisesRegex(RuntimeError, "No GPU timestamp"):
+            measure(17, 85)
+        for ids in [(51,), (34, 68), (34, 50)]:
+            with self.assertRaisesRegex(RuntimeError, "Discontinuous"):
+                measure(*ids)
+
     def test_late_previous_match_cannot_supply_gpu_budget(self):
         from sample_world_presentation import gpu_pass_window
         lines = ["GPU_TIMINGS frame=255 scene_ms=7 span_ms=8"]

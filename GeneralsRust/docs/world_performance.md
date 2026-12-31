@@ -55,7 +55,16 @@ python3 scripts/benchmark_world.py --virtual-host --scene march --scene chain --
 
 Compare `gpu_output_fps` for offscreen submissions and `worker_step_p99_ms_upper` for simulation stalls. Add `--gpu-timings` to measure pass intervals on supported hardware. Missing or invalid timestamp pairs fail that run because a partial span would understate GPU cost. For a paired run, supply `--baseline` with another executable built with the same feature. The sampler requires the virtual host to identify itself and rejects any surface present. Visible FPS stays zero. Use a separate desktop run for visible delivery, display latency and the 120 FPS target. The older `--offscreen-comparison` flag by itself still starts a desktop application.
 
+On Apple GPUs, the renderer resolves timestamps in a later frame after WGPU signals completion. Each report keeps the sampled frame ID. A run that stops immediately after a sample may end before its readback arrives. To check the last timestamp, run the same fixture twice with the same build and map data. The second command checks gameplay checkpoints and rejects an empty sample window, gaps through the last reported frame and incomplete GPU spans. Check `gpu_timestamp_window.frames_since_report` for the outstanding tail and `gpu_pass_intervals.span.samples` for the measured count.
+
+```sh
+python3 scripts/benchmark_world.py --virtual-host --scene march --check-scene-clock > /tmp/march.jsonl
+python3 scripts/benchmark_world.py --virtual-host --scene march --check-scene-clock --gpu-timings --verify-against /tmp/march.jsonl > /tmp/march-timed.jsonl
+```
+
 ## Reading the results
+
+`deadline_rewinds` counts times the scheduler started another interval while the renderer still had the previous simulation tick. Compare the published pose (`tick + blend`) across draws to detect backward motion. The scene clock check rejects a decreasing pose within a world, even if the tick counter alone looks correct. A desktop trace is still needed to check display order.
 
 The inspector shows the wait for world ownership on the last pointer press and the time from press to the next completed render call. Physical display latency also depends on submission and the compositor.
 The sampler separates `prior_submit_wait_ms`, `acquire_ms` and `command_record_ms` from worker queueing, encoder finish, queue submission and surface presentation. A background submission keeps its own frame ID. Compare the GPU span with the individual passes and avoid adding overlapping timings.
