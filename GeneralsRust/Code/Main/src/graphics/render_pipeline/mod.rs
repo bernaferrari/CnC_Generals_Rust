@@ -909,12 +909,11 @@ pub struct ForwardPass {
     diagnostics: ForwardDiagnostics,
     pub(crate) renderer: WgpuMainRenderer,
     application_assets: Option<Arc<Mutex<crate::assets::AssetManager>>>,
-    mesh_cache: HashMap<String, Arc<MeshModelClass>>,
+    mesh_cache: HashMap<String, Arc<forward_render::CachedMesh>>,
     mesh_cache_key: String,
     field_models: field_model::Library,
     begin_frame_ms: f32,
     finish_frame_ms: f32,
-    rigid_bounds: HashMap<String, (Vec3, Vec3)>,
     texture_cache: HashMap<String, Arc<TextureClass>>,
     /// Host-shared retail content (texture payloads/classes across engines).
     shared_retail: Option<crate::assets::ww3d_asset_manager::SharedRetailContent>,

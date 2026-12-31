@@ -766,7 +766,7 @@ struct MeshQueue<'frame, 'items> {
     view_proj: Mat4,
     planes: [CullingPlane; 6],
     mirror_height: Option<f32>,
-    models: FxHashMap<ModelKey<'items>, FrameMeshEntry>,
+    models: FxHashMap<ModelKey<'items>, Arc<CachedMesh>>,
     cache: MeshCache<'items>,
 }
 
@@ -878,7 +878,7 @@ impl<'items> MeshQueue<'_, 'items> {
                 let Some(model) = self.pass.ensure_mesh_model(self.graphics, item)? else {
                     return Ok(());
                 };
-                slot.insert(FrameMeshEntry::new(model))
+                slot.insert(model)
             }
         };
         let locked = !self.scene.skip_scene
@@ -887,7 +887,7 @@ impl<'items> MeshQueue<'_, 'items> {
             (SceneVisibility::Main, None)
         } else {
             let world = item.world_matrix * item.mesh_local_transform;
-            let (center, radius) = world_sphere(world, entry.bounds(self.pass, item));
+            let (center, radius) = world_sphere(world, entry.bounds());
             (
                 scene_visibility(
                     &self.planes,
@@ -922,10 +922,7 @@ impl<'items> MeshQueue<'_, 'items> {
             None
         };
         // Animated meshes use live bone bounds only for accepted mask draws.
-        if role.is_some() && entry.is_skinned && !entry.is_empty {
-            entry.bounds(self.pass, item);
-        }
-        let bounds = entry.bounds;
+        let bounds = (role.is_some() && !entry.is_empty && !locked).then(|| entry.bounds());
         self.route_mesh(role, mesh, route, bounds)
     }
 

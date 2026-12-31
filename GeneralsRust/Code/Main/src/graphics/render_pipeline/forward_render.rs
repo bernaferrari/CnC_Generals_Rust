@@ -21,9 +21,8 @@ mod palette;
 mod tests;
 
 pub(super) use frame_render::{ForwardScene, FrameOverlays};
-use mesh_prep::{
-    FrameMeshEntry, MeshCache, local_bounds, mesh_cache_key, own_colours, world_sphere,
-};
+pub(super) use mesh_prep::CachedMesh;
+use mesh_prep::{MeshCache, mesh_cache_key, own_colours, world_sphere};
 #[cfg(test)]
 use palette::w3d_source_transform_to_render_basis;
 use palette::{FramePaletteCache, sample_resolved_hierarchy_bind_pose_palette};
@@ -85,7 +84,7 @@ impl RenderPipeline {
 
 pub(super) fn rigid_building_pick(
     items: &[RenderItem],
-    cache: &HashMap<String, Arc<MeshModelClass>>,
+    cache: &HashMap<String, Arc<CachedMesh>>,
     id: ObjectID,
     start: Vec3,
     end: Vec3,
@@ -102,9 +101,10 @@ pub(super) fn rigid_building_pick(
             continue;
         }
         mesh_cache_key(&mut key, item);
-        let Some(model) = cache.get(&key) else {
+        let Some(entry) = cache.get(&key) else {
             continue;
         };
+        let model = &entry.model;
         if model.triangles.is_empty() || model.get_flag(MeshGeometryClass::SKIN) {
             continue;
         }
@@ -205,7 +205,6 @@ impl ForwardPass {
             field_models: field_model::Library::discover(),
             begin_frame_ms: 0.,
             finish_frame_ms: 0.,
-            rigid_bounds: HashMap::new(),
             texture_cache: HashMap::new(),
             shared_retail:
                 crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),

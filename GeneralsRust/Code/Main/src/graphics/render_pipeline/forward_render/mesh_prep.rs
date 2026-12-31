@@ -21,7 +21,7 @@ fn push_usize_ascii(dst: &mut String, mut value: usize) {
 // Fog snapshots outlive their original scene object. Test the geometry
 // actually being submitted, including the frozen child pose. Never use the
 // current (possibly destroyed or moved) building to place a remembered one.
-pub(super) fn local_bounds(model: &MeshModelClass) -> (Vec3, Vec3) {
+fn local_bounds(model: &MeshModelClass) -> (Vec3, Vec3) {
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
     for v in &model.vertices {
@@ -39,37 +39,31 @@ pub(super) fn world_sphere(transform: Mat4, (center, half): (Vec3, Vec3)) -> (Ve
     (transform.transform_point3(center), extent.length())
 }
 
-pub(super) struct FrameMeshEntry {
-    model: Arc<MeshModelClass>,
+/// Immutable facts about one resolved model. Replacing the cache entry also
+/// replaces its bounds, while existing draws retain the previous geometry.
+pub(in super::super) struct CachedMesh {
+    pub(super) model: Arc<MeshModelClass>,
     pub(super) is_skinned: bool,
     pub(super) is_empty: bool,
     has_skin_flag: bool,
-    pub(super) bounds: Option<(Vec3, Vec3)>,
+    bounds: std::sync::OnceLock<(Vec3, Vec3)>,
 }
 
-impl FrameMeshEntry {
-    pub(super) fn new(model: Arc<MeshModelClass>) -> Self {
+impl CachedMesh {
+    pub(in super::super) fn new(model: Arc<MeshModelClass>) -> Self {
         use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
         Self {
             is_skinned: model.is_skinned(),
             is_empty: model.vertices.is_empty(),
             has_skin_flag: model.get_flag(MeshGeometryClass::SKIN),
             model,
-            bounds: None,
+            bounds: Default::default(),
         }
     }
 
-    pub(super) fn bounds(&mut self, pass: &mut ForwardPass, item: &RenderItem) -> (Vec3, Vec3) {
-        *self.bounds.get_or_insert_with(|| {
-            mesh_cache_key(&mut pass.mesh_cache_key, item);
-            if let Some(bounds) = pass.rigid_bounds.get(pass.mesh_cache_key.as_str()) {
-                return *bounds;
-            }
-            let bounds = local_bounds(&self.model);
-            pass.rigid_bounds
-                .insert(pass.mesh_cache_key.clone(), bounds);
-            bounds
-        })
+    pub(super) fn bounds(&self) -> (Vec3, Vec3) {
+        debug_assert!(!self.is_empty);
+        *self.bounds.get_or_init(|| local_bounds(&self.model))
     }
 }
 
@@ -250,7 +244,7 @@ impl ForwardPass {
             graphics_system,
             item,
             lighting,
-            &FrameMeshEntry::new(model),
+            &model,
             None,
             None,
         )
@@ -261,7 +255,7 @@ impl ForwardPass {
         graphics_system: &GraphicsSystem,
         item: &'a RenderItem,
         lighting: Option<&CachedLighting>,
-        entry: &FrameMeshEntry,
+        entry: &CachedMesh,
         precomputed_world: Option<Mat4>,
         mut cache: Option<&mut MeshCache<'a>>,
     ) -> Result<Option<Arc<MeshClass>>> {
@@ -393,11 +387,21 @@ impl ForwardPass {
         Ok(Some(Arc::new(mesh)))
     }
 
+    pub(in super::super) fn cache_mesh(
+        &mut self,
+        key: String,
+        model: Arc<MeshModelClass>,
+    ) -> Arc<CachedMesh> {
+        let entry = Arc::new(CachedMesh::new(model));
+        self.mesh_cache.insert(key, entry.clone());
+        entry
+    }
+
     /// A mesh of our own that takes its colours from a small palette.
     fn painted_model(
         &mut self, cache_key: String, skin: &crate::assets::models::W3DMesh,
         distant: Option<&crate::assets::models::W3DMesh>, pixels: Vec<u8>, rows: u32, base: &W3DMaterial,
-    ) -> Option<Arc<MeshModelClass>> {
+    ) -> Option<Arc<CachedMesh>> {
         let label = format!("field-{:08x}.rgba", crc32fast::hash(&pixels));
         let mut texture = TextureClass::with_format(
             &label, (pixels.len() / 4) as u32 / rows, rows, TextureFormat::Rgba8Unorm,
@@ -415,16 +419,14 @@ impl ForwardPass {
         model.distant = distant
             .and_then(|lod| self.build_mesh_model(&cache_key, lod, &mat).ok())
             .map(Arc::new);
-        let model = Arc::new(model);
-        self.mesh_cache.insert(cache_key, Arc::clone(&model));
-        Some(model)
+        Some(self.cache_mesh(cache_key, Arc::new(model)))
     }
 
     pub(in super::super) fn ensure_mesh_model(
         &mut self,
         graphics_system: &GraphicsSystem,
         item: &RenderItem,
-    ) -> Result<Option<Arc<MeshModelClass>>> {
+    ) -> Result<Option<Arc<CachedMesh>>> {
         mesh_cache_key(&mut self.mesh_cache_key, item);
         if let Some(model) = self.mesh_cache.get(self.mesh_cache_key.as_str()) {
             return Ok(Some(Arc::clone(model)));
@@ -456,8 +458,7 @@ impl ForwardPass {
             }
             let Some((_, skin)) = shape.skins.iter().find(|(index, _)| *index == item.mesh_index) else { return Ok(None) };
             let model = Arc::new(self.build_mesh_model(&key, &in_colours(skin, item), material)?);
-            self.mesh_cache.insert(key, model.clone());
-            return Ok(Some(model));
+            return Ok(Some(self.cache_mesh(key, model)));
         }
 
         let w3d_model = match graphics_system.get_model(&item.model_name) {
@@ -485,8 +486,7 @@ impl ForwardPass {
         {
             let Some(pixels) = palette else {
                 let model = Arc::new(self.build_mesh_model(&cache_key, &in_colours(&skin, item), material)?);
-                self.mesh_cache.insert(cache_key, model.clone());
-                return Ok(Some(model));
+                return Ok(Some(self.cache_mesh(cache_key, model)));
             };
             if let Some(model) = self.painted_model(cache_key.clone(), &skin, distant.as_deref(), pixels, rows, material) {
                 log::info!("Loaded field skin for {}", mesh.name);
@@ -495,12 +495,33 @@ impl ForwardPass {
         }
         if item.dye.is_none() && let Some(mesh_model) = w3d_model.ww3d_mesh_models.get(&mesh.name) {
             let mesh_model = Arc::clone(mesh_model);
-            self.mesh_cache.insert(cache_key, mesh_model.clone());
-            return Ok(Some(mesh_model));
+            return Ok(Some(self.cache_mesh(cache_key, mesh_model)));
         }
 
         let mesh_model = Arc::new(self.build_mesh_model(&cache_key, &in_colours(mesh, item), material)?);
-        self.mesh_cache.insert(cache_key, mesh_model.clone());
-        Ok(Some(mesh_model))
+        Ok(Some(self.cache_mesh(cache_key, mesh_model)))
+    }
+}
+
+#[cfg(test)]
+mod retained_mesh_tests {
+    use super::*;
+
+    #[test]
+    fn replacing_geometry_under_the_same_key_preserves_only_existing_draws() {
+        let make = |extent: f32| {
+            let mut model = MeshModelClass::new("tower");
+            model.vertices = [-extent, extent].map(|x| W3dVectorStruct { x, y: 2., z: 0. }).to_vec();
+            Arc::new(CachedMesh::new(Arc::new(model)))
+        };
+        let mut cache = HashMap::from([("tower", make(3.))]);
+        let first = cache["tower"].clone();
+        assert!(first.bounds.get().is_none());
+        assert_eq!(first.bounds(), (Vec3::Y * 2., Vec3::X * 3.));
+        assert_eq!(cache["tower"].bounds.get(), Some(&first.bounds()));
+        cache.insert("tower", make(7.));
+        assert!(cache["tower"].bounds.get().is_none());
+        assert_eq!(cache["tower"].bounds(), (Vec3::Y * 2., Vec3::X * 7.));
+        assert_eq!(first.bounds().1, Vec3::X * 3.);
     }
 }

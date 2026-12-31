@@ -135,9 +135,7 @@ fn locked_drawable_is_excluded_from_capture_redrawn_with_post_filter_camera_befo
             "{}::{}::{}",
             item.model_name, item.mesh_index, item.material_key
         );
-        forward
-            .mesh_cache
-            .insert(key, triangle(&item.model_name, color));
+        forward.cache_mesh(key, triangle(&item.model_name, color));
     }
     let binding = FrozenDirectDrawableSceneCandidate {
         host_epoch: 3,
@@ -341,7 +339,7 @@ fn rigid_hanim_uses_the_child_transform_without_sampling_a_skin_palette() {
         .unwrap()
         .set_vertex_bone_links(vec![1; 3]);
     for (item, model) in [(&rigid, rigid_model), (&skin, skin_model)] {
-        forward.mesh_cache.insert(
+        forward.cache_mesh(
             format!(
                 "{}::{}::{}",
                 item.model_name, item.mesh_index, item.material_key
@@ -448,9 +446,7 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
         "{}::{}::{}",
         boat.model_name, boat.mesh_index, boat.material_key
     );
-    forward
-        .mesh_cache
-        .insert(key, triangle(&boat.model_name, Vec3::X));
+    forward.cache_mesh(key, triangle(&boat.model_name, Vec3::X));
     // First share the normal boat, then route the same geometry exclusively
     // to the mirror (a leak would light up the main pixel). Finally move it
     // completely above the main frame while preserving its reflected center.
@@ -599,7 +595,8 @@ fn building_pick_leaves_space_beside_an_animated_tower_for_the_unit_behind() {
         "{}::{}::{}",
         tower.model_name, tower.mesh_index, tower.material_key
     );
-    let cache = HashMap::from([(key, triangle("tower", Vec3::ONE))]);
+    let tower_mesh = forward_render::CachedMesh::new(triangle("tower", Vec3::ONE));
+    let cache = HashMap::from([(key, Arc::new(tower_mesh))]);
     let pick = |x, id| {
         rigid_building_pick(
             std::slice::from_ref(&tower),
@@ -635,7 +632,7 @@ fn mesh_zoom_keeps_diffuse_lighting_stable_across_camera_distances() {
         "{}::{}::{}",
         panel.model_name, panel.mesh_index, panel.material_key
     );
-    forward.mesh_cache.insert(key, mesh);
+    forward.cache_mesh(key, mesh);
     let lighting = CachedLighting {
         sun_direction: Some([0., 0., -1.]),
         sun_color: Some([0.5; 3]),
