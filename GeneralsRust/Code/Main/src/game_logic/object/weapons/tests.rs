@@ -761,3 +761,34 @@ fn avenger_air_preference_keys_on_authored_secondary_not_template_name() {
     );
     assert_eq!(named.select_combat_weapon_slot(&aircraft, 1.0), Some(0));
 }
+
+#[test]
+fn weapon_status_replaces_only_the_phase_and_survives_model_refresh() {
+    use crate::game_logic::WeaponFireStatus::*;
+    use crate::game_logic::host_enum_table_residual::WeaponPhaseMasks;
+
+    let mut obj = Object::new(ThingTemplate::new("WeaponPhases"), ObjectId(1), Team::USA);
+    let all = WeaponPhaseMasks::ALL.combined();
+    obj.status.attacking = true;
+    for slot in [0, 1, 2, 255] {
+        obj.armament.firing.active_weapon_slot = slot;
+        let masks = WeaponPhaseMasks::for_slot(slot);
+        for (status, firing, expected) in [
+            (PreAttack, true, masks.preattack),
+            (BetweenFiringShots, true, masks.between),
+            (ReloadingClip, false, masks.reloading),
+            (ReadyToFire, true, masks.firing),
+            (ReadyToFire, false, 0),
+            (OutOfAmmo, false, 0),
+            (OutOfAmmo, true, masks.firing),
+        ] {
+            obj.armament.firing.weapon_fire_status = status;
+            obj.status.weapon.firing = firing;
+            obj.model_condition_bits = u128::MAX;
+            obj.sync_weapon_model_conditions_from_status();
+            assert_eq!(obj.model_condition_bits, !all | expected);
+            obj.refresh_model_condition_bits();
+            assert_eq!(obj.model_condition_bits & all, expected);
+        }
+    }
+}

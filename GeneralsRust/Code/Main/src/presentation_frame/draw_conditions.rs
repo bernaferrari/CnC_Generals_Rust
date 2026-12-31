@@ -74,12 +74,10 @@ mod weapon_and_damage_bits;
 /// lifecycle, damage, or other presentation state.
 pub(super) fn without_infantry_weapon_pose(bits: u128) -> u128 {
     use crate::game_logic::host_enum_table_residual::{
-        MC_BIT_PREATTACK_A, MC_BIT_RELOADING_C, using_weapon_a_model_bit, using_weapon_b_model_bit,
+        WeaponPhaseMasks, using_weapon_a_model_bit, using_weapon_b_model_bit,
         using_weapon_c_model_bit,
     };
-    // The three contiguous four-phase weapon banks in ModelConditionFlags.
-    const PHASES: u128 = (1u128 << (MC_BIT_RELOADING_C + 1)) - (1u128 << MC_BIT_PREATTACK_A);
-    let weapon = PHASES
+    let weapon = WeaponPhaseMasks::ALL.combined()
         | (1u128 << using_weapon_a_model_bit())
         | (1u128 << using_weapon_b_model_bit())
         | (1u128 << using_weapon_c_model_bit());
@@ -88,15 +86,15 @@ pub(super) fn without_infantry_weapon_pose(bits: u128) -> u128 {
 
 pub(super) fn infantry_firing_pose(bits: u128, slot: WeaponSlotType) -> u128 {
     use crate::game_logic::host_enum_table_residual::{
-        MC_BIT_FIRING_A, MC_BIT_FIRING_B, MC_BIT_FIRING_C, using_weapon_a_model_bit,
+        WeaponPhaseMasks, using_weapon_a_model_bit,
         using_weapon_b_model_bit, using_weapon_c_model_bit,
     };
-    let (fire, using) = match slot {
-        WeaponSlotType::Primary => (MC_BIT_FIRING_A, using_weapon_a_model_bit()),
-        WeaponSlotType::Secondary => (MC_BIT_FIRING_B, using_weapon_b_model_bit()),
-        WeaponSlotType::Tertiary => (MC_BIT_FIRING_C, using_weapon_c_model_bit()),
+    let using = match slot {
+        WeaponSlotType::Primary => using_weapon_a_model_bit(),
+        WeaponSlotType::Secondary => using_weapon_b_model_bit(),
+        WeaponSlotType::Tertiary => using_weapon_c_model_bit(),
     };
-    without_infantry_weapon_pose(bits) | (1u128 << fire) | (1u128 << using)
+    without_infantry_weapon_pose(bits) | WeaponPhaseMasks::for_slot(slot as u8).firing | (1u128 << using)
 }
 
 /// A fatal hit can arrive in the same tick as a discharge. Leave the simulation's

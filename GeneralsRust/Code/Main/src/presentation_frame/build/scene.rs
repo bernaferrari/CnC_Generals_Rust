@@ -1255,7 +1255,7 @@ impl RenderWeapon {
         canonical: Option<&Object>,
         logic: &GameLogic,
         ready_time_seconds: f32,
-        braced: bool,
+        pose: &live_draw_source::DrawPose,
     ) -> Self {
         let weapon = obj.armament.weapon.as_ref();
         let ammo = canonical
@@ -1268,14 +1268,14 @@ impl RenderWeapon {
             set: RenderWeaponSet::observe(obj),
             turret: RenderTurret::observe(obj),
             bonuses: RenderCombatBonuses::observe(obj),
-            attacking: obj.attacking_for_draw(braced),
+            attacking: pose.attacking,
             is_firing_weapon: obj.status.weapon.firing,
             ready_percent: obj.get_most_percent_ready_to_fire_any_weapon(
                 ready_time_seconds,
                 &logic.rules.combat_rules.solo_weapon_bonus_set,
             ),
             has_flame_weapon: carries_flame_weapon(logic, obj),
-            is_aiming_weapon: obj.status.weapon.aiming || braced,
+            is_aiming_weapon: pose.aiming,
             weapons_jammed: obj.status.weapon.jammed,
             present: weapon.is_some(),
             range: weapon.map_or(0.0, |w| w.range),
@@ -1778,7 +1778,8 @@ impl<'a> Projection<'a> {
         let auth_health = body.active_body_ledger.health.current;
         let passengers = Passengers::observe(logic, obj, canonical, local_player_id);
         let destroyed_for_mesh = obj.status.destroyed || auth_health <= 0.01;
-        let model_condition_bits = live_draw_source::drawn_condition_bits(logic, obj);
+        let pose = live_draw_source::observe_pose(obj, logic_frame);
+        let model_condition_bits = pose.mesh_bits(enhanced);
         let draw_models = resolve_draw_models(
             obj,
             model_condition_bits,
@@ -1790,7 +1791,6 @@ impl<'a> Projection<'a> {
             .templates
             .entry(name)
             .or_insert_with(|| FrameTemplate::resolve(logic, name));
-        let braced = obj.holds_weapon_pose(logic_frame);
         let is_alive = obj.is_alive();
         let computed_position = visual_position(
             obj,
@@ -1799,7 +1799,7 @@ impl<'a> Projection<'a> {
             enhanced && is_infantry,
         );
         let (computed_orientation, computed_local_lean) =
-            actor_attitude(logic, obj, enhanced, is_infantry, is_alive, logic_frame);
+            actor_attitude(logic, obj, enhanced, pose.actor);
         let computed_team_color = row.colors.visible_house(obj, &passengers, local_team);
         let shadow = self.shadows.sample(
             logic,
@@ -1827,16 +1827,15 @@ impl<'a> Projection<'a> {
         let riders = self
             .rider_change_rosters
             .allowed_templates(logic, passengers.container);
-        let moving = live_draw_source::moving_for_draw(obj, logic_frame, braced);
         let is_mobile = obj.is_mobile();
         let motion =
-            RenderMotion::observe(obj, world_velocity, computed_local_lean, moving, enhanced);
+            RenderMotion::observe(obj, world_velocity, computed_local_lean, pose.moving, enhanced);
         let weapon = RenderWeapon::observe(
             obj,
             canonical,
             logic,
             self.weapon_ready_time_seconds,
-            braced,
+            &pose,
         );
         let disables = RenderDisables::observe(obj);
 

@@ -1247,31 +1247,8 @@ impl Object {
             bits |= 1u128 << sold_model_bit();
         }
         // Preserve combat/presentation bits refresh rebuild does not recompute.
-        use crate::game_logic::host_enum_table_residual::{
-            MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
-            MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_FIRING_A, MC_BIT_FIRING_B, MC_BIT_FIRING_C,
-            MC_BIT_PREATTACK_A, MC_BIT_PREATTACK_B, MC_BIT_PREATTACK_C, MC_BIT_RELOADING_A,
-            MC_BIT_RELOADING_B, MC_BIT_RELOADING_C,
-        };
-        const WEAPON_MC_PRESERVE: [u32; 12] = [
-            MC_BIT_PREATTACK_A,
-            MC_BIT_FIRING_A,
-            MC_BIT_BETWEEN_FIRING_SHOTS_A,
-            MC_BIT_RELOADING_A,
-            MC_BIT_PREATTACK_B,
-            MC_BIT_FIRING_B,
-            MC_BIT_BETWEEN_FIRING_SHOTS_B,
-            MC_BIT_RELOADING_B,
-            MC_BIT_PREATTACK_C,
-            MC_BIT_FIRING_C,
-            MC_BIT_BETWEEN_FIRING_SHOTS_C,
-            MC_BIT_RELOADING_C,
-        ];
-        for b in WEAPON_MC_PRESERVE {
-            if (self.model_condition_bits & (1u128 << b)) != 0 {
-                bits |= 1u128 << b;
-            }
-        }
+        use crate::game_logic::host_enum_table_residual::WeaponPhaseMasks;
+        bits |= self.model_condition_bits & WeaponPhaseMasks::ALL.combined();
         {
             let bit = game_engine::common::bit_flags::ModelConditionFlags::PRONE as u32;
             if (self.model_condition_bits & (1u128 << bit)) != 0 {

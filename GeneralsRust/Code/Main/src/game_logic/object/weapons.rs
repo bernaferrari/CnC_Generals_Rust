@@ -505,29 +505,8 @@ impl Object {
             self.refresh_model_condition_bits();
             return;
         }
-        use crate::game_logic::host_enum_table_residual::{
-            MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
-            MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_FIRING_A, MC_BIT_FIRING_B, MC_BIT_FIRING_C,
-            MC_BIT_PREATTACK_A, MC_BIT_PREATTACK_B, MC_BIT_PREATTACK_C, MC_BIT_RELOADING_A,
-            MC_BIT_RELOADING_B, MC_BIT_RELOADING_C,
-        };
-        const WEAPON_MC_BITS: [u32; 12] = [
-            MC_BIT_PREATTACK_A,
-            MC_BIT_FIRING_A,
-            MC_BIT_BETWEEN_FIRING_SHOTS_A,
-            MC_BIT_RELOADING_A,
-            MC_BIT_PREATTACK_B,
-            MC_BIT_FIRING_B,
-            MC_BIT_BETWEEN_FIRING_SHOTS_B,
-            MC_BIT_RELOADING_B,
-            MC_BIT_PREATTACK_C,
-            MC_BIT_FIRING_C,
-            MC_BIT_BETWEEN_FIRING_SHOTS_C,
-            MC_BIT_RELOADING_C,
-        ];
-        for b in WEAPON_MC_BITS {
-            self.model_condition_bits &= !(1u128 << b);
-        }
+        use crate::game_logic::host_enum_table_residual::WeaponPhaseMasks;
+        self.model_condition_bits &= !WeaponPhaseMasks::ALL.combined();
         // C++ Object::adjustModelConditionForWeaponStatus (Object.cpp:4707-4714):
         // When not attacking, force WSF_NONE so a unit ordered to move while
         // its weapon is still in BetweenFiringShots / ReloadingClip / PreAttack
@@ -542,28 +521,15 @@ impl Object {
         if !self.status.weapon.firing && !self.status.attacking {
             return;
         }
-        let base = match self.armament.firing.active_weapon_slot {
-            1 => 4usize,
-            2 => 8usize,
-            _ => 0usize,
-        };
-        let idx = match self.armament.firing.weapon_fire_status {
-            WeaponFireStatus::PreAttack => Some(base),
-            WeaponFireStatus::BetweenFiringShots => Some(base + 2),
-            WeaponFireStatus::ReloadingClip => Some(base + 3),
+        let phase = WeaponPhaseMasks::for_slot(self.armament.firing.active_weapon_slot);
+        self.model_condition_bits |= match self.armament.firing.weapon_fire_status {
+            WeaponFireStatus::PreAttack => phase.preattack,
+            WeaponFireStatus::BetweenFiringShots => phase.between,
+            WeaponFireStatus::ReloadingClip => phase.reloading,
             WeaponFireStatus::ReadyToFire | WeaponFireStatus::OutOfAmmo => {
-                if self.status.weapon.firing {
-                    Some(base + 1)
-                } else {
-                    None
-                }
+                if self.status.weapon.firing { phase.firing } else { 0 }
             }
         };
-        if let Some(i) = idx {
-            self.model_condition_bits |= 1u128 << WEAPON_MC_BITS[i];
-        } else if self.status.weapon.firing {
-            self.model_condition_bits |= 1u128 << WEAPON_MC_BITS[base + 1];
-        }
     }
 
     /// World callers already computed a rate for each slot. Standalone

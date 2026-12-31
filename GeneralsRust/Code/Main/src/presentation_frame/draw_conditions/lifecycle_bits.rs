@@ -126,11 +126,14 @@ impl DrawConditionFacts {
                 }
             }
         }
+        use crate::game_logic::host_enum_table_residual::WeaponPhaseMasks;
+        let phase = WeaponPhaseMasks::for_slot(self.active_weapon_slot as u8);
+        let all = WeaponPhaseMasks::ALL;
         // Continuous-fire / prone / preattack / turret-rotate residual bits.
         {
             use crate::game_logic::host_enum_table_residual::{
                 continuous_fire_fast_model_bit, continuous_fire_mean_model_bit,
-                continuous_fire_slow_model_bit, preattack_a_model_bit, prone_model_bit,
+                continuous_fire_slow_model_bit, prone_model_bit,
             };
             let slow_b = continuous_fire_slow_model_bit();
             let mean_b = continuous_fire_mean_model_bit();
@@ -155,20 +158,7 @@ impl DrawConditionFacts {
             }
             // Slot-aware PREATTACK_A/B/C.
             {
-                use crate::game_logic::host_enum_table_residual::{
-                    preattack_a_model_bit, preattack_b_model_bit, preattack_c_model_bit,
-                };
-                let a = preattack_a_model_bit();
-                let b = preattack_b_model_bit();
-                let c = preattack_c_model_bit();
-                bits &= !(1u128 << a);
-                bits &= !(1u128 << b);
-                bits &= !(1u128 << c);
-                let pre_b = match self.active_weapon_slot {
-                    WeaponSlotType::Primary => a,
-                    WeaponSlotType::Secondary => b,
-                    WeaponSlotType::Tertiary => c,
-                };
+                bits &= !all.preattack;
                 // C++ sets WSF_PREATTACK only for WeaponStatus::PRE_ATTACK
                 // (Object.cpp:4719-4727) while attacking (Object.cpp:4707).
                 // Approaching, non-attacking, or running infantry never pop
@@ -180,24 +170,10 @@ impl DrawConditionFacts {
                     && !self.fired_this_frame()
                     && self.weapon_fire_status == Some(WeaponFireStatus::PreAttack)
                 {
-                    bits |= 1u128 << pre_b;
+                    bits |= phase.preattack;
                 }
                 if infantry_moving || (!self.attacking && !self.is_firing_weapon && !self.fired_this_frame()) {
-                    use crate::game_logic::host_enum_table_residual::{
-                        MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
-                        MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_FIRING_A, MC_BIT_FIRING_B,
-                        MC_BIT_FIRING_C,
-                    };
-                    for b in [
-                        MC_BIT_FIRING_A,
-                        MC_BIT_BETWEEN_FIRING_SHOTS_A,
-                        MC_BIT_FIRING_B,
-                        MC_BIT_BETWEEN_FIRING_SHOTS_B,
-                        MC_BIT_FIRING_C,
-                        MC_BIT_BETWEEN_FIRING_SHOTS_C,
-                    ] {
-                        bits &= !(1u128 << b);
-                    }
+                    bits &= !(all.firing | all.between);
                 }
             }
             // C++ TurretAI::friend_turnTowardsAngle (TurretAI.cpp:378-395) owns
@@ -212,7 +188,7 @@ impl DrawConditionFacts {
         // Jammed / dying / reloading / packing-unpack deploy residual bits.
         {
             use crate::game_logic::host_enum_table_residual::{
-                dying_model_bit, jammed_model_bit, packing_model_bit, reloading_a_model_bit,
+                dying_model_bit, jammed_model_bit, packing_model_bit,
                 unpacking_model_bit,
             };
             let jam_b = jammed_model_bit();
@@ -229,20 +205,7 @@ impl DrawConditionFacts {
             }
             // Slot-aware RELOADING_A/B/C (coast residual or WeaponFireStatus::ReloadingClip).
             {
-                use crate::game_logic::host_enum_table_residual::{
-                    reloading_a_model_bit, reloading_b_model_bit, reloading_c_model_bit,
-                };
-                let a = reloading_a_model_bit();
-                let b = reloading_b_model_bit();
-                let c = reloading_c_model_bit();
-                bits &= !(1u128 << a);
-                bits &= !(1u128 << b);
-                bits &= !(1u128 << c);
-                let reload_b = match self.active_weapon_slot {
-                    WeaponSlotType::Primary => a,
-                    WeaponSlotType::Secondary => b,
-                    WeaponSlotType::Tertiary => c,
-                };
+                bits &= !all.reloading;
                 let infantry_moving =
                     matches!(self.object_type, PresentationObjectType::Infantry) && self.moving;
                 let coast = !self.is_firing_weapon
@@ -254,7 +217,7 @@ impl DrawConditionFacts {
                         || (self.attacking
                             && self.weapon_fire_status == Some(WeaponFireStatus::ReloadingClip)))
                 {
-                    bits |= 1u128 << reload_b;
+                    bits |= phase.reloading;
                 }
             }
             // Deploy-style residual: DEPLOYED already stamped; packing/unpacking

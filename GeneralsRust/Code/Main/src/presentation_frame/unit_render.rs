@@ -280,14 +280,13 @@ impl MeshPose {
     ) -> glam::Mat4 {
         let enhanced = logic.rules.motion_rules.enhanced();
         let infantry = obj.is_kind_of(crate::game_logic::KindOf::Infantry);
-        let (orientation, local_lean) = super::build::actor_attitude(
-            logic,
-            obj,
-            enhanced,
-            infantry,
-            obj.is_alive(),
-            logic.timing.frame,
-        );
+        use super::live_draw_source::ActorPose;
+        let pose = if enhanced && infantry {
+            ActorPose::observe(obj, logic.timing.frame)
+        } else {
+            ActorPose::Standard
+        };
+        let (orientation, local_lean) = super::build::actor_attitude(logic, obj, enhanced, pose);
         let object_pose = super::build::object_pose(obj, enhanced, infantry);
         let mut position = obj.get_position();
         position.y += obj.presentation_collapse_height_offset();

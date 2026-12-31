@@ -2,10 +2,31 @@
 use super::*;
 use generals_sim::weapon::WeaponSlotType;
 
-pub(super) fn infantry_shot(obj: &crate::game_logic::Object, frame: u32) -> bool {
-    if !obj.is_kind_of(KindOf::Infantry) || !obj.is_alive() {
-        return false;
+/// The step renderer also samples this part without building a full scene row.
+/// Slow death can start before the damage model switches to rubble.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ActorPose {
+    Standard,
+    InfantryGait,
+    InfantryShot,
+    FallenInfantry,
+}
+
+impl ActorPose {
+    pub(super) fn observe(obj: &crate::game_logic::Object, frame: u32) -> Self {
+        if !obj.is_kind_of(KindOf::Infantry) {
+            Self::Standard
+        } else if !obj.is_alive() {
+            Self::FallenInfantry
+        } else if infantry_shot(obj, frame) {
+            Self::InfantryShot
+        } else {
+            Self::InfantryGait
+        }
     }
+}
+
+fn infantry_shot(obj: &crate::game_logic::Object, frame: u32) -> bool {
     if obj.armament.discharge.last_weapon_discharge_sequence != 0 {
         return obj.armament.discharge.last_weapon_discharge_slot == obj.armament.firing.active_weapon_slot
             && obj.armament.discharge.last_weapon_discharge_frame.wrapping_add(1) == frame;
@@ -16,28 +37,33 @@ pub(super) fn infantry_shot(obj: &crate::game_logic::Object, frame: u32) -> bool
             .is_some_and(|weapon| weapon.last_fire_frame == frame)
 }
 
-pub(super) fn moving_for_draw(obj: &crate::game_logic::Object, frame: u32, braced: bool) -> bool {
-    !braced && obj.visually_moving() && !infantry_shot(obj, frame)
+/// A single observation shared by live condition queries and frozen scene rows.
+/// No world reference survives the observation, even for linked teardown rows.
+pub(super) struct DrawPose {
+    pub(super) moving: bool,
+    pub(super) attacking: bool,
+    pub(super) aiming: bool,
+    pub(super) actor: ActorPose,
+    destroyed: bool,
+    body_damage_state: u8,
+    base_bits: u128,
+    intact_structure: bool,
 }
 
-/// The bank that picks the drawn model. See `DrawConditionFacts::enhanced_models`.
-pub(super) fn drawn_condition_bits(logic: &GameLogic, obj: &crate::game_logic::Object) -> u128 {
-    let bits = current_base_condition_bits(logic, obj);
-    let whole = logic.rules.motion_rules.enhanced() && obj.is_kind_of(KindOf::Structure)
-        && !obj.status.destroyed && obj.active_body_ledger.health.current > 0.01;
-    if !whole { return bits; }
-    generals_sim::object::body::apply_body_damage_model_bits(bits, generals_sim::object::BodyDamageType::Pristine)
+impl DrawPose {
+    /// Enhanced meshes use pristine art while simulation and audio retain damage.
+    pub(super) fn mesh_bits(&self, enhanced: bool) -> u128 {
+        if enhanced && self.intact_structure {
+            generals_sim::object::body::apply_body_damage_model_bits(
+                self.base_bits, generals_sim::object::BodyDamageType::Pristine,
+            )
+        } else {
+            self.base_bits
+        }
+    }
 }
 
-/// Same initial condition bank used by the frozen Drawable producer.
-pub(super) fn current_base_condition_bits(
-    logic: &GameLogic,
-    obj: &crate::game_logic::Object,
-) -> u128 {
-    base_condition_bits_from_object(obj, logic.get_frame())
-}
-
-fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) -> u128 {
+pub(super) fn observe_pose(obj: &crate::game_logic::Object, frame: u32) -> DrawPose {
     let health = obj.active_body_ledger.health.current;
     let destroyed = obj.status.destroyed || health <= 0.01;
     let mut bits = obj.model_condition_bits;
@@ -61,94 +87,65 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
         bits |= 1u128 << MC_BIT_BACKCRUSHED;
     }
     let braced = obj.holds_weapon_pose(frame);
-    let shot = infantry_shot(obj, frame);
-    let moving = moving_for_draw(obj, frame, braced);
-    if moving {
-        bits |= 1u128 << MC_BIT_MOVING;
-    } else {
-        bits &= !(1u128 << MC_BIT_MOVING);
-    }
-    if obj.attacking_for_draw(braced) {
-        bits |= 1u128 << MC_BIT_ATTACKING;
-    } else {
-        bits &= !(1u128 << MC_BIT_ATTACKING);
-    }
-    if destroyed {
-        bits |= 1u128 << MC_BIT_DYING;
-    } else {
-        bits &= !(1u128 << MC_BIT_DYING);
-    }
+    let actor = ActorPose::observe(obj, frame);
+    let shot = actor == ActorPose::InfantryShot;
+    let moving = !braced && obj.visually_moving() && !shot;
+    let attacking = obj.attacking_for_draw(braced);
+    let aiming = obj.status.weapon.aiming || braced;
     use crate::game_logic::host_enum_table_residual::MC_BIT_DISGUISED;
-    if obj.status.disguised {
-        bits |= 1u128 << MC_BIT_DISGUISED;
-    } else {
-        bits &= !(1u128 << MC_BIT_DISGUISED);
+    for (bit, active) in [
+        (MC_BIT_MOVING, moving),
+        (MC_BIT_ATTACKING, attacking),
+        (MC_BIT_DYING, destroyed),
+        (MC_BIT_DISGUISED, obj.status.disguised),
+    ] {
+        let mask = 1u128 << bit;
+        if active { bits |= mask; } else { bits &= !mask; }
     }
 
     // Object.cpp:4702-4740. A committed shot overrides even an immediate
     // reload. The AI firing flag can span multiple frames, so it cannot
     // identify that single animation frame. Zero is the unfired sentinel.
-    if destroyed && obj.is_kind_of(KindOf::Infantry) {
-        return super::draw_conditions::infantry_death_pose(bits);
-    }
-    if !destroyed
-        && obj.is_kind_of(KindOf::Infantry)
-        && (shot || moving)
-    {
+    let infantry = actor != ActorPose::Standard;
+    if infantry && destroyed {
+        bits = super::draw_conditions::infantry_death_pose(bits);
+    } else if infantry && (shot || moving) {
         bits = super::draw_conditions::without_infantry_weapon_pose(bits);
-        if moving {
-            return bits;
-        }
     }
-    if !destroyed
+    if !destroyed && !(infantry && moving)
         && let Some(slot) = obj.armament.slot(obj.armament.firing.active_weapon_slot)
     {
-        use crate::game_logic::host_enum_table_residual::{
-            MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
-            MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_FIRING_A, MC_BIT_FIRING_B,
-            MC_BIT_FIRING_C, MC_BIT_PREATTACK_A, MC_BIT_PREATTACK_B, MC_BIT_PREATTACK_C,
-            MC_BIT_RELOADING_A, MC_BIT_RELOADING_B, MC_BIT_RELOADING_C,
-        };
+        use crate::game_logic::host_enum_table_residual::WeaponPhaseMasks;
         use crate::game_logic::WeaponFireStatus;
-        let (pre, fire, between, reload) = match obj.armament.firing.active_weapon_slot {
-            1 => (
-                MC_BIT_PREATTACK_B,
-                MC_BIT_FIRING_B,
-                MC_BIT_BETWEEN_FIRING_SHOTS_B,
-                MC_BIT_RELOADING_B,
-            ),
-            2 => (
-                MC_BIT_PREATTACK_C,
-                MC_BIT_FIRING_C,
-                MC_BIT_BETWEEN_FIRING_SHOTS_C,
-                MC_BIT_RELOADING_C,
-            ),
-            _ => (
-                MC_BIT_PREATTACK_A,
-                MC_BIT_FIRING_A,
-                MC_BIT_BETWEEN_FIRING_SHOTS_A,
-                MC_BIT_RELOADING_A,
-            ),
-        };
-        bits &= !(1u128 << fire);
-        if shot || (!obj.is_kind_of(KindOf::Infantry) && frame != 0 && slot.last_fire_frame == frame) {
-            bits &= !((1u128 << pre) | (1u128 << between) | (1u128 << reload));
-            if obj.is_kind_of(KindOf::Infantry) {
+        let phase = WeaponPhaseMasks::for_slot(obj.armament.firing.active_weapon_slot);
+        bits &= !phase.firing;
+        if shot || (!infantry && frame != 0 && slot.last_fire_frame == frame) {
+            bits &= !phase.combined();
+            if infantry {
                 let slot = WeaponSlotType::from_u32(u32::from(obj.armament.firing.active_weapon_slot))
                     .unwrap_or(WeaponSlotType::Primary);
                 bits = super::draw_conditions::infantry_firing_pose(bits, slot);
             } else {
-                bits |= 1u128 << fire;
+                bits |= phase.firing;
             }
         } else if (obj.status.attacking || braced)
             && obj.armament.firing.weapon_fire_status == WeaponFireStatus::ReadyToFire
-            && (braced || obj.status.weapon.aiming || obj.status.weapon.firing)
+            && (aiming || obj.status.weapon.firing)
         {
             // Hold the between-shots pose through a ready tick during a burst.
-            bits |= 1u128 << between;
+            bits |= phase.between;
         }
     }
-    bits
+    DrawPose {
+        moving,
+        attacking,
+        aiming,
+        actor,
+        destroyed,
+        body_damage_state: state as u8,
+        base_bits: bits,
+        intact_structure: obj.is_kind_of(KindOf::Structure) && !obj.status.destroyed && health > 0.01,
+    }
 }
 
 pub(super) fn receiving_local_team(logic: &GameLogic, local_player_id: u32) -> Team {
@@ -231,14 +228,7 @@ pub(super) fn object_condition_facts(
     hide_garrison: bool,
     occupant_count: u16,
 ) -> super::draw_conditions::DrawConditionFacts {
-    let health = obj.active_body_ledger.health.current;
-    let destroyed = obj.status.destroyed || health <= 0.01;
-    let body_damage_state = if destroyed {
-        generals_sim::object::BodyDamageType::Rubble
-    } else {
-        obj.active_body_ledger.body_damage_state
-    } as u8;
-    let braced = obj.holds_weapon_pose(frame);
+    let pose = observe_pose(obj, frame);
     let construction_percent = obj.work.construction.percent;
     let under_construction = obj.status.under_construction;
     super::draw_conditions::DrawConditionFacts {
@@ -252,22 +242,22 @@ pub(super) fn object_condition_facts(
             .map(|state| state.current_turn_anim)
             .unwrap_or_default(),
         armor_crate_upgrade: obj.armament.upgrades.armor_crate_upgrade,
-        attacking: obj.attacking_for_draw(braced),
+        attacking: pose.attacking,
         back_crushed: obj.active_body_ledger.back_crushed,
-        body_damage_state,
+        body_damage_state: pose.body_damage_state,
         captured: obj.has_captured_model_condition() || obj.is_private_captured(),
         cell_is_underwater: obj.motion.surface.cell_is_underwater,
         construction_percent: construction_percent.clamp(0.0, 1.0),
         continuous_fire_coast_until_frame: obj.armament.discharge.continuous_fire_coast_until_frame,
         continuous_fire_level: obj.armament.discharge.continuous_fire_level,
-        destroyed,
+        destroyed: pose.destroyed,
         disguised: obj.status.disguised,
         dock_kind: obj.thing().template.docking.dock_kind,
         enemy_near: obj.shows_enemy_near(),
         front_crushed: obj.active_body_ledger.front_crushed,
         is_deployed: obj.status.deployed,
         is_firing_weapon: obj.status.weapon.firing,
-        is_aiming_weapon: obj.status.weapon.aiming || braced,
+        is_aiming_weapon: pose.aiming,
         is_panicking: obj.orders.is_panicking,
         is_structure: obj.is_kind_of(KindOf::Structure),
         is_surrendered: obj.orders.is_surrendered,
@@ -277,8 +267,8 @@ pub(super) fn object_condition_facts(
         jammed: obj.status.weapon.jammed,
         jet_slow_death_active: obj.life.demise.jet_slow_death.is_some(),
         logic_frame: frame,
-        model_condition_bits: base_condition_bits_from_object(obj, frame),
-        moving: moving_for_draw(obj, frame, braced),
+        model_condition_bits: pose.base_bits,
+        moving: pose.moving,
         object_type: PresentationObjectType::from_host(obj.identity.object_type),
         object_weather: obj.display.appearance.object_weather,
         object_time: obj.display.appearance.object_time,

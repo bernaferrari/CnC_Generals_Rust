@@ -513,3 +513,20 @@ fn dying_infantry_cannot_reenter_a_weapon_clip_during_reload_coast() {
     }
     assert_eq!(soldier.model_condition_bits & stale, stale);
 }
+
+#[test]
+fn enhanced_structure_art_does_not_erase_live_damage_or_restore_rubble() {
+    use generals_sim::object::{BodyDamageType, body::apply_body_damage_model_bits};
+    let mut world = receiving_world(0);
+    let obj = world.host_object_mut(ObjectId(42)).unwrap();
+    obj.active_body_ledger.body_damage_state = BodyDamageType::ReallyDamaged;
+    let pose = live_draw_source::observe_pose(obj, 10);
+    let live = live_draw_source::object_condition_facts(obj, 10, (false, false), false, 0);
+    assert_eq!(pose.mesh_bits(false), live.model_condition_bits);
+    assert_ne!(pose.mesh_bits(true), live.model_condition_bits);
+    assert_eq!(pose.mesh_bits(true), apply_body_damage_model_bits(live.model_condition_bits, BodyDamageType::Pristine));
+    obj.active_body_ledger.health.current = 0.01;
+    let rubble = live_draw_source::observe_pose(obj, 11);
+    assert_eq!(rubble.mesh_bits(true), rubble.mesh_bits(false));
+    assert_eq!(obj.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
+}

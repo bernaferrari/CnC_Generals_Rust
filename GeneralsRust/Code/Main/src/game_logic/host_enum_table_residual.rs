@@ -93,6 +93,51 @@ pub const MC_BIT_FIRING_C: u32 = 44;
 pub const MC_BIT_BETWEEN_FIRING_SHOTS_C: u32 = 45;
 /// C++ MODELCONDITION_RELOADING_C residual index.
 pub const MC_BIT_RELOADING_C: u32 = 46;
+
+/// BitFlags.cpp:53-64. The layout is shared, while Object and Drawable
+/// independently decide which weapon phase applies at their observation time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WeaponPhaseMasks {
+    pub preattack: u128,
+    pub firing: u128,
+    pub between: u128,
+    pub reloading: u128,
+}
+
+impl WeaponPhaseMasks {
+    const fn new(pre: u32, fire: u32, between: u32, reload: u32) -> Self {
+        Self {
+            preattack: 1 << pre,
+            firing: 1 << fire,
+            between: 1 << between,
+            reloading: 1 << reload,
+        }
+    }
+
+    const A: Self = Self::new(MC_BIT_PREATTACK_A, MC_BIT_FIRING_A, MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_RELOADING_A);
+    const B: Self = Self::new(MC_BIT_PREATTACK_B, MC_BIT_FIRING_B, MC_BIT_BETWEEN_FIRING_SHOTS_B, MC_BIT_RELOADING_B);
+    const C: Self = Self::new(MC_BIT_PREATTACK_C, MC_BIT_FIRING_C, MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_RELOADING_C);
+
+    pub const ALL: Self = Self {
+        preattack: Self::A.preattack | Self::B.preattack | Self::C.preattack,
+        firing: Self::A.firing | Self::B.firing | Self::C.firing,
+        between: Self::A.between | Self::B.between | Self::C.between,
+        reloading: Self::A.reloading | Self::B.reloading | Self::C.reloading,
+    };
+
+    pub const fn for_slot(slot: u8) -> Self {
+        match slot {
+            1 => Self::B,
+            2 => Self::C,
+            _ => Self::A,
+        }
+    }
+
+    pub const fn combined(self) -> u128 {
+        self.preattack | self.firing | self.between | self.reloading
+    }
+}
+
 pub const MC_BIT_MOVING: u32 = 49;
 /// C++ MODELCONDITION_DISGUISED residual bit index.
 pub const MC_BIT_DISGUISED: u32 = 116;
@@ -924,6 +969,24 @@ pub const OBJECT_STATUS_DEPLOYED: u32 = 44;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weapon_phases_follow_the_cpp_model_condition_names() {
+        for (slot, suffix) in [(0, "A"), (1, "B"), (2, "C")] {
+            let bits = WeaponPhaseMasks::for_slot(slot);
+            for (name, mask) in [
+                ("PREATTACK", bits.preattack),
+                ("FIRING", bits.firing),
+                ("BETWEEN_FIRING_SHOTS", bits.between),
+                ("RELOADING", bits.reloading),
+            ] {
+                let index = model_condition_bit_name_index(&format!("{name}_{suffix}")).unwrap();
+                assert_eq!(mask, 1u128 << index);
+            }
+        }
+        assert_eq!(WeaponPhaseMasks::ALL.combined(), 0xfffu128 << 35);
+        assert_eq!(WeaponPhaseMasks::for_slot(255), WeaponPhaseMasks::for_slot(0));
+    }
 
     #[test]
     fn rider_model_bits_match_their_cpp_names() {

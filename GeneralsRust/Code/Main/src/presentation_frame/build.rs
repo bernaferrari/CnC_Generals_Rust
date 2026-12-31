@@ -96,22 +96,20 @@ pub(super) fn actor_attitude(
     logic: &GameLogic,
     obj: &Object,
     enhanced: bool,
-    is_infantry: bool,
-    is_alive: bool,
-    logic_frame: u32,
+    pose: live_draw_source::ActorPose,
 ) -> (f32, [f32; 2]) {
-    let computed_orientation = if enhanced && is_alive && is_infantry {
-        if super::live_draw_source::infantry_shot(obj, logic_frame) {
-            obj.get_orientation()
-        } else {
-            obj.gait_facing()
-        }
+    use live_draw_source::ActorPose;
+    let computed_orientation = if enhanced && pose == ActorPose::InfantryGait {
+        obj.gait_facing()
     } else {
         obj.get_orientation()
     };
-    let computed_local_lean = if enhanced && is_infantry && is_alive && obj.transit.contained_by.is_none() {
+    let computed_local_lean = if enhanced
+        && matches!(pose, ActorPose::InfantryGait | ActorPose::InfantryShot)
+        && obj.transit.contained_by.is_none()
+    {
         infantry_combat_lean(logic, obj)
-    } else if enhanced && is_infantry && !is_alive {
+    } else if enhanced && pose == ActorPose::FallenInfantry {
         // The falling body only wants to know where the last blow came from.
         obj.condition.damage.last_damage_source.and_then(|id| logic.host_object(id)).map_or([0.; 2], |source| {
             impact_axes(source.get_position() - obj.get_position(), obj.get_orientation(), 0.1)
