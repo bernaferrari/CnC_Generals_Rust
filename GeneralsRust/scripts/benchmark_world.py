@@ -46,7 +46,7 @@ def scene_args(name, options):
             args[args.index("--end-tick") + 1] = "210"
         # The visible gate already records draw traces for the camera fixtures.
         # Check the same stream during real battles, including the chain blast.
-        if vars(options).get("check_budgets") and not options.baseline:
+        if vars(options).get("check_budgets") and not options.offscreen_comparison:
             args.append("--check-scene-clock")
         if options.baseline:
             args += ["--baseline", str(options.baseline)]
@@ -153,11 +153,13 @@ def surface_failures(report, *, expected_ticks=None):
             missing = sorted(set(expected) - recorded)
             if missing:
                 yield f"run {index} missing gameplay checksums at ticks {missing}"
-        if "surface_ticks" in run and run["surface_ticks"] != [start, end]:
-            yield f"run {index} surface ticks {run['surface_ticks']} differ from worker {start}..{end}"
+        if run.get("surface_ticks") != [start, end]:
+            yield f"run {index} surface ticks {run.get('surface_ticks')} differ from worker {start}..{end}"
         if run.get("surface_occlusions", 0):
             yield f"run {index} lost visibility during the surface interval"
-        if run.get("surface_rollbacks"):
+        if run.get("surface_rollbacks") is None:
+            yield f"run {index} missing surface rollback counter"
+        elif run["surface_rollbacks"]:
             yield f"run {index} recorded {run['surface_rollbacks']} surface tick rollback(s)"
         drawn = run.get("fresh_surface_steps")
         skipped = run.get("skipped_surface_steps")
@@ -203,6 +205,8 @@ def realtime_failures(report, *, expected_ticks=None, fps_120=False):
         if not (run.get("fps") or 0) >= minimum:
             yield f"run {index} below {minimum} visible FPS"
         if fps_120:
+            if run.get("surface_fps_source") != "first_draw":
+                yield f"run {index} missing first-draw surface counters"
             yield from gpu_failures(run, index, BUDGET_120FPS_MS)
         yield from stall_failures(run, index, steps, 25)
 

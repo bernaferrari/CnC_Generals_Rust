@@ -63,6 +63,8 @@ The normal simulation clock is capped at 30 Hz. Even a run showing every tick ca
 
 Use `python3 scripts/benchmark_world.py --fps-120` for the separate 120 FPS target. The sampler requests a 144 FPS cap to leave room for timing jitter. Every visible 4K candidate run must average at least 120 surface presents per second and have a median GPU span of at most 1000/120 ms. This includes the 30 Hz fresh-world, worker and stall checks from `--realtime`. Review the reported p95 and p99 separately for spikes. A passing average does not guarantee every frame met the budget or that the display scanned out at 120 Hz.
 
+Check `surface_fps_source` when comparing builds. With `first_draw`, the host saves present and gap counters at the first draw of each tick. Both `fps` and `surface_gaps` include the final draw even when it arrives after the worker finishes that tick. Earlier binaries use the polling interval (`poll`) and cannot qualify as the 120 FPS candidate. The worker interval still determines `worker_window_fps`, `gpu_output_fps` and the renderer frame IDs used to select GPU timestamps. Duplicate frame reports and missing pass timestamps invalidate the GPU sample.
+
 ## Locating a late tick
 
 The inspector shows time spent moving, acquiring targets and fighting, resolving impacts, updating the spatial index and updating sight. Its late-tick line keeps the costliest of the last 16 overruns within 150 simulation ticks. Use `sampled_worker_peaks` in the JSON lines to inspect the slowest sampled worker tick in each second. The work counters include target scans, visibility rows visited, contact pairs, the busiest contact source, heat transmission checks and merged emissions. Sampling can miss a brief spike. The worker histogram counts every step.

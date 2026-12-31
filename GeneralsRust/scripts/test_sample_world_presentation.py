@@ -120,8 +120,9 @@ class BenchmarkSuiteTest(unittest.TestCase):
         self.assertEqual(camera.check_presentation, "scene")
         options.check_budgets = True
         self.assertFalse(scene_args("chain", options).check_presentation)
-        options.baseline = None
         options.offscreen_comparison = False
+        self.assertEqual(scene_args("chain", options).check_presentation, "scene")
+        options.baseline = None
         self.assertEqual(scene_args("chain", options).check_presentation, "scene")
 
     def test_one_launch_per_build_even_with_camera_first_and_repeats(self):
@@ -591,10 +592,15 @@ class GpuTimingTest(unittest.TestCase):
         self.assertEqual(gpu_pass_window(lines, [238, 255])["gpu_pass_intervals"]["span"]["samples"], 1)
         with self.assertRaisesRegex(RuntimeError, "backwards"):
             gpu_pass_window(lines, [300, 1])
+        with self.assertRaisesRegex(RuntimeError, "Duplicate GPU timestamp"):
+            gpu_pass_window(lines * 2, [238, 255])
 
     def test_partial_timestamp_budget_fails_instead_of_omitting_the_resolve(self):
         with self.assertRaisesRegex(RuntimeError, "incomplete"):
             gpu_pass_summary(["GPU_TIMINGS frame=17 p0_scene_ms=2@0 dropped_passes=2 span_ms=2"])
+        from sample_world_presentation import gpu_pass_window
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            gpu_pass_window(["GPU_TIMINGS frame=17 dropped_passes=1 span_ms=invalid"], [0, 17])
 
     def test_legacy_record_estimate_only_for_builds_without_explicit_recording(self):
         legacy = {"begin_frame_ms": "2", "render_frame_stats": "record_us=3200"}
@@ -651,6 +657,48 @@ class CameraDragTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
+    def test_final_surface_draw_sets_visible_fps_and_gap_window(self):
+        from benchmark_world import realtime_failures
+
+        for snapshots in (False, True):
+            with self.subTest(first_draw_counters=snapshots):
+                # The worker reaches 180 before its draw. That last 60 ms
+                # gap lowers the visible rate from over 120 to 119 FPS.
+                rows = []
+                for worker, tick, count, ns, gaps in [
+                    (30, 30, 100, 0, 0),
+                    (180, 179, 694, 4_940_000_000, 0),
+                    (180, 180, 695, 5_000_000_000, 1),
+                ]:
+                    row = dict(state="battle", logic_frame=worker, surface_epoch=7,
+                               surface_tick=tick, surface_world_steps=tick, surface_step_ns=ns,
+                               skipped_surface_steps=0, surface_rollbacks=0,
+                               windowed_occlusion_frames=0, surface_gap_over_50ms=gaps,
+                               render_size="3840x2160", present_ms=1, present_period_ms=1000/144)
+                    if snapshots:
+                        # Poll after one repeat at the start and two at the
+                        # end. The last repeat adds a gap outside the window.
+                        row.update(surface_first_presents=count, surface_first_gap_over_50ms=gaps,
+                                   surface_first_occlusions=0)
+                        count += 2 if tick == 180 else 1
+                        if tick == 180:
+                            row["surface_gap_over_50ms"] += 1
+                    row.update(windowed_presented_frames=count, windowed_surface_presents=count)
+                    rows.append(row)
+                start, finish = (0.007, 5.067) if snapshots else (0., 5.)
+                times = [0., start, start + 4.94, start + 4.94, finish]
+                with patch("sample_world_presentation.read_status", side_effect=rows), \
+                     patch("sample_world_presentation.time.monotonic", side_effect=times), \
+                     patch("sample_world_presentation.time.sleep"):
+                    run = sample(Mock(poll=Mock(return_value=None)), Path("."), 30, 30,
+                                 states={"battle"}, end_tick=180, limit=144)
+                self.assertAlmostEqual(run["fps"], 119.)
+                self.assertEqual(run["surface_gaps"]["surface_gap_over_50ms"], 1)
+                self.assertAlmostEqual(run["worker_window_fps"], 594 / 4.94)
+                failures = list(realtime_failures(run, fps_120=True))
+                self.assertTrue(any("120 visible FPS" in message for message in failures))
+                self.assertTrue(any("50 ms surface gap" in message for message in failures))
+
     def test_surface_recovery_before_poll_cannot_hide_a_rollback(self):
         from sample_world_presentation import SurfaceWindow
         from benchmark_world import surface_failures
@@ -672,7 +720,7 @@ class BattleWindowTest(unittest.TestCase):
         window = SurfaceWindow(30, 32)
         for tick, seconds in [(29, 0), (30, 1), (30, 1.01), (31, 1.04), (32, 1.08), (33, 1.12)]:
             window.observe(dict(surface_tick=tick, surface_epoch=7, surface_world_steps=tick+20,
-                                skipped_surface_steps=3, surface_step_ns=tick*40_000_000,
+                                skipped_surface_steps=3, surface_step_ns=tick*40_000_000, surface_rollbacks=0,
                                 windowed_occlusion_frames=0), seconds)
         report = dict(ticks=[30, 32], occlusion_fps=0, render_size="3840x2160", **window.metrics())
         self.assertAlmostEqual(report["fresh_surface_hz"], 25)
@@ -702,6 +750,7 @@ class BattleWindowTest(unittest.TestCase):
     def test_surface_gate_rejects_missing_steps_even_at_high_rates(self):
         from benchmark_world import surface_failures
         sample = dict(ticks=[30, 180], render_size="3840x2160", fps=45, fresh_surface_hz=31,
+                      surface_ticks=[30, 180], surface_rollbacks=0,
                       fresh_surface_steps=150, occlusion_fps=0, skipped_surface_steps=0)
         self.assertEqual(list(surface_failures(sample, expected_ticks=(30, 180))), [])
         self.assertTrue(list(surface_failures(sample, expected_ticks=(31, 181))))
@@ -719,6 +768,7 @@ class BattleWindowTest(unittest.TestCase):
             self.assertTrue(args.gpu_timings)
             self.assertEqual(args.limit, 144)
             run = dict(ticks=[40, 242], render_size="3840x2160", fps=120,
+                       surface_ticks=[40, 242], surface_rollbacks=0, surface_fps_source="first_draw",
                        fresh_surface_steps=202, fresh_surface_hz=30, surface_timestamp_hz=30,
                        occlusion_fps=0, skipped_surface_steps=0, worker_timed_steps=202,
                        worker_step_p99_ms_upper=24, surface_gaps={"surface_gap_over_50ms": 0},
@@ -730,6 +780,9 @@ class BattleWindowTest(unittest.TestCase):
             change = {}
             main()
             for change, reason in [
+                (dict(surface_fps_source="poll"), "first-draw surface counters"),
+                (dict(surface_ticks=None), "surface ticks"),
+                (dict(surface_rollbacks=None), "missing surface rollback"),
                 (dict(fps=119.999), "120 visible FPS"),
                 (dict(gpu_pass_intervals={}), "GPU span"),
                 (dict(gpu_pass_intervals={"span": {"samples": 40, "median_ms": 8.34}}), "GPU span"),
@@ -748,6 +801,7 @@ class BattleWindowTest(unittest.TestCase):
             return {"worker_tick_ms": json.dumps([0] * 12 + [100 - slow] + [0] * 13 + [slow])}
         start = {"worker_tick_ms": json.dumps([0] * 27)}
         sample = dict(ticks=[50, 150], render_size="3840x2160", fps=60, fresh_surface_steps=100, occlusion_fps=0, skipped_surface_steps=0,
+                      surface_ticks=[50, 150], surface_rollbacks=0,
                       surface_gaps={"surface_gap_over_50ms": 0}, **worker_times(start, values(1)))
         self.assertEqual(list(realtime_failures(sample)), [])
         self.assertEqual(worker_times(values(1), values(1)), {})

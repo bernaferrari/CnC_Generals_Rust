@@ -177,6 +177,13 @@ impl CaptureRequest {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct SurfaceCounts {
+    presents: u64,
+    occlusions: u64,
+    gaps: [u64; SURFACE_GAP_MS.len()],
+}
+
 #[derive(Debug)]
 pub(super) struct RuntimeHostBridge {
     control_path: PathBuf,
@@ -192,9 +199,8 @@ pub(super) struct RuntimeHostBridge {
     capture_interval_override: Option<Duration>,
     has_published_live_frame: bool,
     last_surface_present: Option<Instant>,
-    surface_gaps: [u64; SURFACE_GAP_MS.len()],
-    windowed_surface_presents: u64,
-    windowed_occlusion_frames: u64,
+    surface: SurfaceCounts,
+    first_draw: Option<((u64, u32), SurfaceCounts)>,
     created_at: Instant,
     last_capture_health_log_at: Option<Instant>,
     boot_stages: Vec<(u32, String, String)>,
@@ -573,18 +579,18 @@ impl RuntimeHostBridge {
         use ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput;
         match output {
             WindowFrameOutput::Surface => {
-                self.windowed_surface_presents += 1;
+                self.surface.presents += 1;
                 let now = Instant::now();
                 if let Some(last) = self.last_surface_present.replace(now) {
                     let gap = now.duration_since(last);
-                    for (count, ms) in self.surface_gaps.iter_mut().zip(SURFACE_GAP_MS) {
+                    for (count, ms) in self.surface.gaps.iter_mut().zip(SURFACE_GAP_MS) {
                         *count += u64::from(gap > Duration::from_millis(ms));
                     }
                 }
             }
             WindowFrameOutput::OcclusionFallback => {
                 self.last_surface_present = None;
-                self.windowed_occlusion_frames += 1;
+                self.surface.occlusions += 1;
             }
         }
         if !self.has_published_live_frame {
@@ -647,9 +653,8 @@ impl RuntimeHostBridge {
                 .map(Duration::from_millis),
             has_published_live_frame: false,
             last_surface_present: None,
-            surface_gaps: [0; SURFACE_GAP_MS.len()],
-            windowed_surface_presents: 0,
-            windowed_occlusion_frames: 0,
+            surface: SurfaceCounts::default(),
+            first_draw: None,
             created_at: Instant::now(),
             boot_stages: Vec::new(),
             status_buffer: String::new(),
@@ -754,6 +759,12 @@ impl RuntimeHostBridge {
                 snapshot.startup_phase.clone(),
             ));
         }
+        // Match the worker's first-draw timestamp even if the sampler
+        // reads status several redraws later. Ticks can repeat across worlds.
+        let identity = snapshot.worker.surface_identity;
+        if self.first_draw.map(|(key, _)| key) != identity {
+            self.first_draw = identity.map(|key| (key, self.surface));
+        }
         let mut payload = std::mem::take(&mut self.status_buffer);
         payload.clear();
         if self.write_status(snapshot, &mut payload).is_ok() {
@@ -795,15 +806,22 @@ impl RuntimeHostBridge {
         writeln!(
             payload,
             "windowed_presented_frames={}",
-            self.windowed_surface_presents + self.windowed_occlusion_frames
+            self.surface.presents + self.surface.occlusions
         )?;
         writeln!(
             payload,
             "windowed_surface_presents={}\nwindowed_occlusion_frames={}",
-            self.windowed_surface_presents, self.windowed_occlusion_frames,
+            self.surface.presents, self.surface.occlusions,
         )?;
-        for (count, ms) in self.surface_gaps.iter().zip(SURFACE_GAP_MS) {
+        for (count, ms) in self.surface.gaps.iter().zip(SURFACE_GAP_MS) {
             writeln!(payload, "surface_gap_over_{ms}ms={count}")?;
+        }
+        if let Some((_, first)) = self.first_draw {
+            writeln!(payload, "surface_first_presents={}", first.presents)?;
+            writeln!(payload, "surface_first_occlusions={}", first.occlusions)?;
+            for (count, ms) in first.gaps.iter().zip(SURFACE_GAP_MS) {
+                writeln!(payload, "surface_first_gap_over_{ms}ms={count}")?;
+            }
         }
         snapshot.write_match(payload)?;
         snapshot.write_playability(payload, self.has_published_live_frame)?;
@@ -941,6 +959,39 @@ impl RuntimeHostBridge {
 #[cfg(test)]
 mod clicker_aim_status_tests {
     use super::{CaptureRequest, Duration, Instant, write_clicker_aim_status};
+
+    #[test]
+    fn surface_counts_follow_the_first_draw_of_each_world_tick() {
+        use ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput::*;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("status.txt");
+        let args = super::CommandLineArgs::parse_from_args(vec![
+            "generals".into(),
+            "-runtime_host=windowed".into(),
+            format!("-gpui_control={}", dir.path().join("control.txt").display()),
+            format!("-gpui_status={}", file.display()),
+            format!("-gpui_frame={}", dir.path().join("frame.png").display()),
+        ]).unwrap();
+        let mut host = super::RuntimeHostBridge::from_command_line(&args).unwrap();
+        let mut status = super::RuntimeHostSnapshot::default();
+        for (epoch, tick, output, count, gaps, hidden) in [
+            (1, 8, Surface, 1, 0, 0),
+            (1, 8, Surface, 1, 0, 0),
+            (1, 8, OcclusionFallback, 1, 0, 0),
+            (1, 9, Surface, 3, 1, 1),
+            (2, 9, Surface, 4, 1, 1),
+        ] {
+            status.worker.surface_identity = Some((epoch, tick));
+            host.last_surface_present = (host.surface.presents == 1)
+                .then(|| Instant::now() - Duration::from_millis(60));
+            host.note_windowed_gpu_frame(output);
+            host.publish_status(&status);
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains(&format!("surface_first_presents={count}\n")));
+            assert!(text.contains(&format!("surface_first_gap_over_50ms={gaps}\n")));
+            assert!(text.contains(&format!("surface_first_occlusions={hidden}\n")));
+        }
+    }
 
     #[test]
     fn completed_capture_publishes_without_another_logic_tick() {

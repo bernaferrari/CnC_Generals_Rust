@@ -367,14 +367,31 @@ class SurfaceWindow:
 
         count = delta("surface_world_steps")
         nanos = delta("surface_step_ns")
+        # Pair counts with their own clock. Older builds only expose live
+        # counters, so use the polling interval for those comparisons.
+        exact = all("surface_first_presents" in row for row in (first, last))
+        prefix = "surface_first_" if exact else "surface_"
+        seconds = nanos / 1e9 if exact else finish - start
+        delivery = {}
+        if seconds > 0 and (exact or "windowed_surface_presents" in first):
+            presents = delta("surface_first_presents" if exact else "windowed_surface_presents")
+            delivery = {
+                "fps": presents / seconds,
+                "surface_fps_source": "first_draw" if exact else "poll",
+                "surface_gaps": {
+                    key.replace(prefix, "surface_", 1): delta(key)
+                    for key in first if key.startswith(prefix + "gap_over_") and key in last
+                },
+            }
         return {
+            **delivery,
             "surface_ticks": [int(r["surface_tick"]) for r in (first, last)],
             "surface_seconds": finish - start,
             "fresh_surface_steps": count,
             "skipped_surface_steps": delta("skipped_surface_steps"),
             "fresh_surface_hz": count / (finish - start) if finish > start else None,
             "surface_timestamp_hz": count * 1e9 / nanos if nanos > 0 else None,
-            "surface_occlusions": delta("windowed_occlusion_frames"),
+            "surface_occlusions": delta("surface_first_occlusions" if exact else "windowed_occlusion_frames"),
             "surface_rollbacks": (delta("surface_rollbacks")
                                   if "surface_rollbacks" in first and "surface_rollbacks" in last else None),
         }
@@ -760,6 +777,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "render_size": first["render_size"],
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
+        "worker_window_fps": rate("windowed_surface_presents"),
         "fps": rate("windowed_surface_presents"),
         # The host counts submissions. A timestamp arrives later, on GPU completion.
         "gpu_output_fps": rate("windowed_presented_frames"),
@@ -1044,13 +1062,14 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False, r
 
 
 def gpu_pass_window(lines, frames):
-    """Match asynchronous GPU callbacks to the same (start, end] interval as FPS."""
+    """Match asynchronous GPU callbacks to the worker window (start, end]."""
     start, end = frames
     if start is None or end is None:
         return {"gpu_pass_intervals": {}, "gpu_warning": "Missing renderer frame IDs for GPU timestamps"}
     if end < start:
         raise RuntimeError("Renderer frame counter moved backwards during sampling")
     selected = []
+    seen = set()
     before = after = 0
     latest = None
     for line in lines:
@@ -1065,6 +1084,9 @@ def gpu_pass_window(lines, frames):
         if frame <= start:
             before += 1
         else:
+            if frame in seen:
+                raise RuntimeError(f"Duplicate GPU timestamp for frame {frame}")
+            seen.add(frame)
             selected.append(line)
     result = {
         "gpu_pass_intervals": gpu_pass_summary(selected),
@@ -1088,7 +1110,7 @@ def gpu_pass_summary(lines):
         if not line.startswith("GPU_TIMINGS frame=") or " span_ms=" not in line:
             continue
         if re.search(r"\bdropped_passes=[1-9]", line):
-            raise RuntimeError("GPU timestamp capacity exceeded. The measured span is incomplete.")
+            raise RuntimeError("Missing GPU pass timestamps. The measured span is incomplete.")
         latest_end = 0.0
         for label, duration, start in re.findall(r"(\w+)_ms=([0-9.]+)(?:@([0-9.]+))?", line):
             elapsed, offset = float(duration), float(start or 0)
