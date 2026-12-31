@@ -144,58 +144,24 @@ pub struct BridgeAssets {
 impl BridgeAssets {
     pub fn mount(install_root: Option<&Path>) -> Result<Self> {
         let mut archive_system = ArchiveFileSystem::new();
-        let mut roots: Vec<PathBuf> = Vec::new();
-        // Zero Hour overrides base Generals (`overwrite: true` in `ArchiveFileSystem`),
-        // so mount the sibling base Generals directory FIRST when present to unlock
-        // shared retail `W3D.big`, `Textures.big`, `Terrain.big`, and `INI.big`.
-        if let Some(root) = install_root {
-            if let Some(parent) = root.parent() {
-                for base_name in [
-                    "Command and Conquer Generals",
-                    "Command & Conquer Generals",
-                    "Generals",
-                ] {
-                    let base = parent.join(base_name);
-                    if base.is_dir() && base != root {
-                        roots.push(base.clone());
-                        let data = base.join("Data");
-                        if data.is_dir() {
-                            roots.push(data.clone());
-                            let eng = data.join("English");
-                            if eng.is_dir() {
-                                roots.push(eng);
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
-            roots.push(root.to_path_buf());
-            let data = root.join("Data");
-            if data.is_dir() {
-                roots.push(data.clone());
-                let eng = data.join("English");
-                if eng.is_dir() {
-                    roots.push(eng);
-                }
-            }
-        }
-        // Fallback probe of workspace `windows_game/` if caller passed None.
-        if roots.is_empty() {
-            for candidate in [
-                PathBuf::from("windows_game"),
-                PathBuf::from("../windows_game"),
-                PathBuf::from("../../windows_game"),
-                PathBuf::from("../../../windows_game"),
-            ] {
-                if candidate.is_dir() {
-                    roots.push(candidate.clone());
-                    let data = candidate.join("Data");
-                    if data.is_dir() {
-                        roots.push(data);
-                    }
-                    break;
-                }
+        let install = install_root.map(Path::to_owned).or_else(|| {
+            ["windows_game", "../windows_game", "../../windows_game", "../../../windows_game"]
+                .into_iter().map(PathBuf::from).find(|path| path.is_dir())
+        });
+        let mut roots = Vec::new();
+        if let Some(root) = install {
+            // Match native split installations. This loader overwrites entries,
+            // so the expansion archives must be loaded last.
+            let configured = ["GENERALS_BASE_DIR", "GENERALS_BASE_INSTALL_PATH"]
+                .into_iter().filter_map(std::env::var_os).map(PathBuf::from);
+            let siblings = ["Command and Conquer Generals", "Command & Conquer Generals", "Generals"]
+                .into_iter().filter_map(|name| root.parent().map(|parent| parent.join(name)));
+            let base = configured.chain(siblings).find(|path| path != &root && path.is_dir());
+            for dir in base.into_iter().chain([root]) {
+                let data = dir.join("Data");
+                let english = data.join("English");
+                roots.push(dir);
+                roots.extend([data, english].into_iter().filter(|path| path.is_dir()));
             }
         }
 
