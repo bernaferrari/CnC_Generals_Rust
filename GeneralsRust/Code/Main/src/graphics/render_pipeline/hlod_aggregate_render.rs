@@ -589,8 +589,9 @@ fn aggregate_render_item_from_parent(
             material,
             RenderPipeline::render_pass_for_material(material),
         ),
-        RenderItemOwner::PresentationProjectile(projectile_id) => {
-            RenderItem::new_presentation_projectile(
+        RenderItemOwner::PresentationProjectile(projectile_id)
+        | RenderItemOwner::LegacyProjectile(projectile_id) => {
+            let mut item = RenderItem::new_presentation_projectile(
                 projectile_id,
                 source_model_cache_key.to_string(),
                 mesh_index,
@@ -598,7 +599,9 @@ fn aggregate_render_item_from_parent(
                 world_matrix,
                 material,
                 RenderPipeline::render_pass_for_material(material),
-            )
+            );
+            item.owner = parent_item.owner;
+            item
         }
         RenderItemOwner::UnboundClientDrawable(drawable_id) => {
             RenderItem::new_unbound_client_drawable(

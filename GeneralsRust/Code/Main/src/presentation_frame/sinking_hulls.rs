@@ -105,8 +105,4 @@ impl SinkingHulls {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn tracked(&self) -> usize {
-        self.clocks.len()
-    }
 }

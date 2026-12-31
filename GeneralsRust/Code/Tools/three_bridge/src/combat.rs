@@ -549,6 +549,7 @@ mod tests {
     #[test]
     fn a_hidden_rocket_has_no_wake_until_its_drawable_is_revealed() {
         let mut missile = PresentationProjectile {
+            driver: Default::default(),
             id: ObjectId(7),
             position: Vec3::new(42., 11., 18.),
             velocity: Vec3::X * 3.,

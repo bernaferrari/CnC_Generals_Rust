@@ -150,16 +150,6 @@ impl GhostParentSuppression {
         self.parent_object_ids.binary_search(&object_id).is_ok()
     }
 
-    #[cfg(test)]
-    fn from_ids(scene_revision: u64, ids: &[u32]) -> Option<Self> {
-        if ids.windows(2).any(|pair| pair[0] >= pair[1]) {
-            return None;
-        }
-        Some(Self {
-            scene_revision,
-            parent_object_ids: ids.iter().copied().map(ObjectId).collect(),
-        })
-    }
 }
 
 /// Convert the exact row-major affine ghost payload to Main's column-major
@@ -455,6 +445,7 @@ pub enum RenderItemOwner {
     /// Snapshot-owned projectile mesh. Projectile IDs share the gameplay
     /// ObjectID type, but are not GameClient direct-drawable bindings.
     PresentationProjectile(ObjectId),
+    LegacyProjectile(ObjectId),
     UnboundClientDrawable(u32),
     /// Static render object owned by the terrain prop buffer, not the source
     /// drawable (which has already completed its one-shot handoff).

@@ -336,23 +336,15 @@ impl LaserDrawGpu {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::graphics::LaserSegmentUpload;
 
     #[test]
     #[ignore = "requires a native GPU adapter"]
     fn ribbon_preserves_world_width_and_subpixel_coverage() {
-        use crate::graphics::laser_segment_upload::LaserSegmentUpload;
         use crate::presentation_frame::PresentationSceneLine;
-        use wgpu::util::DeviceExt;
-        use wgpu::*;
 
-        let adapter =
-            pollster::block_on(Instance::default().request_adapter(&Default::default())).unwrap();
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-        let format = TextureFormat::Rgba8Unorm;
-        let mut gpu = LaserDrawGpu::new(&device, format);
         let line = |y, width, z| PresentationSceneLine {
             start: (-0.75, y, z),
             end: (0.75, y, z),
@@ -375,6 +367,32 @@ mod tests {
                 },
             ],
         );
+        let pixels = draw_ribbons(upload, glam::Mat4::IDENTITY, "mask");
+        let red = |row: usize| pixels[row * 256 + 32 * 4];
+        assert_eq!((0..32).filter(|&row| red(row) > 0).count(), 8);
+        assert!(red(15) > red(12) && red(12) > 0);
+        assert_eq!(red(32), 0, "occluded ribbon");
+        assert_eq!(red(47), red(48));
+        assert!((36..=40).contains(&red(47)), "quarter coverage in each row");
+        assert_eq!(red(46), 0);
+        assert_eq!(red(56), 0);
+        assert!(pixels[56 * 256 + 32 * 4 + 1] > 40);
+    }
+
+    pub(crate) fn draw_ribbons(
+        upload: LaserSegmentUpload,
+        view: glam::Mat4,
+        texture: &str,
+    ) -> Vec<u8> {
+        use wgpu::util::DeviceExt;
+        use wgpu::*;
+
+        let adapter =
+            pollster::block_on(Instance::default().request_adapter(&Default::default())).unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let format = TextureFormat::Rgba8Unorm;
+        let mut gpu = LaserDrawGpu::new(&device, format);
         // A green-only texture must mask the red channel in its own range.
         let mask = device.create_texture_with_data(
             &queue,
@@ -396,7 +414,7 @@ mod tests {
             &[0, 255, 0, 255, 0, 255, 0, 255],
         );
         gpu.prepare(&device, &upload, |name| {
-            assert_eq!(name, "mask");
+            assert_eq!(name, texture);
             Some(mask.create_view(&Default::default()))
         });
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -429,7 +447,7 @@ mod tests {
             ww3d_gpu::SCENE_DEPTH_FORMAT,
             TextureUsages::RENDER_ATTACHMENT,
         );
-        gpu.set_camera(&queue, glam::Mat4::IDENTITY, 64., 64.);
+        gpu.set_camera(&queue, view, 64., 64.);
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -480,14 +498,6 @@ mod tests {
         device.poll(PollType::wait_indefinitely()).unwrap();
         rx.recv().unwrap().unwrap();
         let pixels = readback.slice(..).get_mapped_range().unwrap();
-        let red = |row: usize| pixels[row * 256 + 32 * 4];
-        assert_eq!((0..32).filter(|&row| red(row) > 0).count(), 8);
-        assert!(red(15) > red(12) && red(12) > 0);
-        assert_eq!(red(32), 0, "occluded ribbon");
-        assert_eq!(red(47), red(48));
-        assert!((36..=40).contains(&red(47)), "quarter coverage in each row");
-        assert_eq!(red(46), 0);
-        assert_eq!(red(56), 0);
-        assert!(pixels[56 * 256 + 32 * 4 + 1] > 40);
+        pixels.to_vec()
     }
 }

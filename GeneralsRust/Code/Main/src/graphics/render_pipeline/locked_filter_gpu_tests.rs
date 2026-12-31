@@ -272,23 +272,7 @@ fn rigid_hanim_uses_the_child_transform_without_sampling_a_skin_palette() {
         W3DMesh, W3dAnimationBinding, W3dHierarchy, W3dHlod, W3dHlodLod, W3dHlodSubObject, W3dPivot,
     };
 
-    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
-        width: 32,
-        height: 32,
-        ..Default::default()
-    })
-    .unwrap();
-    let (device, queue, format, depth_format) = {
-        let handle = engine.lock();
-        (
-            handle.device(),
-            handle.queue(),
-            handle.color_format(),
-            handle.depth_format(),
-        )
-    };
-    let mut graphics = GraphicsSystem::new(device.clone(), queue, format, depth_format).unwrap();
-    let mut forward = ForwardPass::initialize(engine, &graphics).unwrap();
+    let (device, mut graphics, mut forward) = headless_scene();
 
     let mut model = W3DModel::new("fixture".into());
     model.hierarchy = Some(W3dHierarchy {
@@ -385,22 +369,11 @@ fn rigid_hanim_uses_the_child_transform_without_sampling_a_skin_palette() {
     );
 
     let mut render = |rigid: RenderItem, label| {
-        let image = readback_buffer(&device, label);
-        let mut read = |frame: &mut ww3d_engine::RenderFrame| {
-            copy_frame(frame, &image);
-            Ok(())
-        };
-        forward
-            .render(
-                &mut graphics,
-                forward_render::ForwardScene::new(&[rigid, skin.clone()], Mat4::IDENTITY, Mat4::IDENTITY, Vec3::ZERO),
-                forward_render::FrameOverlays {
-                    post_draw_overlay: Some(&mut read),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        pixels(&device, &image)
+        draw_scene(
+            &device, &mut graphics, &mut forward,
+            forward_render::ForwardScene::new(&[rigid, skin.clone()], Mat4::IDENTITY, Mat4::IDENTITY, Vec3::ZERO),
+            label,
+        )
     };
     let actual = render(rigid.clone(), "rigid-without-palette");
     // This explicitly owned source still evaluates the same animation palette
@@ -645,18 +618,7 @@ fn building_pick_leaves_space_beside_an_animated_tower_for_the_unit_behind() {
 #[test]
 #[ignore = "requires native WGPU; run explicit isolated GPU acceptance"]
 fn mesh_zoom_keeps_diffuse_lighting_stable_across_camera_distances() {
-    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
-        width: 32,
-        height: 32,
-        ..Default::default()
-    })
-    .unwrap();
-    let device = engine.lock().device();
-    let queue = engine.lock().queue();
-    let format = engine.lock().color_format();
-    let mut graphics =
-        GraphicsSystem::new(device.clone(), queue, format, engine.lock().depth_format()).unwrap();
-    let mut forward = ForwardPass::initialize(engine.clone(), &graphics).unwrap();
+    let (device, mut graphics, mut forward) = headless_scene();
     let panel = item(7, "paint", Vec3::ZERO);
     let mut mesh = triangle("paint", Vec3::splat(0.65));
     let model = Arc::get_mut(&mut mesh).unwrap();
@@ -685,29 +647,105 @@ fn mesh_zoom_keeps_diffuse_lighting_stable_across_camera_distances() {
     for distance in [1.5, 2., 2.5, 3., 3.5, 3., 2.5, 2., 1.5] {
         let eye = Vec3::Z * distance;
         let view = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
-        let scene = readback_buffer(&device, "zoom lighting sample");
-        let mut read = |frame: &mut ww3d_engine::RenderFrame| {
-            copy_frame(frame, &scene);
-            Ok(())
-        };
-        forward
-            .render(
-                &mut graphics,
-                forward_render::ForwardScene {
-                    lighting: Some(&lighting),
-                    ..forward_render::ForwardScene::new(std::slice::from_ref(&panel), view, projection, eye)
-                },
-                forward_render::FrameOverlays {
-                    post_draw_overlay: Some(&mut read),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        samples.push(brightness(pixel(&pixels(&device, &scene), 16, 16)));
+        let image = draw_scene(
+            &device, &mut graphics, &mut forward,
+            forward_render::ForwardScene {
+                lighting: Some(&lighting),
+                ..forward_render::ForwardScene::new(std::slice::from_ref(&panel), view, projection, eye)
+            },
+            "zoom lighting sample",
+        );
+        samples.push(brightness(pixel(&image, 16, 16)));
     }
     assert!(samples[0] > 16, "lit panel missing: {samples:?}");
     assert!(
         samples.iter().all(|v| v.abs_diff(samples[0]) <= 1),
         "{samples:?}"
     );
+}
+
+fn headless_scene() -> (Arc<wgpu::Device>, GraphicsSystem, ForwardPass) {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 32,
+        height: 32,
+        ..Default::default()
+    })
+    .unwrap();
+    let (device, queue, format, depth_format) = {
+        let handle = engine.lock();
+        (
+            handle.device(),
+            handle.queue(),
+            handle.color_format(),
+            handle.depth_format(),
+        )
+    };
+    let graphics = GraphicsSystem::new(device.clone(), queue, format, depth_format).unwrap();
+    let forward = ForwardPass::initialize(engine, &graphics).unwrap();
+    (device, graphics, forward)
+}
+
+fn draw_scene(
+    device: &wgpu::Device,
+    graphics: &mut GraphicsSystem,
+    forward: &mut ForwardPass,
+    scene: forward_render::ForwardScene<'_>,
+    label: &str,
+) -> Vec<u8> {
+    let image = readback_buffer(device, label);
+    let mut read = |frame: &mut ww3d_engine::RenderFrame| {
+        copy_frame(frame, &image);
+        Ok(())
+    };
+    forward
+        .render(
+            graphics,
+            scene,
+            forward_render::FrameOverlays {
+                post_draw_overlay: Some(&mut read),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    pixels(device, &image)
+}
+
+/// Render successive frozen poses with the game's enhanced missile geometry,
+/// isolating mesh pixels by subtracting the same pass with no projectile.
+pub(crate) fn rocket_centers(
+    shots: [&crate::presentation_frame::ProjectileRenderInput; 2],
+) -> [f32; 2] {
+    let (device, mut graphics, mut forward) = headless_scene();
+    let camera = Vec3::new(45., 4., 39.);
+    let view = Mat4::from_translation(-camera);
+    let projection = Mat4::orthographic_rh(-16., 16., -16., 16., 0.1, 64.);
+    let mut draw = |items: &[RenderItem]| {
+        draw_scene(
+            &device, &mut graphics, &mut forward,
+            forward_render::ForwardScene::new(items, view, projection, camera),
+            "missile",
+        )
+    };
+    let empty = draw(&[]);
+    shots.map(|shot| {
+        let mut rocket = RenderItem::new_presentation_projectile(
+            shot.id, shot.model_key.clone(), 0, shot.position, shot.world_matrix(),
+            &W3DMaterial::default(), RenderPass::ForwardOpaque,
+        );
+        let kind = crate::game_logic::rocket::Rocket::of(&shot.projectile_object_name).unwrap();
+        field_model::missile::fly(&mut rocket, kind);
+        let image = draw(&[rocket]);
+        let mut sum = 0;
+        let mut count = 0;
+        for y in 0..32 {
+            for x in 0..32 {
+                if pixel(&image, x, y) != pixel(&empty, x, y) {
+                    sum += x;
+                    count += 1;
+                }
+            }
+        }
+        assert!(count >= 8, "no visible missile silhouette ({count} pixels)");
+        sum as f32 / count as f32
+    })
 }

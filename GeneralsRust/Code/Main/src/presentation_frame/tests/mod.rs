@@ -10,6 +10,7 @@ pub use glam::Vec3;
 mod client_updates;
 mod dual_tick_registry;
 mod fow_own_team;
+mod legacy_volley;
 mod freeze_queries;
 mod render_overlay;
 mod runtime_heightmap;

@@ -438,6 +438,7 @@ impl RenderInterpolation {
             let key = match item.owner {
                 RenderItemOwner::Object(id) => InterpKey::Object(id),
                 RenderItemOwner::PresentationProjectile(id) => InterpKey::Projectile(id),
+                RenderItemOwner::LegacyProjectile(id) => InterpKey::LegacyProjectile(id),
                 _ => continue,
             };
             let hidden = self.hidden(key);

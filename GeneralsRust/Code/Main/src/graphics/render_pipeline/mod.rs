@@ -1051,7 +1051,7 @@ impl RenderPipeline {
 mod view_filter_phase_tests;
 
 #[cfg(all(test, feature = "game_client"))]
-mod locked_filter_gpu_tests;
+pub(crate) mod locked_filter_gpu_tests;
 
 #[path = "animation_sync.rs"]
 mod animation_sync;

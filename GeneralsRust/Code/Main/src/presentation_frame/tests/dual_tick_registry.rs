@@ -1,14 +1,5 @@
 use super::*;
 
-fn complete_impl_method<'a>(source: &'a str, signature: &str) -> &'a str {
-    let start = source.find(signature).expect("actual method declaration");
-    let remaining = &source[start..];
-    let end = remaining
-        .find("\n    }\n")
-        .expect("complete impl method closing boundary");
-    &remaining[..end + "\n    }\n".len()]
-}
-
 /// Retail skirmish runs short-game rules (C++ GameLogic.cpp:1606
 /// VICTORY_NOBUILDINGS): a structure-less playable player is defeated on the
 /// first logic frame and Player::killPlayer destroys its army

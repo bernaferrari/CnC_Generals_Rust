@@ -15,7 +15,17 @@ impl FrameEffects {
             .collect();
 
         let laser_beams = freeze_weapon_lasers(logic);
-        let projectile_streams = freeze_projectile_streams(logic);
+        // Enhanced hoses replace only Main's own streams. Independently
+        // driven legacy flights still publish their authored W3D geometry.
+        let legacy =
+            gamelogic::weapon::WeaponStore::projectile_visuals(&logic.services.world_services);
+        let mut projectile_streams = freeze_projectile_streams(logic);
+        projectile_streams.extend(
+            legacy
+                .streams
+                .into_iter()
+                .flat_map(PresentationProjectileStream::from_legacy),
+        );
 
         // DumbProjectileBehavior writes the pose without changing the Draw
         // condition bank. Freeze the receiving source and environment here.
@@ -34,6 +44,9 @@ impl FrameEffects {
                     projectile_conditions,
                 )
             })
+            .chain(legacy.flights.into_iter().map(|shot| {
+                PresentationProjectile::from_legacy(shot, logic, projectile_conditions)
+            }))
             .collect();
 
         // InGameUI floating text + MoneyPickUp Anim2D: freeze host registries.
@@ -80,7 +93,7 @@ fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStr
     if logic.rules.motion_rules.enhanced() {
         return Vec::new();
     }
-    let mut streams: Vec<_> = logic
+    logic
         .projectile_stream_snapshot()
         .into_iter()
         .map(|(shooter_id, stream_name, points, target_id)| {
@@ -119,28 +132,7 @@ fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStr
                 scroll_rate,
             }
         })
-        .collect();
-
-    // The legacy driver publishes completed Z-up ribbons. Never tick its
-    // projectiles here, or connect lines separated by a retarget or death.
-    for ribbon in
-        gamelogic::weapon::WeaponStore::visible_projectile_streams(&logic.services.world_services)
-    {
-        let geometry = ribbon.geometry;
-        for line in geometry.lines {
-            streams.push(PresentationProjectileStream {
-                shooter_id: ObjectId(ribbon.shooter_id),
-                stream_name: ribbon.stream_name.clone(),
-                points: line.into_iter().map(|p| (p.x, p.z, p.y)).collect(),
-                target_id: ribbon.target_id.map(ObjectId),
-                texture_name: geometry.texture_name.as_str().to_owned(),
-                width: Some(geometry.width),
-                tile_factor: Some(geometry.tile_factor),
-                scroll_rate: Some(geometry.scroll_rate),
-            });
-        }
-    }
-    streams
+        .collect()
 }
 
 fn freeze_weapon_lasers(logic: &GameLogic) -> Vec<PresentationLaserBeam> {
