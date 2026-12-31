@@ -276,6 +276,17 @@ class BenchmarkSuiteTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "bad fixture"):
                 wait_for_match(process, Path("."), 1, "Lone Eagle")
 
+    def test_terminal_loading_error_before_first_frame_reaches_the_benchmark(self):
+        from sample_world_presentation import wait_for_match
+
+        process = Mock()
+        process.poll.return_value = None
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "status.txt").write_text("probe_error=different map owner\n")
+            with self.assertRaisesRegex(RuntimeError, "different map owner"):
+                wait_for_match(process, path, 0, "Heartland Shield")
+
     def test_direct_repeats_share_process_unless_cold_requested(self):
         from sample_world_presentation import measure, parse_args
 
@@ -850,6 +861,25 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(summary["surface_rollbacks"], {"runs": 2, "total": 1})
         self.assertIn("Backward surface ticks", format_summary(3, summary, [], {}))
 
+    def test_late_polls_preserve_first_draw_tick_and_blend_reversals(self):
+        from sample_world_presentation import SurfaceWindow
+        from benchmark_world import surface_failures
+        window = SurfaceWindow(10, 12)
+        # Both polls follow the recovery. Only first-draw snapshots distinguish
+        # a rewind after the start from a rewind after the end of the window.
+        for tick, live_ticks, live_blends, first_blends in [(10, 2, 4, 3), (12, 3, 4, 4)]:
+            window.observe(dict(surface_epoch=7, surface_tick=tick, surface_world_steps=tick,
+                                skipped_surface_steps=0, surface_step_ns=tick*33_000_000,
+                                surface_first_presents=tick*4, surface_first_occlusions=0,
+                                surface_rollbacks=live_ticks, surface_blend_rollbacks=live_blends,
+                                surface_first_rollbacks=2, surface_first_blend_rollbacks=first_blends), tick)
+        report = dict(ticks=[10, 12], render_size="3840x2160", occlusion_fps=0, **window.metrics())
+        self.assertEqual(report["surface_rollbacks"], 0)
+        self.assertEqual(report["surface_blend_rollbacks"], 1)
+        self.assertRegex(next(surface_failures(report)), "backward interpolation")
+        summary = summarize_runs([report, {}])
+        self.assertEqual(summary["surface_blend_rollbacks"], {"runs": 1, "total": 1})
+
     def test_surface_clock_uses_first_draw_per_tick_with_late_worker_poll(self):
         from sample_world_presentation import SurfaceWindow
         from benchmark_world import surface_failures
@@ -904,7 +934,7 @@ class BattleWindowTest(unittest.TestCase):
             self.assertTrue(args.gpu_timings)
             self.assertEqual(args.limit, 144)
             run = dict(ticks=[40, 242], render_size="3840x2160", fps=120,
-                       surface_ticks=[40, 242], surface_rollbacks=0, surface_fps_source="first_draw",
+                       surface_ticks=[40, 242], surface_rollbacks=0, surface_blend_rollbacks=0, surface_fps_source="first_draw",
                        fresh_surface_steps=202, fresh_surface_hz=30, surface_timestamp_hz=30,
                        occlusion_fps=0, skipped_surface_steps=0, worker_timed_steps=202,
                        worker_step_p99_ms_upper=24, surface_gaps={"surface_gap_over_50ms": 0},
@@ -919,6 +949,8 @@ class BattleWindowTest(unittest.TestCase):
                 (dict(surface_fps_source="poll"), "first-draw surface counters"),
                 (dict(surface_ticks=None), "surface ticks"),
                 (dict(surface_rollbacks=None), "missing surface rollback"),
+                (dict(surface_blend_rollbacks=None), "missing surface interpolation"),
+                (dict(surface_blend_rollbacks=1), "backward interpolation"),
                 (dict(fps=119.999), "120 visible FPS"),
                 (dict(gpu_pass_intervals={}), "GPU span"),
                 (dict(gpu_pass_intervals={"span": {"samples": 40, "median_ms": 8.34}}), "GPU span"),

@@ -268,6 +268,15 @@ impl CrowdProbeState {
         out
     }
 
+    /// A terminal frame failure stops the status pump. Wake a waiting
+    /// benchmark even when the first match never reached InGame.
+    pub(super) fn report_frame_failure(&self, error: &str) {
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&self.status_path) {
+            let _ = writeln!(file, "probe_error={}", error.replace(['\n', '\r'], " "));
+        }
+    }
+
     pub(super) fn append_status(&self, budget: Option<&BudgetReport>) {
         let suffix = self.format_status_suffix(budget);
 

@@ -182,7 +182,7 @@ impl CnCGameEngine {
         self.apply_native_frame_feedback(feedback);
         render_result?;
         if !draw.skip_world_scene {
-            self.record_rendered_step(draw.timing.draw_tick);
+            self.record_rendered_step(draw.timing);
         }
         Ok(())
     }
@@ -209,7 +209,7 @@ impl CnCGameEngine {
         )
     }
 
-    fn record_rendered_step(&mut self, draw_tick: u32) {
+    fn record_rendered_step(&mut self, timing: DrawTiming) {
         if let Some(output) = self.render.render_pipeline.last_window_frame_output()
             && let Some(worker) = self.simulation.sim_worker.as_mut()
             && let Some(frame) = self.last_presentation_frame.as_ref()
@@ -217,7 +217,9 @@ impl CnCGameEngine {
             let epoch = frame.poses.host_physics_visuals.world_epoch;
             let visible = output
                 == ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput::Surface;
-            worker.record_rendered_step(epoch, draw_tick, visible);
+            let draw_tick = timing.draw_tick;
+            let surface_blend = visible.then_some(timing.interpolation_alpha.unwrap_or(1.0));
+            worker.draws.record(epoch, draw_tick, surface_blend);
             if draw_tick != frame.frame.0 {
                 worker.record_motion_draw(
                     epoch,

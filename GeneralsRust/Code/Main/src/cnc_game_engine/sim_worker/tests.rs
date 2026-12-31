@@ -97,7 +97,7 @@ fn stalled_display(case: Stall) {
     let target = start + 12;
     let job = SimTickAndPublishJob {
         wall_period: STEP,
-        next_tick: Some(Instant::now() + STEP),
+        next_tick: None,
         observe_frame: Some(target),
         advanced: 0,
         deferred: Default::default(),
@@ -177,26 +177,7 @@ fn stalled_display(case: Stall) {
     );
     assert!(!closed.is_in_flight());
     let mut worker = SimWorker::spawn().unwrap();
-    let started = Instant::now();
-    assert!(worker.submit_tick_and_publish(*job).is_ok());
-    // No host polls, draws or submissions for twelve logic periods.
-    let timeout = started + Duration::from_secs(5);
-    while Instant::now() < timeout {
-        let stopped = worker
-            .ready
-            .lock()
-            .completed
-            .as_deref()
-            .is_some_and(|outcome| {
-                let SimWorkerOutcome::TickAndPublish(tick) = outcome;
-                tick.deadline().is_none()
-            });
-        if stopped {
-            break;
-        }
-        thread::sleep(Duration::from_millis(5));
-    }
-    let SimWorkerOutcome::TickAndPublish(tick) = worker.wait_collect_outcome().unwrap().unwrap();
+    let tick = run_without_host_polls(&mut worker, job);
     let mut published = match tick.status {
         SimTickStatus::Completed { published, .. } => published,
         SimTickStatus::Failed(error) => panic!("{error}"),
@@ -270,8 +251,39 @@ fn stalled_display(case: Stall) {
             .operations
             .contains(&EvaOperation::RequestNamed("LowPower".into()))
     );
-    assert!(started.elapsed() >= STEP * 11 - PRESENT_LEAD);
     assert!(!worker.is_in_flight());
+}
+
+#[cfg(feature = "game_client")]
+fn run_without_host_polls(
+    worker: &mut SimWorker,
+    mut job: Box<SimTickAndPublishJob>,
+) -> SimTickAndPublishOutcome {
+    // Asset loading and retrying a closed receiver can take a whole tick.
+    // Start the worker deadline and the pacing assertion on the same clock.
+    let started = Instant::now();
+    job.next_tick = Some(started + STEP);
+    assert!(worker.submit_tick_and_publish(*job).is_ok());
+    // No host polls, draws or submissions for twelve logic periods.
+    let timeout = started + Duration::from_secs(5);
+    while Instant::now() < timeout {
+        let stopped = worker
+            .ready
+            .lock()
+            .completed
+            .as_deref()
+            .is_some_and(|outcome| {
+                let SimWorkerOutcome::TickAndPublish(tick) = outcome;
+                tick.deadline().is_none()
+            });
+        if stopped {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let SimWorkerOutcome::TickAndPublish(tick) = worker.wait_collect_outcome().unwrap().unwrap();
+    assert!(started.elapsed() >= STEP * 11 - PRESENT_LEAD);
+    tick
 }
 
 #[test]
@@ -415,27 +427,27 @@ fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
     assert!(!worker.steps.lock().draw_before_handoff(later));
     assert_eq!(worker.next_world_step().unwrap().frame, 7);
     for tick in [5, 5, 6, 6, 3, 6] {
-        worker.record_rendered_step(1, tick, false);
+        worker.draws.record(1, tick, None);
     }
-    assert_eq!(worker.rendered_steps, 2);
-    assert_eq!(worker.surface_steps, 0);
-    worker.record_rendered_step(1, 6, true);
-    worker.record_rendered_step(1, 6, true);
-    assert_eq!(worker.surface_steps, 1);
-    worker.record_rendered_step(2, 1, true);
-    assert_eq!(worker.surface_steps, 2);
-    assert_eq!(worker.rendered_steps, 3);
-    assert_eq!(worker.skipped_rendered_steps, 0);
-    assert_eq!(worker.skipped_surface_steps, 0);
-    worker.record_rendered_step(2, 4, true);
-    let elapsed = worker.surface_elapsed;
-    worker.record_rendered_step(2, 5, false);
-    worker.record_rendered_step(2, 4, true);
-    assert_eq!(worker.skipped_surface_steps, 2);
-    assert_eq!(worker.last_rendered_step, Some((2, 5)));
-    assert_eq!(worker.skipped_rendered_steps, 2);
-    assert_eq!(worker.rendered_steps, 5);
-    assert_eq!(worker.surface_elapsed, elapsed);
+    assert_eq!(worker.draws.rendered.fresh, 2);
+    assert_eq!(worker.draws.surface.fresh, 0);
+    worker.draws.record(1, 6, Some(1.0));
+    worker.draws.record(1, 6, Some(1.0));
+    assert_eq!(worker.draws.surface.fresh, 1);
+    worker.draws.record(2, 1, Some(1.0));
+    assert_eq!(worker.draws.surface.fresh, 2);
+    assert_eq!(worker.draws.rendered.fresh, 3);
+    assert_eq!(worker.draws.rendered.skipped, 0);
+    assert_eq!(worker.draws.surface.skipped, 0);
+    worker.draws.record(2, 4, Some(1.0));
+    let elapsed = worker.draws.elapsed;
+    worker.draws.record(2, 5, None);
+    worker.draws.record(2, 4, Some(1.0));
+    assert_eq!(worker.draws.surface.skipped, 2);
+    assert_eq!(worker.draws.rendered.highest, Some((2, 5)));
+    assert_eq!(worker.draws.rendered.skipped, 2);
+    assert_eq!(worker.draws.rendered.fresh, 5);
+    assert_eq!(worker.draws.elapsed, elapsed);
 }
 
 #[cfg(feature = "game_client")]
@@ -443,29 +455,29 @@ fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
 fn surface_rollbacks_compare_adjacent_submissions_without_recounting_recovery() {
     let mut worker = SimWorker::spawn().unwrap();
     for tick in [10, 11, 10, 12] {
-        worker.record_rendered_step(1, tick, true);
+        worker.draws.record(1, tick, Some(1.0));
     }
-    assert_eq!(worker.surface_rollbacks, 1);
-    assert_eq!(worker.surface_steps, 3);
-    assert_eq!(worker.skipped_surface_steps, 0);
-    let elapsed = worker.surface_elapsed;
-    worker.record_rendered_step(1, 20, false);
+    assert_eq!(worker.draws.reversals.ticks, 1);
+    assert_eq!(worker.draws.surface.fresh, 3);
+    assert_eq!(worker.draws.surface.skipped, 0);
+    let elapsed = worker.draws.elapsed;
+    worker.draws.record(1, 20, None);
     for tick in [12, 10, 10, 11, 10, 12] {
-        worker.record_rendered_step(1, tick, true);
+        worker.draws.record(1, tick, Some(1.0));
     }
-    assert_eq!(worker.surface_rollbacks, 3);
-    assert_eq!(worker.surface_steps, 3);
-    assert_eq!(worker.last_surface_step, Some((1, 12)));
-    assert_eq!(worker.surface_elapsed, elapsed);
+    assert_eq!(worker.draws.reversals.ticks, 3);
+    assert_eq!(worker.draws.surface.fresh, 3);
+    assert_eq!(worker.draws.surface.highest, Some((1, 12)));
+    assert_eq!(worker.draws.elapsed, elapsed);
 
-    worker.record_rendered_step(2, 1, false);
-    assert_eq!(worker.surface_rollbacks, 3);
-    worker.record_rendered_step(2, 2, true);
-    assert_eq!(worker.surface_rollbacks, 0);
-    assert_eq!(worker.surface_steps, 4);
-    assert_eq!(worker.skipped_surface_steps, 0);
-    worker.record_rendered_step(2, 1, true);
-    assert_eq!(worker.surface_rollbacks, 1);
+    worker.draws.record(2, 1, None);
+    assert_eq!(worker.draws.reversals.ticks, 3);
+    worker.draws.record(2, 2, Some(1.0));
+    assert_eq!(worker.draws.reversals.ticks, 0);
+    assert_eq!(worker.draws.surface.fresh, 4);
+    assert_eq!(worker.draws.surface.skipped, 0);
+    worker.draws.record(2, 1, Some(1.0));
+    assert_eq!(worker.draws.reversals.ticks, 1);
 }
 
 #[cfg(feature = "game_client")]

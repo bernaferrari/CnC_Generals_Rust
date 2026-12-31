@@ -113,16 +113,9 @@ pub(super) struct RenderStatus {
 pub(super) struct WorkerStatus {
     ticks: u64,
     tick_ms: Option<super::sim_worker::TickHistogram>,
-    rendered_world_steps: u64,
-    rendered_identity: Option<(u64, u32)>,
-    skipped_rendered_steps: u64,
-    surface_world_steps: u64,
-    surface_identity: Option<(u64, u32)>,
+    draws: super::sim_worker::draw_progress::DrawProgress,
     sample: Option<super::sim_worker::StepSample>,
     period_ns: u128,
-    surface_step_ns: u128,
-    skipped_surface_steps: u64,
-    surface_rollbacks: u64,
     retained_motion_steps: u64,
     retained_mesh_updates: u64,
 }
@@ -135,14 +128,7 @@ impl WorkerStatus {
             tick_ms,
             sample: Some(sample),
             period_ns: worker.wall_period.as_nanos(),
-            surface_step_ns: worker.surface_elapsed.as_nanos(),
-            skipped_surface_steps: worker.skipped_surface_steps,
-            surface_rollbacks: worker.surface_rollbacks,
-            surface_identity: worker.last_surface_step,
-            surface_world_steps: worker.surface_steps,
-            rendered_world_steps: worker.rendered_steps,
-            rendered_identity: worker.last_rendered_step,
-            skipped_rendered_steps: worker.skipped_rendered_steps,
+            draws: worker.draws,
             retained_motion_steps: worker.retained_motion_steps,
             retained_mesh_updates: worker.retained_mesh_updates,
         }
@@ -289,18 +275,22 @@ impl WorkerStatus {
         if let Some(buckets) = &self.tick_ms {
             writeln!(payload, "worker_tick_ms={buckets:?}")?;
         }
-        writeln!(payload, "rendered_world_steps={}", self.rendered_world_steps)?;
-        writeln!(payload, "skipped_rendered_steps={}", self.skipped_rendered_steps)?;
-        if let Some((epoch, tick)) = self.rendered_identity {
+        writeln!(payload, "rendered_world_steps={}", self.draws.rendered.fresh)?;
+        writeln!(payload, "skipped_rendered_steps={}", self.draws.rendered.skipped)?;
+        if let Some((epoch, tick)) = self.draws.rendered.highest {
             writeln!(payload, "rendered_epoch={epoch}\nrendered_tick={tick}")?;
         }
         writeln!(
             payload,
             "worker_period_ns={}\nsurface_step_ns={}\nskipped_surface_steps={}\nworker_logic_ms={:.3}\nworker_pose_ms={:.3}",
-            self.period_ns, self.surface_step_ns, self.skipped_surface_steps, logic_ms, pose_ms,
+            self.period_ns, self.draws.elapsed.as_nanos(), self.draws.surface.skipped, logic_ms, pose_ms,
         )?;
-        writeln!(payload, "surface_rollbacks={}", self.surface_rollbacks)?;
-        if let Some((epoch, tick)) = self.surface_identity {
+        writeln!(payload, "surface_rollbacks={}", self.draws.reversals.ticks)?;
+        writeln!(payload, "surface_blend_rollbacks={}", self.draws.reversals.blends)?;
+        let first = self.draws.first_draw_reversals;
+        writeln!(payload, "surface_first_rollbacks={}", first.ticks)?;
+        writeln!(payload, "surface_first_blend_rollbacks={}", first.blends)?;
+        if let Some((epoch, tick)) = self.draws.surface.highest {
             writeln!(payload, "surface_epoch={epoch}\nsurface_tick={tick}")?;
         }
         if let Some(sample) = &self.sample
@@ -308,7 +298,7 @@ impl WorkerStatus {
         {
             writeln!(payload, "worker_sample={json}")?;
         }
-        writeln!(payload, "surface_world_steps={}", self.surface_world_steps)?;
+        writeln!(payload, "surface_world_steps={}", self.draws.surface.fresh)?;
         writeln!(
             payload,
             "retained_motion_steps={}",
@@ -335,14 +325,16 @@ fn worker_status_distinguishes_offscreen_draws_from_visible_steps() {
 
     assert!(payload.lines().any(|line| line == "surface_rollbacks=0"));
 
-    worker.record_rendered_step(7, 30, true);
-    worker.record_rendered_step(7, 32, false);
-    worker.record_rendered_step(7, 29, true);
+    worker.draws.record(7, 30, Some(1.0));
+    worker.draws.record(7, 32, None);
+    worker.draws.record(7, 30, Some(0.4));
+    worker.draws.record(7, 29, Some(1.0));
     payload.clear();
     WorkerStatus::capture(&worker).write_status(&mut payload).unwrap();
     for field in [
         "rendered_epoch=7", "rendered_tick=32", "rendered_world_steps=2",
         "skipped_rendered_steps=1", "surface_tick=30", "skipped_surface_steps=0",
+        "surface_blend_rollbacks=1", "surface_first_blend_rollbacks=0", "surface_first_rollbacks=0",
         "surface_epoch=7", "surface_world_steps=1", "surface_rollbacks=1",
     ] {
         assert!(payload.lines().any(|line| line == field), "{field} missing from {payload}");
@@ -767,7 +759,7 @@ impl RuntimeHostBridge {
         }
         // Match the worker's first-draw timestamp even if the sampler
         // reads status several redraws later. Ticks can repeat across worlds.
-        let identity = snapshot.worker.surface_identity;
+        let identity = snapshot.worker.draws.surface.highest;
         if self.first_draw.map(|(key, _)| key) != identity {
             self.first_draw = identity.map(|key| (key, self.surface));
         }
@@ -987,7 +979,7 @@ mod clicker_aim_status_tests {
             (1, 9, Surface, 3, 1, 1),
             (2, 9, Surface, 4, 1, 1),
         ] {
-            status.worker.surface_identity = Some((epoch, tick));
+            status.worker.draws.surface.highest = Some((epoch, tick));
             host.last_surface_present = (host.surface.presents == 1)
                 .then(|| Instant::now() - Duration::from_millis(60));
             host.note_windowed_gpu_frame(output);

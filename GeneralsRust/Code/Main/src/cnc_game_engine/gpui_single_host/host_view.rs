@@ -96,7 +96,7 @@ impl Inspector {
             self.last_press_ms = Some((wait, now.saturating_duration_since(at).as_secs_f32() * 1000.));
         }
         let Some((start, previous)) = self.since else {
-            self.since = Some((now, worker.surface_steps));
+            self.since = Some((now, worker.draws.surface.fresh));
             return;
         };
         if matches!(pipe.last_window_frame_output(), Some(ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput::Surface)) {
@@ -106,7 +106,7 @@ impl Inspector {
         if elapsed < 0.5 { return; }
         let step = worker.latest_sample();
         let work = step.work;
-        let fresh = worker.surface_steps.saturating_sub(previous);
+        let fresh = worker.draws.surface.fresh.saturating_sub(previous);
         let (begin, finish) = pipe.debug_frame_phases_ms();
         let (calls, meshes, _) = pipe.debug_forward_renderer_stats();
         self.lines.clear();
@@ -148,7 +148,7 @@ impl Inspector {
         self.input_events = 0;
         self.input_peak = Duration::ZERO;
         self.merged_moves = 0;
-        self.since = Some((now, worker.surface_steps));
+        self.since = Some((now, worker.draws.surface.fresh));
     }
 }
 

@@ -71,6 +71,9 @@ def read_status(path):
     if not path.exists():
         return {}
     fields = dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+    # A failed loading frame may be the only status the host can publish.
+    if fields.get("probe_error"):
+        raise RuntimeError(fields["probe_error"])
     required = ("logic_frame", "windowed_presented_frames", "windowed_surface_presents",
                 "windowed_occlusion_frames",
                 "present_ms", "render_size")
@@ -370,6 +373,14 @@ class SurfaceWindow:
         def delta(field):
             return int(last[field]) - int(first[field])
 
+        def reversals(counter):
+            # Match the first-draw clock. Only old builds need live counters.
+            for prefix in ("surface_first_", "surface_"):
+                field = prefix + counter
+                if field in first and field in last:
+                    return delta(field)
+            return None
+
         count = delta("surface_world_steps")
         nanos = delta("surface_step_ns")
         # Pair counts with their own clock. Older builds only expose live
@@ -397,8 +408,8 @@ class SurfaceWindow:
             "fresh_surface_hz": count / (finish - start) if finish > start else None,
             "surface_timestamp_hz": count * 1e9 / nanos if nanos > 0 else None,
             "surface_occlusions": delta("surface_first_occlusions" if exact else "windowed_occlusion_frames"),
-            "surface_rollbacks": (delta("surface_rollbacks")
-                                  if "surface_rollbacks" in first and "surface_rollbacks" in last else None),
+            "surface_rollbacks": reversals("rollbacks"),
+            "surface_blend_rollbacks": reversals("blend_rollbacks"),
         }
 
 
@@ -818,6 +829,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "worker_period_ns": int(last.get("worker_period_ns", 0)),
         "fresh_surface_steps": surface_steps,
         "surface_rollbacks": delta("surface_rollbacks"),
+        "surface_blend_rollbacks": delta("surface_blend_rollbacks"),
         "skipped_surface_steps": delta("skipped_surface_steps"),
         "surface_timestamp_hz": (surface_steps * 1e9 / surface_ns
                                  if surface_steps is not None and surface_ns and surface_ns > 0 else None),
@@ -1289,9 +1301,9 @@ def summarize_runs(runs):
         "fresh_world_hz": metric_stats(collect("fresh_world_hz")),
         "fresh_surface_hz": metric_stats(collect("fresh_surface_hz")),
     }
-    rollbacks = collect("surface_rollbacks")
-    if rollbacks:
-        summary["surface_rollbacks"] = {"runs": len(rollbacks), "total": int(sum(rollbacks))}
+    for key in ("surface_rollbacks", "surface_blend_rollbacks"):
+        if rollbacks := collect(key):
+            summary[key] = {"runs": len(rollbacks), "total": int(sum(rollbacks))}
     identified = [r for r in runs if "rendered_ticks_aligned" in r]
     if identified:
         summary["rendered_windows"] = {
@@ -1456,6 +1468,8 @@ def format_summary(repeats, summary, budget_table, digest_verification):
         lines.append(rendered_summary(windows))
     if rollbacks := summary.get("surface_rollbacks"):
         lines.append(f"Backward surface ticks            {rollbacks['total']} across {rollbacks['runs']} measured runs")
+    if rollbacks := summary.get("surface_blend_rollbacks"):
+        lines.append(f"Backward blends within a tick     {rollbacks['total']} across {rollbacks['runs']} measured runs")
     if hz := summary.get("fresh_surface_hz"):
         lines.append(
             f"Distinct snapshots on surface    median {hz['median']:.2f} Hz, "

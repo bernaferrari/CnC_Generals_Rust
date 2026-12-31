@@ -377,6 +377,9 @@ impl GeneralsGpuiHostView {
             Continue(()) | Break(Wait) => true,
             Break(Stop) => false,
             Break(Failed(error)) => {
+                if let Some(probe) = &self.crowd_probe {
+                    probe.report_frame_failure(&error);
+                }
                 self.init_error = Some(error);
                 cx.notify();
                 false

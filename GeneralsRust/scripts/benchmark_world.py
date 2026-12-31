@@ -164,6 +164,8 @@ def surface_failures(report, *, expected_ticks=None):
             yield f"run {index} missing surface rollback counter"
         elif run["surface_rollbacks"]:
             yield f"run {index} recorded {run['surface_rollbacks']} surface tick rollback(s)"
+        if run.get("surface_blend_rollbacks"):
+            yield f"run {index} recorded {run['surface_blend_rollbacks']} backward interpolation step(s)"
         drawn = run.get("fresh_surface_steps")
         skipped = run.get("skipped_surface_steps")
         if run.get("occlusion_fps") != 0:
@@ -210,6 +212,8 @@ def realtime_failures(report, *, expected_ticks=None, fps_120=False):
         if fps_120:
             if run.get("surface_fps_source") != "first_draw":
                 yield f"run {index} missing first-draw surface counters"
+            if run.get("surface_blend_rollbacks") is None:
+                yield f"run {index} missing surface interpolation rollback counter"
             yield from gpu_failures(run, index, BUDGET_120FPS_MS)
         yield from stall_failures(run, index, steps, 25)
 
