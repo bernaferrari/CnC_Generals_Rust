@@ -3430,6 +3430,7 @@ dependencies = [
  "clap",
  "env_logger",
  "futures-util",
+ "game-client-rust",
  "game_engine",
  "generals-sim",
  "generals_main",

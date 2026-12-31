@@ -1,7 +1,72 @@
 use super::*;
+use game_client::gui::control_bar::{CommandAvailability, ControlBar, NativeCommandSlot};
+use game_client::gui::game_window::WindowEventEffects;
+use game_client::gui::window_manager::WindowManagerOwner;
 use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_sim::command::SpecialPowerType;
 use generals_sim::special_power_strikes::HostSuperweaponKind;
+
+// Run the native HUD consumer on the very same tick as the bridge. Reading
+// CommandFrame offers here would only compare the bridge with its own input.
+fn native_bar(game: &HeadlessSkirmish, frame: &CommandFrame, promotions: bool) -> ControlBar {
+    let pf = frame.frame();
+    assert_eq!(pf.frame.0, game.frame());
+    game.logic().with_own_services(|| {
+        let owner = WindowManagerOwner::new();
+        let mut bar = ControlBar::new();
+        bar.set_native_hud(true);
+        generals_main::presentation_frame::bind_control_bar_definitions(game.logic(), &mut bar);
+        WindowEventEffects::with_standalone(|effects| {
+            owner.with_manager(|manager| {
+                pf.apply_to_control_bar(&mut bar, manager, effects);
+                if promotions {
+                    bar.show_purchase_science_receiving(false, manager, effects);
+                }
+            });
+        });
+        bar
+    })
+}
+
+fn compare_launcher(game: &HeadlessSkirmish, selected: &CommandFrame, shortcut: &Action) {
+    // ControlBarCommand.cpp:1385-1408 checks the selected launcher's exact
+    // module. A captured Chinese silo is not a USA player-template shortcut.
+    let bar = native_bar(game, selected, false);
+    assert_eq!(bar.get_context().selected_objects, [shortcut.source_id]);
+    let native = bar
+        .native_commands()
+        .find(|c| {
+            matches!(c.slot, NativeCommandSlot::Grid(_)) && c.button.command_name == shortcut.name
+        })
+        .expect("native launch command in the selected silo grid");
+    let selected_action = actions(selected)
+        .into_iter()
+        .find(|a| a.source_id == shortcut.source_id && a.name == shortcut.name)
+        .expect("selected bridge launch command");
+    assert_eq!(selected_action.enabled, shortcut.enabled);
+    assert_eq!(native.enabled, shortcut.enabled);
+    if shortcut.enabled {
+        assert_eq!(native.availability, CommandAvailability::Available);
+    } else {
+        assert_eq!(native.availability, CommandAvailability::NotReady);
+        assert_eq!(shortcut.status, "Charging");
+    }
+}
+
+fn compare_promotion(game: &HeadlessSkirmish, frame: &CommandFrame, action: &Action) {
+    let bar = native_bar(game, frame, true);
+    let state = bar.get_science_state();
+    assert!(state.is_visible);
+    let button = state
+        .rank1_buttons
+        .iter()
+        .find(|b| !b.is_hidden && b.command_name == action.name)
+        .expect("visible native rank-one promotion");
+    let command = bar.promotion_command(&button.command_name).unwrap();
+    assert_eq!(command.sciences.first(), Some(&action.label));
+    assert_eq!(button.is_enabled && !button.is_purchased, action.enabled);
+    assert_eq!(button.is_purchased, action.status == "Acquired");
+}
 
 #[test]
 fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge() {
@@ -50,6 +115,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
             assert_eq!(launch.target, Aim::Ground);
             assert_eq!(launch.label, "SuperweaponNeutronMissile");
             let selected = CommandFrame::capture(game.logic_mut(), 0, vec![silo]).unwrap();
+            compare_launcher(&game, &selected, launch);
             assert_eq!(
                 actions(&selected)
                     .iter()
@@ -108,6 +174,8 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
                 .unwrap();
             assert!(!cooldown.enabled);
             assert!(cooldown.progress.is_some_and(|n| n < 1.));
+            let selected = CommandFrame::capture(game.logic_mut(), 0, vec![silo]).unwrap();
+            compare_launcher(&game, &selected, cooldown);
 
             // Follow the actual missile through impact and transport. A
             // hidden cell must not bleed into the bridge packet.
@@ -159,6 +227,7 @@ fn promotions_use_the_local_players_authored_choices_and_points() {
                 .iter()
                 .find(|a| a.kind == "promotion" && a.enabled)
                 .expect("the starting faction has a rank-one promotion");
+            compare_promotion(&game, &pf, choice);
             let command = resolve(&pf, game.logic(), 0, &choice.name, None, None).unwrap();
             assert!(matches!(command, CommandType::PurchaseScience { .. }));
             game.issue(0, 1, vec![], command);
@@ -180,11 +249,12 @@ fn promotions_use_the_local_players_authored_choices_and_points() {
             );
             assert!(resolve(&pf, game.logic(), 0, &choice.name, None, None).is_err());
             let purchased = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
-            assert!(
-                actions(&purchased)
-                    .iter()
-                    .any(|a| a.name == choice.name && !a.enabled && a.status == "Acquired")
-            );
+            let acquired = actions(&purchased)
+                .into_iter()
+                .find(|a| a.name == choice.name && a.kind == "promotion")
+                .unwrap();
+            assert!(!acquired.enabled && acquired.status == "Acquired");
+            compare_promotion(&game, &purchased, &acquired);
         })
         .unwrap()
         .join()

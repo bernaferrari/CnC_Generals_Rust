@@ -137,12 +137,9 @@ impl CnCGameEngine {
         let tooltips_disabled = self.receiving_tooltips_disabled();
         let observer_roster = self.receiving_observer_roster();
         let camera_rules = self.game_logic.camera_input_rules();
-        self.control.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.definitions.map_definitions.upgrade_definitions,
-            self.game_logic
-                .definitions.object_content.receiving_module_content
-                .as_ref()
-                .map(|content| content.action_definitions_shared()),
+        crate::presentation_frame::bind_control_bar_definitions(
+            &self.game_logic,
+            &mut self.control.control_bar,
         );
         self.control.control_bar
             .bind_logic_owner(

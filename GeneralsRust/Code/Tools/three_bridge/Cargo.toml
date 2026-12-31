@@ -34,5 +34,8 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 tokio-tungstenite.workspace = true
 
+[dev-dependencies]
+game_client = { path = "../../GameEngine/GameClient", package = "game-client-rust" }
+
 [lints]
 workspace = true

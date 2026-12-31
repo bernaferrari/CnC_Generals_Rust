@@ -61,12 +61,9 @@ impl CnCGameEngine {
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
         self.control.control_bar.set_shared_unit_production(self.modern_production_enabled());
-        self.control.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.definitions.map_definitions.upgrade_definitions,
-            self.game_logic
-                .definitions.object_content.receiving_module_content
-                .as_ref()
-                .map(|content| content.action_definitions_shared()),
+        crate::presentation_frame::bind_control_bar_definitions(
+            &self.game_logic,
+            &mut self.control.control_bar,
         );
         if frame.hud.command_definitions.is_none() {
             self.control.control_bar.bind_logic_owner(
@@ -241,12 +238,9 @@ impl CnCGameEngine {
         self.control.control_bar.mark_ui_dirty();
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
-        self.control.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.definitions.map_definitions.upgrade_definitions,
-            self.game_logic
-                .definitions.object_content.receiving_module_content
-                .as_ref()
-                .map(|content| content.action_definitions_shared()),
+        crate::presentation_frame::bind_control_bar_definitions(
+            &self.game_logic,
+            &mut self.control.control_bar,
         );
         self.control.control_bar
             .bind_logic_owner(
@@ -322,12 +316,9 @@ impl CnCGameEngine {
     pub(super) fn toggle_owned_control_bar(&mut self, immediate: bool) {
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
-        self.control.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.definitions.map_definitions.upgrade_definitions,
-            self.game_logic
-                .definitions.object_content.receiving_module_content
-                .as_ref()
-                .map(|content| content.action_definitions_shared()),
+        crate::presentation_frame::bind_control_bar_definitions(
+            &self.game_logic,
+            &mut self.control.control_bar,
         );
         self.control.control_bar
             .bind_logic_owner(
