@@ -157,6 +157,8 @@ def surface_failures(report, *, expected_ticks=None):
             yield f"run {index} surface ticks {run['surface_ticks']} differ from worker {start}..{end}"
         if run.get("surface_occlusions", 0):
             yield f"run {index} lost visibility during the surface interval"
+        if run.get("surface_rollbacks"):
+            yield f"run {index} recorded {run['surface_rollbacks']} surface tick rollback(s)"
         drawn = run.get("fresh_surface_steps")
         skipped = run.get("skipped_surface_steps")
         if run.get("occlusion_fps") != 0:

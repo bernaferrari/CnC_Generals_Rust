@@ -246,8 +246,12 @@ impl CnCGameEngine {
         )?;
         self.commit_scene_feedback();
         log::trace!(target: "presentation_clock",
-            "scene draw={} epoch={} tick={} worker={} scheduled={:.5} blend={:.5} eye={:.4},{:.4},{:.4} items={} terrain={} {}",
+            "scene draw={} epoch={} frame={} surface={} tick={} worker={} scheduled={:.5} blend={:.5} eye={:.4},{:.4},{:.4} items={} terrain={} {}",
             render_call, self.render.host_direct_visual_world_epoch,
+            // The submission timing may still describe the prior Metal frame.
+            self.render.ww3d.lock().last_frame_stats().frame_index,
+            self.render.render_pipeline.last_window_frame_output()
+                == Some(ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput::Surface),
             draw_tick, self.game_logic.is_simulating(), self.clock.render_limit.alpha().unwrap_or(1.),
             interpolation_alpha.unwrap_or(1.), camera_position.x, camera_position.y, camera_position.z,
             self.render.render_pipeline.debug_render_item_count(),
@@ -492,10 +496,16 @@ impl CnCGameEngine {
             && self.last_presentation_frame.as_ref().is_some_and(|frame| frame.match_info.game_mode == GameMode::Shell);
         let is_paused = decoupled_meta
             .map_or_else(|| self.game_logic.is_paused(), |meta| meta.paused);
+        let time_frozen = self.presentation_or_boot_time_frozen();
+        let frozen = self.clock.render_limit.hold_frozen_draw(
+            self.render.host_direct_visual_world_epoch,
+            self.last_presentation_frame.as_ref().map(|_| draw_tick),
+            is_paused,
+            time_frozen,
+        );
         let interpolation_alpha = if (phase.is_some() || self.render.render_interpolation)
             && (matches!(self.transition.current_state, GameState::InGame) || live_shell)
-            && !is_paused
-            && !self.presentation_or_boot_time_frozen()
+            && !frozen
             && self.clock.fixed_logic_step.is_none()
             && !self.golden_frame_frozen()
         {
@@ -510,11 +520,6 @@ impl CnCGameEngine {
         } else {
             None
         };
-        if interpolation_alpha.is_none() && is_paused && self.last_presentation_frame.is_some() {
-            self.clock.render_limit.hold_paused_endpoint(
-                self.render.host_direct_visual_world_epoch, draw_tick,
-            );
-        }
         self.render.render_pipeline
             .set_interpolation_alpha(interpolation_alpha);
         self.render.render_pipeline.prepare_interpolation();

@@ -477,6 +477,31 @@ class PresentationClockTest(unittest.TestCase):
         check_presentation(trace([0] * 60), 40)
         check_presentation(trace([0] * 60, 600), 600, check_motion=True)
 
+    def test_flip_order_is_independent_of_worker_dispatch_and_occlusion(self):
+        from sample_world_presentation import check_presentation
+        def scene(i, surface="true"):
+            return (f"[TRACE presentation_clock] scene draw={i} epoch=1 tick={i} worker=false "
+                    f"frame={i} surface={surface} scheduled=1 blend=1")
+        def flip(i):
+            return f"[TRACE presentation_clock] flip frame={i}"
+        # Synchronous present logs before scene, asynchronous present after it.
+        rows = [flip(40), scene(40), scene(41), flip(41), scene(42, "false"), scene(43)]
+        result = check_presentation(rows, 40)
+        self.assertEqual(result["surface_flips"], 2)
+        self.assertEqual(result["pending_surface_frame"], 43)
+        self.assertEqual(check_presentation(rows + [flip(43)], 40)["surface_flips"], 3)
+        for bad in ([flip(41), flip(40)], [flip(40), flip(40)], [flip(40), flip(43)],
+                    [flip(40), flip(41), flip(42)], []):
+            with self.assertRaisesRegex(RuntimeError, "Surface"):
+                check_presentation([scene(40), scene(41), scene(42, "false"), scene(43), *bad], 40)
+
+    def test_rollback_below_warmup_cannot_disappear_from_the_trace(self):
+        from sample_world_presentation import check_presentation
+        rows = [f"[TRACE presentation_clock] scene draw={i} epoch=1 tick={tick} "
+                "worker=false scheduled=1 blend=1" for i, tick in enumerate([39, 40, 39, 41])]
+        with self.assertRaisesRegex(RuntimeError, "backward"):
+            check_presentation(rows, 40)
+
     def test_deadline_wrap_is_allowed_but_reversing_the_same_pose_fails(self):
         from sample_world_presentation import check_presentation
         rows = [
@@ -626,6 +651,21 @@ class CameraDragTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
+    def test_surface_recovery_before_poll_cannot_hide_a_rollback(self):
+        from sample_world_presentation import SurfaceWindow
+        from benchmark_world import surface_failures
+        window = SurfaceWindow(10, 12)
+        for tick, rollbacks in [(10, 3), (12, 4)]:
+            window.observe(dict(surface_epoch=7, surface_tick=tick, surface_world_steps=tick,
+                                skipped_surface_steps=0, surface_step_ns=tick*33_000_000,
+                                surface_rollbacks=rollbacks, windowed_occlusion_frames=0), tick)
+        report = dict(ticks=[10, 12], render_size="3840x2160", occlusion_fps=0, **window.metrics())
+        self.assertEqual(report["surface_rollbacks"], 1)
+        self.assertRegex(next(surface_failures(report)), "rollback")
+        summary = summarize_runs([report, dict(report, surface_rollbacks=0), {}])
+        self.assertEqual(summary["surface_rollbacks"], {"runs": 2, "total": 1})
+        self.assertIn("Backward surface ticks", format_summary(3, summary, [], {}))
+
     def test_surface_clock_uses_first_draw_per_tick_with_late_worker_poll(self):
         from sample_world_presentation import SurfaceWindow
         from benchmark_world import surface_failures

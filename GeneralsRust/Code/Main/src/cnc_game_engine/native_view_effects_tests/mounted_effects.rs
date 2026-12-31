@@ -765,10 +765,38 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
         );
         encoder.map_buffer_on_submit(&row, wgpu::MapMode::Read, .., |result| result.unwrap());
         queue.submit([encoder.finish()]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        row.slice(..).get_mapped_range().unwrap().to_vec()
+        row
     };
+    // Submit the whole sequence before waiting. Per-draw waits would hide
+    // ordering faults when successive draws reuse the same GPU resources.
     let ground = draw(false, 32.);
+    let repeats = [true, true, false, true].map(|reuse| (reuse, draw(reuse, 32.)));
+    let pan: Vec<_> = [false, true, true, false, true, true, true, false]
+        .into_iter().enumerate().map(|(step, reuse)| {
+            let x = 8 + 2 * step;
+            (reuse, x, draw(reuse, x as f32))
+        }).collect();
+
+    // A script can show a tick's endpoint while the display keeps running
+    // at 120 Hz. Thawing before a fresh publication must leave it there.
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("RenderLimit.txt"), "120").unwrap();
+    let mut clock = super::super::render_limit::RenderLimit::load(root.path());
+    let start = crate::platform::MonotonicInstant::now();
+    let tick = std::time::Duration::from_nanos(33_333_332);
+    clock.begin(start, Some((EPOCH, tick)));
+    clock.begin_camera_tick(Vec3::new(8., 100., 32.));
+    let thaw = [1, 2, 3].map(|step| {
+        let now = start + (tick / 4) * step;
+        assert!(clock.due(now));
+        let phase = clock.published_alpha(17, Some(start), now, true);
+        let frozen = clock.hold_frozen_draw(EPOCH, Some(17), false, step == 2);
+        let eye = clock.present_camera(Vec3::new(16., 100., 32.), phase, !frozen);
+        draw(step != 1, eye.x)
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let pixels = |row: wgpu::Buffer| row.slice(..).get_mapped_range().unwrap().to_vec();
+    let ground = pixels(ground);
     assert!(
         ground
             .chunks_exact(4)
@@ -776,17 +804,19 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
             .count()
             > 32
     );
-    for reuse in [true, true, false, true] {
-        assert_eq!(draw(reuse, 32.), ground, "scene reuse = {reuse}");
+    for (reuse, row) in repeats {
+        assert_eq!(pixels(row), ground, "scene reuse = {reuse}");
     }
 
     // Pan parallel to the scanline. One world unit is one pixel in this
     // projection. Track the boundary itself so a stale frame cannot pass
     // merely because the submission clock and camera metadata advanced.
-    for (step, reuse) in [false, true, true, false, true, true, true, false].into_iter().enumerate() {
-        let x = 8 + 2 * step;
-        let pixels = draw(reuse, x as f32);
-        let edge = pixels.chunks_exact(4).position(|p| p[..3] != pixels[..3]);
-        assert_eq!(edge, Some(32 - x), "draw {step}, reuse = {reuse}");
+    let edge = |row| {
+        let line = pixels(row);
+        line.chunks_exact(4).position(|p| p[..3] != line[..3])
+    };
+    for (reuse, x, row) in pan {
+        assert_eq!(edge(row), Some(32 - x), "eye x={x}, reuse = {reuse}");
     }
+    assert_eq!(thaw.map(edge), [Some(22), Some(16), Some(16)]);
 }

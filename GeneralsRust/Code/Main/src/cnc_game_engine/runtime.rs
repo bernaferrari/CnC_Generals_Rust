@@ -122,6 +122,7 @@ pub(super) struct WorkerStatus {
     period_ns: u128,
     surface_step_ns: u128,
     skipped_surface_steps: u64,
+    surface_rollbacks: u64,
     retained_motion_steps: u64,
     retained_mesh_updates: u64,
 }
@@ -136,6 +137,7 @@ impl WorkerStatus {
             period_ns: worker.wall_period.as_nanos(),
             surface_step_ns: worker.surface_elapsed.as_nanos(),
             skipped_surface_steps: worker.skipped_surface_steps,
+            surface_rollbacks: worker.surface_rollbacks,
             surface_identity: worker.last_surface_step,
             surface_world_steps: worker.surface_steps,
             rendered_world_steps: worker.rendered_steps,
@@ -290,6 +292,7 @@ impl WorkerStatus {
             "worker_period_ns={}\nsurface_step_ns={}\nskipped_surface_steps={}\nworker_logic_ms={:.3}\nworker_pose_ms={:.3}",
             self.period_ns, self.surface_step_ns, self.skipped_surface_steps, logic_ms, pose_ms,
         )?;
+        writeln!(payload, "surface_rollbacks={}", self.surface_rollbacks)?;
         if let Some((epoch, tick)) = self.surface_identity {
             writeln!(payload, "surface_epoch={epoch}\nsurface_tick={tick}")?;
         }
@@ -323,13 +326,17 @@ fn worker_status_distinguishes_offscreen_draws_from_visible_steps() {
     assert!(!payload.contains("rendered_epoch="));
     assert!(payload.lines().any(|line| line == "skipped_rendered_steps=0"));
 
+    assert!(payload.lines().any(|line| line == "surface_rollbacks=0"));
+
     worker.record_rendered_step(7, 30, true);
     worker.record_rendered_step(7, 32, false);
+    worker.record_rendered_step(7, 29, true);
     payload.clear();
     WorkerStatus::capture(&worker).write_status(&mut payload).unwrap();
     for field in [
         "rendered_epoch=7", "rendered_tick=32", "rendered_world_steps=2",
         "skipped_rendered_steps=1", "surface_tick=30", "skipped_surface_steps=0",
+        "surface_epoch=7", "surface_world_steps=1", "surface_rollbacks=1",
     ] {
         assert!(payload.lines().any(|line| line == field), "{field} missing from {payload}");
     }

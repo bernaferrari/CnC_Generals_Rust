@@ -612,6 +612,7 @@ impl Engine {
             let present_started = Instant::now();
             self.gpu_device.present_surface_texture(texture);
             submission.surface_present = Some(present_started.elapsed());
+            log::trace!(target: "presentation_clock", "flip frame={}", self.frame_index);
         }
 
         self.last_frame_stats.submission = Some(submission);

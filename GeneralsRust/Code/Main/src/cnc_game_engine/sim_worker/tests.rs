@@ -387,6 +387,35 @@ fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
 }
 
 #[test]
+fn surface_rollbacks_compare_adjacent_submissions_without_recounting_recovery() {
+    let mut worker = SimWorker::spawn().unwrap();
+    for tick in [10, 11, 10, 12] {
+        worker.record_rendered_step(1, tick, true);
+    }
+    assert_eq!(worker.surface_rollbacks, 1);
+    assert_eq!(worker.surface_steps, 3);
+    assert_eq!(worker.skipped_surface_steps, 0);
+    let elapsed = worker.surface_elapsed;
+    worker.record_rendered_step(1, 20, false);
+    for tick in [12, 10, 10, 11, 10, 12] {
+        worker.record_rendered_step(1, tick, true);
+    }
+    assert_eq!(worker.surface_rollbacks, 3);
+    assert_eq!(worker.surface_steps, 3);
+    assert_eq!(worker.last_surface_step, Some((1, 12)));
+    assert_eq!(worker.surface_elapsed, elapsed);
+
+    worker.record_rendered_step(2, 1, false);
+    assert_eq!(worker.surface_rollbacks, 3);
+    worker.record_rendered_step(2, 2, true);
+    assert_eq!(worker.surface_rollbacks, 0);
+    assert_eq!(worker.surface_steps, 4);
+    assert_eq!(worker.skipped_surface_steps, 0);
+    worker.record_rendered_step(2, 1, true);
+    assert_eq!(worker.surface_rollbacks, 1);
+}
+
+#[test]
 fn sim_worker_spawns_and_stops_cleanly() {
     let worker = SimWorker::spawn().expect("SimWorker should spawn cleanly");
     assert!(!worker.is_in_flight());

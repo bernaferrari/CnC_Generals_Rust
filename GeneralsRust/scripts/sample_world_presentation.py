@@ -375,6 +375,8 @@ class SurfaceWindow:
             "fresh_surface_hz": count / (finish - start) if finish > start else None,
             "surface_timestamp_hz": count * 1e9 / nanos if nanos > 0 else None,
             "surface_occlusions": delta("windowed_occlusion_frames"),
+            "surface_rollbacks": (delta("surface_rollbacks")
+                                  if "surface_rollbacks" in first and "surface_rollbacks" in last else None),
         }
 
 
@@ -781,6 +783,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "fresh_surface_hz": rate("surface_world_steps") if delta("surface_world_steps") is not None else None,
         "worker_period_ns": int(last.get("worker_period_ns", 0)),
         "fresh_surface_steps": surface_steps,
+        "surface_rollbacks": delta("surface_rollbacks"),
         "skipped_surface_steps": delta("skipped_surface_steps"),
         "surface_timestamp_hz": (surface_steps * 1e9 / surface_ns
                                  if surface_steps is not None and surface_ns and surface_ns > 0 else None),
@@ -896,6 +899,30 @@ def follow_projection(rows, render_size):
                 x_reversals=reversals[0], y_reversals=reversals[1])
 
 
+def check_surface_flips(scenes, flips):
+    """Join a private host's single WW3D stream at the return from present.
+
+    A synchronous flip precedes its scene log. Metal can log it afterwards.
+    The host fences one outstanding frame before beginning the next. Input
+    can stop at either edge of a frame, so compare the common scene interval.
+    This measures API order, not scanout or GPU completion.
+    """
+    if not scenes:
+        return dict(surface_flips=None, pending_surface_frame=None)
+    if any(a[0] >= b[0] for a, b in zip(scenes, scenes[1:])):
+        raise RuntimeError("Surface trace has repeated or reversed engine frame IDs")
+    expected = [frame for frame, visible in scenes if visible]
+    observed = [frame for frame in flips if scenes[0][0] <= frame <= scenes[-1][0]]
+    pending = None
+    if scenes[-1][1] and len(expected) == len(observed) + 1:
+        pending = expected.pop()
+    if expected != observed:
+        i = next((i for i, (a, b) in enumerate(zip(expected, observed)) if a != b),
+                 min(len(expected), len(observed)))
+        raise RuntimeError(f"Surface present mismatch at {i}: expected {expected[i:i+3]}, got {observed[i:i+3]}")
+    return dict(surface_flips=len(observed), pending_surface_frame=pending)
+
+
 def check_presentation(lines, start_tick, follow=False, *, check_motion=False, render_size=None):
     """Check consecutive draws, including repeats while the worker owns the next tick."""
     previous = None
@@ -907,6 +934,7 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False, r
     travel_draws = 0
     dock_keys, actions, shortcuts = set(), set(), set()
     history = []
+    scenes, flips = [], []
     checked = 0
     for line in lines:
         _, marker, record = line.partition("presentation_clock] ")
@@ -914,8 +942,13 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False, r
             continue
         component, *fields = record.split()
         row = dict(field.split("=", 1) for field in fields)
+        if component == "flip":
+            flips.append(int(row["frame"]))
+            continue
         tick = int(row["tick"])
         if tick < start_tick:
+            if component == "scene" and previous and previous[0] == row["epoch"]:
+                raise RuntimeError(f"Displayed pose moved backward below warmup on draw {row['draw']}")
             continue
         if component == "dock":
             dock_keys.add(int(row["keys"]))
@@ -924,6 +957,8 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False, r
         elif component == "hud":
             shortcuts.add(int(row["shortcuts"]))
         elif component == "scene":
+            if "surface" in row:
+                scenes.append((int(row["frame"]), row["surface"] == "true"))
             draws += 1
             busy += row["worker"] == "true"
             pose = tick + float(row["blend"])
@@ -1001,7 +1036,7 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False, r
         # camera on a 60 Hz surface would repeat half its positions.
         if motion["longest_repeat_run"] >= 5 or motion["repeated_positions"] * 4 >= motion["adjacent_frames"]:
             raise RuntimeError(f"Follow camera stalled during continuous movement: {motion}")
-    return dict(draws=draws, stable_unit_checks=checked, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
+    return dict(**check_surface_flips(scenes, flips), draws=draws, stable_unit_checks=checked, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
                 follow_motion=motion,
                 follow_projection=follow_projection(tracked, render_size) if tracked else None,
                 frozen_poses=frozen, camera_reversals=reversals,
@@ -1173,6 +1208,9 @@ def summarize_runs(runs):
         "fresh_world_hz": metric_stats(collect("fresh_world_hz")),
         "fresh_surface_hz": metric_stats(collect("fresh_surface_hz")),
     }
+    rollbacks = collect("surface_rollbacks")
+    if rollbacks:
+        summary["surface_rollbacks"] = {"runs": len(rollbacks), "total": int(sum(rollbacks))}
     identified = [r for r in runs if "rendered_ticks_aligned" in r]
     if identified:
         summary["rendered_windows"] = {
@@ -1335,6 +1373,8 @@ def format_summary(repeats, summary, budget_table, digest_verification):
         )
     if windows := summary.get("rendered_windows"):
         lines.append(rendered_summary(windows))
+    if rollbacks := summary.get("surface_rollbacks"):
+        lines.append(f"Backward surface ticks            {rollbacks['total']} across {rollbacks['runs']} measured runs")
     if hz := summary.get("fresh_surface_hz"):
         lines.append(
             f"Distinct snapshots on surface    median {hz['median']:.2f} Hz, "

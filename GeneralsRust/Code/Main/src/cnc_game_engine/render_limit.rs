@@ -29,7 +29,7 @@ pub(super) struct RenderLimit {
     // A window deadline can pass while the worker is still computing. The
     // displayed pair changes only when another simulation frame is installed.
     displayed_phase: Option<(u32, f32, Instant)>,
-    paused_endpoint: Option<(u64, u32)>,
+    frozen_endpoint: Option<(u64, u32)>,
     tick_eye: Option<glam::Vec3>,
     keyboard_from: Option<(KeyboardView, Vec3)>,
     // Source and displayed views for rays between keyboard-driven draws.
@@ -99,7 +99,7 @@ impl RenderLimit {
             draw_delta: None,
             alpha: None,
             displayed_phase: None,
-            paused_endpoint: None,
+            frozen_endpoint: None,
             tick_eye: None,
             keyboard_from: None,
             keyboard_view: None,
@@ -333,10 +333,24 @@ impl RenderLimit {
     pub(super) fn alpha(&self) -> Option<f32> {
         self.alpha
     }
-    /// A paused draw presents the endpoint without blending. Restarting
-    /// deadlines cannot replay this segment while the worker is catching up.
-    pub(super) fn hold_paused_endpoint(&mut self, epoch: u64, frame: u32) {
-        self.paused_endpoint = Some((epoch, frame));
+    /// GameClient.cpp:621–624 freezes for script/camera time or pause.
+    /// Both show the endpoint without blending, so a thaw before the next
+    /// publication must not replay the end of the same motion segment.
+    pub(super) fn hold_frozen_draw(
+        &mut self,
+        epoch: u64,
+        frame: Option<u32>,
+        paused: bool,
+        time_frozen: bool,
+    ) -> bool {
+        let frozen = paused || time_frozen;
+        if frozen && let Some(frame) = frame {
+            self.frozen_endpoint = Some((epoch, frame));
+            // Keyboard orbits use display intervals independently of the
+            // world phase. Retire their segment when showing the endpoint.
+            self.snap_camera();
+        }
+        frozen
     }
 
     /// Resolve the draw clock against the publication we are actually
@@ -353,10 +367,10 @@ impl RenderLimit {
     ) -> Option<f32> {
         let scheduled = self.alpha()?;
         let (epoch, tick) = self.cadence?;
-        if self.paused_endpoint == Some((epoch, frame)) {
+        if self.frozen_endpoint == Some((epoch, frame)) {
             return Some(1.);
         }
-        self.paused_endpoint = None;
+        self.frozen_endpoint = None;
         // A cheap step and its full scene describe the same instant. Never
         // restart a segment when the more expensive publication arrives.
         // Advance by elapsed display time across adjacent segments, bounded
@@ -742,17 +756,63 @@ mod tests {
         let now = Instant::now();
         let tick = Duration::from_millis(33);
         limit.begin(now, None);
-        limit.hold_paused_endpoint(7, 17);
+        assert!(limit.hold_frozen_draw(7, Some(17), true, false));
         let resumed = now + tick * 8;
         limit.begin(resumed, Some((7, tick)));
         assert!(limit.due(resumed));
         assert_eq!(limit.published_alpha(17, Some(now), resumed, true), Some(1.));
         assert_eq!(limit.published_alpha(17, None, resumed, false), Some(1.));
         assert_eq!(limit.published_alpha(18, Some(resumed), resumed, true), Some(0.));
-        limit.hold_paused_endpoint(7, 18);
+        assert!(limit.hold_frozen_draw(7, Some(18), true, false));
         limit.begin(resumed, Some((8, tick)));
         assert!(limit.due(resumed));
         assert_eq!(limit.published_alpha(18, Some(resumed), resumed, true), Some(0.));
+    }
+
+    #[test]
+    fn thaw_does_not_restart_a_partially_displayed_keyboard_turn() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let tick = Duration::from_nanos(33_333_332);
+        limit.begin(Instant::now(), Some((7, tick)));
+        let from = orbit(Vec3::ZERO, 0., 1.);
+        let to = orbit(Vec3::ZERO, 6., 1.);
+        limit.begin_camera_tick(from.eye);
+        limit.keyboard_motion(from, to.target);
+        limit.draw_delta = Some(tick / 4);
+        assert!(limit.present_keyboard(to, 0.25).is_some());
+        assert!(limit.hold_frozen_draw(7, Some(17), false, true));
+        assert_eq!(limit.present_camera(to.eye, None, false), to.eye);
+        assert!(!limit.hold_frozen_draw(7, Some(17), false, false));
+        assert!(limit.present_keyboard(to, 1.).is_none());
+        assert_eq!(limit.displayed_view(to.eye, to.view), to.view);
+        // A new key movement still starts its own segment on this tick.
+        let next = orbit(Vec3::ZERO, 12., 1.);
+        limit.keyboard_motion(to, next.target);
+        assert!(limit.present_keyboard(next, 1.).is_some());
+    }
+
+    #[test]
+    fn thawing_a_script_frozen_draw_never_replays_the_same_motion_segment() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let start = Instant::now();
+        let tick = Duration::from_nanos(33_333_332);
+        limit.begin(start, Some((7, tick)));
+
+        // A script freezes time without pausing the host's draw cadence.
+        let frozen = start + tick / 4;
+        assert!(limit.due(frozen));
+        assert_eq!(limit.published_alpha(17, Some(start), frozen, true), Some(0.25));
+        assert!(limit.hold_frozen_draw(7, Some(17), false, true));
+
+        // The frozen draw already showed tick 17 at its endpoint.
+        let thawed = start + tick / 2;
+        assert!(limit.due(thawed));
+        let phase = limit.published_alpha(17, Some(start), thawed, true);
+        assert!(!limit.hold_frozen_draw(7, Some(17), false, false));
+        assert_eq!(phase, Some(1.));
+        assert_eq!(limit.published_alpha(18, Some(thawed), thawed, true), Some(0.));
     }
 
     #[test]

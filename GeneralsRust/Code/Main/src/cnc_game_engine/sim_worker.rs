@@ -359,7 +359,11 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     pub(super) skipped_surface_steps: u64,
     surface_origin: Option<Instant>,
     pub(super) surface_elapsed: Duration,
+    // Highest submitted surface tick in this epoch, for fresh/skip counts.
     pub(super) last_surface_step: Option<(u64, u32)>,
+    // Adjacent surface submissions can reverse even below that high-water mark.
+    previous_surface_tick: u32,
+    pub(super) surface_rollbacks: u64,
     pub(super) retained_motion_steps: u64,
     pub(super) retained_mesh_updates: u64,
     last_motion_step: Option<(u64, u32)>,
@@ -942,6 +946,8 @@ impl SimWorker {
             surface_origin: None,
             surface_elapsed: Duration::ZERO,
             last_surface_step: None,
+            previous_surface_tick: 0,
+            surface_rollbacks: 0,
             retained_motion_steps: 0,
             retained_mesh_updates: 0,
             last_motion_step: None,
@@ -1131,17 +1137,30 @@ impl SimWorker {
         }
     }
 
-    pub(super) fn record_rendered_step(&mut self, epoch: u64, tick: u32, surface: bool) {
-        if surface && self.last_surface_step.is_none_or(|(world, last)| world != epoch || tick > last) {
-            // Timestamp the first visible draw of each new world. Repeated
-            // draws and offscreen work cannot move the measurement endpoint.
-            let now = Instant::now();
-            self.surface_elapsed = now - *self.surface_origin.get_or_insert(now);
-            if let Some((world, last)) = self.last_surface_step && world == epoch {
-                self.skipped_surface_steps += u64::from(tick - last - 1);
+    /// Count submissions to a real drawable, independently of offscreen work.
+    /// This observes the host handoff, before the compositor displays the frame.
+    fn record_surface_step(&mut self, epoch: u64, tick: u32) {
+        let previous = std::mem::replace(&mut self.previous_surface_tick, tick);
+        if let Some((world, highest)) = self.last_surface_step
+            && world == epoch
+        {
+            self.surface_rollbacks += u64::from(tick < previous);
+            if tick <= highest {
+                return;
             }
-            self.last_surface_step = Some((epoch, tick));
-            self.surface_steps += 1;
+            self.skipped_surface_steps += u64::from(tick - highest - 1);
+        } else {
+            self.surface_rollbacks = 0;
+        }
+        let now = Instant::now();
+        self.surface_elapsed = now - *self.surface_origin.get_or_insert(now);
+        self.last_surface_step = Some((epoch, tick));
+        self.surface_steps += 1;
+    }
+
+    pub(super) fn record_rendered_step(&mut self, epoch: u64, tick: u32, surface: bool) {
+        if surface {
+            self.record_surface_step(epoch, tick);
         }
         if self
             .last_rendered_step

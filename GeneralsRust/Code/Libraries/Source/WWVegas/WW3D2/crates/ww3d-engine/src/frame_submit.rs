@@ -326,6 +326,7 @@ impl WindowSubmit {
                         queue_submit: after_submit.duration_since(after_finish),
                         surface_present: Some(after_submit.elapsed()),
                     };
+                    log::trace!(target: "presentation_clock", "flip frame={}", index);
                     if finished.send(timing).is_err() {
                         break;
                     }
