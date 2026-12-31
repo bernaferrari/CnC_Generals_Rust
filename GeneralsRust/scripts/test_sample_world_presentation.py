@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -5,6 +6,39 @@ from unittest.mock import Mock, patch
 from sample_world_presentation import (
     build_budget_table, format_summary, frame_timings, gpu_pass_summary, sample, summarize_runs,
 )
+
+
+class FrozenCaptureTest(unittest.TestCase):
+    def verify(self, pictures, last_tick="180"):
+        from sample_world_presentation import verify_frozen_capture
+        statuses = [{}, *({"logic_frame": "180", "render_frame_stats": f"submit_frame=1 frame={frame}"}
+                         for frame in (180, 189, 190, 191, 213, 214, 236)),
+                    {"logic_frame": last_tick, "render_frame_stats": "frame=237"}]
+        images = iter(pictures)
+
+        def capture(process, directory, path):
+            path.write_bytes(next(images))
+
+        with tempfile.TemporaryDirectory() as tmp, patch("sample_world_presentation.time.sleep"), \
+                patch("sample_world_presentation.read_status", side_effect=statuses), \
+                patch("sample_world_presentation.capture", side_effect=capture):
+            directory = Path(tmp)
+            target = directory / "capture.png"
+            result = verify_frozen_capture(Mock(**{"poll.return_value": None}), directory, target, 180)
+            self.assertEqual(target.read_bytes(), pictures[0])
+            return result
+
+    def test_waits_for_distinct_draws_despite_partial_status(self):
+        result = self.verify([b"same"] * 3)
+        self.assertEqual(result["request_frames"], [190, 213, 236])
+
+    def test_detects_a_changed_readback(self):
+        with self.assertRaisesRegex(RuntimeError, "changed between draws 190 and 213"):
+            self.verify([b"first", b"second"])
+
+    def test_rechecks_tick_after_last_readback(self):
+        with self.assertRaisesRegex(RuntimeError, "got 181"):
+            self.verify([b"same"] * 3, last_tick="181")
 
 
 class ShoreStrikeTest(unittest.TestCase):

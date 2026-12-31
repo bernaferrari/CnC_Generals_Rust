@@ -36,6 +36,7 @@ measured passes in the frame. It is not the saving from removing a pass.
 from contextlib import contextmanager, nullcontext
 import sys
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -185,6 +186,41 @@ def capture(process, directory, destination):
     wait_for(process, complete, 20, "the final PNG")
     with destination.open("xb") as stream:
         stream.write(frame.read_bytes())
+
+
+def verify_frozen_capture(process, directory, destination, tick):
+    """Check three independent readbacks after timing, across multiple jitter cycles."""
+    def current_frame():
+        status = read_status(directory / "status.txt")
+        if not status:
+            return None
+        if status["logic_frame"] != str(tick):
+            raise RuntimeError(f"Expected frozen tick {tick}, got {status['logic_frame']}")
+        match = re.search(r"\bframe=(\d+)", status.get("render_frame_stats", ""))
+        return int(match[1]) if match else None
+
+    def after(frame):
+        def ready():
+            value = current_frame()
+            return value if value is not None and value >= frame else None
+
+        return wait_for(process, ready, 20, f"render frame {frame} at frozen tick {tick}", poll_interval=0.01)
+
+    frames = []
+    first = None
+    previous = after(1)
+    for index, delay in enumerate((10, 22, 22)):
+        frames.append(after(previous + delay))
+        path = directory / f"redraw-{index}.png" if index else destination
+        capture(process, directory, path)
+        previous = after(frames[-1] + 1)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if first is None:
+            first = digest
+        elif digest != first:
+            raise RuntimeError(f"Frozen tick {tick} changed between draws {frames[0]} and {frames[-1]} "
+                               f"({first} vs {digest})")
+    return {"logic_frame": tick, "request_frames": frames, "png_sha256": first}
 
 
 def resident_mib(pid):
@@ -1076,6 +1112,9 @@ def private_game_host(args, *, reuse=False, trace=False, options=""):
         if args.hud_backend:
             command.append(f"-hud_backend={args.hud_backend}")
         env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
+        if args.verify_frozen_capture:
+            env.update(GENERALS_GOLDEN_CAPTURE=str(directory / "golden.png"),
+                       GENERALS_GOLDEN_LOGIC_FRAME=str(args.end_tick), GENERALS_GOLDEN_STATE="ingame")
         if trace or args.check_presentation:
             env["RUST_LOG"] = "error,presentation_clock=trace"
         for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
@@ -1248,7 +1287,10 @@ def measure_match(args, process, directory, timing_log, log, sequence):
     if args.require_worker:
         verify_worker_ticks(report)
     if args.capture:
-        capture(process, directory, args.capture)
+        if args.verify_frozen_capture:
+            report["frozen_capture"] = verify_frozen_capture(process, directory, args.capture, args.end_tick)
+        else:
+            capture(process, directory, args.capture)
         report["capture"] = str(args.capture)
     return dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync,
                 particles=args.particles, quality=args.quality, world_scale=args.world_scale)
@@ -1411,6 +1453,8 @@ def parse_args(argv=None):
                        help="Check scene draw order only. An occluded window may never paint the GPUI HUD.")
     parser.add_argument("--require-worker", action="store_true",
                         help="require the simulation worker to complete every measured tick")
+    parser.add_argument("--verify-frozen-capture", action="store_true",
+                        help="freeze at --end-tick and check three identical PNGs with --capture")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     parser.add_argument("--repeats", type=int, default=1,
                         help="number of benchmark matches to execute (default 1)")
@@ -1456,6 +1500,8 @@ def parse_args(argv=None):
         parser.error("--repeats must be at least 1")
     if args.verify_digest and not args.crowd:
         parser.error("--verify-digest requires a crowd fixture")
+    if args.verify_frozen_capture and not (args.capture and args.end_tick):
+        parser.error("--verify-frozen-capture requires --capture and --end-tick")
     if args.capture and args.repeats > 1:
         parser.error("--capture cannot be combined with --repeats > 1")
     if args.capture and (args.capture.exists() or not args.capture.parent.is_dir()):
