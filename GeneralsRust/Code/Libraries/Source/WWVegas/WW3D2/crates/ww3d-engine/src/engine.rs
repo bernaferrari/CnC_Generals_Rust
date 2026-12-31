@@ -535,9 +535,9 @@ impl Engine {
             mut encoder,
             color_view: _,
             depth_view: _,
-            color_texture: _,
+            color_texture,
             mut surface_texture,
-            rendered_offscreen: frame_rendered_offscreen,
+            rendered_offscreen: _,
             start_time,
             mut stats_probe,
             frame_index: _,
@@ -574,6 +574,7 @@ impl Engine {
         }
         let finish_started = Instant::now();
         let command_buffer = encoder.finish();
+        let (capture, readback) = self.record_capture(&color_texture).unzip();
         let mut submission = FrameSubmissionTiming {
             frame_index: self.frame_index,
             encoder_finish: finish_started.elapsed(),
@@ -586,51 +587,17 @@ impl Engine {
         let submit_started = Instant::now();
         self.frame_submit
             .lock()
-            .submit_owned_frame(&self.queue, command_buffer, self.frame_index);
+            .submit_with_capture(&self.queue, command_buffer, self.frame_index, capture);
         submission.queue_submit = submit_started.elapsed();
-
-        let rendered_offscreen = frame_rendered_offscreen;
-        self.process_pending_screenshots(surface_texture.as_ref())?;
-        if surface_texture.is_none() && rendered_offscreen {
-            // Capture from the occlusion fallback color target.
-            let occlusion = if let SurfaceMode::Windowed(surface_state) = &self.surface {
-                let (width, height) = surface_state.occlusion_fallback.size();
-                Some((
-                    surface_state.occlusion_fallback.texture().clone(),
-                    width,
-                    height,
-                    surface_state.occlusion_fallback.format,
-                ))
-            } else {
-                None
-            };
-            if let Some((texture, width, height, format)) = occlusion {
-                self.queue_pending_picture(&texture, width, height, format);
-                let requests: Vec<_> = self.settings.pending_screenshots.drain(..).collect();
-                for request in requests {
-                    if let Err(err) = self.queue_texture_capture_readback(
-                        &texture,
-                        width,
-                        height,
-                        format,
-                        &request.path,
-                    ) {
-                        eprintln!(
-                            "WW3D occlusion-fallback screenshot queue failed for {}: {}",
-                            request.path.display(),
-                            err
-                        );
-                    }
-                }
-            }
+        self.poll_captures();
+        if let Some(pending) = readback {
+            self.pending_screenshot_readbacks.push(pending);
         }
 
         if let Some(texture) = surface_texture.take() {
             let present_started = Instant::now();
             self.gpu_device.present_surface_texture(texture);
             submission.surface_present = Some(present_started.elapsed());
-        } else if self.surface_requires_capture() {
-            self.capture_headless_frame()?;
         }
 
         self.last_frame_stats.submission = Some(submission);
@@ -774,21 +741,6 @@ impl Engine {
         self.settings
             .movie_capture
             .configure_output(directory, base_name);
-    }
-
-    fn surface_requires_capture(&self) -> bool {
-        matches!(self.surface, SurfaceMode::Headless(_))
-            && (self.settings.movie_capture.enabled
-                || self.settings.movie_capture.single_frame_pending)
-    }
-
-    fn capture_headless_frame(&mut self) -> EngineResult<()> {
-        // Headless capture will blit the colour target into a CPU-visible buffer.
-        // The actual read-back pipeline will be implemented when the movie/screenshot
-        // infrastructure is ready. For now we just clear the single-frame flag so
-        // successive frames are not queued endlessly.
-        self.settings.movie_capture.single_frame_pending = false;
-        Ok(())
     }
 
     /// Query adapter properties for feature parity reporting.

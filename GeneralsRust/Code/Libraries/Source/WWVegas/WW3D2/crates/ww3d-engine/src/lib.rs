@@ -417,6 +417,74 @@ mod tests {
     }
 
     #[test]
+    fn one_frame_copy_captures_post_for_picture_screenshot_and_movie() {
+        let _lock = engine_test_lock();
+        let mut engine = pollster::block_on(Engine::new_headless(EngineConfig {
+            width: 3,
+            height: 2,
+            ..Default::default()
+        })).unwrap();
+        let dir = capture::unique_temp_path(&std::env::temp_dir().join("ww3d-frame"));
+        let shot = dir.join("shot.png");
+        engine.make_screenshot(&shot);
+        engine.set_movie_capture_output(dir.clone(), "movie".into());
+        engine.settings.movie_capture.single_frame_pending = true;
+        let (tx, rx) = mpsc::channel();
+        engine.hand_picture(Box::new(move |w, h, pixels| tx.send((w, h, pixels)).unwrap()));
+
+        let mut frame = engine.begin_render().unwrap();
+        frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+            color: wgpu::Color::BLUE,
+            depth: 1.0,
+        });
+        let mut post = engine.device.create_command_encoder(&Default::default());
+        post.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: frame.color_view(),
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::RED),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        engine.frame_submit.lock().submit_recorded(
+            &engine.queue,
+            frame_submit::FrameCommandPhase::Post,
+            post.finish(),
+            frame_submit::OutOfFrameReason::StandaloneW3dRenderer,
+        );
+        engine.end_render(frame).unwrap();
+        assert_eq!(engine.pending_screenshot_readbacks.len(), 1);
+        assert_eq!(engine.frame_submit.lock().total_owned_submits(), 1);
+        assert_eq!(engine.frame_submit.lock().last_out_of_frame_count(), 0);
+        engine.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let frame = engine.begin_render().unwrap();
+        engine.end_render(frame).unwrap();
+        assert!(engine.pending_screenshot_readbacks.is_empty());
+        assert_eq!(engine.settings.movie_capture.frame_counter, 1);
+        let expected = [255u8, 0, 0, 255].repeat(6);
+        let (w, h, pixels) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!((w, h), (3, 2));
+        assert_eq!(pixels, expected);
+        for path in [shot, dir.join("movie_0.png")] {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !screenshot_meta_path(&path).exists() {
+                assert!(Instant::now() < deadline, "missing {}", path.display());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let input = std::io::BufReader::new(File::open(path).unwrap());
+            let mut reader = png::Decoder::new(input).read_info().unwrap();
+            let mut decoded = vec![0; expected.len()];
+            reader.next_frame(&mut decoded).unwrap();
+            assert_eq!(decoded, expected);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn screenshot_destroyed_after_map_completion_returns_error() {
         let _lock = engine_test_lock();
         let engine = headless_engine();
@@ -443,7 +511,7 @@ mod tests {
         // Device loss can invalidate a buffer after a successful map callback.
         buffer.destroy();
         let pending = ScreenshotReadback {
-            path: std::env::temp_dir().join("destroyed-screenshot-must-not-write.png"),
+            paths: vec![std::env::temp_dir().join("destroyed-screenshot-must-not-write.png")],
             buffer,
             width: 1,
             height: 1,
@@ -454,7 +522,7 @@ mod tests {
             sink: None,
         };
         assert!(matches!(
-            engine.finish_screenshot_readback(pending),
+            Engine::finish_screenshot_readback_async(pending),
             Err(EngineError::Screenshot(_))
         ));
     }

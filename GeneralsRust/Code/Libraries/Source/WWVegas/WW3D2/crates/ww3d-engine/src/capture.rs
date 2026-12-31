@@ -70,7 +70,7 @@ impl std::fmt::Debug for PendingPicture {
 }
 
 pub(super) struct ScreenshotReadback {
-    pub(super) path: PathBuf,
+    pub(super) paths: Vec<PathBuf>,
     pub(super) buffer: wgpu::Buffer,
     pub(super) width: u32,
     pub(super) height: u32,
@@ -78,14 +78,14 @@ pub(super) struct ScreenshotReadback {
     pub(super) row_size: usize,
     pub(super) padded_row_size: usize,
     pub(super) completion: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
-    /// Takes the pixels in place of the file at `path`.
+    /// Optional in-memory consumer of the same pixels as the file requests.
     pub(super) sink: Option<PictureSink>,
 }
 
 impl std::fmt::Debug for ScreenshotReadback {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ScreenshotReadback")
-            .field("path", &self.path)
+            .field("paths", &self.paths)
             .field("width", &self.width)
             .field("height", &self.height)
             .field("format", &self.format)
@@ -103,14 +103,6 @@ impl Engine {
     /// a picture that was never drawn.
     pub fn hand_picture(&mut self, sink: PictureSink) { self.pending_picture.0 = Some(sink); }
 
-    pub(super) fn queue_pending_picture(&mut self, texture: &wgpu::Texture, width: u32, height: u32, format: wgpu::TextureFormat) {
-        let Some(sink) = self.pending_picture.0.take() else { return };
-        match self.queue_texture_capture_readback(texture, width, height, format, Path::new("")) {
-            Ok(()) => if let Some(last) = self.pending_screenshot_readbacks.last_mut() { last.sink = Some(sink); },
-            Err(err) => eprintln!("WW3D picture queue failed: {err}"),
-        }
-    }
-
     fn queue_screenshot(&mut self, path: PathBuf) {
         if path.to_string_lossy().contains("generals_internal_frame") {
             eprintln!("DEBUG_SCREENSHOT: queued path={}", path.display());
@@ -120,150 +112,30 @@ impl Engine {
             .push_back(ScreenshotRequest::new(path));
     }
 
-    pub(super) fn process_pending_screenshots(
-        &mut self,
-        surface_texture: Option<&wgpu::SurfaceTexture>,
-    ) -> EngineResult<()> {
-        // Not a submit: poll outstanding screenshot MAP_READ completions.
-        let _ = self.device.poll(wgpu::PollType::Poll);
-        self.flush_pending_screenshot_readbacks();
-
-        let mut requests = Vec::new();
-        while let Some(request) = self.settings.pending_screenshots.pop_front() {
-            requests.push(request);
-        }
-
-        if self.pending_picture.0.is_some() {
-            let target = match (&self.surface, surface_texture) {
-                (SurfaceMode::Windowed(state), Some(frame)) =>
-                    Some((frame.texture.clone(), state.config.width, state.config.height, state.config.format)),
-                (SurfaceMode::Headless(target), _) => {
-                    let (width, height) = target.size();
-                    Some((target.texture().clone(), width, height, self.color_format))
-                }
-                _ => None,
-            };
-            if let Some((texture, width, height, format)) = target {
-                self.queue_pending_picture(&texture, width, height, format);
-            }
-        }
-
-        if self.settings.movie_capture.enabled || self.settings.movie_capture.single_frame_pending {
-            let path = self.settings.movie_capture.next_capture_path();
-            requests.push(ScreenshotRequest::new(path));
-            self.settings.movie_capture.single_frame_pending = false;
-        }
-
-        if requests.is_empty() {
-            return Ok(());
-        }
-
-        match &self.surface {
-            SurfaceMode::Windowed(_) => {
-                let Some(surface_texture) = surface_texture else {
-                    for request in &requests {
-                        if request
-                            .path
-                            .to_string_lossy()
-                            .contains("generals_internal_frame")
-                        {
-                            eprintln!(
-                                "DEBUG_SCREENSHOT: deferred_no_surface path={}",
-                                request.path.display()
-                            );
-                        }
-                    }
-                    for request in requests.into_iter().rev() {
-                        self.settings.pending_screenshots.push_front(request);
-                    }
-                    return Ok(());
-                };
-
-                let (width, height, format) = {
-                    let SurfaceMode::Windowed(surface_state) = &self.surface else {
-                        unreachable!()
-                    };
-                    (
-                        surface_state.config.width,
-                        surface_state.config.height,
-                        surface_state.config.format,
-                    )
-                };
-                let texture_ref = &surface_texture.texture;
-
-                for request in requests {
-                    if request
-                        .path
-                        .to_string_lossy()
-                        .contains("generals_internal_frame")
-                    {
-                        eprintln!(
-                            "DEBUG_SCREENSHOT: capturing path={} size={}x{} format={:?}",
-                            request.path.display(),
-                            width,
-                            height,
-                            format
-                        );
-                    }
-                    if let Err(err) = self.queue_texture_capture_readback(
-                        texture_ref,
-                        width,
-                        height,
-                        format,
-                        &request.path,
-                    ) {
-                        eprintln!(
-                            "WW3D screenshot queue failed for {}: {}",
-                            request.path.display(),
-                            err
-                        );
-                    }
-                }
-            }
-            SurfaceMode::Headless(_) => {
-                let (width, height, format, texture) = {
-                    let SurfaceMode::Headless(target) = &self.surface else {
-                        unreachable!()
-                    };
-                    let (width, height) = target.size();
-                    (width, height, self.color_format, target.texture().clone())
-                };
-
-                for request in requests {
-                    if let Err(err) = self.queue_texture_capture_readback(
-                        &texture,
-                        width,
-                        height,
-                        format,
-                        &request.path,
-                    ) {
-                        eprintln!(
-                            "WW3D screenshot queue failed for {}: {}",
-                            request.path.display(),
-                            err
-                        );
-                    }
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    pub(super) fn queue_texture_capture_readback(
+    /// A frame owns its actual attachment, including when the surface is
+    /// occluded. All consumers of this frame share one padded GPU copy.
+    pub(super) fn record_capture(
         &mut self,
         texture: &wgpu::Texture,
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-        path: &Path,
-    ) -> EngineResult<()> {
-        let bytes_per_pixel = texture_bytes_per_pixel(format).ok_or_else(|| {
-            EngineError::Screenshot(format!(
-                "Unsupported texture format {:?} for screenshot",
-                format
-            ))
-        })?;
+    ) -> Option<(wgpu::CommandBuffer, ScreenshotReadback)> {
+        let movie = &mut self.settings.movie_capture;
+        if movie.enabled || movie.single_frame_pending {
+            let path = movie.next_capture_path();
+            self.settings.pending_screenshots.push_back(ScreenshotRequest::new(path));
+            movie.single_frame_pending = false;
+        }
+        let sink = self.pending_picture.0.take();
+        if sink.is_none() && self.settings.pending_screenshots.is_empty() {
+            return None;
+        }
+        let paths = self.settings.pending_screenshots.drain(..).map(|r| r.path).collect();
+        let width = texture.width();
+        let height = texture.height();
+        let format = texture.format();
+        let Some(bytes_per_pixel) = texture_bytes_per_pixel(format) else {
+            eprintln!("WW3D screenshot unsupported texture format {format:?}");
+            return None;
+        };
 
         let row_size = bytes_per_pixel * width as usize;
         let padded_row_size = align_to(row_size, wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
@@ -302,82 +174,54 @@ impl Engine {
             },
         );
 
-        // Out-of-frame: copy must run after the frame encoder has already been submitted.
-        self.frame_submit.lock().submit_out_of_frame(
-            &self.queue,
-            std::iter::once(encoder.finish()),
-            frame_submit::OutOfFrameReason::ScreenshotReadback,
-        );
-
-        let buffer_slice = buffer.slice(..);
-        let (sender, receiver) = mpsc::channel();
-        buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
+        let (sender, completion) = mpsc::channel();
+        encoder.map_buffer_on_submit(&buffer, wgpu::MapMode::Read, .., move |result| {
             let _ = sender.send(result);
         });
-
-        self.pending_screenshot_readbacks.push(ScreenshotReadback {
-            path: path.to_path_buf(),
+        let pending = ScreenshotReadback {
+            paths,
             buffer,
             width,
             height,
             format,
             row_size,
             padded_row_size,
-            completion: receiver,
-            sink: None,
-        });
-
-        Ok(())
+            completion,
+            sink,
+        };
+        Some((encoder.finish(), pending))
     }
 
-    fn flush_pending_screenshot_readbacks(&mut self) {
-        // Hot-path only: never wait_indefinitely or PNG-encode on the present
-        // thread. C++ W3D has no per-frame screenshot finalize in end_render;
-        // the runtime-host capture bridge polls until the file appears.
-        // Ready maps are converted and encoded on a worker so ForwardPass /
-        // present_ms stay honest.
-        let mut remaining = Vec::new();
-        for pending in std::mem::take(&mut self.pending_screenshot_readbacks) {
-            match pending.completion.try_recv() {
-                Ok(Ok(())) => {
-                    if let Err(err) = Self::finish_screenshot_readback_async(pending) {
-                        eprintln!("WW3D screenshot finalize failed: {}", err);
-                    }
-                }
-                Ok(Err(err)) => eprintln!("WW3D screenshot GPU map failed: {}", err),
-                Err(std::sync::mpsc::TryRecvError::Empty) => remaining.push(pending),
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    eprintln!("WW3D screenshot completion channel disconnected");
-                }
-            }
-        }
-        // Keep outstanding maps alive; next end_render / poll will retry.
-        // A cheap non-blocking poll helps completions land without stalling.
-        if !remaining.is_empty() {
+    pub(super) fn poll_captures(&mut self) {
+        // Preserve the normal device poll and give outstanding copies one
+        // extra nonblocking poll. Retry unfinished maps on the next frame.
+        for _ in 0..2 {
             let _ = self.device.poll(wgpu::PollType::Poll);
-            let mut still = Vec::new();
-            for pending in remaining {
+            let mut remaining = Vec::new();
+            for pending in std::mem::take(&mut self.pending_screenshot_readbacks) {
                 match pending.completion.try_recv() {
                     Ok(Ok(())) => {
                         if let Err(err) = Self::finish_screenshot_readback_async(pending) {
-                            eprintln!("WW3D screenshot finalize failed: {}", err);
+                            eprintln!("WW3D screenshot finalize failed: {err}");
                         }
                     }
-                    Ok(Err(err)) => eprintln!("WW3D screenshot GPU map failed: {}", err),
-                    Err(std::sync::mpsc::TryRecvError::Empty) => still.push(pending),
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Ok(Err(err)) => eprintln!("WW3D screenshot GPU map failed: {err}"),
+                    Err(mpsc::TryRecvError::Empty) => remaining.push(pending),
+                    Err(mpsc::TryRecvError::Disconnected) => {
                         eprintln!("WW3D screenshot completion channel disconnected");
                     }
                 }
             }
-            remaining = still;
+            self.pending_screenshot_readbacks = remaining;
+            if self.pending_screenshot_readbacks.is_empty() {
+                break;
+            }
         }
-        self.pending_screenshot_readbacks = remaining;
     }
 
     /// Copy mapped pixels then encode/write on a worker. Unmaps on this thread
     /// so the GPU buffer is released before the present path continues.
-    fn finish_screenshot_readback_async(pending: ScreenshotReadback) -> EngineResult<()> {
+    pub(super) fn finish_screenshot_readback_async(pending: ScreenshotReadback) -> EngineResult<()> {
         let buffer_slice = pending.buffer.slice(..);
         let data = buffer_slice.get_mapped_range().map_err(|err| {
             EngineError::Screenshot(format!("Screenshot buffer unavailable: {err}"))
@@ -386,7 +230,7 @@ impl Engine {
         drop(data);
         pending.buffer.unmap();
 
-        let path = pending.path;
+        let paths = pending.paths;
         let width = pending.width;
         let height = pending.height;
         let format = pending.format;
@@ -403,66 +247,34 @@ impl Engine {
                     let src_offset = row_index * padded_row_size;
                     let src_slice = &mapped_bytes[src_offset..src_offset + row_size];
                     if let Err(err) = convert_row_to_rgba(format, src_slice, dest_chunk) {
-                        eprintln!(
-                            "WW3D screenshot row conversion failed for {}: {err}",
-                            path.display()
-                        );
+                        eprintln!("WW3D screenshot row conversion failed for {paths:?}: {err}");
                         return;
                     }
                 }
                 if let Some(sink) = sink {
-                    sink(width, height, image_data);
-                } else if let Err(err) = write_screenshot_png(path.as_path(), width, height, &image_data) {
-                    eprintln!(
-                        "WW3D screenshot encode/write failed for {}: {err}",
-                        path.display()
-                    );
+                    if paths.is_empty() {
+                        sink(width, height, image_data);
+                        return;
+                    }
+                    // A live picture must not wait for disk I/O, and its
+                    // callback must not delay publication of the PNGs.
+                    let pixels = image_data.clone();
+                    if let Err(err) = std::thread::Builder::new()
+                        .name("ww3d-picture".into())
+                        .spawn(move || sink(width, height, pixels))
+                    {
+                        eprintln!("WW3D picture thread failed: {err}");
+                    }
+                }
+                for path in paths {
+                    if let Err(err) = write_screenshot_png(&path, width, height, &image_data) {
+                        eprintln!("WW3D screenshot encode/write failed for {}: {err}", path.display());
+                    }
                 }
             })
             .map_err(|err| {
                 EngineError::Screenshot(format!("Failed to spawn screenshot worker: {err}"))
             })?;
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(super) fn finish_screenshot_readback(&self, pending: ScreenshotReadback) -> EngineResult<()> {
-        let buffer_slice = pending.buffer.slice(..);
-        let data = buffer_slice.get_mapped_range().map_err(|err| {
-            EngineError::Screenshot(format!("Screenshot buffer unavailable: {err}"))
-        })?;
-        let mapped_bytes = data.to_vec();
-
-        drop(data);
-        pending.buffer.unmap();
-
-        let path = pending.path;
-        let width = pending.width;
-        let height = pending.height;
-        let format = pending.format;
-        let row_size = pending.row_size;
-        let padded_row_size = pending.padded_row_size;
-        // Write synchronously so promote_capture_frame_if_ready can see the PNG
-        // on this frame instead of racing a detached encoder thread against the
-        // procedural fallback placeholder.
-        let mut image_data = vec![0u8; width as usize * height as usize * 4];
-        for (row_index, dest_chunk) in image_data.chunks_exact_mut(width as usize * 4).enumerate()
-        {
-            let src_offset = row_index * padded_row_size;
-            let src_slice = &mapped_bytes[src_offset..src_offset + row_size];
-            convert_row_to_rgba(format, src_slice, dest_chunk).map_err(|err| {
-                EngineError::Screenshot(format!(
-                    "Screenshot row conversion failed for {}: {err}",
-                    path.display()
-                ))
-            })?;
-        }
-        write_screenshot_png(path.as_path(), width, height, &image_data).map_err(|err| {
-            EngineError::Screenshot(format!(
-                "Screenshot encode/write failed for {}: {err}",
-                path.display()
-            ))
-        })?;
         Ok(())
     }
 

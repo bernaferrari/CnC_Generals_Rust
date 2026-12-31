@@ -788,19 +788,16 @@ impl RuntimeHostBridge {
         Ok(())
     }
 
-    pub(super) fn publish_frame(
-        &mut self,
-        ww3d: &ww3d_engine::SharedEngine,
-        frame: u32,
-        state: &str,
-    ) {
-        if frame <= self.last_published_frame {
-            return;
+    /// GPU readback and PNG encoding can finish while the game is paused.
+    /// Only periodic requests and fallback frames require a new logic frame.
+    fn advance_capture(&mut self, frame: u32) -> bool {
+        let advanced = frame > self.last_published_frame;
+        if advanced {
+            self.last_published_frame = frame;
         }
-        self.last_published_frame = frame;
-
-        self.promote_capture_frame_if_ready();
-
+        if advanced || matches!(self.capture, CaptureRequest::Pending(_)) {
+            self.promote_capture_frame_if_ready();
+        }
         if let CaptureRequest::Pending(start) = self.capture
             && start.elapsed() >= Self::CAPTURE_REQUEST_TIMEOUT
         {
@@ -809,6 +806,18 @@ impl RuntimeHostBridge {
                 Self::CAPTURE_REQUEST_TIMEOUT
             );
             self.capture.finish();
+        }
+        advanced
+    }
+
+    pub(super) fn publish_frame(
+        &mut self,
+        ww3d: &ww3d_engine::SharedEngine,
+        frame: u32,
+        state: &str,
+    ) {
+        if !self.advance_capture(frame) {
+            return;
         }
         let interval = self
             .capture_interval_override
@@ -899,6 +908,33 @@ impl RuntimeHostBridge {
 #[cfg(test)]
 mod clicker_aim_status_tests {
     use super::{CaptureRequest, Duration, Instant, write_clicker_aim_status};
+
+    #[test]
+    fn completed_capture_publishes_without_another_logic_tick() {
+        let dir = tempfile::tempdir().unwrap();
+        let frame = dir.path().join("frame.png");
+        let args = super::CommandLineArgs::parse_from_args(vec![
+            "generals".into(),
+            "-runtime_host=windowed".into(),
+            format!("-gpui_control={}", dir.path().join("control.txt").display()),
+            format!("-gpui_status={}", dir.path().join("status.txt").display()),
+            format!("-gpui_frame={}", frame.display()),
+        ]).unwrap();
+        let mut host = super::RuntimeHostBridge::from_command_line(&args).unwrap();
+        assert!(host.advance_capture(180));
+        host.capture = CaptureRequest::Pending(Instant::now());
+        assert!(!host.advance_capture(180));
+        assert!(!frame.exists());
+        let mut bytes = vec![0; 256];
+        bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        std::fs::write(&host.capture_path, &bytes).unwrap();
+        assert!(!host.advance_capture(180));
+        assert_eq!(std::fs::read(&frame).unwrap(), bytes);
+        assert!(host.has_published_live_frame);
+        assert!(matches!(host.capture, CaptureRequest::Finished(_)));
+        assert_eq!(host.last_published_frame, 180);
+        assert!(host.advance_capture(181));
+    }
 
     #[test]
     fn pending_capture_blocks_periodic_requests_and_completion_keeps_the_interval() {

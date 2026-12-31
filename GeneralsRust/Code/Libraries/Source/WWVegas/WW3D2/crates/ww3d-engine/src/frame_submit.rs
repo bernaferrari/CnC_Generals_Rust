@@ -30,8 +30,6 @@ pub enum FrameCommandPhase {
 /// Documented reasons a subsystem may `queue.submit` outside `begin_render`/`end_render`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutOfFrameReason {
-    /// Screenshot/movie readback copy after the frame encoder was already submitted.
-    ScreenshotReadback,
     /// Blocking debug capture (`capture_texture_to_file`).
     BlockingScreenshotCapture,
     /// W3D C-API / unit tests running without an engine frame.
@@ -142,6 +140,17 @@ impl FrameSubmitState {
         frame_encoder: CommandBuffer,
         frame_index: u64,
     ) {
+        self.submit_with_capture(queue, frame_encoder, frame_index, None);
+    }
+
+    /// The capture must observe the final color, including every Post command.
+    pub(super) fn submit_with_capture(
+        &self,
+        queue: &Queue,
+        frame_encoder: CommandBuffer,
+        frame_index: u64,
+        capture: Option<CommandBuffer>,
+    ) {
         let mut pending = std::mem::take(&mut *self.pending.lock());
         pending.sort_by_key(|pending| pending.phase as u8);
 
@@ -157,6 +166,7 @@ impl FrameSubmitState {
         let mut buffers = uploads;
         buffers.push(frame_encoder);
         buffers.extend(after);
+        buffers.extend(capture);
 
         queue.submit(buffers);
         self.last_frame_submit_count.store(1, Ordering::SeqCst);
@@ -168,6 +178,11 @@ impl FrameSubmitState {
         if submit_debug_enabled() {
             eprintln!("w3d-frame-submit frame={frame_index} count=1");
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn last_out_of_frame_count(&self) -> u64 {
+        self.last_out_of_frame_count.load(Ordering::SeqCst)
     }
 
     pub fn last_frame_submit_count(&self) -> u64 {
