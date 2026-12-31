@@ -9,7 +9,6 @@
 //! C++ `MeshClass` and `MeshGeometryClass`; this crate does not expose a separate
 //! world collision dispatcher.
 
-use glam::Vec3;
 
 pub mod aabtree;
 pub mod aabtree_builder;
@@ -48,6 +47,7 @@ pub use crate::bounding_volumes::{AABox, OBBox, Plane, Sphere, aabox::AABoxClass
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3;
 
     #[test]
     fn test_sphere_ray_intersect() {

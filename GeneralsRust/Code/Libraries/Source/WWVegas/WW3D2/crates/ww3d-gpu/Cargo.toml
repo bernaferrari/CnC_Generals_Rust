@@ -18,6 +18,9 @@ parking_lot = {workspace = true}
 log = {workspace = true}
 glam = {workspace = true, features = ["bytemuck"]}
 
+[dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+
 [features]
 default = []
 gpu-integration-tests = []

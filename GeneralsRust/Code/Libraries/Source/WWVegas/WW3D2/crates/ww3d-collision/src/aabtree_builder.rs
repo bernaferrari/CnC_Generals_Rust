@@ -1,10 +1,3 @@
-/// AABTree Builder - Constructs collision trees from geometry (ported from aabtreebuilder.cpp)
-///
-/// This module builds AABTrees using a recursive partitioning algorithm with:
-/// - Surface Area Heuristic (SAH) for plane selection
-/// - Axis-aligned splitting planes
-/// - Cost-based tree optimization
-use crate::aabtree::{AABTree, CullNode};
 use glam::Vec3;
 
 const SMALL_VERTEX: f32 = -100000.0;

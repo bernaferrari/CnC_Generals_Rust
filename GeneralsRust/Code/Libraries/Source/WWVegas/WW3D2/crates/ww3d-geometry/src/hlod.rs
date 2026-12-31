@@ -328,10 +328,6 @@ impl HLod {
         self.bounding_box
     }
 
-    fn rescan_bounding_box_index(&mut self) {
-        self.bounding_box_index = crate::hlod_bounding_box::scan_bounding_box_index(self);
-    }
-
     fn posed_bounding_box_obj_space(&self) -> Option<AABox> {
         let index = usize::try_from(self.bounding_box_index).ok()?;
         let high = self.lods.last()?;
@@ -417,54 +413,6 @@ impl HLod {
     }
 
     // Internal helper methods
-    fn update_bounding_volumes(&mut self) {
-        self.rescan_bounding_box_index();
-        if let Some(local) = self.posed_bounding_box_obj_space() {
-            self.bounding_box = crate::hlod_bounding_box::transform_center_extent_aabox(
-                local.center,
-                local.extent,
-                self.transform,
-            );
-            self.bounding_sphere = Sphere::new(self.bounding_box.center, local.extent.length());
-            return;
-        }
-
-        // Calculate combined bounding volumes from all models
-        let min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
-        let max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-
-        // Include all LOD models
-        for lod in &self.lods {
-            for model_node in &lod.models {
-                if let Some(_model) = &model_node.model {
-                    // Get bounding box from model
-                    // let model_box = model.get_bounding_box();
-                    // min = min.min(model_box.min());
-                    // max = max.max(model_box.max());
-                }
-            }
-        }
-
-        // Include additional models
-        for model_node in &self.additional_models.models {
-            if let Some(_model) = &model_node.model {
-                // Get bounding box from model
-                // let model_box = model.get_bounding_box();
-                // min = min.min(model_box.min());
-                // max = max.max(model_box.max());
-            }
-        }
-
-        // Update bounding box
-        let center = (min + max) / 2.0;
-        let extent = (max - min) / 2.0;
-        self.bounding_box = AABox::new(center, extent);
-
-        // Update bounding sphere
-        let radius = extent.length();
-        self.bounding_sphere = Sphere::new(center, radius);
-    }
-
     fn update_sub_object_transforms(&mut self) {
         // Update transforms for all sub-objects based on bone positions
         // This requires animation system integration
@@ -655,51 +603,4 @@ pub trait RenderObject: std::fmt::Debug + Send + Sync {
     fn local_center_extent(&self) -> Option<(Vec3, Vec3)> {
         None
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Mock render object for testing
-    #[derive(Debug)]
-    struct MockRenderObject {
-        bounding_box: AABox,
-        transform: Mat4,
-        name: String,
-    }
-
-    impl MockRenderObject {
-        fn new() -> Self {
-            Self {
-                bounding_box: AABox::new(Vector3::ZERO, Vector3::ONE),
-                transform: Mat4::IDENTITY,
-                name: String::new(),
-            }
-        }
-    }
-
-    impl RenderObject for MockRenderObject {
-        #[cfg(feature = "wgpu")]
-        fn render(&self, _render_pass: &mut wgpu::RenderPass) -> Result<()> {
-            Ok(())
-        }
-
-        fn get_bounding_box(&self) -> &AABox {
-            &self.bounding_box
-        }
-
-        fn get_transform(&self) -> &Mat4 {
-            &self.transform
-        }
-
-        fn set_transform(&mut self, transform: Mat4) {
-            self.transform = transform;
-        }
-
-        fn get_name(&self) -> &str {
-            &self.name
-        }
-    }
-
 }

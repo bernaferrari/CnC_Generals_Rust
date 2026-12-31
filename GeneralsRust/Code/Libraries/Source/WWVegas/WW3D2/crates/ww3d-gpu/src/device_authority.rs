@@ -130,11 +130,6 @@ impl DeviceAuthority {
             Err(error) => Err(error),
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn reset_for_tests(&self) {
-        *self.slot.lock() = Slot::Vacant;
-    }
 }
 
 #[cfg(test)]

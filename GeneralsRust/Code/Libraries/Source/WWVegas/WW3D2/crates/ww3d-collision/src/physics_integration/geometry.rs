@@ -1,6 +1,5 @@
-use glam::{Mat3, Vec3};
+use glam::Vec3;
 
-use super::rigid_body::RigidBody;
 
 pub(super) fn triangle_normal(v0: Vec3, v1: Vec3, v2: Vec3) -> Vec3 {
     (v1 - v0).cross(v2 - v0).normalize_or_zero()

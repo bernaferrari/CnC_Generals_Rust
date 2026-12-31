@@ -35,16 +35,6 @@ use ww3d_core::{
     W3dTextureInfoStruct, W3dTextureStruct, W3dTriangleStruct, W3dVectorStruct, W3dVertInfStruct,
 };
 
-// Compatibility re-exports from old loaders module
-// These are stub types to maintain compatibility with existing code
-
-/// Animation data (compatibility stub)
-#[derive(Debug, Clone)]
-pub struct AnimationData {
-    pub name: String,
-    pub frames: u32,
-}
-
 /// Parse a W3D file and register renderable prototypes with the asset manager.
 pub fn parse_w3d_file<R: Read + Seek>(
     reader: &mut R,
@@ -64,62 +54,43 @@ pub fn parse_w3d_file_with_asset_name<R: Read + Seek>(
     reader.seek(SeekFrom::Start(0))?;
     reader.read_to_end(&mut data)?;
 
-    let model = W3DLoader::load_from_bytes(&data)
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err.to_string()))?;
-    register_loaded_model(asset_manager, model, asset_name);
-    register_extra_prototypes(&data, asset_manager);
-    Ok(())
-}
-
-fn register_extra_prototypes(data: &[u8], asset_manager: &mut AssetManager) {
     use crate::prototype_loader::{DefaultLoaders, find_loader};
     use ww3d_core::{
         W3D_CHUNK_ANIMATION, W3D_CHUNK_COMPRESSED_ANIMATION, W3D_CHUNK_HIERARCHY, W3D_CHUNK_HLOD,
         W3D_CHUNK_HMODEL, W3D_CHUNK_MESH,
     };
 
+    // assetmgr.cpp:590-610 dispatches skeletons and animation clips separately
+    // from meshes. Stage results so an invalid later chunk admits nothing.
     let loaders = DefaultLoaders::new().as_vec();
-    let mut offset = 0usize;
-    while offset + 8 <= data.len() {
-        let (Some(type_bytes), Some(size_bytes)) = (
-            data.get(offset..offset + 4)
-                .and_then(|s| <[u8; 4]>::try_from(s).ok()),
-            data.get(offset + 4..offset + 8)
-                .and_then(|s| <[u8; 4]>::try_from(s).ok()),
-        ) else {
-            break;
+    let mut prototypes = Vec::new();
+    let model = W3DLoader::load_with_chunks(&data, |kind, bytes| {
+        if matches!(kind, W3D_CHUNK_MESH | W3D_CHUNK_HLOD | W3D_CHUNK_HMODEL) {
+            return Ok(false);
+        }
+        let Some(loader) = find_loader(&loaders, kind) else {
+            return Ok(false);
         };
-        let chunk_type = u32::from_le_bytes(type_bytes);
-        let raw_size = u32::from_le_bytes(size_bytes);
-        let chunk_size = (raw_size & 0x7FFF_FFFF) as usize;
-        offset += 8;
-        if offset + chunk_size > data.len() {
-            break;
+        let animation = matches!(
+            kind,
+            W3D_CHUNK_HIERARCHY | W3D_CHUNK_ANIMATION | W3D_CHUNK_COMPRESSED_ANIMATION
+        );
+        match loader.load_w3d(bytes, kind, asset_name.unwrap_or_default()) {
+            Ok(prototype) => prototypes.push(prototype),
+            Err(error) if animation => return Err(error),
+            Err(_) => {} // Optional prototype types retain best-effort admission.
         }
-        let chunk_data = &data[offset..offset + chunk_size];
-        offset += chunk_size;
-
-        if matches!(
-            chunk_type,
-            W3D_CHUNK_MESH
-                | W3D_CHUNK_HIERARCHY
-                | W3D_CHUNK_ANIMATION
-                | W3D_CHUNK_COMPRESSED_ANIMATION
-                | W3D_CHUNK_HLOD
-                | W3D_CHUNK_HMODEL
-        ) {
-            continue;
-        }
-
-        if let Some(loader) = find_loader(&loaders, chunk_type) {
-            if let Ok(prototype) = loader.load_w3d(chunk_data, chunk_type, "") {
-                let name = prototype.name().to_string();
-                if !name.is_empty() && !asset_manager.is_asset_loaded(&name) {
-                    asset_manager.add_prototype(name, prototype);
-                }
-            }
+        Ok(true)
+    })
+    .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    register_loaded_model(asset_manager, model, asset_name);
+    for prototype in prototypes {
+        let name = prototype.name();
+        if !name.is_empty() && !asset_manager.is_asset_loaded(name) {
+            asset_manager.add_prototype(name.to_owned(), prototype);
         }
     }
+    Ok(())
 }
 
 fn register_loaded_model(
@@ -209,16 +180,23 @@ fn mesh_to_prototype(mesh: &W3DMesh, name_override: Option<&str>) -> MeshPrototy
                 texture_count: material_info.texture_count,
             });
     prototype.shaders = mesh.shaders.clone();
-    prototype.vertex_materials = mesh.vertex_materials.iter()
-        .filter_map(|entry| entry.material.clone()).collect();
-    prototype.vertex_material_names = mesh.vertex_materials.iter()
+    prototype.vertex_materials = mesh
+        .vertex_materials
+        .iter()
+        .filter_map(|entry| entry.material.clone())
+        .collect();
+    prototype.vertex_material_names = mesh
+        .vertex_materials
+        .iter()
         .map(|entry| ww3d_core::W3dVertexMaterialNameStruct {
             material_name: fixed_bytes::<256>(&entry.name),
-        }).collect();
-    prototype.vertex_mapper_configs = crate::prototype_loader::MeshLoader::build_vertex_mapper_configs(
-        &prototype.vertex_materials,
-        &mesh.vertex_materials,
-    );
+        })
+        .collect();
+    prototype.vertex_mapper_configs =
+        crate::prototype_loader::MeshLoader::build_vertex_mapper_configs(
+            &prototype.vertex_materials,
+            &mesh.vertex_materials,
+        );
     prototype.textures = mesh
         .textures
         .iter()
@@ -281,11 +259,19 @@ fn mesh_to_prototype(mesh: &W3DMesh, name_override: Option<&str>) -> MeshPrototy
             .per_pass_dig_colors
             .push(pass.dig.iter().copied().map(vec4_to_rgba).collect());
         for stage in &pass.texture_stages {
-            prototype.stage_texcoords.push(stage.tex_coords.iter().map(|tex_coord| W3dTexCoordStruct {
-                u: tex_coord.x,
-                v: tex_coord.y,
-            }).collect());
-            prototype.per_face_texcoord_ids.push(stage.per_face_texcoord_ids.clone());
+            prototype.stage_texcoords.push(
+                stage
+                    .tex_coords
+                    .iter()
+                    .map(|tex_coord| W3dTexCoordStruct {
+                        u: tex_coord.x,
+                        v: tex_coord.y,
+                    })
+                    .collect(),
+            );
+            prototype
+                .per_face_texcoord_ids
+                .push(stage.per_face_texcoord_ids.clone());
         }
     }
 
@@ -337,6 +323,32 @@ mod tests {
     use crate::prototypes::HModelPrototype;
     use std::io::Cursor;
     use ww3d_core::W3DChunkType;
+
+    #[test]
+    fn raw_animation_is_registered_only_after_the_entire_file_parses() {
+        let mut header = Vec::new();
+        push_u32(&mut header, 0x40001);
+        header.extend(fixed_bytes::<16>("Runner_Walk"));
+        header.extend(fixed_bytes::<16>("Runner_SKL"));
+        push_u32(&mut header, 24);
+        push_u32(&mut header, 30);
+        let bytes = chunk(
+            W3DChunkType::Animation,
+            true,
+            chunk(W3DChunkType::AnimationHeader, false, header),
+        );
+        let mut manager = AssetManager::new();
+        let mut truncated = bytes.clone();
+        truncated.extend([0; 5]);
+        assert!(parse_w3d_file(&mut Cursor::new(truncated), &mut manager).is_err());
+        assert!(!manager.is_asset_loaded("Runner_Walk"));
+        parse_w3d_file(&mut Cursor::new(bytes), &mut manager).unwrap();
+        let clip = manager
+            .find_animation_for_hierarchy("runner_skl", None)
+            .unwrap();
+        assert_eq!(clip.name, "Runner_Walk");
+        assert_eq!((clip.num_frames, clip.frame_rate), (24, 30));
+    }
 
     #[test]
     fn parse_w3d_file_registers_mesh_prototype() {

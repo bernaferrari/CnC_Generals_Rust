@@ -4,45 +4,17 @@
 //! without process-wide statics.
 
 use crate::classid::{ClassID, RenderObjClassId};
-use std::{any::TypeId, collections::HashMap, fmt};
+use std::{collections::HashMap, fmt};
 
-#[derive(Clone, Copy, Debug)]
-struct ClassRecord {
-    id: u32,
-    name: &'static str,
-    type_id: Option<TypeId>,
-}
-
-struct ClassRegistryTables {
-    by_id: HashMap<u32, ClassRecord>,
-    by_type: HashMap<TypeId, u32>,
-}
-
-/// Owned WW3D class-id registry (per Ww3dContext / host).
+/// Class names for a single WW3D context. The numeric ID is the key.
+#[derive(Default)]
 pub struct ClassRegistry {
-    tables: std::sync::Mutex<ClassRegistryTables>,
-}
-
-fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-impl Default for ClassRegistry {
-    fn default() -> Self {
-        Self::new()
-    }
+    names: std::sync::Mutex<HashMap<u32, &'static str>>,
 }
 
 impl ClassRegistry {
     pub fn new() -> Self {
-        Self {
-            tables: std::sync::Mutex::new(ClassRegistryTables {
-                by_id: HashMap::new(),
-                by_type: HashMap::new(),
-            }),
-        }
+        Self::default()
     }
 }
 
@@ -180,48 +152,49 @@ impl fmt::Display for ClassRegistryError {
 impl std::error::Error for ClassRegistryError {}
 
 impl ClassRegistry {
-
-/// Registers a class identifier without binding it to a Rust type.
-pub fn register_class_name(&self, id: u32, name: &'static str) -> Result<(), ClassRegistryError> {
-    let mut tables = lock_or_recover(&self.tables);
-    if let Some(existing) = tables.by_id.get(&id) {
-        if existing.name == name {
-            return Ok(());
+    pub fn register_class_name(
+        &self,
+        id: u32,
+        name: &'static str,
+    ) -> Result<(), ClassRegistryError> {
+        let mut names = self
+            .names
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let existing_name = *names.entry(id).or_insert(name);
+        if existing_name == name {
+            Ok(())
+        } else {
+            Err(ClassRegistryError::IdAlreadyRegistered { id, existing_name })
         }
-        return Err(ClassRegistryError::IdAlreadyRegistered {
-            id,
-            existing_name: existing.name,
-        });
     }
-    tables.by_id.insert(
-        id,
-        ClassRecord {
-            id,
-            name,
-            type_id: None,
-        },
-    );
-    Ok(())
-}
 
-/// Registers all builtin WW3D class names so lookups succeed even before Rust
-/// types are bound to the identifiers.
-pub fn register_builtin_class_names(&self) {
-    for &(id, name) in CLASSID_NAME_TABLE {
-        let _ = self.register_class_name(id, name);
+    pub fn register_builtin_class_names(&self) {
+        for &(id, name) in CLASSID_NAME_TABLE.iter().chain(RENDEROBJ_CLASS_NAME_TABLE) {
+            // A class name registered by the host takes precedence.
+            let _ = self.register_class_name(id, name);
+        }
     }
-    for &(id, name) in RENDEROBJ_CLASS_NAME_TABLE {
-        let _ = self.register_class_name(id, name);
-    }
-}
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    struct Dummy;
-    struct Other;
-
+    #[test]
+    fn duplicate_names_are_idempotent_but_conflicts_are_world_local() {
+        let registry = ClassRegistry::new();
+        registry.register_class_name(5, "Mesh").unwrap();
+        registry.register_class_name(5, "Mesh").unwrap();
+        assert!(matches!(
+            registry.register_class_name(5, "Light"),
+            Err(ClassRegistryError::IdAlreadyRegistered {
+                id: 5,
+                existing_name: "Mesh"
+            })
+        ));
+        ClassRegistry::new()
+            .register_class_name(5, "Light")
+            .unwrap();
+    }
 }

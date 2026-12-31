@@ -3,12 +3,7 @@
 //! This module implements loading particle systems from W3D files,
 //! corresponding to the part_ldr.h/cpp functionality in the C++ version.
 
-use super::buffer::{FrameMode, RenderMode};
-use super::emitter::ParticleEmitter;
-use super::properties::*;
-use binrw::{BinRead, BinReaderExt};
-use glam::Vec3;
-use std::io::{Read, Seek};
+use binrw::BinRead;
 
 #[derive(Debug, Clone, BinRead, binrw::BinWrite)]
 #[brw(little)]

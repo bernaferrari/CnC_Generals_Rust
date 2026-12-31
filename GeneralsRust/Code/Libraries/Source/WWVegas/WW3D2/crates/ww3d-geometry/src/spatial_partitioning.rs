@@ -5,7 +5,6 @@
 
 use crate::*;
 use glam::Vec3;
-use std::collections::HashMap;
 
 /// Sector in portal system
 #[derive(Debug, Clone)]

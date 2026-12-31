@@ -1,7 +1,7 @@
 /// Screen-space picking (ported from intersec.inl Get_Screen_Ray)
 ///
 /// Generates rays from screen coordinates for mouse picking and selection
-use glam::{Mat4, Vec3, Vec4};
+use glam::Mat4;
 
 /// Camera information for screen-space picking
 #[derive(Debug, Clone)]

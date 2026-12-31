@@ -4,9 +4,7 @@
 //! to surfaces, similar to the C++ DecalMeshClass.
 
 use crate::mesh_mat_desc::Texture;
-use crate::render_info::RenderInfoClass;
-use crate::*;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 use std::rc::Rc;
 
 /// Individual decal data

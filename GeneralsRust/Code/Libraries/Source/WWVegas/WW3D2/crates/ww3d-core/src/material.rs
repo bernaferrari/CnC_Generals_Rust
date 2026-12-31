@@ -3,7 +3,7 @@
 /// This module implements the material system including shaders, vertex materials,
 /// and material passes for multi-pass rendering.
 use crate::w3d_format::*;
-use glam::{Vec3, Vec4};
+use glam::Vec3;
 use std::fmt::Debug;
 
 /// RGBA color representation

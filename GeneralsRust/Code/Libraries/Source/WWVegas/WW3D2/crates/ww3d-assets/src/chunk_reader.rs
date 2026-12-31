@@ -85,14 +85,6 @@ impl ChunkHeader {
     }
 }
 
-/// Micro-chunk header (8-bit ID + 8-bit size)
-/// C++ Reference: w3d_file.h MICRO_CHUNK_HEADER
-#[derive(Debug, Clone, Copy)]
-struct MicroChunkHeader {
-    chunk_type: u8,
-    chunk_size: u8,
-}
-
 /// W3D Chunk Reader
 ///
 /// Provides hierarchical chunk reading with automatic position tracking.
@@ -116,18 +108,6 @@ pub struct ChunkReader<R: Read + Seek> {
     /// Current stack depth (0 = no chunks open)
     /// C++ Reference: chunkio.h ChunkLoadClass::StackIndex
     stack_index: usize,
-
-    /// Whether currently inside a micro-chunk
-    /// C++ Reference: chunkio.h ChunkLoadClass::InMicroChunk
-    in_micro_chunk: bool,
-
-    /// Micro-chunk header (if inside one)
-    /// C++ Reference: chunkio.h ChunkLoadClass::MCHeader
-    micro_chunk_header: MicroChunkHeader,
-
-    /// Position within current micro-chunk
-    /// C++ Reference: chunkio.h ChunkLoadClass::MicroChunkPosition
-    micro_chunk_position: u32,
 }
 
 impl<R: Read + Seek> ChunkReader<R> {
@@ -142,12 +122,6 @@ impl<R: Read + Seek> ChunkReader<R> {
             }; MAX_STACK_DEPTH],
             position_stack: [0; MAX_STACK_DEPTH],
             stack_index: 0,
-            in_micro_chunk: false,
-            micro_chunk_header: MicroChunkHeader {
-                chunk_type: 0,
-                chunk_size: 0,
-            },
-            micro_chunk_position: 0,
         }
     }
 
@@ -162,11 +136,6 @@ impl<R: Read + Seek> ChunkReader<R> {
     /// - `Ok(false)` if no more chunks available (parent chunk exhausted)
     /// - `Err` on read failure or stack overflow
     pub fn open_chunk(&mut self) -> ChunkResult<bool> {
-        // C++ Line 415: check user didn't leave micro chunks open
-        if self.in_micro_chunk {
-            return Err(ChunkError::MicroChunkAlreadyOpen);
-        }
-
         // C++ Line 418: check for stack overflow
         if self.stack_index >= MAX_STACK_DEPTH - 1 {
             return Err(ChunkError::StackOverflow);
@@ -232,11 +201,6 @@ impl<R: Read + Seek> ChunkReader<R> {
     /// - Method: ChunkLoadClass::Close_Chunk()
     /// - File: chunkio.cpp, lines 448-469
     pub fn close_chunk(&mut self) -> ChunkResult<()> {
-        // C++ Line 451: check user didn't leave micro chunks open
-        if self.in_micro_chunk {
-            return Err(ChunkError::MicroChunkAlreadyOpen);
-        }
-
         // C++ Line 454: check for stack underflow
         if self.stack_index == 0 {
             return Err(ChunkError::StackUnderflow);
@@ -286,41 +250,28 @@ impl<R: Read + Seek> ChunkReader<R> {
         Ok(self.header_stack[self.stack_index - 1].actual_size())
     }
 
+    // Validate before touching either the stream or its position stack.
+    fn checked_end(&self, bytes: u32) -> ChunkResult<(usize, u32)> {
+        let slot = self
+            .stack_index
+            .checked_sub(1)
+            .ok_or(ChunkError::StackUnderflow)?;
+        let end = self.position_stack[slot]
+            .checked_add(bytes)
+            .filter(|&end| end <= self.header_stack[slot].actual_size())
+            .ok_or(ChunkError::BoundsExceeded)?;
+        Ok((slot, end))
+    }
+
     /// Seek forward within the current chunk
     ///
     /// # C++ Reference
     /// - Method: ChunkLoadClass::Seek()
     /// - File: chunkio.cpp, lines 650-678
     pub fn seek(&mut self, bytes: u32) -> ChunkResult<u32> {
-        if self.stack_index == 0 {
-            return Err(ChunkError::StackUnderflow);
-        }
-
-        let idx = self.stack_index - 1;
-
-        // C++ Line 655: don't seek past end of chunk
-        if self.position_stack[idx] + bytes > self.header_stack[idx].actual_size() {
-            return Err(ChunkError::BoundsExceeded);
-        }
-
-        // C++ Line 660: don't seek past end of micro-chunk
-        if self.in_micro_chunk
-            && self.micro_chunk_position + bytes > self.micro_chunk_header.chunk_size as u32
-        {
-            return Err(ChunkError::BoundsExceeded);
-        }
-
-        // C++ Line 665: perform the seek
-        self.reader.seek(SeekFrom::Current(bytes as i64))?;
-
-        // C++ Line 670: update position tracking
-        self.position_stack[idx] += bytes;
-
-        // C++ Line 673: update micro-chunk position if in one
-        if self.in_micro_chunk {
-            self.micro_chunk_position += bytes;
-        }
-
+        let (slot, end) = self.checked_end(bytes)?;
+        self.reader.seek(SeekFrom::Current(i64::from(bytes)))?;
+        self.position_stack[slot] = end;
         Ok(bytes)
     }
 
@@ -332,38 +283,10 @@ impl<R: Read + Seek> ChunkReader<R> {
     /// - Method: ChunkLoadClass::Read()
     /// - File: chunkio.cpp, lines 692-719
     pub fn read(&mut self, buf: &mut [u8]) -> ChunkResult<usize> {
-        let nbytes = buf.len() as u32;
-
-        // C++ Line 694: check stack
-        if self.stack_index == 0 {
-            return Err(ChunkError::StackUnderflow);
-        }
-
-        let idx = self.stack_index - 1;
-
-        // C++ Line 697: don't read past end of chunk
-        if self.position_stack[idx] + nbytes > self.header_stack[idx].actual_size() {
-            return Err(ChunkError::BoundsExceeded);
-        }
-
-        // C++ Line 702: don't read past end of micro-chunk
-        if self.in_micro_chunk
-            && self.micro_chunk_position + nbytes > self.micro_chunk_header.chunk_size as u32
-        {
-            return Err(ChunkError::BoundsExceeded);
-        }
-
-        // C++ Line 706: perform the read
+        let bytes = u32::try_from(buf.len()).map_err(|_| ChunkError::BoundsExceeded)?;
+        let (slot, end) = self.checked_end(bytes)?;
         self.reader.read_exact(buf)?;
-
-        // C++ Line 711: update position tracking
-        self.position_stack[idx] += nbytes;
-
-        // C++ Line 714: update micro-chunk position if in one
-        if self.in_micro_chunk {
-            self.micro_chunk_position += nbytes;
-        }
-
+        self.position_stack[slot] = end;
         Ok(buf.len())
     }
 
@@ -474,4 +397,19 @@ impl<'a> ChunkReader<std::io::Cursor<&'a [u8]>> {
     pub fn from_slice(data: &'a [u8]) -> Self {
         ChunkReader::new(std::io::Cursor::new(data))
     }
+}
+
+#[test]
+fn oversized_seek_preserves_remaining_payload() {
+    let bytes = [1, 0, 0, 0, 2, 0, 0, 0, 17, 29];
+    let mut chunks = ChunkReader::new(std::io::Cursor::new(bytes));
+    assert!(chunks.open_chunk().unwrap());
+    assert_eq!(chunks.read_u8().unwrap(), 17);
+    assert!(matches!(
+        chunks.seek(u32::MAX),
+        Err(ChunkError::BoundsExceeded)
+    ));
+    assert!(matches!(chunks.read_u16(), Err(ChunkError::BoundsExceeded)));
+    assert_eq!(chunks.read_u8().unwrap(), 29);
+    chunks.close_chunk().unwrap();
 }

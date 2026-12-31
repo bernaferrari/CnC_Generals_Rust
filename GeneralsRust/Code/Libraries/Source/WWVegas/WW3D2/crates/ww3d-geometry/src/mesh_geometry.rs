@@ -7,7 +7,6 @@
 use crate::*;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, Vec4};
-use std::collections::HashMap;
 
 /// Vertex structure with position, normal, and texture coordinates
 #[repr(C)]
@@ -271,11 +270,5 @@ impl MeshGeometry {
             surface_area,
         }
     }
-
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
 }

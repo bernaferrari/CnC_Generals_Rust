@@ -2,7 +2,7 @@
 ///
 /// This module implements the scene graph, camera system, and rendering layers.
 use crate::errors::{W3DError, W3DResult};
-use crate::render_object::{AABox, BoundingSphere, RenderInfo, RenderObject};
+use crate::render_object::{BoundingSphere, RenderInfo, RenderObject};
 use glam::{Mat4, Quat, Vec3};
 
 /// Camera projection type

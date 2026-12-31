@@ -1,4 +1,3 @@
-use glam::Vec3;
 use std::sync::Mutex;
 use ww3d_engine::{self, EngineConfig};
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::WgpuMainRenderer;

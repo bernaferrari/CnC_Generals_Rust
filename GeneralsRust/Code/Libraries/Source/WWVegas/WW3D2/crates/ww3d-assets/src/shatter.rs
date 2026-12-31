@@ -17,7 +17,7 @@
 //
 // C++ Source: /GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/shattersystem.cpp (1,268 lines)
 
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Vec2, Vec3, Vec4};
 
 // ============================================================================
 // Constants (C++ lines 64-72)

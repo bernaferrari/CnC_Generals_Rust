@@ -109,7 +109,6 @@ impl W3DModel {
     pub fn total_triangles(&self) -> usize {
         self.meshes.iter().map(|m| m.triangles.len()).sum()
     }
-
 }
 
 impl Default for W3DModel {
@@ -172,6 +171,15 @@ impl W3DLoader {
     /// * `Ok(W3DModel)` - Successfully loaded model
     /// * `Err(W3DError)` - Parsing failed
     pub fn load_from_bytes(data: &[u8]) -> W3DResult<W3DModel> {
+        Self::load_with_chunks(data, |_, _| Ok(false))
+    }
+
+    /// A catalog may consume a top-level chunk with a specialized prototype
+    /// loader. The model path and catalog share one bounds-checked traversal.
+    pub(crate) fn load_with_chunks(
+        data: &[u8],
+        mut consume: impl FnMut(u32, &[u8]) -> W3DResult<bool>,
+    ) -> W3DResult<W3DModel> {
         let mut model = W3DModel::new();
         let cursor = Cursor::new(data);
         let mut reader = ChunkReader::new(cursor);
@@ -179,15 +187,20 @@ impl W3DLoader {
         // Read all top-level chunks
         // C++ Reference: assetmgr.cpp:665-695 - chunk iteration loop
         while (reader.inner().position() as usize) < data.len() {
-            if !reader.open_chunk().map_err(chunk_error_to_w3d)?
-                || reader.current_chunk_length().map_err(chunk_error_to_w3d)? as usize
-                    > data.len() - reader.inner().position() as usize
-            {
-                return Err(chunk_error_to_w3d(
-                    crate::chunk_reader::ChunkError::InvalidHeader,
-                ));
+            if !reader.open_chunk().map_err(chunk_error_to_w3d)? {
+                return Err(chunk_error_to_w3d(ChunkError::InvalidHeader));
             }
             let chunk_type = reader.current_chunk_id().map_err(chunk_error_to_w3d)?;
+            let start = reader.inner().position() as usize;
+            let size = reader.current_chunk_length().map_err(chunk_error_to_w3d)? as usize;
+            let payload = data
+                .get(start..)
+                .and_then(|rest| rest.get(..size))
+                .ok_or_else(|| chunk_error_to_w3d(ChunkError::InvalidHeader))?;
+            if consume(chunk_type, payload)? {
+                reader.close_chunk().map_err(chunk_error_to_w3d)?;
+                continue;
+            }
 
             match W3DChunkType::from_u32(chunk_type) {
                 // W3D_CHUNK_MESH (0x00000000)
@@ -253,7 +266,6 @@ impl W3DLoader {
 
         Ok(model)
     }
-
 }
 
 impl Default for W3DLoader {

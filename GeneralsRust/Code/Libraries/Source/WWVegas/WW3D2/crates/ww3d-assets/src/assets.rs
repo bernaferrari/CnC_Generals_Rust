@@ -1,50 +1,11 @@
-use crate::dazzle::{DazzleEntry, DazzleLibrary};
-use crate::loaders::AnimationData;
 use crate::prototypes::{AnimationPrototype, HierarchyPrototype};
 use crate::sound::SoundRenderObject;
 use crate::{W3DError, W3DResult, loaders};
 use glam::Mat4;
 use std::any::Any;
-use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap, HashSet, btree_set, hash_map};
-use std::io::{Cursor, Read};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use ww3d_core::RenderObjClassId;
-
-/// Tracks the mapping between asset names and their legacy render object class IDs.
-#[derive(Debug, Default)]
-struct PrototypeClassRegistry {
-    name_to_id: HashMap<String, RenderObjClassId>,
-    id_to_names: HashMap<RenderObjClassId, BTreeSet<String>>,
-}
-
-impl PrototypeClassRegistry {
-    fn register(&mut self, name: &str, class_id: RenderObjClassId) {
-        let key = prototype_key(name);
-        // Remove any prior association for the name so we don't accumulate stale entries.
-        self.unregister(&key);
-
-        self.name_to_id.insert(key.clone(), class_id);
-        self.id_to_names.entry(class_id).or_default().insert(key);
-    }
-
-    fn unregister(&mut self, name: &str) {
-        let key = prototype_key(name);
-        if let Some(previous) = self.name_to_id.remove(&key) {
-            if let Some(names) = self.id_to_names.get_mut(&previous) {
-                names.remove(&key);
-                if names.is_empty() {
-                    self.id_to_names.remove(&previous);
-                }
-            }
-        }
-    }
-
-    fn class_id_for(&self, name: &str) -> Option<RenderObjClassId> {
-        self.name_to_id.get(&prototype_key(name)).copied()
-    }
-
-}
 
 fn prototype_key(name: &str) -> String {
     name.to_ascii_lowercase()
@@ -53,14 +14,7 @@ fn prototype_key(name: &str) -> String {
 /// Main asset manager for loading and managing W3D assets
 pub struct AssetManager {
     pub prototypes: HashMap<String, Box<dyn Prototype>>,
-    material_infos: Vec<ww3d_core::W3dMaterialInfoStruct>,
-    shaders: Vec<ww3d_core::W3dShaderStruct>,
-    vertex_materials: Vec<ww3d_core::W3dVertexMaterialStruct>,
-    textures: Vec<ww3d_core::W3dTextureStruct>,
-    animations: HashMap<String, AnimationData>,
-    dazzle_library: DazzleLibrary,
     sound_objects: HashMap<String, SoundRenderObject>,
-    class_registry: PrototypeClassRegistry,
 }
 
 impl Default for AssetManager {
@@ -73,14 +27,7 @@ impl AssetManager {
     pub fn new() -> Self {
         Self {
             prototypes: HashMap::new(),
-            material_infos: Vec::new(),
-            shaders: Vec::new(),
-            vertex_materials: Vec::new(),
-            textures: Vec::new(),
-            animations: HashMap::new(),
-            dazzle_library: DazzleLibrary::new(),
             sound_objects: HashMap::new(),
-            class_registry: PrototypeClassRegistry::default(),
         }
     }
 
@@ -119,21 +66,15 @@ impl AssetManager {
     fn load_w3d_file<P: AsRef<Path>>(&mut self, filename: P) -> W3DResult<()> {
         let filename = filename.as_ref();
         let mut file = std::fs::File::open(filename)?;
-        let mut buffer = Vec::new();
-        file.read_to_end(&mut buffer)?;
-
-        let mut reader = Cursor::new(buffer);
         let asset_name = filename.file_stem().and_then(|stem| stem.to_str());
-        loaders::parse_w3d_file_with_asset_name(&mut reader, self, asset_name)?;
+        loaders::parse_w3d_file_with_asset_name(&mut file, self, asset_name)?;
 
         Ok(())
     }
 
     /// Create a render object from a loaded asset
     pub fn create_render_obj(&self, name: &str) -> Option<Box<dyn RenderObj>> {
-        self.prototypes
-            .get(&prototype_key(name))
-            .and_then(|proto| proto.create_instance(self))
+        self.create_instance(name)
     }
 
     /// Get a prototype by name
@@ -145,9 +86,7 @@ impl AssetManager {
 
     /// Downcast a stored prototype to its concrete type.
     pub fn get_prototype_as<T: 'static>(&self, name: &str) -> Option<&T> {
-        self.prototypes
-            .get(&prototype_key(name))
-            .and_then(|proto| proto.as_any().downcast_ref::<T>())
+        self.get_prototype(name)?.as_any().downcast_ref()
     }
 
     /// Retrieve a hierarchy prototype by name.
@@ -162,79 +101,40 @@ impl AssetManager {
         hierarchy: &str,
         mesh_hint: Option<&str>,
     ) -> Option<&AnimationPrototype> {
-        let candidates: Vec<&AnimationPrototype> = self
-            .prototypes()
-            .filter_map(|(_, proto)| proto.as_any().downcast_ref::<AnimationPrototype>())
-            .filter(|anim| anim.hierarchy_name.eq_ignore_ascii_case(hierarchy))
-            .collect();
-
-        if candidates.is_empty() {
-            return None;
-        }
-
-        let annotated: Vec<AnimationCandidate> = candidates
-            .iter()
-            .map(|candidate| {
-                let info = AnimationNameInfo::new(&candidate.name);
-                let base_score = Self::animation_base_score(&info, candidate);
-                AnimationCandidate {
-                    proto: candidate,
-                    info,
-                    base_score,
-                }
+        let hint = mesh_hint.and_then(MeshHint::new);
+        // Rank in one pass. The name breaks ties independently of HashMap order.
+        let ((score, ..), clip, info) = self
+            .prototypes
+            .values()
+            .filter_map(|proto| proto.as_any().downcast_ref::<AnimationPrototype>())
+            .filter(|clip| clip.hierarchy_name.eq_ignore_ascii_case(hierarchy))
+            .map(|clip| {
+                let info = AnimationNameInfo::new(&clip.name);
+                let base = Self::animation_base_score(&info, clip);
+                let bonus = hint
+                    .as_ref()
+                    .map_or(0, |hint| Self::animation_hint_bonus(&info, hint, hierarchy));
+                let rank = (
+                    base + bonus,
+                    base,
+                    clip.num_frames,
+                    clip.frame_rate,
+                    &clip.name,
+                );
+                (rank, clip, info)
             })
-            .collect();
+            .max_by_key(|(rank, ..)| *rank)?;
 
-        if let Some(parsed_hint) = mesh_hint.and_then(MeshHint::new) {
-            let mut best: Option<(&AnimationCandidate, i64)> = None;
-            for candidate in &annotated {
-                let score = candidate.base_score
-                    + Self::animation_hint_bonus(&candidate.info, &parsed_hint, hierarchy);
-                best = match best {
-                    None => Some((candidate, score)),
-                    Some((current, current_score)) => {
-                        if compare_candidate_scores(candidate, score, current, current_score)
-                            == Ordering::Greater
-                        {
-                            Some((candidate, score))
-                        } else {
-                            Some((current, current_score))
-                        }
-                    }
-                };
-            }
-
-            if let Some((best_candidate, best_score)) = best {
-                let has_shared_tokens = parsed_hint
+        if let Some(hint) = hint.filter(MeshHint::has_tags)
+            && (score < hint.threshold()
+                || !hint
                     .base_tokens
                     .iter()
-                    .any(|token| best_candidate.info.token_set.contains(token));
-
-                if !has_shared_tokens {
-                    if parsed_hint.has_tags() {
-                        return None;
-                    }
-                    return Some(best_candidate.proto);
-                }
-
-                if best_score >= parsed_hint.threshold() {
-                    return Some(best_candidate.proto);
-                }
-
-                if !parsed_hint.has_tags() {
-                    return Some(best_candidate.proto);
-                }
-
-                return None;
-            }
-
+                    .any(|token| info.token_set.contains(token)))
+        {
             return None;
         }
-
-        annotated
-            .iter()
-            .max_by(|a, b| compare_candidate_scores(a, a.base_score, b, b.base_score))
-            .map(|candidate| candidate.proto)
+        Some(clip)
     }
 
     /// Check if an asset is loaded
@@ -244,16 +144,7 @@ impl AssetManager {
 
     /// Add a prototype to the asset manager
     pub fn add_prototype(&mut self, name: String, prototype: Box<dyn Prototype>) {
-        let key = prototype_key(&name);
-        let class_id = prototype.class_id();
-
-        if self.prototypes.insert(key.clone(), prototype).is_some() {
-            self.class_registry.unregister(&key);
-        }
-
-        if let Some(class_id) = class_id {
-            self.class_registry.register(&key, class_id);
-        }
+        self.prototypes.insert(prototype_key(&name), prototype);
     }
 
     /// Get an iterator over asset names
@@ -268,26 +159,12 @@ impl AssetManager {
 
     /// Retrieve the legacy render object class ID associated with an asset.
     pub fn class_id_for_asset(&self, name: &str) -> Option<RenderObjClassId> {
-        self.class_registry.class_id_for(name)
+        self.get_prototype(name)?.class_id()
     }
 
     /// Create an instance of an asset by name
     pub fn create_instance(&self, name: &str) -> Option<Box<dyn RenderObj>> {
-        if let Some(prototype) = self.prototypes.get(&prototype_key(name)) {
-            prototype.create_instance(self)
-        } else {
-            None
-        }
-    }
-
-    /// Register an animation with the asset manager
-    pub fn register_animation(&mut self, name: String, animation: AnimationData) {
-        self.animations.insert(name, animation);
-    }
-
-    /// Add texture
-    pub fn add_texture(&mut self, texture: ww3d_core::W3dTextureStruct) {
-        self.textures.push(texture);
+        self.get_prototype(name)?.create_instance(self)
     }
 
     /// Iterate over all sound objects.
@@ -443,13 +320,6 @@ impl AssetManager {
     }
 }
 
-#[derive(Debug)]
-struct AnimationCandidate<'a> {
-    proto: &'a AnimationPrototype,
-    info: AnimationNameInfo,
-    base_score: i64,
-}
-
 #[derive(Debug, Clone)]
 struct AnimationNameInfo {
     canonical: String,
@@ -589,20 +459,6 @@ impl MeshHint {
         }
         threshold
     }
-}
-
-fn compare_candidate_scores(
-    lhs: &AnimationCandidate,
-    lhs_score: i64,
-    rhs: &AnimationCandidate,
-    rhs_score: i64,
-) -> Ordering {
-    lhs_score
-        .cmp(&rhs_score)
-        .then_with(|| lhs.base_score.cmp(&rhs.base_score))
-        .then_with(|| lhs.proto.num_frames.cmp(&rhs.proto.num_frames))
-        .then_with(|| lhs.proto.frame_rate.cmp(&rhs.proto.frame_rate))
-        .then_with(|| lhs.proto.name.cmp(&rhs.proto.name))
 }
 
 fn split_tokens(value: &str) -> Vec<String> {
@@ -960,217 +816,50 @@ mod tests {
         assert_eq!(selected.name, "AISTNG_IDA");
     }
 
+    #[derive(serde::Deserialize)]
+    struct AnimationSample {
+        hierarchy: String,
+        hint: String,
+        candidates: Vec<String>,
+        selected: String,
+    }
+
     #[test]
     fn animation_samples_match_snapshot() {
-        use crate::prototypes::{HierarchyPrototype, MeshPrototype};
-        use anyhow::Context;
-        use std::path::{Path, PathBuf};
-
-        let data_root: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../../../Tools/w3d_to_gltf/W3D");
-        assert!(
-            data_root.is_dir(),
-            "W3D data directory missing: {}",
-            data_root.display()
-        );
-
-        let expectations = [
-            ("AISTNG", "AISTNG_IDA"),
-            ("CIMILT1", "CIMILT1_IDA"),
-            ("CIOX", "CIOX_IDL"),
-            ("CIPOW", "CIPOW_IDA"),
-            ("CIEFMR1", "CIEFMR1_IDA"),
-            ("CVHRSE", "CVHRSE_IDA"),
-            ("CVRKSH", "CVRKSH_IDL"),
-            ("CVSCTR", "CVSCTR_IDL"),
-            ("UIPART", "UIPART_IDA"),
-            ("UIPART2", "UIPART2_IDA"),
-            ("UIPRTSN3", "UIPRTSN3_IDA"),
-            ("NIAGNT", "NIAGNT_IDA"),
-            ("NIOFCR", "NIOFCR_IDA"),
-        ];
-
-        for (prefix, expected) in expectations {
+        let samples: Vec<AnimationSample> =
+            serde_json::from_str(include_str!("../validation/animation_probe_snapshot.json"))
+                .unwrap();
+        assert_eq!(samples.len(), 13);
+        let retail = std::env::var_os("GENERALS_W3D_SAMPLE_DIR").map(std::path::PathBuf::from);
+        for sample in samples {
             let mut manager = AssetManager::new();
-            if let Err(e) = load_prefix_assets(&mut manager, &data_root, prefix)
-                .with_context(|| format!("loading assets for {prefix}"))
-            {
-                eprintln!("Skipping {prefix}: {}", e);
-                continue;
-            }
-
-            let hierarchy =
-                derive_hierarchy_name(&manager, prefix).unwrap_or_else(|| prefix.to_string());
-
-            // Skip if we can't find a matching mesh for this hierarchy
-            let Some((mesh_name, _)) = select_mesh_prototype(&manager, &hierarchy) else {
-                eprintln!("Skipping {prefix}: no mesh found for hierarchy {hierarchy}");
-                continue;
-            };
-
-            let Some(selected) = manager.find_animation_for_hierarchy(&hierarchy, Some(&mesh_name))
-            else {
-                eprintln!("Skipping {prefix}: no animation selected for hierarchy {hierarchy}");
-                continue;
-            };
-
-            assert_eq!(
-                selected.name, expected,
-                "prefix {prefix} hierarchy {hierarchy}"
-            );
-        }
-
-        fn load_prefix_assets(
-            manager: &mut AssetManager,
-            root: &Path,
-            prefix: &str,
-        ) -> anyhow::Result<()> {
-            let mut loaded = false;
-            for entry in std::fs::read_dir(root)? {
-                let entry = entry?;
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                if !name
-                    .to_ascii_uppercase()
-                    .starts_with(&prefix.to_ascii_uppercase())
-                {
-                    continue;
-                }
-                if !name.ends_with(".W3D") && !name.ends_with(".w3d") {
-                    continue;
-                }
+            if let Some(root) = &retail {
                 manager
-                    .load_w3d(entry.path())
-                    .with_context(|| format!("failed to load {}", entry.path().display()))?;
-                loaded = true;
+                    .load_w3d(root.join(format!("{}.W3D", sample.hierarchy)))
+                    .unwrap();
+                assert!(manager.get_hierarchy_prototype(&sample.hierarchy).is_some());
             }
-
-            if !loaded {
-                anyhow::bail!("no W3D files found for prefix {prefix}");
-            }
-            Ok(())
-        }
-
-        fn select_mesh_prototype<'a>(
-            manager: &'a AssetManager,
-            hierarchy_name: &str,
-        ) -> Option<(String, &'a MeshPrototype)> {
-            let target_upper = hierarchy_name.to_ascii_uppercase();
-            let base = hierarchy_base(&target_upper);
-            let skl_upper = format!("{}_SKL", base).to_ascii_uppercase();
-            let skn_upper = format!("{}_SKN", base).to_ascii_uppercase();
-
-            let mut meshes: Vec<(String, &'a MeshPrototype)> = manager
-                .prototypes()
-                .filter_map(|(name, proto)| {
-                    proto
-                        .as_any()
-                        .downcast_ref::<MeshPrototype>()
-                        .map(|mesh| (name.clone(), mesh))
-                })
-                .collect();
-            meshes.sort_by(|(a, _), (b, _)| a.cmp(b));
-
-            meshes.into_iter().find(|(_, mesh)| {
-                mesh.header
-                    .as_ref()
-                    .map(|hdr| {
-                        let container = hdr.container_name_str().to_ascii_uppercase();
-                        let container_base = hierarchy_base(&container);
-                        container == target_upper
-                            || container == skl_upper
-                            || container == skn_upper
-                            || container_base == base
-                    })
-                    .unwrap_or(false)
-            })
-        }
-
-        fn derive_hierarchy_name(manager: &AssetManager, prefix: &str) -> Option<String> {
-            let prefix_upper = prefix.to_ascii_uppercase();
-            let target_exact = prefix_upper.clone();
-            let target_skl = format!("{}_SKL", target_exact);
-
-            let mut anim_hierarchies: Vec<String> = manager
-                .prototypes()
-                .filter_map(|(_, proto)| {
-                    proto
-                        .as_any()
-                        .downcast_ref::<AnimationPrototype>()
-                        .map(|anim| anim.hierarchy_name.clone())
-                })
-                .filter(|name| name.to_ascii_uppercase().starts_with(&prefix_upper))
-                .collect();
-            anim_hierarchies.sort();
-            anim_hierarchies.dedup();
-            if let Some(exact) = anim_hierarchies.iter().find(|name| {
-                let upper = name.to_ascii_uppercase();
-                upper == target_exact || upper == target_skl
-            }) {
-                return Some(exact.clone());
-            }
-            if let Some(candidate) = anim_hierarchies.into_iter().next() {
-                return Some(candidate);
-            }
-
-            let mut hierarchy_names: Vec<String> = manager
-                .prototypes()
-                .filter_map(|(_, proto)| {
-                    proto
-                        .as_any()
-                        .downcast_ref::<HierarchyPrototype>()
-                        .map(|hier| hier.name.clone())
-                })
-                .filter(|name: &String| name.to_ascii_uppercase().starts_with(&prefix_upper))
-                .collect();
-            hierarchy_names.sort();
-            hierarchy_names.dedup();
-            if let Some(exact) = hierarchy_names.iter().find(|name| {
-                let upper = name.to_ascii_uppercase();
-                upper == target_exact || upper == target_skl
-            }) {
-                return Some(exact.clone());
-            }
-            if let Some(candidate) = hierarchy_names.into_iter().next() {
-                return Some(candidate);
-            }
-
-            manager
-                .prototypes()
-                .filter_map(|(_, proto)| {
-                    proto
-                        .as_any()
-                        .downcast_ref::<MeshPrototype>()
-                        .and_then(|mesh| mesh.header.as_ref().map(|hdr| hdr.container_name_str()))
-                })
-                .collect::<Vec<_>>()
-                .into_iter()
-                .fold(Vec::new(), |mut acc, name| {
-                    if !acc.contains(&name) {
-                        acc.push(name);
-                    }
-                    acc
-                })
-                .into_iter()
-                .find(|name| {
-                    let upper = name.to_ascii_uppercase();
-                    upper == target_exact || upper == target_skl || upper.starts_with(&prefix_upper)
-                })
-        }
-
-        fn hierarchy_base(value: &str) -> String {
-            let mut upper = value.to_ascii_uppercase();
-            const SUFFIXES: &[&str] = &[
-                "_SKIN", "_SKN", "_SKL", "_SKA", "_SKA2", "_SKL2", "_SKEL", "_SKELTON", "_HIER",
-                "_ANIM",
-            ];
-            for suffix in SUFFIXES {
-                if upper.ends_with(suffix) {
-                    let len = upper.len() - suffix.len();
-                    upper.truncate(len);
+            for clip in &sample.candidates {
+                if let Some(root) = &retail {
+                    manager
+                        .load_w3d(root.join(format!("{clip}.W3D")))
+                        .unwrap_or_else(|error| panic!("{clip}: {error}"));
+                } else {
+                    // The pinned catalog supplies the same names on clean checkouts.
+                    let animation = make_animation(clip, &sample.hierarchy, 30);
+                    manager.add_prototype(clip.clone(), Box::new(animation));
                 }
+                assert!(
+                    manager
+                        .get_prototype_as::<AnimationPrototype>(clip)
+                        .is_some(),
+                    "{clip}"
+                );
             }
-            upper
+            let selected = manager
+                .find_animation_for_hierarchy(&sample.hierarchy, Some(&sample.hint))
+                .unwrap_or_else(|| panic!("no animation for {}", sample.hierarchy));
+            assert_eq!(selected.name, sample.selected, "{}", sample.hierarchy);
         }
     }
 
@@ -1190,6 +879,10 @@ mod tests {
             manager.class_id_for_asset("caseMESH"),
             Some(RenderObjClassId::Mesh)
         );
+
+        let replacement = make_animation("CASEMESH", "SKL", 30);
+        manager.add_prototype("CASEMESH".into(), Box::new(replacement));
+        assert_eq!(manager.class_id_for_asset("casemesh"), None);
     }
 }
 

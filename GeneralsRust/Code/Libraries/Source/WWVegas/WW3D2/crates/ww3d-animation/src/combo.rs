@@ -91,7 +91,6 @@ impl PivotMap {
 /// Per-animation combo data entry.
 #[derive(Debug, Clone)]
 pub struct HAnimComboData {
-    shared: bool,
     motion: Option<Arc<HAnimClass>>,
     pivot_map: Option<PivotMap>,
     frame: f32,
@@ -99,10 +98,15 @@ pub struct HAnimComboData {
     weight: f32,
 }
 
+impl Default for HAnimComboData {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl HAnimComboData {
-    pub fn new(shared: bool) -> Self {
+    pub fn new() -> Self {
         Self {
-            shared,
             motion: None,
             pivot_map: None,
             frame: 0.0,
@@ -176,7 +180,7 @@ impl HAnimCombo {
 
     fn ensure_entry(&mut self, index: usize) -> &mut HAnimComboData {
         while self.entries.len() <= index {
-            self.entries.push(HAnimComboData::new(false));
+            self.entries.push(HAnimComboData::new());
         }
         &mut self.entries[index]
     }

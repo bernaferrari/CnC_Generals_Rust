@@ -4,16 +4,9 @@
 //! ensuring proper render order, batching, and efficient GPU usage.
 
 use super::buffer::ParticleBuffer;
-use super::emitter::ParticleEmitter;
-use super::manager::ParticleSystemManager;
-use super::point_group::ParticleInstanceData;
-use crate::ParticleSystem;
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use std::cell::RefCell;
-use std::sync::Arc;
 use std::rc::Rc;
-use wgpu::{CommandEncoder, Device, Queue, RenderPass};
-use ww3d_collision::SphereClass;
 
 // Note: Particle system integration with scene/camera requires trait-based abstraction
 // to avoid circular dependencies (particles -> renderer-3d -> scene -> particles).
@@ -82,12 +75,6 @@ pub struct ParticleRenderStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buffer::{FrameMode, NewParticle, RenderMode};
-    use crate::properties::{
-        ParticleBlurTimeProperty, ParticleColorProperty, ParticleFrameProperty,
-        ParticleOpacityProperty, ParticleRotationProperty, ParticleSizeProperty,
-    };
-
     #[test]
     fn camera_position_is_stateful() {
         let mut camera = CameraClass::new(Vec3::new(1.0, 2.0, 3.0));

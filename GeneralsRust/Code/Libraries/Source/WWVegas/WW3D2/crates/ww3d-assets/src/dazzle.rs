@@ -15,12 +15,8 @@
 // - Blinking support for periodic on/off effects
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
-use parking_lot::{Mutex, RwLock};
 
-use crate::texture::TextureBase;
 
 // ============================================================================
 // Type Aliases for Math (replace with your math library)
@@ -200,6 +196,7 @@ impl std::ops::Add<Vector3> for Vector3 {
 
 /// Pack RGB color to ARGB integer.
 /// Matches C++ DX8Wrapper::Convert_Color.
+#[cfg(test)]
 fn pack_color(color: &Vector3, alpha: f32) -> u32 {
     let a = (alpha * 255.0) as u32;
     let r = (color.x * 255.0) as u32;

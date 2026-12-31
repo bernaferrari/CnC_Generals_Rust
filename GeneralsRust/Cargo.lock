@@ -13059,6 +13059,7 @@ dependencies = [
  "glam",
  "log",
  "parking_lot",
+ "syn 2.0.117",
  "thiserror 2.0.20",
  "wgpu",
  "ww3d-core",

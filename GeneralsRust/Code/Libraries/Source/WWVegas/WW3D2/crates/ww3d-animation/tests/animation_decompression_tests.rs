@@ -30,7 +30,7 @@ fn test_timecoded_channel_linear_interpolation() {
         20.0f32.to_bits(), // value 20.0
     ];
 
-    let mut channel = TimeCodedMotionChannelClass::new(
+    let channel = TimeCodedMotionChannelClass::new(
         0, // pivot_idx
         AnimChannelKind::X, // channel_type (ANIM_CHANNEL_X)
         3, // num_timecodes
@@ -86,7 +86,7 @@ fn test_timecoded_quaternion_slerp() {
         q1.w.to_bits(),
     ];
 
-    let mut channel = TimeCodedMotionChannelClass::new(
+    let channel = TimeCodedMotionChannelClass::new(
         0, // pivot
         AnimChannelKind::Quaternion, // ANIM_CHANNEL_Q
         2, // num_timecodes
@@ -139,7 +139,7 @@ fn test_timecoded_channel_cache_optimization() {
         data.push((i as f32).to_bits()); // value
     }
 
-    let mut channel = TimeCodedMotionChannelClass::new(0, AnimChannelKind::X, 100, 1, data);
+    let channel = TimeCodedMotionChannelClass::new(0, AnimChannelKind::X, 100, 1, data);
 
     let mut result = [0.0f32];
 
@@ -186,7 +186,7 @@ fn test_adaptive_delta_simple_decompression() {
 
     data.extend_from_slice(&packet);
 
-    let mut channel = AdaptiveDeltaMotionChannelClass::new(
+    let channel = AdaptiveDeltaMotionChannelClass::new(
         0,   // pivot
         AnimChannelKind::X,   // channel type
         1,   // vector_len
@@ -232,7 +232,7 @@ fn test_adaptive_delta_nibble_extraction() {
 
     data.extend_from_slice(&packet);
 
-    let mut channel = AdaptiveDeltaMotionChannelClass::new(0, AnimChannelKind::X, 1, 16, 1.0, data);
+    let channel = AdaptiveDeltaMotionChannelClass::new(0, AnimChannelKind::X, 1, 16, 1.0, data);
 
     let mut result = [0.0f32];
 
@@ -278,7 +278,7 @@ fn test_timecoded_bit_channel() {
         20 | W3D_TIMECODED_BIT_MASK, // Frame 20: visible (bit set)
     ];
 
-    let mut channel = TimeCodedBitChannelClass::new(
+    let channel = TimeCodedBitChannelClass::new(
         0, // pivot
         3, // num_timecodes
         data,
@@ -488,7 +488,7 @@ fn test_filter_table_values() {
 
     data.extend_from_slice(&packet);
 
-    let mut channel = AdaptiveDeltaMotionChannelClass::new(0, AnimChannelKind::X, 1, 8, 1.0, data);
+    let channel = AdaptiveDeltaMotionChannelClass::new(0, AnimChannelKind::X, 1, 8, 1.0, data);
 
     let mut result = [0.0f32];
 
@@ -555,7 +555,7 @@ fn test_adaptive_delta_quaternion() {
         data.extend_from_slice(&[8, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
-    let mut channel = AdaptiveDeltaMotionChannelClass::new(
+    let channel = AdaptiveDeltaMotionChannelClass::new(
         0,   // pivot
         AnimChannelKind::Quaternion, // ANIM_CHANNEL_Q
         4,   // vector_len (quaternion)

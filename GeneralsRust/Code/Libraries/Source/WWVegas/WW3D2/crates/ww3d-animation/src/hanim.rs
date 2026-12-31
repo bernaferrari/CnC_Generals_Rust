@@ -60,7 +60,6 @@ pub struct HAnimClass {
     current_frame: f32,
     speed_multiplier: f32,
     is_complete: bool,
-    events: Vec<AnimationEvent>,
     last_frame: f32,
 }
 
@@ -90,7 +89,6 @@ impl HAnimClass {
             current_frame: 0.0,
             speed_multiplier: 1.0,
             is_complete: false,
-            events: Vec::new(),
             last_frame: 0.0,
         }
     }

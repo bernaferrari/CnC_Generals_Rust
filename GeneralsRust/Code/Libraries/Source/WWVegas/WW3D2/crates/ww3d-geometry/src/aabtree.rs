@@ -600,19 +600,8 @@ impl AABTree {
     }
 }
 
-#[derive(Clone, Debug)]
-struct SplitChoice {
-    axis: usize,
-    dist: f32,
-    cost: f32,
-    front_count: usize,
-    back_count: usize,
-}
-
 // Constants matching C++
 pub const AABTREE_LEAF_FLAG: u32 = 0x8000_0000;
-const COINCIDENCE_EPSILON: f32 = 0.001;
-const WWMATH_EPSILON: f32 = 1e-5;
 
 // Collision test structures
 #[derive(Debug)]
@@ -687,12 +676,4 @@ impl<'a> OBBoxIntersectionTest<'a> {
             hit_polygon_index: None,
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::mesh_geometry::{MeshTriangle, MeshVertex};
-    use glam::Vec2;
-
 }

@@ -45,8 +45,25 @@ fn two_shared_engines_keep_independent_session_state() {
     {
         let mut ea = a.lock();
         let frame = ea.begin_render().expect("a begin");
+        let submit = ea.frame_submit_state();
+        for phase in [
+            FrameCommandPhase::Upload,
+            FrameCommandPhase::Overlay,
+            FrameCommandPhase::Post,
+        ] {
+            submit.lock().submit_recorded(
+                &ea.queue(),
+                phase,
+                dummy_buffer(&ea.device(), "recorded subsystem"),
+                OutOfFrameReason::StandaloneW3dRenderer,
+            );
+        }
+        assert_eq!(submit.lock().total_owned_submits(), 0);
         ea.end_render(frame).expect("a end");
         assert_eq!(last_frame_submit_count(&ea.frame_submit_state().lock()), 1);
     }
-    assert_eq!(last_frame_submit_count(&b.lock().frame_submit_state().lock()), 0);
+    assert_eq!(
+        last_frame_submit_count(&b.lock().frame_submit_state().lock()),
+        0
+    );
 }

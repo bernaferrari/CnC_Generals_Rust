@@ -4,7 +4,6 @@
 //! semaphores, events, and barriers for coordinating GPU operations.
 
 use crate::*;
-use std::sync::Arc;
 
 /// GPU fence for CPU-GPU synchronization
 #[derive(Debug)]

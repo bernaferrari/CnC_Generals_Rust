@@ -444,7 +444,6 @@ impl CacheStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render_object::RenderObject;
 
     #[test]
     fn test_asset_handle() {

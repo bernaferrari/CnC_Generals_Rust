@@ -5,20 +5,12 @@
 //! It allows smooth transitions between different animations and complex
 //! animation state management.
 
-use crate::combo::{HAnimCombo, HAnimComboData};
-use crate::{
-    AnimatedSoundMgr, HAnimClass, HTreeClass, embedded_sound_bone, has_embedded_sounds,
-    trigger_sound,
-};
-use glam::Mat4;
 // Avoid a circular dep on ww3d-renderer-3d (which depends on this crate).
 // MeshClass is a local stub for blend skinning call sites; full mesh GPU path
 // lives in ww3d-renderer-3d.
 #[derive(Debug)]
 pub struct MeshClass;
 
-use std::collections::HashMap;
-use std::sync::Arc;
 
 /// Animation blend mode
 #[derive(Debug, Clone, Copy, PartialEq)]

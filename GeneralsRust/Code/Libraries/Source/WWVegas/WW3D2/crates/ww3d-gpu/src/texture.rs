@@ -261,8 +261,6 @@ pub struct TextureManager {
     device: Arc<crate::device::GpuDevice>,
     /// Managed textures
     textures: Vec<Arc<GpuTexture>>,
-    /// Texture cache for reuse
-    cache: std::collections::HashMap<String, Arc<GpuTexture>>,
     /// Texture statistics
     stats: TextureStats,
 }
@@ -273,7 +271,6 @@ impl TextureManager {
         Self {
             device,
             textures: Vec::new(),
-            cache: std::collections::HashMap::new(),
             stats: TextureStats::default(),
         }
     }

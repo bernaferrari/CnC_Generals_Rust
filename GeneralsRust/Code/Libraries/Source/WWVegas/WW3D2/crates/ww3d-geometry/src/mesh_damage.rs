@@ -6,8 +6,7 @@
 //!
 //! The C++ equivalent is in `meshdam.cpp/h` (though it was disabled with `#if 0`).
 
-use crate::{MeshGeometry, Vector3};
-use std::collections::HashMap;
+use crate::Vector3;
 
 /// RGB color structure for damage color morphing
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -3,11 +3,11 @@
 //! Uses safe, portable Rust and `glam` (LLVM auto-vectorizes the batch loops and
 //! `glam` uses native SIMD instructions where available).
 
-use glam::{Mat4, Vec3};
+use glam::Mat4;
 
 /// Vector batch operations
 pub mod vector_ops {
-    use super::*;
+
 
 }
 
@@ -29,12 +29,13 @@ pub mod matrix_ops {
 
 /// Skinning for skeletal animation
 pub mod skinning {
-    use super::*;
+
 
 }
 
 #[cfg(test)]
 mod tests {
+    use glam::Vec3;
     use super::*;
 
     fn mat4_mul_scalar_ref(a: &Mat4, b: &Mat4) -> Mat4 {

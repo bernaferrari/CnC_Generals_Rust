@@ -4,7 +4,6 @@
 //! all bounding volume types and manages collision queries.
 
 use super::*;
-use glam::Vec3;
 use std::collections::HashMap;
 
 /// Collision system that manages collision queries and spatial partitioning
@@ -82,9 +81,3 @@ pub struct CollisionStats {
 /// Main collision management class (equivalent to CollisionTestClass)
 #[derive(Debug)]
 pub struct CollisionMath;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

@@ -4,7 +4,6 @@
 //! functionality for recording and executing GPU commands.
 
 use crate::*;
-use std::sync::Arc;
 
 /// Command encoder abstraction
 #[derive(Debug)]

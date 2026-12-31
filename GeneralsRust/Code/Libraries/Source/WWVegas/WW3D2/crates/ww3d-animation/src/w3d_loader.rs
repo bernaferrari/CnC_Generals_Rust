@@ -11,7 +11,7 @@ use std::io::{Read, Seek, SeekFrom};
 use thiserror::Error;
 use ww3d_core::{
     W3DChunkType, W3dChunkHeader,
-    W3dCompressedAnimHeaderStruct, W3dHModelHeaderStruct, W3dHModelNodeStruct, W3dHierarchyStruct,
+    W3dCompressedAnimHeaderStruct, W3dHierarchyStruct,
     W3dPivotStruct,
 };
 
@@ -508,52 +508,6 @@ fn parse_morph_channel_chunk<R: Read + Seek>(
     })
 }
 
-/// Parse an HModel chunk
-fn parse_hmodel_chunk<R: Read + Seek>(
-    reader: &mut R,
-    chunk_size: u32,
-) -> Result<W3DHModelData, W3DAnimationError> {
-    let chunk_end = reader.stream_position()? + chunk_size as u64;
-
-    let mut header: Option<W3dHModelHeaderStruct> = None;
-    let mut nodes: Vec<W3DHModelNode> = Vec::new();
-
-    while reader.stream_position()? < chunk_end {
-        let sub_header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
-        let sub_start = reader.stream_position()?;
-        let sub_end = sub_start + sub_header.actual_size() as u64;
-
-        match sub_header.chunk_type() {
-            Some(W3DChunkType::HmodelHeader) => {
-                header = Some(BinReaderExt::read_le(reader)?);
-            }
-            Some(W3DChunkType::Node)
-            | Some(W3DChunkType::CollisionNode)
-            | Some(W3DChunkType::SkinNode) => {
-                let node: W3dHModelNodeStruct = BinReaderExt::read_le(reader)?;
-                nodes.push(W3DHModelNode {
-                    render_obj_name: ww3d_core::w3d_string_from_bytes(&node.render_obj_name),
-                    pivot_idx: node.pivot_idx,
-                });
-            }
-            _ => {
-                reader.seek(SeekFrom::Start(sub_end))?;
-            }
-        }
-
-        reader.seek(SeekFrom::Start(sub_end))?;
-    }
-
-    let header =
-        header.ok_or_else(|| W3DAnimationError::MissingChunk("HModel header".to_string()))?;
-
-    Ok(W3DHModelData {
-        name: ww3d_core::w3d_string_from_bytes(&header.name),
-        hierarchy_name: ww3d_core::w3d_string_from_bytes(&header.hierarchy_name),
-        nodes,
-    })
-}
-
 /// Convert raw animation data using its named authored hierarchy.
 pub fn w3d_animation_to_hanim(
     anim_data: W3DAnimationData,
@@ -914,7 +868,7 @@ mod tests {
     #[test]
     fn adaptive_w3d_loader_preserves_unaligned_final_packet_byte() {
         let bytes = compressed_animation_with_adaptive_packet_fixture(&[8, 0, 0, 0, 0, 0, 0, 0, 0x21]);
-        let mut animation = load_w3d_animation(&mut Cursor::new(bytes), &|_| Some(1))
+        let animation = load_w3d_animation(&mut Cursor::new(bytes), &|_| Some(1))
             .unwrap().compressed_anim.unwrap();
         assert_eq!(animation.get_translation(0, 0.0).x, 2.0);
         assert_eq!(animation.get_translation(0, 15.0).x, 3.0);

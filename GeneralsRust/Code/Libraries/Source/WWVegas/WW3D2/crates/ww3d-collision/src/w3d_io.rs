@@ -1,9 +1,3 @@
-/// W3D File I/O for AABTree serialization/deserialization
-///
-/// Implements loading and saving of AABTrees from/to W3D chunk format
-/// Compatible with C++ WW3D2 chunk format
-use crate::aabtree::{AABTree, CullNode};
-use glam::Vec3;
 use std::io::{self, Read, Write};
 
 /// W3D Chunk Header

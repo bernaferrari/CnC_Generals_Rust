@@ -339,13 +339,17 @@ mod tests {
             skinned_positions: None,
             indices: Arc::from(vec![0, 1, 2, 3, 4, 5]),
             index_range: 0..6,
-            world_view: view() * world,
+            world_view: world,
         }
     }
 
-    fn view() -> glam::Mat4 {
-        // Camera at the origin looking down -Z (W3D / right-handed view).
-        glam::Mat4::look_at_rh(glam::Vec3::ZERO, glam::Vec3::NEG_Z, glam::Vec3::Y)
+    #[test]
+    fn translucent_triangles_interleave_in_view_depth_order_across_draws() {
+        let front = quad_geometry(-1.0, glam::Mat4::IDENTITY);
+        let rear = quad_geometry(-1.0, glam::Mat4::from_translation(glam::Vec3::NEG_Z * 5.0));
+        let mut pool = Vec::new();
+        pool_triangles([&front, &rear], &mut pool);
+        let order: Vec<_> = pool.iter().map(|face| (face.node, face.first_index)).collect();
+        assert_eq!(order, [(1, 3), (0, 3), (1, 0), (0, 0)]);
     }
-
 }

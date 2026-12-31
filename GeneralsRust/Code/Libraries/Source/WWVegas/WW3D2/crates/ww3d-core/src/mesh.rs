@@ -211,9 +211,6 @@ pub struct Mesh {
     /// Per-instance alpha override (0.0-1.0). Used for fading effects.
     /// C++ Reference: mesh.h - float m_opacity
     alpha_override: f32,
-    /// Material pass alpha override (0.0-1.0). Overrides material alpha channel.
-    /// C++ Reference: mesh.h - float m_matPassAlphaOverride
-    material_pass_alpha_override: f32,
     /// Material pass emissive override (0.0-1.0). Controls self-illumination strength.
     /// C++ Reference: mesh.h - float m_matPassEmissiveOverride
     material_pass_emissive_override: f32,
@@ -234,7 +231,6 @@ impl Mesh {
             visible: true,
             cached_bounding_volumes_valid: true,
             alpha_override: 1.0,                  // Full opacity by default
-            material_pass_alpha_override: 1.0,    // No alpha override by default
             material_pass_emissive_override: 1.0, // Full emissive by default
         }
     }

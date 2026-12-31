@@ -4,7 +4,7 @@
 //! unjustified `unsafe` in Rust: the list does not need pointer identity for
 //! save/ABI. Nodes live in a [`slotmap::SlotMap`]; links are generational keys.
 
-use slotmap::{DefaultKey, SlotMap};
+use slotmap::DefaultKey;
 
 /// Generational key for a list node (replaces C++ `T*`).
 pub type NodeKey = DefaultKey;
@@ -24,13 +24,4 @@ impl DLListLink {
     pub const fn new() -> Self {
         Self { _private: () }
     }
-
 }
-
-#[derive(Debug)]
-struct Node<T> {
-    value: T,
-    prev: Option<NodeKey>,
-    next: Option<NodeKey>,
-}
-

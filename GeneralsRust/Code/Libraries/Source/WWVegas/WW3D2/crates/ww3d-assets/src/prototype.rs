@@ -10,7 +10,6 @@
 // independent transforms and state.
 
 use std::any::Any;
-use std::sync::Arc;
 use ww3d_core::RenderObjClassId;
 
 use crate::assets::RenderObj;
@@ -82,61 +81,4 @@ where
     fn clone_box(&self) -> Box<dyn RenderObj> {
         Box::new(self.clone())
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use glam::Mat4;
-    use std::sync::Arc;
-
-    // Mock RenderObj for testing
-    #[derive(Debug, Clone)]
-    struct MockRenderObj {
-        name: String,
-        transform: Mat4,
-    }
-
-    impl MockRenderObj {
-        fn new(name: String) -> Self {
-            Self {
-                name,
-                transform: Mat4::IDENTITY,
-            }
-        }
-    }
-
-    impl RenderObj for MockRenderObj {
-        fn render(&self) {
-            // Mock implementation
-        }
-
-        fn get_name(&self) -> &str {
-            &self.name
-        }
-
-        fn set_transform(&mut self, transform: Mat4) {
-            self.transform = transform;
-        }
-
-        fn get_transform(&self) -> &Mat4 {
-            &self.transform
-        }
-
-        fn as_any(&self) -> &dyn Any {
-            self
-        }
-
-        fn as_any_mut(&mut self) -> &mut dyn Any {
-            self
-        }
-
-        fn clone_box(&self) -> Box<dyn RenderObj> {
-            Box::new(MockRenderObj {
-                name: self.name.clone(),
-                transform: self.transform,
-            })
-        }
-    }
-
 }

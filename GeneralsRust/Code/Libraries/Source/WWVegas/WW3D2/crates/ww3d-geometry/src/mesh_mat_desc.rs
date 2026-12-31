@@ -3,8 +3,7 @@
 //! This module handles material descriptions for meshes, including
 //! vertex materials, textures, and UV coordinates per polygon/vertex.
 
-use crate::*;
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -200,10 +199,4 @@ pub enum CullMode {
     None,
     Frontface,
     Backface,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
 }

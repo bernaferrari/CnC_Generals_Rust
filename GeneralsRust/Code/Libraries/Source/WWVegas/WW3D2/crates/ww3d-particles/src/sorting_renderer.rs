@@ -469,9 +469,3 @@ fn localize_triangle_indices(
             .saturating_add(vertex_offset),
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

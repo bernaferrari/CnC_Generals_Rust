@@ -7,9 +7,7 @@
 //! Reference: GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/shader.h (lines 55-486)
 //!           GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/shader.cpp
 
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
 
 /// Bit shift constants for shader state encoding
 /// C++ Reference: shader.h lines 58-74

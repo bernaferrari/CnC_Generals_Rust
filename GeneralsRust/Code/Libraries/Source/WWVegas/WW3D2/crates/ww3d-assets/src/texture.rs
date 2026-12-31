@@ -16,7 +16,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 use ww3d_core::errors::{W3DError, W3DResult};
 
 /// Texture format enumeration matching WW3D formats

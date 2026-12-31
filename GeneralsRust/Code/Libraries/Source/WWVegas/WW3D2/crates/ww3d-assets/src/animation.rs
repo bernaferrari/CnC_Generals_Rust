@@ -3,8 +3,6 @@
 /// This module provides animation playback, keyframe interpolation, blending,
 /// and skeleton pose calculation matching the C++ animation system (hanim.h, hanimmgr.h)
 use glam::{Mat4, Quat, Vec3};
-use std::collections::HashMap;
-use std::sync::Arc;
 
 /// Animation channel type
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

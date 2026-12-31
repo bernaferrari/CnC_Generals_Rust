@@ -15,7 +15,6 @@
 use crate::texture::TextureBase;
 use glam::Vec4;
 use std::sync::Arc;
-use ww3d_core::W3dVertexMaterialStruct;
 
 /// Shader depth compare function
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

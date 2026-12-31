@@ -259,8 +259,6 @@ pub struct BufferManager {
     device: Arc<crate::device::GpuDevice>,
     /// Managed buffers
     buffers: Vec<Arc<GpuBuffer>>,
-    /// Staging buffers for data transfer
-    staging_buffers: Vec<GpuBuffer>,
     /// Buffer allocation statistics
     stats: BufferStats,
 }
@@ -271,7 +269,6 @@ impl BufferManager {
         Self {
             device,
             buffers: Vec::new(),
-            staging_buffers: Vec::new(),
             stats: BufferStats::default(),
         }
     }

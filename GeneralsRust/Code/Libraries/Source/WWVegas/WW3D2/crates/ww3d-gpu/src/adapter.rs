@@ -4,7 +4,6 @@
 //! It handles different GPU backends and provides a unified interface for
 //! adapter discovery and capability querying.
 
-use crate::*;
 use std::fmt;
 
 /// Adapter information

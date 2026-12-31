@@ -3,18 +3,8 @@
 //! This module provides functionality for loading mesh data from various
 //! file formats including OBJ, STL, PLY, and custom WW3D formats.
 
-use crate::mesh_geometry::{MeshMaterial, MeshTriangle, MeshVertex};
 use crate::*;
-use binrw::BinRead;
-use glam::{Vec2, Vec3};
-use std::collections::HashMap;
-use std::fs;
-use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
-use ww3d_core::{
-    W3DChunkType, W3dChunkHeader, W3dMeshHeader3Struct, W3dTexCoordStruct, W3dTriangleStruct,
-    W3dVectorStruct,
-};
 
 /// Mesh loader result
 #[derive(Debug)]

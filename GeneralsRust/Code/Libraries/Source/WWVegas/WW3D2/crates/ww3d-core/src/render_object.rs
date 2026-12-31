@@ -7,7 +7,6 @@ use crate::errors::W3DResult;
 use glam::{Mat4, Vec3};
 use std::any::Any;
 use std::fmt::Debug;
-use std::sync::Arc;
 
 /// Bounding sphere for culling and intersection tests
 #[derive(Debug, Clone, Copy, PartialEq)]

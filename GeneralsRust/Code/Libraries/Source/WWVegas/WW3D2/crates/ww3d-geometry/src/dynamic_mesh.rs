@@ -3,12 +3,7 @@
 //! This module provides dynamic mesh functionality that can be modified
 //! at runtime, similar to the C++ DynamicMeshModel class.
 
-use crate::mesh_geometry::{MeshTriangle, MeshVertex};
 use crate::mesh_mat_desc::{Texture, VertexMaterial};
-use crate::render_info::RenderInfoClass;
-use crate::*;
-use glam::{Vec2, Vec3};
-use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Material info structure

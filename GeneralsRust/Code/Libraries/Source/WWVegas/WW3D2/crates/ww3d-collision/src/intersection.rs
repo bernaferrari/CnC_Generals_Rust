@@ -2,7 +2,6 @@
 //!
 //! This module handles various geometric intersection tests, ported from intersec.cpp.
 
-use crate::bounding_volumes::{AABox, OBBox};
 use glam::Vec3;
 
 // CRITICAL: Match C++ COINCIDENCE_EPSILON for near-coincident sphere detection
