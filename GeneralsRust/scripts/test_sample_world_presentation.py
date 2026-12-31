@@ -88,7 +88,7 @@ class BenchmarkSuiteTest(unittest.TestCase):
         from benchmark_world import CROWDS, SCENES, scene_args
         options = Mock(binary=Path("/build"), baseline=Path("/old"), offscreen_comparison=True,
                        repeats=2, check_scene_clock=False, cold_start=False, gpu_timings=False, headroom=False)
-        self.assertEqual(len(set(SCENES)), 10)
+        self.assertEqual(len(set(SCENES)), 11)
         for name in SCENES:
             with self.subTest(name=name):
                 args = scene_args(name, options)
@@ -103,7 +103,13 @@ class BenchmarkSuiteTest(unittest.TestCase):
                 else:
                     self.assertEqual(args.check_presentation, "full")
                     self.assertEqual(args.drive, name == "camera")
+                    self.assertEqual(args.pan_latency, name == "pan")
                     self.assertIsNone(args.baseline)
+        options.pan_latency = True
+        pan = scene_args("chain", options)
+        self.assertTrue(pan.pan_latency and pan.offscreen_comparison)
+        self.assertEqual((pan.warmup + pan.settle_ticks, pan.end_tick), (30, 210))
+        options.pan_latency = False
         options.headroom = True
         self.assertTrue(scene_args("battle", options).headroom)
         options.gpu_timings = True
@@ -207,6 +213,35 @@ class WorkloadsTest(unittest.TestCase):
             send.assert_called_with(None, "move_selected|x=575|y=0|z=1650")
             follow_unit(None, None)
             send.assert_called_with(None, "move_selected|x=1000|y=0|z=1000")
+
+    def test_next_drag_waits_for_a_complete_draw_record_for_the_previous_pointer(self):
+        from io import BytesIO
+        from sample_world_presentation import PAN_STEPS, pan_ready
+        reader = BytesIO(f"pan_draw x=99 epoch=3\npan_draw x={PAN_STEPS[0]} ".encode())
+        self.assertTrue(pan_ready(reader, 0))
+        self.assertFalse(pan_ready(reader, 1))
+        position = reader.tell()
+        reader.seek(0, 2)
+        reader.write(b"epoch=3 output=Surface queue_us=1 total_us=2\n")
+        reader.seek(position)
+        self.assertTrue(pan_ready(reader, 1))
+        self.assertFalse(pan_ready(reader, 2))
+
+    def test_pan_latency_counts_each_matching_draw_by_output_and_subtracts_queue(self):
+        from sample_world_presentation import PAN_STEPS, pan_latency_report
+        lines = [f"trace pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
+                 for x in PAN_STEPS]
+        lines[-1] = f"pan_draw x={PAN_STEPS[-1]} epoch=7 output=OcclusionFallback queue_us=1250 total_us=4000"
+        report = pan_latency_report(["unrelated", *lines])
+        self.assertEqual(report["Surface"]["accept_to_draw_ms"]["count"], 39)
+        self.assertEqual(report["Surface"]["delivery_to_draw_ms"]["median"], 2)
+        self.assertEqual(report["Surface"]["queue_ms"]["max"], 0.25)
+        self.assertEqual(report["OcclusionFallback"]["accept_to_draw_ms"]["median"], 4)
+        for invalid in ([], lines[:-1], lines[::-1], lines + [lines[0]],
+                        [lines[0].replace("epoch=7", "epoch=8"), *lines[1:]],
+                        [lines[0].replace("total_us=2250", "total_us=249"), *lines[1:]]):
+            with self.assertRaises(RuntimeError):
+                pan_latency_report(invalid)
 
     def test_camera_command_observations_measure_each_ack_separately(self):
         from sample_world_presentation import follow_unit
@@ -848,6 +883,17 @@ class MatchedBuildTest(unittest.TestCase):
                 args.pan = True
                 compare_builds(args)
                 args.pan = False
+
+            def drag(launch):
+                result = trial(launch)
+                end = "3,2,1" if seen[-1] == "A" else "4,2,1"
+                return dict(result, camera_targets=["1,2,3", end], pan_latency={"Surface": {}})
+
+            args.pan_latency = True
+            with patch("sample_world_presentation.run_once", side_effect=drag):
+                with self.assertRaisesRegex(RuntimeError, "changed destination"):
+                    compare_builds(args)
+            args.pan_latency = False
 
             def offset(launch):
                 result = trial(launch)

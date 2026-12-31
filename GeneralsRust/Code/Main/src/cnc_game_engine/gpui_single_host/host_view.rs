@@ -7,9 +7,20 @@ fn visible_error(error: &str) -> &str {
     error.split_once("\nStack backtrace:").map_or(error, |(cause, _)| cause).trim_end()
 }
 
+// Per-window diagnostic only. Delayed motion may be coalesced, and a draw
+// can still use an older worker publication after the translator has run.
+struct PendingPan {
+    epoch: u64,
+    accepted: Instant,
+    delivered: Instant,
+    x: f32,
+    eye: glam::Vec3,
+}
+
 #[derive(Default)]
 pub(super) struct Inspector {
     pub(super) enabled: bool,
+    pan: Option<PendingPan>,
     input_events: u32,
     input_peak: Duration,
     merged_moves: u32,
@@ -34,7 +45,37 @@ impl Inspector {
         self.merged_moves += 1;
     }
 
+    pub(super) fn pan_delivered(
+        &mut self,
+        engine: &CnCGameEngine,
+        accepted: Instant,
+        delivered: Instant,
+        before: glam::Vec3,
+        x: f32,
+    ) {
+        let eye = engine.game_logic.view.session_view.camera.camera_position;
+        if before != eye {
+            self.pan = Some(PendingPan {
+                epoch: engine.render.host_direct_visual_world_epoch,
+                accepted,
+                delivered,
+                x,
+                eye,
+            });
+        }
+    }
+
     pub(super) fn observe(&mut self, engine: &CnCGameEngine) {
+        if let Some(pan) = &self.pan
+            && let Some(output) = engine.render.render_pipeline.last_window_frame_output()
+            && engine.render.host_direct_visual_world_epoch == pan.epoch
+            && engine.clock.render_limit.last_draw_eye(glam::Vec3::NAN).abs_diff_eq(pan.eye, 0.001)
+        {
+            log::trace!(target: "pan_latency",
+                "pan_draw x={} epoch={} output={output:?} queue_us={} total_us={}",
+                pan.x, pan.epoch, (pan.delivered - pan.accepted).as_micros(), pan.accepted.elapsed().as_micros());
+            self.pan = None;
+        }
         if !self.enabled { return; }
         let Some(worker) = engine.simulation.sim_worker.as_ref() else { return };
         let pipe = &engine.render.render_pipeline;

@@ -5,6 +5,8 @@ complete result, so a later failure leaves earlier measurements intact.
 
     python3 scripts/benchmark_world.py --fresh-30 --gpu-timings > visible.jsonl
     python3 scripts/benchmark_world.py --headroom --fresh-30 --verify-against visible.jsonl > stress.jsonl
+    python3 scripts/benchmark_world.py --scene pan --gpu-timings
+    python3 scripts/benchmark_world.py --scene chain --pan-latency --baseline /tmp/old-generals --gpu-timings
     python3 scripts/benchmark_world.py --realtime > world.jsonl
     python3 scripts/benchmark_world.py --scene battle --scene march --baseline /tmp/old-generals --max-loss 5
 
@@ -28,7 +30,7 @@ from sample_world_presentation import (
 
 CROWDS = {name: ["--workload", name] for name in WORKLOADS}
 CROWDS.update({name: [f"--{name}"] for name in ("extreme-crowd", "town-strike", "shore-strike")})
-SCENES = [*CROWDS, "stationary", "camera"]
+SCENES = [*CROWDS, "stationary", "camera", "pan"]
 
 
 def scene_args(name, options):
@@ -39,6 +41,9 @@ def scene_args(name, options):
     if name in CROWDS:
         args += CROWDS[name] + ["--settle-ticks", "6", "--end-tick", "180",
                                 "--repeats", str(options.repeats), "--verify-digest"]
+        if vars(options).get("pan_latency"):
+            args += ["--pan-latency"]
+            args[args.index("--end-tick") + 1] = "210"
         # The visible gate already records draw traces for the camera fixtures.
         # Check the same stream during real battles, including the chain blast.
         if vars(options).get("check_budgets") and not options.baseline:
@@ -53,6 +58,8 @@ def scene_args(name, options):
                  "--end-tick", "242"]
         if name == "camera":
             args.append("--drive")
+        elif name == "pan":
+            args += ["--pan-latency", "--repeats", str(options.repeats)]
     if options.headroom:
         args.append("--headroom")
     if vars(options).get("gpu_phases"):
@@ -211,7 +218,9 @@ def main():
     parser.add_argument("--binary", type=Path, default=Path("target/play/generals"))
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--scene", action="append", choices=SCENES, help="Repeat to select scenes")
-    parser.add_argument("--repeats", type=int, default=2, help="Runs per crowd and build")
+    parser.add_argument("--pan-latency", action="store_true",
+                        help="Drive 40 measured camera drags in each explicitly selected crowd workload")
+    parser.add_argument("--repeats", type=int, default=2, help="Runs per crowd and build, or per pan scene")
     parser.add_argument("--offscreen-comparison", action="store_true")
     parser.add_argument("--check-scene-clock", action="store_true",
                         help="Verify scene order only, omitting the visible camera HUD check")
@@ -247,6 +256,8 @@ def main():
     if options.min_fresh_hz is not None and (options.offscreen_comparison or not options.min_fresh_hz > 0):
         parser.error("--min-fresh-hz requires visible measurements and a positive rate")
     scenes = options.scene or SCENES
+    if options.pan_latency and (options.soak_minutes or any(name not in WORKLOADS for name in scenes)):
+        parser.error("--pan-latency requires explicit named workloads without --soak-minutes")
     if options.require_all_ticks and options.offscreen_comparison:
         parser.error("--require-all-ticks needs a visible surface")
     if options.max_rss_growth_mib is not None and (not options.soak_minutes or not options.max_rss_growth_mib >= 0):

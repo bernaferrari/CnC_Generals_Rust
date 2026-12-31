@@ -14,6 +14,15 @@ Paired runs require a visible window by default. --offscreen-comparison
 accepts only runs where every frame used the occluded GPU path. It does
 not change window visibility or establish a visible frame rate.
 
+For a discrete camera latency run under load use --workload march --pan-latency
+--settle-ticks 6 --end-tick 210 --require-worker --hud-backend gpui --no-vsync.
+The test schedules one right drag every four logic ticks and waits for the
+previous drag to be drawn before sending the next. The timer starts on GPUI
+input acceptance, excluding control file polling, and ends when the host returns
+from rendering the changed camera. Queue time is included. Surface and occluded
+draws are separate. GPU completion and physical display latency are unmeasured.
+Use stationary runs for throughput comparisons because panning changes culling.
+
 The window is 1920x1080 logical pixels. Check render_size in the report for
 the actual resolution. --crowd-4k requires a 3840x2160 backing surface.
 FPS uses the host's surface frame counter. A native asynchronous submit may
@@ -389,7 +398,56 @@ def frame_timings(status, submissions):
     return counters
 
 
-def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None, require_visible=False):
+# Unique logical pointer coordinates identify a missing, merged or stale
+# event without adding diagnostic IDs to gameplay commands.
+PAN_STEPS = tuple((920 if i % 2 else 780) + i for i in range(40))
+
+
+def pan_ready(reader, index):
+    # A late worker publication may cross two scheduled inputs. Never send
+    # the second while the first is still queued or waiting for a draw.
+    if index == 0:
+        return True
+    expected = f"pan_draw x={PAN_STEPS[index - 1]} ".encode()
+    while True:
+        start = reader.tell()
+        line = reader.readline()
+        if not line.endswith(b"\n"):
+            reader.seek(start)
+            return False
+        if expected in line:
+            return True
+
+
+def pan_latency_report(lines):
+    """GPUI input acceptance through the first matching camera draw on the CPU."""
+    rows = []
+    for line in lines:
+        if "pan_draw " not in line:
+            continue
+        fields = dict(item.split("=", 1) for item in line.split("pan_draw ", 1)[1].split())
+        queue, total = int(fields["queue_us"]), int(fields["total_us"])
+        if not 0 <= queue <= total or fields["output"] not in ("Surface", "OcclusionFallback"):
+            raise RuntimeError(f"Invalid pan timing: {fields}")
+        rows.append((int(fields["x"]), int(fields["epoch"]), fields["output"], queue, total))
+    observed = tuple(row[0] for row in rows)
+    if observed != PAN_STEPS or len({row[1] for row in rows}) != 1:
+        raise RuntimeError(f"Expected {len(PAN_STEPS)} ordered pan draws in one match, got {observed}")
+    report = {}
+    for output in ("Surface", "OcclusionFallback"):
+        samples = [(q, t) for _, _, kind, q, t in rows if kind == output]
+        if samples:
+            report[output] = {
+                "queue_ms": metric_stats([q / 1000 for q, _ in samples]),
+                "delivery_to_draw_ms": metric_stats([(t - q) / 1000 for q, t in samples]),
+                "accept_to_draw_ms": metric_stats([t / 1000 for _, t in samples]),
+            }
+    return report
+
+
+def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60,
+           end_tick=None, require_visible=False, pan_reader=None):
+    pan_index = 0
     surface = SurfaceWindow(warmup, end_tick)
     worker_peaks = {}
     deadline = time.monotonic() + 90 + warmup / 30
@@ -435,7 +493,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 if not math.isclose(period, 1000 / limit, abs_tol=0.001):
                     raise RuntimeError(f"Expected {limit} Hz cap, host reported {period} ms")
                 first = status
-                if pan:
+                if pan or pan_reader is not None:
                     send(directory, "gpui_pointer|right_down|860|420")
                 start = now
                 deadline = start + seconds + 5
@@ -536,9 +594,14 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                     samples.append(point)
                     next_sample = elapsed + 5.
                 if done:
-                    if pan:
-                        send(directory, "gpui_pointer|right_up|860|420")
+                    if pan or pan_reader is not None:
+                        x = PAN_STEPS[pan_index - 1] if pan_index else 860
+                        send(directory, f"gpui_pointer|right_up|{x}|420")
                     break
+            if (first and pan_reader is not None and pan_index < len(PAN_STEPS)
+                    and tick >= warmup + (pan_index + 1) * 4 and pan_ready(pan_reader, pan_index)):
+                send(directory, f"gpui_pointer|right_drag|{PAN_STEPS[pan_index]}|420")
+                pan_index += 1
             if first and pan:
                 # Drive input independently of status publication. Sampling
                 # once per output frame can starve the next drag on a late poll.
@@ -1216,6 +1279,8 @@ def private_game_host(args, *, reuse=False, trace=False, options="", handoff=Fal
                        GENERALS_GOLDEN_LOGIC_FRAME=str(args.end_tick), GENERALS_GOLDEN_STATE="ingame")
         if trace or args.check_presentation:
             env["RUST_LOG"] = "error,presentation_clock=trace"
+        if args.pan_latency:
+            env["RUST_LOG"] += ",pan_latency=trace"
         if handoff:
             env["RUST_LOG"] += ",match_handoff=trace"
             # Lone Eagle exercises logic RNG during the continuation window.
@@ -1256,7 +1321,7 @@ def private_game_host(args, *, reuse=False, trace=False, options="", handoff=Fal
             env["GENERALS_GPU_PHASES"] = "1"
         if args.gpu_timings:
             env["GENERALS_GPU_TIMINGS"] = "1"
-        capture_log = handoff or trace or args.gpu_timings or args.require_worker or args.check_presentation
+        capture_log = handoff or trace or args.pan_latency or args.gpu_timings or args.require_worker or args.check_presentation
         with (timing_log.open("wb") if capture_log else nullcontext()) as log, subprocess.Popen(
             command, stdout=subprocess.DEVNULL, stderr=log, env=env
         ) as process:
@@ -1331,9 +1396,12 @@ def measure_match(args, process, directory, timing_log, log, sequence):
     # An interpolated frame can still show the pre-spawn camera
     # immediately after admission. Use the same tick range on both
     # builds without changing when the fixture issues its orders.
-    report = sample(process, directory, args.seconds, args.warmup + args.settle_ticks,
-                    states, args.memory,
-                    args.pan, args.limit, args.end_tick, require_visible=args.require_visible)
+    with (timing_log.open("rb") if args.pan_latency else nullcontext()) as pan_reader:
+        if pan_reader is not None:
+            pan_reader.seek(offset)
+        report = sample(process, directory, args.seconds, args.warmup + args.settle_ticks,
+                        states, args.memory, args.pan, args.limit, args.end_tick,
+                        require_visible=args.require_visible, pan_reader=pan_reader)
     if log:
         with timing_log.open("rb") as reader:
             reader.seek(offset)
@@ -1341,6 +1409,8 @@ def measure_match(args, process, directory, timing_log, log, sequence):
         failure = next((line for line in lines if "Engine render failed:" in line), None)
         if failure:
             raise RuntimeError(f"Invalid frame timing after a render failure: {failure}")
+        if args.pan_latency:
+            report["pan_latency"] = pan_latency_report(lines)
         if args.check_presentation:
             require_hud = args.drive and args.check_presentation == "full"
             report["presentation"] = check_presentation(
@@ -1424,7 +1494,7 @@ def compare_builds(args):
 
 def paired_report(args, runs, order):
     offscreen = args.offscreen_comparison
-    origin = None
+    origin = destination = None
     for key, group in runs.items():
         for result in group:
             if offscreen and (result["fps"] != 0 or result["occlusion_fps"] <= 0
@@ -1441,7 +1511,12 @@ def paired_report(args, runs, order):
                 origin = start
             if start != origin:
                 raise RuntimeError(f"{key} camera origin changed from {origin} to {start}")
-            if not args.pan and (start != end or result.get("camera_change_tick") is not None):
+            if vars(args).get("pan_latency"):
+                if destination is None:
+                    destination = end
+                if start == end or destination != end or not result.get("pan_latency"):
+                    raise RuntimeError(f"{key} missing matched camera drag or changed destination {end}")
+            elif not args.pan and (start != end or result.get("camera_change_tick") is not None):
                 raise RuntimeError(f"{key} camera moved during a stationary comparison "
                                    f"at tick {result.get('camera_change_tick')}")
     all_runs = runs["baseline"] + runs["candidate"]
@@ -1543,6 +1618,8 @@ def parse_args(argv=None):
                         help="Aim the single missile at a river and reveal the scene for inspection. Defaults to direct Heartland Shield at 4K.")
     parser.add_argument("--nuclear-crowd", action="store_true",
                         help="256 infantry including 64 launchers, 12 tanks and one live neutron missile")
+    parser.add_argument("--pan-latency", action="store_true",
+                        help="Time 40 discrete GPUI camera drags from acceptance to matching draw")
     parser.add_argument("--pan", action="store_true",
                         help="Exercise right-drag through GPUI in a debug build on Lone Eagle")
     parser.add_argument("--drive", action="store_true",
@@ -1595,6 +1672,9 @@ def parse_args(argv=None):
         parser.error("--crowd-4k requires --meadow, --crowd or --nuclear-crowd")
     if args.crowd and (args.drive or not args.scene):
         parser.error("--crowd requires a skirmish map and cannot be combined with --drive")
+    if args.pan_latency and (args.drive or args.pan or not (args.workload or args.scene == "Lone Eagle")
+                             or not args.end_tick or args.end_tick <= args.warmup + args.settle_ticks + 4 * len(PAN_STEPS)):
+        parser.error("--pan-latency requires Lone Eagle or a workload, no other drive, and over 160 measured ticks")
     if args.pan and (args.drive or args.scene != "Lone Eagle"):
         parser.error("--pan requires --lone-eagle and cannot be combined with --drive")
     if args.drive and args.scene != "Lone Eagle":
@@ -1687,6 +1767,7 @@ def measure_suite(cases):
         options = argparse.Namespace(**vars(first))
         options.binary = stage(first.binary)
         options.crowd_4k = any(args.crowd_4k for _, args in cases)
+        options.pan_latency = any(args.pan_latency for _, args in cases)
         with game_session(options, reuse=True, trace=trace) as trial:
             for index, (name, args) in enumerate(cases):
                 print(f"Measuring {name}", file=sys.stderr)

@@ -203,7 +203,9 @@ impl GeneralsGpuiHostView {
         };
         let busy = engine.game_logic.is_simulating();
         let delayed = busy || !self.input.is_empty();
-        let (at, timed_click) = input.timing(self.inspector.enabled, delayed);
+        let trace_drag = matches!(&input, Input::Motion(m, _) if m.pressed_button == Some(gpui::MouseButton::Right))
+            && log::log_enabled!(target: "pan_latency", log::Level::Trace);
+        let (at, timed_click) = input.timing(self.inspector.enabled || trace_drag, delayed);
         // Only an already-established camera drag is safe to sample once per
         // draw. A queued key, command, or new press can change that meaning.
         let pan = matches!(&input, Input::Motion(m, _) if m.pressed_button.is_some())
@@ -262,7 +264,18 @@ impl GeneralsGpuiHostView {
                 Input::OverHud(p, button) => self.release_over_hud(p, button),
                 Input::Cancel => self.cancel_mouse_capture(),
                 Input::Exit => engine.pointer.mouse_cursor_seen = false,
-                Input::Motion(event, hovered) => self.battlefield_motion(&event, hovered),
+                Input::Motion(event, hovered) => {
+                    let trace = delivery.at.filter(|_| {
+                        event.pressed_button == Some(gpui::MouseButton::Right)
+                            && log::log_enabled!(target: "pan_latency", log::Level::Trace)
+                    }).map(|at| (at, Instant::now(), engine.game_logic.view.session_view.camera.camera_position));
+                    self.battlefield_motion(&event, hovered);
+                    if let Some((at, delivered, before)) = trace
+                        && let Some(engine) = self.engine.as_ref()
+                    {
+                        self.inspector.pan_delivered(engine, at, delivered, before, event.position.x.into());
+                    }
+                }
                 Input::Wheel(event) => self.forward_scroll(&event),
                 Input::Pinch(event) => self.forward_pinch(&event),
                 Input::Key(key, down, repeat, keypad) => {
