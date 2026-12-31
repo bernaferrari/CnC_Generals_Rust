@@ -150,7 +150,7 @@ impl FrameSubmitState {
         frame_encoder: CommandBuffer,
         frame_index: u64,
         capture: Option<CommandBuffer>,
-    ) {
+    ) -> wgpu::SubmissionIndex {
         let mut pending = std::mem::take(&mut *self.pending.lock());
         pending.sort_by_key(|pending| pending.phase as u8);
 
@@ -168,7 +168,7 @@ impl FrameSubmitState {
         buffers.extend(after);
         buffers.extend(capture);
 
-        queue.submit(buffers);
+        let submitted = queue.submit(buffers);
         self.last_frame_submit_count.store(1, Ordering::SeqCst);
         self.total_owned_submits.fetch_add(1, Ordering::SeqCst);
         self.frame_index_at_submit
@@ -178,6 +178,7 @@ impl FrameSubmitState {
         if submit_debug_enabled() {
             eprintln!("w3d-frame-submit frame={frame_index} count=1");
         }
+        submitted
     }
 
     #[cfg(test)]

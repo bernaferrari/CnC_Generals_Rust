@@ -442,6 +442,24 @@ impl Engine {
                         // composited (common for non-interactive smoke). Keep
                         // drawing into a COPY_SRC fallback so screenshots and
                         // live_frame residuals still observe real GPU content.
+                        let wait_started = Instant::now();
+                        surface::reserve_fallback(
+                            &mut surface_state.fallback_submissions,
+                            surface_state.config.desired_maximum_frame_latency,
+                            |index| {
+                                self.device
+                                    .poll(wgpu::PollType::Wait {
+                                        submission_index: Some(index.clone()),
+                                        timeout: Some(Duration::from_secs(5)),
+                                    })
+                                    .map(|_| ())
+                                    .map_err(|err| EngineError::Rendering(format!(
+                                        "waiting for occluded frame: {err}"
+                                    )))
+                            },
+                        )?;
+                        stats_probe.waits.acquire += wait_started.elapsed();
+                        stats_probe.record_started = Instant::now();
                         let view = surface_state.occlusion_fallback.color_view();
                         let depth_view = surface_state
                             .occlusion_fallback
@@ -537,7 +555,7 @@ impl Engine {
             depth_view: _,
             color_texture,
             mut surface_texture,
-            rendered_offscreen: _,
+            rendered_offscreen,
             start_time,
             mut stats_probe,
             frame_index: _,
@@ -585,9 +603,12 @@ impl Engine {
         );
         // Frame-owned submit: uploads + this encoder + overlays in one queue.submit.
         let submit_started = Instant::now();
-        self.frame_submit
-            .lock()
-            .submit_with_capture(&self.queue, command_buffer, self.frame_index, capture);
+        let submitted = self.frame_submit.lock().submit_with_capture(
+            &self.queue, command_buffer, self.frame_index, capture,
+        );
+        if rendered_offscreen && let SurfaceMode::Windowed(window) = &mut self.surface {
+            window.fallback_submissions.push_back(submitted);
+        }
         submission.queue_submit = submit_started.elapsed();
         self.poll_captures();
         if let Some(pending) = readback {

@@ -22,8 +22,23 @@ pub(super) struct WindowSurfaceState {
     /// COPY_SRC target used when Metal returns Occluded/Timeout so present-frame
     /// gates can still read a real GPU backbuffer instead of the procedural PNG.
     pub(super) occlusion_fallback: HeadlessTarget,
+    pub(super) fallback_submissions: VecDeque<wgpu::SubmissionIndex>,
     /// Present modes the surface supports (for swap-interval changes).
     present_modes: Vec<wgpu::PresentMode>,
+}
+
+/// The fallback texture has no swapchain to limit outstanding draws.
+/// Retire only the oldest required submission. Keep it on a failed wait.
+pub(super) fn reserve_fallback<T, E>(
+    pending: &mut VecDeque<T>,
+    latency: u32,
+    mut wait: impl FnMut(&T) -> Result<(), E>,
+) -> Result<(), E> {
+    while pending.len() >= latency.max(1) as usize {
+        wait(&pending[0])?;
+        pending.pop_front();
+    }
+    Ok(())
 }
 
 /// Keep the safe handle provider alive so a lost surface can be recreated
@@ -160,6 +175,7 @@ impl WindowSurfaceState {
             config: surface_config,
             depth,
             occlusion_fallback,
+            fallback_submissions: VecDeque::new(),
             present_modes: capabilities.present_modes,
         }
     }
@@ -462,6 +478,34 @@ fn select_alpha_mode(supported: &[wgpu::CompositeAlphaMode]) -> wgpu::CompositeA
 mod tests {
     use super::acquire_with_recovery;
     use ww3d_gpu::GpuError::*;
+
+    #[test]
+    fn fallback_limits_queued_frames_and_retries_failed_waits_in_order() {
+        use super::reserve_fallback;
+        use std::collections::VecDeque;
+
+        let mut pending = VecDeque::new();
+        let mut retired = Vec::new();
+        for frame in 1..=180 {
+            reserve_fallback(&mut pending, 2, |&id| {
+                retired.push(id);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            pending.push_back(frame);
+            assert!(pending.len() <= 2);
+        }
+        assert_eq!(retired, (1..=178).collect::<Vec<_>>());
+        assert_eq!(reserve_fallback(&mut pending, 2, |&id| Err(id)), Err(179));
+        assert_eq!(pending, [179, 180]);
+        reserve_fallback(&mut pending, 1, |&id| {
+            retired.push(id);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(retired, (1..=180).collect::<Vec<_>>());
+        assert!(pending.is_empty());
+    }
 
     #[test]
     fn stale_surface_reconfigures_before_one_retry() {
