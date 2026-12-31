@@ -12,23 +12,12 @@ use game_engine::common::system::upgrade::UpgradeMuxData;
 use game_engine::common::thing::module::NameKeyType;
 
 /// Module data describing the unpause special power upgrade.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct UnpauseSpecialPowerUpgradeModuleData {
     module_tag_name_key: NameKeyType,
     pub upgrade_mux_data: UpgradeMuxData,
     special_power_template: Option<Arc<SpecialPowerTemplate>>,
     unresolved_template: Option<AsciiString>,
-}
-
-impl Default for UnpauseSpecialPowerUpgradeModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            upgrade_mux_data: UpgradeMuxData::default(),
-            special_power_template: None,
-            unresolved_template: None,
-        }
-    }
 }
 
 impl_module_data!(UnpauseSpecialPowerUpgradeModuleData);
@@ -60,7 +49,7 @@ impl UnpauseSpecialPowerUpgradeModuleData {
             |ini, data, key, tokens| {
                 if key.eq_ignore_ascii_case("SpecialPowerTemplate") {
                     let token = tokens.first().ok_or(INIError::InvalidData)?;
-                    let name = AsciiString::from(*token);
+                    let name = AsciiString::from(token);
                     data.special_power_template = load_template(ini, &name);
                     data.unresolved_template = data.special_power_template.is_none().then_some(name);
                     Ok(true)

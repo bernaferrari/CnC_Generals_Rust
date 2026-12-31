@@ -272,8 +272,8 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Admit an already-resolved archive snapshot transactionally. Definitions
-    /// are immutable content; neither parsing nor rejection invokes callbacks.
+    /// Test fixtures can supply detached rows without constructing a retail archive.
+    #[cfg(test)]
     pub(in crate::game_logic) fn admit_weapon_content_snapshot(
         &mut self,
         weapons: Vec<(String, generals_sim::weapon::WeaponDefinition)>,
