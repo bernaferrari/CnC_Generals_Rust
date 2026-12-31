@@ -54,8 +54,8 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
     peer.add_player(Player::new(1, Team::USA, "Commander", true).with_script_identity("SameSide"));
     source.add_ai_opponent(1, Team::USA, generals_game_domain::AIDifficulty::Hard);
 
-    let mut source_engine = ScriptEngine::new().unwrap();
-    let mut peer_engine = ScriptEngine::new().unwrap();
+    let source_engine = ScriptEngine::new().unwrap();
+    let peer_engine = ScriptEngine::new().unwrap();
     source_engine.set_global_difficulty(GameDifficulty::Easy);
     peer_engine.set_global_difficulty(GameDifficulty::Easy);
     source_engine
@@ -75,7 +75,7 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
     // A side list can run with no installed player, such as an on-map
     // script in a world that has not admitted its roster yet.
     let mut world = GameLogic::new();
-    let mut engine = ScriptEngine::new().unwrap();
+    let engine = ScriptEngine::new().unwrap();
     engine.set_global_difficulty(GameDifficulty::Hard);
     engine
         .set_script_list_for_player(0, Some(difficulty_scripts()))

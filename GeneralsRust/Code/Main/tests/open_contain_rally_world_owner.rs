@@ -135,11 +135,11 @@ fn open_contain_rally_is_owned_by_same_id_receivers_and_restores_exit_continuati
     );
 
     let builder = SnapshotBuilder::new();
-    let mut saved = builder
+    let saved = builder
         .create_world_snapshot(&first)
         .expect("capture first owner's container state");
     let bytes = saved.to_bytes().unwrap();
-    let mut decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)

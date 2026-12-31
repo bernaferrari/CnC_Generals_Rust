@@ -60,7 +60,9 @@ fn outer_owner_clones_share_state_and_return_independent_snapshots() {
     assert_eq!(stats.log_entries_written, 2);
     assert_eq!(stats.total_log_size, contents.len() as u64);
     stats.log_entries_written = 900;
-    assert_eq!(other.get_stats().log_entries_written, 2);
+    let current = other.get_stats().log_entries_written;
+    assert_ne!(current, stats.log_entries_written);
+    assert_eq!(current, 2);
     let mut timers = other.get_performance_stats();
     assert_eq!(timers["shared"].samples.len(), 1);
     timers.get_mut("shared").unwrap().samples.clear();

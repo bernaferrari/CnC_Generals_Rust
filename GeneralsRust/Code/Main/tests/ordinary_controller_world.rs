@@ -286,7 +286,7 @@ fn queued_ordinary_path_with_moving_occupant_survives_save_and_peer_interleaving
     peer.set_pathfinding_static_block(3, 4, true);
 
     let builder = generals_main::save_load::SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
+    let snapshot = builder.create_world_snapshot(&owner).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
     let decoded = generals_main::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, restored_mover) = world(&map, false);
@@ -359,7 +359,7 @@ fn queued_ordinary_path_with_crushable_fixed_occupant_survives_save_and_peer_int
         .can_crush_or_squish(peer.host_object(peer_occupant).unwrap(), false));
 
     let builder = generals_main::save_load::SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
+    let snapshot = builder.create_world_snapshot(&owner).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
     let decoded = generals_main::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, restored_mover) = world(&map, false);

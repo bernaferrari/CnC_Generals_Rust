@@ -34,7 +34,7 @@ fn world(seed: u32) -> (GameLogic, generals_main::game_logic::ObjectId) {
 
 #[test]
 fn interleaved_emp_sparks_use_receiving_rng_and_particle_registry() {
-    let (mut first, first_victim) = world(0xA11C_E001);
+    let (first, first_victim) = world(0xA11C_E001);
     let (mut second, second_victim) = world(0xB22D_F002);
     assert_eq!(
         first_victim, second_victim,

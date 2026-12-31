@@ -1,6 +1,6 @@
 //! Real save-file round trips retain receiving-world resources and positions.
 use game_engine::common::{ini::INILoadType, rts::player_template::PlayerTemplateStore};
-use generals_main::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+use generals_main::game_logic::{GameLogic, Player, Team};
 use generals_main::save_load::SaveFileManager;
 use generals_main::skirmish_config::{
     SkirmishPlayerTemplateSelection, apply_skirmish_config, golden_skirmish_config,
