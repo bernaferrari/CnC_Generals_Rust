@@ -2,12 +2,13 @@
 //! acceleration, swept collision response and arrival checks.
 use super::*;
 use generals_sim::pathfinding::SURFACE_GROUND;
-use rts_traffic::fleet::{Fleet, Settings, Unit};
-use rts_traffic::throat;
+use rts_traffic::fleet::Unit;
 
 impl GameLogic {
-    pub(super) fn plan_fleet(&self, crowd: &mut Crowd) {
+    pub(super) fn plan_fleet(&mut self, crowd: &mut Crowd) {
         crowd.plans.clear();
+        crowd.gate_orders.clear();
+        crowd.alignment.clear();
         if !self.rules.motion_rules.enhanced() {
             return;
         }
@@ -54,84 +55,174 @@ impl GameLogic {
             agents.push(agent);
             goals.push(goal.to_array());
         }
-        // The single-file controller is for a local vehicle queue.
-        // Walkers still use the full fleet snapshot and the swept pass.
-        let passage = if agents.len() <= 128 && agents.iter().any(|u| !u.walker && u.speed > 0.) {
-            let mut vehicles = agents.clone();
-            for u in &mut vehicles {
-                if u.walker {
-                    u.direction = [0.; 2];
-                }
-            }
-            throat::guide_with_lead(
-                &vehicles,
-                &goals,
-                grid.origin().xz().to_array(),
-                grid.grid_size(),
-                1.5,
-                |x, y| {
-                    let cell = crate::game_logic::pathfinding::GridPos::new(x, y);
-                    !grid.in_logical_extent(cell)
-                        || grid.is_static_blocked(cell)
-                        || !grid.cell_passable_for(cell, SURFACE_GROUND, false)
-                },
-            )
-        } else {
-            Vec::new()
-        };
-        let mut planner = Fleet::with_settings(Settings {
-            steering: 0.8,
-            walker_steering: 0.2,
-            ..Settings::default()
-        });
-        // A route can begin inside an impassable tile. A second disc
-        // veto would freeze the mover there. The game's swept hull check
-        // still validates the actual turn and displacement every tick.
-        let advice = planner.plan(&agents, 1. / generals_sim::time::LOGIC_HZ as f32, |_, _| {
-            false
-        });
-        crowd.plans.extend(
-            agents
-                .iter()
-                .zip(advice)
-                .enumerate()
-                .map(|(i, (a, result))| {
-                    if a.direction == [0., 0.] || a.speed <= 0. {
-                        return None;
-                    }
-                    let want = Vec3::new(a.direction[0], 0., a.direction[1]);
-                    let velocity = passage
-                        .get(i)
-                        .copied()
-                        .flatten()
-                        .map(|v| limited_velocity(v, 0.))
-                        .unwrap_or_else(|| follow(a, result.velocity));
-                    Some(PreparedPlan {
-                        want,
-                        left: a.distance,
-                        plan: Plan {
-                            course: Some(route_course(want, a.speed, velocity)),
-                            ..Plan::default()
-                        },
-                    })
-                }),
+        // Keep hostile crush targets out of a driver's avoidance layer
+        // only when every active chassis can legally run them over.
+        // The host still owns combat and collision response.
+        if agents.len() <= 128 {
+            separate_crush_targets(self, crowd, &mut agents);
+        }
+        let advice = self.kit_driver.plan(
+            self.timing.frame,
+            &agents,
+            &goals,
+            grid.origin().xz().to_array(),
+            grid.grid_size(),
+            &|x, y| {
+                let cell = crate::game_logic::pathfinding::GridPos::new(x, y);
+                !grid.in_logical_extent(cell)
+                    || grid.is_static_blocked(cell)
+                    || !grid.cell_passable_for(cell, SURFACE_GROUND, false)
+            },
         );
+        for (i, (a, result)) in agents.iter().zip(advice).enumerate() {
+            if a.direction == [0.; 2] || a.speed <= 0. {
+                crowd.plans.push(None);
+                continue;
+            }
+            let id = crowd.bodies[i].id;
+            let want = Vec3::new(a.direction[0], 0., a.direction[1]);
+            let post = Vec2::from_array(goals[i]);
+            if result.gate {
+                crowd.gate_orders.insert(id, (post, result.alignment));
+            }
+            crowd.plans.push(Some(PreparedPlan {
+                want,
+                left: a.distance,
+                plan: Plan {
+                    course: Some(route_course(want, a.speed, result.velocity)),
+                    stop_at_post: result.park && room.bound_for(id, post),
+                    ..Plan::default()
+                },
+            }));
+        }
     }
 }
 
-// The host already brakes and stops at the final post. Preserve that
-// approach within one hull length. A moving column needs a minimum
-// request to overcome the host's own additional braking behind a leader.
-fn follow(unit: &Unit, velocity: [f32; 2]) -> [f32; 2] {
-    if unit.distance < 2. * unit.half_length {
-        return (Vec2::from_array(unit.direction) * unit.speed).to_array();
+fn separate_crush_targets(world: &GameLogic, crowd: &Crowd, agents: &mut [Unit]) {
+    let drivers: Vec<_> = agents
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| !a.walker && a.speed > 0.)
+        .filter_map(|(i, _)| world.objects.get(&crowd.bodies[i].id))
+        .collect();
+    if drivers.is_empty() {
+        return;
     }
-    limited_velocity(velocity, 0.15 * unit.speed)
+    for (b, a) in crowd.bodies.iter().zip(agents) {
+        if b.is_walker
+            && let Some(peer) = world.objects.get(&b.id)
+            && drivers.iter().all(|driver| world.may_ram(driver, peer))
+        {
+            a.layer = u8::MAX;
+        }
+    }
 }
 
-fn limited_velocity(velocity: [f32; 2], minimum: f32) -> [f32; 2] {
-    let v = Vec2::from_array(velocity);
-    (v.normalize_or_zero() * v.length().max(minimum)).to_array()
+impl GameLogic {
+    pub(super) fn fleet_course(
+        &self,
+        crowd: &mut Crowd,
+        o: &Object,
+        want: Vec3,
+        left: f32,
+    ) -> Option<Course> {
+        if !self.rules.motion_rules.enhanced()
+            || o.motion.locomotor.moving_backwards
+            || GroundRole::active(o).is_none()
+        {
+            return None;
+        }
+        let index = *crowd.places.get(&o.id)? as usize;
+        let body = &crowd.bodies[index];
+        // A short route lead alone is not a parking instruction. Recheck
+        // the current assignment here, including on a direct call.
+        if crowd.plans.is_empty()
+            && !body.is_walker
+            && left.is_finite()
+            && !reserved_leg(o)
+            && !o.movement.has_next_path_node()
+            && let Some(post) = o.motion.navigation.requested_destination
+        {
+            let radius = 0.35 * (body.disc_offset + body.radius);
+            if left < radius
+                && want.xz().dot(body.axis) < 0.7
+                && body.at.distance_squared(post.xz()) < radius * radius
+                && self
+                    .logistics
+                    .field_operations
+                    .fieldcraft
+                    .room
+                    .bound_for(o.id, post.xz())
+            {
+                crowd.stop_at_post.push(o.id);
+            }
+        }
+        if crowd.plans.is_empty() && body.is_walker {
+            return self.foot_contact(crowd, o, body, want);
+        }
+        let prepared = crowd.plans.get_mut(index)?.take()?;
+        if let Some((post, alignment)) = crowd.gate_orders.remove(&o.id) {
+            // The opening is anchored to the final order. A route lead
+            // may slide along the shoulder while the vehicle queues.
+            let target = o
+                .motion
+                .navigation
+                .requested_destination
+                .or(o.movement.target_position)?;
+            if post != target.xz() {
+                return None;
+            }
+            if let Some(align) = alignment {
+                crowd.alignment.insert(o.id, align);
+            }
+        } else if !prepared.fits(want, left) {
+            return None;
+        }
+        let plan = prepared.plan;
+        if plan.stop_at_post && !reserved_leg(o) {
+            crowd.stop_at_post.push(o.id);
+        }
+        // Preserve the host's once-only handling of explicit requests.
+        // The fleet generates velocities only and never asks a parked
+        // bystander to change its order.
+        for (id, direction) in plan.asked {
+            crowd.request_yield(id, o.id, direction);
+        }
+        plan.course
+    }
+
+    // Between surveys the only pedestrian override is at immediate
+    // contact. A stalled walker can resume through opposing walkers, but
+    // approaches a chassis at a crawl under the normal collision sweep.
+    fn foot_contact(&self, crowd: &Crowd, o: &Object, body: &Body, want: Vec3) -> Option<Course> {
+        let hold = Course {
+            heading: want,
+            speed_limit: 0.,
+        };
+        if crowd.queue.get(&o.id).is_some_and(|gap| *gap <= 0.) {
+            return Some(hold);
+        }
+        let mut opposed = false;
+        for peer in crowd.near(body.at, body.radius + crowd.widest) {
+            let separation = peer.at - body.at;
+            let reach = body.radius + peer.radius + peer.disc_offset;
+            if peer.id == o.id
+                || peer.layer != body.layer
+                || separation.dot(want.xz()) < 0.
+                || separation.length_squared() > reach * reach
+            {
+                continue;
+            }
+            if !peer.is_walker {
+                return Some(Course {
+                    heading: want,
+                    speed_limit: o.march_speed(self.rules.motion_rules) * 0.25,
+                });
+            }
+            opposed |= peer.velocity.dot(want.xz()) < 0.;
+        }
+        (opposed && o.motion.blocking.standstill.1 < Object::IMPATIENT).then_some(hold)
+    }
 }
 
 fn route_course(want: Vec3, pace: f32, [x, z]: [f32; 2]) -> Course {
@@ -145,6 +236,7 @@ fn route_course(want: Vec3, pace: f32, [x, z]: [f32; 2]) -> Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kit_driver::follow_at;
     use generals_sim::world_rules::MotionRules;
 
     #[test]
@@ -166,10 +258,10 @@ mod tests {
             half_length: 5.,
             ..Unit::default()
         };
-        assert_eq!(follow(&u, [0., 0.]), [0., 0.]);
-        assert_eq!(follow(&u, [0., 1.]), [0., 1.5]);
+        assert_eq!(follow_at(&u, [0., 0.], 0.15), [0., 0.]);
+        assert_eq!(follow_at(&u, [0., 1.], 0.15), [0., 1.5]);
         u.distance = 9.;
-        assert_eq!(follow(&u, [0., 1.]), [10., 0.]);
+        assert_eq!(follow_at(&u, [0., 1.], 0.15), [10., 0.]);
     }
 
     #[test]

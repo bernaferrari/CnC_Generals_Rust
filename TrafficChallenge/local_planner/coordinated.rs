@@ -7,6 +7,8 @@ use traffic_challenge::{Agent as Actor, Command, DT, Grid, Kind};
 
 #[derive(Default)]
 pub struct Coordinated {
+    routes: super::routes::Routes,
+    march: Option<super::straight::March>,
     queue: Option<Queue>,
     router: Option<Router>,
     fleet: Fleet,
@@ -29,10 +31,18 @@ impl Coordinated {
     pub fn plan(&mut self, tick: u32, grid: &Grid, actors: &[Actor], out: &mut [Command]) {
         if tick == 0 || self.revision != grid.revision {
             self.orders.clear();
+            self.march = super::straight::March::new(grid, actors);
             self.queue = Queue::new(grid, actors);
             self.router = None;
             self.revision = grid.revision;
             self.stalled.clear();
+        }
+        if let Some(m) = &self.march {
+            if m.plan(actors, out) {
+                return;
+            }
+            out.fill(Command::default());
+            self.march = None;
         }
         if let Some(q) = &mut self.queue {
             if q.plan(grid, actors, out) {
@@ -64,6 +74,7 @@ impl Coordinated {
         if !self.orders.iter().copied().eq(orders()) {
             self.orders.clear();
             self.orders.extend(orders());
+            self.routes.reset(actors.len());
             self.issued = tick;
             self.stalled.clear();
             self.delays = if lanes {
@@ -80,11 +91,24 @@ impl Coordinated {
         }
         let targets = router.guide(&self.trips);
         self.units.clear();
+        let mut searches = 0;
         self.stalled.resize(actors.len(), 0);
         for (id, a) in actors.iter().enumerate().filter(|(_, a)| a.active()) {
             let trip = self.trips[id];
-            let to = Vec2::from_array(targets[id]) - a.pos;
-            let left = if targets[id] == trip.goal {
+            // Limit bursts when an entire front stalls at once.
+            if searches < 2 && self.stalled[id] >= 30 && self.routes.request(grid, id, a) {
+                searches += 1;
+            }
+            let recovering = self.routes.active(id);
+            let target = if recovering {
+                self.routes
+                    .guide(id, a.pos, grid.cell)
+                    .unwrap_or_else(|| Vec2::from_array(trip.goal))
+            } else {
+                Vec2::from_array(targets[id])
+            };
+            let to = target - a.pos;
+            let left = if target.to_array() == trip.goal {
                 to.length()
             } else {
                 f32::INFINITY
@@ -136,11 +160,13 @@ impl Coordinated {
         }
         let advice = self.fleet.plan(&self.units, DT, |p, r| blocked(grid, p, r));
         for (u, cmd) in self.units.iter().zip(advice) {
-            out[u.id as usize] = Command {
+            let id = u.id as usize;
+            let recovering = self.routes.active(id);
+            out[id] = Command {
                 velocity: cmd.velocity.into(),
-                reverse: lanes
+                reverse: (lanes || recovering)
                     && !u.walker
-                    && u.distance < 100.
+                    && (u.distance < 100. || (recovering && u.stalled >= 15))
                     && (u.direction[0] * u.forward[0] + u.direction[1] * u.forward[1]) < -0.5,
             };
         }

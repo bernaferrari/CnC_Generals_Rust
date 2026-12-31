@@ -1,6 +1,8 @@
 //! External native benchmark consumer. Keep both the referee and the kit unchanged.
 mod coordinated;
 mod passage;
+mod routes;
+mod straight;
 
 use rts_traffic::{Agent, Planner};
 use traffic_challenge::{DT, baselines, evaluation, scenarios, solver};
@@ -10,7 +12,11 @@ fn main() {
         "scene,seed,solver,settled,ordered,worst_group,jam_s,turn_deg,overlap_pair_s,final_overlaps,wall_ticks,planner_p95_ms,tick_p95_ms,score"
     );
     let seed = std::env::var("SEED").map_or(0, |s| s.parse().expect("integer SEED"));
-    for name in std::env::args().skip(1) {
+    let mut courses = std::env::args().skip(1).collect::<Vec<_>>();
+    if courses == ["all"] {
+        courses = scenarios::all().map(str::to_owned).collect();
+    }
+    for name in courses {
         let scene = scenarios::build(&name, seed).expect("unknown Traffic Challenge course");
         let mut modes = if std::env::var_os("KIT_ONLY").is_some() {
             vec!["kit"]
@@ -237,4 +243,71 @@ mod tests {
         let many = scenarios::build("thousand", 0).unwrap();
         assert!(passage::Queue::new(&many.grid, &many.agents).is_none());
     }
+}
+
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    #[test]
+    fn clear_lanes_finish_without_swerving() {
+        for name in ["open", "intersection"] {
+            for seed in 0..128 {
+                let scene = scenarios::build(name, seed).unwrap();
+                let mut driver = coordinated::Coordinated::default();
+                let r = evaluation::run(
+                    &scene,
+                    seed,
+                    |tick, grid, actors, out| driver.plan(tick, grid, actors, out),
+                    None,
+                )
+                .unwrap()
+                .outcome;
+                assert_eq!(
+                    (r.settled, r.wall_ticks, r.final_overlaps),
+                    (r.ordered, 0, 0),
+                    "{name} {seed}"
+                );
+                assert_eq!(r.overlap_pair_s, 0., "{name} {seed}");
+                assert!(
+                    r.turn_deg_per_unit < 0.1 && r.jam_s_per_unit < 0.01,
+                    "{name} {seed} {} {}",
+                    r.turn_deg_per_unit,
+                    r.jam_s_per_unit
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn intersection_rechecks_the_exit_and_relinquishes_changed_orders() {
+    let mut scene = scenarios::build("intersection", 0).unwrap();
+    let plan = straight::March::new(&scene.grid, &scene.agents).unwrap();
+    let mut commands = vec![Default::default(); scene.agents.len()];
+    // A fresh snapshot still showing every car at the start cannot
+    // release the slower vehicles just because time has elapsed.
+    assert!(plan.plan(&scene.agents, &mut commands));
+    for (a, c) in scene.agents.iter().zip(&commands) {
+        if a.kind == traffic_challenge::Kind::Tank {
+            assert!(c.velocity.length() < scene.grid.speed(a.kind));
+        }
+    }
+    for a in &mut scene.agents {
+        if a.kind == traffic_challenge::Kind::Car {
+            a.pos = a.goal.unwrap();
+        }
+    }
+    assert!(plan.plan(&scene.agents, &mut commands));
+    for (a, c) in scene.agents.iter().zip(&commands) {
+        if a.kind == traffic_challenge::Kind::Tank {
+            assert!((c.velocity.length() - scene.grid.speed(a.kind)).abs() < 0.01);
+        }
+    }
+    scene.agents[0].goal = None;
+    assert!(!plan.plan(&scene.agents, &mut commands));
+    let mut blocked = scenarios::build("open", 0).unwrap();
+    let (x, y) = blocked.grid.tile(blocked.agents[0].goal.unwrap());
+    blocked.grid.block(x as usize, y as usize);
+    assert!(straight::March::new(&blocked.grid, &blocked.agents).is_none());
 }

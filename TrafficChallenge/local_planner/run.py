@@ -42,7 +42,7 @@ rts-motion-kit = {{path={kit}}}
     shutil.copy(args.challenge / "Cargo.lock", build / "Cargo.lock")
     (build / "src").mkdir()
     shutil.copy(HERE / "compare.rs", build / "src/main.rs")
-    for module in ["coordinated.rs", "passage.rs"]:
+    for module in ["coordinated.rs", "passage.rs", "straight.rs", "routes.rs"]:
         shutil.copy(HERE / module, build / "src" / module)
     if args.check:
         run("cargo", "test", "--release", "--quiet", cwd=build, stdout=sys.stderr)
@@ -83,6 +83,13 @@ def regressions(course, old, new):
     ]
 
 
+def replace_hook(file, old, new):
+    text = file.read_text()
+    if text.count(old) != 1:
+        raise SystemExit(f"Review changed hook in {file.name}: {old}")
+    file.write_text(text.replace(old, new))
+
+
 def install_adapter(main, kit):
     traffic = dependency(kit / "crates/traffic")
     tick = main / "src/game_logic/world_tick"
@@ -101,20 +108,14 @@ def install_adapter(main, kit):
     # directly until the next snapshot. Never consult the native search.
     source.write_text(
         original[: original.index(start)]
-        + start
+        + start.replace("&self", "&mut self")
         + """
         self.plan_fleet(crowd);
     }
 """
         + signature
         + """
-        if !self.rules.motion_rules.enhanced() || o.motion.locomotor.moving_backwards
-            || GroundRole::active(o).is_none() {
-            return None;
-        }
-        let index = *crowd.places.get(&o.id)? as usize;
-        crowd.plans.get_mut(index)?.take()
-            .filter(|p| p.fits(want, left))?.plan.course
+        self.fleet_course(crowd, o, want, left)
     }
 }
 mod adapter;
@@ -136,8 +137,72 @@ mod adapter;
         for hook in hooks:
             if text.count(hook) != 1:
                 raise SystemExit(f"Review changed hook in {name}: {hook}")
-            text = text.replace(hook + "\n", "")
+            replacement = ""
+            if "step_aside" in hook:
+                # Parking is part of order completion. The native yield
+                # controller used to deliver this list as a side effect.
+                replacement = (
+                    "        self.logistics.field_operations.fieldcraft.halt"
+                    ".append(&mut travel_pass.crowd.stop_at_post);\n"
+                )
+            text = text.replace(hook + "\n", replacement)
+        if name == "crowd.rs":
+            field = "    stop_at_post: Vec<ObjectId>,"
+            if text.count(field) != 1:
+                raise SystemExit("Review changed parking handoff")
+            text = text.replace(field, "    pub(super) " + field.lstrip())
         path.write_text(text)
+    # All scratch memory belongs to this world. No session or thread globals.
+    src = main / "src"
+    shutil.copy(HERE / "controller.rs", src / "kit_driver.rs")
+    with (src / "lib.rs").open("a") as library:
+        library.write("\nmod kit_driver;\n")
+    host = src / "game_logic/game_logic"
+    replace_hook(
+        host / "host.rs",
+        "pub struct GameLogic {",
+        "pub struct GameLogic {\n    pub(crate) kit_driver: crate::kit_driver::Controller,",
+    )
+    replace_hook(
+        host / "construct.rs",
+        "            timing: Default::default(),",
+        "            kit_driver: Default::default(),\n            timing: Default::default(),",
+    )
+    replace_hook(
+        tick / "crowd.rs",
+        "pub(super) struct Crowd {",
+        """pub(super) struct Crowd {
+    gate_orders: FxHashMap<ObjectId, (Vec2, Option<crate::kit_driver::Alignment>)>,
+    pub(super) alignment: FxHashMap<ObjectId, crate::kit_driver::Alignment>,""",
+    )
+    # An exact-fit driver needs the same actuator authority as the control.
+    # Countersteer against split grip and correct cross-track velocity before
+    # the host integrates the hull. Never ask the host for a lane or a heading.
+    march = tick / "movement_support/march.rs"
+    replace_hook(
+        march,
+        "            aim.redirect(course.heading);",
+        """            aim.redirect(course.heading);
+            if travel_pass.crowd.alignment.contains_key(&id) {
+                rates.pull = 0.;
+            }""",
+    )
+    chassis = march.with_suffix("") / "chassis.rs"
+    constrain = """            aim.constrain_turn(
+                obj, &self.pathfinding_system.grid, self.rules.motion_rules, goal, travel_pass,
+            );"""
+    replace_hook(
+        chassis,
+        constrain,
+        constrain
+        + """
+            if let Some(command) = travel_pass.crowd.alignment.get(&id) {
+                let vel = obj.physical_velocity();
+                let speed = obj.march_speed(self.rules.motion_rules);
+                let flat = command.apply([vel.x, vel.z], speed);
+                obj.set_physical_velocity(glam::Vec3::new(flat[0], vel.y, flat[1]));
+            }""",
+    )
     with (main / "Cargo.toml").open("a") as manifest:
         manifest.write(f"\n[dependencies.rts-traffic]\npath = {traffic}\n")
     shutil.copy(HERE / "adapter.rs", source.with_suffix("") / "adapter.rs")
@@ -156,15 +221,14 @@ def game(args, build):
             raise SystemExit("Could not export game sources")
     rust = build / "GeneralsRust"
     main = rust / "Code/Main"
-    courses = args.courses or [
-        "men",
-        "army",
-        "gate",
-        "thousand-return-clear",
-        "thousand",
-        "horde",
-        "legion",
-    ]
+    courses = (
+        args.courses
+        or (
+            "one tanks men army join swap through nudge mind pile gate mow break duel "
+            "thousand-return-clear thousand-return thousand-outbound thousand-staggered "
+            "thousand horde legion"
+        ).split()
+    )
     target = rust / "target"
     environment = dict(os.environ, CARGO_TARGET_DIR=str(target))
     profile = ["--profile", "play", "-p", "generals_main"]
@@ -199,7 +263,9 @@ def game(args, build):
                 "--config",
                 "profile.play.package.generals_main.codegen-units=64",
                 "--lib",
+                "--",
                 "steering::adapter::tests::local_planner_",
+                "kit_driver::tests::",
                 cwd=rust,
                 env=environment,
                 stdout=subprocess.PIPE,
@@ -208,18 +274,20 @@ def game(args, build):
             )
             print(checked.stdout, flush=True)
             checked.check_returncode()
-            if "3 passed;" not in checked.stdout:
-                raise SystemExit("Expected three adapter regression tests")
+            if "4 passed;" not in checked.stdout:
+                raise SystemExit("Expected four local planner regression tests")
         for course in courses:
             print(f"{trial} {course}", flush=True)
             before = os.times()
-            output = run(
+            result = run(
                 executable,
                 course,
                 cwd=ROOT / "GeneralsRust",
                 stdout=subprocess.PIPE,
                 text=True,
-            ).stdout
+                check=False,
+            )
+            output = result.stdout
             after = os.times()
             print(output, end="", flush=True)
             if os.name == "posix":
@@ -229,11 +297,18 @@ def game(args, build):
                     f"Process CPU {user + system:.2f}s (user {user:.2f}s, system {system:.2f}s)",
                     flush=True,
                 )
+            if result.returncode:
+                failures.append(f"{trial} {course} exited with {result.returncode}")
+                continue
             if args.check:
-                stats = game_metrics(output)
+                try:
+                    stats = game_metrics(output)
+                except ValueError as error:
+                    failures.append(f"{trial} {course} {error}")
+                    continue
                 if trial == "control":
                     controls[course] = stats
-                else:
+                elif course in controls:
                     failures.extend(regressions(course, controls[course], stats))
     if failures:
         raise SystemExit("\n".join(failures))
