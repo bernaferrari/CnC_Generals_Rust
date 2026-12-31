@@ -36,18 +36,31 @@ impl QuickloadPresentation {
     }
 }
 
-struct FrameCommands {
-    commands: Vec<String>,
-    quickload_received: Option<Instant>,
+/// Only GPUI events can be deferred without first collecting the worker.
+/// Keep the original runtime line intact for the engine's argument parser.
+#[derive(Debug, PartialEq)]
+enum FrameCommand<'a> {
+    Pointer(&'a str),
+    Key(&'a str),
+    Quickload(&'a str),
+    World(&'a str),
 }
 
-enum CommandDispatch {
-    Update { collecting: bool },
-    MatchChanged,
-}
+impl<'a> FrameCommand<'a> {
+    fn classify(line: &'a str) -> Self {
+        let mut parts = line.splitn(2, '|');
+        let name = parts.next().unwrap_or_default();
+        match (name, parts.next()) {
+            ("gpui_pointer", Some(args)) => Self::Pointer(args),
+            ("gpui_key", Some(key)) => Self::Key(key),
+            _ if name.trim().eq_ignore_ascii_case("quickload") => Self::Quickload(line),
+            _ => Self::World(line),
+        }
+    }
 
-fn requires_command_world(command: &str) -> bool {
-    !command.starts_with("gpui_pointer|") && !command.starts_with("gpui_key|")
+    fn needs_world(&self) -> bool {
+        matches!(self, Self::World(_) | Self::Quickload(_))
+    }
 }
 
 // Shell.cpp:448-475 posts a clear when the startup shell map is disabled.
@@ -61,16 +74,10 @@ fn direct_map_waits_for_clear(
     use game_engine::common::message_stream::GameMessageType;
     pending.deferred_clear_pending()
         || pending.receiving_clear_command_pending()
-        || stream.get_messages().iter().any(|msg| {
-            matches!(msg.get_type(), GameMessageType::ClearGameData)
-        })
-}
-
-fn quickload_command(command: &str) -> bool {
-    command
-        .split('|')
-        .next()
-        .is_some_and(|name| name.trim().eq_ignore_ascii_case("quickload"))
+        || stream
+            .get_messages()
+            .iter()
+            .any(|msg| matches!(msg.get_type(), GameMessageType::ClearGameData))
 }
 
 /// Publish every command result. Only successful loads that replaced the
@@ -87,9 +94,7 @@ fn apply_and_publish_command(
     if let Err(error) = &applied {
         warn!("GPUI runtime command failed: {error}");
     }
-    let ack_start = quickload_received
-        .filter(|_| quickload_command(command))
-        .map(|received| (received, Instant::now()));
+    let ack_start = quickload_received.map(|received| (received, Instant::now()));
     let snapshot = engine.runtime_host_status_snapshot();
     bridge.publish_status(&snapshot);
     if let Some((received, publish)) = ack_start
@@ -198,50 +203,55 @@ impl GeneralsGpuiHostView {
         Ok(())
     }
 
-    /// The entire batch crosses one worker barrier before build plans run.
-    fn drain_frame_commands(&mut self) -> Option<FrameCommands> {
-        let commands = self
+    fn dispatch_pending_input(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FrameStep<bool> {
+        // drive_frame_update can submit as well as collect. Run all earlier
+        // input before either a submission or an explicit host command.
+        self.drain_input();
+        let lines = self
             .runtime_bridge
             .as_mut()
             .map(|bridge| bridge.drain_commands())
             .unwrap_or_default();
+        let commands: Vec<_> = lines
+            .iter()
+            .map(|line| FrameCommand::classify(line))
+            .collect();
         // Measure from command receipt, including any in-flight worker tick.
         let quickload_received = (!commands.is_empty()
             && crate::save_load::load_profile::enabled()
-            && commands.iter().any(|command| quickload_command(command)))
+            && commands
+                .iter()
+                .any(|cmd| matches!(cmd, FrameCommand::Quickload(_))))
         .then(Instant::now);
-        // All explicit commands share one barrier, including crowd probes.
-        // Synthetic pointer events enter the regular input queue instead.
-        if commands
-            .iter()
-            .any(|command| requires_command_world(command))
-            && !self.acquire_command_world()
-        {
-            return None;
+        // The entire batch crosses one worker barrier before build plans run.
+        if commands.iter().any(FrameCommand::needs_world) && !self.acquire_command_world() {
+            cx.notify();
+            return Break(if self.init_error.is_some() {
+                Stop
+            } else {
+                Wait
+            });
         }
         if let Some(received) = quickload_received {
             log::debug!(target: "quickload", "phase=worker_handoff us={}", received.elapsed().as_micros());
         }
-
-        Some(FrameCommands {
-            commands,
-            quickload_received,
-        })
+        self.dispatch_frame_commands(commands, quickload_received, window, cx)
     }
 
     fn dispatch_frame_commands(
         &mut self,
-        batch: FrameCommands,
+        commands: Vec<FrameCommand<'_>>,
+        quickload_received: Option<Instant>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> CommandDispatch {
+    ) -> FrameStep<bool> {
         let Some(engine) = self.engine.as_mut() else {
-            return CommandDispatch::Update { collecting: false };
+            return Break(Stop);
         };
-        let FrameCommands {
-            commands,
-            quickload_received,
-        } = batch;
         let collecting = engine.game_logic.is_simulating();
         if !collecting {
             engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
@@ -250,6 +260,26 @@ impl GeneralsGpuiHostView {
         // A normal GPUI session neither polls files nor builds snapshots.
         if let Some(bridge) = self.runtime_bridge.as_mut() {
             for command in commands {
+                let (command, received) = match command {
+                    FrameCommand::Pointer(args) => {
+                        if let Some(pointer) =
+                            host_input::probe_pointer(args, window.viewport_size())
+                        {
+                            self.scripted = Some((Instant::now(), pointer.position));
+                            window.defer(cx, move |window, cx| pointer.dispatch(window, cx));
+                        }
+                        continue;
+                    }
+                    FrameCommand::Key(key) => {
+                        let key = host_input::probe_key(key);
+                        window.defer(cx, move |window, cx| {
+                            window.dispatch_keystroke(key, cx);
+                        });
+                        continue;
+                    }
+                    FrameCommand::Quickload(line) => (line, quickload_received),
+                    FrameCommand::World(line) => (line, None),
+                };
                 // Opt-in crowd benchmarks and deterministic state digests
                 // are active in both debug and release builds only when
                 // GENERALS_CROWD_PROBE is set for a local skirmish.
@@ -270,14 +300,14 @@ impl GeneralsGpuiHostView {
                         bridge.publish_status(&engine.runtime_host_status_snapshot());
                         probe.append_status(None);
                         cx.notify();
-                        return CommandDispatch::MatchChanged;
+                        return Break(Wait);
                     }
                     if matches!(
-                        command.as_str(),
+                        command,
                         "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
                     ) {
                         engine.host.last_gameplay_cmd =
-                            crowd_probe::crowd_probe(engine, &command, probe);
+                            crowd_probe::crowd_probe(engine, command, probe);
                         if engine.host.last_gameplay_cmd.starts_with("crowd_ready:") {
                             let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                             probe.activate(digest);
@@ -324,26 +354,11 @@ impl GeneralsGpuiHostView {
                     engine.with_build_plans(|plans, engine| plans.probe_queue(engine));
                     continue;
                 }
-                if let Some(args) = command.strip_prefix("gpui_pointer|") {
-                    if let Some(pointer) = host_input::probe_pointer(args, window.viewport_size()) {
-                        self.scripted = Some((std::time::Instant::now(), pointer.position));
-                        window.defer(cx, move |window, cx| pointer.dispatch(window, cx));
-                    }
-                    continue;
-                }
-                if let Some(key) = command.strip_prefix("gpui_key|") {
-                    let key = host_input::probe_key(key);
-                    window.defer(cx, move |window, cx| {
-                        window.dispatch_keystroke(key, cx);
-                    });
-                    continue;
-                }
-
                 apply_and_publish_command(
                     engine,
                     bridge,
-                    &command,
-                    quickload_received,
+                    command,
+                    received,
                     &mut self.pending_quickload,
                 );
                 if let Some(probe) = self.crowd_probe.as_ref() {
@@ -354,7 +369,7 @@ impl GeneralsGpuiHostView {
             bridge.flush_capture(engine);
         }
 
-        CommandDispatch::Update { collecting }
+        Continue(collecting)
     }
 
     pub(super) fn step_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -384,28 +399,6 @@ impl GeneralsGpuiHostView {
         self.finish_presentation(window, cx, restoring, draw.presented)?;
         self.update_cursor(cx);
         Continue(())
-    }
-
-    fn dispatch_pending_input(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> FrameStep<bool> {
-        // drive_frame_update can submit as well as collect. Run all earlier
-        // input before either a submission or an explicit host command.
-        self.drain_input();
-        let Some(batch) = self.drain_frame_commands() else {
-            cx.notify();
-            return Break(if self.init_error.is_some() {
-                Stop
-            } else {
-                Wait
-            });
-        };
-        match self.dispatch_frame_commands(batch, window, cx) {
-            CommandDispatch::Update { collecting } => Continue(collecting),
-            CommandDispatch::MatchChanged => Break(Wait),
-        }
     }
 
     fn update_world(
@@ -488,7 +481,10 @@ impl GeneralsGpuiHostView {
             && let Ok(map) = std::env::var("GENERALS_PROBE_DIRECT_MAP")
             && let Some(engine) = self.engine.as_mut()
         {
-            if direct_map_waits_for_clear(engine.host_message_stream(), &engine.game_logic.timing.replay_pending) {
+            if direct_map_waits_for_clear(
+                engine.host_message_stream(),
+                &engine.game_logic.timing.replay_pending,
+            ) {
                 cx.notify();
                 return Break(Wait);
             }
@@ -630,15 +626,29 @@ mod tests {
 
     #[test]
     fn synthetic_input_defers_to_gpui_but_commands_require_the_world() {
-        use super::{quickload_command, requires_command_world};
+        use super::FrameCommand::{self, *};
 
-        assert!(!requires_command_world("gpui_pointer|move"));
-        assert!(!requires_command_world("gpui_key|escape"));
-        assert!(requires_command_world("probe_crowd_digest"));
-        assert!(requires_command_world("quickload"));
-        assert!(quickload_command(" QuickLoad |slot=quicksave"));
-        assert!(!quickload_command("gpui_key|quickload"));
-        assert!(!quickload_command("quicksave"));
+        let events = ["gpui_pointer|move|1", "gpui_key|quickload"].map(FrameCommand::classify);
+        assert_eq!(events, [Pointer("move|1"), Key("quickload")]);
+        assert!(!events.iter().any(FrameCommand::needs_world));
+
+        let load = " QuickLoad |slot=quicksave";
+        let mixed = ["gpui_key|escape", load, "probe_crowd_digest"].map(FrameCommand::classify);
+        assert_eq!(
+            mixed,
+            [Key("escape"), Quickload(load), World("probe_crowd_digest")]
+        );
+        assert!(mixed.iter().any(FrameCommand::needs_world));
+        assert!(FrameCommand::classify("quickload").needs_world());
+        for line in [
+            "gpui_key",
+            "GPUI_POINTER|move",
+            "quicksave",
+            "quickload_extra",
+        ] {
+            assert_eq!(FrameCommand::classify(line), World(line));
+            assert!(FrameCommand::classify(line).needs_world());
+        }
     }
 
     #[test]
