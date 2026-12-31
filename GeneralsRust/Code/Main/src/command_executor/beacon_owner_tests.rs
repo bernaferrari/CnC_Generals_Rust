@@ -316,3 +316,95 @@ fn actual_host_beacon_update_observes_strict_pulse_boundary_in_its_own_radar() {
     assert_eq!(pulses(&peer), 1);
     assert_eq!(pulses(&owner), 1);
 }
+
+#[cfg(feature = "game_client")]
+#[test]
+fn beacon_smoke_tints_only_the_system_created_for_this_beacon() {
+    use crate::game_logic::{NativeViewEffects, ScriptPresentationEffects};
+    use game_client::effects::{ParticleSystemManager, ParticleSystemTemplate};
+
+    const WHITE: &str = "BeaconSmokeFFFFFF";
+    fn manager() -> ParticleSystemManager {
+        let mut manager = ParticleSystemManager::new();
+        let mut template = ParticleSystemTemplate::new(WHITE.into());
+        template.info_mut().color_keys[1].frame = 10;
+        template.info_mut().color_keys[1].color = [1.; 3];
+        manager.register_template(std::sync::Arc::new(template));
+        manager.finish_definition_admission();
+        manager
+    }
+
+    struct View {
+        receiving: ParticleSystemManager,
+        peer: ParticleSystemManager,
+        loans: usize,
+    }
+    impl NativeViewEffects for View {
+        fn particle_systems_mut(&mut self) -> Option<&mut ParticleSystemManager> {
+            // A third loan after lookup and creation would resolve the same
+            // numeric system ID in another match.
+            self.loans += 1;
+            Some(if self.loans < 3 {
+                &mut self.receiving
+            } else {
+                &mut self.peer
+            })
+        }
+        fn local_player_id(&self) -> u32 {
+            0
+        }
+        fn host_epoch(&self) -> u64 {
+            1
+        }
+        fn sample_slave(
+            &mut self,
+            _: &crate::game_logic::NativeSlaveSource,
+            _: &str,
+        ) -> crate::presentation_frame::camera::build::SlaveCameraSample {
+            unreachable!()
+        }
+        fn retire_physical_object_drawable(
+            &mut self,
+            _: &crate::game_logic::NativeObjectRetirement<'_>,
+        ) -> Result<(), String> {
+            unreachable!()
+        }
+        fn admit_factory_drawable(
+            &mut self,
+            _: crate::game_logic::NativeFactoryDrawableSource,
+            _: game_client::core::game_client::NativeDrawableBirthContext,
+            _: &mut game_engine::common::thing::module_factory::ModuleFactory,
+        ) -> Result<(), String> {
+            unreachable!()
+        }
+        fn body_visual_changed(
+            &mut self,
+            _: &crate::game_logic::NativeBodyVisualChange,
+            _: Option<&mut dyn game_client::drawable::drawable::NativeAmbientAudio>,
+        ) -> Result<bool, String> {
+            unreachable!()
+        }
+    }
+
+    let mut logic = world();
+    logic.get_player_mut(0).unwrap().color_rgb = (255, 0, 0);
+    let beacon = place(&mut logic, 0, "red");
+    let mut view = View {
+        receiving: manager(),
+        peer: manager(),
+        loans: 0,
+    };
+    let id = view.peer.create_preset_system_at(WHITE, Vec3::ZERO).unwrap();
+    tick_live_beacon_client_updates_with_effects(
+        &mut logic,
+        &mut ScriptPresentationEffects {
+            view: Some(&mut view),
+            ..Default::default()
+        },
+    );
+    let smoke = view.receiving.find_particle_system(id).unwrap();
+    assert_eq!(smoke.attached_object_id(), beacon.0);
+    let peer = view.peer.find_particle_system(id).unwrap();
+    assert_eq!(peer.info().color_keys[1].color, [1.; 3]);
+    assert_eq!(smoke.info().color_keys[1].color, [1., 0., 0.]);
+}

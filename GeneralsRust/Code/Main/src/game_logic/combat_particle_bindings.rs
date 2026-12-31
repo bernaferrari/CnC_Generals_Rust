@@ -162,6 +162,57 @@ where
     }
 }
 
+impl CombatParticleHost {
+    /// BeaconClientUpdate.cpp:72–96 tints the white fallback on the very
+    /// system it just attached. Keep one receiving loan across all three steps.
+    pub(crate) fn attach_beacon_smoke(
+        &mut self,
+        object: ObjectId,
+        position: Vec3,
+        frame: u32,
+        color: generals_game_domain::primitives::Color,
+        is_shrouded: bool,
+        owner: &mut dyn ParticleBindingAccess,
+    ) -> Option<u32> {
+        use game_engine::common::thing::beacon_client_update::resolve_beacon_smoke_template_with_lookup;
+
+        #[cfg(feature = "game_client")]
+        let mut manager = owner.particle_systems_mut();
+        #[cfg(feature = "game_client")]
+        let exists = |name: &str| {
+            manager
+                .as_deref()
+                .is_some_and(|m| m.find_template(name).is_some())
+        };
+        #[cfg(not(feature = "game_client"))]
+        let exists = |_: &str| false;
+        let (template, tint) = resolve_beacon_smoke_template_with_lookup(color, exists)
+            .unwrap_or_else(|| {
+                (
+                    format!("BeaconSmoke{:02X}{:02X}{:02X}", color.r, color.g, color.b),
+                    Some(color),
+                )
+            });
+        #[cfg(feature = "game_client")]
+        let owner = &mut manager;
+        #[cfg(not(feature = "game_client"))]
+        let _ = tint;
+        let id = self.attach_named_to_object_with_visibility(
+            object,
+            position,
+            frame,
+            &template,
+            is_shrouded,
+            owner,
+        )?;
+        #[cfg(feature = "game_client")]
+        if let Some(tint) = tint {
+            self.receipts.tint_beacon_smoke(id, tint, owner);
+        }
+        Some(id)
+    }
+}
+
 #[cfg(feature = "game_client")]
 impl CombatParticleHost {
     pub(crate) fn set_emp_spark_delay(

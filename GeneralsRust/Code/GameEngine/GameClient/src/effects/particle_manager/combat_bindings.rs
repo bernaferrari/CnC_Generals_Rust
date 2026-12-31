@@ -71,6 +71,18 @@ impl CombatParticleBindings {
         manager.find_particle_system_mut(binding.id)
     }
 
+    /// Apply the house color only to the receiving beacon's fallback system.
+    pub fn tint_beacon_smoke(
+        &self,
+        host_id: u32,
+        color: generals_game_domain::primitives::Color,
+        owner: &mut dyn ParticleBindingAccess,
+    ) {
+        if let Some(system) = self.bound_system_mut(host_id, owner) {
+            system.tint_all_colors([color.r, color.g, color.b].map(|c| f32::from(c) / 255.0));
+        }
+    }
+
     pub fn set_initial_delay(
         &self,
         host_id: u32,

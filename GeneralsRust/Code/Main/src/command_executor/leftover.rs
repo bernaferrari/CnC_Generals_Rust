@@ -1048,9 +1048,7 @@ pub fn tick_live_beacon_client_updates_with_effects(
     logic: &mut GameLogic,
     effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
 ) {
-    use game_engine::common::thing::beacon_client_update::{
-        BeaconClientUpdateModuleData, resolve_beacon_smoke_template_with_lookup,
-    };
+    use game_engine::common::thing::beacon_client_update::BeaconClientUpdateModuleData;
 
     let frame = logic.timing.frame;
     let pulse_data = BeaconClientUpdateModuleData::default();
@@ -1096,43 +1094,15 @@ pub fn tick_live_beacon_client_updates_with_effects(
                 .map(|p| p.color_rgb)
                 .unwrap_or((255, 255, 255));
             let color = generals_game_domain::primitives::Color::rgb(rgb.0, rgb.1, rgb.2);
-            #[cfg(feature = "game_client")]
-            let smoke_template = {
-                let manager = crate::game_logic::combat_particles::ParticleBindingAccess::particle_systems_mut(effects);
-                resolve_beacon_smoke_template_with_lookup(color, |name| {
-                    manager.as_deref().is_some_and(|manager| manager.find_template(name).is_some())
-                })
-            };
-            #[cfg(not(feature = "game_client"))]
-            let smoke_template = resolve_beacon_smoke_template_with_lookup(color, |_| false);
-            let (template, tint) = smoke_template.unwrap_or_else(|| {
-                (
-                    format!("BeaconSmoke{:02X}{:02X}{:02X}", rgb.0, rgb.1, rgb.2),
-                    Some(color),
-                )
-            });
             let is_shrouded = logic.host_fx_object_is_shrouded(id.0);
-            if let Some(smoke_id) = logic
-                .combat_particles_mut()
-                .attach_named_to_object_with_visibility(
-                    id,
-                    pos,
-                    frame,
-                    &template,
-                    is_shrouded,
-                    effects,
-                )
-            {
-                #[cfg(feature = "game_client")]
-                if let Some(tint) = tint
-                    && let Some(client_id) = logic
-                        .combat_particles()
-                        .get(smoke_id)
-                        .and_then(|e| e.client_system_id)
-                        && let Some(manager) = crate::game_logic::combat_particles::ParticleBindingAccess::particle_systems_mut(effects)
-                            && let Some(system) = manager.find_particle_system_mut(client_id) {
-                                system.tint_all_colors([tint.r as f32 / 255.0, tint.g as f32 / 255.0, tint.b as f32 / 255.0]);
-                            }
+            if let Some(smoke_id) = logic.combat_particles_mut().attach_beacon_smoke(
+                id,
+                pos,
+                frame,
+                color,
+                is_shrouded,
+                effects,
+            ) {
                 logic.mission.beacons.beacon_client.set_smoke(id, smoke_id);
                 if hidden {
                     logic.combat_particles_mut().deactivate(smoke_id, effects);
