@@ -117,17 +117,7 @@ impl EdgeMesh {
         shadow_length_scale: f32,
         out: &mut Vec<[f32; 4]>,
     ) {
-        let light_dir = if shadow_length_scale > 0.0 && shadow_length_scale.is_finite() {
-            let horiz = (light_dir.x * light_dir.x + light_dir.z * light_dir.z).sqrt();
-            let min_drop = horiz * shadow_length_scale;
-            if -light_dir.y < min_drop {
-                Vec3::new(light_dir.x, -min_drop, light_dir.z).normalize_or_zero()
-            } else {
-                light_dir
-            }
-        } else {
-            light_dir
-        };
+        let light_dir = super::sun_shadow::caster_direction(light_dir, shadow_length_scale);
         let world: Vec<Vec3> = self
             .positions
             .iter()

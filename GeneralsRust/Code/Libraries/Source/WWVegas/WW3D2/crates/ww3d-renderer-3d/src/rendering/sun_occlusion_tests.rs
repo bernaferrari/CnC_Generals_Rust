@@ -1,12 +1,15 @@
 //! Trace a sun ray from real depth against a single submitted triangle.
 //! No acceleration structure support or game assets are required.
 use super::*;
-use crate::sun_occlusion::{SunOcclusion, SunOcclusionFrame, SunShadowMask};
+use crate::sun_occlusion::{
+    OpaqueCasterCache, OpaqueGeometry, SunOcclusion, SunOcclusionFrame, SunShadowMask,
+};
 use glam::{Mat4, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 #[derive(Default)]
 struct TriangleRay {
+    geometry: OpaqueCasterCache<OpaqueGeometry>,
     mask: Option<SunShadowMask>,
     pipeline: Option<wgpu::ComputePipeline>,
     decline: bool,
@@ -38,21 +41,22 @@ impl SunOcclusion for TriangleRay {
             aspect: wgpu::TextureAspect::DepthOnly,
             ..Default::default()
         });
-        let caster = input.scene.casters().next().unwrap();
-        let mut triangles = caster.geometry.opaque_triangles();
-        let triangle = triangles.next().unwrap();
-        assert!(triangles.next().is_none());
-        let vertices = triangle.vindex.map(|index| {
-            let v = &caster.geometry.vertices()[index as usize];
-            caster
-                .world_from_local
-                .transform_point3(Vec3::new(v.x, v.y, v.z))
-                .extend(1.)
-                .to_array()
+        let instances = self.geometry.prepare(input.scene, Some)?;
+        let [instance] = instances.as_slice() else {
+            return None;
+        };
+        let [triangle] = instance.resource.triangles.as_slice() else {
+            return None;
+        };
+        let rows = instance.transform_rows();
+        let vertices = triangle.map(|index| {
+            let point = Vec3::from_array(instance.resource.positions[index as usize]).extend(1.);
+            let dot = |start| glam::Vec4::from_slice(&rows[start..start + 4]).dot(point);
+            [dot(0), dot(4), dot(8), 1.]
         });
         let mut data = input.receivers.world_from_clip.to_cols_array_2d().to_vec();
         data.push(input.receivers.viewport.rect);
-        data.push((-input.scene.direction).extend(0.).to_array());
+        data.push(instance.toward_sun.extend(0.).to_array());
         data.extend(vertices);
         let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("test_sun_triangle"),

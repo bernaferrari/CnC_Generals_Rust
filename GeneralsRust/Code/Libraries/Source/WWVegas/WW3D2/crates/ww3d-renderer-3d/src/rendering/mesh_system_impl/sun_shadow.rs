@@ -68,6 +68,21 @@ pub struct RigidCaster<'a> {
     pub projected_shroud: bool,
 }
 
+/// W3DVolumetricShadow.cpp:2045 clamps shallow sun angles per model.
+pub(crate) fn caster_direction(light_dir: Vec3, shadow_length_scale: f32) -> Vec3 {
+    if shadow_length_scale > 0.0 && shadow_length_scale.is_finite() {
+        let horiz = (light_dir.x * light_dir.x + light_dir.z * light_dir.z).sqrt();
+        let min_drop = horiz * shadow_length_scale;
+        if -light_dir.y < min_drop {
+            Vec3::new(light_dir.x, -min_drop, light_dir.z).normalize_or_zero()
+        } else {
+            light_dir
+        }
+    } else {
+        light_dir
+    }
+}
+
 /// Original unwelded geometry. Material face indices address these triangles,
 /// not stencil edges or reordered GPU draw indices.
 #[derive(Clone, Copy)]

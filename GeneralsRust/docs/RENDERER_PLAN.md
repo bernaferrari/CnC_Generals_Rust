@@ -662,25 +662,33 @@ the same multiply and map tint. Return `None` if any resources are missing.
 A declined or incorrectly sized mask falls back to Enhanced stencil in that
 draw. Classic bypasses the provider entirely.
 
-Build bottom-level acceleration structures from local `geometry.vertices()`
-and `geometry.opaque_triangles()`. The iterator visits each solid face once,
-even when multiple passes address it. A glass canopy or alpha-tested card
-can share a model with a solid hull. Use `triangles()` and `materials()` when
-implementing material-specific hit tests. Classic keeps whole-model silhouettes. Cache them per device by `geometry.key()` and retire
-entries when `is_live()` becomes false. `materials()` returns whole-mesh
-passes or per-face batches. Batch face IDs refer to
-these original triangles. Welding happens only inside the stencil renderer.
-Each occurrence contributes its own `world_from_local` to the top-level
-structure. An instance can move without changing its geometry key. Queue
-position is not persistent identity. Rebuild the instance list from the
-current draw unless persistent instance IDs and removal tracking are available.
+Keep an [`OpaqueCasterCache<T>`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion/geometry.rs)
+in the provider. The compute test uses CPU geometry as `T`. A hardware
+implementation can store a bottom-level acceleration structure (BLAS) and
+its buffers. In `record`, call `cache.prepare(frame.scene, |geometry| ...)?`.
+The callback receives local Float32x3 positions (12-byte stride) and Uint32
+triangle triples once per model revision. Upload both with `BLAS_INPUT` and
+record the build on the frame encoder. Returning `None` declines the whole
+draw and retries that model next time. Dead models retire on the next prepare.
+
+Each solid face appears once even with multiple material passes. Glass and
+alpha-tested cards can share a model with a solid hull. For material-specific
+hit tests use `caster.geometry.triangles()` and `materials()` instead. Face IDs
+address the original polygons. Classic retains whole-model silhouettes.
+
+Build the top-level structure (TLAS) from the returned instances each draw.
+Pass `instance.transform_rows()` to `wgpu::TlasInstance::new`. The transform
+already includes presentation interpolation. Clear any unused tail slots
+when reusing a larger TLAS. Queue position is not persistent identity.
+Use `instance.toward_sun` for the original model's shadow-length clamp.
+If directions differ, group the queries by direction or decline the draw.
 
 Hardware support is a separate device decision. The current build requests
-no experimental features. If enabled in the future, negotiate ray queries
-and acceleration structure limits in `ww3d-gpu` at device creation. Verify
-the actual device features and limits before installing the provider,
-including on shared host devices. Keep acceleration structures, input
-buffers and pipelines local to that device and drop them on replacement.
+no experimental features. With wgpu 30, negotiate `EXPERIMENTAL_RAY_QUERY`
+and nonzero acceleration structure limits in `ww3d-gpu` at device creation.
+Check actual device features and limits before installing a provider,
+including on shared host devices. Drop the provider and its cache on device
+replacement. Keep the existing raster path available on every adapter.
 
 Compare the two techniques with a fixed camera and a moving rigid caster.
 Check the same blocker as the CPU ray test, a caster outside the color view,
