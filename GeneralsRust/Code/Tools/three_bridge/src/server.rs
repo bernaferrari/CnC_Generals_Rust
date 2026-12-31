@@ -202,11 +202,11 @@ async fn handle_request(
             json_response(StatusCode::OK, &status)
         }
         "/api/world" => {
-            let world = state.world.read().clone();
+            let world = state.view.read().world.clone();
             json_response(StatusCode::OK, &*world)
         }
         "/api/frame" => {
-            let frame = state.latest_frame.read().clone();
+            let frame = state.view.read().frame.clone();
             json_response(StatusCode::OK, &frame)
         }
         "/api/maps" => {
@@ -266,36 +266,47 @@ async fn handle_request(
     Ok(resp)
 }
 
+fn subscribe(
+    view: &crate::session::PublishedView,
+    events: &tokio::sync::broadcast::Sender<ServerMessage>,
+    previous: Option<u64>,
+) -> (tokio::sync::broadcast::Receiver<ServerMessage>, u64, Vec<ServerMessage>) {
+    let revision = view.world.world_revision;
+    let mut messages = Vec::with_capacity(2);
+    if previous.is_some_and(|old| old != revision) {
+        messages.push(view.map_change());
+    }
+    messages.push(ServerMessage::Frame { data: view.frame.clone() });
+    (events.subscribe(), revision, messages)
+}
+
 async fn handle_ws<S>(ws: WebSocketStream<S>, state: Arc<SharedBridgeState>)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
 {
     let (mut sender, mut receiver) = ws.split();
-    let mut rx = state.event_tx.subscribe();
-
-    // Immediately send current frame snapshot on connect.
-    let initial = ServerMessage::Frame {
-        data: state.latest_frame.read().clone(),
-    };
-    if let Ok(text) = serde_json::to_string(&initial) {
-        if sender.send(Message::Text(text.into())).await.is_err() {
-            return;
-        }
-    }
-
+    let (mut rx, mut revision, mut pending) = subscribe(&state.view.read(), &state.event_tx, None);
     loop {
+        for message in pending.drain(..) {
+            if let ServerMessage::WorldChanged { world_revision, .. } = &message {
+                revision = *world_revision;
+            }
+            let Ok(text) = serde_json::to_string(&message) else { return };
+            if sender.send(Message::Text(text.into())).await.is_err() {
+                return;
+            }
+        }
         tokio::select! {
             msg = rx.recv() => {
+                use tokio::sync::broadcast::error::RecvError;
                 match msg {
-                    Ok(server_msg) => {
-                        if let Ok(text) = serde_json::to_string(&server_msg) {
-                            if sender.send(Message::Text(text.into())).await.is_err() {
-                                break;
-                            }
-                        }
+                    Ok(message) => pending.push(message),
+                    Err(RecvError::Lagged(_)) => {
+                        (rx, revision, pending) = subscribe(
+                            &state.view.read(), &state.event_tx, Some(revision),
+                        );
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    Err(RecvError::Closed) => break,
                 }
             }
             inbound = receiver.next() => {
@@ -325,4 +336,47 @@ where
             }
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) fn check_lag_recovery(
+    world: Arc<crate::wire::WireWorld>,
+    frame: Arc<crate::wire::WireFrame>,
+    shared: Arc<crate::wire::WireFrame>,
+) {
+    use crate::wire;
+    // Lose both the map notification and its full shroud in a
+    // one-slot queue. Even paused, the new subscription must
+    // recover both immediately and never replay the old delta.
+    let mut view = crate::session::PublishedView {
+        world: world.clone(),
+        frame: wire::PublishedFrame::new(frame.clone()),
+    };
+    let (events, _) = tokio::sync::broadcast::channel(1);
+    let (mut slow, revision, initial) = subscribe(&view, &events, None);
+    assert_eq!(initial.len(), 1);
+    let mut replacement = world.clone();
+    Arc::make_mut(&mut replacement).world_revision += 1;
+    let mut full = frame.clone();
+    Arc::make_mut(&mut full).world_revision += 1;
+    view.publish(Some(replacement), full, &events);
+    let mut partial = shared.clone();
+    Arc::make_mut(&mut partial).world_revision += 1;
+    view.publish(None, partial.clone(), &events);
+    use tokio::sync::broadcast::error::TryRecvError;
+    assert!(matches!(slow.try_recv(), Err(TryRecvError::Lagged(2))));
+    let (mut resumed, now, messages) = subscribe(&view, &events, Some(revision));
+    assert_eq!(now, revision + 1);
+    assert!(matches!(&messages[..], [
+        wire::ServerMessage::WorldChanged { world_revision, .. },
+        wire::ServerMessage::Frame { .. }
+    ] if *world_revision == now));
+    let recovered = serde_json::to_value(&messages[1]).unwrap();
+    assert_eq!(recovered["data"]["fowGrid"], serde_json::to_value(&frame.fow_grid).unwrap());
+    assert_eq!(recovered["data"]["frame"], partial.frame);
+    assert!(matches!(resumed.try_recv(), Err(TryRecvError::Empty)));
+    view.publish(None, partial, &events);
+    let live = serde_json::to_value(resumed.try_recv().unwrap()).unwrap();
+    assert!(live["data"].get("fowGrid").is_none());
+    assert_eq!(subscribe(&view, &events, Some(now)).2.len(), 1);
 }

@@ -114,8 +114,10 @@ async fn main() -> Result<()> {
     let (event_tx, _) = broadcast::channel(64);
     let state = Arc::new(SharedBridgeState {
         assets: Mutex::new(bridge_assets),
-        world: RwLock::new(wire_world),
-        latest_frame: RwLock::new(wire::PublishedFrame::new(wire_frame)),
+        view: RwLock::new(session::PublishedView {
+            world: wire_world,
+            frame: wire::PublishedFrame::new(wire_frame),
+        }),
         status: RwLock::new(status),
         command_tx,
         event_tx,
@@ -189,6 +191,7 @@ mod tests {
                 let packet = serde_json::to_value(msg).unwrap();
                 assert_eq!(packet["kind"], "frame");
                 assert_eq!(packet["data"], serde_json::to_value(&delta).unwrap());
+                crate::server::check_lag_recovery(world.clone(), frame.clone(), shared.clone());
                 snapshot.publish(shared);
                 let reconnect = snapshot.clone();
                 assert_eq!(serde_json::to_value(&reconnect).unwrap()["fowGrid"], json["fowGrid"]);

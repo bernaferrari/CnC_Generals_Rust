@@ -34,11 +34,44 @@ use tokio::sync::broadcast;
 
 pub struct SharedBridgeState {
     pub assets: parking_lot::Mutex<BridgeAssets>,
-    pub world: RwLock<Arc<WireWorld>>,
-    pub latest_frame: RwLock<crate::wire::PublishedFrame>,
+    pub view: RwLock<PublishedView>,
     pub status: RwLock<WireStatus>,
     pub command_tx: tokio::sync::mpsc::UnboundedSender<ClientCommand>,
     pub event_tx: broadcast::Sender<crate::wire::ServerMessage>,
+}
+
+// Publish the map and its first frame together. A subscriber takes the same
+// lock to join at the next delta, without replaying a stale queue after lag.
+pub struct PublishedView {
+    pub world: Arc<WireWorld>,
+    pub frame: crate::wire::PublishedFrame,
+}
+
+impl PublishedView {
+    pub fn map_change(&self) -> crate::wire::ServerMessage {
+        crate::wire::ServerMessage::WorldChanged {
+            world_revision: self.world.world_revision,
+            map_path: self.world.map_path.clone(),
+        }
+    }
+
+    pub(crate) fn publish(
+        &mut self,
+        world: Option<Arc<WireWorld>>,
+        frame: Arc<WireFrame>,
+        events: &broadcast::Sender<crate::wire::ServerMessage>,
+    ) {
+        let changed = world.is_some();
+        if let Some(world) = world {
+            self.world = world;
+        }
+        debug_assert_eq!(self.world.world_revision, frame.world_revision);
+        let data = self.frame.publish(frame);
+        if changed {
+            let _ = events.send(self.map_change());
+        }
+        let _ = events.send(crate::wire::ServerMessage::Frame { data });
+    }
 }
 
 pub struct BridgeConfig {
@@ -657,16 +690,18 @@ impl SimSession {
             }
             ClientCommand::LoadMap { map_path, seed } => {
                 let new_seed = seed.unwrap_or(self.seed);
-                let skirmish = self
+                let mut skirmish = self
                     .shared_assets
                     .start_map(&map_path, new_seed)
+                    .map_err(|e| anyhow!("{e}"))?;
+                // A failed initial capture must leave the published map playable.
+                let commands = CommandFrame::capture(skirmish.logic_mut(), self.local_player_id, Vec::new())
                     .map_err(|e| anyhow!("{e}"))?;
                 self.skirmish = skirmish;
                 self.map_path = map_path;
                 self.seed = new_seed;
                 self.world_revision = self.world_revision.wrapping_add(1);
                 self.selected_ids.clear();
-                let commands = self.build_command_frame()?;
                 let pf = commands.frame();
                 Self::register_template_models(&pf.unit_render_inputs(), assets);
                 let props = self.extract_world_props(pf, assets);
@@ -1606,6 +1641,7 @@ pub fn run_sim_thread(
     state: Arc<SharedBridgeState>,
     mut command_rx: tokio::sync::mpsc::UnboundedReceiver<ClientCommand>,
 ) {
+    let mut pending_world = None;
     let mut last_step = Instant::now();
     let mut accum = Duration::ZERO;
     let base_interval = Duration::from_nanos(33_333_333); // 30 Hz logic
@@ -1618,13 +1654,7 @@ pub fn run_sim_thread(
             match session.apply_command(cmd, &mut assets) {
                 Ok((name, maybe_world, detail)) => {
                     if let Some(world) = maybe_world {
-                        let rev = world.world_revision;
-                        let path = world.map_path.clone();
-                        *state.world.write() = world;
-                        let _ = state.event_tx.send(crate::wire::ServerMessage::WorldChanged {
-                            world_revision: rev,
-                            map_path: path,
-                        });
+                        pending_world = Some(world);
                     }
                     let _ = state.event_tx.send(crate::wire::ServerMessage::Ack {
                         command: name,
@@ -1656,20 +1686,19 @@ pub fn run_sim_thread(
             }
         }
 
-        if advance || stepped {
+        if advance || stepped || pending_world.is_some() {
             let mut assets = state.assets.lock();
             match session.tick_and_snapshot(advance, &mut assets) {
                 Ok(frame) => {
                     let status = session.status(&assets);
                     drop(assets);
-                    let delta = state.latest_frame.write().publish(frame);
                     *state.status.write() = status;
-                    let _ = state.event_tx.send(crate::wire::ServerMessage::Frame {
-                        data: delta,
-                    });
+                    state.view.write().publish(pending_world.take(), frame, &state.event_tx);
                 }
                 Err(err) => {
+                    drop(assets);
                     warn!("Bridge snapshot error: {err}");
+                    std::thread::sleep(Duration::from_millis(8));
                 }
             }
         } else {
