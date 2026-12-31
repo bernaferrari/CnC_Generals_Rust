@@ -21,7 +21,7 @@ use generals_main::game_logic::ObjectId;
 use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_main::presentation_frame::{
     CommandFrame, PresentationEvent, PresentationFrame, PresentationObjectType, PresentationPrimaryGlobalLight,
-    PresentationVeterancy,
+    PresentationVeterancy, UnitRenderInput,
 };
 use glam::Vec3;
 use log::{info, warn};
@@ -69,6 +69,7 @@ pub struct SimSession {
 struct CapturedFrame {
     commands: CommandFrame,
     combat: crate::combat::CombatFrame,
+    unit_inputs: Vec<UnitRenderInput>,
     world_revision: u64,
     sim_paused: bool,
     sim_speed: f32,
@@ -147,6 +148,16 @@ impl SimSession {
         config: &BridgeConfig,
         assets: &mut BridgeAssets,
     ) -> Result<(Self, Arc<WireWorld>, Arc<WireFrame>)> {
+        let (mut session, world, capture) = Self::start_capture(shared_assets, config, assets)?;
+        let frame = session.projector.project(capture);
+        Ok((session, world, Arc::new(frame)))
+    }
+
+    fn start_capture(
+        shared_assets: SharedSkirmishAssets,
+        config: &BridgeConfig,
+        assets: &mut BridgeAssets,
+    ) -> Result<(Self, Arc<WireWorld>, CapturedFrame)> {
         let map_path = config
             .map_path
             .clone()
@@ -186,7 +197,7 @@ impl SimSession {
 
         let capture = session.capture_frame()?;
         let pf = capture.commands.frame();
-        session.register_template_models(pf, assets);
+        Self::register_template_models(&capture.unit_inputs, assets);
         let props = session.extract_world_props(pf, assets);
         let wire_world = Arc::new(build_wire_world(
             pf,
@@ -195,27 +206,49 @@ impl SimSession {
             props,
             assets,
         ));
-        let wire_frame = Arc::new(session.projector.project(capture));
-        Ok((session, wire_world, wire_frame))
+        Ok((session, wire_world, capture))
     }
 
     pub fn install_root(&self) -> Option<&Path> {
         self.shared_assets.install_root()
     }
 
-    /// The offline preview starts from the final recorded pose. Resolve its
-    /// defenses against the same host tick, outside the live frame loop.
-    pub(crate) fn attach_preview_defenses(&self, frame: &mut WireFrame) {
+    /// Scene packs own their frames outright. The final pose alone needs the
+    /// host armor and geometry data for interactive previews, even for a
+    /// one-frame recording where that pose is the initial capture.
+    pub(crate) fn record_scene(
+        shared_assets: SharedSkirmishAssets,
+        config: &BridgeConfig,
+        assets: &mut BridgeAssets,
+        frame_count: u32,
+    ) -> Result<(Arc<WireWorld>, Vec<WireFrame>)> {
+        let count = frame_count.clamp(1, 600);
+        let (mut session, world, mut capture) = Self::start_capture(shared_assets, config, assets)?;
+        let mut frames = Vec::with_capacity(count as usize);
+        for _ in 1..count {
+            frames.push(session.projector.project(capture));
+            capture = session.next_capture(true, assets)?;
+        }
+        frames.push(session.finish_preview(capture));
+        Ok((world, frames))
+    }
+
+    fn finish_preview(mut self, capture: CapturedFrame) -> WireFrame {
         use crate::wire::WirePreviewDefense;
         use generals_main::game_logic::{armor::adjust_damage, combat::DamageType};
 
-        let logic = self.skirmish.logic();
-        for actor in &mut frame.objects {
-            let Some(object) = logic.host_object(ObjectId(actor.id)) else {
+        // Use the actual draw roster, including resident direct drawables.
+        // Only a matching host object supplies ArmorTemplate and Thing facts.
+        let mut defenses = HashMap::with_capacity(capture.unit_inputs.len());
+        for unit in &capture.unit_inputs {
+            if unit.conditions.destroyed {
+                continue;
+            }
+            let Some(object) = self.skirmish.logic().host_object(unit.id) else {
                 continue;
             };
             let shape = object.thing().geometry.shape.as_ref();
-            actor.preview_defense = Some(Box::new(WirePreviewDefense {
+            let defense = WirePreviewDefense {
                 explosion: adjust_damage(object, DamageType::Explosive, 1.0),
                 flame: adjust_damage(object, DamageType::Flame, 1.0),
                 radiation: adjust_damage(object, DamageType::Radiation, 1.0),
@@ -223,8 +256,15 @@ impl SimSession {
                 airborne: object.is_significantly_above_terrain(),
                 center_height: shape.map(|g| g.center_height()),
                 sphere_radius: shape.map(|g| g.bounding_sphere_radius()),
-            }));
+            };
+            defenses.insert(unit.id.0, defense);
         }
+        drop(self.skirmish);
+        let mut frame = self.projector.project(capture);
+        for actor in &mut frame.objects {
+            actor.preview_defense = defenses.get(&actor.id).cloned().map(Box::new);
+        }
+        frame
     }
 
     pub fn status(&self, assets: &BridgeAssets) -> WireStatus {
@@ -263,9 +303,8 @@ impl SimSession {
         .map_err(|e| anyhow!("{e}"))
     }
 
-    fn register_template_models(&self, pf: &PresentationFrame, assets: &mut BridgeAssets) {
-        let inputs = pf.unit_render_inputs();
-        for u in &inputs {
+    fn register_template_models(inputs: &[UnitRenderInput], assets: &mut BridgeAssets) {
+        for u in inputs {
             if !u.model_key.is_empty() {
                 assets.register_template_model(&u.template_name, &u.model_key);
             }
@@ -629,7 +668,7 @@ impl SimSession {
                 self.selected_ids.clear();
                 let commands = self.build_command_frame()?;
                 let pf = commands.frame();
-                self.register_template_models(pf, assets);
+                Self::register_template_models(&pf.unit_render_inputs(), assets);
                 let props = self.extract_world_props(pf, assets);
                 let world = Arc::new(build_wire_world(
                     pf,
@@ -659,18 +698,26 @@ impl SimSession {
     }
 
     pub fn tick_and_snapshot(&mut self, advance: bool, assets: &mut BridgeAssets) -> Result<Arc<WireFrame>> {
+        let capture = self.next_capture(advance, assets)?;
+        Ok(Arc::new(self.projector.project(capture)))
+    }
+
+    fn next_capture(&mut self, advance: bool, assets: &mut BridgeAssets) -> Result<CapturedFrame> {
         if advance {
             self.skirmish.advance();
         }
         let capture = self.capture_frame()?;
-        self.register_template_models(capture.commands.frame(), assets);
-        Ok(Arc::new(self.projector.project(capture)))
+        Self::register_template_models(&capture.unit_inputs, assets);
+        Ok(capture)
     }
 
     fn capture_frame(&mut self) -> Result<CapturedFrame> {
         let commands = self.build_command_frame()?;
         let combat = crate::combat::CombatFrame::capture(commands.frame(), self.skirmish.logic());
+        // Asset registration and wire projection must see the same draw rows.
+        let unit_inputs = commands.frame().unit_render_inputs();
         Ok(CapturedFrame {
+            unit_inputs,
             commands,
             combat,
             world_revision: self.world_revision,
@@ -686,13 +733,12 @@ impl FrameProjector {
     }
 
     fn project(&mut self, capture: CapturedFrame) -> WireFrame {
-        let CapturedFrame { commands, combat, world_revision, sim_paused, sim_speed } = capture;
+        let CapturedFrame { commands, combat, unit_inputs, world_revision, sim_paused, sim_speed } = capture;
         if self.world_revision != Some(world_revision) {
             self.last_fow_texels_hash = None;
             self.world_revision = Some(world_revision);
         }
         let pf = commands.frame();
-        let unit_inputs = pf.unit_render_inputs();
         let mut raw_by_id = HashMap::with_capacity(pf.objects.len());
         for obj in pf.objects.iter() {
             raw_by_id.insert(obj.id.0, obj);
@@ -1082,6 +1128,53 @@ impl FrameProjector {
             hud,
         }
     }
+}
+
+#[test]
+fn one_frame_export_retains_initial_actor_defenses_after_match_drop() {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let shared = SharedSkirmishAssets::load_retail().unwrap();
+            let mut assets = BridgeAssets::mount(shared.install_root()).unwrap();
+            let config = BridgeConfig {
+                retail_root: None,
+                map_path: None,
+                seed: 42,
+                start_paused: true,
+                demo_orders: false,
+                local_player_id: 0,
+            };
+            // Compare against the unadvanced host. A building's initial ground
+            // sample can differ from the one after the first physics tick.
+            let (reference, _, initial) =
+                SimSession::start(SharedSkirmishAssets::load_retail().unwrap(), &config, &mut assets).unwrap();
+            let id = reference.skirmish.owned_ids(0, "AmericaCommandCenter")[0];
+            let object = reference.skirmish.logic().host_object(id).unwrap();
+            let airborne = object.is_significantly_above_terrain();
+            let shape = object.thing().geometry.shape.as_ref().unwrap();
+            let geometry = (shape.bounding_sphere_radius(), shape.center_height());
+            drop(reference);
+
+            // A zero-length request clamps to the initial pose without an advance.
+            let (_, frames) = SimSession::record_scene(shared, &config, &mut assets, 0).unwrap();
+            assert_eq!(frames.len(), 1);
+            let first = &frames[0];
+            assert_eq!(first.frame, initial.frame);
+            assert!(first.fow_grid.is_some());
+            let hq = first
+                .objects
+                .iter()
+                .find(|actor| actor.id == id.0 && actor.template_name == "AmericaCommandCenter")
+                .unwrap();
+            let defense = hq.preview_defense.as_ref().unwrap();
+            assert_eq!(defense.airborne, airborne);
+            assert_eq!(defense.sphere_radius, Some(geometry.0));
+            assert_eq!(defense.center_height, Some(geometry.1));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]

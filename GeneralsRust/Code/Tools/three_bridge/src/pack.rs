@@ -6,7 +6,6 @@
 
 use crate::assets::BridgeAssets;
 use crate::session::{BridgeConfig, SimSession, load_shared_retail_assets};
-use crate::wire::WireFrame;
 use anyhow::{Context, Result};
 use log::info;
 use serde::{Deserialize, Serialize};
@@ -91,7 +90,6 @@ pub fn export_scene_pack(
     config: &BridgeConfig,
     frame_count: u32,
 ) -> Result<PackManifest> {
-    let count = frame_count.clamp(1, 600);
     let models_dir = out_dir.join("models");
     let textures_dir = out_dir.join("textures");
     fs::create_dir_all(&models_dir).context("create pack models dir")?;
@@ -100,18 +98,7 @@ pub fn export_scene_pack(
     let shared_assets = load_shared_retail_assets(config.retail_root.as_deref())?;
     let install_root = shared_assets.install_root().map(|p| p.to_path_buf());
     let mut assets = BridgeAssets::mount(install_root.as_deref())?;
-    let (mut session, world, first_frame) =
-        SimSession::start(shared_assets, config, &mut assets)?;
-
-    let mut frames: Vec<WireFrame> = Vec::with_capacity(count as usize);
-    frames.push((*first_frame).clone());
-    for _ in 1..count {
-        let next = session.tick_and_snapshot(true, &mut assets)?;
-        frames.push((*next).clone());
-    }
-    if let Some(last) = frames.last_mut() {
-        session.attach_preview_defenses(last);
-    }
+    let (world, frames) = SimSession::record_scene(shared_assets, config, &mut assets, frame_count)?;
 
     // Collect every unique model key referenced across all frames and static map props.
     let mut model_keys = BTreeSet::new();
