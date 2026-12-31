@@ -516,6 +516,17 @@ impl Engine {
     /// - Debug statistics end
     /// - Render state cache invalidation
     pub fn end_render(&mut self, frame: RenderFrame) -> EngineResult<()> {
+        self.finish_render(frame, true)
+    }
+
+    /// WW3D::End_Render(false) still closes the scene and drains its commands.
+    /// Keep the drawable alive through submission, then release it without a
+    /// flip. Pending captures belong to the next successfully completed frame.
+    pub fn end_render_without_present(&mut self, frame: RenderFrame) -> EngineResult<()> {
+        self.finish_render(frame, false)
+    }
+
+    fn finish_render(&mut self, frame: RenderFrame, publish: bool) -> EngineResult<()> {
         if !self.frame_active {
             return Err(EngineError::NoFrameInProgress);
         }
@@ -548,6 +559,7 @@ impl Engine {
         let command_record = stats_probe.record_started.elapsed();
         #[cfg(target_os = "macos")]
         if std::mem::take(&mut self.overlap_next)
+            && publish
             && self.settings.pending_screenshots.is_empty()
             && self.pending_picture.0.is_none()
             && self.pending_screenshot_readbacks.is_empty()
@@ -569,7 +581,11 @@ impl Engine {
         }
         let finish_started = Instant::now();
         let command_buffer = encoder.finish();
-        let (capture, readback) = self.record_capture(&color_texture).unzip();
+        let (capture, readback) = if publish {
+            self.record_capture(&color_texture).unzip()
+        } else {
+            (None, None)
+        };
         let mut submission = FrameSubmissionTiming {
             frame_index: self.frame_index,
             encoder_finish: finish_started.elapsed(),
@@ -592,7 +608,7 @@ impl Engine {
             self.pending_screenshot_readbacks.push(pending);
         }
 
-        if let Some(texture) = surface_texture.take() {
+        if publish && let Some(texture) = surface_texture.take() {
             let present_started = Instant::now();
             self.gpu_device.present_surface_texture(texture);
             submission.surface_present = Some(present_started.elapsed());

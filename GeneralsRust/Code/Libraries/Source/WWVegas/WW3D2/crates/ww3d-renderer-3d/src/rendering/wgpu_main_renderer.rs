@@ -323,7 +323,7 @@ impl WgpuMainRenderer {
                     Ok(())
                 }
                 Err(err) => {
-                    if let Err(end_err) = engine.lock().end_render(frame) {
+                    if let Err(end_err) = engine.lock().end_render_without_present(frame) {
                         log::error!(
                             "Failed to unwind render frame after renderer init error: {end_err:?}"
                         );
@@ -495,18 +495,22 @@ impl WgpuMainRenderer {
             if let Ok(mut renderer) = self.renderer.lock() {
                 renderer.flush_active_frame_uniforms();
             }
-            let end_result = self.engine.lock().end_render(frame)
-                .map_err(|err| RendererError::RenderError(err.to_string()));
+            let frame_work_result = match (frame_work_result, callback_result) {
+                (Ok(stats), Ok(())) => Ok(stats),
+                (Err(err), _) | (_, Err(err)) => Err(err),
+            };
+            let end_result = if frame_work_result.is_ok() {
+                self.engine.lock().end_render(frame)
+            } else {
+                self.engine.lock().end_render_without_present(frame)
+            }
+            .map_err(|err| RendererError::RenderError(err.to_string()));
             let end_result = match (end_result, self.discard_frame_work()) {
                 (Ok(()), cleanup) => cleanup,
                 (Err(end_err), Ok(())) => Err(end_err),
                 (Err(end_err), Err(cleanup_err)) => Err(RendererError::RenderError(format!(
                     "failed to end engine frame: {end_err:?}; additionally failed to clean frame sorting: {cleanup_err:?}"
                 ))),
-            };
-            let frame_work_result = match (frame_work_result, callback_result) {
-                (Ok(stats), Ok(())) => Ok(stats),
-                (Err(err), _) | (_, Err(err)) => Err(err),
             };
 
             match (frame_work_result, end_result) {
@@ -673,7 +677,7 @@ impl Drop for WgpuMainRenderer {
         // renderer sharing the engine. Finish and submit it before dropping
         // the token so that the engine can acquire another frame.
         if let Some(frame) = self.pending_frame.take() {
-            if let Err(err) = self.engine.lock().end_render(frame) {
+            if let Err(err) = self.engine.lock().end_render_without_present(frame) {
                 log::error!("Failed to end render frame during renderer teardown: {err:?}");
             }
             if let Err(err) = self.discard_frame_work() {

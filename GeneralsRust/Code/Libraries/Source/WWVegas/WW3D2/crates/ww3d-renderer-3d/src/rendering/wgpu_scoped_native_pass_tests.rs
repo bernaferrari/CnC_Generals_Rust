@@ -272,6 +272,80 @@ fn repeated_completion_errors_submit_and_do_not_disturb_a_peer_world() {
     engine.lock().device().poll(wgpu::PollType::wait_indefinitely()).unwrap();
 }
 
+// A picture is a headless observer of the same publication decision as
+// a window drawable. A failed frame must still submit its owned commands.
+fn request_picture(engine: &ww3d_engine::SharedEngine) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (send, receive) = std::sync::mpsc::channel();
+    engine.lock().hand_picture(Box::new(move |_, _, pixels| send.send(pixels).unwrap()));
+    receive
+}
+
+fn paint_recovery_frame(renderer: &mut WgpuMainRenderer) {
+    renderer.begin_frame().unwrap();
+    renderer.end_frame_with_post_render(Some(&mut |frame| {
+        frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+            color: wgpu::Color::RED,
+            depth: 1.,
+        });
+        Ok(())
+    })).unwrap();
+}
+
+fn assert_recovery_frame_captured(
+    engine: &ww3d_engine::SharedEngine,
+    picture: std::sync::mpsc::Receiver<Vec<u8>>,
+) {
+    let mut engine = engine.lock();
+    engine.device().poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    // A later frame polls the completed readback.
+    let frame = engine.begin_render().unwrap();
+    engine.end_render(frame).unwrap();
+    drop(engine);
+    let pixels = picture.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(pixels, [255u8, 0, 0, 255].repeat(16 * 16));
+}
+
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --include-ignored"]
+fn failed_scene_and_completion_submit_without_publishing() {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        ..Default::default()
+    }).unwrap();
+    let state = engine.lock().frame_submit_state();
+    let mut renderer = WgpuMainRenderer::from_engine(engine.clone(), Default::default()).unwrap();
+    for fail_scene in [true, false] {
+        renderer.begin_frame().unwrap();
+        renderer.end_frame().unwrap();
+        let picture = request_picture(&engine);
+        let before = ww3d_engine::total_owned_submits(&state.lock());
+        if fail_scene {
+            renderer.enqueue_frame_work(FramePhase::Terrain, |_| {
+                Err(RendererError::InvalidOperation("failed terrain".into()))
+            });
+        }
+        renderer.begin_frame().unwrap();
+        let mut complete = |frame: &mut ww3d_engine::RenderFrame| {
+            frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+                color: wgpu::Color::BLUE,
+                depth: 1.,
+            });
+            if fail_scene {
+                Ok(())
+            } else {
+                Err(RendererError::InvalidOperation("failed completion".into()))
+            }
+        };
+        assert!(renderer.end_frame_with_post_render(Some(&mut complete)).is_err());
+        assert!(renderer.last_window_frame_output().is_none());
+        assert!(!ww3d_engine::frame_is_active(&state.lock()));
+        assert_eq!(ww3d_engine::total_owned_submits(&state.lock()), before + 1);
+        paint_recovery_frame(&mut renderer);
+        assert_recovery_frame_captured(&engine, picture);
+    }
+}
+
 #[test]
 #[ignore = "requires a native GPU; run explicitly with --include-ignored"]
 fn dropping_an_acquired_renderer_finishes_only_its_own_frame() {
@@ -289,13 +363,14 @@ fn dropping_an_acquired_renderer_finishes_only_its_own_frame() {
     let mesh = frame_sort_mesh("drop-owned-frame", false);
     owner.ww3d.add_to_static_sort_list(mesh, 1).unwrap();
     assert!(peer.begin_frame().is_err());
+    let picture = request_picture(&engine);
     drop(owner);
     assert!(mesh_system::StaticSortManager::snapshot_static_sort_list(&runtime).is_none());
     assert!(!ww3d_engine::frame_is_active(&state.lock()));
     assert_eq!(ww3d_engine::total_owned_submits(&state.lock()) - initial, 1);
-    peer.begin_frame().unwrap();
-    peer.end_frame().unwrap();
+    paint_recovery_frame(&mut peer);
     assert_eq!(ww3d_engine::total_owned_submits(&state.lock()) - initial, 2);
+    assert_recovery_frame_captured(&engine, picture);
 }
 
 #[test]
@@ -316,13 +391,14 @@ fn renderer_prepare_failure_releases_its_acquired_frame() {
     }).join();
     let state = engine.lock().frame_submit_state();
     let initial = ww3d_engine::total_owned_submits(&state.lock());
+    let picture = request_picture(&engine);
     assert!(renderer.begin_frame().is_err());
     assert!(mesh_system::StaticSortManager::snapshot_static_sort_list(&renderer.renderer_3d).is_none());
     assert!(!ww3d_engine::frame_is_active(&state.lock()));
     assert_eq!(ww3d_engine::total_owned_submits(&state.lock()) - initial, 1);
     let mut peer = WgpuMainRenderer::from_engine(engine.clone(), Default::default()).unwrap();
-    peer.begin_frame().unwrap();
-    peer.end_frame().unwrap();
+    paint_recovery_frame(&mut peer);
+    assert_recovery_frame_captured(&engine, picture);
 }
 
 #[test]
