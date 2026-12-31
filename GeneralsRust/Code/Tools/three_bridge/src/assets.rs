@@ -139,8 +139,6 @@ pub struct BridgeAssets {
     template_models: HashMap<String, String>,
     /// Tree texture overrides from `W3DTreeDraw` `TextureName = ...` (template -> texture).
     template_textures: HashMap<String, String>,
-    /// Exact archive paths for `.map` files (lowercased path -> archive path).
-    map_index: HashMap<String, String>,
 }
 
 impl BridgeAssets {
@@ -215,7 +213,6 @@ impl BridgeAssets {
         let mut models_set = HashSet::new();
         let mut model_stems_lower = HashSet::new();
         let mut maps_set = HashSet::new();
-        let mut map_index = HashMap::new();
         let mut textures_set = HashSet::new();
         let mut texture_index = HashMap::new();
         let mut prop_ini_paths = Vec::new();
@@ -232,9 +229,6 @@ impl BridgeAssets {
                 model_stems_lower.insert(stem.to_ascii_lowercase());
             } else if lower.ends_with(".map") {
                 maps_set.insert(normalized.clone());
-                map_index.entry(lower.clone()).or_insert_with(|| path.clone());
-                let base_lower = base.to_ascii_lowercase();
-                map_index.entry(base_lower).or_insert_with(|| path.clone());
             } else if lower.ends_with(".ini")
                 && lower.contains("data/ini/object/")
                 && (lower.contains("nature")
@@ -324,7 +318,6 @@ impl BridgeAssets {
             png_cache: HashMap::new(),
             template_models,
             template_textures,
-            map_index,
         })
     }
 
@@ -381,38 +374,6 @@ impl BridgeAssets {
             return self.model_stems_lower.contains(prefix);
         }
         false
-    }
-
-    /// Read raw `.map` bytes from disk (if an explicit path exists) or from the
-    /// mounted BIG archives (normalizing slashes and falling back to leaf name).
-    pub fn open_map_bytes(&mut self, map_path: &str) -> Option<Vec<u8>> {
-        let p = Path::new(map_path);
-        if p.is_file() {
-            if let Ok(bytes) = std::fs::read(p) {
-                return Some(bytes);
-            }
-        }
-        let norm = map_path.replace('\\', "/");
-        let norm_lower = norm.to_ascii_lowercase();
-        let leaf_lower = norm_lower.rsplit('/').next().unwrap_or(&norm_lower);
-        let candidates: Vec<String> = [
-            Some(map_path.to_string()),
-            Some(norm.clone()),
-            Some(norm.replace('/', "\\")),
-            self.map_index.get(&norm_lower).cloned(),
-            self.map_index.get(leaf_lower).cloned(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        for cand in candidates {
-            if let Ok(bytes) = self.archive_system.open_file_sync(&cand) {
-                if !bytes.is_empty() {
-                    return Some(bytes);
-                }
-            }
-        }
-        None
     }
 
     /// Resolve a terrain texture class name (e.g. `Grass`, `TLGrass01.tga`) to a

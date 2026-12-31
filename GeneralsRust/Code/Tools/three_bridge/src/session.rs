@@ -20,7 +20,7 @@ use generals_sim::command::GuardMode;
 use generals_main::game_logic::ObjectId;
 use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_main::presentation_frame::{
-    PresentationEvent, PresentationFrame, PresentationObjectType, PresentationPrimaryGlobalLight,
+    CommandFrame, PresentationEvent, PresentationFrame, PresentationObjectType, PresentationPrimaryGlobalLight,
     PresentationVeterancy,
 };
 use glam::Vec3;
@@ -169,17 +169,18 @@ impl SimSession {
             destruction_history: Default::default(),
         };
 
-        let pf = session.build_presentation_frame()?;
-        session.register_template_models(&pf, assets);
-        let props = session.extract_world_props(&pf, assets);
+        let commands = session.build_command_frame()?;
+        let pf = commands.frame();
+        session.register_template_models(pf, assets);
+        let props = session.extract_world_props(pf, assets);
         let wire_world = Arc::new(build_wire_world(
-            &pf,
+            pf,
             &session.map_path,
             session.world_revision,
             props,
             assets,
         ));
-        let wire_frame = Arc::new(session.project_wire_frame(&pf, true));
+        let wire_frame = Arc::new(session.project_wire_frame(&commands, true));
         Ok((session, wire_world, wire_frame))
     }
 
@@ -238,12 +239,13 @@ impl SimSession {
             .to_string()
     }
 
-    fn build_presentation_frame(&mut self) -> Result<PresentationFrame> {
-        let mut pf = self.skirmish
-            .build_presentation_frame(self.local_player_id)
-            .map_err(|e| anyhow!("{e}"))?;
-        pf.selected = self.selected_ids.iter().copied().map(ObjectId).collect();
-        Ok(pf)
+    fn build_command_frame(&mut self) -> Result<CommandFrame> {
+        CommandFrame::capture(
+            self.skirmish.logic_mut(),
+            self.local_player_id,
+            self.selected_ids.iter().copied().map(ObjectId).collect(),
+        )
+        .map_err(|e| anyhow!("{e}"))
     }
 
     fn register_template_models(&self, pf: &PresentationFrame, assets: &mut BridgeAssets) {
@@ -261,66 +263,12 @@ impl SimSession {
     }
 
     fn extract_world_props(
-        &mut self,
+        &self,
         pf: &PresentationFrame,
         assets: &mut BridgeAssets,
     ) -> Vec<WireWorldProp> {
         use game_engine::map_object::{FLAG_BRIDGE_FLAGS, FLAG_ROAD_FLAGS};
         use generals_main::game_logic::KindOf;
-        use generals_main::game_logic::script_loader::{
-            ChunkyMap, parse_map_settings_from_chunky,
-        };
-
-        let Some(raw_bytes) = assets.open_map_bytes(&self.map_path) else {
-            warn!("Could not open map bytes for prop extraction: {}", self.map_path);
-            return Vec::new();
-        };
-
-        let decompressed = if raw_bytes.starts_with(b"CkMp") {
-            raw_bytes
-        } else if raw_bytes.len() >= 8 && &raw_bytes[..4] == b"EAR\0" {
-            match game_engine::common::system::compression::decompress_data(&raw_bytes) {
-                Ok(b) => b,
-                Err(err) => {
-                    warn!("RefPack map decompress failed for {}: {err}", self.map_path);
-                    return Vec::new();
-                }
-            }
-        } else if raw_bytes.len() >= 2 {
-            let type_id = ((raw_bytes[0] as u16) << 8) | raw_bytes[1] as u16;
-            if matches!(type_id, 0x10FB | 0x11FB | 0x90FB | 0x91FB) {
-                let mut wrapped = Vec::with_capacity(8 + raw_bytes.len());
-                wrapped.extend_from_slice(b"EAR\0");
-                wrapped.extend_from_slice(&[0, 0, 0, 0]);
-                wrapped.extend_from_slice(&raw_bytes);
-                match game_engine::common::system::compression::decompress_data(&wrapped) {
-                    Ok(b) => b,
-                    Err(err) => {
-                        warn!("Bare RefPack decompress failed for {}: {err}", self.map_path);
-                        return Vec::new();
-                    }
-                }
-            } else {
-                raw_bytes
-            }
-        } else {
-            return Vec::new();
-        };
-
-        let chunky = match ChunkyMap::decode(Path::new(&self.map_path).to_path_buf(), decompressed) {
-            Ok(c) => c,
-            Err(err) => {
-                warn!("ChunkyMap decode failed for {}: {err}", self.map_path);
-                return Vec::new();
-            }
-        };
-        let metadata = match parse_map_settings_from_chunky(&chunky) {
-            Ok(m) => m,
-            Err(err) => {
-                warn!("parse_map_settings_from_chunky failed for {}: {err}", self.map_path);
-                return Vec::new();
-            }
-        };
 
         // Avoid duplicating objects that are already live in `pf.objects` (buildings, windmills, pubs, etc.).
         let mut live_by_template: HashMap<String, Vec<_>> = HashMap::new();
@@ -360,7 +308,7 @@ impl SimSession {
             hx0 + (hx1 - hx0) * tz
         };
 
-        let logic = self.skirmish.logic_mut();
+        let logic = self.skirmish.logic();
         let templates_ci: HashMap<String, String> = logic
             .definitions.templates
             .keys()
@@ -384,7 +332,7 @@ impl SimSession {
 
         let mut props = Vec::new();
         let mut skipped_no_model = 0usize;
-        for obj in &metadata.objects {
+        for obj in logic.map_placements() {
             if (obj.flags & (FLAG_BRIDGE_FLAGS | FLAG_ROAD_FLAGS)) != 0 {
                 continue;
             }
@@ -476,7 +424,7 @@ impl SimSession {
     ) -> Result<(String, Option<Arc<WireWorld>>, Option<String>)> {
         match cmd {
             ClientCommand::Action { source_id, name, location, target_id } => {
-                let pf = self.build_presentation_frame()?;
+                let pf = self.build_command_frame()?;
                 let order = crate::actions::resolve(&pf, self.skirmish.logic(), source_id, &name, location, target_id)?;
                 let cid = self.alloc_cmd_id();
                 let selection = if matches!(&order, CommandType::PurchaseScience { .. }) {
@@ -665,11 +613,12 @@ impl SimSession {
                 self.world_revision = self.world_revision.wrapping_add(1);
                 self.last_fow_texels_hash = None;
                 self.selected_ids.clear();
-                let pf = self.build_presentation_frame()?;
-                self.register_template_models(&pf, assets);
-                let props = self.extract_world_props(&pf, assets);
+                let commands = self.build_command_frame()?;
+                let pf = commands.frame();
+                self.register_template_models(pf, assets);
+                let props = self.extract_world_props(pf, assets);
                 let world = Arc::new(build_wire_world(
-                    &pf,
+                    pf,
                     &self.map_path,
                     self.world_revision,
                     props,
@@ -699,12 +648,13 @@ impl SimSession {
         if advance {
             self.skirmish.advance();
         }
-        let pf = self.build_presentation_frame()?;
-        self.register_template_models(&pf, assets);
-        Ok(Arc::new(self.project_wire_frame(&pf, false)))
+        let commands = self.build_command_frame()?;
+        self.register_template_models(commands.frame(), assets);
+        Ok(Arc::new(self.project_wire_frame(&commands, false)))
     }
 
-    fn project_wire_frame(&mut self, pf: &PresentationFrame, force_fow: bool) -> WireFrame {
+    fn project_wire_frame(&mut self, commands: &CommandFrame, force_fow: bool) -> WireFrame {
+        let pf = commands.frame();
         let unit_inputs = pf.unit_render_inputs();
         let mut raw_by_id = HashMap::with_capacity(pf.objects.len());
         for obj in pf.objects.iter() {
@@ -1006,7 +956,7 @@ impl SimSession {
         };
 
         let hud = WireHud {
-            actions: crate::actions::actions(pf, world),
+            actions: crate::actions::actions(commands),
             rank: pf.local.rank_level,
             rank_progress: pf.local.rank_progress_percent,
             promotion_points: pf.local.science_purchase_points,

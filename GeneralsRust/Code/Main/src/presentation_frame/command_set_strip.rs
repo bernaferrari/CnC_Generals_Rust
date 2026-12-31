@@ -39,6 +39,16 @@ impl PresentationFrame {
     pub fn populate_command_set_strip(&self) -> Vec<UnitCommandButton> {
         let mut selected: Vec<&RenderableObject> = Vec::with_capacity(self.selected.len());
         selected.extend(self.objects.selected_for_ui(&self.selected));
+        self.strip_for_rows(&selected)
+    }
+
+    /// Evaluate a single caster without cloning the whole frame or replacing its selection.
+    #[cfg(feature = "game_client")]
+    pub(super) fn shortcut_strip(&self, caster: &RenderableObject) -> Vec<UnitCommandButton> {
+        self.strip_for_rows(&[caster])
+    }
+
+    fn strip_for_rows(&self, selected: &[&RenderableObject]) -> Vec<UnitCommandButton> {
         let Some(&primary) = selected.first() else {
             return Vec::new();
         };
@@ -111,7 +121,7 @@ impl PresentationFrame {
         self.apply_command_set_can_make(&mut cmds, ro);
         self.apply_host_disabled_command_strip(&mut cmds, ro);
         let evaluated = if multi {
-            selected.as_slice()
+            selected
         } else {
             std::slice::from_ref(&ro)
         };

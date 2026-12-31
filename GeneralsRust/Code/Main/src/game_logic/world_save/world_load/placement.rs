@@ -2,6 +2,17 @@
 use super::*;
 
 impl GameLogic {
+    /// Authored placements in map order, including scenery without a live actor.
+    /// Borrow the same map that supplied this match's spawn and grounding rows.
+    pub fn map_placements(&self) -> &[PlacedObject] {
+        self.scenario
+            .map_load
+            .last_map_settings
+            .as_ref()
+            .map_or(&[], |settings| settings.metadata.objects.as_slice())
+    }
+
+
     #[cfg(feature = "game_client")]
     pub(super) fn ground_loaded_map_objects_to_terrain(
         &mut self,

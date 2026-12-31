@@ -1,5 +1,6 @@
 use super::*;
 use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+use generals_sim::command::SpecialPowerType;
 use generals_sim::special_power_strikes::HostSuperweaponKind;
 
 #[test]
@@ -39,9 +40,8 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
             );
             game.advance();
             assert!(game.logic().is_special_power_ready_for(silo, &power));
-            let mut frame = game.build_presentation_frame(0).unwrap();
-            frame.selected.clear();
-            let buttons = actions(&frame, game.logic());
+            let frame = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
+            let buttons = actions(&frame);
             let launch = buttons
                 .iter()
                 .find(|b| b.source_id == silo.0 && b.kind == "superweapon")
@@ -49,20 +49,18 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
             assert!(launch.enabled, "{launch:?}");
             assert_eq!(launch.target, Aim::Ground);
             assert_eq!(launch.label, "SuperweaponNeutronMissile");
-            frame.selected.push(silo);
+            let selected = CommandFrame::capture(game.logic_mut(), 0, vec![silo]).unwrap();
             assert_eq!(
-                actions(&frame, game.logic())
+                actions(&selected)
                     .iter()
                     .filter(|a| a.source_id == silo.0 && a.name == launch.name)
                     .count(),
                 1
             );
-            frame.selected.clear();
 
             let target = position + Vec3::new(-32., 0., 43.);
             let point = Some(target.to_array());
-            let mut enemy = game.build_presentation_frame(1).unwrap();
-            enemy.selected = vec![silo];
+            let enemy = CommandFrame::capture(game.logic_mut(), 1, vec![silo]).unwrap();
             assert!(resolve(&enemy, game.logic(), silo.0, &launch.name, point, None).is_err());
             assert!(resolve(&frame, game.logic(), base.0, &launch.name, point, None).is_err());
             for (location, id) in [
@@ -95,10 +93,15 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
                     .special_power_countdown_seconds(&power)
                     > 0.
             );
+            assert!(
+                actions(&frame)
+                    .iter()
+                    .any(|a| a.source_id == silo.0 && a.name == launch.name && a.enabled)
+            );
             // Even a stale ready presentation cannot authorize a second shot.
             assert!(resolve(&frame, world, silo.0, &launch.name, point, None).is_err());
-            let charging = game.build_presentation_frame(0).unwrap();
-            let buttons = actions(&charging, game.logic());
+            let charging = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
+            let buttons = actions(&charging);
             let cooldown = buttons
                 .iter()
                 .find(|b| b.source_id == silo.0 && b.name == launch.name)
@@ -142,8 +145,8 @@ fn promotions_use_the_local_players_authored_choices_and_points() {
                 .get_player_mut(0)
                 .unwrap()
                 .science_purchase_points = 1;
-            let pf = game.build_presentation_frame(0).unwrap();
-            let buttons = actions(&pf, game.logic());
+            let pf = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
+            let buttons = actions(&pf);
             let choice = buttons
                 .iter()
                 .find(|a| a.kind == "promotion" && a.enabled)
@@ -162,7 +165,18 @@ fn promotions_use_the_local_players_authored_choices_and_points() {
                     .unwrap()
                     .has_unlocked_science(&choice.label)
             );
+            assert!(
+                actions(&pf)
+                    .iter()
+                    .any(|a| a.name == choice.name && a.enabled)
+            );
             assert!(resolve(&pf, game.logic(), 0, &choice.name, None, None).is_err());
+            let purchased = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
+            assert!(
+                actions(&purchased)
+                    .iter()
+                    .any(|a| a.name == choice.name && !a.enabled && a.status == "Acquired")
+            );
         })
         .unwrap()
         .join()
@@ -183,9 +197,8 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                 .create_object_for_player("AmericaPowerPlant", 0, position + Vec3::X * 80.)
                 .unwrap();
             game.advance();
-            let mut pf = game.build_presentation_frame(0).unwrap();
-            pf.selected = vec![plant];
-            let buttons = actions(&pf, game.logic());
+            let pf = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
+            let buttons = actions(&pf);
             let upgrade = buttons
                 .iter()
                 .find(|a| a.label == "Upgrade_AmericaAdvancedControlRods")
@@ -194,20 +207,43 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             let order = resolve(&pf, game.logic(), plant.0, &upgrade.name, None, None).unwrap();
             game.issue(0, 10, vec![plant], order);
             game.advance();
-            let mut queued = game.build_presentation_frame(0).unwrap();
-            queued.selected = vec![plant];
-            let charge = pf.local.supplies - queued.local.supplies;
+            let queued = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
+            let charge = pf.frame().local.supplies - queued.frame().local.supplies;
             assert_eq!(Some(charge), upgrade.cost);
             let queue = &queued
+                .frame()
                 .objects
                 .iter()
                 .find(|o| o.id == plant)
                 .unwrap()
-                .production.queue;
+                .production
+                .queue;
             assert_eq!(queue[0].cost_supplies, charge);
             assert!(queue[0].is_upgrade);
-            let panel = actions(&queued, game.logic());
+            let panel = actions(&queued);
             assert!(!panel.iter().any(|a| a.name == upgrade.name && a.enabled));
+            // A second match can reuse the exact same actor ID without inheriting the queue.
+            let mut peer = HeadlessSkirmish::start(&assets, 42).unwrap();
+            let peer_plant = peer
+                .logic_mut()
+                .create_object_for_player("AmericaPowerPlant", 0, position + Vec3::X * 80.)
+                .unwrap();
+            assert_eq!(peer_plant, plant);
+            peer.advance();
+            let other = CommandFrame::capture(peer.logic_mut(), 0, vec![peer_plant]).unwrap();
+            drop(peer);
+            for before in [&pf, &other] {
+                assert!(
+                    actions(before)
+                        .iter()
+                        .any(|a| a.name == upgrade.name && a.enabled && a.cost == Some(charge))
+                );
+            }
+            assert!(
+                !actions(&queued)
+                    .iter()
+                    .any(|a| a.name == upgrade.name && a.enabled)
+            );
             let cancel = panel
                 .iter()
                 .find(|a| a.kind == "cancel" && a.label == upgrade.label)
@@ -216,14 +252,15 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             game.issue(0, 11, vec![plant], order);
             game.advance();
             let refunded = game.build_presentation_frame(0).unwrap();
-            assert_eq!(refunded.local.supplies, pf.local.supplies);
+            assert_eq!(refunded.local.supplies, pf.frame().local.supplies);
             assert!(
                 refunded
                     .objects
                     .iter()
                     .find(|o| o.id == plant)
                     .unwrap()
-                    .production.queue
+                    .production
+                    .queue
                     .is_empty()
             );
         })

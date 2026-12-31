@@ -2,14 +2,12 @@
 //! issuing the order. Never accept weapon slots, upgrade IDs or cooldowns
 //! supplied by a client.
 use anyhow::{Result, bail, ensure};
-use generals_main::command_executor::CommandExecutor;
 use generals_main::game_logic::{GameLogic, ObjectId};
-use generals_main::presentation_frame::PresentationFrame;
+use generals_main::presentation_frame::{CasterCommands, CommandFrame, is_superweapon};
 use generals_main::ui::UnitCommandAvailability;
 use generals_sim::command::{
-    CommandType, PowerTarget, SpecialPowerType, WeaponSlot, WeaponTarget,
-    special_power_is_location_target_only, special_power_is_no_target,
-    special_power_type_from_template_name,
+    CommandType, PowerTarget, WeaponSlot, WeaponTarget, special_power_is_location_target_only,
+    special_power_is_no_target, special_power_type_from_template_name,
 };
 use glam::Vec3;
 use serde::Serialize;
@@ -46,24 +44,9 @@ fn aim(bits: u32) -> Aim {
     }
 }
 
-fn superweapon(p: &SpecialPowerType) -> bool {
-    use SpecialPowerType::*;
-    matches!(
-        p,
-        NuclearMissile
-            | NukeNeutronMissile
-            | SuperweaponNeutronMissile
-            | ParticleCannon
-            | SuperweaponParticleCannon
-            | LaserCannon
-            | ScudStorm
-    )
-}
-
-fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, global_only: bool) {
-    let Some(id) = pf.control_bar_selection_panel().primary_object_id else {
-        return;
-    };
+fn strip(frame: &CommandFrame, rows: &CasterCommands, out: &mut Vec<Action>, global_only: bool) {
+    let pf = frame.frame();
+    let id = rows.id;
     let Some(o) = pf.objects.iter().find(|o| {
         o.id == id
             && pf.is_owned_by_local(o)
@@ -74,7 +57,8 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
     }) else {
         return;
     };
-    for button in pf.unit_command_buttons() {
+    for offer in &rows.offers {
+        let button = &offer.button;
         use UnitCommandAvailability::*;
         let status = match button.availability {
             Hidden => continue,
@@ -85,13 +69,11 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
             Available if !button.enabled => "Unavailable",
             Available => "",
         };
-        let Some(def) = pf.command_button_definition(&button.command_name) else {
-            continue;
-        };
+        let def = &offer.definition;
         let mut a = Action {
             source_id: id.0,
-            name: button.command_name,
-            label: def.name,
+            name: button.command_name.clone(),
+            label: def.name.clone(),
             kind: "order",
             target: aim(def.options_bits),
             enabled: button.enabled,
@@ -104,13 +86,13 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
             | "SPECIAL_POWER_FROM_SHORTCUT"
             | "SPECIAL_POWER_CONSTRUCT"
             | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT" => {
-                let Some(template) = def.special_power_template else {
+                let Some(template) = def.special_power_template.as_deref() else {
                     continue;
                 };
-                let Some(power) = special_power_type_from_template_name(&template) else {
+                let Some(power) = special_power_type_from_template_name(template) else {
                     continue;
                 };
-                a.kind = if superweapon(&power) {
+                a.kind = if is_superweapon(&power) {
                     "superweapon"
                 } else {
                     "power"
@@ -121,9 +103,10 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                     a.target = Aim::Object;
                 }
                 if let Some(state) = o
-                    .special_power.module_states
+                    .special_power
+                    .module_states
                     .iter()
-                    .find(|s| s.template_name.eq_ignore_ascii_case(&template))
+                    .find(|s| s.template_name.eq_ignore_ascii_case(template))
                 {
                     a.progress = Some(state.percent_ready.clamp(0., 1.));
                     if !state.ready || state.in_use || state.detonate_without_charges {
@@ -139,11 +122,11 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                 }
                 // A full module timer alone does not imply the controlling
                 // player has the required science or shared timer.
-                if a.enabled && !world.is_special_power_ready_for(id, &power) {
+                if a.enabled && !offer.power_ready {
                     a.enabled = false;
                     a.status = "Restricted";
                 }
-                a.label = template;
+                a.label = template.to_owned();
             }
             "UNIT_BUILD" | "DOZER_CONSTRUCT" if !def.object.is_empty() => {
                 a.kind = if def.command.eq_ignore_ascii_case("UNIT_BUILD") {
@@ -151,9 +134,10 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                 } else {
                     "build"
                 };
-                a.label = def.object;
+                a.label = def.object.clone();
                 if let Some(c) = pf
-                    .commands.can_make_cameos
+                    .commands
+                    .can_make_cameos
                     .iter()
                     .find(|c| c.template_name == a.label)
                 {
@@ -169,8 +153,10 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
             }
             "PLAYER_UPGRADE" | "OBJECT_UPGRADE" if !def.upgrade.is_empty() => {
                 a.kind = "upgrade";
-                a.label = def.upgrade;
-                let cost = CommandExecutor::upgrade_cost_supplies(world, &a.label);
+                a.label = def.upgrade.clone();
+                let Some(cost) = offer.upgrade_cost else {
+                    continue;
+                };
                 a.cost = Some(cost);
                 let same = |name: &String| name.eq_ignore_ascii_case(&a.label);
                 let player_upgrade = def.command.eq_ignore_ascii_case("PLAYER_UPGRADE");
@@ -183,7 +169,8 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                     a.status = "Researched";
                     a.cost = None;
                 } else if o
-                    .production.queue
+                    .production
+                    .queue
                     .iter()
                     .any(|q| q.is_upgrade && same(&q.template_name))
                     || (player_upgrade && pf.local.queued_upgrades.iter().any(same))
@@ -230,31 +217,25 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
     }
 }
 
-pub fn actions(pf: &PresentationFrame, world: &GameLogic) -> Vec<Action> {
+pub fn actions(frame: &CommandFrame) -> Vec<Action> {
+    let pf = frame.frame();
     if !pf.local.is_alive || pf.match_info.match_over {
         return vec![];
     }
     let mut out = Vec::new();
-    if !pf.selected.is_empty() {
-        strip(pf, world, &mut out, false);
+    if let Some(selection) = &frame.selection {
+        strip(frame, selection, &mut out, false);
     }
-    for button in pf.purchase_science_buttons() {
-        let Some(def) = pf.command_button_definition(&button.command_name) else {
-            continue;
-        };
-        let Some(science) = def.science_required.first() else {
-            continue;
-        };
-        let enabled =
-            button.is_enabled && world.player_can_purchase_science(pf.local.player_id, science);
+    for button in &frame.promotions {
+        let enabled = button.enabled;
         out.push(Action {
             source_id: 0, // Player command. No actor is selected or issued an order.
             name: button.command_name.clone(),
             kind: "promotion",
-            label: science.clone(),
+            label: button.science.clone(),
             target: Aim::None,
             enabled,
-            status: if button.is_purchased {
+            status: if button.purchased {
                 "Acquired"
             } else if enabled {
                 "Unlock"
@@ -265,44 +246,27 @@ pub fn actions(pf: &PresentationFrame, world: &GameLogic) -> Vec<Action> {
             cost: None,
         });
     }
-    // A shortcut is the caster's actual CommandSet button. Reuse the same
-    // science, disabled-state, map override and power checks as selection.
-    let mut single = None;
-    for o in pf.objects.iter().filter(|o| {
-        o.is_structure
-            && pf.is_owned_by_local(o)
-            && !o.destroyed
-            && !o.construction.sold
-            && !o.construction.under_construction
-            && !o.stealth.masked
-    }) {
-        if !o.special_power.module_states.iter().any(|s| {
-            special_power_type_from_template_name(&s.template_name)
-                .as_ref()
-                .is_some_and(superweapon)
-        }) || out
+    for shortcut in &frame.shortcuts {
+        if !out
             .iter()
-            .any(|a| a.source_id == o.id.0 && a.kind == "superweapon")
+            .any(|a| a.source_id == shortcut.id.0 && a.kind == "superweapon")
         {
-            continue;
+            strip(frame, shortcut, &mut out, true);
         }
-        let f = single.get_or_insert_with(|| pf.clone());
-        f.selected.clear();
-        f.selected.push(o.id);
-        strip(f, world, &mut out, true);
     }
     out
 }
 
 pub fn resolve(
-    pf: &PresentationFrame,
+    frame: &CommandFrame,
     world: &GameLogic,
     source: u32,
     name: &str,
     location: Option<[f32; 3]>,
     target_id: Option<u32>,
 ) -> Result<CommandType> {
-    let Some(a) = actions(pf, world)
+    let pf = frame.frame();
+    let Some(a) = actions(frame)
         .into_iter()
         .find(|a| a.source_id == source && a.name == name)
     else {
@@ -321,6 +285,10 @@ pub fn resolve(
         "Choose a valid target"
     );
     if a.kind == "promotion" {
+        ensure!(
+            world.player_can_purchase_science(pf.local.player_id, &a.label),
+            "Promotion no longer available"
+        );
         return Ok(CommandType::PurchaseScience {
             science_name: a.label,
         });
@@ -349,7 +317,10 @@ pub fn resolve(
         ensure!(
             pf.fow_shell_bypass
                 || pf.is_owned_by_local(o)
-                || pf.visibility.fow_grid.state_at_world_xy(o.position.x, o.position.z)
+                || pf
+                    .visibility
+                    .fow_grid
+                    .state_at_world_xy(o.position.x, o.position.z)
                     == generals_main::fow_rendering::PresentationFowGrid::CELL_VISIBLE,
             "Target obscured"
         );
@@ -376,15 +347,22 @@ pub fn resolve(
         "SPECIAL_POWER"
         | "SPECIAL_POWER_FROM_SHORTCUT"
         | "SPECIAL_POWER_CONSTRUCT"
-        | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT" => CommandType::DoSpecialPowerWithMetadata {
-            power_type: special_power_type_from_template_name(&a.label)
-                .ok_or_else(|| anyhow::anyhow!("Unsupported power"))?,
-            special_power_name: a.label,
-            command_button_name: a.name,
-            options_bits: def.options_bits,
-            source_object_id: source,
-            target,
-        },
+        | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT" => {
+            let power_type = special_power_type_from_template_name(&a.label)
+                .ok_or_else(|| anyhow::anyhow!("Unsupported power"))?;
+            ensure!(
+                world.is_special_power_ready_for(object_id, &power_type),
+                "Power no longer ready"
+            );
+            CommandType::DoSpecialPowerWithMetadata {
+                power_type,
+                special_power_name: a.label,
+                command_button_name: a.name,
+                options_bits: def.options_bits,
+                source_object_id: source,
+                target,
+            }
+        }
         "FIRE_WEAPON" => CommandType::DoWeapon {
             weapon_slot: match def.weapon_slot as u8 {
                 1 => WeaponSlot::Secondary,

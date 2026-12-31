@@ -159,6 +159,7 @@ mod tests {
                 };
                 let (mut session, world, frame) =
                     SimSession::start(shared, &config, &mut assets).expect("start skirmish");
+                assert!(!world.props.is_empty(), "expected authored scenery on Lone Eagle");
                 assert!(world.heightmap.is_some(), "expected Lone Eagle heightmap");
                 let hm = world.heightmap.as_ref().unwrap();
                 assert!(hm.width > 64 && hm.height > 64, "unexpected heightmap size {}x{}", hm.width, hm.height);
